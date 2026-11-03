@@ -60,12 +60,14 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 │  ├─ frontend/              SDL3 glue, OpenGL 3.3 backend, system dialogs
 │  ├─ hle/                   NID database (system function names, no Sony code)
 │  └─ tests/
+├─ platforms/3ds/            Nintendo 3DS (15-mh4u-plan.md): tools/ (NCSD/NCCH/ExeFS/RomFS reader, mhf_3ds_info), tests/
 ├─ games/mhfu/
 │  ├─ game.toml              module metadata
 │  ├─ regions/ULES01213/     region.toml, symbols.toml, overlays.toml (ULUS10391 and ULJM05500: the same files)
 │  ├─ host/                  game-specific host (command line, overlay hook, integration)
 │  ├─ tools/                 DATA.BIN reader, overlay extractor, prepare.py
 │  └─ tests/
+├─ games/mh4u/               game.toml and regions (CTR-P-BFGP, CTR-P-BFGE); not in MHF_GAMES until M7
 ├─ launcher/                 native/ (+ install/), ui/ (React), tests/
 ├─ homebrew/                 our own PSP programs (pspdev) used by tests
 ├─ tests/                    repository-level tests; support/check.hpp

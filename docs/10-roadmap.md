@@ -176,6 +176,9 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
 Portable 3rd or Freedom 2/Freedom (PSP), reusing the runtime. Then PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable, and
 3DS (MH4U, Generations) once a base exists.
 
+Started 2026-11-03: Monster Hunter 4 Ultimate 1.0, native, on 3dsrecomp's generated code and our own 3DS runtime. The
+plan and its milestones are in `15-mh4u-plan.md`.
+
 ## Backlog / ideas
 
 - Import PSP/PPSSPP saves (careful: save encryption).

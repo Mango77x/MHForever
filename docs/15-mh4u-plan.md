@@ -1,0 +1,174 @@
+# 15 — Monster Hunter 4 Ultimate: the plan for a native PC version of 1.0 (2026-11-03)
+
+Goal: Monster Hunter 4 Ultimate 1.0, statically recompiled and running natively on PC, the way Freedom Unite runs: our
+own runtime, no emulator core, the player's own copy. This document is the plan; it replaces `10-roadmap.md` phase 8 for
+the 3DS. Facts that come from the game itself (sizes, hashes, the service list) are in the local
+`research/mh4u-2026-11-03.md`.
+
+Tags: **[verified]** checked on this date; **[to check]** expected but not yet seen.
+
+## 1. Scope
+
+- **Versions**: 1.0 of Europe (CTR-P-BFGP, 0004000000126100) first, then USA (CTR-P-BFGE, 0004000000126300). Both are
+  what a cartridge holds. The 1.1 update is a separate title; supporting it, as an option the player adds, comes after
+  1.0 is complete (§8).
+- **Input**: a decrypted cartridge image (`.cci`/`.3ds`, NCSD), as Citra, Azahar and the other 3DS ports ask. The
+  installer refuses encrypted images; we never ship or ask for keys.
+- **Out of scope for 1.0**: the 1.1 update, Japanese MH4G, internet services (Nintendo Network closed in 2024), DLC,
+  StreetPass, amiibo, camera, microphone, Download Play.
+
+## 2. What we learned from the cartridges [verified]
+
+- One executable, no CRO modules: about 12.9 MB of code (text 0xcec0ec bytes at 0x100000), compressed in the ExeFS.
+  Freedom Unite had overlays; MH4U has none.
+- Europe and USA have the same layout (text differs by 0x28 bytes): the second region should be mostly mechanical.
+- Assets: 11.4k files, 2.5 GiB, mostly Capcom `.arc` archives the game reads itself; `.mca` audio; 15 Mobiclip
+  (`.moflex`) videos.
+- Services the game may call (the ExHeader's list): `fs`, `gsp::Gpu`, `hid`, `ir:USER` (Circle Pad Pro / C-stick),
+  `dsp::DSP`, `y2r` (video colour conversion), `APT`, `cfg`, `ptm`, `ndm`, `nwm::UDS` (local wireless), `soc`, `http`,
+  `ssl`, `ac`, `act`, `frd`, `boss`, `cecd`, `news`, `nfc`, `cam`, `mic`, `dlp`, `am`, `nim`, `ldr:ro`.
+
+## 3. Existing work and how we use it
+
+| Project | What it is | License | Use |
+|---|---|---|---|
+| fearkov/3dsrecomp | Generic ARM/Thumb/VFP → C recompiler (Rust) | MIT in `Cargo.toml`, no LICENSE file | Candidate recompiler (gate G1). Ask the author to add the LICENSE file before vendoring. |
+| fearkov/zakuro | HLE runtime for 3dsrecomp (Rust) | MIT | Reference for kernel and services. |
+| Azahar (Citra) | Full 3DS emulator | GPL-2.0-or-later | Main reference for services, PICA200 and DSP HLE; code may be reused with notices. |
+| CompaLarios18/MH4UltimateDC | MH4U recompiled into Azahar's core | GPL-3.0 | Reference for MH4U hooks (frame rate, widescreen) and online in rooms; code may be reused with notices. |
+| mhvuze/mh4u-decomp | Matching decompilation, EU 1.1 | none | Reading only: function names from its public report, matched onto 1.0. No code copied. |
+| TriAevum, clockwork | Native ports (OoT3D, Yo-kai Watch) | GPL-3.0 / none | Proof that native works; TriAevum may be reused, clockwork read only. |
+
+Rules: no game data, dumps or keys from anyone but the player; no code from projects without a license.
+
+## 4. Architecture
+
+The same layering as the PSP (`02-architecture.md`): `games → platforms → core`.
+
+```
+platforms/3ds/
+  tools/      NCSD/NCCH/ExHeader/ExeFS/RomFS readers, .code decompression (backward LZSS)
+  recomp/     ARMv6K/Thumb/VFPv2 → C/C++ (ours, or 3dsrecomp behind our ABI; gate G1), fallback interpreter
+  runtime/    memory map, kernel (SVCs, threads, sync, memory, timers), service manager and the HLE services
+  gpu/        PICA200 command lists, vertex shader translation, fragment combiners (TEV)
+  frontend/   OpenGL 3.3 backend, the two screens' layouts, touch, dialogs
+games/mh4u/   regions (CTR-P-BFGP, CTR-P-BFGE), symbols, hooks, enhancements, tests
+```
+
+From `core/` unchanged: the SDL3 host, key and pad bindings, the overlay menu, rooms (`core/net/room.hpp`), the
+version. From the PSP side, as patterns rather than code: `prepare.py`, the region catalog, frame interpolation by draw
+matching, the texture pack loader (3DS packs use Azahar's format).
+
+## 5. Gates (decisions with criteria, before code depends on them)
+
+- **G1 — Recompiler. Decided 2026-11-03: 3dsrecomp**, pinned to a commit, run by developers to generate the C (as
+  `prepare.py` generates Freedom Unite's code); our runtime implements its `recomp.h`. Porting the generator to C++ stays
+  possible later and is not needed. The evidence: Run 3dsrecomp on the EU `.code` (locally, in `research/`). Take it if: the license is settled;
+  it finds the functions (target: over 99% of executed instructions recompiled, as its author measures on other games);
+  its output can be fitted to our runtime's ABI (CPU context, memory access, hooks per function); it is deterministic.
+  Otherwise write our own emitter in C++ (`platforms/3ds/recomp`), with 3dsrecomp and Azahar as references. Rust would be
+  needed only to generate code, never to build a release.
+  Read on 2026-11-03 [verified]: 3dsrecomp is about 8k lines of Rust (decoder, discovery from entry points, calls and
+  pointers in data, ARM/Thumb/VFP emitters, a differential check against Zakuro's interpreter). It reads `.3ds`, `.cia`
+  and `.cxi` and decompresses `.code` itself. Its output targets a small C interface (`abi/recomp.h`: a `Context`, page
+  tables for memory, host callbacks for slow memory, `svc`, indirect jumps and the rare instructions it leaves to an
+  interpreter, per-function hashes to detect changed code, overrides by address). The host needs an ARM interpreter for
+  those instructions. The generated C uses GCC/Clang extensions (statement expressions, `__builtin_*`), so on Windows it
+  must be compiled with clang-cl, not MSVC. Zakuro's compatibility list has MH4U USA "Playable" with this recompiler.
+  The same path as the PSP would be: our runtime implements `recomp.h`; the generator either runs pinned as an external
+  tool or is ported to C++ into `platforms/3ds/recomp` (as PSPRecomp's emitter was), once the author adds a LICENSE file.
+  Spike on 2026-11-03 [verified], 3dsrecomp `73b8f9c`, Clang 23.1.4, Windows: `analyze` on EU 1.0 finds 45,132
+  functions (8,103 Thumb), 3.25 million instructions, 94.5% of the executable as code, 4.6% literals, 0.9% unreached, in
+  1 s (USA 1.0: 45,298 functions, 101 of them from Zakuro's hints). `build` writes 591 C files (696 MiB) and compiles
+  them with Clang without a warning into a 352 MiB library in 25 minutes. Measured in Zakuro `781b4a8` (used only as a
+  measuring tool), with no input, from boot through the intro and the title screen: after 1,800 and after 10,800 frames,
+  0.07% of the executed instructions went to the interpreter. 10,800 frames ran in 27 s (1,790 MIPS); interpreting
+  everything, 1,800 frames took 22 s (362 MIPS). Gameplay (village, quests) is not measured yet: it needs someone
+  playing.
+- **G2 — Renderer.** PICA200 on OpenGL 3.3 (what we have, works on the Deck and modest PCs) unless a measured need
+  appears. Vertex shaders and combiners translated to GLSL, cached.
+- **G3 — Online compatibility.** Whether our local-wireless rooms can talk to Azahar's network rooms, as our PSP rooms
+  talk to PPSSPP's servers. Decided after reading Azahar's room protocol; not needed before M8.
+
+## 6. Milestones
+
+Each one ends with something that runs and an acceptance test.
+
+**M0 — Groundwork (no game code in the repo).** The `platforms/3ds/tools` readers (NCSD, NCCH, ExHeader, ExeFS, RomFS)
+and `.code` decompression, with tests on images we build ourselves; `games/mh4u` with the two regions' identification
+(sizes and hashes only), outside `MHF_GAMES` so neither the launcher nor Freedom Unite's build sees it until M7.
+*Accept*: the tools identify both cartridges, decompress `.code` to the size the ExHeader gives, and the bytes at known
+addresses match what an independent implementation reads; every existing test passes unchanged.
+*Done 2026-11-03* on Windows: both 1.0 cartridges identified; `.code` decompresses to 16,261,120 bytes (3,970 pages,
+the ExHeader's text, ro and data); five addresses read the same bytes as Zakuro; 25 of 25 tests pass.
+
+**M1 — Recompiled code that links.** 3dsrecomp's C for the EU `.code` generated into `user_data/generated` and built
+as a static library with Clang (clang-cl on Windows: the generated C uses GCC/Clang extensions), only when the
+executable or the pinned 3dsrecomp change, since a full build takes 25 minutes. Our side of `recomp.h`: memory page
+tables, `svc`, lookups for indirect jumps, and an ARM/Thumb/VFP interpreter for the 0.07% the code hands back. A 3DS
+homebrew test set (devkitARM/libctru), like `homebrew/` for the PSP, starts here.
+*Accept*: the program links; the entry point runs until the first service call; what goes to the interpreter is counted.
+
+**M2 — First picture.** Kernel (threads, events, mutexes, shared memory, timers), `srv`, `APT`, `fs` (RomFS, save
+archive), `hid`, `cfg`, `ptm`, `gsp::Gpu` (command lists, framebuffers, interrupts), PICA200 basics.
+*Accept*: the Capcom logo on the top screen.
+
+**M3 — Title screen.** Full PICA200 (shaders, combiners, textures, blending, depth, stencil), both screens, `dsp`
+audio (HLE), `y2r` and Mobiclip videos (FFmpeg's decoder [to check]).
+*Accept*: the intro video and the title screen with music, at full speed.
+
+**M4 — Into the village.** Saves (create, save, load; import from Checkpoint/JKSM backups) and the SD card's extra data
+(the game checks for an SD card), touch on the bottom screen
+with the mouse, `ir:USER` (Circle Pad Pro / C-stick: the right stick moves the camera), the game's keyboard and system
+dialogs.
+*Accept*: create a character, walk the village, save, quit, load.
+
+**M5 — Single player playable.** Quests, monsters, every weapon; performance on a modest PC.
+*Accept*: a full low-rank and high-rank quest; a playthrough by the owner with no blockers; 30 fps steady.
+
+**M6 — USA region.** Symbols matched from EU; the USA executable recompiled.
+*Accept*: M5's tests on the USA copy.
+
+**M7 — Launcher and first release.** The launcher refactor (§7), the CCI installer, packaging, the first public alpha.
+*Accept*: a player adds a `.cci` in the launcher and plays; Freedom Unite unchanged.
+
+**M8 — Hunting together.** `nwm::UDS` (local wireless) over `core/net` rooms; private rooms and friends reused; gate G3.
+*Accept*: four players on different networks hunt together in the Gathering Hall.
+
+**M9 — Enhancements.** Internal resolution, screen layouts (side by side, single screen with a swap key), 60 fps
+(game hook) and interpolation, widescreen, HUD, Azahar-format texture packs.
+
+## 7. The launcher, without breaking Freedom Unite
+
+Done at M7, when there is a program to launch, and in this order:
+
+1. Characterization tests first: the exact arguments `plan_launch` builds today and the default settings, for EU, US
+   and JP Freedom Unite, compared byte for byte.
+2. The game id passed everywhere instead of the fixed `mhfu` (`cli.cpp`, `main.cpp`, `chosen_copy`).
+3. Common arguments (scale, fps, volumes, keys, pad, online identity) built once; each game adds its own.
+4. Settings marked per game; the UI hides what a game does not have (true weapon values, horn songs, PSP HUD size).
+5. A CCI installer next to the ISO one; the catalog accepts `kind = "cci"`; saves handled per platform.
+6. The characterization tests and the full suite pass unchanged before merging.
+
+## 8. After 1.0
+
+The 1.1 update as an option: the player adds their own update `.cia` in Game settings; it is recompiled as one more
+version (like a region), with its RomFS files layered over the cartridge's. Whether 1.0 and 1.1 can play together is
+[to check]; if not, rooms are kept apart by version. Then Japanese MH4G, and Generations.
+
+## 9. Risks
+
+- **Licenses**: 3dsrecomp's LICENSE file; the decomp has none (reading only).
+- **PICA200 accuracy**: the hardest part of every 3DS emulator; Azahar is the reference.
+- **DSP audio**: HLE is enough for most games; MH4U's needs [to check].
+- **Build time**: 696 MiB of generated C takes 25 minutes with Clang on one machine; CI and releases need it cached.
+- **The console model**: MH4U runs on an original 3DS; we emulate that one (the C-stick reaches the game as a Circle Pad
+  Pro, through `ir:USER`). In Zakuro the New 3DS mode crashed at boot.
+- **Size of the work**: about seven times Freedom Unite's executable (12.9 MB of code against its whole 1.9 MB executable).
+- **Legal**: everything stays "bring your own copy"; no downloaded dumps or updates are used in development.
+
+## 10. Questions for the owner
+
+1. Europe first, as above? (The decomp and the owner's copy are European; MH4UltimateDC started from the USA.)
+2. Contact the 3dsrecomp author about the LICENSE file, and MH4UltimateDC's author, to share findings?
+3. Name in the launcher library: "4 Ultimate"?

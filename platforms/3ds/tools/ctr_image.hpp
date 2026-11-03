@@ -1,0 +1,92 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace mhf::ctr {
+
+// Minimal read-only reader for decrypted Nintendo 3DS titles: a cartridge image (.cci/.3ds, NCSD) or a single title
+// (.cxi, NCCH). Only the game partition is read: its header, ExHeader, ExeFS and RomFS (docs/15-mh4u-plan.md, M0).
+class CtrImage {
+public:
+    static constexpr std::uint32_t kMediaUnit = 0x200; // NCSD and NCCH offsets and sizes count these
+
+    // Where a segment of the executable is loaded, how many 4 KiB pages it takes and its size in bytes.
+    struct Segment {
+        std::uint32_t address{};
+        std::uint32_t pages{};
+        std::uint32_t size{};
+    };
+
+    // The fields of the ExHeader's system control info the tools and the runtime need.
+    struct ExHeader {
+        std::string title;                // the ExHeader's own name for the program, e.g. "redgiant"
+        std::uint16_t remaster_version{}; // 0 on a cartridge; an update raises it
+        bool code_compressed{};
+        Segment text;
+        Segment ro;
+        Segment data;
+        std::uint32_t bss_size{};
+        std::uint32_t stack_size{};
+    };
+
+    struct ExeFsFile {
+        std::string name;     // ".code", "banner", "icon", "logo"
+        std::uint64_t offset{}; // from the start of the image
+        std::uint32_t size{};
+    };
+
+    struct RomFsFile {
+        std::string path; // absolute, as stored (case-sensitive), e.g. "/arc/quest/q0001.arc"
+        std::uint64_t offset{}; // from the start of the image
+        std::uint64_t size{};
+    };
+
+    // Opens the image and indexes its ExeFS and RomFS. Throws std::runtime_error on malformed or encrypted images.
+    explicit CtrImage(const std::filesystem::path& path);
+
+    [[nodiscard]] std::uint64_t image_size() const noexcept { return image_size_; }
+    [[nodiscard]] bool is_cartridge() const noexcept { return cartridge_; }
+    [[nodiscard]] std::uint64_t program_id() const noexcept { return program_id_; }
+    [[nodiscard]] const std::string& product_code() const noexcept { return product_code_; } // e.g. "CTR-P-BFGP"
+    [[nodiscard]] const ExHeader& exheader() const noexcept { return exheader_; }
+    [[nodiscard]] const std::vector<ExeFsFile>& exefs() const noexcept { return exefs_; }
+    [[nodiscard]] const std::vector<RomFsFile>& romfs() const noexcept { return romfs_; }
+
+    [[nodiscard]] std::optional<ExeFsFile> find_exefs(std::string_view name) const;
+    [[nodiscard]] std::optional<RomFsFile> find(std::string_view path) const;
+
+    // The executable: text, ro and data one after another, decompressed when the ExHeader says it is compressed.
+    [[nodiscard]] std::vector<std::uint8_t> code();
+
+    // Reads `size` bytes starting at byte `offset` from the beginning of the image.
+    [[nodiscard]] std::vector<std::uint8_t> read_bytes(std::uint64_t offset, std::size_t size);
+
+    // Reads `size` bytes at `offset` inside a RomFS file. The range must be within the file.
+    [[nodiscard]] std::vector<std::uint8_t> read_file(const RomFsFile& file, std::uint64_t offset, std::size_t size);
+
+private:
+    void read_exefs(std::uint64_t ncch, const std::vector<std::uint8_t>& header);
+    void read_romfs(std::uint64_t ncch, const std::vector<std::uint8_t>& header);
+
+    std::ifstream file_;
+    std::uint64_t image_size_{};
+    bool cartridge_{};
+    std::uint64_t program_id_{};
+    std::string product_code_;
+    ExHeader exheader_;
+    std::vector<ExeFsFile> exefs_;
+    std::vector<RomFsFile> romfs_;
+};
+
+// Undoes the backward LZSS the SDK compresses `.code` with: it runs from the end of the buffer towards its start, and
+// a footer gives the compressed span and how much bigger the result is. Throws std::runtime_error on malformed input.
+[[nodiscard]] std::vector<std::uint8_t> decompress_code(std::span<const std::uint8_t> compressed);
+
+} // namespace mhf::ctr
