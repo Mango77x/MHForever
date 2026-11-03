@@ -1,6 +1,6 @@
 // mhf_3ds_run: runs a title's recompiled code on our 3DS runtime, for developers (docs/15-mh4u-plan.md, M1).
 //
-//   mhf_3ds_run <image> --code <library> [--max <instructions>] [--quiet]
+//   mhf_3ds_run <image> --code <library> [--data <folder>] [--max <instructions>] [--quiet]
 //
 // <library> is what 3dsrecomp built from the same image. The run stops where the runtime does not go yet, and says
 // where and why.
@@ -18,6 +18,7 @@
 int main(int argc, char** argv) {
     std::string image_path;
     std::string code_path;
+    std::string data_path; // save data, extra data and the SD card: the system's temporary folder by default
     std::uint64_t max = 2'000'000'000ull;
     bool quiet = false;
     for (int i = 1; i < argc; ++i) {
@@ -26,6 +27,8 @@ int main(int argc, char** argv) {
             code_path = argv[++i];
         } else if (arg == "--max" && i + 1 < argc) {
             max = std::strtoull(argv[++i], nullptr, 0);
+        } else if (arg == "--data" && i + 1 < argc) {
+            data_path = argv[++i];
         } else if (arg == "--quiet") {
             quiet = true;
         } else if (image_path.empty() && arg[0] != '-') {
@@ -50,7 +53,7 @@ int main(int argc, char** argv) {
                     code.tables().abi, code.tables().generation, code.tables().entry_count, code.function_count(),
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - loading).count());
 
-        mhf::ctr::Process process{image, code};
+        mhf::ctr::Process process{image, code, data_path};
         std::printf("memory: %u MiB for the application, linear heap at 0x%08X\n", process.app_memory() >> 20,
                     process.linear_heap());
         const std::uint32_t stale = code.check(process.memory());

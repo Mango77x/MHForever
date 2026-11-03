@@ -199,14 +199,16 @@ int main() {
 
         std::vector<std::string> trace;
         process.on_trace = [&](const std::string& line) { trace.push_back(line); };
+        // srv: answers RegisterClient in the command buffer; the run then stops where the hand-written code ends.
         const mhf::ctr::Stop stop = process.run(1'000'000);
-        MHF_CHECK(stop.kind == mhf::ctr::Stop::Kind::ServiceCall);
-        MHF_CHECK(stop.message.find("port srv:") != std::string::npos);
-        MHF_CHECK(stop.message.find("command 0x0001") != std::string::npos);
+        MHF_CHECK(stop.kind == mhf::ctr::Stop::Kind::NoCode);
+        const std::uint32_t buffer = mhf::ctr::layout::kTlsArea + mhf::ctr::layout::kIpcBuffer;
+        MHF_CHECK(process.memory().read32(buffer) == 0x00010040 && process.memory().read32(buffer + 4) == 0);
+        MHF_CHECK(process.context().r[0] == 0 && process.context().r[15] == kText + 12);
         MHF_CHECK(process.context().r[5] == mhf::ctr::layout::kLinearHeapNew); // what ControlMemory returned
         MHF_CHECK(process.memory().region_at(mhf::ctr::layout::kLinearHeapNew)->name == "linear heap");
         MHF_CHECK(process.counters().svcs == 3 && process.counters().instructions == 13);
-        MHF_CHECK(trace.size() == 2); // ControlMemory and ConnectToPort
+        MHF_CHECK(trace.size() == 3); // ControlMemory, ConnectToPort and srv:RegisterClient
 
         // Code whose bytes changed in memory never runs.
         process.memory().write8(kText + 3, 0);

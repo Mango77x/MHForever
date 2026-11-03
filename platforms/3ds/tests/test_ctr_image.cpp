@@ -204,6 +204,7 @@ void check_title(mhf::ctr::CtrImage& image) {
         MHF_CHECK(threw);
     }
     MHF_CHECK(!image.find("/A.TXT").has_value()); // RomFS paths are case-sensitive
+    MHF_CHECK(image.romfs_level3() == image.find("/a.txt")->offset - 0x100); // level 3 starts at its header
 }
 
 } // namespace

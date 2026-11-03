@@ -206,6 +206,8 @@ void CtrImage::read_romfs(std::uint64_t ncch, const std::vector<std::uint8_t>& h
     if (read_le32(l3.data()) != kRomFsLevel3HeaderSize) {
         throw std::runtime_error("malformed RomFS level 3 header");
     }
+    romfs_level3_ = level3;
+    romfs_level3_size_ = std::min(read_le64(ivfc.data() + 0x44), image_size_ - level3);
     RomFsTables tables;
     tables.dirs = read_bytes(level3 + read_le32(l3.data() + 0x0C), read_le32(l3.data() + 0x10));
     tables.files = read_bytes(level3 + read_le32(l3.data() + 0x1C), read_le32(l3.data() + 0x20));

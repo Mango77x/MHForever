@@ -64,6 +64,10 @@ public:
     [[nodiscard]] const ExHeader& exheader() const noexcept { return exheader_; }
     [[nodiscard]] const std::vector<ExeFsFile>& exefs() const noexcept { return exefs_; }
     [[nodiscard]] const std::vector<RomFsFile>& romfs() const noexcept { return romfs_; }
+    // The RomFS's level 3, the file system a title reads itself through fs (its header, tables and file data), as an
+    // offset in the image and a size; 0 and 0 when there is no RomFS.
+    [[nodiscard]] std::uint64_t romfs_level3() const noexcept { return romfs_level3_; }
+    [[nodiscard]] std::uint64_t romfs_level3_size() const noexcept { return romfs_level3_size_; }
 
     [[nodiscard]] std::optional<ExeFsFile> find_exefs(std::string_view name) const;
     [[nodiscard]] std::optional<RomFsFile> find(std::string_view path) const;
@@ -89,6 +93,8 @@ private:
     ExHeader exheader_;
     std::vector<ExeFsFile> exefs_;
     std::vector<RomFsFile> romfs_;
+    std::uint64_t romfs_level3_{};
+    std::uint64_t romfs_level3_size_{};
 };
 
 // Undoes the backward LZSS the SDK compresses `.code` with: it runs from the end of the buffer towards its start, and

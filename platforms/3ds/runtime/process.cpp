@@ -13,8 +13,7 @@ namespace {
 constexpr std::uint32_t kPage = GuestMemory::kPageSize;
 // Every run of the code gets at least this budget: more than the longest basic block, so a run always gets somewhere.
 constexpr std::int32_t kSlice = 1'000'000;
-// FPSCR as the kernel starts a thread: default NaN and flush to zero, as on the console.
-constexpr std::uint32_t kInitialFpscr = 0x03C00000;
+constexpr std::int32_t kMinimumSlice = 100'000;
 
 std::uint32_t page_align(std::uint64_t size) {
     return static_cast<std::uint32_t>((size + kPage - 1) / kPage * kPage);
@@ -39,8 +38,11 @@ std::string hex(std::uint32_t value) {
 
 } // namespace
 
-Process::Process(CtrImage& image, CodeLibrary& code) : code_(code) {
+Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_dir)
+    : code_(code), image_(image),
+      data_dir_(data_dir.empty() ? std::filesystem::temp_directory_path() / "mhf_3ds_data" : std::move(data_dir)) {
     const auto& exh = image.exheader();
+    program_id_ = image.program_id();
     app_memory_ = application_memory(exh.system_mode);
     linear_base_ = exh.kernel_version >= 0x022C ? layout::kLinearHeapNew : layout::kLinearHeapOld;
 
@@ -67,10 +69,10 @@ Process::Process(CtrImage& image, CodeLibrary& code) : code_(code) {
     memory_.map(layout::kConfigMemory, kPage, false, "config memory");
     memory_.write8(layout::kConfigMemory + 0x01, 0x34); // kernel version 2.52.0
     memory_.write8(layout::kConfigMemory + 0x02, 0x02);
-    memory_.write32(layout::kConfigMemory + 0x10, 2);       // syscore version
-    memory_.write8(layout::kConfigMemory + 0x14, 1);        // environment: production
-    memory_.write8(layout::kConfigMemory + 0x15, 1);        // unit: retail
-    memory_.write32(layout::kConfigMemory + 0x18, 0xF297);  // CTR SDK version
+    memory_.write32(layout::kConfigMemory + 0x10, 2);      // syscore version
+    memory_.write8(layout::kConfigMemory + 0x14, 1);       // environment: production
+    memory_.write8(layout::kConfigMemory + 0x15, 1);       // unit: retail
+    memory_.write32(layout::kConfigMemory + 0x18, 0xF297); // CTR SDK version
     memory_.write32(layout::kConfigMemory + 0x30, exh.system_mode);
     memory_.write32(layout::kConfigMemory + 0x40, app_memory_);
     memory_.write32(layout::kConfigMemory + 0x44, 0x02C00000); // system's share on a 64 MiB title
@@ -87,46 +89,58 @@ Process::Process(CtrImage& image, CodeLibrary& code) : code_(code) {
 
     memory_.map(layout::kTlsArea, layout::kTlsPages * kPage, true, "thread local storage");
 
-    handles_[0xFFFF8000] = {Object::Type::Thread, "main"};   // the pseudo-handles of the current thread
-    handles_[0xFFFF8001] = {Object::Type::Process, "self"}; // and process
-    main_thread_ = new_handle(Object::Type::Thread, "main");
-
     host_ = {host_read8, host_read16, host_read32, host_write8, host_write16, host_write32, host_interpret, host_lookup,
              host_svc};
-    ctx_.r[13] = layout::kStackTop;
-    ctx_.r[15] = exh.text.address; // the main thread starts at the beginning of text
-    ctx_.tls = layout::kTlsArea;
-    ctx_.read_pages = memory_.read_pages();
-    ctx_.write_pages = memory_.write_pages();
-    fpscr_ = kInitialFpscr;
-    ctx_.vfp = vfp_.data();
-    ctx_.fpscr = &fpscr_;
-    ctx_.host = &host_;
-    ctx_.user = this;
+    handles_[0xFFFF8001] = {Object::Type::Process, "self"}; // the current process's pseudo-handle
+    // The main thread starts at the beginning of text, with its stack under shared memory.
+    current_ = &create_thread("main", exh.text.address, 0, layout::kStackTop, exh.main_thread_priority);
 }
 
 Stop Process::run(std::uint64_t max_instructions) {
     const std::uint64_t end = counters_.instructions + max_instructions;
     while (!stop_ && counters_.instructions < end) {
-        const std::uint32_t pc = ctx_.r[15] | ctx_.thumb;
+        wake();
+        Thread* next = pick();
+        yielded_ = false;
+        if (next == nullptr) {
+            // Every thread waits: time moves on to whatever happens next, or nothing ever will.
+            const std::uint64_t at = next_event();
+            if (at == 0) {
+                stop(Stop::Kind::Deadlock, "every thread waits for ever: " + describe_waits());
+                break;
+            }
+            counters_.idle_ticks += at - ticks_;
+            ticks_ = at;
+            continue;
+        }
+        current_ = next;
+        recomp::Context& ctx = current_->ctx;
+        const std::uint32_t pc = ctx.r[15] | ctx.thumb;
         const recomp::Code code = code_.lookup(pc);
         if (code == nullptr) {
-            stop(Stop::Kind::NoCode, "no recompiled code at " + hex(pc) + " (the interpreter arrives later)");
+            stop(Stop::Kind::NoCode, "no recompiled code at " + hex(pc) + " in thread " + current_->name +
+                                         " (the interpreter arrives later)");
             break;
         }
-        const std::int32_t slice = static_cast<std::int32_t>(
-            std::max<std::uint64_t>(std::min<std::uint64_t>(end - counters_.instructions, kSlice), kSlice / 10));
-        ctx_.budget = slice;
-        ctx_.exit = recomp::kExitNone;
-        ctx_.depth = 0;
-        code(&ctx_);
-        counters_.instructions += static_cast<std::uint64_t>(slice - ctx_.budget);
-        if (ctx_.exit == recomp::kExitSvc && !stop_) {
+        // Run until the next timed event at most, so a sleeping thread or a timer is not late by a whole slice.
+        std::uint64_t room = std::min<std::uint64_t>(end - counters_.instructions, kSlice);
+        if (const std::uint64_t at = next_event(); at > ticks_) {
+            room = std::min<std::uint64_t>(room, at - ticks_);
+        }
+        const auto slice = static_cast<std::int32_t>(std::max<std::uint64_t>(room, kMinimumSlice));
+        ctx.budget = slice;
+        ctx.exit = recomp::kExitNone;
+        ctx.depth = 0;
+        code(&ctx);
+        const auto ran = static_cast<std::uint64_t>(slice - ctx.budget);
+        counters_.instructions += ran;
+        ticks_ += ran;
+        if (ctx.exit == recomp::kExitSvc && !stop_) {
             ++counters_.svcs;
             try {
-                handle_svc(ctx_.svc);
+                handle_svc(ctx.svc);
             } catch (const GuestFault& e) {
-                stop(Stop::Kind::Fault, std::string(e.what()) + " (in svc " + hex(ctx_.svc) + ")");
+                stop(Stop::Kind::Fault, std::string(e.what()) + " (in svc " + hex(ctx.svc) + ")");
             }
         }
     }
@@ -150,11 +164,23 @@ void Process::trace(const std::string& line) {
 
 std::uint32_t Process::new_handle(Object::Type type, std::string name, std::uint32_t value) {
     const std::uint32_t handle = next_handle_++;
-    handles_[handle] = Object{type, std::move(name), value};
+    Object o;
+    o.type = type;
+    o.name = std::move(name);
+    o.value = value;
+    handles_[handle] = std::move(o);
     return handle;
 }
 
-const Process::Object* Process::object(std::uint32_t handle) const {
+Process::Object* Process::object(std::uint32_t handle) {
+    if (handle == 0xFFFF8000) { // the current thread's pseudo-handle
+        for (auto& [h, o] : handles_) {
+            if (o.type == Object::Type::Thread && o.owner == current_) {
+                return &o;
+            }
+        }
+        return nullptr;
+    }
     const auto it = handles_.find(handle);
     return it == handles_.end() ? nullptr : &it->second;
 }
