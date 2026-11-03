@@ -2,6 +2,7 @@
 
 #include "code_library.hpp"
 #include "guest_memory.hpp"
+#include "interpreter.hpp"
 #include "recomp_abi.hpp"
 
 #include <array>
@@ -12,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -33,7 +35,20 @@ inline constexpr std::uint32_t kTlsArea = 0x1FF82000;      // 0x200 bytes per th
 inline constexpr std::uint32_t kTlsSize = 0x200;
 inline constexpr std::uint32_t kTlsPages = 8;
 inline constexpr std::uint32_t kIpcBuffer = 0x80; // the IPC command buffer, in a thread's TLS
+inline constexpr std::uint32_t kVram = 0x1F000000;      // 6 MiB of video memory
+inline constexpr std::uint32_t kVramSize = 0x00600000;
+inline constexpr std::uint32_t kVramPhysical = 0x18000000;
+inline constexpr std::uint32_t kFcramPhysical = 0x20000000; // where the linear heap's memory starts for the GPU
+inline constexpr std::uint32_t kDspRam = 0x1FF00000;        // the DSP's memory, shared with the title
+inline constexpr std::uint32_t kDspRamSize = 0x00080000;
 } // namespace layout
+
+// A picture one screen shows: where it is in the guest, its format and the distance between its rows.
+struct Framebuffer {
+    std::uint32_t address{}; // virtual, 0 before the title sets one
+    std::uint32_t stride{};
+    std::uint32_t format{}; // 0 RGBA8, 1 RGB8, 2 RGB565, 3 RGB5A1, 4 RGBA4
+};
 
 // The ARM11's clock: GetSystemTick counts it, and the runtime's virtual time is counted in it.
 inline constexpr std::uint64_t kTicksPerSecond = 268111856;
@@ -73,9 +88,22 @@ public:
     [[nodiscard]] std::uint32_t app_memory() const noexcept { return app_memory_; }
     [[nodiscard]] std::uint32_t linear_heap() const noexcept { return linear_base_; }
     [[nodiscard]] std::size_t thread_count() const noexcept { return threads_.size(); }
+    // Where the interpreter had to start because there was no recompiled code: hints for 3dsrecomp's next build
+    // (odd for Thumb).
+    [[nodiscard]] const std::set<std::uint32_t>& interpreted_entries() const noexcept { return interpreted_entries_; }
 
     // Each svc and service request the guest makes, with its arguments and results, for traces.
     std::function<void(const std::string&)> on_trace;
+    // Each vertical blank, after the screens took their new pictures: the frame's number.
+    std::function<void(std::uint64_t frame)> on_frame;
+
+    // What the screens show (0 the top screen, 1 the bottom one), and the picture as 8-bit RGB rows, top row first,
+    // the way a player sees it: 400 x 240 for the top screen, 320 x 240 for the bottom one. Empty before the title
+    // sets a framebuffer.
+    [[nodiscard]] const Framebuffer& framebuffer(int screen) const { return framebuffers_[screen]; }
+    [[nodiscard]] std::vector<std::uint8_t> screen_rgb(int screen, int& width, int& height);
+    [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }
+    [[nodiscard]] std::uint64_t command_lists() const noexcept { return command_lists_; }
 
 private:
     struct Thread;
@@ -153,6 +181,9 @@ private:
 
     CodeLibrary& code_;
     GuestMemory memory_;
+    Interpreter interpreter_{memory_};
+    std::set<std::uint32_t> interpreted_entries_;
+    void interpret(std::uint64_t end); // runs the current thread in the interpreter until it reaches recompiled code
     recomp::Host host_{};
     Counters counters_;
     std::uint64_t ticks_{};
@@ -173,6 +204,66 @@ private:
 
     // What the services keep between requests (services.cpp).
     bool handle_apt(std::uint16_t id); // false when the command is not written yet
+    bool handle_system(const std::string& service, std::uint16_t id); // hid, cfg, ptm, ndm, am, nim, frd (system.cpp)
+    // A memory block a service shares with the title (hid's input, gsp's interrupts...), mapped when the title maps it.
+    std::uint32_t service_block(const std::string& name, std::uint32_t size);
+    // gsp::Gpu and the GPU's memory side (gpu.cpp).
+    bool handle_gsp(std::uint16_t id);
+    void gsp_interrupt(std::uint32_t interrupt); // 0 PSC0, 1 PSC1, 2 top vblank, 3 bottom vblank, 4 PPF, 5 P3D, 6 DMA
+    void gsp_run_queue();
+    void gsp_command(std::uint32_t id, const std::uint32_t* data);
+    void vblank();
+    [[nodiscard]] std::uint32_t to_virtual(std::uint32_t physical) const;
+    [[nodiscard]] std::uint32_t to_physical(std::uint32_t address) const;
+    void memory_fill(std::uint32_t start, std::uint32_t end, std::uint32_t value, std::uint32_t control);
+    void display_transfer(std::uint32_t from, std::uint32_t to, std::uint32_t from_size, std::uint32_t to_size,
+                          std::uint32_t flags);
+    void texture_copy(std::uint32_t from, std::uint32_t to, std::uint32_t size, std::uint32_t from_gap,
+                      std::uint32_t to_gap);
+    std::uint32_t gsp_block_{};
+    std::uint32_t gsp_event_{};    // the title's event GSP signals with each interrupt it queues
+    std::uint32_t gsp_slot_{};     // the title's slot in the shared block
+    std::array<Framebuffer, 2> framebuffers_{};
+    std::uint64_t next_vblank_{};
+    std::uint64_t frames_{};
+    std::uint64_t command_lists_{};
+
+    // dsp::DSP (dsp.cpp): the audio firmware's pipes, its memory and the semaphore it signals each audio frame.
+    bool handle_dsp(std::uint16_t id);
+    void dsp_frame();
+    std::vector<std::uint8_t> dsp_audio_pipe_;
+    std::uint32_t dsp_semaphore_event_{};
+    std::vector<std::uint32_t> dsp_interrupt_events_;
+    std::uint32_t dsp_mask_{};
+    std::uint32_t dsp_value_{};
+    bool dsp_running_{};
+    std::uint64_t next_audio_frame_{};
+    std::uint16_t dsp_frames_{};
+
+    char image_region_{}; // the last letter of the title's product code
+    std::uint32_t hid_block_{};
+    std::array<std::uint32_t, 5> hid_events_{};
+    // Each frame, hid writes the buttons and the touch screen into its block and signals the pad events.
+    void hid_update();
+    std::uint32_t hid_pad_index_{};
+    std::uint32_t hid_touch_index_{};
+    std::uint32_t hid_previous_{};
+    std::array<std::array<std::uint64_t, 2>, 2> hid_reset_ticks_{}; // pad and touch: the latest ring restart, the one before
+
+public:
+    // The input the next frames report: 3DS button bits (A 0, B 1, Select 2, Start 3, right 4, left 5, up 6, down 7,
+    // R 8, L 9, X 10, Y 11), the circle pad from -1 to 1, and a touch on the bottom screen when `touching`.
+    struct Input {
+        std::uint32_t buttons{};
+        float circle_x{};
+        float circle_y{};
+        bool touching{};
+        std::uint16_t touch_x{};
+        std::uint16_t touch_y{};
+    };
+    Input input;
+
+private:
     std::uint32_t apt_lock_{};
     std::uint32_t apt_notification_{};
     std::uint32_t apt_parameter_event_{};

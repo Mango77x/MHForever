@@ -1,6 +1,9 @@
 // mhf_3ds_run: runs a title's recompiled code on our 3DS runtime, for developers (docs/15-mh4u-plan.md, M1).
 //
 //   mhf_3ds_run <image> --code <library> [--data <folder>] [--max <instructions>] [--quiet]
+//               [--dump <folder> [--every <frames>]]
+//
+// --dump writes what both screens show, every 60 frames unless --every says otherwise, as PPM pictures.
 //
 // <library> is what 3dsrecomp built from the same image. The run stops where the runtime does not go yet, and says
 // where and why.
@@ -9,7 +12,10 @@
 #include "ctr_image.hpp"
 #include "process.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -20,6 +26,8 @@ int main(int argc, char** argv) {
     std::string code_path;
     std::string data_path; // save data, extra data and the SD card: the system's temporary folder by default
     std::uint64_t max = 2'000'000'000ull;
+    std::string dump;
+    std::uint64_t every = 60;
     bool quiet = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -27,6 +35,10 @@ int main(int argc, char** argv) {
             code_path = argv[++i];
         } else if (arg == "--max" && i + 1 < argc) {
             max = std::strtoull(argv[++i], nullptr, 0);
+        } else if (arg == "--dump" && i + 1 < argc) {
+            dump = argv[++i];
+        } else if (arg == "--every" && i + 1 < argc) {
+            every = std::max<std::uint64_t>(1, std::strtoull(argv[++i], nullptr, 0));
         } else if (arg == "--data" && i + 1 < argc) {
             data_path = argv[++i];
         } else if (arg == "--quiet") {
@@ -62,6 +74,29 @@ int main(int argc, char** argv) {
             process.on_trace = [](const std::string& line) { std::printf("  %s\n", line.c_str()); };
         }
 
+        if (!dump.empty()) {
+            std::filesystem::create_directories(dump);
+            process.on_frame = [&](std::uint64_t frame) {
+                if (frame % every != 0) {
+                    return;
+                }
+                for (int screen = 0; screen < 2; ++screen) {
+                    int width = 0;
+                    int height = 0;
+                    const auto rgb = process.screen_rgb(screen, width, height);
+                    if (rgb.empty()) {
+                        continue;
+                    }
+                    char name[64];
+                    std::snprintf(name, sizeof name, "frame%06llu_%s.ppm", static_cast<unsigned long long>(frame),
+                                  screen == 0 ? "top" : "bottom");
+                    std::ofstream out(std::filesystem::path(dump) / name, std::ios::binary);
+                    out << "P6\n" << width << ' ' << height << "\n255\n";
+                    out.write(reinterpret_cast<const char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
+                }
+            };
+        }
+
         const auto start = std::chrono::steady_clock::now();
         const mhf::ctr::Stop stop = process.run(max);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -71,6 +106,16 @@ int main(int argc, char** argv) {
         std::printf("ran %llu instructions (%llu interpreted), %llu svcs, in %.3f s\n",
                     static_cast<unsigned long long>(c.instructions), static_cast<unsigned long long>(c.interpreted),
                     static_cast<unsigned long long>(c.svcs), seconds);
+        std::printf("%llu frames, %llu 3D command lists, %zu threads; top screen at 0x%08X\n",
+                    static_cast<unsigned long long>(process.frames()), static_cast<unsigned long long>(process.command_lists()),
+                    process.thread_count(), process.framebuffer(0).address);
+        if (!process.interpreted_entries().empty()) {
+            std::printf("interpreted from %zu places with no recompiled code (hints for 3dsrecomp):", process.interpreted_entries().size());
+            for (const std::uint32_t a : process.interpreted_entries()) {
+                std::printf(" %08X", a);
+            }
+            std::printf("\n");
+        }
         std::printf("pc 0x%08X%s lr 0x%08X sp 0x%08X r0 0x%08X r1 0x%08X r2 0x%08X r3 0x%08X\n", ctx.r[15],
                     ctx.thumb ? " (thumb)" : "", ctx.r[14], ctx.r[13], ctx.r[0], ctx.r[1], ctx.r[2], ctx.r[3]);
         return stop.kind == mhf::ctr::Stop::Kind::Fault ? 1 : 0;

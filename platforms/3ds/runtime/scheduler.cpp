@@ -113,6 +113,14 @@ void Process::sleep_current(std::uint64_t wake_tick) {
 }
 
 void Process::wake() {
+    while (ticks_ >= next_vblank_) {
+        next_vblank_ += kTicksPerSecond * 100 / 5983;
+        vblank();
+    }
+    while (dsp_running_ && ticks_ >= next_audio_frame_) {
+        next_audio_frame_ += kTicksPerSecond * 160 / 32728; // an audio frame: 160 samples at 32728 Hz
+        dsp_frame();
+    }
     std::vector<Object*> pulsed;
     for (auto& [handle, o] : handles_) {
         if (o.type == Object::Type::Timer && o.next_tick != 0 && o.next_tick <= ticks_) {
@@ -170,6 +178,14 @@ std::uint64_t Process::next_event() const {
             at = tick;
         }
     };
+    // The screens refresh whether anyone waits for it or not; with nothing else to come, a run where every thread
+    // waits for ever would otherwise look like one that waits for the next frame.
+    if (gsp_block_ != 0 || hid_block_ != 0) {
+        consider(next_vblank_);
+    }
+    if (dsp_running_) {
+        consider(next_audio_frame_);
+    }
     for (const auto& t : threads_) {
         if (t->state == Thread::State::Waiting) {
             consider(t->wake_tick);

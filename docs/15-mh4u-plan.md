@@ -119,6 +119,13 @@ ConnectToPort("srv:"); the run stops at the first service request, `srv:` comman
 archive), `hid`, `cfg`, `ptm`, `gsp::Gpu` (command lists, framebuffers, interrupts), PICA200 basics.
 *Accept*: the Capcom logo on the top screen.
 
+*Progress 2026-11-03* on Windows: threads and the scheduler, virtual time, service requests, srv:, APT, fs:USER,
+hid, cfg, ptm, ndm, nim, frd, gsp::Gpu (GX commands, display transfers, 60 Hz vertical blanks, framebuffers), dsp::DSP
+(firmware high level, audio frames) and an ARM/Thumb/VFP interpreter for code 3dsrecomp's analysis missed. The
+European 1.0 runs without stopping: 12 billion instructions, 1,894 of them interpreted (91 places, now hints for the
+next build), 63,093 frames, 18 threads, 315,349 3D command lists sent to the GPU. The screens stay black: everything
+is drawn by the PICA200, which comes next.
+
 **M3 — Title screen.** Full PICA200 (shaders, combiners, textures, blending, depth, stencil), both screens, `dsp`
 audio (HLE), `y2r` and Mobiclip videos (FFmpeg's decoder [to check]).
 *Accept*: the intro video and the title screen with music, at full speed.

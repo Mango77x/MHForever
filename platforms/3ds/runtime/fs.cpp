@@ -397,6 +397,19 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
         }
         return true;
     }
+    case 0x084C: { // FormatSaveData(archive id, path..., sizes...): the title's own save data, fresh and empty
+        if (command(1) != kSaveData) {
+            reply_error(id, kInvalidPath);
+            return true;
+        }
+        std::error_code ec;
+        const auto folder = archive_folder(kSaveData, {});
+        std::filesystem::remove_all(folder, ec);
+        std::filesystem::create_directories(folder, ec);
+        trace("fs: FormatSaveData");
+        reply(id, {});
+        return true;
+    }
     case 0x080F: { // FormatThisUserSaveData(sizes...): a fresh, empty save archive
         std::error_code ec;
         const auto folder = archive_folder(kSaveData, {});

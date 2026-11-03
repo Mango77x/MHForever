@@ -18,6 +18,10 @@ add_library(mhf_3ds_runtime STATIC
     runtime/services.cpp
     runtime/scheduler.cpp
     runtime/fs.cpp
+    runtime/system.cpp
+    runtime/gpu.cpp
+    runtime/dsp.cpp
+    runtime/interpreter.cpp
 )
 target_include_directories(mhf_3ds_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime)
 target_link_libraries(mhf_3ds_runtime PUBLIC mhf_3ds_tools ${CMAKE_DL_LIBS})

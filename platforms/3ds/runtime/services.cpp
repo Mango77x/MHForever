@@ -72,6 +72,15 @@ void Process::handle_request(const Object& session) {
         handle_fs(session, id)) {
         return;
     }
+    if (name == "dsp::DSP" && handle_dsp(id)) {
+        return;
+    }
+    if (name == "gsp::Gpu" && handle_gsp(id)) {
+        return;
+    }
+    if (handle_system(name, id)) {
+        return;
+    }
     if (name == "srv:") {
         switch (id) {
         case 0x0001: // RegisterClient

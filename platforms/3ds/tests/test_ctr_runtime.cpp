@@ -30,7 +30,8 @@ constexpr std::size_t kExeFs = kNcch + 0x600;
 constexpr std::uint32_t kText = 0x00100000;
 constexpr std::uint32_t kRo = 0x00101000;
 constexpr std::uint32_t kData = 0x00102000;
-const Bytes kTextBytes = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x01};
+// The last word is an ARM `svc #3` (ExitProcess), which has no recompiled code: the interpreter runs it.
+const Bytes kTextBytes = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0x03, 0x00, 0x00, 0xEF};
 
 // A decrypted cartridge whose executable is one page of text (starting with kTextBytes), one page of ro holding
 // "srv:", and 16 bytes of data; it asks for 80 MiB and was built for a kernel with the linear heap at 0x30000000.
@@ -199,15 +200,17 @@ int main() {
 
         std::vector<std::string> trace;
         process.on_trace = [&](const std::string& line) { trace.push_back(line); };
-        // srv: answers RegisterClient in the command buffer; the run then stops where the hand-written code ends.
+        // srv: answers RegisterClient in the command buffer; past the hand-written code, the interpreter runs the
+        // svc that ends the title.
         const mhf::ctr::Stop stop = process.run(1'000'000);
-        MHF_CHECK(stop.kind == mhf::ctr::Stop::Kind::NoCode);
+        MHF_CHECK(stop.kind == mhf::ctr::Stop::Kind::Exit);
         const std::uint32_t buffer = mhf::ctr::layout::kTlsArea + mhf::ctr::layout::kIpcBuffer;
         MHF_CHECK(process.memory().read32(buffer) == 0x00010040 && process.memory().read32(buffer + 4) == 0);
-        MHF_CHECK(process.context().r[0] == 0 && process.context().r[15] == kText + 12);
+        MHF_CHECK(process.context().r[0] == 0 && process.context().r[15] == kText + 16);
         MHF_CHECK(process.context().r[5] == mhf::ctr::layout::kLinearHeapNew); // what ControlMemory returned
         MHF_CHECK(process.memory().region_at(mhf::ctr::layout::kLinearHeapNew)->name == "linear heap");
-        MHF_CHECK(process.counters().svcs == 3 && process.counters().instructions == 13);
+        MHF_CHECK(process.counters().svcs == 4 && process.counters().instructions == 14);
+        MHF_CHECK(process.counters().interpreted == 1 && process.interpreted_entries().count(kText + 12) == 1);
         MHF_CHECK(trace.size() == 3); // ControlMemory, ConnectToPort and srv:RegisterClient
 
         // Code whose bytes changed in memory never runs.

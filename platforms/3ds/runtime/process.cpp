@@ -43,6 +43,7 @@ Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_
       data_dir_(data_dir.empty() ? std::filesystem::temp_directory_path() / "mhf_3ds_data" : std::move(data_dir)) {
     const auto& exh = image.exheader();
     program_id_ = image.program_id();
+    image_region_ = image.product_code().empty() ? 'E' : image.product_code().back();
     app_memory_ = application_memory(exh.system_mode);
     linear_base_ = exh.kernel_version >= 0x022C ? layout::kLinearHeapNew : layout::kLinearHeapOld;
 
@@ -88,6 +89,9 @@ Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_
     memory_.write8(layout::kSharedPage + 0x05, 1); // original 3DS
 
     memory_.map(layout::kTlsArea, layout::kTlsPages * kPage, true, "thread local storage");
+    memory_.map(layout::kVram, layout::kVramSize, true, "vram");
+    memory_.map(layout::kDspRam, layout::kDspRamSize, true, "dsp memory");
+    next_vblank_ = kTicksPerSecond * 100 / 5983; // the screens refresh at 59.83 Hz
 
     host_ = {host_read8, host_read16, host_read32, host_write8, host_write16, host_write32, host_interpret, host_lookup,
              host_svc};
@@ -118,9 +122,9 @@ Stop Process::run(std::uint64_t max_instructions) {
         const std::uint32_t pc = ctx.r[15] | ctx.thumb;
         const recomp::Code code = code_.lookup(pc);
         if (code == nullptr) {
-            stop(Stop::Kind::NoCode, "no recompiled code at " + hex(pc) + " in thread " + current_->name +
-                                         " (the interpreter arrives later)");
-            break;
+            interpreted_entries_.insert(pc);
+            interpret(end);
+            continue;
         }
         // Run until the next timed event at most, so a sleeping thread or a timer is not late by a whole slice.
         std::uint64_t room = std::min<std::uint64_t>(end - counters_.instructions, kSlice);
@@ -148,6 +152,44 @@ Stop Process::run(std::uint64_t max_instructions) {
         return *stop_;
     }
     return {Stop::Kind::Budget, "ran " + std::to_string(max_instructions) + " instructions"};
+}
+
+void Process::interpret(std::uint64_t end) {
+    recomp::Context& ctx = current_->ctx;
+    // A while at a time, so time and the other threads move on even if the code stays where there is none recompiled.
+    for (int steps = 0; steps < 10000 && !stop_ && counters_.instructions < end; ++steps) {
+        const std::uint32_t pc = ctx.r[15];
+        const bool thumb = ctx.thumb != 0;
+        Interpreter::Result result{};
+        try {
+            result = interpreter_.step(ctx);
+        } catch (const GuestFault& e) {
+            ctx.r[15] = pc;
+            stop(Stop::Kind::Fault, std::string(e.what()) + " (interpreting " + hex(pc) + ")");
+            return;
+        }
+        ++counters_.interpreted;
+        ++counters_.instructions;
+        ++ticks_;
+        if (result == Interpreter::Result::Undefined) {
+            ctx.r[15] = pc;
+            stop(Stop::Kind::NotImplemented, "the interpreter does not know instruction " + hex(interpreter_.undefined_opcode) +
+                                                 " at " + hex(pc) + (thumb ? " (Thumb)" : "") + " in thread " + current_->name);
+            return;
+        }
+        if (result == Interpreter::Result::Svc) {
+            ++counters_.svcs;
+            try {
+                handle_svc(interpreter_.svc);
+            } catch (const GuestFault& e) {
+                stop(Stop::Kind::Fault, std::string(e.what()) + " (in svc " + hex(interpreter_.svc) + ")");
+            }
+            return; // the thread may wait now
+        }
+        if (code_.lookup(ctx.r[15] | ctx.thumb) != nullptr) {
+            return;
+        }
+    }
 }
 
 void Process::stop(Stop::Kind kind, std::string message) {
@@ -241,12 +283,33 @@ void Process::host_write32(recomp::Context* ctx, std::uint32_t address, std::uin
 }
 
 void Process::host_interpret(recomp::Context* ctx, std::uint32_t address, std::uint32_t opcode) {
+    // One instruction the generated code left alone: run it, and send the code back to the host if it branched.
     Process& p = of(ctx);
     ++p.counters_.interpreted;
-    p.stop(Stop::Kind::NotImplemented,
-           "instruction " + hex(opcode) + " at " + hex(address) + " needs the interpreter, which arrives later");
-    ctx->r[15] = address;
-    ctx->exit = recomp::kExitUnwind;
+    const bool thumb = ctx->thumb != 0;
+    Interpreter::Result result{};
+    try {
+        result = p.interpreter_.execute(*ctx, address, opcode, thumb);
+    } catch (const GuestFault& e) {
+        p.stop(Stop::Kind::Fault, std::string(e.what()) + " (interpreting " + hex(address) + ")");
+        ctx->r[15] = address;
+        ctx->exit = recomp::kExitUnwind;
+        return;
+    }
+    if (result == Interpreter::Result::Undefined) {
+        p.stop(Stop::Kind::NotImplemented, "the interpreter does not know instruction " + hex(opcode) + " at " + hex(address));
+        ctx->r[15] = address;
+        ctx->exit = recomp::kExitUnwind;
+        return;
+    }
+    if (result == Interpreter::Result::Svc) {
+        ctx->svc = p.interpreter_.svc;
+        ctx->exit = recomp::kExitSvc;
+        return;
+    }
+    if (ctx->r[15] != address + (thumb ? 2u : 4u) || (ctx->thumb != 0) != thumb) {
+        ctx->exit = recomp::kExitUnwind;
+    }
 }
 
 recomp::Code Process::host_lookup(recomp::Context* ctx, std::uint32_t address) {

@@ -311,6 +311,45 @@ void Process::handle_svc(std::uint32_t number) {
         r[1] = handle;
         return;
     }
+    case 0x1F: { // MapMemoryBlock(handle, address, my permission, other permission)
+        Object* o = object(r[0]);
+        if (o == nullptr || o->type != Object::Type::MemoryBlock) {
+            r[0] = kInvalidHandle;
+            return;
+        }
+        if (o->address != 0 && o->name.rfind("shared", 0) != 0) {
+            // A block the title made from its own memory: it is already where the title put it.
+            trace(format("svc MapMemoryBlock(%s at 0x%08X) on the title's own memory", o->name.c_str(), r[1]));
+            r[0] = kSuccess;
+            return;
+        }
+        // A block a service shares: where the title asks, or the next free place in the shared memory region.
+        std::uint32_t address = r[1];
+        if (address == 0) {
+            address = shared_next_;
+            shared_next_ += o->size;
+        }
+        try {
+            memory_.map(address, o->size, true, o->name);
+        } catch (const std::exception& e) {
+            trace(std::string("  ") + e.what());
+            r[0] = kInvalidAddress;
+            return;
+        }
+        o->address = address;
+        trace(format("svc MapMemoryBlock(%s) at 0x%08X, 0x%X bytes", o->name.c_str(), address, o->size));
+        r[0] = kSuccess;
+        return;
+    }
+    case 0x20: { // UnmapMemoryBlock(handle, address)
+        Object* o = object(r[0]);
+        if (o != nullptr && o->type == Object::Type::MemoryBlock && o->name.rfind("shared", 0) == 0 && o->address == r[1]) {
+            memory_.unmap(r[1]);
+            o->address = 0;
+        }
+        r[0] = kSuccess;
+        return;
+    }
     case 0x21: { // CreateAddressArbiter -> handle
         const std::uint32_t handle = new_handle(Object::Type::AddressArbiter, "address arbiter");
         trace(format("svc CreateAddressArbiter -> 0x%X", handle));
