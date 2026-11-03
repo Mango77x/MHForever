@@ -1,4 +1,5 @@
-# Nintendo 3DS platform (docs/15-mh4u-plan.md). M0: reading the player's decrypted image; the runtime comes later.
+# Nintendo 3DS platform (docs/15-mh4u-plan.md). M0: reading the player's decrypted image. M1: the runtime that runs
+# 3dsrecomp's code, up to the first request to a system service.
 
 add_library(mhf_3ds_tools STATIC tools/ctr_image.cpp)
 target_include_directories(mhf_3ds_tools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools)
@@ -9,10 +10,31 @@ add_executable(mhf_3ds_info tools/info_main.cpp)
 target_link_libraries(mhf_3ds_info PRIVATE mhf_3ds_tools)
 mhf_target_warnings(mhf_3ds_info)
 
+add_library(mhf_3ds_runtime STATIC
+    runtime/guest_memory.cpp
+    runtime/code_library.cpp
+    runtime/process.cpp
+    runtime/kernel.cpp
+)
+target_include_directories(mhf_3ds_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime)
+target_link_libraries(mhf_3ds_runtime PUBLIC mhf_3ds_tools ${CMAKE_DL_LIBS})
+mhf_target_warnings(mhf_3ds_runtime)
+
+# Developer tool: runs a title's recompiled code (a library 3dsrecomp built) until the runtime cannot go further.
+add_executable(mhf_3ds_run runtime/run_main.cpp)
+target_link_libraries(mhf_3ds_run PRIVATE mhf_3ds_runtime)
+mhf_target_warnings(mhf_3ds_run)
+
 if(MHF_BUILD_TESTS)
     add_executable(test_ctr_image tests/test_ctr_image.cpp)
     target_include_directories(test_ctr_image PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_ctr_image PRIVATE mhf_3ds_tools)
     mhf_target_warnings(test_ctr_image)
     add_test(NAME ctr_image COMMAND test_ctr_image)
+
+    add_executable(test_ctr_runtime tests/test_ctr_runtime.cpp)
+    target_include_directories(test_ctr_runtime PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_ctr_runtime PRIVATE mhf_3ds_runtime)
+    mhf_target_warnings(test_ctr_runtime)
+    add_test(NAME ctr_runtime COMMAND test_ctr_runtime)
 endif()

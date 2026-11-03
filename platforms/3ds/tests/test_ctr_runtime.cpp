@@ -1,0 +1,246 @@
+// The 3DS runtime of M1 (docs/15-mh4u-plan.md): guest memory, the recompiled code's tables, the loader and the
+// kernel's first svcs. The "recompiled code" here is written by hand, doing what generated code does at an svc.
+
+#include "code_library.hpp"
+#include "ctr_image.hpp"
+#include "guest_memory.hpp"
+#include "process.hpp"
+
+#include "check.hpp"
+
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using mhf::ctr::recomp::Context;
+using Bytes = std::vector<std::uint8_t>;
+
+void put32(Bytes& b, std::size_t at, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) {
+        b[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
+    }
+}
+
+constexpr std::size_t kNcch = 0x200;
+constexpr std::size_t kExeFs = kNcch + 0x600;
+constexpr std::uint32_t kText = 0x00100000;
+constexpr std::uint32_t kRo = 0x00101000;
+constexpr std::uint32_t kData = 0x00102000;
+const Bytes kTextBytes = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x01};
+
+// A decrypted cartridge whose executable is one page of text (starting with kTextBytes), one page of ro holding
+// "srv:", and 16 bytes of data; it asks for 80 MiB and was built for a kernel with the linear heap at 0x30000000.
+Bytes build_title() {
+    Bytes b(kExeFs + 0x2400, 0);
+    std::memcpy(b.data() + 0x100, "NCSD", 4);
+    put32(b, 0x120, 1);
+    put32(b, 0x124, static_cast<std::uint32_t>((b.size() - kNcch) / 0x200));
+    std::memcpy(b.data() + kNcch + 0x100, "NCCH", 4);
+    put32(b, kNcch + 0x118, 0x00FF3D00);
+    put32(b, kNcch + 0x11C, 0x00040000);
+    put32(b, kNcch + 0x180, 0x400);
+    b[kNcch + 0x18F] = 0x04;
+    put32(b, kNcch + 0x1A0, 3);
+    put32(b, kNcch + 0x1A4, 0x12);
+
+    const std::size_t exh = kNcch + 0x200;
+    put32(b, exh + 0x10, kText);
+    put32(b, exh + 0x14, 1);
+    put32(b, exh + 0x18, 0x10);
+    put32(b, exh + 0x1C, 0x4000);
+    put32(b, exh + 0x20, kRo);
+    put32(b, exh + 0x24, 1);
+    put32(b, exh + 0x28, 5);
+    put32(b, exh + 0x30, kData);
+    put32(b, exh + 0x34, 1);
+    put32(b, exh + 0x38, 0x10);
+    put32(b, exh + 0x3C, 0x20);
+    b[exh + 0x20E] = 0x30;          // memory mode 3: 80 MiB
+    put32(b, exh + 0x370, 0xFC00022C); // kernel 2.44
+
+    std::memcpy(b.data() + kExeFs, ".code", 5);
+    put32(b, kExeFs + 12, 0x2010);
+    std::memcpy(b.data() + kExeFs + 0x200, kTextBytes.data(), kTextBytes.size());
+    std::memcpy(b.data() + kExeFs + 0x200 + 0x1000, "srv:", 5);
+    return b;
+}
+
+// Hand-written "recompiled" functions. Each charges the budget, sets r15 after its svc, and returns when the host's
+// svc callback leaves the svc to the host's loop, as generated code does.
+void boot_commit(Context* c) { // ControlMemory(commit | linear, size 0x1000)
+    c->budget -= 6;
+    c->r[0] = 0x10003;
+    c->r[1] = 0;
+    c->r[2] = 0;
+    c->r[3] = 0x1000;
+    c->r[4] = 3;
+    c->r[15] = kText + 4;
+    c->host->svc(c, 0x01);
+}
+
+void boot_connect(Context* c) { // ConnectToPort("srv:")
+    c->budget -= 3;
+    c->r[5] = c->r[1];
+    c->r[1] = kRo;
+    c->r[15] = kText + 8;
+    c->host->svc(c, 0x2D);
+}
+
+void boot_request(Context* c) { // SendSyncRequest with srv:'s first command, written through the page table
+    c->budget -= 4;
+    c->r[0] = c->r[1];
+    const std::uint32_t buffer = c->tls + 0x80;
+    const std::uint32_t header = 0x00010002;
+    std::memcpy(c->write_pages[buffer >> 12] + (buffer & 0xFFF), &header, 4);
+    c->r[15] = kText + 12;
+    c->host->svc(c, 0x32);
+}
+
+void needs_interpreter(Context* c) {
+    c->budget -= 1;
+    c->host->interpret(c, kText, 0xEE000000);
+}
+
+void writes_text(Context* c) { // the page table has no write pointer for text, so the write goes to the host
+    c->budget -= 1;
+    c->host->write32(c, kText, 0);
+    c->r[15] = kText + 4;
+}
+
+std::uint64_t fnv1a(const Bytes& bytes) {
+    std::uint64_t hash = 0xCBF29CE484222325ull;
+    for (const std::uint8_t b : bytes) {
+        hash = (hash ^ b) * 0x100000001B3ull;
+    }
+    return hash;
+}
+
+void test_memory() {
+    mhf::ctr::GuestMemory m;
+    m.map(0x10000, 0x2000, true, "rw");
+    m.map(0x20000, 0x1000, false, "ro");
+    MHF_CHECK(m.read_pages()[0x10] != nullptr && m.write_pages()[0x10] != nullptr);
+    MHF_CHECK(m.read_pages()[0x20] != nullptr && m.write_pages()[0x20] == nullptr);
+    MHF_CHECK(m.read_pages()[0x30] == nullptr);
+    m.write32(0x10FFE, 0xA1B2C3D4); // across two pages
+    MHF_CHECK(m.read32(0x10FFE) == 0xA1B2C3D4 && m.read8(0x11000) == 0xB2);
+    m.write32(0x20000, 7); // the host may fill a read-only page
+    MHF_CHECK(m.read32(0x20000) == 7);
+    bool faulted = false;
+    try {
+        const std::uint32_t v = 1;
+        m.guest_write(0x20000, &v, 4);
+    } catch (const mhf::ctr::GuestFault& e) {
+        faulted = e.address() == 0x20000;
+    }
+    MHF_CHECK(faulted);
+    faulted = false;
+    try {
+        (void)m.read32(0x30000);
+    } catch (const mhf::ctr::GuestFault&) {
+        faulted = true;
+    }
+    MHF_CHECK(faulted);
+    bool overlap = false;
+    try {
+        m.map(0x11000, 0x1000, true, "again");
+    } catch (const std::invalid_argument&) {
+        overlap = true;
+    }
+    MHF_CHECK(overlap);
+    m.protect(0x20000, true);
+    MHF_CHECK(m.write_pages()[0x20] != nullptr);
+    m.unmap(0x10000);
+    MHF_CHECK(m.read_pages()[0x10] == nullptr && !m.region_at(0x10000).has_value());
+    MHF_CHECK(m.region_at(0x20800).has_value() && m.region_at(0x20800)->name == "ro");
+}
+
+} // namespace
+
+int main() {
+    test_memory();
+
+    const auto path = std::filesystem::temp_directory_path() / "mhf_test_ctr_runtime.cci";
+    {
+        const Bytes title = build_title();
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(title.data()),
+                                                     static_cast<std::streamsize>(title.size()));
+    }
+    {
+        mhf::ctr::CtrImage image{path};
+        MHF_CHECK(image.exheader().system_mode == 3 && image.exheader().kernel_version == 0x022C);
+
+        // Boot: three svcs, then the first service request stops the run.
+        using namespace mhf::ctr::recomp;
+        const Entry entries[] = {{kText, boot_commit}, {kText + 4, boot_connect}, {kText + 8, boot_request}};
+        const Piece pieces[] = {{kText, kText + 16, fnv1a(kTextBytes)}};
+        const Origin functions[] = {{0, 1, kText}};
+        const Run runs[] = {{0, 1}};
+        const std::uint32_t owners[] = {0, 0, 0};
+        std::uint8_t stale[1] = {};
+        std::uint32_t starts[1] = {};
+        const Origins origins{1, 1, pieces, functions, runs, owners, stale, starts};
+        mhf::ctr::CodeLibrary code{{5, 5, 3, entries, 0, nullptr, &origins}};
+        MHF_CHECK(code.lookup(kText + 4) == boot_connect && code.lookup(kText + 2) == nullptr);
+
+        mhf::ctr::Process process{image, code};
+        MHF_CHECK(process.app_memory() == 80u << 20);
+        MHF_CHECK(process.linear_heap() == mhf::ctr::layout::kLinearHeapNew);
+        MHF_CHECK(process.memory().read32(kText) == 0x44332211);
+        MHF_CHECK(process.memory().read_string(kRo, 8) == "srv:");
+        MHF_CHECK(process.memory().region_at(kData + 0x2F)->writable); // bss follows data
+        MHF_CHECK(process.memory().read32(mhf::ctr::layout::kConfigMemory + 0x40) == 80u << 20);
+        MHF_CHECK(process.context().r[13] == mhf::ctr::layout::kStackTop && process.context().r[15] == kText);
+        MHF_CHECK(code.check(process.memory()) == 0 && starts[0] == kText);
+
+        std::vector<std::string> trace;
+        process.on_trace = [&](const std::string& line) { trace.push_back(line); };
+        const mhf::ctr::Stop stop = process.run(1'000'000);
+        MHF_CHECK(stop.kind == mhf::ctr::Stop::Kind::ServiceCall);
+        MHF_CHECK(stop.message.find("port srv:") != std::string::npos);
+        MHF_CHECK(stop.message.find("command 0x0001") != std::string::npos);
+        MHF_CHECK(process.context().r[5] == mhf::ctr::layout::kLinearHeapNew); // what ControlMemory returned
+        MHF_CHECK(process.memory().region_at(mhf::ctr::layout::kLinearHeapNew)->name == "linear heap");
+        MHF_CHECK(process.counters().svcs == 3 && process.counters().instructions == 13);
+        MHF_CHECK(trace.size() == 2); // ControlMemory and ConnectToPort
+
+        // Code whose bytes changed in memory never runs.
+        process.memory().write8(kText + 3, 0);
+        MHF_CHECK(code.check(process.memory()) == 1 && stale[0] == 1 && starts[0] == kNoStart);
+        MHF_CHECK(code.lookup(kText) == nullptr);
+    }
+    {
+        // An instruction left to the interpreter, and a write to text, each stop the run and say why.
+        mhf::ctr::CtrImage image{path};
+        using namespace mhf::ctr::recomp;
+        const Entry interpret[] = {{kText, needs_interpreter}};
+        mhf::ctr::CodeLibrary code{{5, 0, 1, interpret, 0, nullptr, nullptr}};
+        mhf::ctr::Process process{image, code};
+        const mhf::ctr::Stop stop = process.run(1000);
+        MHF_CHECK(stop.kind == mhf::ctr::Stop::Kind::NotImplemented && process.counters().interpreted == 1);
+        MHF_CHECK(stop.message.find("0xEE000000") != std::string::npos);
+
+        const Entry write[] = {{kText, writes_text}};
+        mhf::ctr::CodeLibrary code2{{5, 0, 1, write, 0, nullptr, nullptr}};
+        mhf::ctr::Process process2{image, code2};
+        MHF_CHECK(process2.run(1000).kind == mhf::ctr::Stop::Kind::Fault);
+        MHF_CHECK(process2.memory().read32(kText) == 0x44332211);
+        MHF_CHECK(process2.run(1000).kind == mhf::ctr::Stop::Kind::Fault); // a stopped process stays stopped
+    }
+    {
+        // Code for another version of the interface is refused.
+        bool refused = false;
+        try {
+            mhf::ctr::CodeLibrary code{{6, 0, 0, nullptr, 0, nullptr, nullptr}};
+        } catch (const std::runtime_error&) {
+            refused = true;
+        }
+        MHF_CHECK(refused);
+    }
+    std::filesystem::remove(path);
+    return mhf::test::finish("ctr_runtime");
+}

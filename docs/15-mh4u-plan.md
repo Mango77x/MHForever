@@ -108,6 +108,12 @@ executable or the pinned 3dsrecomp change, since a full build takes 25 minutes. 
 tables, `svc`, lookups for indirect jumps, and an ARM/Thumb/VFP interpreter for the 0.07% the code hands back. A 3DS
 homebrew test set (devkitARM/libctru), like `homebrew/` for the PSP, starts here.
 *Accept*: the program links; the entry point runs until the first service call; what goes to the interpreter is counted.
+*Done 2026-11-03* on Windows, with two changes to the order: the runtime loads the library 3dsrecomp builds at run
+time (`mhf_3ds_run <image> --code <library>`), and linking the generated code into the program moves to M7, where a
+release needs it; the interpreter waits until the game first hands an instruction over (none so far). On the European
+1.0: all 43,706 functions match the executable as our loader lays it out; 636,691 instructions run as recompiled code,
+none interpreted; the svcs on the way are CreateAddressArbiter, GetProcessInfo (the linear heap's offset) and
+ConnectToPort("srv:"); the run stops at the first service request, `srv:` command 0x0001 (RegisterClient).
 
 **M2 — First picture.** Kernel (threads, events, mutexes, shared memory, timers), `srv`, `APT`, `fs` (RomFS, save
 archive), `hid`, `cfg`, `ptm`, `gsp::Gpu` (command lists, framebuffers, interrupts), PICA200 basics.

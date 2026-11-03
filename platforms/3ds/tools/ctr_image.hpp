@@ -34,6 +34,12 @@ public:
         Segment data;
         std::uint32_t bss_size{};
         std::uint32_t stack_size{};
+        // From the access control info: the memory mode (0 = 64 MiB for the application, 2 = 96, 3 = 80, 4 = 72,
+        // 5 = 32), the kernel version the title was built for (which places the linear heap) and the main thread's
+        // priority.
+        std::uint8_t system_mode{};
+        std::uint16_t kernel_version{};
+        std::uint8_t main_thread_priority{};
     };
 
     struct ExeFsFile {

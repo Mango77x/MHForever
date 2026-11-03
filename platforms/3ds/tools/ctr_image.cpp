@@ -152,6 +152,15 @@ CtrImage::CtrImage(const std::filesystem::path& path) : file_(path, std::ios::bi
     exheader_.ro = read_segment(exh.data() + 0x20);
     exheader_.data = read_segment(exh.data() + 0x30);
     exheader_.bss_size = read_le32(exh.data() + 0x3C);
+    // Access control info, from 0x200: the ARM11 local capabilities, then 28 kernel capability descriptors at 0x370.
+    exheader_.system_mode = static_cast<std::uint8_t>(exh[0x20E] >> 4);
+    exheader_.main_thread_priority = exh[0x20F];
+    for (std::uint32_t i = 0; i < 28; ++i) {
+        const std::uint32_t desc = read_le32(exh.data() + 0x370 + i * 4);
+        if ((desc >> 25) == 0x7E) { // 0b1111110: the kernel release version
+            exheader_.kernel_version = static_cast<std::uint16_t>(desc);
+        }
+    }
 
     read_exefs(ncch, header);
     read_romfs(ncch, header);
