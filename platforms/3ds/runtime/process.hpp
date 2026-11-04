@@ -243,6 +243,30 @@ private:
     std::uint64_t next_audio_frame_{};
     std::uint16_t dsp_frames_{};
 
+    // y2r:u (y2r.cpp): the video colour converter.
+    struct Y2r {
+        struct Buffer {
+            std::uint32_t address{};
+            std::uint16_t transfer{};
+            std::uint16_t gap{};
+        };
+        std::uint32_t input_format{};
+        std::uint32_t output_format{};
+        std::uint32_t rotation{};
+        bool tiled{};
+        std::uint32_t line_width{};
+        std::uint32_t lines{};
+        std::array<std::int32_t, 8> coefficients{0x100, 0x166, 0xB6, 0x58, 0x1C5, -0x166F, 0x10EE, -0x1C5B};
+        std::uint32_t standard{};
+        std::uint32_t alpha{0xFF};
+        Buffer y, u, v, yuyv, output;
+        std::uint32_t event{};
+    };
+    bool handle_y2r(std::uint16_t id);
+    void y2r_gather(const Y2r::Buffer& from, std::size_t count, std::uint32_t width, std::vector<std::uint8_t>& out);
+    void y2r_convert();
+    Y2r y2r_;
+
     char image_region_{}; // the last letter of the title's product code
     std::uint32_t hid_block_{};
     std::array<std::uint32_t, 5> hid_events_{};

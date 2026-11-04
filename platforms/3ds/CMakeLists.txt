@@ -22,6 +22,7 @@ add_library(mhf_3ds_runtime STATIC
     runtime/gpu.cpp
     runtime/dsp.cpp
     runtime/interpreter.cpp
+    runtime/y2r.cpp
     gpu/pica.cpp
     gpu/pica_shader.cpp
     gpu/pica_raster.cpp
@@ -35,6 +36,13 @@ mhf_target_warnings(mhf_3ds_runtime)
 add_executable(mhf_3ds_run runtime/run_main.cpp)
 target_link_libraries(mhf_3ds_run PRIVATE mhf_3ds_runtime)
 mhf_target_warnings(mhf_3ds_run)
+
+# Developer tool: the same in a window, with both screens and a controller, the keyboard and the mouse.
+if(MHF_WITH_SDL)
+    add_executable(mhf_3ds_play runtime/play_main.cpp)
+    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_core_host)
+    mhf_target_warnings(mhf_3ds_play)
+endif()
 
 if(MHF_BUILD_TESTS)
     add_executable(test_ctr_image tests/test_ctr_image.cpp)
