@@ -247,6 +247,25 @@ private:
     std::uint64_t next_audio_frame_{};
     std::uint16_t dsp_frames_{};
 
+    // ir:USER (ir.cpp): the Circle Pad Pro.
+    struct Ir {
+        std::uint32_t block{};
+        bool shared{};
+        std::uint32_t size{}, slots{}, begin{}, end{}, count{};
+        bool connected{};
+        std::uint64_t period{};
+        std::uint64_t next_report{};
+        std::array<std::uint32_t, 3> events{}; // received, sent, connection status
+    };
+    bool handle_ir(std::uint16_t id);
+    void ir_write(const void* bytes, std::uint32_t size, std::uint32_t offset);
+    void ir_write8(std::uint8_t value, std::uint32_t offset);
+    void ir_signal(std::size_t event);
+    void ir_receive_info();
+    void ir_receive(const std::vector<std::uint8_t>& payload);
+    void ir_report();
+    Ir ir_;
+
     // y2r:u (y2r.cpp): the video colour converter.
     struct Y2r {
         struct Buffer {
@@ -291,6 +310,10 @@ public:
         bool touching{};
         std::uint16_t touch_x{};
         std::uint16_t touch_y{};
+        float c_stick_x{}; // the Circle Pad Pro's stick and buttons
+        float c_stick_y{};
+        bool zl{};
+        bool zr{};
     };
     Input input;
 

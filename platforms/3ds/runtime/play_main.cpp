@@ -109,6 +109,8 @@ int main(int argc, char** argv) {
             process.input.buttons = buttons(pad);
             process.input.circle_x = pad.left_x;
             process.input.circle_y = -pad.left_y;
+            process.input.c_stick_x = pad.right_x;
+            process.input.c_stick_y = -pad.right_y;
             for (const auto& e : host.take_mouse_events()) {
                 const int x = static_cast<int>(e.x * kWidth) - kBottomLeft;
                 const int y = static_cast<int>(e.y * kHeight) - 240;

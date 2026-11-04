@@ -72,6 +72,9 @@ void Process::handle_request(const Object& session) {
         handle_fs(session, id)) {
         return;
     }
+    if (name == "ir:USER" && handle_ir(id)) {
+        return;
+    }
     if (name == "y2r:u" && handle_y2r(id)) {
         return;
     }

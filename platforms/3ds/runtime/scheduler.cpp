@@ -117,6 +117,7 @@ void Process::wake() {
         next_vblank_ += kTicksPerSecond * 100 / 5983;
         vblank();
     }
+    ir_report();
     while (dsp_running_ && ticks_ >= next_audio_frame_) {
         next_audio_frame_ += kTicksPerSecond * 160 / 32728; // an audio frame: 160 samples at 32728 Hz
         dsp_frame();
@@ -191,6 +192,9 @@ std::uint64_t Process::next_event() const {
     }
     if (dsp_running_) {
         consider(next_audio_frame_);
+    }
+    if (ir_.connected && ir_.period != 0) {
+        consider(ir_.next_report);
     }
     for (const auto& t : threads_) {
         if (t->state == Thread::State::Waiting) {

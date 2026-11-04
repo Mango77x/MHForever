@@ -23,6 +23,7 @@ add_library(mhf_3ds_runtime STATIC
     runtime/dsp.cpp
     runtime/interpreter.cpp
     runtime/y2r.cpp
+    runtime/ir.cpp
     gpu/pica.cpp
     gpu/pica_shader.cpp
     gpu/pica_raster.cpp
