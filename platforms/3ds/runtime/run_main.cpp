@@ -1,9 +1,10 @@
 // mhf_3ds_run: runs a title's recompiled code on our 3DS runtime, for developers (docs/15-mh4u-plan.md, M1).
 //
 //   mhf_3ds_run <image> --code <library> [--data <folder>] [--max <instructions>] [--quiet]
-//               [--dump <folder> [--every <frames>]]
+//               [--dump <folder> [--every <frames>]] [--press-a <frames>]
 //
-// --dump writes what both screens show, every 60 frames unless --every says otherwise, as PPM pictures.
+// --dump writes what both screens show, every 60 frames unless --every says otherwise, as PPM pictures. --press-a
+// holds the A button for 10 frames every so many frames, to answer what a title asks with nobody there.
 //
 // <library> is what 3dsrecomp built from the same image. The run stops where the runtime does not go yet, and says
 // where and why.
@@ -28,6 +29,7 @@ int main(int argc, char** argv) {
     std::uint64_t max = 2'000'000'000ull;
     std::string dump;
     std::uint64_t every = 60;
+    std::uint64_t press_a = 0;
     bool quiet = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -39,6 +41,8 @@ int main(int argc, char** argv) {
             dump = argv[++i];
         } else if (arg == "--every" && i + 1 < argc) {
             every = std::max<std::uint64_t>(1, std::strtoull(argv[++i], nullptr, 0));
+        } else if (arg == "--press-a" && i + 1 < argc) {
+            press_a = std::strtoull(argv[++i], nullptr, 0);
         } else if (arg == "--data" && i + 1 < argc) {
             data_path = argv[++i];
         } else if (arg == "--quiet") {
@@ -76,8 +80,13 @@ int main(int argc, char** argv) {
 
         if (!dump.empty()) {
             std::filesystem::create_directories(dump);
+        }
+        if (!dump.empty() || press_a != 0) {
             process.on_frame = [&](std::uint64_t frame) {
-                if (frame % every != 0) {
+                if (press_a != 0) {
+                    process.input.buttons = frame % press_a < 10 ? 1 : 0;
+                }
+                if (dump.empty() || frame % every != 0) {
                     return;
                 }
                 for (int screen = 0; screen < 2; ++screen) {

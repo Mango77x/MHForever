@@ -119,15 +119,20 @@ ConnectToPort("srv:"); the run stops at the first service request, `srv:` comman
 archive), `hid`, `cfg`, `ptm`, `gsp::Gpu` (command lists, framebuffers, interrupts), PICA200 basics.
 *Accept*: the Capcom logo on the top screen.
 
-*Progress 2026-11-03* on Windows: threads and the scheduler, virtual time, service requests, srv:, APT, fs:USER,
-hid, cfg, ptm, ndm, nim, frd, gsp::Gpu (GX commands, display transfers, 60 Hz vertical blanks, framebuffers), dsp::DSP
-(firmware high level, audio frames) and an ARM/Thumb/VFP interpreter for code 3dsrecomp's analysis missed. The
-European 1.0 runs without stopping: 12 billion instructions, 1,894 of them interpreted (91 places, now hints for the
-next build), 63,093 frames, 18 threads, 315,349 3D command lists sent to the GPU. The screens stay black: everything
-is drawn by the PICA200, which comes next.
+*Done 2026-11-04* on Windows: the Capcom logo on the top screen, drawn by our own runtime from the recompiled code of
+the European 1.0, with no emulator. On the way: threads and the scheduler, virtual time, service requests, srv:, APT,
+fs:USER, hid, cfg, ptm, ndm, nim, frd, gsp::Gpu (GX commands, display transfers, 59.83 Hz vertical blanks), dsp::DSP
+(firmware high level, audio frames counted but not played), an ARM/Thumb/VFP interpreter for what 3dsrecomp's analysis
+missed (1,894 instructions in 12 billion), and the PICA200 in software (`platforms/3ds/gpu`): command lists, vertex and
+geometry shaders, textures, the procedural texture, combiners, tests and blending. With the A button pressed by
+`mhf_3ds_run --press-a`, the game shows its opening picture, answers "Create extra data on the SD card?", writes that
+data, shows the Capcom logo and the Felynes' loading picture, and stops at `y2r`, for its first video.
+Not drawn yet: fragment lighting, fog and mipmaps. The software GPU is far too slow to play: pictures are dumped to
+files, there is no window yet.
 
-**M3 — Title screen.** Full PICA200 (shaders, combiners, textures, blending, depth, stencil), both screens, `dsp`
-audio (HLE), `y2r` and Mobiclip videos (FFmpeg's decoder [to check]).
+**M3 — Title screen.** A window with both screens and input, the GPU fast enough to watch (OpenGL, as G2 says), the rest
+of the PICA200 (fragment lighting, fog, mipmaps), `dsp` audio played, and `y2r` for the videos: the game decodes its
+Mobiclip video itself and asks `y2r` to convert the colors.
 *Accept*: the intro video and the title screen with music, at full speed.
 
 **M4 — Into the village.** Saves (create, save, load; import from Checkpoint/JKSM backups) and the SD card's extra data

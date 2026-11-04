@@ -427,6 +427,48 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
         reply(id, {});
         return true;
     }
+    case 0x0852: { // DeleteExtSaveData(media type, id, ...)
+        std::error_code ec;
+        std::filesystem::remove_all(archive_folder(kExtSaveData, {command(1), command(2), command(3)}), ec);
+        trace(format("fs: DeleteExtSaveData(%08X%08X)", command(3), command(2)));
+        reply(id, {});
+        return true;
+    }
+    case 0x0805:   // RenameFile(transaction, source archive, type, size, destination archive, type, size, paths)
+    case 0x080A: { // RenameDirectory
+        const auto a = fs_archives_.find(u64(2));
+        const auto from = text_path(command(4), command(5), command(11));
+        const auto to = text_path(command(8), command(9), command(13));
+        std::error_code ec;
+        if (a == fs_archives_.end() || !from || !to) {
+            reply_error(id, kInvalidPath);
+            return true;
+        }
+        std::filesystem::rename(a->second.host / *from, a->second.host / *to, ec);
+        trace(format("fs: rename %s to %s -> %s", from->c_str(), to->c_str(), ec ? "failed" : "done"));
+        ec ? reply_error(id, kFileNotFound) : reply(id, {});
+        return true;
+    }
+    case 0x0806:   // DeleteDirectory(transaction, archive, path type, path size, path)
+    case 0x0807: { // DeleteDirectoryRecursively
+        const auto a = fs_archives_.find(u64(2));
+        const auto path = text_path(command(4), command(5), command(7));
+        std::error_code ec;
+        if (a == fs_archives_.end() || !path) {
+            reply_error(id, kInvalidPath);
+            return true;
+        }
+        std::filesystem::remove_all(a->second.host / *path, ec);
+        reply(id, {});
+        return true;
+    }
+    case 0x086E: // SetThisSaveDataSecureValue(slot, value)
+        trace("fs: SetThisSaveDataSecureValue");
+        reply(id, {});
+        return true;
+    case 0x086F: // GetThisSaveDataSecureValue(slot) -> exists, a value, and that it need not match
+        reply(id, {0, 1, 0, 0});
+        return true;
     case 0x0812: { // GetFreeBytes(archive) -> plenty
         const std::uint64_t free = 512ull << 20;
         reply(id, {static_cast<std::uint32_t>(free), static_cast<std::uint32_t>(free >> 32)});
