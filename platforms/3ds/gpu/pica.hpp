@@ -36,6 +36,21 @@ public:
 
     struct Emitter;
 
+    // An instruction's operands, worked out once from its descriptor rather than for every vertex.
+    struct Operand {
+        std::uint8_t file{};     // inputs, temporaries, uniforms
+        std::uint8_t index{};
+        std::uint8_t relative{}; // 0, or which address register plus one
+        bool plain{};            // no swizzle and no sign to apply
+        bool negate{};
+        std::array<std::uint8_t, 4> swizzle{};
+    };
+    struct Decoded {
+        Operand a, b, c;
+        std::uint8_t dest{};
+        std::uint8_t mask{};
+    };
+
     // One shader unit: its program, operand descriptors and uniforms (pica_shader.cpp).
     struct ShaderUnit {
         std::array<std::uint32_t, 512> program{};
@@ -50,7 +65,10 @@ public:
         std::uint32_t float_words{};
         bool float_wide{};
         std::array<std::uint32_t, 4> float_staging{};
+        std::shared_ptr<const std::vector<Decoded>> decoded; // shared between the copies of a program waiting to run
 
+        // Before running, once the program and descriptors are in.
+        void decode();
         void upload_float(std::uint32_t word);
         void configure(std::uint32_t offset, std::uint32_t value); // a write to the unit's block of registers
         // Runs the program over `input`, leaving the output registers in `output`. A geometry shader also fills
@@ -188,6 +206,10 @@ public:
 
     // Runs `work(i)` for every i below `count`, over all the cores, and returns once all are done (pica_raster.cpp).
     static void parallel(int count, const std::function<void(int)>& work);
+    // The same on the other cores while this thread goes on; parallel_end() takes what is left and waits for the rest.
+    // `work` has to live until then.
+    static void parallel_begin(int count, const std::function<void(int)>& work);
+    static void parallel_end();
 
     // Pictures between guest memory and RGBA bytes with the bottom row first (pica_raster.cpp). Depth buffers go to words
     // of depth over stencil, as OpenGL's 24_8 keeps them.

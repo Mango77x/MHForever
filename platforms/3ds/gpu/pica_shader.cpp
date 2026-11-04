@@ -2,9 +2,13 @@
 
 #include "pica.hpp"
 
+#define XXH_INLINE_ALL
+#include <xxhash.h>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <unordered_map>
 
 namespace mhf::ctr {
 
@@ -104,14 +108,82 @@ void Pica::ShaderUnit::configure(std::uint32_t offset, std::uint32_t value) {
     } else if (offset == 0x1B) {
         program_index = value & 0x1FF;
     } else if (offset >= 0x1C && offset <= 0x23) {
-        program[program_index & 0x1FF] = value;
+        if (program[program_index & 0x1FF] != value) {
+            program[program_index & 0x1FF] = value;
+            decoded.reset();
+        }
         ++program_index;
     } else if (offset == 0x25) {
         descriptor_index = value & 0x7F;
     } else if (offset >= 0x26 && offset <= 0x2D) {
-        descriptors[descriptor_index & 0x7F] = value;
+        if (descriptors[descriptor_index & 0x7F] != value) {
+            descriptors[descriptor_index & 0x7F] = value;
+            decoded.reset();
+        }
         ++descriptor_index;
     }
+}
+
+namespace {
+
+Pica::Operand operand_of(std::uint32_t reg, std::uint32_t index, std::uint32_t descriptor, std::uint32_t shift) {
+    Pica::Operand o;
+    o.file = reg < 0x10 ? 0 : reg < 0x20 ? 1 : 2;
+    o.index = static_cast<std::uint8_t>(reg < 0x10 ? reg : reg < 0x20 ? reg - 0x10 : reg - 0x20);
+    o.relative = o.file == 2 ? static_cast<std::uint8_t>(index) : 0;
+    const std::uint32_t pattern = descriptor >> shift & 0xFF;
+    for (std::uint32_t i = 0; i < 4; ++i) {
+        o.swizzle[i] = static_cast<std::uint8_t>(pattern >> (6 - i * 2) & 3);
+    }
+    o.negate = (descriptor >> (shift - 1) & 1) != 0;
+    o.plain = !o.negate && pattern == 0x1B;
+    return o;
+}
+
+} // namespace
+
+void Pica::ShaderUnit::decode() {
+    if (decoded != nullptr) {
+        return;
+    }
+    // Titles load the same few programs over and over.
+    static thread_local std::unordered_map<std::uint64_t, std::shared_ptr<const std::vector<Decoded>>> known;
+    const std::uint64_t key = XXH3_64bits(program.data(), sizeof program) ^ XXH3_64bits(descriptors.data(), sizeof descriptors) * 0x9E3779B97F4A7C15ull;
+    if (const auto found = known.find(key); found != known.end()) {
+        decoded = found->second;
+        return;
+    }
+    auto table = std::make_shared<std::vector<Decoded>>(program.size());
+    for (std::size_t pc = 0; pc < program.size(); ++pc) {
+        const std::uint32_t word = program[pc];
+        const std::uint32_t op = word >> 26;
+        Decoded& out = (*table)[pc];
+        if (op >= 0x30) { // mad: the third source is the wide one in the inverted form
+            const bool inverted = op < 0x38;
+            const std::uint32_t d = descriptors[word & 0x1F];
+            const std::uint32_t index = word >> 22 & 3;
+            const std::uint32_t r1 = word >> 17 & 0x1F;
+            const std::uint32_t r2 = inverted ? word >> 12 & 0x1F : word >> 10 & 0x7F;
+            const std::uint32_t r3 = inverted ? word >> 5 & 0x7F : word >> 5 & 0x1F;
+            out.a = operand_of(r1, 0, d, 5);
+            out.b = operand_of(r2, inverted ? 0 : index, d, 14);
+            out.c = operand_of(r3, inverted ? index : 0, d, 23);
+            out.dest = static_cast<std::uint8_t>(word >> 24 & 0x1F);
+            out.mask = static_cast<std::uint8_t>(d & 0xF);
+        } else if (op < 0x20 || op == 0x2E || op == 0x2F) {
+            const bool inverted = op >= 0x18 && op <= 0x1B;
+            const std::uint32_t d = descriptors[word & 0x7F];
+            const std::uint32_t index = word >> 19 & 3;
+            const std::uint32_t r1 = inverted ? word >> 14 & 0x1F : word >> 12 & 0x7F;
+            const std::uint32_t r2 = inverted ? word >> 7 & 0x7F : word >> 7 & 0x1F;
+            out.a = operand_of(r1, inverted ? 0 : index, d, 5);
+            out.b = operand_of(r2, inverted ? index : 0, d, 14);
+            out.dest = static_cast<std::uint8_t>(word >> 21 & 0x1F);
+            out.mask = static_cast<std::uint8_t>(d & 0xF);
+        }
+    }
+    known.emplace(key, table);
+    decoded = std::move(table);
 }
 
 void Pica::ShaderUnit::run(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const {
@@ -123,33 +195,24 @@ void Pica::ShaderUnit::run(const std::array<Vec4, 16>& input, std::array<Vec4, 1
     Block blocks[16];
     int depth = 0;
     std::uint32_t pc = entry;
+    const Decoded* const code = decoded->data();
 
-    const auto source = [&](std::uint32_t reg, std::uint32_t index) -> Vec4 {
-        if (reg < 0x10) {
-            return input[reg];
-        }
-        if (reg < 0x20) {
-            return temp[reg - 0x10];
-        }
-        std::int32_t uniform = static_cast<std::int32_t>(reg) - 0x20;
-        if (index != 0) {
-            uniform += address[(index - 1) % 3];
-        }
-        return uniform >= 0 && uniform < 96 ? floats[static_cast<std::size_t>(uniform)] : Vec4{0, 0, 0, 0};
-    };
-    const auto operand = [&](std::uint32_t reg, std::uint32_t index, std::uint32_t descriptor, std::uint32_t shift) {
-        const Vec4 value = source(reg, index);
-        const std::uint32_t pattern = descriptor >> shift & 0xFF;
-        Vec4 out;
-        for (std::uint32_t i = 0; i < 4; ++i) {
-            out[i] = value[pattern >> (6 - i * 2) & 3];
-        }
-        if (descriptor >> (shift - 1) & 1) {
-            for (float& c : out) {
-                c = -c;
+    const Vec4* const files[3] = {input.data(), temp.data(), floats.data()};
+    const auto operand = [&](const Operand& o) {
+        const Vec4* value = files[o.file] + o.index;
+        if (o.relative != 0) {
+            const std::int32_t uniform = o.index + address[(o.relative - 1u) % 3];
+            if (uniform < 0 || uniform >= 96) {
+                return Vec4{0, 0, 0, 0};
             }
+            value = files[2] + uniform;
         }
-        return out;
+        if (o.plain) {
+            return *value;
+        }
+        const float sign = o.negate ? -1.0f : 1.0f;
+        const Vec4& v = *value;
+        return Vec4{sign * v[o.swizzle[0]], sign * v[o.swizzle[1]], sign * v[o.swizzle[2]], sign * v[o.swizzle[3]]};
     };
     const auto store = [&](std::uint32_t reg, std::uint32_t mask, const Vec4& value) {
         Vec4* slot = reg < 0x10 ? &output[reg] : reg < 0x20 ? &temp[reg - 0x10] : nullptr;
@@ -206,16 +269,11 @@ void Pica::ShaderUnit::run(const std::array<Vec4, 16>& input, std::array<Vec4, 1
         const std::uint32_t op = word >> 26;
         std::uint32_t next = pc + 1;
         if (op >= 0x30) { // mad: the third source is the wide one in the inverted form
-            const bool inverted = op < 0x38;
-            const std::uint32_t d = descriptors[word & 0x1F];
-            const std::uint32_t index = word >> 22 & 3;
-            const std::uint32_t r1 = word >> 17 & 0x1F;
-            const std::uint32_t r2 = inverted ? word >> 12 & 0x1F : word >> 10 & 0x7F;
-            const std::uint32_t r3 = inverted ? word >> 5 & 0x7F : word >> 5 & 0x1F;
-            const Vec4 a = operand(r1, 0, d, 5);
-            const Vec4 b = operand(r2, inverted ? 0 : index, d, 14);
-            const Vec4 c = operand(r3, inverted ? index : 0, d, 23);
-            store(word >> 24 & 0x1F, d & 0xF,
+            const Decoded& n = code[pc];
+            const Vec4 a = operand(n.a);
+            const Vec4 b = operand(n.b);
+            const Vec4 c = operand(n.c);
+            store(n.dest, n.mask,
                   {multiply(a[0], b[0]) + c[0], multiply(a[1], b[1]) + c[1], multiply(a[2], b[2]) + c[2], multiply(a[3], b[3]) + c[3]});
             pc = next;
             continue;
@@ -277,15 +335,11 @@ void Pica::ShaderUnit::run(const std::array<Vec4, 16>& input, std::array<Vec4, 1
             }
             break;
         default: {
-            const bool inverted = op >= 0x18 && op <= 0x1B;
-            const std::uint32_t d = descriptors[word & 0x7F];
-            const std::uint32_t index = word >> 19 & 3;
-            const std::uint32_t r1 = inverted ? word >> 14 & 0x1F : word >> 12 & 0x7F;
-            const std::uint32_t r2 = inverted ? word >> 7 & 0x7F : word >> 7 & 0x1F;
-            const Vec4 a = operand(r1, inverted ? 0 : index, d, 5);
-            const Vec4 b = operand(r2, inverted ? index : 0, d, 14);
-            const std::uint32_t dest = word >> 21 & 0x1F;
-            const std::uint32_t mask = d & 0xF;
+            const Decoded& n = code[pc];
+            const Vec4 a = operand(n.a);
+            const Vec4 b = operand(n.b);
+            const std::uint32_t dest = n.dest;
+            const std::uint32_t mask = n.mask;
             const auto all = [](float v) { return Vec4{v, v, v, v}; };
             const auto each = [&](auto f) { return Vec4{f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2]), f(a[3], b[3])}; };
             switch (op) {

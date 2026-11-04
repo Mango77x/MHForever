@@ -410,6 +410,12 @@ public:
 
     // Runs `band(i)` for every i below `count`, on this thread too, and returns once all are done.
     void run(int count, const std::function<void(int)>& band) {
+        begin(count, band);
+        end();
+    }
+
+    // The same in two steps, this thread free in between.
+    void begin(int count, const std::function<void(int)>& band) {
         {
             std::lock_guard lock(mutex_);
             job_ = &band;
@@ -419,6 +425,8 @@ public:
             ++generation_;
         }
         wake_.notify_all();
+    }
+    void end() {
         take();
         std::unique_lock lock(mutex_);
         done_.wait(lock, [this] { return running_ == 0; });
@@ -766,6 +774,22 @@ void Pica::parallel(int count, const std::function<void(int)>& work) {
         for (int i = 0; i < count; ++i) {
             work(i);
         }
+    }
+}
+
+void Pica::parallel_begin(int count, const std::function<void(int)>& work) {
+    if (workers().any()) {
+        workers().begin(count, work);
+    } else {
+        for (int i = 0; i < count; ++i) {
+            work(i);
+        }
+    }
+}
+
+void Pica::parallel_end() {
+    if (workers().any()) {
+        workers().end();
     }
 }
 

@@ -10,6 +10,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <thread>
 
 namespace mhf::ctr {
 
@@ -92,6 +93,7 @@ struct Field {
 struct Loader {
     std::uint32_t offset, stride, size;
     std::vector<Field> fields;
+    const std::uint8_t* data{}; // the whole array when it is all in one piece of memory
 };
 
 VertexPlan read_plan(const std::array<std::uint32_t, 0x300>& regs, std::uint32_t output_mask) {
@@ -141,7 +143,8 @@ struct Pica::Job {
     std::vector<Vertex> vertices;
     std::vector<std::array<Vec4, 16>> shaded; // the vertex shader's outputs, for a geometry shader
     bool geometry{};
-    bool faulted{};
+    std::atomic<bool> faulted{false};
+    std::atomic<std::uint32_t> waiting{}; // batches of its vertices still to shade
     TableRows tables{};
 };
 
@@ -272,6 +275,7 @@ void Pica::flush_immediate() {
     }
     const std::uint64_t map = regs_[kVsInputMapLow] | static_cast<std::uint64_t>(regs_[kVsInputMapHigh]) << 32;
     const VertexPlan plan = read_plan(regs_, regs_[kVsOutputMask]);
+    vs_.decode();
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> order;
     for (const auto& attributes : immediate_vertices_) {
@@ -322,7 +326,7 @@ void Pica::draw(bool indexed) {
         if (component_count == 0) {
             continue;
         }
-        Loader loader{regs_[at] & 0x0FFFFFFF, regs_[at + 2] >> 16 & 0xFF, 0, {}};
+        Loader loader{regs_[at] & 0x0FFFFFFF, regs_[at + 2] >> 16 & 0xFF, 0, {}, nullptr};
         std::uint32_t offset = 0;
         for (std::uint32_t slot = 0; slot < component_count; ++slot) {
             const auto id = static_cast<std::uint32_t>(components >> (slot * 4) & 0xF);
@@ -383,7 +387,13 @@ void Pica::draw(bool indexed) {
         }
         job->order[i] = static_cast<std::uint32_t>(seen[index]);
     }
+    for (Loader& loader : loaders) {
+        const std::size_t last = seen.size() - 1;
+        loader.data = memory_.span(to_virtual_(base + loader.offset), last * loader.stride + std::min<std::size_t>(loader.size, 256));
+    }
+    vs_.decode();
     if (geometry) {
+        gs_.decode();
         job->shaded.resize(job->distinct.size());
         job->gs = gs_;
     } else {
@@ -415,10 +425,14 @@ void Pica::run_jobs() {
                 const std::uint32_t index = job.distinct[at];
                 std::array<Vec4, 16> input = job.input_template;
                 for (const Loader& loader : job.loaders) {
-                    memory_.read(to_virtual_(job.base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
+                    const std::uint8_t* vertex = loader.data + static_cast<std::size_t>(index) * loader.stride;
+                    if (loader.data == nullptr) {
+                        memory_.read(to_virtual_(job.base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
+                        vertex = buffer.data();
+                    }
                     for (const Field& field : loader.fields) {
                         Vec4 value{0, 0, 0, 1};
-                        const std::uint8_t* p = buffer.data() + field.offset;
+                        const std::uint8_t* p = vertex + field.offset;
                         for (std::uint32_t e = 0; e < field.count; ++e) {
                             switch (field.type) {
                             case 0: value[e] = static_cast<std::int8_t>(p[e]); break;
@@ -454,24 +468,34 @@ void Pica::run_jobs() {
         total += size;
         for (std::size_t first = 0; first < size; first += kBatch) {
             tasks.push_back({job.get(), first, std::min(first + kBatch, size)});
+            ++job->waiting;
         }
     }
+    // The other cores shade while this thread sends out what is ready, in order: they take the batches in that order too.
+    const std::function<void(int)> work = [&](int i) {
+        const Task& task = tasks[static_cast<std::size_t>(i)];
+        shade_some(*task.job, task.first, task.end);
+        task.job->waiting.fetch_sub(1, std::memory_order_release);
+    };
     if (total <= kBatch) {
-        for (const Task& task : tasks) {
-            shade_some(*task.job, task.first, task.end);
+        for (std::size_t i = 0; i < tasks.size(); ++i) {
+            work(static_cast<int>(i));
         }
     } else {
-        parallel(static_cast<int>(tasks.size()), [&](int i) {
-            const Task& task = tasks[static_cast<std::size_t>(i)];
-            shade_some(*task.job, task.first, task.end);
-        });
+        parallel_begin(static_cast<int>(tasks.size()), work);
     }
     for (const auto& job : jobs_) {
+        while (job->waiting.load(std::memory_order_acquire) != 0) {
+            std::this_thread::yield();
+        }
         if (job->faulted) {
             ++counters_.skipped;
         } else {
             finish_job(*job);
         }
+    }
+    if (total > kBatch) {
+        parallel_end();
     }
     jobs_.clear();
 }
