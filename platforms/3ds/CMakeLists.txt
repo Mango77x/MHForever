@@ -41,8 +41,9 @@ mhf_target_warnings(mhf_3ds_run)
 
 # Developer tool: the same in a window, with both screens and a controller, the keyboard and the mouse.
 if(MHF_WITH_SDL)
-    add_executable(mhf_3ds_play runtime/play_main.cpp)
-    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_core_host)
+    add_executable(mhf_3ds_play runtime/play_main.cpp gpu/pica_gl.cpp)
+    target_include_directories(mhf_3ds_play PRIVATE gpu)
+    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_core_host mhf_xxhash)
     mhf_target_warnings(mhf_3ds_play)
 endif()
 

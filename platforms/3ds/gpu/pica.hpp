@@ -76,6 +76,7 @@ public:
     // Fragment lighting (pica_lighting.cpp): the tables, each entry a value and the step to the next.
     struct LightTables {
         std::array<std::array<std::array<float, 2>, 256>, 24> entries{};
+        std::uint32_t dirty{0xFFFFFF}; // the tables a backend has not seen yet, one bit each
         void write(std::uint32_t& index_register, std::uint32_t value);
     };
 
@@ -114,6 +115,7 @@ public:
     // Fog's table of 128 entries, a factor and the step to the next.
     struct FogTable {
         std::array<std::array<float, 2>, 128> entries{};
+        bool dirty{true};
         void write(std::uint32_t& index_register, std::uint32_t value);
     };
 
@@ -128,11 +130,57 @@ public:
         std::uint32_t frequency{};
         std::uint32_t lut{};
         std::uint32_t offset{};
+        std::uint32_t dirty{0xF}; // what a backend has not seen yet: the three maps, then the colors
 
         void write(std::uint32_t& index_register, std::uint32_t value);
+        static float half(std::uint16_t bits);
         [[nodiscard]] float lookup(std::size_t map, float coordinate) const;
         [[nodiscard]] Vec4 sample(float u, float v) const;
     };
+
+    // What a draw hands a backend: the vertices come shaded.
+    struct DrawInput {
+        const std::array<std::uint32_t, 0x300>* regs;
+        const std::vector<Vertex>* vertices;
+        const std::vector<std::uint32_t>* order;
+        bool list; // three at a time, whatever the registers' topology says
+        ProcTex* proctex;
+        LightTables* light_tables;
+        FogTable* fog_table;
+    };
+
+    // Something else that fills triangles, in place of pica_raster.cpp.
+    class Backend {
+    public:
+        virtual ~Backend() = default;
+        virtual void begin_list() = 0;
+        virtual void draw(const DrawInput& input) = 0;
+        // Before something reads guest memory: what was drawn there has to be in it.
+        virtual void flush(std::uint32_t physical, std::uint32_t size) = 0;
+        // After something else wrote guest memory.
+        virtual void invalidate(std::uint32_t physical, std::uint32_t size) = 0;
+    };
+    void set_backend(Backend* backend) noexcept { backend_ = backend; }
+    void flush(std::uint32_t physical, std::uint32_t size) {
+        if (backend_ != nullptr) backend_->flush(physical, size);
+    }
+    void invalidate(std::uint32_t physical, std::uint32_t size) {
+        if (backend_ != nullptr) backend_->invalidate(physical, size);
+    }
+
+    // Runs `work(i)` for every i below `count`, over all the cores, and returns once all are done (pica_raster.cpp).
+    static void parallel(int count, const std::function<void(int)>& work);
+
+    // Pictures between guest memory and RGBA bytes with the bottom row first (pica_raster.cpp). Depth buffers go to words
+    // of depth over stencil, as OpenGL's 24_8 keeps them.
+    static std::uint32_t texture_bits(std::uint32_t format);
+    static std::uint32_t color_bytes(std::uint32_t format);
+    static std::uint32_t depth_bytes(std::uint32_t format);
+    static void decode_texture(const std::uint8_t* data, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint8_t* rgba);
+    static void decode_color(const std::uint8_t* data, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint8_t* rgba);
+    static void encode_color(const std::uint8_t* rgba, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint8_t* data);
+    static void decode_depth(const std::uint8_t* data, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint32_t* words);
+    static void encode_depth(const std::uint32_t* words, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint8_t* data);
 
     static float float24(std::uint32_t raw);
 
@@ -151,6 +199,7 @@ private:
     std::array<std::uint32_t, 0x300> regs_{};
     ShaderUnit vs_;
     ShaderUnit gs_;
+    Backend* backend_{};
     ProcTex proctex_;
     LightTables light_tables_;
     FogTable fog_table_;

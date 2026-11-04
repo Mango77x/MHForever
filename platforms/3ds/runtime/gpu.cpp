@@ -175,6 +175,7 @@ void Process::memory_fill(std::uint32_t start, std::uint32_t end, std::uint32_t 
         bytes[i] = static_cast<std::uint8_t>(value >> (8 * (i % width)));
     }
     memory_.write(start, bytes.data(), bytes.size());
+    pica_.invalidate(to_physical(start), end - start);
 }
 
 void Process::display_transfer(std::uint32_t from, std::uint32_t to, std::uint32_t input_size,
@@ -193,6 +194,7 @@ void Process::display_transfer(std::uint32_t from, std::uint32_t to, std::uint32
 
     std::vector<std::uint8_t> in(static_cast<std::size_t>(in_width) * in_height * in_bpp);
     std::vector<std::uint8_t> out(static_cast<std::size_t>(out_width) * out_height * out_bpp);
+    pica_.flush(to_physical(from), static_cast<std::uint32_t>(in.size()));
     memory_.read(from, in.data(), in.size());
     for (std::uint32_t y = 0; y < out_height; ++y) {
         for (std::uint32_t x = 0; x < out_width; ++x) {
@@ -230,6 +232,7 @@ void Process::display_transfer(std::uint32_t from, std::uint32_t to, std::uint32
         }
     }
     memory_.write(to, out.data(), out.size());
+    pica_.invalidate(to_physical(to), static_cast<std::uint32_t>(out.size()));
 }
 
 void Process::texture_copy(std::uint32_t from, std::uint32_t to, std::uint32_t size, std::uint32_t input_gap,
@@ -245,6 +248,9 @@ void Process::texture_copy(std::uint32_t from, std::uint32_t to, std::uint32_t s
     std::uint32_t in_left = in_width;
     std::uint32_t out_left = out_width;
     const std::uint32_t total = size & ~15u;
+    const std::uint32_t in_span = in_width == 0 ? total : total / in_width * (in_width + in_skip) + in_width;
+    const std::uint32_t out_span = out_width == 0 ? total : total / out_width * (out_width + out_skip) + out_width;
+    pica_.flush(to_physical(from), in_span);
     while (done < total) {
         const std::uint32_t chunk = std::min({in_left == 0 ? total : in_left, out_left == 0 ? total : out_left, total - done});
         std::vector<std::uint8_t> bytes(chunk);
@@ -262,14 +268,17 @@ void Process::texture_copy(std::uint32_t from, std::uint32_t to, std::uint32_t s
             out_left = out_width;
         }
     }
+    pica_.invalidate(to_physical(to), out_span);
 }
 
 void Process::gsp_command(std::uint32_t id, const std::uint32_t* d) {
     switch (id) {
     case 0x00: { // RequestDma(source, destination, size)
         std::vector<std::uint8_t> bytes(d[2]);
+        pica_.flush(to_physical(d[0]), d[2]);
         memory_.read(d[0], bytes.data(), bytes.size());
         memory_.write(d[1], bytes.data(), bytes.size());
+        pica_.invalidate(to_physical(d[1]), d[2]);
         gsp_interrupt(kInterruptDma);
         return;
     }

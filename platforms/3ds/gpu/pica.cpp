@@ -6,6 +6,7 @@
 #include "guest_memory.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -122,6 +123,9 @@ Pica::Pica(GuestMemory& memory, std::function<std::uint32_t(std::uint32_t)> to_v
 
 void Pica::run_list(std::uint32_t physical, std::uint32_t size) {
     ++counters_.lists;
+    if (backend_ != nullptr) {
+        backend_->begin_list();
+    }
     std::uint32_t address = physical;
     std::uint32_t bytes = size;
     for (std::uint32_t jumps = 0; jumps < 0x10000; ++jumps) {
@@ -343,12 +347,28 @@ void Pica::draw(bool indexed) {
     std::vector<Vertex> vertices;
     std::vector<std::array<Vec4, 16>> shaded; // the vertex shader's outputs, for a geometry shader
     std::vector<std::uint32_t> order(count);
+    std::vector<std::uint32_t> distinct; // the vertices named, in the order they first come
     std::vector<std::int32_t> seen((indices.empty() ? 0 : *std::max_element(indices.begin(), indices.end())) + 1, -1);
-    std::array<std::uint8_t, 256> buffer{};
-    try {
-        for (std::uint32_t i = 0; i < count; ++i) {
-            const std::uint32_t index = indices[i];
-            if (seen[index] < 0) {
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uint32_t index = indices[i];
+        if (seen[index] < 0) {
+            seen[index] = static_cast<std::int32_t>(distinct.size());
+            distinct.push_back(index);
+        }
+        order[i] = static_cast<std::uint32_t>(seen[index]);
+    }
+    if (geometry) {
+        shaded.resize(distinct.size());
+    } else {
+        vertices.resize(distinct.size());
+    }
+    // A vertex needs nothing from another one, so they go to all the cores some at a time.
+    std::atomic<bool> faulted{false};
+    const auto shade_some = [&](std::size_t first, std::size_t end) {
+        std::array<std::uint8_t, 256> buffer{};
+        try {
+            for (std::size_t at = first; at < end; ++at) {
+                const std::uint32_t index = distinct[at];
                 std::array<Vec4, 16> input = input_template;
                 for (const Loader& loader : loaders) {
                     memory_.read(to_virtual_(base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
@@ -369,16 +389,25 @@ void Pica::draw(bool indexed) {
                 std::array<Vec4, 16> output;
                 vs_.run(input, output);
                 if (geometry) {
-                    seen[index] = static_cast<std::int32_t>(shaded.size());
-                    shaded.push_back(output);
+                    shaded[at] = output;
                 } else {
-                    seen[index] = static_cast<std::int32_t>(vertices.size());
-                    vertices.push_back(plan.vertex(output));
+                    vertices[at] = plan.vertex(output);
                 }
             }
-            order[i] = static_cast<std::uint32_t>(seen[index]);
+        } catch (const GuestFault&) {
+            faulted = true;
         }
-    } catch (const GuestFault&) {
+    };
+    constexpr std::size_t kBatch = 128;
+    if (distinct.size() <= kBatch) {
+        shade_some(0, distinct.size());
+    } else {
+        parallel(static_cast<int>((distinct.size() + kBatch - 1) / kBatch), [&](int batch) {
+            const std::size_t first = static_cast<std::size_t>(batch) * kBatch;
+            shade_some(first, std::min(first + kBatch, distinct.size()));
+        });
+    }
+    if (faulted) {
         ++counters_.skipped;
         return;
     }

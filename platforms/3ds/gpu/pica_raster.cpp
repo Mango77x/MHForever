@@ -358,7 +358,7 @@ std::uint8_t stencil_apply(std::uint32_t op, std::uint8_t value, std::uint8_t re
 }
 
 // Color buffer formats: 0 RGBA8, 1 RGB8, 2 RGB5A1, 3 RGB565, 4 RGBA4.
-std::uint32_t color_bytes(std::uint32_t format) { return format == 0 ? 4 : format == 1 ? 3 : 2; }
+std::uint32_t buffer_bytes(std::uint32_t format) { return format == 0 ? 4 : format == 1 ? 3 : 2; }
 
 Texel color_read(const std::uint8_t* p, std::uint32_t format) {
     const std::uint32_t v = p[0] | p[1] << 8;
@@ -612,7 +612,7 @@ bool Pica::prepare(DrawState& s) {
     for (std::uint32_t i = 0; i < 4; ++i) {
         s.write[i] = color_on && (color_mask >> i & 1) != 0;
     }
-    s.color = memory_.span(to_virtual_((regs_[kColorAddress] & 0x0FFFFFFF) << 3), static_cast<std::size_t>(pixels) * color_bytes(s.color_format));
+    s.color = memory_.span(to_virtual_((regs_[kColorAddress] & 0x0FFFFFFF) << 3), static_cast<std::size_t>(pixels) * buffer_bytes(s.color_format));
     if (s.color == nullptr) {
         return false;
     }
@@ -759,7 +759,95 @@ Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<V
 // Fills the rows of a triangle from `first_row` up to `end_row`, and returns the pixels written.
 static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, const Pica::DrawState& s, int first_row, int end_row);
 
+void Pica::parallel(int count, const std::function<void(int)>& work) {
+    if (workers().any()) {
+        workers().run(count, work);
+    } else {
+        for (int i = 0; i < count; ++i) {
+            work(i);
+        }
+    }
+}
+
+std::uint32_t Pica::texture_bits(std::uint32_t format) { return kTextureBits[format]; }
+
+std::uint32_t Pica::color_bytes(std::uint32_t format) { return buffer_bytes(format); }
+
+std::uint32_t Pica::depth_bytes(std::uint32_t format) { return format == 0 ? 2 : format == 2 ? 3 : 4; }
+
+void Pica::decode_texture(const std::uint8_t* data, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint8_t* rgba) {
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const Texel t = read_texel(data, format, width, x, height - 1 - y);
+            std::uint8_t* p = rgba + (static_cast<std::size_t>(y) * width + x) * 4;
+            p[0] = t.r;
+            p[1] = t.g;
+            p[2] = t.b;
+            p[3] = t.a;
+        }
+    }
+}
+
+void Pica::decode_color(const std::uint8_t* data, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint8_t* rgba) {
+    const std::uint32_t bpp = color_bytes(format);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const Texel t = color_read(data + static_cast<std::size_t>(tiled(x, height - 1 - y, width)) * bpp, format);
+            std::uint8_t* p = rgba + (static_cast<std::size_t>(y) * width + x) * 4;
+            p[0] = t.r;
+            p[1] = t.g;
+            p[2] = t.b;
+            p[3] = t.a;
+        }
+    }
+}
+
+void Pica::encode_color(const std::uint8_t* rgba, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint8_t* data) {
+    const std::uint32_t bpp = color_bytes(format);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::uint8_t* p = rgba + (static_cast<std::size_t>(y) * width + x) * 4;
+            color_write(data + static_cast<std::size_t>(tiled(x, height - 1 - y, width)) * bpp, format, Texel{p[0], p[1], p[2], p[3]});
+        }
+    }
+}
+
+void Pica::decode_depth(const std::uint8_t* data, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint32_t* words) {
+    const std::uint32_t bytes = depth_bytes(format);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::uint8_t* p = data + static_cast<std::size_t>(tiled(x, height - 1 - y, width)) * bytes;
+            const std::uint32_t depth = bytes == 2 ? static_cast<std::uint32_t>(p[0] | p[1] << 8) << 8 : static_cast<std::uint32_t>(p[0] | p[1] << 8 | p[2] << 16);
+            words[static_cast<std::size_t>(y) * width + x] = depth << 8 | (bytes == 4 ? p[3] : 0u);
+        }
+    }
+}
+
+void Pica::encode_depth(const std::uint32_t* words, std::uint32_t format, std::uint32_t width, std::uint32_t height, std::uint8_t* data) {
+    const std::uint32_t bytes = depth_bytes(format);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            std::uint8_t* p = data + static_cast<std::size_t>(tiled(x, height - 1 - y, width)) * bytes;
+            const std::uint32_t word = words[static_cast<std::size_t>(y) * width + x];
+            const std::uint32_t depth = bytes == 2 ? word >> 16 : word >> 8;
+            p[0] = static_cast<std::uint8_t>(depth);
+            p[1] = static_cast<std::uint8_t>(depth >> 8);
+            if (bytes >= 3) {
+                p[2] = static_cast<std::uint8_t>(depth >> 16);
+            }
+            if (bytes == 4) {
+                p[3] = static_cast<std::uint8_t>(word);
+            }
+        }
+    }
+}
+
 void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<std::uint32_t>& order, bool list) {
+    if (backend_ != nullptr) {
+        counters_.triangles += order.size() / 3;
+        backend_->draw({&regs_, &vertices, &order, list, &proctex_, &light_tables_, &fog_table_});
+        return;
+    }
     DrawState state{};
     if (!prepare(state)) {
         ++counters_.skipped;
@@ -984,7 +1072,7 @@ static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, 
     }
     const float inverse_area = 1.0f / static_cast<float>(area);
     const Edge edges[3] = {Edge(b, c), Edge(c, a), Edge(a, b)};
-    const std::uint32_t bpp = color_bytes(s.color_format);
+    const std::uint32_t bpp = buffer_bytes(s.color_format);
     const bool partial = !(s.write[0] && s.write[1] && s.write[2] && s.write[3]);
     const std::uint32_t equations = s.blend_config;
     // How the weights move from a pixel to the next one across and up, for choosing a texture's size.

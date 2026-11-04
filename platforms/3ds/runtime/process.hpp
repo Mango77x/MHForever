@@ -107,6 +107,9 @@ public:
     [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }
     [[nodiscard]] std::uint64_t command_lists() const noexcept { return command_lists_; }
     [[nodiscard]] const Pica::Counters& gpu() const noexcept { return pica_.counters(); }
+    // The PICA200 and how addresses reach it, for a window that fills its triangles on the graphics card.
+    [[nodiscard]] Pica& pica() noexcept { return pica_; }
+    [[nodiscard]] std::uint32_t virtual_address(std::uint32_t physical) const { return to_virtual(physical); }
 
 private:
     struct Thread;

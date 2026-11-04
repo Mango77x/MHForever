@@ -97,7 +97,11 @@ void Pica::LightTables::write(std::uint32_t& index_register, std::uint32_t value
     const std::uint32_t table = index_register >> 8 & 0x1F;
     if (table < entries.size()) { // a 0.12 value and the step to the next, an 11-bit magnitude with the sign above it
         const float step = static_cast<float>(value >> 12 & 0x7FF) / 2047.0f;
-        entries[table][entry] = {static_cast<float>(value & 0xFFF) / 4095.0f, (value >> 23 & 1) != 0 ? -step : step};
+        const std::array<float, 2> decoded = {static_cast<float>(value & 0xFFF) / 4095.0f, (value >> 23 & 1) != 0 ? -step : step};
+        if (entries[table][entry] != decoded) {
+            entries[table][entry] = decoded;
+            dirty |= 1u << table;
+        }
     }
     index_register = (index_register & ~0xFFu) | ((entry + 1) & 0xFF);
 }
@@ -105,7 +109,12 @@ void Pica::LightTables::write(std::uint32_t& index_register, std::uint32_t value
 void Pica::FogTable::write(std::uint32_t& index_register, std::uint32_t value) {
     // The factor in 0.11 above the step, 13 bits with the sign on top.
     const auto step = static_cast<float>(static_cast<std::int32_t>((value & 0x1FFF) << 19) >> 19);
-    entries[index_register % entries.size()] = {static_cast<float>(value >> 13 & 0x7FF) / 2048.0f, step / 2048.0f};
+    const std::array<float, 2> decoded = {static_cast<float>(value >> 13 & 0x7FF) / 2048.0f, step / 2048.0f};
+    auto& entry = entries[index_register % entries.size()];
+    if (entry != decoded) {
+        entry = decoded;
+        dirty = true;
+    }
     ++index_register;
 }
 

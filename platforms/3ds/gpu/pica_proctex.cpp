@@ -91,6 +91,8 @@ float combine(float u, float v, std::uint32_t function) {
 
 } // namespace
 
+float Pica::ProcTex::half(std::uint16_t bits) { return half_to_float(bits); }
+
 void Pica::ProcTex::write(std::uint32_t& index_register, std::uint32_t value) {
     const std::uint32_t entry = index_register & 0xFF;
     const std::uint32_t table = index_register >> 8 & 0xF;
@@ -99,14 +101,17 @@ void Pica::ProcTex::write(std::uint32_t& index_register, std::uint32_t value) {
         const int step = static_cast<std::int32_t>((value >> 12 & 0xFFF) << 20) >> 20;
         const std::size_t map = table == kNoiseTable ? 0 : table == kColorMapTable ? 1 : 2;
         maps[map][entry] = {static_cast<float>(value & 0xFFF) / 4095.0f, static_cast<float>(step) / 4095.0f};
+        dirty |= 1u << map;
     } else if (table == kColorTable) {
         for (std::size_t i = 0; i < 4; ++i) {
             colors[entry][i] = static_cast<float>(value >> (i * 8) & 0xFF);
         }
+        dirty |= 8;
     } else if (table == kColorDiffTable) { // the steps come halved, as signed bytes
         for (std::size_t i = 0; i < 4; ++i) {
             steps[entry][i] = static_cast<float>(static_cast<std::int8_t>(value >> (i * 8))) * 2.0f;
         }
+        dirty |= 8;
     }
     index_register = (index_register & ~0xFFu) | ((entry + 1) & 0xFF);
 }

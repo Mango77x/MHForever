@@ -1,14 +1,18 @@
 // mhf_3ds_play: a title's recompiled code in a window, for developers (docs/15-mh4u-plan.md, M3).
 //
-//   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>]
+//   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>] [--software]
+//                [--hidden --frames <n> [--press-a <frames>] [--dump <folder> [--every <frames>]]]
 //
 // Both screens one over the other, with a controller or the keyboard (arrows the D-pad, WASD the circle pad, L A, K B,
 // I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen. Runs no faster than the console; a GPU in software
-// may make it slower.
+// may make it slower. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
+// --hidden runs with no window to see and no pacing for that many frames, to measure and to compare pictures: --dump
+// writes the top screen as PPM, and --press-a holds A for 10 frames every so many.
 
 #include "code_library.hpp"
 #include "ctr_image.hpp"
 #include "host/sdl_host.hpp"
+#include "pica_gl.hpp"
 #include "process.hpp"
 
 #include <algorithm>
@@ -17,6 +21,9 @@
 #include <cstdlib>
 #include <deque>
 #include <exception>
+#include <filesystem>
+#include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -52,6 +59,12 @@ int main(int argc, char** argv) {
     std::string code_path;
     std::string data_path;
     int scale = 2;
+    bool software = false;
+    bool hidden = false;
+    std::uint64_t frames = 0;
+    std::uint64_t press_a = 0;
+    std::uint64_t every = 60;
+    std::string dump;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--code" && i + 1 < argc) {
@@ -60,6 +73,18 @@ int main(int argc, char** argv) {
             data_path = argv[++i];
         } else if (arg == "--scale" && i + 1 < argc) {
             scale = std::max(1, std::atoi(argv[++i]));
+        } else if (arg == "--software") {
+            software = true;
+        } else if (arg == "--hidden") {
+            hidden = true;
+        } else if (arg == "--frames" && i + 1 < argc) {
+            frames = std::strtoull(argv[++i], nullptr, 0);
+        } else if (arg == "--press-a" && i + 1 < argc) {
+            press_a = std::strtoull(argv[++i], nullptr, 0);
+        } else if (arg == "--every" && i + 1 < argc) {
+            every = std::max<std::uint64_t>(1, std::strtoull(argv[++i], nullptr, 0));
+        } else if (arg == "--dump" && i + 1 < argc) {
+            dump = argv[++i];
         } else if (image_path.empty() && arg[0] != '-') {
             image_path = arg;
         } else {
@@ -82,21 +107,49 @@ int main(int argc, char** argv) {
         options.width = kWidth;
         options.height = kHeight;
         options.scale = scale;
+        options.hidden = hidden;
+        options.opengl = !software;
         mhf::host::SdlHost host;
         if (!host.open(options)) {
             return 1;
         }
         host.set_mouse_events(true);
 
+        std::unique_ptr<mhf::ctr::PicaGl> gl;
+        if (!software) {
+            gl = std::make_unique<mhf::ctr::PicaGl>(host.window_handle(), process.memory(),
+                                                    [&process](std::uint32_t physical) { return process.virtual_address(physical); }, 1);
+            process.pica().set_backend(gl.get());
+        }
+        if (!dump.empty()) {
+            std::filesystem::create_directories(dump);
+        }
+
         std::vector<std::uint32_t> frame(static_cast<std::size_t>(kWidth) * kHeight, 0xFF000000u);
         bool fresh = false;
-        process.on_frame = [&](std::uint64_t) {
+        std::uint64_t frame_number = 0;
+        auto clock = std::chrono::steady_clock::now();
+        process.on_frame = [&](std::uint64_t number) {
+            frame_number = number;
+            if (hidden && number % 120 == 0) {
+                const auto now = std::chrono::steady_clock::now();
+                std::printf("frame %llu: %.1f fps\n", static_cast<unsigned long long>(number), 120.0 / std::chrono::duration<double>(now - clock).count());
+                std::fflush(stdout);
+                clock = now;
+            }
             for (int screen = 0; screen < 2; ++screen) {
                 int width = 0;
                 int height = 0;
                 const auto rgb = process.screen_rgb(screen, width, height);
                 if (!rgb.empty()) {
                     blit(frame, rgb, width, height, screen == 0 ? 0 : kBottomLeft, screen == 0 ? 0 : 240);
+                    if (screen == 0 && !dump.empty() && number % every == 0) {
+                        char name[64];
+                        std::snprintf(name, sizeof name, "frame%06llu_top.ppm", static_cast<unsigned long long>(number));
+                        std::ofstream out(std::filesystem::path(dump) / name, std::ios::binary);
+                        out << "P6\n" << width << ' ' << height << "\n255\n";
+                        out.write(reinterpret_cast<const char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
+                    }
                 }
             }
             fresh = true;
@@ -133,6 +186,12 @@ int main(int argc, char** argv) {
                 }
             }
             process.input.touching = touching;
+            if (press_a != 0) {
+                process.input.buttons = frame_number % press_a < 10 ? 1 : 0;
+            }
+            if (frames != 0 && frame_number >= frames) {
+                break;
+            }
 
             if (!stopped) {
                 const mhf::ctr::Stop stop = process.run(50'000'000, true);
@@ -146,13 +205,17 @@ int main(int argc, char** argv) {
                 }
             }
             if (fresh) {
-                host.present(frame.data(), kWidth, kHeight, kWidth);
+                if (gl != nullptr) {
+                    gl->present(frame.data(), kWidth, kHeight);
+                } else {
+                    host.present(frame.data(), kWidth, kHeight, kWidth);
+                }
                 fresh = false;
             }
             // No faster than the console.
             const double guest = static_cast<double>(process.ticks()) / static_cast<double>(mhf::ctr::kTicksPerSecond);
             const double real = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-            if (stopped || guest > real) {
+            if (stopped || (guest > real && !hidden)) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(stopped ? 16 : 1));
             }
         }
