@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
@@ -47,6 +48,7 @@ constexpr std::uint32_t kDimensions = 0x11E;
 constexpr std::uint32_t kPrimitiveConfig = 0x25E;
 constexpr std::uint32_t kTevStages[6] = {0x0C0, 0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8};
 constexpr std::uint32_t kTevUpdateBuffer = 0x0E0;
+constexpr std::uint32_t kFogColor = 0x0E1;
 constexpr std::uint32_t kTevBufferColor = 0x0FD;
 constexpr std::uint32_t kTextureUnits[3] = {0x081, 0x091, 0x099};
 
@@ -157,6 +159,14 @@ struct Texture {
     std::uint32_t wrap_s{};
     std::uint32_t wrap_t{};
     Vec4 border{};
+    // The sizes it has, each half the last and after it in memory, and how a unit goes between them.
+    std::uint32_t levels{1};
+    std::array<std::size_t, 12> level_start{};
+    float lod_bias{};
+    float lod_min{};
+    float lod_max{};
+    bool min_linear{};
+    bool between{};
 
     // Wraps: 0 clamp to edge, 1 clamp to border, 2 repeat, 3 mirrored repeat.
     static int wrap(std::uint32_t mode, int c, int size) {
@@ -170,23 +180,42 @@ struct Texture {
         }
     }
 
-    Vec4 texel(int x, int y) const {
-        const int w = static_cast<int>(width);
-        const int h = static_cast<int>(height);
+    Vec4 texel(std::uint32_t level, int x, int y) const {
+        const int w = static_cast<int>(width >> level);
+        const int h = static_cast<int>(height >> level);
         if (((wrap_s & 3) == 1 && (x < 0 || x >= w)) || ((wrap_t & 3) == 1 && (y < 0 || y >= h))) {
             return border;
         }
-        const Texel t = read_texel(data, format, width, static_cast<std::uint32_t>(wrap(wrap_s, x, w)),
+        const Texel t = read_texel(data + level_start[level], format, width >> level, static_cast<std::uint32_t>(wrap(wrap_s, x, w)),
                                    static_cast<std::uint32_t>(wrap(wrap_t, y, h)));
         return {t.r / 255.0f, t.g / 255.0f, t.b / 255.0f, t.a / 255.0f};
     }
 
-    Vec4 sample(float u, float v) const {
+    Vec4 sample(float u, float v) const { return sample_level(0, u, v, linear); }
+
+    // Samples where the coordinates change by about 2^level texels from one pixel to the next.
+    Vec4 sample_at(float u, float v, float level) const {
+        level = std::clamp(level + lod_bias, lod_min, lod_max);
+        if (!(level > 0)) { // magnified, or no rate to tell
+            return sample(u, v);
+        }
+        if (!between) {
+            return sample_level(static_cast<std::uint32_t>(std::ceil(level + 0.5f) - 1), u, v, min_linear);
+        }
+        const auto larger = static_cast<std::uint32_t>(std::floor(level));
+        const std::uint32_t smaller = std::min(larger + 1, static_cast<std::uint32_t>(lod_max));
+        const float mix = level - static_cast<float>(larger);
+        const Vec4 a = sample_level(larger, u, v, min_linear);
+        const Vec4 b = sample_level(smaller, u, v, min_linear);
+        return {a[0] + (b[0] - a[0]) * mix, a[1] + (b[1] - a[1]) * mix, a[2] + (b[2] - a[2]) * mix, a[3] + (b[3] - a[3]) * mix};
+    }
+
+    Vec4 sample_level(std::uint32_t level, float u, float v, bool filtered) const {
         // v = 0 is the bottom row.
-        float fx = u * static_cast<float>(width);
-        float fy = (1.0f - v) * static_cast<float>(height);
-        if (!linear) {
-            return texel(static_cast<int>(std::floor(fx)), static_cast<int>(std::floor(fy)));
+        float fx = u * static_cast<float>(width >> level);
+        float fy = (1.0f - v) * static_cast<float>(height >> level);
+        if (!filtered) {
+            return texel(level, static_cast<int>(std::floor(fx)), static_cast<int>(std::floor(fy)));
         }
         fx -= 0.5f;
         fy -= 0.5f;
@@ -196,10 +225,10 @@ struct Texture {
         const float ty = fy - y0;
         const int ix = static_cast<int>(x0);
         const int iy = static_cast<int>(y0);
-        const Vec4 a = texel(ix, iy);
-        const Vec4 b = texel(ix + 1, iy);
-        const Vec4 c = texel(ix, iy + 1);
-        const Vec4 d = texel(ix + 1, iy + 1);
+        const Vec4 a = texel(level, ix, iy);
+        const Vec4 b = texel(level, ix + 1, iy);
+        const Vec4 c = texel(level, ix, iy + 1);
+        const Vec4 d = texel(level, ix + 1, iy + 1);
         Vec4 out;
         for (std::size_t i = 0; i < 4; ++i) {
             const float top = a[i] + (b[i] - a[i]) * tx;
@@ -446,6 +475,8 @@ struct Screen {
     Vec4 color;
     float uv[3][2];
     float uv0_w;
+    Vec4 quaternion;
+    float view[3];
 };
 
 std::int64_t fixed16(float c) { return static_cast<std::int64_t>(std::llround(c * 16.0f)); }
@@ -490,6 +521,12 @@ Vertex lerp(const Vertex& a, const Vertex& b, float t) {
         }
     }
     out.uv0_w = a.uv0_w + (b.uv0_w - a.uv0_w) * t;
+    for (std::size_t i = 0; i < 4; ++i) {
+        out.quaternion[i] = a.quaternion[i] + (b.quaternion[i] - a.quaternion[i]) * t;
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        out.view[i] = a.view[i] + (b.view[i] - a.view[i]) * t;
+    }
     return out;
 }
 
@@ -532,6 +569,13 @@ struct Pica::DrawState {
     Vec4 blend_constant;
     std::uint32_t logic_op;
     std::uint32_t cull;
+    bool lit;
+    Pica::Lighting lighting;
+    const Pica::LightTables* light_tables;
+    bool fog;
+    bool fog_flip;
+    std::array<float, 3> fog_color;
+    const Pica::FogTable* fog_table;
 };
 
 bool Pica::prepare(DrawState& s) {
@@ -618,7 +662,25 @@ bool Pica::prepare(DrawState& s) {
         if (t.width == 0 || t.height == 0 || address == 0 || t.format >= 14) {
             continue;
         }
-        t.data = memory_.span(to_virtual_(address), static_cast<std::size_t>(t.width) * t.height * kTextureBits[t.format] / 8);
+        // As many sizes as the unit allows, down to a tile.
+        const std::uint32_t lod = regs_[base + 3];
+        const auto smallest = static_cast<std::uint32_t>(std::min(std::countr_zero(t.width), std::countr_zero(t.height)));
+        t.levels = 1 + std::min({lod >> 16 & 0xF, smallest > 3 ? smallest - 3 : 0u, 11u});
+        std::size_t bytes = 0;
+        for (std::uint32_t level = 0; level < t.levels; ++level) {
+            t.level_start[level] = bytes;
+            bytes += static_cast<std::size_t>(t.width >> level) * (t.height >> level) * kTextureBits[t.format] / 8;
+        }
+        t.data = memory_.span(to_virtual_(address), bytes);
+        if (t.data == nullptr && t.levels > 1) {
+            t.levels = 1;
+            t.data = memory_.span(to_virtual_(address), static_cast<std::size_t>(t.width) * t.height * kTextureBits[t.format] / 8);
+        }
+        t.lod_max = static_cast<float>(std::min(lod >> 16 & 0xF, t.levels - 1));
+        t.lod_min = std::min(static_cast<float>(lod >> 24 & 0xF), t.lod_max);
+        t.lod_bias = static_cast<float>(static_cast<std::int32_t>((lod & 0x1FFF) << 19) >> 19) / 256.0f;
+        t.min_linear = (config & 4) != 0;
+        t.between = (config >> 24 & 1) != 0;
         s.texture_on[unit] = t.data != nullptr;
     }
     s.texture2_coord1 = (regs_[kTextureConfig] >> 13 & 1) != 0;
@@ -660,6 +722,20 @@ bool Pica::prepare(DrawState& s) {
     }
     s.buffer_color = unpack(regs_[kTevBufferColor]);
 
+    // The lights only matter to a draw whose combiners read them.
+    bool reads_lighting = false;
+    for (const Stage& t : s.stages) {
+        for (std::uint32_t k = 0; k < 3 && !t.passthrough; ++k) {
+            reads_lighting = reads_lighting || t.color_source[k] == 1 || t.color_source[k] == 2 || t.alpha_source[k] == 1 || t.alpha_source[k] == 2;
+        }
+    }
+    s.lit = reads_lighting && s.lighting.read(regs_);
+    s.light_tables = &light_tables_;
+    s.fog = (update & 7) == 5;
+    s.fog_flip = (update >> 16 & 1) != 0;
+    s.fog_color = {static_cast<float>(regs_[kFogColor] & 0xFF), static_cast<float>(regs_[kFogColor] >> 8 & 0xFF), static_cast<float>(regs_[kFogColor] >> 16 & 0xFF)};
+    s.fog_table = &fog_table_;
+
     const std::uint32_t alpha = regs_[kAlphaTest];
     s.alpha_test = (alpha & 1) != 0;
     s.alpha_function = alpha >> 4 & 7;
@@ -674,7 +750,7 @@ bool Pica::prepare(DrawState& s) {
 
 namespace {
 
-Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<Vec4, 4>& textures);
+Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<Vec4, 4>& textures, const Vec4& diffuse, const Vec4& specular);
 
 } // namespace
 
@@ -714,6 +790,12 @@ void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<
             out.uv[set][1] = v.uv[set][1] * inv_w;
         }
         out.uv0_w = v.uv0_w * inv_w;
+        for (std::size_t i = 0; i < 4; ++i) {
+            out.quaternion[i] = v.quaternion[i] * inv_w;
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            out.view[i] = v.view[i] * inv_w;
+        }
         return true;
     };
     const auto culled = [&](const Screen& p, const Screen& q, const Screen& r) {
@@ -752,6 +834,18 @@ void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<
         }
         if (culled(screen[0], screen[1], screen[2])) {
             return;
+        }
+        // A quaternion and its negative are the same turn: all on the first one's side, or they interpolate the long way round.
+        for (std::size_t i = 1; i < screen.size(); ++i) {
+            float along = 0;
+            for (std::size_t k = 0; k < 4; ++k) {
+                along += screen[i].quaternion[k] * screen[0].quaternion[k];
+            }
+            if (along < 0) {
+                for (float& c : screen[i].quaternion) {
+                    c = -c;
+                }
+            }
         }
         for (std::size_t i = 1; i + 1 < screen.size(); ++i) {
             placed.push_back(screen[0]);
@@ -804,7 +898,7 @@ void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<
 
 namespace {
 
-Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<Vec4, 4>& textures) {
+Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<Vec4, 4>& textures, const Vec4& diffuse, const Vec4& specular) {
     Vec4 previous = primary;
     Vec4 buffer{0, 0, 0, 0}; // lags a stage behind: the first stage reads zero, the second the configured color
     Vec4 next_buffer = s.buffer_color;
@@ -814,8 +908,9 @@ Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<V
             const auto pick = [&](std::uint32_t source) -> const Vec4& {
                 constexpr static Vec4 black{0, 0, 0, 1};
                 switch (source) {
-                case 0x0: case 0x1: return primary; // without fragment lighting, its diffuse is the primary color
-                case 0x2: return black;
+                case 0x0: return primary;
+                case 0x1: return s.lit ? diffuse : primary; // without fragment lighting, its diffuse is the primary color
+                case 0x2: return s.lit ? specular : black;
                 case 0x3: return textures[0];
                 case 0x4: return textures[1];
                 case 0x5: return textures[2];
@@ -890,6 +985,11 @@ static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, 
     const std::uint32_t bpp = color_bytes(s.color_format);
     const bool partial = !(s.write[0] && s.write[1] && s.write[2] && s.write[3]);
     const std::uint32_t equations = s.blend_config;
+    // How the weights move from a pixel to the next one across and up, for choosing a texture's size.
+    const float across[3] = {static_cast<float>(-edges[0].dy * 16) * inverse_area, static_cast<float>(-edges[1].dy * 16) * inverse_area,
+                             static_cast<float>(-edges[2].dy * 16) * inverse_area};
+    const float up[3] = {static_cast<float>(edges[0].dx * 16) * inverse_area, static_cast<float>(edges[1].dx * 16) * inverse_area,
+                         static_cast<float>(edges[2].dx * 16) * inverse_area};
 
     for (int y = min_y; y < max_y; ++y) {
         for (int x = min_x; x < max_x; ++x) {
@@ -946,12 +1046,29 @@ static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, 
                 const std::size_t set = unit == 2 && s.texture2_coord1 ? 1 : unit;
                 float u = interpolate(a.uv[set][0], b.uv[set][0], c.uv[set][0]);
                 float v = interpolate(a.uv[set][1], b.uv[set][1], c.uv[set][1]);
-                if (unit == 0 && s.projected) {
+                const bool projected = unit == 0 && s.projected;
+                if (projected) {
                     const float q = interpolate(a.uv0_w, b.uv0_w, c.uv0_w);
                     u /= q;
                     v /= q;
                 }
-                samples[unit] = s.textures[unit].sample(u, v);
+                const Texture& texture = s.textures[unit];
+                if (texture.levels == 1) {
+                    samples[unit] = texture.sample(u, v);
+                    continue;
+                }
+                // A coordinate is a numerator over 1/w, or over set 0's w over w when projected, both going linearly across
+                // the screen: it changes by the numerator's change less the coordinate times the denominator's, over the
+                // denominator.
+                const float over[3] = {projected ? a.uv0_w : a.inv_w, projected ? b.uv0_w : b.inv_w, projected ? c.uv0_w : c.inv_w};
+                const float denominator = w0 * over[0] + w1 * over[1] + w2 * over[2];
+                const auto rate = [&](const float (&step)[3]) {
+                    const float change = step[0] * over[0] + step[1] * over[1] + step[2] * over[2];
+                    const float du = (step[0] * a.uv[set][0] + step[1] * b.uv[set][0] + step[2] * c.uv[set][0] - u * change) / denominator * static_cast<float>(texture.width);
+                    const float dv = (step[0] * a.uv[set][1] + step[1] * b.uv[set][1] + step[2] * c.uv[set][1] - v * change) / denominator * static_cast<float>(texture.height);
+                    return du * du + dv * dv;
+                };
+                samples[unit] = texture.sample_at(u, v, 0.5f * std::log2(std::max(rate(across), rate(up))));
             }
             samples[3] = {0, 0, 0, 1};
             if (s.proctex != nullptr) {
@@ -959,11 +1076,30 @@ static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, 
                 samples[3] = s.proctex->sample(interpolate(a.uv[set][0], b.uv[set][0], c.uv[set][0]),
                                                interpolate(a.uv[set][1], b.uv[set][1], c.uv[set][1]));
             }
-            const Vec4 combined = combiners(s, primary, samples);
+            Vec4 diffuse{};
+            Vec4 specular{};
+            if (s.lit) {
+                const Vec4 quaternion = {interpolate(a.quaternion[0], b.quaternion[0], c.quaternion[0]), interpolate(a.quaternion[1], b.quaternion[1], c.quaternion[1]),
+                                         interpolate(a.quaternion[2], b.quaternion[2], c.quaternion[2]), interpolate(a.quaternion[3], b.quaternion[3], c.quaternion[3])};
+                const std::array<float, 3> view = {interpolate(a.view[0], b.view[0], c.view[0]), interpolate(a.view[1], b.view[1], c.view[1]),
+                                                   interpolate(a.view[2], b.view[2], c.view[2])};
+                s.lighting.shade(*s.light_tables, quaternion, view, samples, diffuse, specular);
+            }
+            const Vec4 combined = combiners(s, primary, samples, diffuse, specular);
             Texel out{static_cast<std::uint8_t>(combined[0] * 255), static_cast<std::uint8_t>(combined[1] * 255),
                       static_cast<std::uint8_t>(combined[2] * 255), static_cast<std::uint8_t>(combined[3] * 255)};
             if (s.alpha_test && !compare(s.alpha_function, out.a, s.alpha_reference)) {
                 continue;
+            }
+            if (s.fog) {
+                const float place = (s.fog_flip ? 1 - depth : depth) * 128;
+                const float entry = std::clamp(std::floor(place), 0.0f, 127.0f);
+                const auto& e = s.fog_table->entries[static_cast<std::size_t>(entry)];
+                const float factor = std::clamp(e[0] + e[1] * (place - entry), 0.0f, 1.0f);
+                const auto mix = [&](std::uint8_t channel, float fog) {
+                    return static_cast<std::uint8_t>(factor * static_cast<float>(channel) + (1 - factor) * fog);
+                };
+                out = {mix(out.r, s.fog_color[0]), mix(out.g, s.fog_color[1]), mix(out.b, s.fog_color[2]), out.a};
             }
 
             if (s.depth != nullptr) {

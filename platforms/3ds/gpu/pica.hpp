@@ -11,7 +11,7 @@ class GuestMemory;
 
 // The 3DS's GPU, the PICA200, in software (docs/15-mh4u-plan.md, M2): command lists write its registers and start
 // draws; a draw fetches vertices, runs the vertex shader, clips, and fills triangles through the texture units, the
-// combiners and the output merger into buffers in guest memory. Fragment lighting and fog are not drawn yet.
+// combiners and the output merger into buffers in guest memory.
 class Pica {
 public:
     using Vec4 = std::array<float, 4>;
@@ -69,6 +69,52 @@ public:
         Vec4 color{};
         std::array<std::array<float, 2>, 3> uv{};
         float uv0_w{};
+        Vec4 quaternion{}; // the surface's orientation and where the eye is from it, for fragment lighting
+        std::array<float, 3> view{};
+    };
+
+    // Fragment lighting (pica_lighting.cpp): the tables, each entry a value and the step to the next.
+    struct LightTables {
+        std::array<std::array<std::array<float, 2>, 256>, 24> entries{};
+        void write(std::uint32_t& index_register, std::uint32_t value);
+    };
+
+    // What a draw's registers say about its lights.
+    struct Lighting {
+        struct Lookup {
+            bool on{};
+            std::uint32_t input{};
+            bool absolute{};
+            float scale{};
+        };
+        struct Light {
+            std::array<float, 3> specular0, specular1, diffuse, ambient, position, direction, spot;
+            bool directional, two_sided, geometric0, geometric1, distance, spotlight, shadowed;
+            float distance_bias, distance_scale;
+            std::uint32_t number;
+        };
+        std::array<Light, 8> lights;
+        std::uint32_t light_count;
+        std::array<float, 3> global_ambient;
+        std::uint32_t config;
+        Lookup distribution0, distribution1, fresnel, spotlight;
+        std::array<Lookup, 3> reflect; // red, green, blue
+        bool fresnel_primary, fresnel_secondary, clamp_highlights;
+        std::uint32_t bump, bump_unit; // 0 none, 1 normal map, 2 tangent map
+        bool bump_rebuild;
+        bool shadow, shadow_invert, shadow_primary, shadow_secondary, shadow_alpha;
+        std::uint32_t shadow_unit;
+
+        // False when the draw has no lighting.
+        bool read(const std::array<std::uint32_t, 0x300>& regs);
+        void shade(const LightTables& tables, const Vec4& quaternion, const std::array<float, 3>& view, const std::array<Vec4, 4>& textures,
+                   Vec4& diffuse, Vec4& specular) const;
+    };
+
+    // Fog's table of 128 entries, a factor and the step to the next.
+    struct FogTable {
+        std::array<std::array<float, 2>, 128> entries{};
+        void write(std::uint32_t& index_register, std::uint32_t value);
     };
 
     // The procedural texture, texture 3 (pica_proctex.cpp): its tables, and the registers of a draw.
@@ -106,6 +152,8 @@ private:
     ShaderUnit vs_;
     ShaderUnit gs_;
     ProcTex proctex_;
+    LightTables light_tables_;
+    FogTable fog_table_;
     std::array<Vec4, 16> fixed_{};
     std::array<std::uint32_t, 3> fixed_staging_{};
     std::uint32_t fixed_words_{};

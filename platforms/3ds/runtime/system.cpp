@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdarg>
+#include <cstring>
 #include <cstdio>
 #include <vector>
 
@@ -123,6 +124,11 @@ bool Process::handle_system(const std::string& service, std::uint16_t id) {
                     data[1] = 1;
                 }
                 break;
+            case 0x00050005: { // the stereo camera's settings, which every 3D projection is worked out from: zeroes make it all NaN
+                constexpr float kStereoCamera[8] = {62.0f, 289.0f, 76.8f, 46.08f, 10.0f, 5.0f, 55.58f, 21.57f};
+                std::memcpy(data.data(), kStereoCamera, std::min(data.size(), sizeof kStereoCamera));
+                break;
+            }
             case 0x00070001: // sound output: stereo
                 if (size >= 1) {
                     data[0] = 1;

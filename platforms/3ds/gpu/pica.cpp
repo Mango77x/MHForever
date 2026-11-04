@@ -19,6 +19,12 @@ constexpr std::uint32_t kOutputMap = 0x050;
 constexpr std::uint32_t kProcTexIndex = 0x0AF;
 constexpr std::uint32_t kProcTexData = 0x0B0;
 constexpr std::uint32_t kProcTexDataEnd = 0x0B7;
+constexpr std::uint32_t kFogIndex = 0x0E6;
+constexpr std::uint32_t kFogData = 0x0E8;
+constexpr std::uint32_t kFogDataEnd = 0x0EF;
+constexpr std::uint32_t kLightTableIndex = 0x1C5;
+constexpr std::uint32_t kLightTableData = 0x1C8;
+constexpr std::uint32_t kLightTableDataEnd = 0x1CF;
 constexpr std::uint32_t kAttributeBase = 0x200;
 constexpr std::uint32_t kAttributeFormatLow = 0x201;
 constexpr std::uint32_t kAttributeFormatHigh = 0x202;
@@ -58,7 +64,7 @@ constexpr std::uint32_t kByteMasks[16] = {
 
 // Where each of a vertex's values comes from: a shader output's component, or none.
 struct VertexPlan {
-    std::array<int, 22> from{}; // position 0-3, color 4-7, uv0 8-9, uv1 10-11, uv2 12-13, uv0 w 14
+    std::array<int, 22> from{}; // position 0-3, color 4-7, uv0 8-9, uv1 10-11, uv2 12-13, uv0 w 14, quaternion 15-18, view 19-21
 
     Pica::Vertex vertex(const std::array<Pica::Vec4, 16>& outputs) const {
         const auto get = [&](std::size_t i) {
@@ -72,6 +78,8 @@ struct VertexPlan {
         }
         v.uv = {{{get(8), get(9)}, {get(10), get(11)}, {get(12), get(13)}}};
         v.uv0_w = get(14);
+        v.quaternion = {get(15), get(16), get(17), get(18)};
+        v.view = {get(19), get(20), get(21)};
         return v;
     }
 };
@@ -95,6 +103,8 @@ VertexPlan read_plan(const std::array<std::uint32_t, 0x300>& regs, std::uint32_t
             const std::uint32_t semantic = word >> (component * 8) & 0x1F;
             const int at = enabled[attribute] * 4 + static_cast<int>(component);
             if (semantic <= 3) plan.from[semantic] = at;                            // position
+            else if (semantic >= 4 && semantic <= 7) plan.from[15 + semantic - 4] = at; // quaternion
+            else if (semantic >= 18 && semantic <= 20) plan.from[19 + semantic - 18] = at; // view
             else if (semantic >= 8 && semantic <= 11) plan.from[4 + semantic - 8] = at; // color
             else if (semantic == 12 || semantic == 13) plan.from[8 + semantic - 12] = at;
             else if (semantic == 14 || semantic == 15) plan.from[10 + semantic - 14] = at;
@@ -206,6 +216,10 @@ void Pica::write(std::uint32_t reg, std::uint32_t value, std::uint32_t mask) {
     }
     if (reg >= kProcTexData && reg <= kProcTexDataEnd) {
         proctex_.write(regs_[kProcTexIndex], merged);
+    } else if (reg >= kLightTableData && reg <= kLightTableDataEnd) {
+        light_tables_.write(regs_[kLightTableIndex], merged);
+    } else if (reg >= kFogData && reg <= kFogDataEnd) {
+        fog_table_.write(regs_[kFogIndex], merged);
     } else if (reg >= kGsBlock && reg <= kGsBlockEnd) {
         gs_.configure(reg - kGsBlock, merged);
     } else if (reg >= kVsBlock && reg <= kVsBlockEnd) {
