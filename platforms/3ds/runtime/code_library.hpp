@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <vector>
 
 namespace mhf::ctr {
 
@@ -38,15 +39,29 @@ public:
     [[nodiscard]] std::uint32_t function_count() const noexcept { return tables_.origins ? tables_.origins->count : 0; }
 
     // The code for an address (bit 0 set for Thumb), or null; entries of stale functions are skipped.
-    [[nodiscard]] recomp::Code lookup(std::uint32_t address) const;
+    [[nodiscard]] recomp::Code lookup(std::uint32_t address) const {
+        const Found& found = found_[(address >> 1) & (kFoundSlots - 1)];
+        return found.address == address ? found.code : search(address);
+    }
 
     // Hashes the executable's code in memory against what each function was made from, and marks the functions
     // whose bytes differ so they never run. Returns how many are stale (0 when the code matches the title exactly).
     std::uint32_t check(const GuestMemory& memory);
 
 private:
+    // The code found for addresses lately, each in a slot its address picks: a jump through a register looks its
+    // target up, and searching every entry each time costs more than the code it finds.
+    static constexpr std::uint32_t kFoundSlots = 1u << 16;
+    struct Found {
+        std::uint32_t address{0xFFFFFFFF};
+        recomp::Code code{};
+    };
+
+    [[nodiscard]] recomp::Code search(std::uint32_t address) const;
+
     Tables tables_;
     void* handle_{}; // the loaded library, when there is one
+    mutable std::vector<Found> found_ = std::vector<Found>(kFoundSlots);
 };
 
 } // namespace mhf::ctr

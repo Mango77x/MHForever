@@ -2,6 +2,7 @@
 
 #include "guest_memory.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -98,7 +99,8 @@ CodeLibrary CodeLibrary::open(const std::filesystem::path& path) {
     }
 }
 
-CodeLibrary::CodeLibrary(CodeLibrary&& other) noexcept : tables_(other.tables_), handle_(other.handle_) {
+CodeLibrary::CodeLibrary(CodeLibrary&& other) noexcept
+    : tables_(other.tables_), handle_(other.handle_), found_(std::move(other.found_)) {
     other.handle_ = nullptr;
 }
 
@@ -108,7 +110,7 @@ CodeLibrary::~CodeLibrary() {
     }
 }
 
-recomp::Code CodeLibrary::lookup(std::uint32_t address) const {
+recomp::Code CodeLibrary::search(std::uint32_t address) const {
     std::uint32_t low = 0;
     std::uint32_t high = tables_.entry_count;
     while (low < high) {
@@ -119,6 +121,7 @@ recomp::Code CodeLibrary::lookup(std::uint32_t address) const {
             if (o != nullptr && o->owners[middle] != recomp::kNoOrigin && o->stale[o->owners[middle]] != 0) {
                 return nullptr;
             }
+            found_[(address >> 1) & (kFoundSlots - 1)] = {address, entry.code};
             return entry.code;
         }
         if (entry.address < address) {
@@ -147,6 +150,7 @@ std::uint32_t CodeLibrary::check(const GuestMemory& memory) {
             changed[i] = true;
         }
     }
+    std::fill(found_.begin(), found_.end(), Found{});
     std::uint32_t stale = 0;
     for (std::uint32_t f = 0; f < o->count; ++f) {
         const auto& function = o->functions[f];

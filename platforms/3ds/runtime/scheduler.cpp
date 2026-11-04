@@ -47,8 +47,8 @@ Process::Thread& Process::create_thread(std::string name, std::uint32_t entry, s
     c.user = this;
     Thread& thread = *t;
     threads_.push_back(std::move(t));
-    const std::uint32_t handle = new_handle(Object::Type::Thread, thread.name);
-    handles_[handle].owner = &thread;
+    thread.handle = new_handle(Object::Type::Thread, thread.name);
+    handles_[thread.handle].owner = &thread;
     return thread;
 }
 
@@ -122,8 +122,13 @@ void Process::wake() {
         dsp_frame();
     }
     std::vector<Object*> pulsed;
-    for (auto& [handle, o] : handles_) {
-        if (o.type == Object::Type::Timer && o.next_tick != 0 && o.next_tick <= ticks_) {
+    for (const std::uint32_t handle : timers_) {
+        const auto it = handles_.find(handle);
+        if (it == handles_.end()) {
+            continue;
+        }
+        Object& o = it->second;
+        if (o.next_tick != 0 && o.next_tick <= ticks_) {
             o.value = 1;
             o.next_tick = o.interval != 0 ? o.next_tick + o.interval : 0;
             if (o.limit == Object::kPulse) {
@@ -131,7 +136,8 @@ void Process::wake() {
             }
         }
     }
-    std::vector<Thread*> waiting;
+    static thread_local std::vector<Thread*> waiting;
+    waiting.clear();
     for (const auto& t : threads_) {
         if (t->state == Thread::State::Waiting) {
             waiting.push_back(t.get());
@@ -191,9 +197,10 @@ std::uint64_t Process::next_event() const {
             consider(t->wake_tick);
         }
     }
-    for (const auto& [handle, o] : handles_) {
-        if (o.type == Object::Type::Timer) {
-            consider(o.next_tick);
+    for (const std::uint32_t handle : timers_) {
+        const auto it = handles_.find(handle);
+        if (it != handles_.end()) {
+            consider(it->second.next_tick);
         }
     }
     return at;

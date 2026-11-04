@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
             process.input.touching = touching;
 
             if (!stopped) {
-                const mhf::ctr::Stop stop = process.run(1'000'000);
+                const mhf::ctr::Stop stop = process.run(50'000'000, true);
                 if (stop.kind != mhf::ctr::Stop::Kind::Budget) {
                     std::printf("stopped: %s\n", stop.message.c_str());
                     std::fflush(stdout);

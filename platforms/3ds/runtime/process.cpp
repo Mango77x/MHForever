@@ -100,9 +100,10 @@ Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_
     current_ = &create_thread("main", exh.text.address, 0, layout::kStackTop, exh.main_thread_priority);
 }
 
-Stop Process::run(std::uint64_t max_instructions) {
+Stop Process::run(std::uint64_t max_instructions, bool to_next_frame) {
     const std::uint64_t end = counters_.instructions + max_instructions;
-    while (!stop_ && counters_.instructions < end) {
+    const std::uint64_t first_frame = frames_;
+    while (!stop_ && counters_.instructions < end && (!to_next_frame || frames_ == first_frame)) {
         wake();
         Thread* next = pick();
         yielded_ = false;
@@ -132,6 +133,7 @@ Stop Process::run(std::uint64_t max_instructions) {
             room = std::min<std::uint64_t>(room, at - ticks_);
         }
         const auto slice = static_cast<std::int32_t>(std::max<std::uint64_t>(room, kMinimumSlice));
+        slice_ = slice;
         ctx.budget = slice;
         ctx.exit = recomp::kExitNone;
         ctx.depth = 0;
@@ -216,12 +218,7 @@ std::uint32_t Process::new_handle(Object::Type type, std::string name, std::uint
 
 Process::Object* Process::object(std::uint32_t handle) {
     if (handle == 0xFFFF8000) { // the current thread's pseudo-handle
-        for (auto& [h, o] : handles_) {
-            if (o.type == Object::Type::Thread && o.owner == current_) {
-                return &o;
-            }
-        }
-        return nullptr;
+        handle = current_->handle;
     }
     const auto it = handles_.find(handle);
     return it == handles_.end() ? nullptr : &it->second;
@@ -317,7 +314,16 @@ recomp::Code Process::host_lookup(recomp::Context* ctx, std::uint32_t address) {
 }
 
 void Process::host_svc(recomp::Context* ctx, std::uint32_t number) {
-    // Every svc goes through run()'s loop for now; running the simple ones in place is an optimisation for later.
+    // GetSystemTick, which titles call all the time, runs in place; the others go through run()'s loop, which can
+    // switch threads.
+    if (number == 0x28) {
+        Process& p = of(ctx);
+        ++p.counters_.svcs;
+        const std::uint64_t now = p.ticks_ + static_cast<std::uint64_t>(p.slice_ - ctx->budget);
+        ctx->r[0] = static_cast<std::uint32_t>(now);
+        ctx->r[1] = static_cast<std::uint32_t>(now >> 32);
+        return;
+    }
     ctx->svc = number;
     ctx->exit = recomp::kExitSvc;
 }

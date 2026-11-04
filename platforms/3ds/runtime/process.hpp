@@ -78,8 +78,9 @@ public:
     Process(const Process&) = delete;
     Process& operator=(const Process&) = delete;
 
-    // Runs until the guest needs something the runtime does not do, or `max_instructions` have run.
-    Stop run(std::uint64_t max_instructions);
+    // Runs until the guest needs something the runtime does not do, or `max_instructions` have run, or the screens
+    // refresh, when `to_next_frame` says so.
+    Stop run(std::uint64_t max_instructions, bool to_next_frame = false);
 
     [[nodiscard]] GuestMemory& memory() noexcept { return memory_; }
     // The running thread's registers (the main thread's before the first run).
@@ -129,6 +130,7 @@ private:
         enum class State { Ready, Waiting, Dead };
         enum class Wait { None, Objects, Address, Sleep };
         std::uint32_t id{};
+        std::uint32_t handle{};
         std::string name;
         recomp::Context ctx{};
         std::array<std::uint32_t, 32> vfp{};
@@ -204,6 +206,8 @@ private:
     std::uint32_t shared_next_{layout::kSharedMemory};
     std::map<std::uint32_t, Object> handles_;
     std::uint32_t next_handle_{0x10};
+    std::vector<std::uint32_t> timers_; // the handles of the timers: time moves on every svc, and timers are few
+    std::int32_t slice_{};              // the budget the code runs with now
 
     // What the services keep between requests (services.cpp).
     bool handle_apt(std::uint16_t id); // false when the command is not written yet

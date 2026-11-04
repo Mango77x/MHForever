@@ -136,12 +136,7 @@ void Process::handle_svc(std::uint32_t number) {
             return;
         }
         Thread& t = create_thread(format("thread %u at 0x%08X", next_thread_id_, r[1]), r[1], r[2], r[3], priority);
-        std::uint32_t handle = 0;
-        for (const auto& [h, o] : handles_) {
-            if (o.type == Object::Type::Thread && o.owner == &t) {
-                handle = h;
-            }
-        }
+        const std::uint32_t handle = t.handle;
         trace(format("svc CreateThread(entry 0x%08X, arg 0x%08X, stack 0x%08X, priority %d, core %d) -> 0x%X", r[1], r[2],
                      r[3], priority, static_cast<int>(r[4]), handle));
         r[0] = kSuccess;
@@ -267,6 +262,7 @@ void Process::handle_svc(std::uint32_t number) {
     case 0x1A: { // CreateTimer(reset type) -> handle
         const std::uint32_t handle = new_handle(Object::Type::Timer, format("timer %u", next_handle_));
         handles_[handle].limit = r[1];
+        timers_.push_back(handle);
         trace(format("svc CreateTimer(reset %u) -> 0x%X", r[1], handle));
         r[0] = kSuccess;
         r[1] = handle;
@@ -420,8 +416,7 @@ void Process::handle_svc(std::uint32_t number) {
                 return;
             }
             // The pseudo-handle of the current thread resolves to its real one.
-            handles.push_back(h == 0xFFFF8000 ? static_cast<std::uint32_t>(
-                std::find_if(handles_.begin(), handles_.end(), [&](const auto& e) { return &e.second == o; })->first) : h);
+            handles.push_back(h == 0xFFFF8000 ? current_->handle : h);
         }
         current_->state = Thread::State::Waiting;
         current_->wait = Thread::Wait::Objects;

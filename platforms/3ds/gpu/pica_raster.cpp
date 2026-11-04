@@ -6,8 +6,13 @@
 #include "guest_memory.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <mutex>
+#include <thread>
 
 namespace mhf::ctr {
 
@@ -350,6 +355,92 @@ void color_write(std::uint8_t* p, std::uint32_t format, Texel c) {
     p[1] = static_cast<std::uint8_t>(v >> 8);
 }
 
+// Threads that fill a draw together, each taking bands of rows: a pixel belongs to one band, so its triangles still land
+// in order, and two threads never touch the same pixel.
+class Workers {
+public:
+    Workers() {
+        const unsigned cores = std::thread::hardware_concurrency();
+        const unsigned count = cores > 3 ? std::min(cores - 2, 11u) : 0;
+        for (unsigned i = 0; i < count; ++i) {
+            threads_.emplace_back([this] { work(); });
+        }
+    }
+    Workers(const Workers&) = delete;
+    Workers& operator=(const Workers&) = delete;
+    ~Workers() {
+        {
+            std::lock_guard lock(mutex_);
+            quit_ = true;
+        }
+        wake_.notify_all();
+        for (auto& t : threads_) {
+            t.join();
+        }
+    }
+
+    // Runs `band(i)` for every i below `count`, on this thread too, and returns once all are done.
+    void run(int count, const std::function<void(int)>& band) {
+        {
+            std::lock_guard lock(mutex_);
+            job_ = &band;
+            count_ = count;
+            next_.store(0);
+            running_ = static_cast<int>(threads_.size());
+            ++generation_;
+        }
+        wake_.notify_all();
+        take();
+        std::unique_lock lock(mutex_);
+        done_.wait(lock, [this] { return running_ == 0; });
+        job_ = nullptr;
+    }
+
+    [[nodiscard]] bool any() const noexcept { return !threads_.empty(); }
+
+private:
+    void take() {
+        for (int i = next_.fetch_add(1); i < count_; i = next_.fetch_add(1)) {
+            (*job_)(i);
+        }
+    }
+    void work() {
+        std::uint64_t seen = 0;
+        for (;;) {
+            {
+                std::unique_lock lock(mutex_);
+                wake_.wait(lock, [&] { return quit_ || generation_ != seen; });
+                if (quit_) {
+                    return;
+                }
+                seen = generation_;
+            }
+            take();
+            {
+                std::lock_guard lock(mutex_);
+                --running_;
+            }
+            done_.notify_one();
+        }
+    }
+
+    std::vector<std::thread> threads_;
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    std::condition_variable done_;
+    const std::function<void(int)>* job_{};
+    int count_{};
+    std::atomic<int> next_{};
+    int running_{};
+    std::uint64_t generation_{};
+    bool quit_{};
+};
+
+Workers& workers() {
+    static Workers pool;
+    return pool;
+}
+
 struct Screen {
     float x, y, z, inv_w;
     Vec4 color;
@@ -441,7 +532,6 @@ struct Pica::DrawState {
     Vec4 blend_constant;
     std::uint32_t logic_op;
     std::uint32_t cull;
-    Pica::Counters* counters;
 };
 
 bool Pica::prepare(DrawState& s) {
@@ -579,7 +669,6 @@ bool Pica::prepare(DrawState& s) {
     s.blend_constant = unpack(regs_[kBlendColor]);
     s.logic_op = regs_[kLogicOp] & 15;
     s.cull = regs_[kFaceCulling] & 3;
-    s.counters = &counters_;
     return true;
 }
 
@@ -589,8 +678,8 @@ Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<V
 
 } // namespace
 
-// The fragment pipeline for one pixel; declared here so that it can see DrawState's fields.
-static void fill(const Screen& a0, const Screen& b0, const Screen& c0, const Pica::DrawState& s);
+// Fills the rows of a triangle from `first_row` up to `end_row`, and returns the pixels written.
+static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, const Pica::DrawState& s, int first_row, int end_row);
 
 void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<std::uint32_t>& order, bool list) {
     DrawState state{};
@@ -601,6 +690,8 @@ void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<
     const std::uint32_t topology = list ? 0 : regs_[kPrimitiveConfig] >> 8 & 3;
     const auto count = order.size();
 
+    std::vector<Screen> placed; // the draw's triangles, three at a time, filled once they are all known
+    float work = 0;
     const auto to_screen = [&](const Vertex& v, Screen& out) {
         const float w = v.clip[3];
         if (std::fabs(w) < 1e-8f) {
@@ -663,10 +754,16 @@ void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<
             return;
         }
         for (std::size_t i = 1; i + 1 < screen.size(); ++i) {
-            fill(screen[0], screen[i], screen[i + 1], state);
+            placed.push_back(screen[0]);
+            placed.push_back(screen[i]);
+            placed.push_back(screen[i + 1]);
+            const float width = std::max({screen[0].x, screen[i].x, screen[i + 1].x}) - std::min({screen[0].x, screen[i].x, screen[i + 1].x});
+            const float height = std::max({screen[0].y, screen[i].y, screen[i + 1].y}) - std::min({screen[0].y, screen[i].y, screen[i + 1].y});
+            work += width * height;
         }
     };
     const auto at = [&](std::size_t i) -> const Vertex& { return vertices[order[i]]; };
+    placed.clear();
     if (topology == 1) { // strip
         for (std::size_t i = 2; i < count; ++i) {
             if (i % 2 == 0) triangle(at(i - 2), at(i - 1), at(i));
@@ -681,6 +778,28 @@ void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<
             triangle(at(i), at(i + 1), at(i + 2));
         }
     }
+
+    const auto fill_rows = [&](int first_row, int end_row) {
+        std::uint64_t written = 0;
+        for (std::size_t i = 0; i + 2 < placed.size(); i += 3) {
+            written += fill(placed[i], placed[i + 1], placed[i + 2], state, first_row, end_row);
+        }
+        return written;
+    };
+    constexpr float kWorthSharing = 8192; // pixels a draw reaches before threads pay for themselves
+    if (work < kWorthSharing || !workers().any()) {
+        counters_.pixels += fill_rows(state.bottom, state.top);
+        return;
+    }
+    constexpr int kBandRows = 8; // a row of tiles
+    const int first_band = state.bottom / kBandRows;
+    const int bands = (state.top + kBandRows - 1) / kBandRows - first_band;
+    std::atomic<std::uint64_t> written{0};
+    workers().run(bands, [&](int band) {
+        const int row = (first_band + band) * kBandRows;
+        written += fill_rows(std::max(row, state.bottom), std::min(row + kBandRows, state.top));
+    });
+    counters_.pixels += written;
 }
 
 namespace {
@@ -693,7 +812,7 @@ Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<V
         const Stage& t = s.stages[index];
         if (!t.passthrough) {
             const auto pick = [&](std::uint32_t source) -> const Vec4& {
-                static const Vec4 black{0, 0, 0, 1};
+                constexpr static Vec4 black{0, 0, 0, 1};
                 switch (source) {
                 case 0x0: case 0x1: return primary; // without fragment lighting, its diffuse is the primary color
                 case 0x2: return black;
@@ -748,14 +867,15 @@ Vec4 combiners(const Pica::DrawState& s, const Vec4& primary, const std::array<V
 
 } // namespace
 
-static void fill(const Screen& a0, const Screen& b0, const Screen& c0, const Pica::DrawState& s) {
+static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, const Pica::DrawState& s, int first_row, int end_row) {
     const Screen& a = a0;
+    std::uint64_t written = 0;
     const int min_x = std::max(static_cast<int>(std::floor(std::min({a0.x, b0.x, c0.x}))), s.left);
     const int max_x = std::min(static_cast<int>(std::ceil(std::max({a0.x, b0.x, c0.x}))), s.right);
-    const int min_y = std::max(static_cast<int>(std::floor(std::min({a0.y, b0.y, c0.y}))), s.bottom);
-    const int max_y = std::min(static_cast<int>(std::ceil(std::max({a0.y, b0.y, c0.y}))), s.top);
+    const int min_y = std::max(static_cast<int>(std::floor(std::min({a0.y, b0.y, c0.y}))), first_row);
+    const int max_y = std::min(static_cast<int>(std::ceil(std::max({a0.y, b0.y, c0.y}))), end_row);
     if (min_x >= max_x || min_y >= max_y) {
-        return;
+        return 0;
     }
     // Every triangle wound the same way, so that inside is the positive side of all three edges.
     std::int64_t area = Edge(a0, b0).at(fixed16(c0.x), fixed16(c0.y));
@@ -763,7 +883,7 @@ static void fill(const Screen& a0, const Screen& b0, const Screen& c0, const Pic
     const Screen& c = area < 0 ? b0 : c0;
     area = area < 0 ? -area : area;
     if (area == 0) {
-        return;
+        return 0;
     }
     const float inverse_area = 1.0f / static_cast<float>(area);
     const Edge edges[3] = {Edge(b, c), Edge(c, a), Edge(a, b)};
@@ -917,9 +1037,10 @@ static void fill(const Screen& a0, const Screen& b0, const Screen& c0, const Pic
                 if (!s.write[3]) out.a = existing.a;
             }
             color_write(cp, s.color_format, out);
-            ++s.counters->pixels;
+            ++written;
         }
     }
+    return written;
 }
 
 } // namespace mhf::ctr
