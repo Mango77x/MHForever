@@ -610,10 +610,8 @@ struct PicaGl::Impl {
         return it->second;
     }
 
-    void upload_tables(const Pica::DrawInput& input) {
-        auto& lights = *input.light_tables;
-        auto& proc = *input.proctex;
-        const bool any = lights.dirty != 0 || input.fog_table->dirty || (proc.dirty & 7) != 0 ||
+    Pica::TableRows capture(Pica::ProcTex& proc, Pica::LightTables& lights, Pica::FogTable& fog) {
+        const bool any = lights.dirty != 0 || fog.dirty || (proc.dirty & 7) != 0 ||
                          std::find(current_rows.begin(), current_rows.end(), -1) != current_rows.end();
         if (any) {
             gl.ActiveTexture(GL_TEXTURE3);
@@ -624,9 +622,9 @@ struct PicaGl::Impl {
                 }
             }
             lights.dirty = 0;
-            if (input.fog_table->dirty || current_rows[24] < 0) {
-                current_rows[24] = table_row(input.fog_table->entries.data(), 128);
-                input.fog_table->dirty = false;
+            if (fog.dirty || current_rows[24] < 0) {
+                current_rows[24] = table_row(fog.entries.data(), 128);
+                fog.dirty = false;
             }
             for (std::size_t map = 0; map < 3; ++map) {
                 if ((proc.dirty >> map & 1) != 0 || current_rows[25 + map] < 0) {
@@ -654,6 +652,10 @@ struct PicaGl::Impl {
             current_colors = it->second;
         }
         proc.dirty = 0;
+        Pica::TableRows out;
+        out.rows = current_rows;
+        out.colors = current_colors;
+        return out;
     }
 
     // Binds a texture unit's picture. Returns false when it has none. `target` is the surface being drawn to.
@@ -860,14 +862,14 @@ struct PicaGl::Impl {
             const std::uint32_t noise_u = regs[0x0A9];
             const std::uint32_t noise_v = regs[0x0AA];
             const std::uint32_t frequency = regs[0x0AB];
-            b.proc_config = {{static_cast<std::int32_t>(config), static_cast<std::int32_t>(regs[0x0AC]), static_cast<std::int32_t>(regs[0x0AD]), current_colors}};
+            b.proc_config = {{static_cast<std::int32_t>(config), static_cast<std::int32_t>(regs[0x0AC]), static_cast<std::int32_t>(regs[0x0AD]), input.tables->colors}};
             b.proc_noise = {{Pica::ProcTex::half(static_cast<std::uint16_t>(frequency)), Pica::ProcTex::half(static_cast<std::uint16_t>(frequency >> 16)),
                              static_cast<float>(noise_u >> 16) / 4096.0f, static_cast<float>(noise_v >> 16) / 4096.0f}};
             const auto amplitude = [](std::uint32_t word) { return static_cast<float>(static_cast<std::int16_t>(word)) / 4095.0f; };
             b.proc_amplitude = {{amplitude(noise_u), amplitude(noise_v), 0, 0}};
         }
         for (std::size_t i = 0; i < kTables; ++i) {
-            b.table_rows[i / 4].v[i % 4] = current_rows[i];
+            b.table_rows[i / 4].v[i % 4] = input.tables->rows[i];
         }
     }
 
@@ -942,7 +944,6 @@ struct PicaGl::Impl {
                 gl.BindSampler(unit, 0);
             }
         }
-        upload_tables(input);
 
         bool reads_lighting = false;
         for (std::size_t i = 0; i < 6; ++i) {
@@ -1213,6 +1214,8 @@ void PicaGl::begin_list() {
     ++impl_->list;
     impl_->evict();
 }
+
+Pica::TableRows PicaGl::capture(Pica::ProcTex& proctex, Pica::LightTables& lights, Pica::FogTable& fog) { return impl_->capture(proctex, lights, fog); }
 
 void PicaGl::draw(const Pica::DrawInput& input) { impl_->draw(input); }
 

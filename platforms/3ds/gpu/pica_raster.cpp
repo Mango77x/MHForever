@@ -843,11 +843,6 @@ void Pica::encode_depth(const std::uint32_t* words, std::uint32_t format, std::u
 }
 
 void Pica::draw_vertices(const std::vector<Vertex>& vertices, const std::vector<std::uint32_t>& order, bool list) {
-    if (backend_ != nullptr) {
-        counters_.triangles += order.size() / 3;
-        backend_->draw({&regs_, &vertices, &order, list, &proctex_, &light_tables_, &fog_table_});
-        return;
-    }
     DrawState state{};
     if (!prepare(state)) {
         ++counters_.skipped;

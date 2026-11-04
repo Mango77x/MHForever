@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace mhf::ctr {
@@ -26,6 +27,7 @@ public:
 
     // `to_virtual` turns the physical addresses the GPU works with into the guest's.
     Pica(GuestMemory& memory, std::function<std::uint32_t(std::uint32_t)> to_virtual);
+    ~Pica();
 
     // Runs the command list at a physical address, `size` bytes long.
     void run_list(std::uint32_t physical, std::uint32_t size);
@@ -138,15 +140,19 @@ public:
         [[nodiscard]] Vec4 sample(float u, float v) const;
     };
 
+    // Where a backend put the tables of a moment, as draws wait to go out while the title goes on changing them.
+    struct TableRows {
+        std::array<std::int32_t, 28> rows{};
+        std::int32_t colors{};
+    };
+
     // What a draw hands a backend: the vertices come shaded.
     struct DrawInput {
         const std::array<std::uint32_t, 0x300>* regs;
         const std::vector<Vertex>* vertices;
         const std::vector<std::uint32_t>* order;
         bool list; // three at a time, whatever the registers' topology says
-        ProcTex* proctex;
-        LightTables* light_tables;
-        FogTable* fog_table;
+        const TableRows* tables;
     };
 
     // A display transfer: a picture from tiled to linear rows.
@@ -161,6 +167,8 @@ public:
     public:
         virtual ~Backend() = default;
         virtual void begin_list() = 0;
+        // Takes the tables as a draw finds them.
+        virtual TableRows capture(ProcTex& proctex, LightTables& lights, FogTable& fog) = 0;
         virtual void draw(const DrawInput& input) = 0;
         // Before something reads guest memory: what was drawn there has to be in it.
         virtual void flush(std::uint32_t physical, std::uint32_t size) = 0;
@@ -200,6 +208,11 @@ private:
     void write(std::uint32_t reg, std::uint32_t value, std::uint32_t mask);
     void flush_immediate();
     void draw(bool indexed);
+    struct Job;
+    // Shades the draws waiting, all of them at once over the cores, and sends them out in order. A draw has too few
+    // vertices to share among threads, but a command list has hundreds of draws.
+    void run_jobs();
+    void finish_job(Job& job);
     // `list` takes the vertices three at a time, whatever the registers' topology says: a geometry shader's triangles.
     void draw_vertices(const std::vector<Vertex>& vertices, const std::vector<std::uint32_t>& order, bool list = false);
     [[nodiscard]] bool prepare(DrawState& state);
@@ -210,6 +223,7 @@ private:
     ShaderUnit vs_;
     ShaderUnit gs_;
     Backend* backend_{};
+    std::vector<std::unique_ptr<Job>> jobs_;
     ProcTex proctex_;
     LightTables light_tables_;
     FogTable fog_table_;

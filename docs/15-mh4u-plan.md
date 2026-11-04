@@ -86,7 +86,9 @@ matching, the texture pack loader (3DS packs use Azahar's format).
   everything, 1,800 frames took 22 s (362 MIPS). Gameplay (village, quests) is not measured yet: it needs someone
   playing.
 - **G2 — Renderer.** PICA200 on OpenGL 3.3 (what we have, works on the Deck and modest PCs) unless a measured need
-  appears. Vertex shaders and combiners translated to GLSL, cached.
+  appears. Decided in M3 by measuring: fragments go to one shader that follows the software path (`gpu/pica_gl.cpp`),
+  vertex shaders stay on the processor, the draws of a command list shaded together over all its cores. That reaches
+  full speed at twice the 3DS's size on the owner's PC; translating vertex shaders to GLSL waits for a slower PC to ask.
 - **G3 — Online compatibility.** Whether our local-wireless rooms can talk to Azahar's network rooms, as our PSP rooms
   talk to PPSSPP's servers. Decided after reading Azahar's room protocol; not needed before M8.
 

@@ -85,6 +85,15 @@ struct VertexPlan {
     }
 };
 
+// How the arrays lay a vertex out: each attribute's loader, offset, type and component count.
+struct Field {
+    std::uint32_t offset, type, count, reg;
+};
+struct Loader {
+    std::uint32_t offset, stride, size;
+    std::vector<Field> fields;
+};
+
 VertexPlan read_plan(const std::array<std::uint32_t, 0x300>& regs, std::uint32_t output_mask) {
     VertexPlan plan;
     plan.from.fill(-1);
@@ -118,8 +127,28 @@ VertexPlan read_plan(const std::array<std::uint32_t, 0x300>& regs, std::uint32_t
 
 } // namespace
 
+// A draw waiting for its vertices: all it needs from the registers and shaders of its moment.
+struct Pica::Job {
+    std::array<std::uint32_t, 0x300> regs;
+    ShaderUnit vs;
+    ShaderUnit gs;
+    VertexPlan plan;
+    std::vector<Loader> loaders;
+    std::array<Vec4, 16> input_template;
+    std::uint32_t base{};
+    std::vector<std::uint32_t> distinct; // the vertices named, in the order they first come
+    std::vector<std::uint32_t> order;
+    std::vector<Vertex> vertices;
+    std::vector<std::array<Vec4, 16>> shaded; // the vertex shader's outputs, for a geometry shader
+    bool geometry{};
+    bool faulted{};
+    TableRows tables{};
+};
+
 Pica::Pica(GuestMemory& memory, std::function<std::uint32_t(std::uint32_t)> to_virtual)
     : memory_(memory), to_virtual_(std::move(to_virtual)) {}
+
+Pica::~Pica() = default;
 
 void Pica::run_list(std::uint32_t physical, std::uint32_t size) {
     ++counters_.lists;
@@ -164,6 +193,7 @@ void Pica::run_list(std::uint32_t physical, std::uint32_t size) {
         bytes = jump_size_;
     }
     flush_immediate();
+    run_jobs();
 }
 
 void Pica::write(std::uint32_t reg, std::uint32_t value, std::uint32_t mask) {
@@ -255,7 +285,13 @@ void Pica::flush_immediate() {
         vertices.push_back(plan.vertex(output));
     }
     immediate_vertices_.clear();
-    draw_vertices(vertices, order);
+    run_jobs();
+    if (backend_ != nullptr) {
+        const TableRows tables = backend_->capture(proctex_, light_tables_, fog_table_);
+        backend_->draw({&regs_, &vertices, &order, false, &tables});
+    } else {
+        draw_vertices(vertices, order);
+    }
 }
 
 void Pica::draw(bool indexed) {
@@ -272,14 +308,6 @@ void Pica::draw(bool indexed) {
     const std::uint32_t inputs = std::min<std::uint32_t>((regs_[kVsInputCount] & 0xF) + 1, 12);
     const std::uint32_t fixed_mask = regs_[kAttributeFormatHigh] >> 16 & 0xFFF;
 
-    // How the arrays lay a vertex out: each attribute's loader, offset, type and component count.
-    struct Field {
-        std::uint32_t offset, type, count, reg;
-    };
-    struct Loader {
-        std::uint32_t offset, stride, size;
-        std::vector<Field> fields;
-    };
     std::array<int, 16> owner;
     owner.fill(-1);
     for (std::uint32_t id = 0; id < inputs; ++id) {
@@ -326,7 +354,8 @@ void Pica::draw(bool indexed) {
     }
 
     // The vertices the draw names, each shaded once.
-    const VertexPlan plan = read_plan(regs_, geometry ? regs_[kGsOutputMask] : regs_[kVsOutputMask]);
+    auto job = std::make_unique<Job>();
+    job->plan = read_plan(regs_, geometry ? regs_[kGsOutputMask] : regs_[kVsOutputMask]);
     std::vector<std::uint32_t> indices(count);
     if (indexed) {
         const std::uint32_t config = regs_[kIndexArray];
@@ -344,34 +373,49 @@ void Pica::draw(bool indexed) {
             indices[i] = regs_[kVertexOffset] + i;
         }
     }
-    std::vector<Vertex> vertices;
-    std::vector<std::array<Vec4, 16>> shaded; // the vertex shader's outputs, for a geometry shader
-    std::vector<std::uint32_t> order(count);
-    std::vector<std::uint32_t> distinct; // the vertices named, in the order they first come
+    job->order.resize(count);
     std::vector<std::int32_t> seen((indices.empty() ? 0 : *std::max_element(indices.begin(), indices.end())) + 1, -1);
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::uint32_t index = indices[i];
         if (seen[index] < 0) {
-            seen[index] = static_cast<std::int32_t>(distinct.size());
-            distinct.push_back(index);
+            seen[index] = static_cast<std::int32_t>(job->distinct.size());
+            job->distinct.push_back(index);
         }
-        order[i] = static_cast<std::uint32_t>(seen[index]);
+        job->order[i] = static_cast<std::uint32_t>(seen[index]);
     }
     if (geometry) {
-        shaded.resize(distinct.size());
+        job->shaded.resize(job->distinct.size());
+        job->gs = gs_;
     } else {
-        vertices.resize(distinct.size());
+        job->vertices.resize(job->distinct.size());
     }
-    // A vertex needs nothing from another one, so they go to all the cores some at a time.
-    std::atomic<bool> faulted{false};
-    const auto shade_some = [&](std::size_t first, std::size_t end) {
+    job->geometry = geometry;
+    job->base = base;
+    job->loaders = std::move(loaders);
+    job->input_template = input_template;
+    job->vs = vs_;
+    job->regs = regs_;
+    if (backend_ != nullptr) {
+        job->tables = backend_->capture(proctex_, light_tables_, fog_table_);
+    }
+    jobs_.push_back(std::move(job));
+    if (backend_ == nullptr || jobs_.size() >= 1024) {
+        run_jobs();
+    }
+}
+
+void Pica::run_jobs() {
+    if (jobs_.empty()) {
+        return;
+    }
+    const auto shade_some = [this](Job& job, std::size_t first, std::size_t end) {
         std::array<std::uint8_t, 256> buffer{};
         try {
             for (std::size_t at = first; at < end; ++at) {
-                const std::uint32_t index = distinct[at];
-                std::array<Vec4, 16> input = input_template;
-                for (const Loader& loader : loaders) {
-                    memory_.read(to_virtual_(base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
+                const std::uint32_t index = job.distinct[at];
+                std::array<Vec4, 16> input = job.input_template;
+                for (const Loader& loader : job.loaders) {
+                    memory_.read(to_virtual_(job.base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
                     for (const Field& field : loader.fields) {
                         Vec4 value{0, 0, 0, 1};
                         const std::uint8_t* p = buffer.data() + field.offset;
@@ -387,47 +431,78 @@ void Pica::draw(bool indexed) {
                     }
                 }
                 std::array<Vec4, 16> output;
-                vs_.run(input, output);
-                if (geometry) {
-                    shaded[at] = output;
+                job.vs.run(input, output);
+                if (job.geometry) {
+                    job.shaded[at] = output;
                 } else {
-                    vertices[at] = plan.vertex(output);
+                    job.vertices[at] = job.plan.vertex(output);
                 }
             }
         } catch (const GuestFault&) {
-            faulted = true;
+            job.faulted = true;
         }
     };
-    constexpr std::size_t kBatch = 128;
-    if (distinct.size() <= kBatch) {
-        shade_some(0, distinct.size());
+    struct Task {
+        Job* job;
+        std::size_t first, end;
+    };
+    constexpr std::size_t kBatch = 256;
+    std::vector<Task> tasks;
+    std::size_t total = 0;
+    for (const auto& job : jobs_) {
+        const std::size_t size = job->distinct.size();
+        total += size;
+        for (std::size_t first = 0; first < size; first += kBatch) {
+            tasks.push_back({job.get(), first, std::min(first + kBatch, size)});
+        }
+    }
+    if (total <= kBatch) {
+        for (const Task& task : tasks) {
+            shade_some(*task.job, task.first, task.end);
+        }
     } else {
-        parallel(static_cast<int>((distinct.size() + kBatch - 1) / kBatch), [&](int batch) {
-            const std::size_t first = static_cast<std::size_t>(batch) * kBatch;
-            shade_some(first, std::min(first + kBatch, distinct.size()));
+        parallel(static_cast<int>(tasks.size()), [&](int i) {
+            const Task& task = tasks[static_cast<std::size_t>(i)];
+            shade_some(*task.job, task.first, task.end);
         });
     }
-    if (faulted) {
-        ++counters_.skipped;
-        return;
+    for (const auto& job : jobs_) {
+        if (job->faulted) {
+            ++counters_.skipped;
+        } else {
+            finish_job(*job);
+        }
     }
-    if (!geometry) {
-        draw_vertices(vertices, order);
+    jobs_.clear();
+}
+
+void Pica::finish_job(Job& job) {
+    const auto send = [&](const std::vector<std::uint32_t>& order, bool list) {
+        if (backend_ != nullptr) {
+            counters_.triangles += order.size() / 3;
+            backend_->draw({&job.regs, &job.vertices, &order, list, &job.tables});
+        } else {
+            draw_vertices(job.vertices, order, list);
+        }
+    };
+    if (!job.geometry) {
+        send(job.order, false);
         return;
     }
 
     // The geometry shader takes the vertices' output attributes as they come, some at a time, as its inputs.
-    const std::uint32_t vs_mask = regs_[kVsOutputMask] & 0xFFFF;
-    const std::uint32_t per_vertex = (regs_[kVsOutputTotal] & 0xF) + 1;
-    const std::uint32_t per_invocation = (regs_[kGsInputCount] & 0xF) + 1;
-    const std::uint64_t gs_map = regs_[kGsInputMapLow] | static_cast<std::uint64_t>(regs_[kGsInputMapHigh]) << 32;
+    const auto& regs = job.regs;
+    const std::uint32_t vs_mask = regs[kVsOutputMask] & 0xFFFF;
+    const std::uint32_t per_vertex = (regs[kVsOutputTotal] & 0xF) + 1;
+    const std::uint32_t per_invocation = (regs[kGsInputCount] & 0xF) + 1;
+    const std::uint64_t gs_map = regs[kGsInputMapLow] | static_cast<std::uint64_t>(regs[kGsInputMapHigh]) << 32;
     std::vector<Vec4> pending;
     std::vector<std::uint32_t> list;
-    for (const std::uint32_t at : order) {
+    for (const std::uint32_t at : job.order) {
         std::uint32_t taken = 0;
         for (std::uint32_t r = 0; r < 16 && taken < per_vertex; ++r) {
             if (vs_mask == 0 || (vs_mask >> r & 1)) {
-                pending.push_back(shaded[at][r]);
+                pending.push_back(job.shaded[at][r]);
                 ++taken;
             }
         }
@@ -441,15 +516,15 @@ void Pica::draw(bool indexed) {
         pending.clear();
         Emitter emitter;
         std::array<Vec4, 16> output;
-        gs_.run(input, output, &emitter);
+        job.gs.run(input, output, &emitter);
         for (const auto& triangle : emitter.triangles) {
             for (const auto& outputs : triangle) {
-                list.push_back(static_cast<std::uint32_t>(vertices.size()));
-                vertices.push_back(plan.vertex(outputs));
+                list.push_back(static_cast<std::uint32_t>(job.vertices.size()));
+                job.vertices.push_back(job.plan.vertex(outputs));
             }
         }
     }
-    draw_vertices(vertices, list, true);
+    send(list, true);
 }
 
 } // namespace mhf::ctr

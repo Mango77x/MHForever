@@ -20,6 +20,7 @@ public:
     ~PicaGl() override;
 
     void begin_list() override;
+    Pica::TableRows capture(Pica::ProcTex& proctex, Pica::LightTables& lights, Pica::FogTable& fog) override;
     void draw(const Pica::DrawInput& input) override;
     void flush(std::uint32_t physical, std::uint32_t size) override;
     void invalidate(std::uint32_t physical, std::uint32_t size) override;
