@@ -1,6 +1,6 @@
 // gsp::Gpu and the GPU's memory side (docs/15-mh4u-plan.md, M2): the shared block where the title queues GX commands
 // and reads the interrupts GSP relays, memory fills, copies and display transfers into the screens' framebuffers,
-// and the screens' vertical blanks at 60 Hz. 3D command lists are counted; drawing them is the PICA200's part.
+// and the screens' vertical blanks at 60 Hz. 3D command lists go to the PICA200 (platforms/3ds/gpu).
 
 #include "process.hpp"
 
@@ -142,6 +142,7 @@ void Process::gsp_interrupt(std::uint32_t interrupt) {
     }
 }
 
+
 void Process::vblank() {
     ++frames_;
     // The screens take the pictures the title queued in the framebuffer records, and say so by clearing the flag.
@@ -154,6 +155,8 @@ void Process::vblank() {
             }
             const std::uint32_t entry = record + 4 + (head & 0xFF) * 0x1C;
             framebuffers_[screen] = {memory_.read32(entry + 4), memory_.read32(entry + 0xC), memory_.read32(entry + 0x10) & 7};
+            trace(format("gsp: screen %u shows 0x%08X, stride %u, format %u", screen, framebuffers_[screen].address, framebuffers_[screen].stride,
+                         framebuffers_[screen].format));
             memory_.write32(record, head & 0xFF);
         }
     }
@@ -270,8 +273,9 @@ void Process::gsp_command(std::uint32_t id, const std::uint32_t* d) {
         gsp_interrupt(kInterruptDma);
         return;
     }
-    case 0x01: // ProcessCommandList(address, size, ...): the PICA200 draws these; for now they are counted
+    case 0x01: // ProcessCommandList(address, size, ...)
         ++command_lists_;
+        pica_.run_list(to_physical(d[0] & ~7u), d[1] & ~3u);
         gsp_interrupt(kInterruptP3d);
         return;
     case 0x02: // MemoryFill(start0, value0, end0, start1, value1, end1, controls)
@@ -350,6 +354,7 @@ bool Process::handle_gsp(std::uint16_t id) {
     }
     case 0x0006: // SetCommandList(address, size)
         ++command_lists_;
+        pica_.run_list(to_physical(command(1) & ~7u), command(2) & ~3u);
         gsp_interrupt(kInterruptP3d);
         reply(id, {});
         return true;

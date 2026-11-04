@@ -75,6 +75,15 @@ std::optional<GuestMemory::Region> GuestMemory::region_at(std::uint32_t address)
     return std::nullopt;
 }
 
+std::uint8_t* GuestMemory::span(std::uint32_t address, std::size_t size) const {
+    for (const auto& b : blocks_) {
+        if (address >= b.address && address - b.address < b.size) {
+            return size <= b.size - (address - b.address) ? b.bytes.get() + (address - b.address) : nullptr;
+        }
+    }
+    return nullptr;
+}
+
 std::uint8_t* GuestMemory::page(std::uint32_t address) const {
     std::uint8_t* p = read_[address / kPageSize];
     if (p == nullptr) {

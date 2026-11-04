@@ -22,8 +22,12 @@ add_library(mhf_3ds_runtime STATIC
     runtime/gpu.cpp
     runtime/dsp.cpp
     runtime/interpreter.cpp
+    gpu/pica.cpp
+    gpu/pica_shader.cpp
+    gpu/pica_raster.cpp
+    gpu/pica_proctex.cpp
 )
-target_include_directories(mhf_3ds_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime)
+target_include_directories(mhf_3ds_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
 target_link_libraries(mhf_3ds_runtime PUBLIC mhf_3ds_tools ${CMAKE_DL_LIBS})
 mhf_target_warnings(mhf_3ds_runtime)
 
@@ -44,4 +48,10 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_ctr_runtime PRIVATE mhf_3ds_runtime)
     mhf_target_warnings(test_ctr_runtime)
     add_test(NAME ctr_runtime COMMAND test_ctr_runtime)
+
+    add_executable(test_ctr_pica tests/test_ctr_pica.cpp)
+    target_include_directories(test_ctr_pica PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_ctr_pica PRIVATE mhf_3ds_runtime)
+    mhf_target_warnings(test_ctr_pica)
+    add_test(NAME ctr_pica COMMAND test_ctr_pica)
 endif()

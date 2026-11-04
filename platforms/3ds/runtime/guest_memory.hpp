@@ -61,6 +61,9 @@ public:
     void write8(std::uint32_t address, std::uint8_t value);
     void write16(std::uint32_t address, std::uint16_t value);
     void write32(std::uint32_t address, std::uint32_t value);
+    // Where `size` bytes from `address` are in the host, when one mapping holds them all, or null. For the GPU, which
+    // reads and writes whole buffers.
+    [[nodiscard]] std::uint8_t* span(std::uint32_t address, std::size_t size) const;
     // A NUL-terminated string of at most `max` bytes.
     [[nodiscard]] std::string read_string(std::uint32_t address, std::size_t max) const;
 

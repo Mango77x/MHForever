@@ -1,0 +1,412 @@
+// The PICA200's command lists, registers and vertex fetching (docs/15-mh4u-plan.md, M2). Register numbers follow
+// 3dbrew's GPU/Internal Registers.
+
+#include "pica.hpp"
+
+#include "guest_memory.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+
+namespace mhf::ctr {
+
+namespace {
+
+constexpr std::uint32_t kOutputTotal = 0x04F;
+constexpr std::uint32_t kOutputMap = 0x050;
+constexpr std::uint32_t kProcTexIndex = 0x0AF;
+constexpr std::uint32_t kProcTexData = 0x0B0;
+constexpr std::uint32_t kProcTexDataEnd = 0x0B7;
+constexpr std::uint32_t kAttributeBase = 0x200;
+constexpr std::uint32_t kAttributeFormatLow = 0x201;
+constexpr std::uint32_t kAttributeFormatHigh = 0x202;
+constexpr std::uint32_t kAttributeLoaders = 0x203;
+constexpr std::uint32_t kIndexArray = 0x227;
+constexpr std::uint32_t kVertexCount = 0x228;
+constexpr std::uint32_t kGeometryConfig = 0x229;
+constexpr std::uint32_t kVertexOffset = 0x22A;
+constexpr std::uint32_t kDrawArrays = 0x22E;
+constexpr std::uint32_t kDrawElements = 0x22F;
+constexpr std::uint32_t kFixedIndex = 0x232;
+constexpr std::uint32_t kFixedData = 0x233;
+constexpr std::uint32_t kFixedDataEnd = 0x235;
+constexpr std::uint32_t kListSize = 0x238;
+constexpr std::uint32_t kListAddress = 0x23A;
+constexpr std::uint32_t kListJump = 0x23C;
+constexpr std::uint32_t kImmediateAttributes = 0x242;
+constexpr std::uint32_t kVsComMode = 0x244;
+constexpr std::uint32_t kVsOutputTotal = 0x24A;
+constexpr std::uint32_t kGsConfig = 0x252;
+constexpr std::uint32_t kGsBlock = 0x280;
+constexpr std::uint32_t kGsBlockEnd = kGsBlock + 0x2E;
+constexpr std::uint32_t kGsInputCount = kGsBlock + 0x09;
+constexpr std::uint32_t kGsInputMapLow = kGsBlock + 0x0B;
+constexpr std::uint32_t kGsInputMapHigh = kGsBlock + 0x0C;
+constexpr std::uint32_t kGsOutputMask = kGsBlock + 0x0D;
+constexpr std::uint32_t kVsBlock = 0x2B0;
+constexpr std::uint32_t kVsBlockEnd = kVsBlock + 0x2E;
+constexpr std::uint32_t kVsInputCount = kVsBlock + 0x09;
+constexpr std::uint32_t kVsInputMapLow = kVsBlock + 0x0B;
+constexpr std::uint32_t kVsInputMapHigh = kVsBlock + 0x0C;
+constexpr std::uint32_t kVsOutputMask = kVsBlock + 0x0D;
+
+constexpr std::uint32_t kByteMasks[16] = {
+    0x00000000, 0x000000FF, 0x0000FF00, 0x0000FFFF, 0x00FF0000, 0x00FF00FF, 0x00FFFF00, 0x00FFFFFF,
+    0xFF000000, 0xFF0000FF, 0xFF00FF00, 0xFF00FFFF, 0xFFFF0000, 0xFFFF00FF, 0xFFFFFF00, 0xFFFFFFFF};
+
+// Where each of a vertex's values comes from: a shader output's component, or none.
+struct VertexPlan {
+    std::array<int, 22> from{}; // position 0-3, color 4-7, uv0 8-9, uv1 10-11, uv2 12-13, uv0 w 14
+
+    Pica::Vertex vertex(const std::array<Pica::Vec4, 16>& outputs) const {
+        const auto get = [&](std::size_t i) {
+            return from[i] < 0 ? 0.0f : outputs[static_cast<std::size_t>(from[i]) / 4][static_cast<std::size_t>(from[i]) % 4];
+        };
+        Pica::Vertex v;
+        v.clip = {get(0), get(1), get(2), get(3)};
+        // The hardware takes the absolute value of vertex colors and saturates them before interpolating.
+        for (std::size_t i = 0; i < 4; ++i) {
+            v.color[i] = std::min(std::fabs(get(4 + i)), 1.0f);
+        }
+        v.uv = {{{get(8), get(9)}, {get(10), get(11)}, {get(12), get(13)}}};
+        v.uv0_w = get(14);
+        return v;
+    }
+};
+
+VertexPlan read_plan(const std::array<std::uint32_t, 0x300>& regs, std::uint32_t output_mask) {
+    VertexPlan plan;
+    plan.from.fill(-1);
+    // Output attributes are the output registers the mask enables, in order.
+    std::array<int, 16> enabled{};
+    int count = 0;
+    const std::uint32_t mask = output_mask & 0xFFFF;
+    for (int r = 0; r < 16; ++r) {
+        if (mask == 0 || (mask >> r & 1)) {
+            enabled[static_cast<std::size_t>(count++)] = r;
+        }
+    }
+    const std::uint32_t total = std::min<std::uint32_t>(regs[kOutputTotal] & 7, 7);
+    for (std::uint32_t attribute = 0; attribute < total; ++attribute) {
+        const std::uint32_t word = regs[kOutputMap + attribute];
+        for (std::uint32_t component = 0; component < 4; ++component) {
+            const std::uint32_t semantic = word >> (component * 8) & 0x1F;
+            const int at = enabled[attribute] * 4 + static_cast<int>(component);
+            if (semantic <= 3) plan.from[semantic] = at;                            // position
+            else if (semantic >= 8 && semantic <= 11) plan.from[4 + semantic - 8] = at; // color
+            else if (semantic == 12 || semantic == 13) plan.from[8 + semantic - 12] = at;
+            else if (semantic == 14 || semantic == 15) plan.from[10 + semantic - 14] = at;
+            else if (semantic == 16) plan.from[14] = at;
+            else if (semantic == 22 || semantic == 23) plan.from[12 + semantic - 22] = at;
+        }
+    }
+    return plan;
+}
+
+} // namespace
+
+Pica::Pica(GuestMemory& memory, std::function<std::uint32_t(std::uint32_t)> to_virtual)
+    : memory_(memory), to_virtual_(std::move(to_virtual)) {}
+
+void Pica::run_list(std::uint32_t physical, std::uint32_t size) {
+    ++counters_.lists;
+    std::uint32_t address = physical;
+    std::uint32_t bytes = size;
+    for (std::uint32_t jumps = 0; jumps < 0x10000; ++jumps) {
+        const auto* words = reinterpret_cast<const std::uint32_t*>(memory_.span(to_virtual_(address), bytes));
+        if (words == nullptr) {
+            break;
+        }
+        const std::uint32_t count = bytes / 4;
+        std::uint32_t i = 0;
+        jump_ = false;
+        while (i + 1 < count && !jump_) {
+            const std::uint32_t first = words[i];
+            const std::uint32_t head = words[i + 1];
+            i += 2;
+            const std::uint32_t reg = head & 0xFFFF;
+            const std::uint32_t mask = head >> 16 & 0xF;
+            const std::uint32_t extra = std::min(head >> 20 & 0xFF, count - i);
+            const bool consecutive = (head >> 31) != 0;
+            if (reg >= regs_.size()) {
+                break;
+            }
+            write(reg, first, mask);
+            for (std::uint32_t e = 0; e < extra; ++e) {
+                const std::uint32_t target = consecutive ? reg + 1 + e : reg;
+                if (target < regs_.size()) {
+                    write(target, words[i + e], mask);
+                }
+            }
+            i += extra;
+            i += (extra & 1); // a command is padded to whole pairs of words
+        }
+        if (!jump_) {
+            break;
+        }
+        address = jump_address_;
+        bytes = jump_size_;
+    }
+    flush_immediate();
+}
+
+void Pica::write(std::uint32_t reg, std::uint32_t value, std::uint32_t mask) {
+    if (!immediate_vertices_.empty() && (reg < kFixedData || reg > kFixedDataEnd)) {
+        flush_immediate();
+    }
+    const std::uint32_t bits = kByteMasks[mask];
+    const std::uint32_t merged = (regs_[reg] & ~bits) | (value & bits);
+    regs_[reg] = merged;
+
+    switch (reg) {
+    case kDrawArrays:
+    case kDrawElements:
+        draw(reg == kDrawElements);
+        return;
+    case kListJump:
+    case kListJump + 1: {
+        const std::uint32_t channel = reg - kListJump;
+        jump_size_ = (regs_[kListSize + channel] & 0x1FFFFF) * 8;
+        jump_address_ = (regs_[kListAddress + channel] & 0x1FFFFFFF) * 8;
+        jump_ = true;
+        return;
+    }
+    case kFixedIndex:
+        fixed_words_ = 0;
+        immediate_next_ = 0;
+        return;
+    default:
+        break;
+    }
+    if (reg >= kFixedData && reg <= kFixedDataEnd) {
+        fixed_staging_[fixed_words_++] = merged;
+        if (fixed_words_ < 3) {
+            return;
+        }
+        fixed_words_ = 0;
+        const auto& s = fixed_staging_; // as float uniforms: four 24-bit floats in three words, w first
+        const Vec4 attribute = {float24(s[2] & 0xFFFFFF), float24((s[1] & 0xFFFF) << 8 | s[2] >> 24),
+                                float24((s[0] & 0xFF) << 16 | s[1] >> 16), float24(s[0] >> 8)};
+        const std::uint32_t index = regs_[kFixedIndex] & 0xF;
+        if (index < 15) {
+            fixed_[index] = attribute;
+            regs_[kFixedIndex] = (regs_[kFixedIndex] & ~0xFu) | (index + 1);
+        } else { // immediate mode: attributes arrive in order, and the last completes a vertex
+            immediate_[immediate_next_] = attribute;
+            if (immediate_next_ < (regs_[kImmediateAttributes] & 0xF)) {
+                ++immediate_next_;
+            } else {
+                immediate_next_ = 0;
+                immediate_vertices_.push_back(immediate_);
+            }
+        }
+        return;
+    }
+    if (reg >= kProcTexData && reg <= kProcTexDataEnd) {
+        proctex_.write(regs_[kProcTexIndex], merged);
+    } else if (reg >= kGsBlock && reg <= kGsBlockEnd) {
+        gs_.configure(reg - kGsBlock, merged);
+    } else if (reg >= kVsBlock && reg <= kVsBlockEnd) {
+        const std::uint32_t offset = reg - kVsBlock;
+        vs_.configure(offset, merged);
+        // The geometry unit takes the vertex shader's program and descriptors too, unless it is configured on its own.
+        if (offset >= 0x1B && offset <= 0x2D && (regs_[kVsComMode] & 1) == 0) {
+            gs_.configure(offset, merged);
+        }
+    }
+}
+
+void Pica::flush_immediate() {
+    if (immediate_vertices_.empty()) {
+        return;
+    }
+    const std::uint64_t map = regs_[kVsInputMapLow] | static_cast<std::uint64_t>(regs_[kVsInputMapHigh]) << 32;
+    const VertexPlan plan = read_plan(regs_, regs_[kVsOutputMask]);
+    std::vector<Vertex> vertices;
+    std::vector<std::uint32_t> order;
+    for (const auto& attributes : immediate_vertices_) {
+        std::array<Vec4, 16> input{};
+        std::array<Vec4, 16> output;
+        for (std::size_t id = 0; id <= (regs_[kVsInputCount] & 0xF); ++id) {
+            input[map >> (id * 4) & 0xF] = attributes[id];
+        }
+        vs_.run(input, output);
+        order.push_back(static_cast<std::uint32_t>(vertices.size()));
+        vertices.push_back(plan.vertex(output));
+    }
+    immediate_vertices_.clear();
+    draw_vertices(vertices, order);
+}
+
+void Pica::draw(bool indexed) {
+    ++counters_.draws;
+    const bool geometry = (regs_[kGeometryConfig] & 3) == 2;
+    if (geometry && (regs_[kGsConfig] & 0xFF) != 0) {
+        ++counters_.skipped; // only the geometry shader mode that takes a fixed number of attributes is written
+        return;
+    }
+    const std::uint32_t count = regs_[kVertexCount];
+    const std::uint32_t base = (regs_[kAttributeBase] & 0x0FFFFFFF) << 3;
+    const std::uint64_t formats = regs_[kAttributeFormatLow] | static_cast<std::uint64_t>(regs_[kAttributeFormatHigh]) << 32;
+    const std::uint64_t map = regs_[kVsInputMapLow] | static_cast<std::uint64_t>(regs_[kVsInputMapHigh]) << 32;
+    const std::uint32_t inputs = std::min<std::uint32_t>((regs_[kVsInputCount] & 0xF) + 1, 12);
+    const std::uint32_t fixed_mask = regs_[kAttributeFormatHigh] >> 16 & 0xFFF;
+
+    // How the arrays lay a vertex out: each attribute's loader, offset, type and component count.
+    struct Field {
+        std::uint32_t offset, type, count, reg;
+    };
+    struct Loader {
+        std::uint32_t offset, stride, size;
+        std::vector<Field> fields;
+    };
+    std::array<int, 16> owner;
+    owner.fill(-1);
+    for (std::uint32_t id = 0; id < inputs; ++id) {
+        owner[id] = static_cast<int>(map >> (id * 4) & 0xF);
+    }
+    std::array<bool, 12> from_array{};
+    std::vector<Loader> loaders;
+    for (std::uint32_t l = 0; l < 12; ++l) {
+        const std::uint32_t at = kAttributeLoaders + l * 3;
+        const std::uint64_t components = regs_[at + 1] | static_cast<std::uint64_t>(regs_[at + 2] & 0xFFFF) << 32;
+        const std::uint32_t component_count = std::min<std::uint32_t>(regs_[at + 2] >> 28 & 0xF, 12);
+        if (component_count == 0) {
+            continue;
+        }
+        Loader loader{regs_[at] & 0x0FFFFFFF, regs_[at + 2] >> 16 & 0xFF, 0, {}};
+        std::uint32_t offset = 0;
+        for (std::uint32_t slot = 0; slot < component_count; ++slot) {
+            const auto id = static_cast<std::uint32_t>(components >> (slot * 4) & 0xF);
+            if (id >= 12) { // padding: aligned to a word, then 4 to 16 bytes
+                offset = (offset + 3) / 4 * 4 + (id - 11) * 4;
+                continue;
+            }
+            const auto nibble = static_cast<std::uint32_t>(formats >> (id * 4) & 0xF);
+            const std::uint32_t type = nibble & 3;
+            const std::uint32_t elements = (nibble >> 2) + 1;
+            const std::uint32_t size = type <= 1 ? 1 : type == 2 ? 2 : 4;
+            offset = (offset + size - 1) / size * size;
+            if (id < inputs && owner[id] >= 0) {
+                loader.fields.push_back({offset, type, elements, static_cast<std::uint32_t>(owner[id])});
+                from_array[id] = true;
+            }
+            offset += size * elements;
+        }
+        loader.size = offset;
+        if (!loader.fields.empty()) {
+            loaders.push_back(std::move(loader));
+        }
+    }
+    std::array<Vec4, 16> input_template{};
+    for (std::uint32_t id = 0; id < inputs; ++id) {
+        if (!from_array[id]) {
+            input_template[static_cast<std::size_t>(owner[id])] = (fixed_mask >> id & 1) ? fixed_[id] : Vec4{0, 0, 0, 1};
+        }
+    }
+
+    // The vertices the draw names, each shaded once.
+    const VertexPlan plan = read_plan(regs_, geometry ? regs_[kGsOutputMask] : regs_[kVsOutputMask]);
+    std::vector<std::uint32_t> indices(count);
+    if (indexed) {
+        const std::uint32_t config = regs_[kIndexArray];
+        const bool wide = (config >> 31) != 0;
+        const auto* bytes = memory_.span(to_virtual_(base + (config & 0x0FFFFFFF)), static_cast<std::size_t>(count) * (wide ? 2 : 1));
+        if (bytes == nullptr) {
+            ++counters_.skipped;
+            return;
+        }
+        for (std::uint32_t i = 0; i < count; ++i) {
+            indices[i] = wide ? static_cast<std::uint32_t>(bytes[i * 2] | bytes[i * 2 + 1] << 8) : bytes[i];
+        }
+    } else {
+        for (std::uint32_t i = 0; i < count; ++i) {
+            indices[i] = regs_[kVertexOffset] + i;
+        }
+    }
+    std::vector<Vertex> vertices;
+    std::vector<std::array<Vec4, 16>> shaded; // the vertex shader's outputs, for a geometry shader
+    std::vector<std::uint32_t> order(count);
+    std::vector<std::int32_t> seen((indices.empty() ? 0 : *std::max_element(indices.begin(), indices.end())) + 1, -1);
+    std::array<std::uint8_t, 256> buffer{};
+    try {
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::uint32_t index = indices[i];
+            if (seen[index] < 0) {
+                std::array<Vec4, 16> input = input_template;
+                for (const Loader& loader : loaders) {
+                    memory_.read(to_virtual_(base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
+                    for (const Field& field : loader.fields) {
+                        Vec4 value{0, 0, 0, 1};
+                        const std::uint8_t* p = buffer.data() + field.offset;
+                        for (std::uint32_t e = 0; e < field.count; ++e) {
+                            switch (field.type) {
+                            case 0: value[e] = static_cast<std::int8_t>(p[e]); break;
+                            case 1: value[e] = p[e]; break;
+                            case 2: value[e] = static_cast<std::int16_t>(p[e * 2] | p[e * 2 + 1] << 8); break;
+                            default: std::memcpy(&value[e], p + e * 4, 4); break;
+                            }
+                        }
+                        input[field.reg] = value;
+                    }
+                }
+                std::array<Vec4, 16> output;
+                vs_.run(input, output);
+                if (geometry) {
+                    seen[index] = static_cast<std::int32_t>(shaded.size());
+                    shaded.push_back(output);
+                } else {
+                    seen[index] = static_cast<std::int32_t>(vertices.size());
+                    vertices.push_back(plan.vertex(output));
+                }
+            }
+            order[i] = static_cast<std::uint32_t>(seen[index]);
+        }
+    } catch (const GuestFault&) {
+        ++counters_.skipped;
+        return;
+    }
+    if (!geometry) {
+        draw_vertices(vertices, order);
+        return;
+    }
+
+    // The geometry shader takes the vertices' output attributes as they come, some at a time, as its inputs.
+    const std::uint32_t vs_mask = regs_[kVsOutputMask] & 0xFFFF;
+    const std::uint32_t per_vertex = (regs_[kVsOutputTotal] & 0xF) + 1;
+    const std::uint32_t per_invocation = (regs_[kGsInputCount] & 0xF) + 1;
+    const std::uint64_t gs_map = regs_[kGsInputMapLow] | static_cast<std::uint64_t>(regs_[kGsInputMapHigh]) << 32;
+    std::vector<Vec4> pending;
+    std::vector<std::uint32_t> list;
+    for (const std::uint32_t at : order) {
+        std::uint32_t taken = 0;
+        for (std::uint32_t r = 0; r < 16 && taken < per_vertex; ++r) {
+            if (vs_mask == 0 || (vs_mask >> r & 1)) {
+                pending.push_back(shaded[at][r]);
+                ++taken;
+            }
+        }
+        if (pending.size() < per_invocation) {
+            continue;
+        }
+        std::array<Vec4, 16> input{};
+        for (std::uint32_t id = 0; id < per_invocation; ++id) {
+            input[gs_map >> (id * 4) & 0xF] = pending[id];
+        }
+        pending.clear();
+        Emitter emitter;
+        std::array<Vec4, 16> output;
+        gs_.run(input, output, &emitter);
+        for (const auto& triangle : emitter.triangles) {
+            for (const auto& outputs : triangle) {
+                list.push_back(static_cast<std::uint32_t>(vertices.size()));
+                vertices.push_back(plan.vertex(outputs));
+            }
+        }
+    }
+    draw_vertices(vertices, list, true);
+}
+
+} // namespace mhf::ctr

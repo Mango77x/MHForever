@@ -3,6 +3,7 @@
 #include "code_library.hpp"
 #include "guest_memory.hpp"
 #include "interpreter.hpp"
+#include "pica.hpp"
 #include "recomp_abi.hpp"
 
 #include <array>
@@ -104,6 +105,7 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> screen_rgb(int screen, int& width, int& height);
     [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }
     [[nodiscard]] std::uint64_t command_lists() const noexcept { return command_lists_; }
+    [[nodiscard]] const Pica::Counters& gpu() const noexcept { return pica_.counters(); }
 
 private:
     struct Thread;
@@ -182,6 +184,7 @@ private:
     CodeLibrary& code_;
     GuestMemory memory_;
     Interpreter interpreter_{memory_};
+    Pica pica_{memory_, [this](std::uint32_t physical) { return to_virtual(physical); }};
     std::set<std::uint32_t> interpreted_entries_;
     void interpret(std::uint64_t end); // runs the current thread in the interpreter until it reaches recompiled code
     recomp::Host host_{};

@@ -109,6 +109,10 @@ int main(int argc, char** argv) {
         std::printf("%llu frames, %llu 3D command lists, %zu threads; top screen at 0x%08X\n",
                     static_cast<unsigned long long>(process.frames()), static_cast<unsigned long long>(process.command_lists()),
                     process.thread_count(), process.framebuffer(0).address);
+        const auto& g = process.gpu();
+        std::printf("GPU: %llu draws, %llu triangles, %llu pixels, %llu draws skipped\n", static_cast<unsigned long long>(g.draws),
+                    static_cast<unsigned long long>(g.triangles), static_cast<unsigned long long>(g.pixels),
+                    static_cast<unsigned long long>(g.skipped));
         if (!process.interpreted_entries().empty()) {
             std::printf("interpreted from %zu places with no recompiled code (hints for 3dsrecomp):", process.interpreted_entries().size());
             for (const std::uint32_t a : process.interpreted_entries()) {

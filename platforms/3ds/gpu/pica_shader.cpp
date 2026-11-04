@@ -1,0 +1,330 @@
+// The PICA200's shader units: 512 instructions over 16 inputs, 16 temporaries, 96 float uniforms and 16 outputs.
+
+#include "pica.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+
+namespace mhf::ctr {
+
+namespace {
+
+using Vec4 = Pica::Vec4;
+
+struct Block {
+    std::uint32_t end;
+    std::uint32_t return_address;
+    std::uint32_t repeat;
+    std::int32_t increment;
+    std::uint32_t start;
+    bool is_loop;
+};
+
+// The shader's multiply gives zero, not NaN, for zero times infinity.
+float multiply(float a, float b) {
+    const float product = a * b;
+    return std::isnan(product) && !std::isnan(a) && !std::isnan(b) ? 0.0f : product;
+}
+
+float dot(const Vec4& a, const Vec4& b, int count) {
+    float sum = 0;
+    for (int i = 0; i < count; ++i) {
+        sum += multiply(a[static_cast<std::size_t>(i)], b[static_cast<std::size_t>(i)]);
+    }
+    return sum;
+}
+
+bool compare(std::uint32_t mode, float a, float b) {
+    switch (mode) {
+    case 0: return a == b;
+    case 1: return a != b;
+    case 2: return a < b;
+    case 3: return a <= b;
+    case 4: return a > b;
+    case 5: return a >= b;
+    default: return true;
+    }
+}
+
+} // namespace
+
+float Pica::float24(std::uint32_t raw) {
+    raw &= 0xFFFFFF;
+    const std::uint32_t sign = raw >> 23 & 1;
+    const std::uint32_t exponent = raw >> 16 & 0x7F;
+    const std::uint32_t mantissa = raw & 0xFFFF;
+    if (exponent == 0) {
+        return sign != 0 ? -0.0f : 0.0f;
+    }
+    if (exponent == 0x7F) {
+        return std::bit_cast<float>(sign << 31 | 0x7F800000u);
+    }
+    return std::bit_cast<float>(sign << 31 | (exponent + 64) << 23 | mantissa << 7);
+}
+
+void Pica::ShaderUnit::upload_float(std::uint32_t word) {
+    if (float_words < 4) {
+        float_staging[float_words] = word;
+    }
+    ++float_words;
+    if (float_words < (float_wide ? 4u : 3u)) {
+        return;
+    }
+    float_words = 0;
+    const auto& s = float_staging;
+    Vec4 value{};
+    if (float_wide) {
+        value = {std::bit_cast<float>(s[3]), std::bit_cast<float>(s[2]), std::bit_cast<float>(s[1]), std::bit_cast<float>(s[0])};
+    } else { // four 24-bit floats in three words, w first
+        value = {float24(s[2] & 0xFFFFFF), float24((s[1] & 0xFFFF) << 8 | s[2] >> 24), float24((s[0] & 0xFF) << 16 | s[1] >> 16),
+                 float24(s[0] >> 8)};
+    }
+    if (float_index < floats.size()) {
+        floats[float_index] = value;
+    }
+    ++float_index;
+}
+
+void Pica::ShaderUnit::configure(std::uint32_t offset, std::uint32_t value) {
+    if (offset == 0x00) {
+        bools = static_cast<std::uint16_t>(value);
+    } else if (offset >= 0x01 && offset <= 0x04) {
+        for (std::size_t i = 0; i < 4; ++i) {
+            integers[offset - 1][i] = static_cast<std::uint8_t>(value >> (i * 8));
+        }
+    } else if (offset == 0x0A) {
+        entry = value & 0x1FF;
+    } else if (offset == 0x10) {
+        float_index = value & 0x7F;
+        float_words = 0;
+        float_wide = (value >> 31) != 0;
+    } else if (offset >= 0x11 && offset <= 0x18) {
+        upload_float(value);
+    } else if (offset == 0x1B) {
+        program_index = value & 0x1FF;
+    } else if (offset >= 0x1C && offset <= 0x23) {
+        program[program_index & 0x1FF] = value;
+        ++program_index;
+    } else if (offset == 0x25) {
+        descriptor_index = value & 0x7F;
+    } else if (offset >= 0x26 && offset <= 0x2D) {
+        descriptors[descriptor_index & 0x7F] = value;
+        ++descriptor_index;
+    }
+}
+
+void Pica::ShaderUnit::run(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const {
+    std::array<Vec4, 16> temp;
+    temp.fill({0, 0, 0, 1});
+    output.fill({0, 0, 0, 0});
+    std::array<std::int32_t, 3> address{};
+    bool condition[2] = {false, false};
+    Block blocks[16];
+    int depth = 0;
+    std::uint32_t pc = entry;
+
+    const auto source = [&](std::uint32_t reg, std::uint32_t index) -> Vec4 {
+        if (reg < 0x10) {
+            return input[reg];
+        }
+        if (reg < 0x20) {
+            return temp[reg - 0x10];
+        }
+        std::int32_t uniform = static_cast<std::int32_t>(reg) - 0x20;
+        if (index != 0) {
+            uniform += address[(index - 1) % 3];
+        }
+        return uniform >= 0 && uniform < 96 ? floats[static_cast<std::size_t>(uniform)] : Vec4{0, 0, 0, 0};
+    };
+    const auto operand = [&](std::uint32_t reg, std::uint32_t index, std::uint32_t descriptor, std::uint32_t shift) {
+        const Vec4 value = source(reg, index);
+        const std::uint32_t pattern = descriptor >> shift & 0xFF;
+        Vec4 out;
+        for (std::uint32_t i = 0; i < 4; ++i) {
+            out[i] = value[pattern >> (6 - i * 2) & 3];
+        }
+        if (descriptor >> (shift - 1) & 1) {
+            for (float& c : out) {
+                c = -c;
+            }
+        }
+        return out;
+    };
+    const auto store = [&](std::uint32_t reg, std::uint32_t mask, const Vec4& value) {
+        Vec4* slot = reg < 0x10 ? &output[reg] : reg < 0x20 ? &temp[reg - 0x10] : nullptr;
+        if (slot == nullptr) {
+            return;
+        }
+        for (std::uint32_t i = 0; i < 4; ++i) {
+            if (mask & (8u >> i)) {
+                (*slot)[i] = value[i];
+            }
+        }
+    };
+    const auto enter = [&](std::uint32_t start, std::uint32_t count, std::uint32_t return_address) {
+        if (depth < 16) {
+            blocks[depth++] = {start + count, return_address, 0, 0, start, false};
+        }
+        return start;
+    };
+    const auto flow_condition = [&](std::uint32_t op, std::uint32_t word) {
+        const bool bit = (bools >> (word >> 22 & 15) & 1) != 0;
+        switch (op) {
+        case 0x24: return true;                     // call
+        case 0x26: case 0x27: return bit;           // callu, ifu
+        case 0x2D: return bit == ((word & 1) == 0); // jmpu tests either way
+        default: {
+            const bool x = condition[0] == ((word >> 25 & 1) != 0);
+            const bool y = condition[1] == ((word >> 24 & 1) != 0);
+            switch (word >> 22 & 3) {
+            case 0: return x || y;
+            case 1: return x && y;
+            case 2: return x;
+            default: return y;
+            }
+        }
+        }
+    };
+
+    for (std::uint32_t budget = 0; budget < 0x10000; ++budget) {
+        while (depth > 0 && pc == blocks[depth - 1].end) {
+            Block& top = blocks[depth - 1];
+            address[2] += top.increment;
+            if (top.repeat == 0) {
+                pc = top.return_address;
+                --depth;
+            } else {
+                --top.repeat;
+                pc = top.start;
+            }
+        }
+        if (pc >= program.size()) {
+            return;
+        }
+        const std::uint32_t word = program[pc];
+        const std::uint32_t op = word >> 26;
+        std::uint32_t next = pc + 1;
+        if (op >= 0x30) { // mad: the third source is the wide one in the inverted form
+            const bool inverted = op < 0x38;
+            const std::uint32_t d = descriptors[word & 0x1F];
+            const std::uint32_t index = word >> 22 & 3;
+            const std::uint32_t r1 = word >> 17 & 0x1F;
+            const std::uint32_t r2 = inverted ? word >> 12 & 0x1F : word >> 10 & 0x7F;
+            const std::uint32_t r3 = inverted ? word >> 5 & 0x7F : word >> 5 & 0x1F;
+            const Vec4 a = operand(r1, 0, d, 5);
+            const Vec4 b = operand(r2, inverted ? 0 : index, d, 14);
+            const Vec4 c = operand(r3, inverted ? index : 0, d, 23);
+            store(word >> 24 & 0x1F, d & 0xF,
+                  {multiply(a[0], b[0]) + c[0], multiply(a[1], b[1]) + c[1], multiply(a[2], b[2]) + c[2], multiply(a[3], b[3]) + c[3]});
+            pc = next;
+            continue;
+        }
+        const std::uint32_t target = word >> 10 & 0xFFF;
+        const std::uint32_t count = word & 0xFF;
+        switch (op) {
+        case 0x20: // break
+        case 0x23: // breakc
+            if (op == 0x20 || flow_condition(op, word)) {
+                while (depth > 0) {
+                    const Block block = blocks[--depth];
+                    if (block.is_loop) {
+                        next = block.return_address;
+                        break;
+                    }
+                }
+            }
+            break;
+        case 0x21: break;  // nop
+        case 0x22: return; // end
+        case 0x24: case 0x25: case 0x26: // call, callc, callu
+            if (flow_condition(op, word)) {
+                next = enter(target, count, pc + 1);
+            }
+            break;
+        case 0x27: case 0x28: // ifu, ifc
+            if (flow_condition(op, word)) {
+                next = enter(pc + 1, target - std::min(pc + 1, target), target + count);
+            } else {
+                next = enter(target, count, target + count);
+            }
+            break;
+        case 0x29: { // loop
+            const auto& i = integers[word >> 22 & 3];
+            address[2] = i[1];
+            if (depth < 16) {
+                blocks[depth++] = {target + 1, target + 1, i[0], static_cast<std::int8_t>(i[2]), pc + 1, true};
+            }
+            break;
+        }
+        case 0x2A: // emit
+            if (emitter != nullptr) {
+                emitter->slots[emitter->slot] = output;
+                if (emitter->completes) {
+                    emitter->triangles.push_back(emitter->slots);
+                }
+            }
+            break;
+        case 0x2B: // setemit
+            if (emitter != nullptr) {
+                emitter->slot = std::min<std::uint32_t>(word >> 24 & 3, 2);
+                emitter->completes = (word >> 23 & 1) != 0;
+            }
+            break;
+        case 0x2C: case 0x2D: // jmpc, jmpu
+            if (flow_condition(op, word)) {
+                next = target;
+            }
+            break;
+        default: {
+            const bool inverted = op >= 0x18 && op <= 0x1B;
+            const std::uint32_t d = descriptors[word & 0x7F];
+            const std::uint32_t index = word >> 19 & 3;
+            const std::uint32_t r1 = inverted ? word >> 14 & 0x1F : word >> 12 & 0x7F;
+            const std::uint32_t r2 = inverted ? word >> 7 & 0x7F : word >> 7 & 0x1F;
+            const Vec4 a = operand(r1, inverted ? 0 : index, d, 5);
+            const Vec4 b = operand(r2, inverted ? index : 0, d, 14);
+            const std::uint32_t dest = word >> 21 & 0x1F;
+            const std::uint32_t mask = d & 0xF;
+            const auto all = [](float v) { return Vec4{v, v, v, v}; };
+            const auto each = [&](auto f) { return Vec4{f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2]), f(a[3], b[3])}; };
+            switch (op) {
+            case 0x00: store(dest, mask, each([](float x, float y) { return x + y; })); break;
+            case 0x01: store(dest, mask, all(dot(a, b, 3))); break;
+            case 0x02: store(dest, mask, all(dot(a, b, 4))); break;
+            case 0x03: case 0x18: store(dest, mask, all(dot(a, b, 3) + b[3])); break;
+            case 0x04: case 0x19: store(dest, mask, {1.0f, multiply(a[1], b[1]), a[2], b[3]}); break;
+            case 0x05: store(dest, mask, all(std::exp2(a[0]))); break;
+            case 0x06: store(dest, mask, all(std::log2(a[0]))); break;
+            case 0x07: // litp
+                condition[0] = a[0] >= 0;
+                condition[1] = a[3] >= 0;
+                store(dest, mask, {std::max(a[0], 0.0f), std::clamp(a[1], -127.9961f, 127.9961f), 0.0f, std::max(a[3], 0.0f)});
+                break;
+            case 0x08: store(dest, mask, each(multiply)); break;
+            case 0x09: case 0x1A: store(dest, mask, each([](float x, float y) { return x >= y ? 1.0f : 0.0f; })); break;
+            case 0x0A: case 0x1B: store(dest, mask, each([](float x, float y) { return x < y ? 1.0f : 0.0f; })); break;
+            case 0x0B: store(dest, mask, {std::floor(a[0]), std::floor(a[1]), std::floor(a[2]), std::floor(a[3])}); break;
+            case 0x0C: store(dest, mask, each([](float x, float y) { return x > y ? x : y; })); break;
+            case 0x0D: store(dest, mask, each([](float x, float y) { return x < y ? x : y; })); break;
+            case 0x0E: store(dest, mask, all(1.0f / a[0])); break;
+            case 0x0F: store(dest, mask, all(1.0f / std::sqrt(a[0]))); break;
+            case 0x12: // mova
+                if (mask & 8) address[0] = static_cast<std::int32_t>(a[0]);
+                if (mask & 4) address[1] = static_cast<std::int32_t>(a[1]);
+                break;
+            case 0x13: store(dest, mask, a); break;
+            case 0x2E: case 0x2F: // cmp
+                condition[0] = compare(word >> 24 & 7, a[0], b[0]);
+                condition[1] = compare(word >> 21 & 7, a[1], b[1]);
+                break;
+            default: break;
+            }
+            break;
+        }
+        }
+        pc = next;
+    }
+}
+
+} // namespace mhf::ctr
