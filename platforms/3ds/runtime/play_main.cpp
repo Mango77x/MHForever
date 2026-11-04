@@ -1,14 +1,14 @@
 // mhf_3ds_play: a title's recompiled code in a window, for developers (docs/15-mh4u-plan.md, M3).
 //
 //   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>] [--render <n>] [--software]
-//                [--hidden --frames <n> [--paced] [--press-a <frames>] [--dump <folder> [--every <frames>]]]
+//                [--hidden --frames <n> [--paced] [--press-a <frames>] [--dump <folder> [--every <frames>]] [--wav <file>]]
 //
 // Both screens one over the other, with a controller or the keyboard (arrows the D-pad, WASD the circle pad, L A, K B,
 // I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen. Runs no faster than the console; a GPU in software
 // may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size, the window's
 // size unless it says otherwise. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
 // --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
-// and to compare pictures: --dump
+// and to compare pictures and sound: --wav keeps the sound in a file, and --dump
 // writes the top screen as PPM, and --press-a holds A for 10 frames every so many.
 
 #include "code_library.hpp"
@@ -54,6 +54,29 @@ void blit(std::vector<std::uint32_t>& frame, const std::vector<std::uint8_t>& rg
     }
 }
 
+void write_wav(const std::string& path, const std::vector<std::int16_t>& samples) {
+    std::ofstream out(path, std::ios::binary);
+    const auto word = [&](std::uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) {
+            out.put(static_cast<char>(v >> (i * 8)));
+        }
+    };
+    const auto size = static_cast<std::uint32_t>(samples.size() * 2);
+    out << "RIFF";
+    word(36 + size, 4);
+    out << "WAVEfmt ";
+    word(16, 4);
+    word(1, 2);
+    word(2, 2);
+    word(32728, 4);
+    word(32728 * 4, 4);
+    word(4, 2);
+    word(16, 2);
+    out << "data";
+    word(size, 4);
+    out.write(reinterpret_cast<const char*>(samples.data()), static_cast<std::streamsize>(size));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -70,6 +93,7 @@ int main(int argc, char** argv) {
     std::uint64_t press_a = 0;
     std::uint64_t every = 60;
     std::string dump;
+    std::string wav;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--code" && i + 1 < argc) {
@@ -94,6 +118,8 @@ int main(int argc, char** argv) {
             every = std::max<std::uint64_t>(1, std::strtoull(argv[++i], nullptr, 0));
         } else if (arg == "--dump" && i + 1 < argc) {
             dump = argv[++i];
+        } else if (arg == "--wav" && i + 1 < argc) {
+            wav = argv[++i];
         } else if (image_path.empty() && arg[0] != '-') {
             image_path = arg;
         } else {
@@ -119,6 +145,7 @@ int main(int argc, char** argv) {
         options.scale = scale;
         options.hidden = hidden;
         options.opengl = !software;
+        options.audio_rate = 32728;
         mhf::host::SdlHost host;
         if (!host.open(options)) {
             return 1;
@@ -185,6 +212,7 @@ int main(int argc, char** argv) {
             }
         };
 
+        std::vector<std::int16_t> kept_sound;
         auto start = std::chrono::steady_clock::now();
         bool stopped = false;
         bool touching = false;
@@ -233,6 +261,13 @@ int main(int argc, char** argv) {
                     stopped = true;
                 }
             }
+            const std::vector<std::int16_t> sound = process.take_audio();
+            if (!hidden && !sound.empty()) {
+                host.queue_audio(sound.data(), sound.size() / 2);
+            }
+            if (!wav.empty()) {
+                kept_sound.insert(kept_sound.end(), sound.begin(), sound.end());
+            }
             if (fresh) {
                 if (gl != nullptr) {
                     gl->present(screens[0], screens[1]);
@@ -244,6 +279,9 @@ int main(int argc, char** argv) {
             if (stopped || ahead) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(stopped ? 16 : 1));
             }
+        }
+        if (!wav.empty()) {
+            write_wav(wav, kept_sound);
         }
         return 0;
     } catch (const std::exception& e) {

@@ -109,6 +109,8 @@ public:
     [[nodiscard]] const Pica::Counters& gpu() const noexcept { return pica_.counters(); }
     // The PICA200 and how addresses reach it, for a window that fills its triangles on the graphics card.
     [[nodiscard]] Pica& pica() noexcept { return pica_; }
+    // The sound made since the last call: stereo samples at 32728 Hz, left first.
+    [[nodiscard]] std::vector<std::int16_t> take_audio();
     [[nodiscard]] std::uint32_t virtual_address(std::uint32_t physical) const { return to_virtual(physical); }
     // Where a screen's framebuffer is, as the GPU sees it.
     [[nodiscard]] std::uint32_t screen_address(int screen) const { return to_physical(framebuffers_[static_cast<std::size_t>(screen)].address); }
@@ -246,6 +248,9 @@ private:
     // dsp::DSP (dsp.cpp): the audio firmware's pipes, its memory and the semaphore it signals each audio frame.
     bool handle_dsp(std::uint16_t id);
     void dsp_frame();
+    void dsp_play(); // dsp_voices.cpp: an audio frame of the voices and the mixer
+    struct DspMix;
+    std::shared_ptr<DspMix> dsp_mix_;
     std::vector<std::uint8_t> dsp_audio_pipe_;
     std::uint32_t dsp_semaphore_event_{};
     std::vector<std::uint32_t> dsp_interrupt_events_;
@@ -253,7 +258,6 @@ private:
     std::uint32_t dsp_value_{};
     bool dsp_running_{};
     std::uint64_t next_audio_frame_{};
-    std::uint16_t dsp_frames_{};
 
     // ir:USER (ir.cpp): the Circle Pad Pro.
     struct Ir {

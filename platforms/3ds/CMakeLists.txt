@@ -21,6 +21,7 @@ add_library(mhf_3ds_runtime STATIC
     runtime/system.cpp
     runtime/gpu.cpp
     runtime/dsp.cpp
+    runtime/dsp_voices.cpp
     runtime/interpreter.cpp
     runtime/y2r.cpp
     runtime/ir.cpp

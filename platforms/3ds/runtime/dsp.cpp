@@ -1,6 +1,6 @@
 // dsp::DSP (docs/15-mh4u-plan.md, M2): the audio firmware, high level. The title loads its firmware component, talks
 // to it through pipes and shared DSP memory, and waits for the semaphore it signals at the end of each audio frame
-// (160 samples at 32728 Hz). M2 keeps it running and counting frames; playing the voices comes with M3's sound.
+// (160 samples at 32728 Hz). The voices and the mixer are in dsp_voices.cpp.
 
 #include "process.hpp"
 
@@ -30,9 +30,8 @@ constexpr std::uint32_t static_buffer(std::uint32_t size, std::uint32_t id) { re
 
 constexpr std::uint32_t kAudioPipe = 2;
 // Where the ARM side sees an address of DSP data memory (16-bit words), in the first of the two regions the
-// firmware alternates between; the second is 0x10000 bytes further.
-std::uint32_t dsp_to_arm(std::uint16_t address) { return layout::kDspRam + (static_cast<std::uint32_t>(address) << 1) + 0x40000; }
-constexpr std::uint16_t kFrameCounter = 0xBFFF;
+// firmware alternates between.
+std::uint32_t dsp_to_arm(std::uint32_t address) { return layout::kDspRam + (address << 1) + 0x40000; }
 // The structures the firmware tells the title about once initialised, in this order.
 constexpr std::uint16_t kStructures[15] = {0xBFFF, 0x9E92, 0x8680, 0xA792, 0x9430, 0x8400, 0x8540, 0x9492,
                                            0x8710, 0x8410, 0xA912, 0xAA12, 0xAAD2, 0xAC52, 0xAC5C};
@@ -40,10 +39,9 @@ constexpr std::uint16_t kStructures[15] = {0xBFFF, 0x9E92, 0x8680, 0xA792, 0x943
 } // namespace
 
 void Process::dsp_frame() {
-    // Both regions carry the frame count, so whichever the title reads moves on.
-    ++dsp_frames_;
-    memory_.write16(dsp_to_arm(kFrameCounter), dsp_frames_);
-    memory_.write16(dsp_to_arm(kFrameCounter) + 0x10000, dsp_frames_);
+    if (dsp_running_) {
+        dsp_play();
+    }
     // The firmware reports the mask the title asked for as satisfied, and signals its events.
     dsp_value_ = dsp_mask_;
     if (Object* event = object(dsp_semaphore_event_)) {
@@ -86,7 +84,7 @@ bool Process::handle_dsp(std::uint16_t id) {
         reply(id, {dsp_value_});
         return true;
     case 0x000C: // ConvertProcessAddressFromDspDram(address) -> where the title sees it
-        reply(id, {dsp_to_arm(static_cast<std::uint16_t>(command(1)))});
+        reply(id, {dsp_to_arm(command(1))});
         return true;
     case 0x000D: { // WriteProcessPipe(channel, size, data)
         const std::uint32_t channel = command(1);
