@@ -137,13 +137,10 @@ bool Process::handle_y2r(std::uint16_t id) {
     case 0x0009: case 0x000B: case 0x000D: case 0x0024: case 0x0027: reply(id, {}); return true; // dithering, end interrupt, stop
     case 0x000A: case 0x000C: case 0x000E: case 0x0028: case 0x002A: reply(id, {0}); return true;
     case 0x000F: { // GetTransferEndEvent
-        if (y.event == 0) {
-            y.event = new_handle(Object::Type::Event, "y2r end");
-        }
         memory_.write32(buffer, header(id, 1, 2));
         memory_.write32(buffer + 4, 0);
         memory_.write32(buffer + 8, 0);
-        memory_.write32(buffer + 12, y.event);
+        memory_.write32(buffer + 12, service_event(y.event, "y2r end"));
         return true;
     }
     case 0x0010: case 0x0011: case 0x0012: case 0x0013: case 0x0018: { // SetSending Y, U, V, YUYV; SetReceiving

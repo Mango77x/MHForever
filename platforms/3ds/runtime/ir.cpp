@@ -181,13 +181,10 @@ bool Process::handle_ir(std::uint16_t id) {
     }
     case 0x000A: case 0x000B: case 0x000C: { // the receive, send and connection status events
         const std::size_t which = static_cast<std::size_t>(id) - 0x000A;
-        if (ir_.events[which] == 0) {
-            ir_.events[which] = new_handle(Object::Type::Event, "ir event");
-        }
         memory_.write32(buffer, header(id, 1, 2));
         memory_.write32(buffer + 4, 0);
         memory_.write32(buffer + 8, 0);
-        memory_.write32(buffer + 12, ir_.events[which]);
+        memory_.write32(buffer + 12, service_event(ir_.events[which], "ir event"));
         return true;
     }
     case 0x000D: case 0x000E: { // SendIrNop, SendIrNopLarge(size, data): a request for the Circle Pad Pro

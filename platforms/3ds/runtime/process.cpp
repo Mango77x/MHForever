@@ -143,10 +143,15 @@ Stop Process::run(std::uint64_t max_instructions, bool to_next_frame) {
         ticks_ += ran;
         if (ctx.exit == recomp::kExitSvc && !stop_) {
             ++counters_.svcs;
+            const std::array<std::uint32_t, 3> arguments = {ctx.r[0], ctx.r[1], ctx.r[2]};
             try {
                 handle_svc(ctx.svc);
             } catch (const GuestFault& e) {
                 stop(Stop::Kind::Fault, std::string(e.what()) + " (in svc " + hex(ctx.svc) + ")");
+            }
+            if (ctx.r[0] == 0xD8E007F7) {
+                trace("svc " + hex(ctx.svc) + " at " + hex(ctx.r[15]) + " in thread " + current_->name + ": invalid handle, arguments " +
+                      hex(arguments[0]) + " " + hex(arguments[1]) + " " + hex(arguments[2]));
             }
         }
     }
@@ -213,6 +218,13 @@ std::uint32_t Process::new_handle(Object::Type type, std::string name, std::uint
     o.name = std::move(name);
     o.value = value;
     handles_[handle] = std::move(o);
+    return handle;
+}
+
+std::uint32_t Process::service_event(std::uint32_t& handle, const char* name) {
+    if (handle == 0 || handles_.find(handle) == handles_.end()) {
+        handle = new_handle(Object::Type::Event, name);
+    }
     return handle;
 }
 

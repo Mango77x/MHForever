@@ -163,13 +163,10 @@ bool Process::handle_dsp(std::uint16_t id) {
         reply(id, {});
         return true;
     case 0x0016: // GetSemaphoreEventHandle -> the event signalled each audio frame
-        if (dsp_semaphore_event_ == 0) {
-            dsp_semaphore_event_ = new_handle(Object::Type::Event, "dsp semaphore");
-        }
         memory_.write32(buffer, header(id, 1, 2));
         memory_.write32(buffer + 4, 0);
         memory_.write32(buffer + 8, copy_handles(1));
-        memory_.write32(buffer + 12, dsp_semaphore_event_);
+        memory_.write32(buffer + 12, service_event(dsp_semaphore_event_, "dsp semaphore"));
         return true;
     case 0x0017: // SetSemaphoreMask(mask)
         dsp_mask_ = command(1);

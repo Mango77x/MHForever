@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <exception>
 #include <string>
 #include <thread>
@@ -101,6 +102,15 @@ int main(int argc, char** argv) {
             fresh = true;
         };
 
+        // What the title did last, for when it stops.
+        std::deque<std::string> recent;
+        process.on_trace = [&](const std::string& line) {
+            recent.push_back(line);
+            if (recent.size() > 60) {
+                recent.pop_front();
+            }
+        };
+
         const auto start = std::chrono::steady_clock::now();
         bool stopped = false;
         bool touching = false;
@@ -127,6 +137,9 @@ int main(int argc, char** argv) {
             if (!stopped) {
                 const mhf::ctr::Stop stop = process.run(50'000'000, true);
                 if (stop.kind != mhf::ctr::Stop::Kind::Budget) {
+                    for (const std::string& line : recent) {
+                        std::printf("  %s\n", line.c_str());
+                    }
                     std::printf("stopped: %s\n", stop.message.c_str());
                     std::fflush(stdout);
                     stopped = true;

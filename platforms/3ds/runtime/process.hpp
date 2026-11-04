@@ -167,6 +167,9 @@ private:
     [[nodiscard]] static std::uint64_t nanos_to_ticks(std::int64_t nanos);
 
     std::uint32_t new_handle(Object::Type type, std::string name, std::uint32_t value = 0);
+    // A service's event, made again if the title closed the handle it was given: a title that lets a service go and
+    // comes back asks for it anew.
+    std::uint32_t service_event(std::uint32_t& handle, const char* name);
     [[nodiscard]] Object* object(std::uint32_t handle);
     void trace(const std::string& line);
     void stop(Stop::Kind kind, std::string message);
