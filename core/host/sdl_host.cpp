@@ -389,6 +389,10 @@ void SdlHost::queue_audio(const std::int16_t *stereo, std::size_t frames) {
     SDL_PutAudioStreamData(impl_->audio, stereo, static_cast<int>(frames * 4));
 }
 
+void SdlHost::set_audio_speed(float speed) {
+    if (impl_->audio != nullptr) SDL_SetAudioStreamFrequencyRatio(impl_->audio, speed);
+}
+
 std::size_t SdlHost::queued_audio_frames() const {
     if (impl_->audio == nullptr) return 0;
     const int bytes = SDL_GetAudioStreamQueued(impl_->audio);

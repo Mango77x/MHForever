@@ -118,6 +118,8 @@ public:
     // Queues interleaved stereo 16-bit samples for playback. Drops audio rather than growing the queue unbounded.
     void queue_audio(const std::int16_t *stereo, std::size_t frames);
     [[nodiscard]] std::size_t queued_audio_frames() const;
+    // Plays what is queued a little faster or slower (1 is as it came), so that a queue can be held at a size.
+    void set_audio_speed(float speed);
 
     struct Impl;
 

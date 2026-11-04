@@ -8,7 +8,8 @@
 // may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size, the window's
 // size unless it says otherwise. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
 // --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
-// and to compare pictures and sound: --wav keeps the sound in a file, and --dump
+// and to compare pictures and sound: --wav keeps the sound in a file, --cushion sets how many milliseconds of sound wait
+// ahead of the device, and --dump
 // writes the top screen as PPM, and --press-a holds A for 10 frames every so many.
 
 #include "code_library.hpp"
@@ -94,6 +95,7 @@ int main(int argc, char** argv) {
     std::uint64_t every = 60;
     std::string dump;
     std::string wav;
+    int cushion_ms = 100;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--code" && i + 1 < argc) {
@@ -118,6 +120,8 @@ int main(int argc, char** argv) {
             every = std::max<std::uint64_t>(1, std::strtoull(argv[++i], nullptr, 0));
         } else if (arg == "--dump" && i + 1 < argc) {
             dump = argv[++i];
+        } else if (arg == "--cushion" && i + 1 < argc) {
+            cushion_ms = std::max(0, std::atoi(argv[++i]));
         } else if (arg == "--wav" && i + 1 < argc) {
             wav = argv[++i];
         } else if (image_path.empty() && arg[0] != '-') {
@@ -164,15 +168,23 @@ int main(int argc, char** argv) {
 
         std::vector<std::uint32_t> frame(static_cast<std::size_t>(kWidth) * kHeight, 0xFF000000u);
         bool fresh = false;
+        std::vector<std::int16_t> kept_sound;
+        std::vector<std::int16_t> waiting_sound;
+        const auto cushion = static_cast<std::size_t>(32728 * cushion_ms / 1000);
+        bool filling = cushion != 0;
+        bool sound_started = false;
+        float sound_speed = 1;
         mhf::ctr::PicaGl::Screen screens[2];
         std::vector<std::uint8_t> rgb[2];
         std::uint64_t frame_number = 0;
+        unsigned underruns = 0;
         auto clock = std::chrono::steady_clock::now();
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
             if (hidden && number % 120 == 0) {
                 const auto now = std::chrono::steady_clock::now();
-                std::printf("frame %llu: %.1f fps\n", static_cast<unsigned long long>(number), 120.0 / std::chrono::duration<double>(now - clock).count());
+                std::printf("frame %llu: %.1f fps, sound queued %zu, speed %.3f, ran dry %u times\n", static_cast<unsigned long long>(number),
+                            120.0 / std::chrono::duration<double>(now - clock).count(), host.queued_audio_frames(), static_cast<double>(sound_speed), underruns);
                 std::fflush(stdout);
                 clock = now;
             }
@@ -212,7 +224,6 @@ int main(int argc, char** argv) {
             }
         };
 
-        std::vector<std::int16_t> kept_sound;
         auto start = std::chrono::steady_clock::now();
         bool stopped = false;
         bool touching = false;
@@ -262,8 +273,28 @@ int main(int argc, char** argv) {
                 }
             }
             const std::vector<std::int16_t> sound = process.take_audio();
-            if (!hidden && !sound.empty()) {
-                host.queue_audio(sound.data(), sound.size() / 2);
+            if (paced) {
+                // The device plays on whatever happens here, so it gets a cushion to live on through a late frame, filled
+                // again if it ever runs dry, and plays a little slower or faster to keep the cushion its size.
+                waiting_sound.insert(waiting_sound.end(), sound.begin(), sound.end());
+                const std::size_t queued = host.queued_audio_frames();
+                if (queued == 0 && sound_started && !filling) {
+                    ++underruns;
+                    filling = true;
+                }
+                if (!filling || waiting_sound.size() / 2 >= cushion) {
+                    if (!waiting_sound.empty()) {
+                        host.queue_audio(waiting_sound.data(), waiting_sound.size() / 2);
+                        waiting_sound.clear();
+                        sound_started = true;
+                    }
+                    filling = false;
+                }
+                if (cushion != 0) {
+                    const float off = (static_cast<float>(queued) - static_cast<float>(cushion)) / static_cast<float>(cushion);
+                    sound_speed += (std::clamp(1.0f + off * 0.04f, 0.96f, 1.04f) - sound_speed) * 0.02f;
+                    host.set_audio_speed(sound_speed);
+                }
             }
             if (!wav.empty()) {
                 kept_sound.insert(kept_sound.end(), sound.begin(), sound.end());
