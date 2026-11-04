@@ -4,13 +4,14 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace mhf::ctr {
 
 // The PICA200's fill stage on OpenGL 3.3 (docs/15-mh4u-plan.md, G2). Vertices come shaded from Pica; here triangles are
 // drawn into textures that stand for the buffers the title draws to, through one fragment shader that does what the
 // combiners, fragment lighting, fog and the procedural texture do in pica_raster.cpp. A buffer only goes back to guest
-// memory when something reads it there.
+// memory when something reads it there, and what the screens show goes from here to the window without passing by it.
 class PicaGl final : public Pica::Backend {
 public:
     // `window` is the SDL_Window, made for OpenGL. Throws std::runtime_error when the driver cannot do it. `scale`
@@ -22,9 +23,21 @@ public:
     void draw(const Pica::DrawInput& input) override;
     void flush(std::uint32_t physical, std::uint32_t size) override;
     void invalidate(std::uint32_t physical, std::uint32_t size) override;
+    bool transfer(const Pica::Transfer& transfer) override;
 
-    // Shows `width` x `height` pixels, red in the low byte, top row first, over the whole window.
-    void present(const std::uint32_t* pixels, int width, int height);
+    // Whether the framebuffer at an address is a picture kept here.
+    [[nodiscard]] bool shows(std::uint32_t physical) const;
+    // One of the screens: the framebuffer's address when shows() says so, or else `width` x `height` RGB bytes.
+    struct Screen {
+        std::uint32_t physical{};
+        const std::uint8_t* rgb{};
+        int width{};
+        int height{};
+    };
+    // Shows both screens, one over the other, and swaps the window.
+    void present(const Screen& top, const Screen& bottom);
+    // The picture of a framebuffer as RGB bytes, top row first, at the size it was drawn.
+    std::vector<std::uint8_t> read_screen(std::uint32_t physical, int& width, int& height);
 
 private:
     struct Impl;

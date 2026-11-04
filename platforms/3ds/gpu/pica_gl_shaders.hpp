@@ -43,8 +43,8 @@ out vec4 o_color;
 uniform sampler2D u_texture0;
 uniform sampler2D u_texture1;
 uniform sampler2D u_texture2;
-uniform sampler2D u_tables;  // rows of (value, step): 0-23 lighting, 24 fog, 25-27 procedural noise, color and alpha maps
-uniform sampler2D u_proctex; // row 0 the procedural colors, row 1 their steps
+uniform sampler2D u_tables;  // rows of (value, step), each table's contents once
+uniform sampler2D u_proctex; // the procedural colors, and their steps in the row above
 
 struct Light {
     vec4 specular0, specular1, diffuse, ambient, position, direction, spot, distance;
@@ -70,13 +70,14 @@ layout(std140) uniform Fragment {
     vec4 global_ambient;
     vec4 lookups[7];         // on, input, absolute, scale: distribution 0, 1, fresnel, red, green, blue, spotlight
     Light lights[8];
-    ivec4 proc_config;       // config, lut, offset, unused
+    ivec4 proc_config;       // config, lut, offset, the colors' row
     vec4 proc_noise;         // frequency u, v, phase u, v
     vec4 proc_amplitude;     // amplitude u, v
+    ivec4 table_rows[7];     // where each table is: 0-23 lighting, 24 fog, 25-27 procedural noise, color and alpha maps
 };
 
 float table(int row, int entry, float delta) {
-    vec2 e = texelFetch(u_tables, ivec2(entry, row), 0).xy;
+    vec2 e = texelFetch(u_tables, ivec2(entry, table_rows[row >> 2][row & 3]), 0).xy;
     return e.x + e.y * delta;
 }
 
@@ -176,9 +177,9 @@ vec4 procedural(float u, float v) {
     int filter_mode = proc_config.y & 7;
     if (filter_mode == 1 || filter_mode == 3 || filter_mode == 5) {
         int entry = clamp(int(max(at, 0.0)), 0, 255);
-        color = texelFetch(u_proctex, ivec2(entry, 0), 0) + (at - float(entry)) * texelFetch(u_proctex, ivec2(entry, 1), 0);
+        color = texelFetch(u_proctex, ivec2(entry, proc_config.w), 0) + (at - float(entry)) * texelFetch(u_proctex, ivec2(entry, proc_config.w + 1), 0);
     } else {
-        color = texelFetch(u_proctex, ivec2(clamp(int(round(max(at, 0.0))), 0, 255), 0), 0);
+        color = texelFetch(u_proctex, ivec2(clamp(int(round(max(at, 0.0))), 0, 255), proc_config.w), 0);
     }
     color = clamp(color / 255.0, 0.0, 1.0);
     if ((config & (1 << 14)) != 0) {
@@ -435,10 +436,12 @@ void main() {
 
 inline constexpr const char* kPresentVertex = R"(#version 330 core
 out vec2 v_uv;
+uniform vec4 u_rect;   // where, in the window, from -1 to 1
+uniform int u_turned;  // a framebuffer: a screen turned a quarter, its rows the screen's columns
 void main() {
-    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-    v_uv = vec2(corner.x, 1.0 - corner.y);
-    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); // from the bottom left
+    v_uv = u_turned != 0 ? vec2(corner.y, corner.x) : vec2(corner.x, 1.0 - corner.y);
+    gl_Position = vec4(mix(u_rect.xy, u_rect.zw, corner), 0.0, 1.0);
 }
 )";
 

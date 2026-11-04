@@ -1,11 +1,12 @@
 // mhf_3ds_play: a title's recompiled code in a window, for developers (docs/15-mh4u-plan.md, M3).
 //
-//   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>] [--software]
+//   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>] [--render <n>] [--software]
 //                [--hidden --frames <n> [--press-a <frames>] [--dump <folder> [--every <frames>]]]
 //
 // Both screens one over the other, with a controller or the keyboard (arrows the D-pad, WASD the circle pad, L A, K B,
 // I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen. Runs no faster than the console; a GPU in software
-// may make it slower. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
+// may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size, the window's
+// size unless it says otherwise. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
 // --hidden runs with no window to see and no pacing for that many frames, to measure and to compare pictures: --dump
 // writes the top screen as PPM, and --press-a holds A for 10 frames every so many.
 
@@ -59,6 +60,7 @@ int main(int argc, char** argv) {
     std::string code_path;
     std::string data_path;
     int scale = 2;
+    int render = 0;
     bool software = false;
     bool hidden = false;
     std::uint64_t frames = 0;
@@ -73,6 +75,8 @@ int main(int argc, char** argv) {
             data_path = argv[++i];
         } else if (arg == "--scale" && i + 1 < argc) {
             scale = std::max(1, std::atoi(argv[++i]));
+        } else if (arg == "--render" && i + 1 < argc) {
+            render = std::max(1, std::atoi(argv[++i]));
         } else if (arg == "--software") {
             software = true;
         } else if (arg == "--hidden") {
@@ -118,7 +122,7 @@ int main(int argc, char** argv) {
         std::unique_ptr<mhf::ctr::PicaGl> gl;
         if (!software) {
             gl = std::make_unique<mhf::ctr::PicaGl>(host.window_handle(), process.memory(),
-                                                    [&process](std::uint32_t physical) { return process.virtual_address(physical); }, 1);
+                                                    [&process](std::uint32_t physical) { return process.virtual_address(physical); }, render != 0 ? render : scale);
             process.pica().set_backend(gl.get());
         }
         if (!dump.empty()) {
@@ -127,6 +131,8 @@ int main(int argc, char** argv) {
 
         std::vector<std::uint32_t> frame(static_cast<std::size_t>(kWidth) * kHeight, 0xFF000000u);
         bool fresh = false;
+        mhf::ctr::PicaGl::Screen screens[2];
+        std::vector<std::uint8_t> rgb[2];
         std::uint64_t frame_number = 0;
         auto clock = std::chrono::steady_clock::now();
         process.on_frame = [&](std::uint64_t number) {
@@ -140,15 +146,24 @@ int main(int argc, char** argv) {
             for (int screen = 0; screen < 2; ++screen) {
                 int width = 0;
                 int height = 0;
-                const auto rgb = process.screen_rgb(screen, width, height);
-                if (!rgb.empty()) {
-                    blit(frame, rgb, width, height, screen == 0 ? 0 : kBottomLeft, screen == 0 ? 0 : 240);
-                    if (screen == 0 && !dump.empty() && number % every == 0) {
+                screens[screen] = {};
+                screens[screen].physical = process.screen_address(screen);
+                const bool kept = gl != nullptr && gl->shows(screens[screen].physical);
+                rgb[screen] = kept ? std::vector<std::uint8_t>{} : process.screen_rgb(screen, width, height);
+                if (!rgb[screen].empty()) {
+                    screens[screen].rgb = rgb[screen].data();
+                    screens[screen].width = width;
+                    screens[screen].height = height;
+                    blit(frame, rgb[screen], width, height, screen == 0 ? 0 : kBottomLeft, screen == 0 ? 0 : 240);
+                }
+                if (screen == 0 && !dump.empty() && number % every == 0) {
+                    std::vector<std::uint8_t> picture = kept ? gl->read_screen(screens[0].physical, width, height) : rgb[0];
+                    if (!picture.empty()) {
                         char name[64];
                         std::snprintf(name, sizeof name, "frame%06llu_top.ppm", static_cast<unsigned long long>(number));
                         std::ofstream out(std::filesystem::path(dump) / name, std::ios::binary);
                         out << "P6\n" << width << ' ' << height << "\n255\n";
-                        out.write(reinterpret_cast<const char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
+                        out.write(reinterpret_cast<const char*>(picture.data()), static_cast<std::streamsize>(picture.size()));
                     }
                 }
             }
@@ -206,7 +221,7 @@ int main(int argc, char** argv) {
             }
             if (fresh) {
                 if (gl != nullptr) {
-                    gl->present(frame.data(), kWidth, kHeight);
+                    gl->present(screens[0], screens[1]);
                 } else {
                     host.present(frame.data(), kWidth, kHeight, kWidth);
                 }

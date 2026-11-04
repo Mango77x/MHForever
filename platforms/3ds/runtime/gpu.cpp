@@ -184,6 +184,9 @@ void Process::display_transfer(std::uint32_t from, std::uint32_t to, std::uint32
     const std::uint32_t in_height = input_size >> 16;
     const std::uint32_t out_width = output_size & 0xFFFF;
     const std::uint32_t out_height = output_size >> 16;
+    if (pica_.transfer({to_physical(from), to_physical(to), in_width, in_height, out_width, out_height, flags})) {
+        return;
+    }
     const bool flip = (flags & 1) != 0;
     const bool linear_to_tiled = (flags & 2) != 0;
     const std::uint32_t in_format = flags >> 8 & 7;

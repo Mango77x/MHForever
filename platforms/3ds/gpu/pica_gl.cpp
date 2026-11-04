@@ -28,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 namespace mhf::ctr {
@@ -44,7 +45,7 @@ namespace {
     X(GetIntegerv) X(GetProgramInfoLog) X(GetProgramiv) X(GetShaderInfoLog) X(GetShaderiv) X(GetString)                     \
     X(GetUniformBlockIndex) X(GetUniformLocation) X(LinkProgram) X(LogicOp) X(PixelStorei) X(ReadBuffer) X(ReadPixels)      \
     X(SamplerParameterf) X(SamplerParameterfv) X(SamplerParameteri) X(ShaderSource) X(StencilFunc) X(StencilMask)           \
-    X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(UniformBlockBinding)           \
+    X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform4f) X(UniformBlockBinding)           \
     X(UseProgram) X(VertexAttribPointer) X(Viewport)
 
 struct Gl {
@@ -83,7 +84,11 @@ constexpr std::uint32_t kColorAddress = 0x11D;
 constexpr std::uint32_t kDimensions = 0x11E;
 constexpr std::uint32_t kPrimitiveConfig = 0x25E;
 
-constexpr int kTableRows = 28; // lighting 0-23, fog 24, procedural noise 25, color map 26, alpha map 27
+// Titles load tables for each material, again and again. Writing a texture a draw in flight reads stalls the graphics
+// card, so each table's contents get a row of their own once, and draws say which rows they read.
+constexpr int kTables = 28;         // lighting 0-23, fog 24, procedural noise 25, color map 26, alpha map 27
+constexpr int kTableRows = 4096;
+constexpr int kColorRows = 512;     // two for each set of procedural colors
 
 struct alignas(16) Float4 {
     float v[4]{};
@@ -119,6 +124,7 @@ struct FragmentBlock {
     Int4 proc_config;
     Float4 proc_noise;
     Float4 proc_amplitude;
+    Int4 table_rows[7];
 };
 
 Float4 unpack(std::uint32_t v) {
@@ -189,6 +195,12 @@ struct PicaGl::Impl {
         std::uint64_t checked{};
         std::uint64_t used{};
     };
+    // A picture a display transfer made, as rows of memory: row 0 of the framebuffer is row 0 here.
+    struct Shown {
+        std::uint32_t width{}, height{}, format{}, bytes{};
+        GLuint texture{};
+        bool ahead{true};
+    };
     using SurfaceKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, bool>;
     using TextureKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
 
@@ -216,6 +228,8 @@ struct PicaGl::Impl {
         }
         flip_location = gl.GetUniformLocation(program, "u_flip");
         gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Fragment"), 0);
+        rect_location = gl.GetUniformLocation(present_program, "u_rect");
+        turned_location = gl.GetUniformLocation(present_program, "u_turned");
 
         gl.GenVertexArrays(1, &vao);
         gl.BindVertexArray(vao);
@@ -252,7 +266,7 @@ struct PicaGl::Impl {
         gl.GenTextures(1, &proc_colors);
         gl.ActiveTexture(GL_TEXTURE4);
         gl.BindTexture(GL_TEXTURE_2D, proc_colors);
-        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 256, 2, 0, GL_RGBA, GL_FLOAT, nullptr);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 256, kColorRows, 0, GL_RGBA, GL_FLOAT, nullptr);
         plain_filter();
 
         gl.GenSamplers(3, samplers_gl.data());
@@ -436,6 +450,124 @@ struct PicaGl::Impl {
         for (Surface* s : found) {
             store(*s);
         }
+        for (auto& [to, s] : shown) {
+            if (s.ahead && to < address + size && address < to + s.bytes) {
+                store_shown(to, s);
+            }
+        }
+    }
+
+    std::vector<std::uint32_t> read_shown(const Shown& s, int& width, int& height) {
+        width = static_cast<int>(s.width) * scale;
+        height = static_cast<int>(s.height) * scale;
+        bind_staging(copy_from, GL_READ_FRAMEBUFFER, s.texture, false);
+        std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+        gl.ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        bound_key = {};
+        return pixels;
+    }
+
+    // Something asked for a transfer's picture in memory after all.
+    void store_shown(std::uint32_t to, Shown& s) {
+        s.ahead = false;
+        std::uint8_t* data = memory.span(to_virtual(to), s.bytes);
+        if (data == nullptr) {
+            return;
+        }
+        int width = 0;
+        int height = 0;
+        const std::vector<std::uint32_t> pixels = read_shown(s, width, height);
+        const std::uint32_t bpp = s.bytes / (s.width * s.height);
+        for (std::uint32_t y = 0; y < s.height; ++y) {
+            for (std::uint32_t x = 0; x < s.width; ++x) {
+                const std::uint32_t c = pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(scale) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x) * static_cast<std::size_t>(scale)];
+                const std::uint32_t r = c & 0xFF, g = c >> 8 & 0xFF, b = c >> 16 & 0xFF, a = c >> 24;
+                std::uint8_t* p = data + (static_cast<std::size_t>(y) * s.width + x) * bpp;
+                switch (s.format) {
+                case 0: p[0] = static_cast<std::uint8_t>(a); p[1] = static_cast<std::uint8_t>(b); p[2] = static_cast<std::uint8_t>(g); p[3] = static_cast<std::uint8_t>(r); break;
+                case 1: p[0] = static_cast<std::uint8_t>(b); p[1] = static_cast<std::uint8_t>(g); p[2] = static_cast<std::uint8_t>(r); break;
+                default: {
+                    const std::uint32_t v = s.format == 2   ? (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+                                            : s.format == 3 ? (r >> 3) << 11 | (g >> 3) << 6 | (b >> 3) << 1 | a >> 7
+                                                            : (r >> 4) << 12 | (g >> 4) << 8 | (b >> 4) << 4 | a >> 4;
+                    p[0] = static_cast<std::uint8_t>(v);
+                    p[1] = static_cast<std::uint8_t>(v >> 8);
+                    break;
+                }
+                }
+            }
+        }
+    }
+
+    bool transfer(const Pica::Transfer& t) {
+        if ((t.flags & 2) != 0 || t.in_width == 0 || t.in_height == 0 || t.out_width == 0 || t.out_height == 0) {
+            return false; // into tiles: a texture being made, in memory
+        }
+        // The picture read is what fits the output: the input's size can run past the end of the buffer.
+        const std::uint32_t halving = t.flags >> 24 & 3;
+        const std::uint32_t columns = t.out_width * (halving != 0 ? 2 : 1);
+        const std::uint32_t rows = t.out_height * (halving == 2 ? 2 : 1);
+        const Surface* source = nullptr;
+        std::uint32_t skipped_rows = 0;
+        for (auto& [key, s] : surfaces) {
+            if (s.depth || s.behind || s.written == 0 || s.width != t.in_width || t.from < s.address || t.from >= s.address + s.bytes) {
+                continue;
+            }
+            const std::uint32_t tile_row = s.width * 8 * Pica::color_bytes(s.format);
+            const std::uint32_t offset = t.from - s.address;
+            if (offset % tile_row == 0 && offset / tile_row * 8 + rows <= s.height && (source == nullptr || s.written > source->written)) {
+                source = &s;
+                skipped_rows = offset / tile_row * 8;
+            }
+        }
+        const std::uint32_t format = t.flags >> 12 & 7;
+        const std::uint32_t bytes = t.out_width * t.out_height * (format == 0 ? 4u : format == 1 ? 3u : 2u);
+        for (auto& [key, s] : surfaces) {
+            if (s.address < t.to + bytes && t.to < s.address + s.bytes) {
+                return false; // into a buffer it draws to
+            }
+        }
+        if (source == nullptr) {
+            return false;
+        }
+        for (auto it = shown.begin(); it != shown.end();) {
+            const bool same = it->first == t.to && it->second.width == t.out_width && it->second.height == t.out_height;
+            if (!same && it->first < t.to + bytes && t.to < it->first + it->second.bytes) {
+                gl.DeleteTextures(1, &it->second.texture);
+                it = shown.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        auto [it, fresh] = shown.try_emplace(t.to);
+        Shown& s = it->second;
+        if (fresh) {
+            s.width = t.out_width;
+            s.height = t.out_height;
+            gl.GenTextures(1, &s.texture);
+            gl.ActiveTexture(GL_TEXTURE5);
+            gl.BindTexture(GL_TEXTURE_2D, s.texture);
+            gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(t.out_width) * scale, static_cast<GLsizei>(t.out_height) * scale, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            plain_filter();
+            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        }
+        s.format = format;
+        s.bytes = bytes;
+        s.ahead = true;
+
+        // Row r of the source is at height - 1 - r in its texture.
+        const bool flip = (t.flags & 1) != 0;
+        const auto top = static_cast<GLint>(source->height - skipped_rows) * scale;
+        const GLint bottom = top - static_cast<GLint>(rows) * scale;
+        attach(copy_from, GL_READ_FRAMEBUFFER, *source);
+        bind_staging(copy_to, GL_DRAW_FRAMEBUFFER, s.texture, false);
+        gl.Disable(GL_SCISSOR_TEST);
+        gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl.BlitFramebuffer(0, flip ? bottom : top, static_cast<GLint>(columns) * scale, flip ? top : bottom, 0, 0, static_cast<GLint>(t.out_width) * scale,
+                           static_cast<GLint>(t.out_height) * scale, GL_COLOR_BUFFER_BIT, halving != 0 ? GL_LINEAR : GL_NEAREST);
+        bound_key = {};
+        return true;
     }
 
     void invalidate(std::uint32_t address, std::uint32_t size) {
@@ -450,33 +582,76 @@ struct PicaGl::Impl {
                 s.behind = true;
             }
         }
+        for (auto it = shown.begin(); it != shown.end();) {
+            if (it->first < address + size && address < it->first + it->second.bytes) {
+                gl.DeleteTextures(1, &it->second.texture);
+                it = shown.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    // The row a table's contents are in, written the first time they come.
+    std::int32_t table_row(const void* data, int entries) {
+        const std::uint64_t hash = XXH3_64bits(data, static_cast<std::size_t>(entries) * 8);
+        auto [it, fresh] = table_slots.try_emplace(hash, 0);
+        if (fresh) {
+            if (next_table_row == kTableRows) { // full: draws to come load what they need again
+                table_slots.clear();
+                table_slots[hash] = 0;
+                it = table_slots.find(hash);
+                next_table_row = 0;
+                current_rows.fill(-1);
+            }
+            it->second = next_table_row++;
+            gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, it->second, entries, 1, GL_RG, GL_FLOAT, data);
+        }
+        return it->second;
     }
 
     void upload_tables(const Pica::DrawInput& input) {
-        gl.ActiveTexture(GL_TEXTURE3);
-        gl.BindTexture(GL_TEXTURE_2D, tables);
         auto& lights = *input.light_tables;
-        for (std::uint32_t row = 0; lights.dirty != 0 && row < 24; ++row) {
-            if ((lights.dirty >> row & 1) != 0) {
-                gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, static_cast<GLint>(row), 256, 1, GL_RG, GL_FLOAT, lights.entries[row].data());
-            }
-        }
-        lights.dirty = 0;
-        if (input.fog_table->dirty) {
-            gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 24, 128, 1, GL_RG, GL_FLOAT, input.fog_table->entries.data());
-            input.fog_table->dirty = false;
-        }
         auto& proc = *input.proctex;
-        for (std::uint32_t map = 0; map < 3; ++map) {
-            if ((proc.dirty >> map & 1) != 0) {
-                gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 25 + static_cast<GLint>(map), 128, 1, GL_RG, GL_FLOAT, proc.maps[map].data());
+        const bool any = lights.dirty != 0 || input.fog_table->dirty || (proc.dirty & 7) != 0 ||
+                         std::find(current_rows.begin(), current_rows.end(), -1) != current_rows.end();
+        if (any) {
+            gl.ActiveTexture(GL_TEXTURE3);
+            gl.BindTexture(GL_TEXTURE_2D, tables);
+            for (int row = 0; row < 24; ++row) {
+                if ((lights.dirty >> row & 1) != 0 || current_rows[static_cast<std::size_t>(row)] < 0) {
+                    current_rows[static_cast<std::size_t>(row)] = table_row(lights.entries[static_cast<std::size_t>(row)].data(), 256);
+                }
+            }
+            lights.dirty = 0;
+            if (input.fog_table->dirty || current_rows[24] < 0) {
+                current_rows[24] = table_row(input.fog_table->entries.data(), 128);
+                input.fog_table->dirty = false;
+            }
+            for (std::size_t map = 0; map < 3; ++map) {
+                if ((proc.dirty >> map & 1) != 0 || current_rows[25 + map] < 0) {
+                    current_rows[25 + map] = table_row(proc.maps[map].data(), 128);
+                }
             }
         }
         if ((proc.dirty & 8) != 0) {
-            gl.ActiveTexture(GL_TEXTURE4);
-            gl.BindTexture(GL_TEXTURE_2D, proc_colors);
-            gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_FLOAT, proc.colors.data());
-            gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 1, 256, 1, GL_RGBA, GL_FLOAT, proc.steps.data());
+            const std::uint64_t hash = XXH3_64bits(proc.colors.data(), sizeof proc.colors) ^ XXH3_64bits(proc.steps.data(), sizeof proc.steps) * 31;
+            auto [it, fresh] = color_slots.try_emplace(hash, 0);
+            if (fresh) {
+                if (next_color_row == kColorRows) {
+                    color_slots.clear();
+                    color_slots[hash] = 0;
+                    it = color_slots.find(hash);
+                    next_color_row = 0;
+                }
+                it->second = next_color_row;
+                next_color_row += 2;
+                gl.ActiveTexture(GL_TEXTURE4);
+                gl.BindTexture(GL_TEXTURE_2D, proc_colors);
+                gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, it->second, 256, 1, GL_RGBA, GL_FLOAT, proc.colors.data());
+                gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, it->second + 1, 256, 1, GL_RGBA, GL_FLOAT, proc.steps.data());
+            }
+            current_colors = it->second;
         }
         proc.dirty = 0;
     }
@@ -685,11 +860,14 @@ struct PicaGl::Impl {
             const std::uint32_t noise_u = regs[0x0A9];
             const std::uint32_t noise_v = regs[0x0AA];
             const std::uint32_t frequency = regs[0x0AB];
-            b.proc_config = {{static_cast<std::int32_t>(config), static_cast<std::int32_t>(regs[0x0AC]), static_cast<std::int32_t>(regs[0x0AD]), 0}};
+            b.proc_config = {{static_cast<std::int32_t>(config), static_cast<std::int32_t>(regs[0x0AC]), static_cast<std::int32_t>(regs[0x0AD]), current_colors}};
             b.proc_noise = {{Pica::ProcTex::half(static_cast<std::uint16_t>(frequency)), Pica::ProcTex::half(static_cast<std::uint16_t>(frequency >> 16)),
                              static_cast<float>(noise_u >> 16) / 4096.0f, static_cast<float>(noise_v >> 16) / 4096.0f}};
             const auto amplitude = [](std::uint32_t word) { return static_cast<float>(static_cast<std::int16_t>(word)) / 4095.0f; };
             b.proc_amplitude = {{amplitude(noise_u), amplitude(noise_v), 0, 0}};
+        }
+        for (std::size_t i = 0; i < kTables; ++i) {
+            b.table_rows[i / 4].v[i % 4] = current_rows[i];
         }
     }
 
@@ -919,7 +1097,24 @@ struct PicaGl::Impl {
         }
     }
 
-    void present(const std::uint32_t* pixels, int width, int height) {
+    void draw_screen(const PicaGl::Screen& screen, float left, float bottom, float right, float top) {
+        const auto found = shown.find(screen.physical);
+        const bool turned = found != shown.end();
+        if (turned) {
+            gl.BindTexture(GL_TEXTURE_2D, found->second.texture);
+        } else if (screen.rgb != nullptr) {
+            gl.BindTexture(GL_TEXTURE_2D, picture);
+            gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, screen.width, screen.height, 0, GL_RGB, GL_UNSIGNED_BYTE, screen.rgb);
+            plain_filter();
+        } else {
+            return;
+        }
+        gl.Uniform1i(turned_location, turned ? 1 : 0);
+        gl.Uniform4f(rect_location, left, bottom, right, top);
+        gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    void present(const PicaGl::Screen& top, const PicaGl::Screen& bottom) {
         gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
         bound_key = {};
         int window_width = 0;
@@ -932,14 +1127,44 @@ struct PicaGl::Impl {
         gl.Disable(GL_CULL_FACE);
         gl.Disable(GL_COLOR_LOGIC_OP);
         gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl.ClearColor(0, 0, 0, 1);
+        gl.Clear(GL_COLOR_BUFFER_BIT);
         gl.ActiveTexture(GL_TEXTURE0);
         gl.BindSampler(0, 0);
-        gl.BindTexture(GL_TEXTURE_2D, picture);
-        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-        plain_filter();
         gl.UseProgram(present_program);
-        gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        draw_screen(top, -1.0f, 0.0f, 1.0f, 1.0f);
+        draw_screen(bottom, -0.8f, -1.0f, 0.8f, 0.0f);
         SDL_GL_SwapWindow(window);
+    }
+
+    std::vector<std::uint8_t> read_screen(std::uint32_t physical, int& width, int& height) {
+        std::vector<std::uint8_t> rgb;
+        const auto found = shown.find(physical);
+        if (found == shown.end()) {
+            return rgb;
+        }
+        int columns = 0;
+        int rows = 0;
+        const std::vector<std::uint32_t> pixels = read_shown(found->second, columns, rows);
+        width = rows; // turned a quarter: its rows are the screen's columns, the bottom of the screen first in each
+        height = columns;
+        rgb.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3);
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const std::uint32_t c = pixels[static_cast<std::size_t>(x) * static_cast<std::size_t>(columns) + static_cast<std::size_t>(columns - 1 - y)];
+                std::uint8_t* p = rgb.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 3;
+                p[0] = static_cast<std::uint8_t>(c);
+                p[1] = static_cast<std::uint8_t>(c >> 8);
+                p[2] = static_cast<std::uint8_t>(c >> 16);
+            }
+        }
+        return rgb;
+    }
+
+    static std::array<std::int32_t, kTables> make_rows() {
+        std::array<std::int32_t, kTables> rows;
+        rows.fill(-1);
+        return rows;
     }
 
     static constexpr std::size_t kVertexRing = 64u << 20;
@@ -955,11 +1180,18 @@ struct PicaGl::Impl {
 
     GLuint program{}, present_program{}, vao{}, vertex_buffer{}, index_buffer{}, uniform_buffer{}, tables{}, proc_colors{}, blank{}, picture{};
     GLuint copy_from{}, copy_to{};
-    GLint flip_location{};
+    GLint flip_location{}, rect_location{}, turned_location{};
     std::array<GLuint, 3> samplers_gl{};
     std::size_t uniform_stride{}, uniform_at{}, vertex_at{}, index_at{};
     std::map<SurfaceKey, Surface> surfaces;
     std::map<TextureKey, Decoded> textures;
+    std::map<std::uint32_t, Shown> shown;
+    std::unordered_map<std::uint64_t, std::int32_t> table_slots;
+    std::unordered_map<std::uint64_t, std::int32_t> color_slots;
+    std::array<std::int32_t, kTables> current_rows = make_rows();
+    std::int32_t next_table_row{};
+    std::int32_t next_color_row{};
+    std::int32_t current_colors{};
     std::map<std::tuple<GLuint, GLuint>, GLuint> framebuffers;
     std::map<std::tuple<std::uint32_t, std::uint32_t, bool>, GLuint> staging;
     std::map<std::tuple<std::uint32_t, std::uint32_t>, GLuint> feedback;
@@ -988,6 +1220,12 @@ void PicaGl::flush(std::uint32_t physical, std::uint32_t size) { impl_->flush(ph
 
 void PicaGl::invalidate(std::uint32_t physical, std::uint32_t size) { impl_->invalidate(physical, size); }
 
-void PicaGl::present(const std::uint32_t* pixels, int width, int height) { impl_->present(pixels, width, height); }
+bool PicaGl::transfer(const Pica::Transfer& transfer) { return impl_->transfer(transfer); }
+
+bool PicaGl::shows(std::uint32_t physical) const { return impl_->shown.find(physical) != impl_->shown.end(); }
+
+void PicaGl::present(const Screen& top, const Screen& bottom) { impl_->present(top, bottom); }
+
+std::vector<std::uint8_t> PicaGl::read_screen(std::uint32_t physical, int& width, int& height) { return impl_->read_screen(physical, width, height); }
 
 } // namespace mhf::ctr

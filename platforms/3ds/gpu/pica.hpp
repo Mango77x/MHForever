@@ -149,6 +149,13 @@ public:
         FogTable* fog_table;
     };
 
+    // A display transfer: a picture from tiled to linear rows.
+    struct Transfer {
+        std::uint32_t from, to;
+        std::uint32_t in_width, in_height, out_width, out_height;
+        std::uint32_t flags;
+    };
+
     // Something else that fills triangles, in place of pica_raster.cpp.
     class Backend {
     public:
@@ -159,6 +166,8 @@ public:
         virtual void flush(std::uint32_t physical, std::uint32_t size) = 0;
         // After something else wrote guest memory.
         virtual void invalidate(std::uint32_t physical, std::uint32_t size) = 0;
+        // A display transfer out of a buffer it drew, kept on its side. False leaves the transfer to guest memory.
+        virtual bool transfer(const Transfer& transfer) = 0;
     };
     void set_backend(Backend* backend) noexcept { backend_ = backend; }
     void flush(std::uint32_t physical, std::uint32_t size) {
@@ -167,6 +176,7 @@ public:
     void invalidate(std::uint32_t physical, std::uint32_t size) {
         if (backend_ != nullptr) backend_->invalidate(physical, size);
     }
+    [[nodiscard]] bool transfer(const Transfer& transfer) { return backend_ != nullptr && backend_->transfer(transfer); }
 
     // Runs `work(i)` for every i below `count`, over all the cores, and returns once all are done (pica_raster.cpp).
     static void parallel(int count, const std::function<void(int)>& work);

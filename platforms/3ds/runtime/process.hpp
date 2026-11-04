@@ -110,6 +110,8 @@ public:
     // The PICA200 and how addresses reach it, for a window that fills its triangles on the graphics card.
     [[nodiscard]] Pica& pica() noexcept { return pica_; }
     [[nodiscard]] std::uint32_t virtual_address(std::uint32_t physical) const { return to_virtual(physical); }
+    // Where a screen's framebuffer is, as the GPU sees it.
+    [[nodiscard]] std::uint32_t screen_address(int screen) const { return to_physical(framebuffers_[static_cast<std::size_t>(screen)].address); }
 
 private:
     struct Thread;
