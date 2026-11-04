@@ -5,6 +5,9 @@
 
 #include "check.hpp"
 
+#include <array>
+#include <memory>
+
 #include <bit>
 #include <cstdint>
 #include <vector>
@@ -105,5 +108,39 @@ int main() {
     MHF_CHECK(pica.counters().pixels > 1500 && pica.counters().pixels < 2500); // half of 64 x 64
     MHF_CHECK(pixel(memory, 8, 8) == 0xFF0000);
     MHF_CHECK(pixel(memory, 60, 60) == 0);
+
+    // The lighting tables take a value and a signed step, and move on to the next entry.
+    auto tables = std::make_unique<mhf::ctr::Pica::LightTables>();
+    std::uint32_t light_index = 3 << 8;
+    tables->write(light_index, 4095);
+    tables->write(light_index, 0x800000 | 2047 << 12);
+    MHF_CHECK(tables->entries[3][0][0] == 1.0f);
+    MHF_CHECK(tables->entries[3][1][1] == -1.0f);
+    MHF_CHECK(light_index == (3u << 8 | 2));
+
+    // A light straight ahead of a surface facing the eye gives its diffuse color, and nothing behind it.
+    std::array<std::uint32_t, 0x300> regs{};
+    regs[0x08F] = 1;
+    regs[0x1C4] = 0xFFFFFFFF;       // every table and shadow off
+    regs[0x142] = 255u << 20;       // light 0: red diffuse
+    regs[0x145] = 0x3C00;           // at z = 1
+    regs[0x149] = 1;                // directional
+    mhf::ctr::Pica::Lighting lighting{};
+    MHF_CHECK(lighting.read(regs));
+    mhf::ctr::Pica::Vec4 diffuse{};
+    mhf::ctr::Pica::Vec4 specular{};
+    lighting.shade(*tables, {0, 0, 0, 1}, {0, 0, -1}, {}, diffuse, specular);
+    MHF_CHECK(diffuse[0] == 1.0f && diffuse[1] == 0.0f);
+    lighting.shade(*tables, {0, 1, 0, 0}, {0, 0, -1}, {}, diffuse, specular); // turned half way round
+    MHF_CHECK(diffuse[0] == 0.0f);
+    regs[0x1C6] = 1;
+    MHF_CHECK(!lighting.read(regs));
+
+    // Fog's table takes a factor over a signed step.
+    mhf::ctr::Pica::FogTable fog;
+    std::uint32_t fog_index = 5;
+    fog.write(fog_index, 1024u << 13 | (0x2000 - 512));
+    MHF_CHECK(fog.entries[5][0] == 0.5f && fog.entries[5][1] == -0.25f);
+    MHF_CHECK(fog_index == 6);
     return mhf::test::finish("ctr_pica");
 }

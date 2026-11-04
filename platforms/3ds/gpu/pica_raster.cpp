@@ -572,6 +572,7 @@ struct Pica::DrawState {
     bool lit;
     Pica::Lighting lighting;
     const Pica::LightTables* light_tables;
+    bool gas;
     bool fog;
     bool fog_flip;
     std::array<float, 3> fog_color;
@@ -731,6 +732,7 @@ bool Pica::prepare(DrawState& s) {
     }
     s.lit = reads_lighting && s.lighting.read(regs_);
     s.light_tables = &light_tables_;
+    s.gas = (update & 7) == 7;
     s.fog = (update & 7) == 5;
     s.fog_flip = (update >> 16 & 1) != 0;
     s.fog_color = {static_cast<float>(regs_[kFogColor] & 0xFF), static_cast<float>(regs_[kFogColor] >> 8 & 0xFF), static_cast<float>(regs_[kFogColor] >> 16 & 0xFF)};
@@ -1089,6 +1091,11 @@ static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, 
             Texel out{static_cast<std::uint8_t>(combined[0] * 255), static_cast<std::uint8_t>(combined[1] * 255),
                       static_cast<std::uint8_t>(combined[2] * 255), static_cast<std::uint8_t>(combined[3] * 255)};
             if (s.alpha_test && !compare(s.alpha_function, out.a, s.alpha_reference)) {
+                continue;
+            }
+            // Gas shading is not written: its fragments leave the buffer as it was, which is what Citra does too. The title uses
+            // it to put a depth of field mask in the alpha channel, and its absence keeps the picture sharp.
+            if (s.gas) {
                 continue;
             }
             if (s.fog) {
