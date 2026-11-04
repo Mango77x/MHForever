@@ -1,13 +1,14 @@
 // mhf_3ds_play: a title's recompiled code in a window, for developers (docs/15-mh4u-plan.md, M3).
 //
 //   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>] [--render <n>] [--software]
-//                [--hidden --frames <n> [--press-a <frames>] [--dump <folder> [--every <frames>]]]
+//                [--hidden --frames <n> [--paced] [--press-a <frames>] [--dump <folder> [--every <frames>]]]
 //
 // Both screens one over the other, with a controller or the keyboard (arrows the D-pad, WASD the circle pad, L A, K B,
 // I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen. Runs no faster than the console; a GPU in software
 // may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size, the window's
 // size unless it says otherwise. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
-// --hidden runs with no window to see and no pacing for that many frames, to measure and to compare pictures: --dump
+// --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
+// and to compare pictures: --dump
 // writes the top screen as PPM, and --press-a holds A for 10 frames every so many.
 
 #include "code_library.hpp"
@@ -63,6 +64,8 @@ int main(int argc, char** argv) {
     int render = 0;
     bool software = false;
     bool hidden = false;
+    bool paced = true;
+    bool paced_asked = false;
     std::uint64_t frames = 0;
     std::uint64_t press_a = 0;
     std::uint64_t every = 60;
@@ -81,6 +84,8 @@ int main(int argc, char** argv) {
             software = true;
         } else if (arg == "--hidden") {
             hidden = true;
+        } else if (arg == "--paced") {
+            paced_asked = true;
         } else if (arg == "--frames" && i + 1 < argc) {
             frames = std::strtoull(argv[++i], nullptr, 0);
         } else if (arg == "--press-a" && i + 1 < argc) {
@@ -96,6 +101,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    paced = !hidden || paced_asked;
     if (image_path.empty() || code_path.empty()) {
         std::fprintf(stderr, "usage: mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>]\n");
         return 2;
@@ -179,7 +185,7 @@ int main(int argc, char** argv) {
             }
         };
 
-        const auto start = std::chrono::steady_clock::now();
+        auto start = std::chrono::steady_clock::now();
         bool stopped = false;
         bool touching = false;
         while (host.poll()) {
@@ -208,7 +214,15 @@ int main(int argc, char** argv) {
                 break;
             }
 
-            if (!stopped) {
+            // No faster than the console, and a slow moment is not made up for by rushing afterwards.
+            const double guest = static_cast<double>(process.ticks()) / static_cast<double>(mhf::ctr::kTicksPerSecond);
+            const double real = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            if (real - guest > 0.1) {
+                start += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(real - guest));
+            }
+            const bool ahead = paced && guest > real;
+
+            if (!stopped && !ahead) {
                 const mhf::ctr::Stop stop = process.run(50'000'000, true);
                 if (stop.kind != mhf::ctr::Stop::Kind::Budget) {
                     for (const std::string& line : recent) {
@@ -227,10 +241,7 @@ int main(int argc, char** argv) {
                 }
                 fresh = false;
             }
-            // No faster than the console.
-            const double guest = static_cast<double>(process.ticks()) / static_cast<double>(mhf::ctr::kTicksPerSecond);
-            const double real = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-            if (stopped || (guest > real && !hidden)) {
+            if (stopped || ahead) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(stopped ? 16 : 1));
             }
         }
