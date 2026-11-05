@@ -173,6 +173,8 @@ int main(int argc, char** argv) {
         const auto cushion = static_cast<std::size_t>(32728 * cushion_ms / 1000);
         bool filling = cushion != 0;
         bool sound_started = false;
+        std::size_t lowest_queue = ~std::size_t{0};
+        auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         float sound_speed = 1;
         mhf::ctr::PicaGl::Screen screens[2];
         std::vector<std::uint8_t> rgb[2];
@@ -278,6 +280,13 @@ int main(int argc, char** argv) {
                 // again if it ever runs dry, and plays a little slower or faster to keep the cushion its size.
                 waiting_sound.insert(waiting_sound.end(), sound.begin(), sound.end());
                 const std::size_t queued = host.queued_audio_frames();
+                lowest_queue = std::min(lowest_queue, queued);
+                if (std::chrono::steady_clock::now() >= next_report) { // what the device went through, for the log
+                    std::printf("sound: lowest queue %zu of %zu frames, speed %.3f, ran dry %u times\n", lowest_queue, cushion, static_cast<double>(sound_speed), underruns);
+                    std::fflush(stdout);
+                    lowest_queue = ~std::size_t{0};
+                    next_report = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                }
                 if (queued == 0 && sound_started && !filling) {
                     ++underruns;
                     filling = true;

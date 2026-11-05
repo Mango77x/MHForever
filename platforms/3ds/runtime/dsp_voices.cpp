@@ -23,6 +23,8 @@ constexpr std::uint32_t kStatusSize = 12;
 constexpr std::uint32_t kCoefficientsSize = 32;
 constexpr std::uint32_t kAuxMixSize = 4 * kFrame * 4;
 constexpr std::size_t kMaxOutput = 32728; // a second of samples nobody took
+constexpr std::int32_t kLimit = 24000;   // about 3 dB under the top
+constexpr float kLimitRelease = 0.025f;  // a frame's worth of the gain coming back
 
 // Where the firmware keeps its structures, as addresses of 16-bit words.
 constexpr std::uint16_t kFrameCounter = 0xBFFF;
@@ -149,7 +151,8 @@ void decode_adpcm(const std::uint8_t* data, std::size_t bytes, std::size_t count
                     break;
                 }
                 const std::int32_t xn = (static_cast<std::int32_t>(nibble << 28) >> 28) * scale;
-                const std::int32_t value = std::clamp(((xn << 11) + 0x400 + c1 * yn1 + c2 * yn2) >> 11, -32768, 32767);
+                const std::int64_t sum = static_cast<std::int64_t>(xn) * 2048 + 0x400 + static_cast<std::int64_t>(c1) * yn1 + static_cast<std::int64_t>(c2) * yn2;
+                const auto value = static_cast<std::int32_t>(std::clamp<std::int64_t>(sum >> 11, -32768, 32767));
                 yn2 = yn1;
                 yn1 = value;
                 samples.push_back(static_cast<std::int16_t>(value));
@@ -187,14 +190,17 @@ void filter(Voice& v, std::size_t count) {
         for (std::size_t channel = 0; channel < 2; ++channel) {
             std::int32_t value = v.frame[i][channel];
             if (v.simple_on) {
-                value = std::clamp((v.simple_b0 * value + v.simple_a1 * v.simple_y[channel]) >> 15, -32768, 32767);
+                // In 64 bits: a loud sound through a filter that rings passes what 32 hold, and comes back with the sign turned.
+                const std::int64_t sum = static_cast<std::int64_t>(v.simple_b0) * value + static_cast<std::int64_t>(v.simple_a1) * v.simple_y[channel];
+                value = static_cast<std::int32_t>(std::clamp<std::int64_t>(sum >> 15, -32768, 32767));
                 v.simple_y[channel] = value;
             }
             if (v.biquad_on) {
                 const std::int32_t x0 = value;
-                value = std::clamp((v.biquad_b[0] * x0 + v.biquad_b[1] * v.biquad_x[0][channel] + v.biquad_b[2] * v.biquad_x[1][channel] +
-                                    v.biquad_a[0] * v.biquad_y[0][channel] + v.biquad_a[1] * v.biquad_y[1][channel]) >> 14,
-                                   -32768, 32767);
+                const std::int64_t sum = static_cast<std::int64_t>(v.biquad_b[0]) * x0 + static_cast<std::int64_t>(v.biquad_b[1]) * v.biquad_x[0][channel] +
+                                         static_cast<std::int64_t>(v.biquad_b[2]) * v.biquad_x[1][channel] + static_cast<std::int64_t>(v.biquad_a[0]) * v.biquad_y[0][channel] +
+                                         static_cast<std::int64_t>(v.biquad_a[1]) * v.biquad_y[1][channel];
+                value = static_cast<std::int32_t>(std::clamp<std::int64_t>(sum >> 14, -32768, 32767));
                 v.biquad_x[1][channel] = v.biquad_x[0][channel];
                 v.biquad_x[0][channel] = x0;
                 v.biquad_y[1][channel] = v.biquad_y[0][channel];
@@ -235,6 +241,7 @@ struct Process::DspMix {
     std::array<bool, 2> aux{};
     bool stereo{true};
     std::array<Quad, 3> kept{};
+    float limit{1}; // the limiter's gain
     std::vector<std::int16_t> output;
 };
 
@@ -556,12 +563,24 @@ void Process::dsp_play() {
     }
     const std::uint32_t final_samples = dsp_address(kFinalSamples) + write * kRegionStride;
     std::array<Stereo, kFrame> packed;
+    std::int32_t peak = 0;
     for (std::size_t i = 0; i < kFrame; ++i) {
         packed[i] = {static_cast<std::int16_t>(frame[i][0]), static_cast<std::int16_t>(frame[i][1])};
-        d.output.push_back(packed[i][0]);
-        d.output.push_back(packed[i][1]);
+        peak = std::max({peak, std::abs(frame[i][0]), std::abs(frame[i][1])});
     }
     memory_.write(final_samples, packed.data(), sizeof packed);
+
+    // The console's speakers forgive peaks at the very top; a PC's sound card converts the rate first, which overshoots
+    // them and cuts the overshoot, and that clicks on loud sounds. So what goes out stays under the top: the gain drops
+    // within the frame a peak comes in, and climbs back over about a fifth of a second, both without a step.
+    const float wanted = peak > kLimit ? static_cast<float>(kLimit) / static_cast<float>(peak) : 1.0f;
+    const float next = wanted < d.limit ? wanted : std::min(d.limit + kLimitRelease, wanted);
+    for (std::size_t i = 0; i < kFrame; ++i) {
+        const float gain = d.limit + (next - d.limit) * (static_cast<float>(i + 1) / static_cast<float>(kFrame));
+        d.output.push_back(static_cast<std::int16_t>(static_cast<float>(frame[i][0]) * gain));
+        d.output.push_back(static_cast<std::int16_t>(static_cast<float>(frame[i][1]) * gain));
+    }
+    d.limit = next;
     if (d.output.size() > kMaxOutput * 2) {
         d.output.erase(d.output.begin(), d.output.end() - static_cast<std::ptrdiff_t>(kMaxOutput * 2));
     }
