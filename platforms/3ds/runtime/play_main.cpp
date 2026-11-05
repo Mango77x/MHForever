@@ -173,7 +173,9 @@ int main(int argc, char** argv) {
         const auto cushion = static_cast<std::size_t>(32728 * cushion_ms / 1000);
         bool filling = cushion != 0;
         bool sound_started = false;
+        constexpr std::size_t kSoundDry = 256; // about what the device takes at a time
         std::size_t lowest_queue = ~std::size_t{0};
+        std::size_t sound_made = 0;
         auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         float sound_speed = 1;
         mhf::ctr::PicaGl::Screen screens[2];
@@ -279,15 +281,20 @@ int main(int argc, char** argv) {
                 // The device plays on whatever happens here, so it gets a cushion to live on through a late frame, filled
                 // again if it ever runs dry, and plays a little slower or faster to keep the cushion its size.
                 waiting_sound.insert(waiting_sound.end(), sound.begin(), sound.end());
+                sound_made += sound.size() / 2;
                 const std::size_t queued = host.queued_audio_frames();
                 lowest_queue = std::min(lowest_queue, queued);
                 if (std::chrono::steady_clock::now() >= next_report) { // what the device went through, for the log
-                    std::printf("sound: lowest queue %zu of %zu frames, speed %.3f, ran dry %u times\n", lowest_queue, cushion, static_cast<double>(sound_speed), underruns);
+                    std::printf("sound: lowest queue %zu of %zu frames, speed %.3f, ran dry %u times, made %.1f%% of real time\n", lowest_queue, cushion,
+                                static_cast<double>(sound_speed), underruns, static_cast<double>(sound_made) * 100.0 / (32728.0 * 10.0));
                     std::fflush(stdout);
                     lowest_queue = ~std::size_t{0};
+                    sound_made = 0;
                     next_report = std::chrono::steady_clock::now() + std::chrono::seconds(10);
                 }
-                if (queued == 0 && sound_started && !filling) {
+                // Not 0: SDL's resampler holds a few frames back, so a stream with nothing left to play never reads empty, and
+                // feeding one that has run out frame by frame leaves a hole whenever the device asks between two frames.
+                if (queued < kSoundDry && sound_started && !filling) {
                     ++underruns;
                     filling = true;
                 }
@@ -301,7 +308,12 @@ int main(int argc, char** argv) {
                 }
                 if (cushion != 0) {
                     const float off = (static_cast<float>(queued) - static_cast<float>(cushion)) / static_cast<float>(cushion);
-                    sound_speed += (std::clamp(1.0f + off * 0.04f, 0.96f, 1.04f) - sound_speed) * 0.02f;
+                    // Sound is made on the game's clock, so a game running slow makes less of it than the device plays. Near the
+                    // cushion's size the speed barely moves, not to be heard; further under, it follows the game down, and
+                    // slow motion sounds like slow motion rather than like a hole at every frame.
+                    const float under = std::max(0.0f, -off - 0.25f);
+                    const float wanted = std::clamp(1.0f + off * 0.04f - under * 0.3f, 0.8f, 1.04f);
+                    sound_speed += (wanted - sound_speed) * 0.02f;
                     host.set_audio_speed(sound_speed);
                 }
             }
