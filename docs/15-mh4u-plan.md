@@ -165,13 +165,18 @@ walking on the sandship's deck:
   our virtual processor leaves its threads waiting 84% of the time, where the console's could not finish a frame in one
   refresh. So 60 fps needs no hook and no interpolation, only a PC that keeps up; interpolation is for later, above 60.
 - **Speed**: 68 refreshes a second at the start of the day, 104 after reusing draw jobs, letting the main thread
-  shade, vector shaders and specialised fragment shaders (`f0f5fb7`). The pictures stayed the same to the pixel. The
+  shade, vector shaders and specialised fragment shaders (`f0f5fb7`). Vertices shaded four at a time, through ifs the
+  four disagree on too (`e212cf6`, `8dc9f04`), took the heaviest scene seen so far, the Dah'ren Mohran's arrival, from
+  81 to 105 on average and from 54 to 80 at its slowest. The pictures stayed the same to the pixel throughout. The
   sound cuts the owner heard came from the game running under real time in heavy moments; paced, it now makes 100% of
   real time and the sound never runs dry, windowed or not.
 - **Screens**: `mhf_3ds_play --layout` (`screen_layout.hpp`) shows them stacked, side by side, one filling the window
   with the other in a corner (F10 picks the corner), or the top screen alone; F9 changes layout while playing, and the
   mouse touches the bottom screen wherever it is. Every feature of the touch screen stays reachable in one window.
   Next: moving the quest HUD's touch panels (map, target camera) as MH4UltimateDC does, which needs the panel hooks.
+- **Played headless** with `--script` from the owner's save: character select, the sandship's deck, the caravaneer's
+  tutorial, the Remobras and the Dah'ren Mohran's arrival, the cannon, running up its arm, the rope and the bilge, with
+  no stop and nothing drawn wrong that the dumps show. Not reached yet: Val Habar, a quest, a monster fight.
 
 ## 7. The launcher, without breaking Freedom Unite
 
