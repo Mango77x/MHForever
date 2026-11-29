@@ -44,6 +44,8 @@ public:
         bool plain{};            // no swizzle and no sign to apply
         bool negate{};
         std::array<std::uint8_t, 4> swizzle{};
+        std::array<std::uint8_t, 16> shuffle{}; // the swizzle as a byte shuffle, for the vector path
+        std::uint32_t sign{};                   // 0x80000000 when negated
     };
     struct Decoded {
         Operand a, b, c;
@@ -74,6 +76,8 @@ public:
         // Runs the program over `input`, leaving the output registers in `output`. A geometry shader also fills
         // `emitter` with the triangles it emits.
         void run(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter = nullptr) const;
+        // The same, one instruction at a time over plain floats: the reference the vector path has to match bit for bit.
+        void run_scalar(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const;
     };
 
     // What a geometry shader emits: up to three vertices at a time, a triangle when setemit says the next one ends it.
@@ -210,6 +214,8 @@ public:
     // `work` has to live until then.
     static void parallel_begin(int count, const std::function<void(int)>& work);
     static void parallel_end();
+    // Shades one more piece of what parallel_begin() started on this thread, if one is left.
+    static bool parallel_help();
 
     // Pictures between guest memory and RGBA bytes with the bottom row first (pica_raster.cpp). Depth buffers go to words
     // of depth over stencil, as OpenGL's 24_8 keeps them.
@@ -246,6 +252,9 @@ private:
     ShaderUnit gs_;
     Backend* backend_{};
     std::vector<std::unique_ptr<Job>> jobs_;
+    std::vector<std::unique_ptr<Job>> spare_jobs_; // sent already, kept for their vectors' room
+    std::vector<std::uint32_t> scratch_indices_;
+    std::vector<std::int32_t> scratch_seen_;
     ProcTex proctex_;
     LightTables light_tables_;
     FogTable fog_table_;

@@ -17,6 +17,7 @@
 #include "host/sdl_host.hpp"
 #include "pica_gl.hpp"
 #include "process.hpp"
+#include "sampler.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -102,9 +103,10 @@ std::vector<ScriptStep> read_script(const std::string& path) {
         }
         std::string extra;
         while (words >> extra) {
-            float a = 0;
-            float b = 0;
-            if (extra.size() > 2 && extra[1] == '=' && std::sscanf(extra.c_str() + 2, "%f,%f", &a, &b) == 2) {
+            char* rest = nullptr;
+            const float a = extra.size() > 2 ? std::strtof(extra.c_str() + 2, &rest) : 0;
+            const float b = rest != nullptr && *rest == ',' ? std::strtof(rest + 1, nullptr) : 0;
+            if (extra.size() > 2 && extra[1] == '=' && rest != nullptr && *rest == ',') {
                 if (extra[0] == 'c') {
                     step.circle_x = a;
                     step.circle_y = b;
@@ -266,6 +268,9 @@ int main(int argc, char** argv) {
                 const auto now = std::chrono::steady_clock::now();
                 std::printf("frame %llu: %.1f fps, sound queued %zu, speed %.3f, ran dry %u times\n", static_cast<unsigned long long>(number),
                             120.0 / std::chrono::duration<double>(now - clock).count(), host.queued_audio_frames(), static_cast<double>(sound_speed), underruns);
+                if (gl != nullptr && std::getenv("MHF_GL_STATS") != nullptr) {
+                    std::printf("  gl over 120 frames: %s\n", gl->take_stats().c_str());
+                }
                 std::fflush(stdout);
                 clock = now;
             }
@@ -320,6 +325,7 @@ int main(int argc, char** argv) {
             }
         };
 
+        if (mhf::ctr::Sampler* sampler = mhf::ctr::global_sampler()) sampler->add_this_thread("main");
         auto start = std::chrono::steady_clock::now();
         bool stopped = false;
         bool touching = false;
@@ -460,6 +466,7 @@ int main(int argc, char** argv) {
         if (!wav.empty()) {
             write_wav(wav, kept_sound);
         }
+        if (mhf::ctr::Sampler* sampler = mhf::ctr::global_sampler()) sampler->report(40);
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());

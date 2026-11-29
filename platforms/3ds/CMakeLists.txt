@@ -25,6 +25,7 @@ add_library(mhf_3ds_runtime STATIC
     runtime/interpreter.cpp
     runtime/y2r.cpp
     runtime/ir.cpp
+    runtime/sampler.cpp
     gpu/pica.cpp
     gpu/pica_shader.cpp
     gpu/pica_raster.cpp
@@ -33,6 +34,9 @@ add_library(mhf_3ds_runtime STATIC
 )
 target_include_directories(mhf_3ds_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
 target_link_libraries(mhf_3ds_runtime PUBLIC mhf_3ds_tools ${CMAKE_DL_LIBS} PRIVATE mhf_xxhash)
+if(WIN32)
+    target_link_libraries(mhf_3ds_runtime PRIVATE dbghelp winmm)
+endif()
 mhf_target_warnings(mhf_3ds_runtime)
 
 # Developer tool: runs a title's recompiled code (a library 3dsrecomp built) until the runtime cannot go further.

@@ -1,6 +1,7 @@
 // The PICA200's rasterizer (docs/15-mh4u-plan.md, M2): triangles assembled, clipped and filled through the texture
 // units, the six combiner stages and the output merger, into tiled buffers in guest memory.
 
+#include "sampler.hpp"
 #include "pica.hpp"
 
 #include "guest_memory.hpp"
@@ -435,6 +436,16 @@ public:
 
     [[nodiscard]] bool any() const noexcept { return !threads_.empty(); }
 
+    // Takes one piece of the running job on this thread, if one is left.
+    bool help() {
+        const int i = next_.fetch_add(1);
+        if (i >= count_) {
+            return false;
+        }
+        (*job_)(i);
+        return true;
+    }
+
 private:
     void take() {
         for (int i = next_.fetch_add(1); i < count_; i = next_.fetch_add(1)) {
@@ -442,6 +453,7 @@ private:
         }
     }
     void work() {
+        if (Sampler* sampler = global_sampler()) sampler->add_this_thread("shading worker");
         std::uint64_t seen = 0;
         for (;;) {
             {
@@ -786,6 +798,8 @@ void Pica::parallel_begin(int count, const std::function<void(int)>& work) {
         }
     }
 }
+
+bool Pica::parallel_help() { return workers().any() && workers().help(); }
 
 void Pica::parallel_end() {
     if (workers().any()) {

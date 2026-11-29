@@ -8,9 +8,52 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <unordered_map>
 
+#if defined(_M_X64) || defined(__x86_64__)
+#define MHF_SHADER_VECTOR 1
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#define MHF_SSSE3
+#else
+#include <cpuid.h>
+#define MHF_SSSE3 __attribute__((target("ssse3")))
+#endif
+#include <immintrin.h>
+#endif
+
 namespace mhf::ctr {
+
+namespace {
+
+#if defined(MHF_SHADER_VECTOR)
+bool has_ssse3() {
+#if defined(_MSC_VER) && !defined(__clang__)
+    int info[4]{};
+    __cpuid(info, 1);
+    return (info[2] >> 9 & 1) != 0;
+#else
+    unsigned a = 0, b = 0, c = 0, d = 0;
+    return __get_cpuid(1, &a, &b, &c, &d) != 0 && (c >> 9 & 1) != 0;
+#endif
+}
+const bool kVector = has_ssse3() && std::getenv("MHF_SHADER_SCALAR") == nullptr;
+
+// A swizzle: each lane's four bytes taken from where `mask` says.
+MHF_SSSE3 __m128 shuffle_bytes(__m128 v, const std::uint8_t* mask) {
+    return _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(v), _mm_loadu_si128(reinterpret_cast<const __m128i*>(mask))));
+}
+
+// The shader's multiply: zero, not NaN, for zero times infinity.
+inline __m128 multiply4(__m128 a, __m128 b) {
+    const __m128 p = _mm_mul_ps(a, b);
+    const __m128 made_nan = _mm_andnot_ps(_mm_or_ps(_mm_cmpunord_ps(a, a), _mm_cmpunord_ps(b, b)), _mm_cmpunord_ps(p, p));
+    return _mm_andnot_ps(made_nan, p);
+}
+#endif
+
+} // namespace
 
 namespace {
 
@@ -137,6 +180,12 @@ Pica::Operand operand_of(std::uint32_t reg, std::uint32_t index, std::uint32_t d
     }
     o.negate = (descriptor >> (shift - 1) & 1) != 0;
     o.plain = !o.negate && pattern == 0x1B;
+    for (std::uint32_t i = 0; i < 4; ++i) {
+        for (std::uint32_t byte = 0; byte < 4; ++byte) {
+            o.shuffle[i * 4 + byte] = static_cast<std::uint8_t>(o.swizzle[i] * 4 + byte);
+        }
+    }
+    o.sign = o.negate ? 0x80000000u : 0u;
     return o;
 }
 
@@ -186,7 +235,238 @@ void Pica::ShaderUnit::decode() {
     decoded = std::move(table);
 }
 
+
+#if defined(MHF_SHADER_VECTOR)
+namespace {
+
+// run_scalar, with each instruction's four lanes at once; the sums of the dot products keep the scalar order, so the
+// results are the same to the bit.
+void run_vector(const Pica::ShaderUnit& unit, const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Pica::Emitter* emitter) {
+    alignas(16) std::array<Vec4, 16> temp;
+    temp.fill({0, 0, 0, 1});
+    output.fill({0, 0, 0, 0});
+    std::array<std::int32_t, 3> address{};
+    bool condition[2] = {false, false};
+    Block blocks[16];
+    int depth = 0;
+    std::uint32_t pc = unit.entry;
+    const Pica::Decoded* const code = unit.decoded->data();
+    const auto& program = unit.program;
+    const float* const files[3] = {input[0].data(), temp[0].data(), unit.floats[0].data()};
+    const __m128 one = _mm_set1_ps(1.0f);
+
+    const auto operand = [&](const Pica::Operand& o) {
+        const float* value = files[o.file] + o.index * 4;
+        if (o.relative != 0) {
+            const std::int32_t uniform = o.index + address[(o.relative - 1u) % 3];
+            if (uniform < 0 || uniform >= 96) {
+                return _mm_setzero_ps();
+            }
+            value = files[2] + uniform * 4;
+        }
+        const __m128 v = _mm_loadu_ps(value);
+        if (o.plain) {
+            return v;
+        }
+        return _mm_xor_ps(shuffle_bytes(v, o.shuffle.data()), _mm_castsi128_ps(_mm_set1_epi32(static_cast<int>(o.sign))));
+    };
+    const auto store = [&](std::uint32_t reg, std::uint32_t mask, __m128 value) {
+        float* slot = reg < 0x10 ? output[reg].data() : reg < 0x20 ? temp[reg - 0x10].data() : nullptr;
+        if (slot == nullptr) {
+            return;
+        }
+        if (mask == 0xF) {
+            _mm_storeu_ps(slot, value);
+            return;
+        }
+        const __m128 keep = _mm_castsi128_ps(_mm_set_epi32(mask & 1 ? -1 : 0, mask & 2 ? -1 : 0, mask & 4 ? -1 : 0, mask & 8 ? -1 : 0));
+        _mm_storeu_ps(slot, _mm_or_ps(_mm_and_ps(keep, value), _mm_andnot_ps(keep, _mm_loadu_ps(slot))));
+    };
+    const auto lanes = [](__m128 v) {
+        Vec4 out;
+        _mm_storeu_ps(out.data(), v);
+        return out;
+    };
+    const auto enter = [&](std::uint32_t start, std::uint32_t count, std::uint32_t return_address) {
+        if (depth < 16) {
+            blocks[depth++] = {start + count, return_address, 0, 0, start, false};
+        }
+        return start;
+    };
+    const auto flow_condition = [&](std::uint32_t op, std::uint32_t word) {
+        const bool bit = (unit.bools >> (word >> 22 & 15) & 1) != 0;
+        switch (op) {
+        case 0x24: return true;
+        case 0x26: case 0x27: return bit;
+        case 0x2D: return bit == ((word & 1) == 0);
+        default: {
+            const bool x = condition[0] == ((word >> 25 & 1) != 0);
+            const bool y = condition[1] == ((word >> 24 & 1) != 0);
+            switch (word >> 22 & 3) {
+            case 0: return x || y;
+            case 1: return x && y;
+            case 2: return x;
+            default: return y;
+            }
+        }
+        }
+    };
+
+    for (std::uint32_t budget = 0; budget < 0x10000; ++budget) {
+        while (depth > 0 && pc == blocks[depth - 1].end) {
+            Block& top = blocks[depth - 1];
+            address[2] += top.increment;
+            if (top.repeat == 0) {
+                pc = top.return_address;
+                --depth;
+            } else {
+                --top.repeat;
+                pc = top.start;
+            }
+        }
+        if (pc >= program.size()) {
+            return;
+        }
+        const std::uint32_t word = program[pc];
+        const std::uint32_t op = word >> 26;
+        std::uint32_t next = pc + 1;
+        if (op >= 0x30) {
+            const Pica::Decoded& n = code[pc];
+            store(n.dest, n.mask, _mm_add_ps(multiply4(operand(n.a), operand(n.b)), operand(n.c)));
+            pc = next;
+            continue;
+        }
+        const std::uint32_t target = word >> 10 & 0xFFF;
+        const std::uint32_t count = word & 0xFF;
+        switch (op) {
+        case 0x20:
+        case 0x23:
+            if (op == 0x20 || flow_condition(op, word)) {
+                while (depth > 0) {
+                    const Block block = blocks[--depth];
+                    if (block.is_loop) {
+                        next = block.return_address;
+                        break;
+                    }
+                }
+            }
+            break;
+        case 0x21: break;
+        case 0x22: return;
+        case 0x24: case 0x25: case 0x26:
+            if (flow_condition(op, word)) {
+                next = enter(target, count, pc + 1);
+            }
+            break;
+        case 0x27: case 0x28:
+            if (flow_condition(op, word)) {
+                next = enter(pc + 1, target - std::min(pc + 1, target), target + count);
+            } else {
+                next = enter(target, count, target + count);
+            }
+            break;
+        case 0x29: {
+            const auto& i = unit.integers[word >> 22 & 3];
+            address[2] = i[1];
+            if (depth < 16) {
+                blocks[depth++] = {target + 1, target + 1, i[0], static_cast<std::int8_t>(i[2]), pc + 1, true};
+            }
+            break;
+        }
+        case 0x2A:
+            if (emitter != nullptr) {
+                emitter->slots[emitter->slot] = output;
+                if (emitter->completes) {
+                    emitter->triangles.push_back(emitter->slots);
+                }
+            }
+            break;
+        case 0x2B:
+            if (emitter != nullptr) {
+                emitter->slot = std::min<std::uint32_t>(word >> 24 & 3, 2);
+                emitter->completes = (word >> 23 & 1) != 0;
+            }
+            break;
+        case 0x2C: case 0x2D:
+            if (flow_condition(op, word)) {
+                next = target;
+            }
+            break;
+        default: {
+            const Pica::Decoded& n = code[pc];
+            const __m128 va = operand(n.a);
+            const __m128 vb = operand(n.b);
+            const std::uint32_t dest = n.dest;
+            const std::uint32_t mask = n.mask;
+            switch (op) {
+            case 0x00: store(dest, mask, _mm_add_ps(va, vb)); break;
+            case 0x01: case 0x02: case 0x03: case 0x18: {
+                const Vec4 p = lanes(multiply4(va, vb));
+                float sum = 0;
+                sum += p[0];
+                sum += p[1];
+                sum += p[2];
+                if (op == 0x02) sum += p[3];
+                if (op == 0x03 || op == 0x18) sum += lanes(vb)[3];
+                store(dest, mask, _mm_set1_ps(sum));
+                break;
+            }
+            case 0x08: store(dest, mask, multiply4(va, vb)); break;
+            case 0x09: case 0x1A: store(dest, mask, _mm_and_ps(_mm_cmpge_ps(va, vb), one)); break;
+            case 0x0A: case 0x1B: store(dest, mask, _mm_and_ps(_mm_cmplt_ps(va, vb), one)); break;
+            case 0x0C: store(dest, mask, _mm_max_ps(va, vb)); break;
+            case 0x0D: store(dest, mask, _mm_min_ps(va, vb)); break;
+            case 0x13: store(dest, mask, va); break;
+            default: {
+                const Vec4 a = lanes(va);
+                const Vec4 b = lanes(vb);
+                const auto all = [](float v) { return _mm_set1_ps(v); };
+                switch (op) {
+                case 0x04: case 0x19: store(dest, mask, _mm_setr_ps(1.0f, multiply(a[1], b[1]), a[2], b[3])); break;
+                case 0x05: store(dest, mask, all(std::exp2(a[0]))); break;
+                case 0x06: store(dest, mask, all(std::log2(a[0]))); break;
+                case 0x07:
+                    condition[0] = a[0] >= 0;
+                    condition[1] = a[3] >= 0;
+                    store(dest, mask, _mm_setr_ps(std::max(a[0], 0.0f), std::clamp(a[1], -127.9961f, 127.9961f), 0.0f, std::max(a[3], 0.0f)));
+                    break;
+                case 0x0B: store(dest, mask, _mm_setr_ps(std::floor(a[0]), std::floor(a[1]), std::floor(a[2]), std::floor(a[3]))); break;
+                case 0x0E: store(dest, mask, all(1.0f / a[0])); break;
+                case 0x0F: store(dest, mask, all(1.0f / std::sqrt(a[0]))); break;
+                case 0x12:
+                    if (mask & 8) address[0] = static_cast<std::int32_t>(a[0]);
+                    if (mask & 4) address[1] = static_cast<std::int32_t>(a[1]);
+                    break;
+                case 0x2E: case 0x2F:
+                    condition[0] = compare(word >> 24 & 7, a[0], b[0]);
+                    condition[1] = compare(word >> 21 & 7, a[1], b[1]);
+                    break;
+                default: break;
+                }
+                break;
+            }
+            }
+            break;
+        }
+        }
+        pc = next;
+    }
+}
+
+} // namespace
+#endif
+
 void Pica::ShaderUnit::run(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const {
+#if defined(MHF_SHADER_VECTOR)
+    if (kVector) {
+        run_vector(*this, input, output, emitter);
+        return;
+    }
+#endif
+    run_scalar(input, output, emitter);
+}
+
+void Pica::ShaderUnit::run_scalar(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const {
     std::array<Vec4, 16> temp;
     temp.fill({0, 0, 0, 1});
     output.fill({0, 0, 0, 0});

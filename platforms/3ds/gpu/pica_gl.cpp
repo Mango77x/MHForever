@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <stdexcept>
@@ -46,7 +47,8 @@ namespace {
     X(GetUniformBlockIndex) X(GetUniformLocation) X(LinkProgram) X(LogicOp) X(PixelStorei) X(ReadBuffer) X(ReadPixels)      \
     X(SamplerParameterf) X(SamplerParameterfv) X(SamplerParameteri) X(ShaderSource) X(StencilFunc) X(StencilMask)           \
     X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform4f) X(UniformBlockBinding)           \
-    X(UseProgram) X(VertexAttribPointer) X(Viewport)
+    X(UseProgram) X(VertexAttribPointer) X(Viewport) X(GenQueries) X(BeginQuery) X(EndQuery) X(GetQueryObjectui64v)       \
+    X(GetQueryObjectiv)
 
 struct Gl {
 #define X(name) decltype(&::gl##name) name{};
@@ -228,6 +230,7 @@ struct PicaGl::Impl {
         }
         flip_location = gl.GetUniformLocation(program, "u_flip");
         gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Fragment"), 0);
+        variants_off = std::getenv("MHF_UBERSHADER") != nullptr;
         rect_location = gl.GetUniformLocation(present_program, "u_rect");
         turned_location = gl.GetUniformLocation(present_program, "u_turned");
 
@@ -307,6 +310,143 @@ struct PicaGl::Impl {
             throw std::runtime_error("shader: " + log);
         }
         return shader;
+    }
+
+    // The fragment shader made for one configuration: the settings that choose what the shader does become constants,
+    // and the driver's compiler keeps only the paths they take. The general shader, which reads them from the block, is
+    // what a draw uses if a variant cannot be made.
+    struct Variant {
+        GLuint program{};
+        GLint flip{};
+    };
+
+    static std::string glsl_float(float v) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%.9g", static_cast<double>(v));
+        std::string out = text;
+        if (out.find_first_of(".einn") == std::string::npos) out += ".0";
+        return out;
+    }
+    static std::string glsl_ivec4(const Int4& v) {
+        return "ivec4(" + std::to_string(v.v[0]) + "," + std::to_string(v.v[1]) + "," + std::to_string(v.v[2]) + "," + std::to_string(v.v[3]) + ")";
+    }
+    static std::string glsl_vec4(const Float4& v) {
+        return "vec4(" + glsl_float(v.v[0]) + "," + glsl_float(v.v[1]) + "," + glsl_float(v.v[2]) + "," + glsl_float(v.v[3]) + ")";
+    }
+
+    // The block's settings that steer the shader, with those the configuration does not use set to zero.
+    struct VariantKey {
+        Int4 stage_sources[6];
+        Int4 stage_ops[6];
+        Int4 update_color, update_alpha, test, modes, texturing, light_config, light_config2, proc_config;
+        Float4 lookups[7];
+        Int4 light_flags[8];
+        Int4 light_number[8];
+    };
+
+    static VariantKey variant_key(const FragmentBlock& b) {
+        VariantKey k{};
+        std::memcpy(k.stage_sources, b.stage_sources, sizeof k.stage_sources);
+        std::memcpy(k.stage_ops, b.stage_ops, sizeof k.stage_ops);
+        k.update_color = b.update_color;
+        k.update_alpha = b.update_alpha;
+        k.test = b.test;
+        if (k.test.v[0] == 0) {
+            k.test.v[1] = k.test.v[2] = 0;
+        }
+        k.modes = b.modes;
+        if (k.modes.v[0] == 0) {
+            k.modes.v[1] = 0;
+        }
+        k.texturing = b.texturing;
+        if (b.test.v[3] != 0) { // lit
+            k.light_config = b.light_config;
+            k.light_config2 = b.light_config2;
+            std::memcpy(k.lookups, b.lookups, sizeof k.lookups);
+            for (int i = 0; i < 8 && i < b.light_config.v[1]; ++i) {
+                k.light_flags[i] = b.lights[i].flags;
+                k.light_number[i] = b.lights[i].number;
+            }
+        }
+        if (b.modes.v[3] >= 0) {
+            k.proc_config = b.proc_config;
+        }
+        return k;
+    }
+
+    std::string variant_source(const VariantKey& k) {
+        std::string s = gl_shaders::kFragment;
+        const auto rename = [&s](const char* from, const char* to) {
+            const auto at = s.find(from);
+            if (at == std::string::npos) throw std::runtime_error(std::string("shader variant: no ") + from);
+            s.replace(at, std::strlen(from), to);
+        };
+        rename("ivec4 stage_sources[6];", "ivec4 u_stage_sources[6];");
+        rename("ivec4 stage_ops[6];", "ivec4 u_stage_ops[6];");
+        rename("ivec4 update_color;", "ivec4 u_update_color;");
+        rename("ivec4 update_alpha;", "ivec4 u_update_alpha;");
+        rename("ivec4 test;", "ivec4 u_test;");
+        rename("ivec4 modes;", "ivec4 u_modes;");
+        rename("ivec4 texturing;", "ivec4 u_texturing;");
+        rename("ivec4 light_config;", "ivec4 u_light_config;");
+        rename("ivec4 light_config2;", "ivec4 u_light_config2;");
+        rename("vec4 lookups[7];", "vec4 u_lookups[7];");
+        rename("ivec4 proc_config;", "ivec4 u_proc_config;");
+        std::string c = "#define VARIANT 1\n";
+        const auto ivec4_array = [&c](const char* name, const Int4* v, int n) {
+            c += std::string("const ivec4 ") + name + "[" + std::to_string(n) + "] = ivec4[" + std::to_string(n) + "](";
+            for (int i = 0; i < n; ++i) c += (i != 0 ? "," : "") + glsl_ivec4(v[i]);
+            c += ");\n";
+        };
+        ivec4_array("stage_sources", k.stage_sources, 6);
+        ivec4_array("stage_ops", k.stage_ops, 6);
+        ivec4_array("k_light_flags", k.light_flags, 8);
+        ivec4_array("k_light_number", k.light_number, 8);
+        c += "const ivec4 update_color = " + glsl_ivec4(k.update_color) + ";\n";
+        c += "const ivec4 update_alpha = " + glsl_ivec4(k.update_alpha) + ";\n";
+        c += "const ivec4 test = " + glsl_ivec4(k.test) + ";\n";
+        c += "const ivec4 modes = " + glsl_ivec4(k.modes) + ";\n";
+        c += "const ivec4 texturing = " + glsl_ivec4(k.texturing) + ";\n";
+        c += "const ivec4 light_config = " + glsl_ivec4(k.light_config) + ";\n";
+        c += "const ivec4 light_config2 = " + glsl_ivec4(k.light_config2) + ";\n";
+        c += "const ivec4 proc_config = " + glsl_ivec4(k.proc_config) + ";\n";
+        c += "const vec4 lookups[7] = vec4[7](";
+        for (int i = 0; i < 7; ++i) c += (i != 0 ? "," : "") + glsl_vec4(k.lookups[i]);
+        c += ");\n";
+        rename("//VARIANT\n", c.c_str());
+        return s;
+    }
+
+    GLint prepare_program(GLuint p) {
+        gl.UseProgram(p);
+        const char* samplers[5] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex"};
+        for (int i = 0; i < 5; ++i) {
+            gl.Uniform1i(gl.GetUniformLocation(p, samplers[i]), i);
+        }
+        gl.UniformBlockBinding(p, gl.GetUniformBlockIndex(p, "Fragment"), 0);
+        return gl.GetUniformLocation(p, "u_flip");
+    }
+
+    Variant variant_for(const FragmentBlock& b) {
+        if (variants_off) {
+            return {program, flip_location};
+        }
+        const VariantKey key = variant_key(b);
+        const std::uint64_t hash = XXH3_64bits(&key, sizeof key);
+        if (const auto found = variants.find(hash); found != variants.end()) {
+            return found->second;
+        }
+        Variant v{program, flip_location};
+        try {
+            const std::string source = variant_source(key);
+            v.program = link(gl_shaders::kVertex, source.c_str());
+            v.flip = prepare_program(v.program);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "shader variant failed, the general shader draws it: %s\n", e.what());
+            v = {program, flip_location};
+        }
+        variants.emplace(hash, v);
+        return v;
     }
 
     GLuint link(const char* vertex, const char* fragment) {
@@ -402,6 +542,7 @@ struct PicaGl::Impl {
         gl.ActiveTexture(GL_TEXTURE5);
         gl.BindTexture(GL_TEXTURE_2D, target);
         gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, s.depth ? GL_DEPTH_STENCIL : GL_RGBA, s.depth ? GL_UNSIGNED_INT_24_8 : GL_UNSIGNED_BYTE, pixels.data());
+        ++stats.surface_uploads;
         if (scale != 1) {
             bind_staging(copy_from, GL_READ_FRAMEBUFFER, target, s.depth);
             attach(copy_to, GL_DRAW_FRAMEBUFFER, s);
@@ -431,6 +572,7 @@ struct PicaGl::Impl {
         }
         std::vector<std::uint32_t> pixels(static_cast<std::size_t>(s.width) * s.height);
         gl.ReadPixels(0, 0, w, h, s.depth ? GL_DEPTH_STENCIL : GL_RGBA, s.depth ? GL_UNSIGNED_INT_24_8 : GL_UNSIGNED_BYTE, pixels.data());
+        ++stats.readbacks;
         if (s.depth) {
             Pica::encode_depth(pixels.data(), s.format, s.width, s.height, data);
         } else {
@@ -463,6 +605,7 @@ struct PicaGl::Impl {
         bind_staging(copy_from, GL_READ_FRAMEBUFFER, s.texture, false);
         std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
         gl.ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        ++stats.screen_reads;
         bound_key = {};
         return pixels;
     }
@@ -771,6 +914,8 @@ struct PicaGl::Impl {
             const std::uint32_t h = height >> level;
             Pica::decode_texture(data + at, format, w, h, pixels.data());
             gl.TexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), GL_RGBA8, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            ++stats.texture_uploads;
+            stats.texture_pixels += w * h;
             at += static_cast<std::size_t>(w) * h * Pica::texture_bits(format) / 8;
         }
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(levels - 1));
@@ -889,13 +1034,18 @@ struct PicaGl::Impl {
         const auto& order = *input.order;
         indices.clear();
         const auto count = order.size();
-        if (topology == 1) {
-            for (std::size_t i = 2; i < count; ++i) {
-                indices.insert(indices.end(), {order[i % 2 == 0 ? i - 2 : i - 1], order[i % 2 == 0 ? i - 1 : i - 2], order[i]});
-            }
-        } else if (topology == 2) {
-            for (std::size_t i = 2; i < count; ++i) {
-                indices.insert(indices.end(), {order[0], order[i - 1], order[i]});
+        if (topology == 1 || topology == 2) {
+            indices.resize(count >= 3 ? (count - 2) * 3 : 0);
+            std::uint32_t* out = indices.data();
+            for (std::size_t i = 2; i < count; ++i, out += 3) {
+                if (topology == 2) { // a fan
+                    out[0] = order[0];
+                    out[1] = order[i - 1];
+                } else { // a strip, every other triangle turned so that all face the same way
+                    out[0] = order[i % 2 == 0 ? i - 2 : i - 1];
+                    out[1] = order[i % 2 == 0 ? i - 1 : i - 2];
+                }
+                out[2] = order[i];
             }
         } else {
             indices.assign(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(count / 3 * 3));
@@ -1001,12 +1151,10 @@ struct PicaGl::Impl {
             }
             gl.BindFramebuffer(GL_FRAMEBUFFER, it->second);
             bound_key = key;
+            ++stats.framebuffer_switches;
         }
         const int y0 = flip ? static_cast<int>(buffer_height) - static_cast<int>(std::lround(vy + vh)) : static_cast<int>(std::lround(vy));
         gl.Viewport(static_cast<GLint>(std::lround(vx)) * scale, y0 * scale, static_cast<GLsizei>(std::lround(vw)) * scale, static_cast<GLsizei>(std::lround(vh)) * scale);
-        gl.UseProgram(program);
-        gl.Uniform1f(flip_location, flip ? -1.0f : 1.0f);
-
         // What happens around the shader.
         const std::uint32_t cull = regs[kFaceCulling] & 3;
         if (cull == 1 || cull == 2) {
@@ -1056,6 +1204,12 @@ struct PicaGl::Impl {
         // The shader's values.
         std::memset(&block, 0, sizeof block);
         fill_block(input, block, lit, lighting, units_on);
+        const Variant variant = variant_for(block);
+        if (variant.program != used_program) {
+            gl.UseProgram(variant.program);
+            used_program = variant.program;
+        }
+        gl.Uniform1f(variant.flip, flip ? -1.0f : 1.0f);
         if (uniform_at + uniform_stride > kUniformRing) {
             gl.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer);
             gl.BufferData(GL_UNIFORM_BUFFER, kUniformRing, nullptr, GL_STREAM_DRAW);
@@ -1082,6 +1236,7 @@ struct PicaGl::Impl {
         }
         gl.BufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(vertex_at), static_cast<GLsizeiptr>(vertex_bytes), vertices->data());
         gl.BufferSubData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLintptr>(index_at), static_cast<GLsizeiptr>(index_bytes), indices.data());
+        ++stats.draws;
         gl.DrawElementsBaseVertex(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_INT, reinterpret_cast<const void*>(index_at),
                                   static_cast<GLint>(vertex_at / sizeof(Pica::Vertex)));
         vertex_at += (vertex_bytes + sizeof(Pica::Vertex) - 1) / sizeof(Pica::Vertex) * sizeof(Pica::Vertex);
@@ -1115,7 +1270,31 @@ struct PicaGl::Impl {
         gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
 
+    // How long the graphics card took for each frame's work, measured by queries read a few frames later (developers).
+    std::array<GLuint, 8> timers{};
+    unsigned timer_at = 0;
+    bool timing = false;
+    void time_frame(bool presenting) {
+        if (timers[0] == 0) {
+            gl.GenQueries(static_cast<GLsizei>(timers.size()), timers.data());
+        }
+        if (timing) {
+            gl.EndQuery(GL_TIME_ELAPSED);
+        }
+        const GLuint next = timers[timer_at % timers.size()];
+        if (timer_at >= timers.size()) { // the query this one replaces is old enough to be ready
+            GLuint64 ns = 0;
+            gl.GetQueryObjectui64v(next, GL_QUERY_RESULT, &ns);
+            (timer_at % 2 == 0 ? stats.gpu_present_ns : stats.gpu_scene_ns) += ns;
+        }
+        gl.BeginQuery(GL_TIME_ELAPSED, next);
+        timing = true;
+        ++timer_at;
+        (void)presenting;
+    }
+
     void present(const PicaGl::Screen& top, const PicaGl::Screen& bottom) {
+        if (timers_on) time_frame(true); // the scene's queries end, the present's begin
         gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
         bound_key = {};
         int window_width = 0;
@@ -1133,8 +1312,10 @@ struct PicaGl::Impl {
         gl.ActiveTexture(GL_TEXTURE0);
         gl.BindSampler(0, 0);
         gl.UseProgram(present_program);
+        used_program = 0;
         draw_screen(top, -1.0f, 0.0f, 1.0f, 1.0f);
         draw_screen(bottom, -0.8f, -1.0f, 0.8f, 0.0f);
+        if (timers_on) time_frame(false); // the present's end, the next scene's begin
         SDL_GL_SwapWindow(window);
     }
 
@@ -1182,6 +1363,15 @@ struct PicaGl::Impl {
     GLuint program{}, present_program{}, vao{}, vertex_buffer{}, index_buffer{}, uniform_buffer{}, tables{}, proc_colors{}, blank{}, picture{};
     GLuint copy_from{}, copy_to{};
     GLint flip_location{}, rect_location{}, turned_location{};
+    struct {
+        unsigned draws, surface_uploads, readbacks, screen_reads, texture_uploads, framebuffer_switches;
+        std::size_t texture_pixels;
+        std::uint64_t gpu_scene_ns, gpu_present_ns;
+    } stats{};
+    bool timers_on = std::getenv("MHF_GL_STATS") != nullptr;
+    std::unordered_map<std::uint64_t, Variant> variants;
+    bool variants_off{};
+    GLuint used_program{}; // the fragment program bound last, so a draw with the same one binds nothing
     std::array<GLuint, 3> samplers_gl{};
     std::size_t uniform_stride{}, uniform_at{}, vertex_at{}, index_at{};
     std::map<SurfaceKey, Surface> surfaces;
@@ -1228,6 +1418,16 @@ bool PicaGl::transfer(const Pica::Transfer& transfer) { return impl_->transfer(t
 bool PicaGl::shows(std::uint32_t physical) const { return impl_->shown.find(physical) != impl_->shown.end(); }
 
 void PicaGl::present(const Screen& top, const Screen& bottom) { impl_->present(top, bottom); }
+
+std::string PicaGl::take_stats() {
+    auto& s = impl_->stats;
+    char text[256];
+    std::snprintf(text, sizeof text, "draws %u, framebuffers %u, textures %u (%zu kpixels), surfaces in %u, back %u, screens read %u, variants %zu, gpu ms per frame: scene %.2f present %.2f",
+                  s.draws, s.framebuffer_switches, s.texture_uploads, s.texture_pixels / 1000, s.surface_uploads, s.readbacks, s.screen_reads, impl_->variants.size(),
+                  static_cast<double>(s.gpu_scene_ns) / 120e6, static_cast<double>(s.gpu_present_ns) / 120e6);
+    s = {};
+    return text;
+}
 
 std::vector<std::uint8_t> PicaGl::read_screen(std::uint32_t physical, int& width, int& height) { return impl_->read_screen(physical, width, height); }
 

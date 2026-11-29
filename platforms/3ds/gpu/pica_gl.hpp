@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace mhf::ctr {
@@ -39,6 +40,8 @@ public:
     void present(const Screen& top, const Screen& bottom);
     // The picture of a framebuffer as RGB bytes, top row first, at the size it was drawn.
     std::vector<std::uint8_t> read_screen(std::uint32_t physical, int& width, int& height);
+    // What the graphics card was asked to do since the last call, for developers.
+    std::string take_stats();
 
 private:
     struct Impl;

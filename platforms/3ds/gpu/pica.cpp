@@ -92,7 +92,8 @@ struct Field {
 };
 struct Loader {
     std::uint32_t offset, stride, size;
-    std::vector<Field> fields;
+    std::array<Field, 12> fields;
+    std::uint32_t field_count{};
     const std::uint8_t* data{}; // the whole array when it is all in one piece of memory
 };
 
@@ -318,7 +319,21 @@ void Pica::draw(bool indexed) {
         owner[id] = static_cast<int>(map >> (id * 4) & 0xF);
     }
     std::array<bool, 12> from_array{};
-    std::vector<Loader> loaders;
+    // A job from those already sent, so its vectors keep the room they grew.
+    std::unique_ptr<Job> job;
+    if (spare_jobs_.empty()) {
+        job = std::make_unique<Job>();
+    } else {
+        job = std::move(spare_jobs_.back());
+        spare_jobs_.pop_back();
+        job->loaders.clear();
+        job->distinct.clear();
+        job->shaded.clear();
+        job->vertices.clear();
+        job->faulted = false;
+        job->waiting = 0;
+    }
+    auto& loaders = job->loaders;
     for (std::uint32_t l = 0; l < 12; ++l) {
         const std::uint32_t at = kAttributeLoaders + l * 3;
         const std::uint64_t components = regs_[at + 1] | static_cast<std::uint64_t>(regs_[at + 2] & 0xFFFF) << 32;
@@ -326,7 +341,7 @@ void Pica::draw(bool indexed) {
         if (component_count == 0) {
             continue;
         }
-        Loader loader{regs_[at] & 0x0FFFFFFF, regs_[at + 2] >> 16 & 0xFF, 0, {}, nullptr};
+        Loader loader{regs_[at] & 0x0FFFFFFF, regs_[at + 2] >> 16 & 0xFF, 0, {}, 0, nullptr};
         std::uint32_t offset = 0;
         for (std::uint32_t slot = 0; slot < component_count; ++slot) {
             const auto id = static_cast<std::uint32_t>(components >> (slot * 4) & 0xF);
@@ -339,15 +354,15 @@ void Pica::draw(bool indexed) {
             const std::uint32_t elements = (nibble >> 2) + 1;
             const std::uint32_t size = type <= 1 ? 1 : type == 2 ? 2 : 4;
             offset = (offset + size - 1) / size * size;
-            if (id < inputs && owner[id] >= 0) {
-                loader.fields.push_back({offset, type, elements, static_cast<std::uint32_t>(owner[id])});
+            if (id < inputs && owner[id] >= 0 && loader.field_count < loader.fields.size()) {
+                loader.fields[loader.field_count++] = {offset, type, elements, static_cast<std::uint32_t>(owner[id])};
                 from_array[id] = true;
             }
             offset += size * elements;
         }
         loader.size = offset;
-        if (!loader.fields.empty()) {
-            loaders.push_back(std::move(loader));
+        if (loader.field_count != 0) {
+            loaders.push_back(loader);
         }
     }
     std::array<Vec4, 16> input_template{};
@@ -358,15 +373,16 @@ void Pica::draw(bool indexed) {
     }
 
     // The vertices the draw names, each shaded once.
-    auto job = std::make_unique<Job>();
     job->plan = read_plan(regs_, geometry ? regs_[kGsOutputMask] : regs_[kVsOutputMask]);
-    std::vector<std::uint32_t> indices(count);
+    std::vector<std::uint32_t>& indices = scratch_indices_;
+    indices.resize(count);
     if (indexed) {
         const std::uint32_t config = regs_[kIndexArray];
         const bool wide = (config >> 31) != 0;
         const auto* bytes = memory_.span(to_virtual_(base + (config & 0x0FFFFFFF)), static_cast<std::size_t>(count) * (wide ? 2 : 1));
         if (bytes == nullptr) {
             ++counters_.skipped;
+            spare_jobs_.push_back(std::move(job));
             return;
         }
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -378,7 +394,8 @@ void Pica::draw(bool indexed) {
         }
     }
     job->order.resize(count);
-    std::vector<std::int32_t> seen((indices.empty() ? 0 : *std::max_element(indices.begin(), indices.end())) + 1, -1);
+    std::vector<std::int32_t>& seen = scratch_seen_;
+    seen.assign((indices.empty() ? 0 : *std::max_element(indices.begin(), indices.end())) + 1, -1);
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::uint32_t index = indices[i];
         if (seen[index] < 0) {
@@ -401,7 +418,6 @@ void Pica::draw(bool indexed) {
     }
     job->geometry = geometry;
     job->base = base;
-    job->loaders = std::move(loaders);
     job->input_template = input_template;
     job->vs = vs_;
     job->regs = regs_;
@@ -430,7 +446,8 @@ void Pica::run_jobs() {
                         memory_.read(to_virtual_(job.base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
                         vertex = buffer.data();
                     }
-                    for (const Field& field : loader.fields) {
+                    for (std::uint32_t f = 0; f < loader.field_count; ++f) {
+                        const Field& field = loader.fields[f];
                         Vec4 value{0, 0, 0, 1};
                         const std::uint8_t* p = vertex + field.offset;
                         for (std::uint32_t e = 0; e < field.count; ++e) {
@@ -486,7 +503,9 @@ void Pica::run_jobs() {
     }
     for (const auto& job : jobs_) {
         while (job->waiting.load(std::memory_order_acquire) != 0) {
-            std::this_thread::yield();
+            if (total <= kBatch || !parallel_help()) { // shades a batch itself while it would wait
+                std::this_thread::yield();
+            }
         }
         if (job->faulted) {
             ++counters_.skipped;
@@ -496,6 +515,9 @@ void Pica::run_jobs() {
     }
     if (total > kBatch) {
         parallel_end();
+    }
+    for (auto& job : jobs_) {
+        spare_jobs_.push_back(std::move(job));
     }
     jobs_.clear();
 }

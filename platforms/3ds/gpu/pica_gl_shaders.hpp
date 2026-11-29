@@ -76,6 +76,17 @@ layout(std140) uniform Fragment {
     ivec4 table_rows[7];     // where each table is: 0-23 lighting, 24 fog, 25-27 procedural noise, color and alpha maps
 };
 
+// A variant made for one configuration (pica_gl.cpp) puts the block's settings here as constants, under the same names,
+// so that the compiler drops every branch the configuration does not take.
+//VARIANT
+#ifdef VARIANT
+#define light_flags(i) k_light_flags[i]
+#define light_number(i) k_light_number[i]
+#else
+#define light_flags(i) lights[i].flags
+#define light_number(i) lights[i].number
+#endif
+
 float table(int row, int entry, float delta) {
     vec2 e = texelFetch(u_tables, ivec2(entry, table_rows[row >> 2][row & 3]), 0).xy;
     return e.x + e.y * delta;
@@ -207,7 +218,7 @@ float light_value(int lookup, int row, int number) {
         result = dot(g_half - g_normal * along, g_tangent);
     }
     if (l.z != 0.0) {
-        result = lights[number].flags.y != 0 ? abs(result) : max(result, 0.0);
+        result = light_flags(number).y != 0 ? abs(result) : max(result, 0.0);
         float entry = clamp(floor(result * 256.0), 0.0, 255.0);
         return l.w * table(row, int(entry), result * 256.0 - entry);
     }
@@ -241,11 +252,11 @@ void shade(vec4 samples[4], out vec4 diffuse_out, out vec4 specular_out) {
     vec4 specular_sum = vec4(0.0, 0.0, 0.0, 1.0);
     int fresnel_bits = light_config2.w;
     for (int slot = 0; slot < light_config.y; ++slot) {
-        g_light = lights[slot].flags.x != 0 ? lights[slot].direction.xyz : normalize(lights[slot].position.xyz + v_view);
+        g_light = light_flags(slot).x != 0 ? lights[slot].direction.xyz : normalize(lights[slot].position.xyz + v_view);
         vec3 half_vector = g_view + g_light;
         g_half = normalize(half_vector);
-        int bits = lights[slot].flags.w;
-        int number = lights[slot].number.x;
+        int bits = light_flags(slot).w;
+        int number = light_number(slot).x;
         float distance_factor = 1.0;
         if ((bits & 1) != 0) {
             vec3 offset = -v_view - lights[slot].position.xyz;
@@ -266,9 +277,9 @@ void shade(vec4 samples[4], out vec4 diffuse_out, out vec4 specular_out) {
             if ((fresnel_bits & 2) != 0) specular_sum.a = f;
         }
         float facing = dot(g_light, g_normal);
-        facing = lights[slot].flags.y != 0 ? abs(facing) : max(facing, 0.0);
+        facing = light_flags(slot).y != 0 ? abs(facing) : max(facing, 0.0);
         float highlights = (fresnel_bits & 4) != 0 && facing == 0.0 ? 0.0 : 1.0;
-        int geometric = lights[slot].flags.z;
+        int geometric = light_flags(slot).z;
         if (geometric != 0) {
             float squared = dot(half_vector, half_vector);
             float factor = squared == 0.0 ? 0.0 : min(facing / squared, 1.0);
@@ -376,7 +387,7 @@ void main() {
     g_samples[1] = (texturing.x & 2) != 0 ? t1 : vec4(0.0, 0.0, 0.0, 1.0);
     g_samples[2] = (texturing.x & 4) != 0 ? t2 : vec4(0.0, 0.0, 0.0, 1.0);
     g_samples[3] = vec4(0.0, 0.0, 0.0, 1.0);
-    if (modes.w >= 0) g_samples[3] = procedural(uv[modes.w].x, uv[modes.w].y);
+    if (modes.w >= 0) g_samples[3] = procedural(uv[max(modes.w, 0)].x, uv[max(modes.w, 0)].y); // max: a variant without it still compiles the index
 
     g_diffuse = g_primary;
     g_specular = vec4(0.0, 0.0, 0.0, 1.0);
