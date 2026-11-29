@@ -55,7 +55,7 @@ namespace {
     X(SamplerParameterf) X(SamplerParameterfv) X(SamplerParameteri) X(ShaderSource) X(StencilFunc) X(StencilMask)           \
     X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform4f) X(UniformBlockBinding)           \
     X(UseProgram) X(VertexAttribPointer) X(Viewport) X(GenQueries) X(BeginQuery) X(EndQuery) X(GetQueryObjectui64v)       \
-    X(GetQueryObjectiv) X(QueryCounter)
+    X(GetQueryObjectiv) X(QueryCounter) X(GenerateMipmap)
 
 struct Gl {
 #define X(name) decltype(&::gl##name) name{};
@@ -83,7 +83,7 @@ struct Deferred {
     X(BlendEquationSeparate) X(BlendFuncSeparate) X(BlitFramebuffer) X(ColorMask) X(CullFace) X(DepthFunc) X(DepthMask)     \
     X(Disable) X(DrawElementsBaseVertex) X(Enable) X(FramebufferTexture2D) X(FrontFace) X(LogicOp) X(SamplerParameterf)     \
     X(SamplerParameteri) X(StencilFunc) X(StencilMask) X(StencilOp) X(TexParameteri) X(Uniform1f) X(UseProgram) X(Viewport) \
-    X(QueryCounter)
+    X(QueryCounter) X(GenerateMipmap)
 #define X(name)                                                                                                             \
     template <class... A>                                                                                                   \
     void name(A... a) {                                                                                                     \
@@ -281,7 +281,25 @@ struct PicaGl::Impl {
         std::uint64_t hash{};
         std::uint64_t checked{};
         std::uint64_t used{};
+        std::uint64_t replacement{}; // the texture pack's name for it, while its replacement loads
+        bool waiting{};
     };
+    TexturePack* pack{};
+    TextureDump* texture_dump{};
+
+    // The pack's image in place of the title's texture, mipmaps made from it when the title has levels.
+    void use_replacement(Decoded& t, const TexturePack::Image& image, std::uint32_t levels) {
+        gx.ActiveTexture(GL_TEXTURE5);
+        gx.BindTexture(GL_TEXTURE_2D, t.texture);
+        gx.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
+        if (levels > 1) {
+            gx.GenerateMipmap(GL_TEXTURE_2D);
+            gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
+        } else {
+            gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        }
+        ++stats.replaced;
+    }
     // A picture a display transfer made, as rows of memory: row 0 of the framebuffer is row 0 here.
     struct Shown {
         std::uint32_t width{}, height{}, format{}, bytes{};
@@ -1098,11 +1116,36 @@ struct PicaGl::Impl {
         const std::uint64_t hash = XXH3_64bits(data, bytes);
         stats.hashed += bytes;
         if (!fresh && hash == t.hash) {
+            if (t.waiting) { // its replacement may have loaded since
+                if (const auto image = pack->get(t.replacement)) {
+                    use_replacement(t, *image, levels);
+                    t.waiting = false;
+                }
+            }
             return t.texture;
         }
         t.hash = hash;
         if (fresh) {
             gx.GenTextures(1, &t.texture);
+        }
+        t.waiting = false;
+        if (pack != nullptr || texture_dump != nullptr) {
+            // Azahar's name for the texture: CityHash64 of its first level's bytes.
+            const std::size_t first = static_cast<std::size_t>(width) * height * Pica::texture_bits(format) / 8;
+            const std::uint64_t name = TexturePack::hash(data, std::min(first, bytes));
+            if (texture_dump != nullptr) {
+                std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * height * 4);
+                Pica::decode_texture(data, format, width, height, rgba.data());
+                texture_dump->write(name, width, height, format, 0, rgba.data());
+            }
+            if (pack != nullptr && pack->has(name)) {
+                if (const auto image = pack->get(name)) {
+                    use_replacement(t, *image, levels);
+                    return t.texture;
+                }
+                t.replacement = name;
+                t.waiting = true; // the title's own texture until the image has loaded
+            }
         }
         gx.ActiveTexture(GL_TEXTURE5);
         gx.BindTexture(GL_TEXTURE_2D, t.texture);
@@ -1806,7 +1849,7 @@ struct PicaGl::Impl {
     GLuint copy_from{}, copy_to{};
     GLint flip_location{}, rect_location{}, turned_location{}, source_location{};
     struct {
-        unsigned draws, surface_uploads, readbacks, screen_reads, texture_uploads, framebuffer_switches, lists;
+        unsigned draws, surface_uploads, readbacks, screen_reads, texture_uploads, framebuffer_switches, lists, replaced;
         std::size_t texture_pixels, hashed, present_wait_us;
     } stats{};
     std::uint64_t gpu_scene_ns{}, gpu_present_ns{}; // the context's thread's
@@ -1878,6 +1921,8 @@ bool PicaGl::shows(std::uint32_t physical) const { return impl_->shown.find(phys
 void PicaGl::present(const Screen& top, const Screen& bottom, const ScreenPlacement& placement) { impl_->present(top, bottom, placement); }
 
 void PicaGl::dump_window(const std::string& path) { impl_->window_dump = path; }
+void PicaGl::set_texture_pack(TexturePack* pack) { impl_->pack = pack; }
+void PicaGl::set_texture_dump(TextureDump* dump) { impl_->texture_dump = dump; }
 
 std::string PicaGl::take_stats() {
     auto& s = impl_->stats;
@@ -1888,8 +1933,8 @@ std::string PicaGl::take_stats() {
         present_ns = std::exchange(impl_->gpu_present_ns, 0);
     });
     char text[512];
-    std::snprintf(text, sizeof text, "lists %u, draws %u, framebuffers %u, textures %u (%zu kpixels), %zu kB hashed, surfaces in %u, back %u, screens read %u, variants %zu, waited for the window %.1f ms, gpu ms per frame: scene %.2f present %.2f",
-                  s.lists, s.draws, s.framebuffer_switches, s.texture_uploads, s.texture_pixels / 1000, s.hashed / 1000, s.surface_uploads, s.readbacks, s.screen_reads, impl_->variants.size(), static_cast<double>(s.present_wait_us) / 1000,
+    std::snprintf(text, sizeof text, "lists %u, draws %u, framebuffers %u, textures %u (%zu kpixels, %u from the pack), %zu kB hashed, surfaces in %u, back %u, screens read %u, variants %zu, waited for the window %.1f ms, gpu ms per frame: scene %.2f present %.2f",
+                  s.lists, s.draws, s.framebuffer_switches, s.texture_uploads, s.texture_pixels / 1000, s.replaced, s.hashed / 1000, s.surface_uploads, s.readbacks, s.screen_reads, impl_->variants.size(), static_cast<double>(s.present_wait_us) / 1000,
                   static_cast<double>(scene_ns) / 120e6, static_cast<double>(present_ns) / 120e6);
     s = {};
     return text;

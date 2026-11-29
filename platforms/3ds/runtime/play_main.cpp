@@ -21,6 +21,9 @@
 // are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
 // a frame, right button held, to turn the camera at full speed (12). F kicks, T works the target camera (the left and
 // right stick clicks on a controller).
+//
+// --textures <folder> takes a texture pack in Azahar's format (texture_pack.hpp; by default <data>/textures/<title id>
+// when there is one), --dump-textures <folder> writes the title's textures as Azahar names them.
 
 #include "code_library.hpp"
 #include "ctr_image.hpp"
@@ -191,6 +194,8 @@ int main(int argc, char** argv) {
     std::vector<ScriptStep> script;
     mhf::ctr::ScreenLayout layout = mhf::ctr::ScreenLayout::Stacked;
     float top_aspect = mhf::ctr::kTopAspect; // --widescreen: MH4U's top screen as wide as this (width over height)
+    std::string textures_path;      // --textures: a texture pack in Azahar's format
+    std::string dump_textures_path; // --dump-textures: the title's textures written there
     int fps = 0;                             // --fps: MH4U's frames a second above 60, with the screens refreshed as often
     std::string filters_off = std::getenv("MHF_FILTERS_OFF") != nullptr ? std::getenv("MHF_FILTERS_OFF") : "";
     bool keep_dither = std::getenv("MHF_DITHER") != nullptr && std::string(std::getenv("MHF_DITHER")) == "1";
@@ -229,6 +234,10 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side\n");
                 return 2;
             }
+        } else if (arg == "--textures" && i + 1 < argc) {
+            textures_path = argv[++i];
+        } else if (arg == "--dump-textures" && i + 1 < argc) {
+            dump_textures_path = argv[++i];
         } else if (arg == "--filters-off" && i + 1 < argc) {
             filters_off = argv[++i];
         } else if (arg == "--dither") {
@@ -303,6 +312,26 @@ int main(int argc, char** argv) {
             gl = std::make_unique<mhf::ctr::PicaGl>(host.window_handle(), process.memory(),
                                                     [&process](std::uint32_t physical) { return process.virtual_address(physical); }, render != 0 ? render : scale);
             process.pica().set_backend(gl.get());
+        }
+        std::unique_ptr<mhf::ctr::TexturePack> texture_pack;
+        std::unique_ptr<mhf::ctr::TextureDump> texture_dump;
+        if (gl != nullptr) {
+            char title[17];
+            std::snprintf(title, sizeof title, "%016llX", static_cast<unsigned long long>(image.program_id()));
+            std::filesystem::path pack_folder = textures_path;
+            if (pack_folder.empty() && !data_path.empty() && std::filesystem::is_directory(std::filesystem::path(data_path) / "textures" / title)) {
+                pack_folder = std::filesystem::path(data_path) / "textures" / title;
+            }
+            if (!pack_folder.empty()) {
+                std::string message;
+                texture_pack = mhf::ctr::TexturePack::open(pack_folder, message);
+                std::printf("%s\n", message.c_str());
+                gl->set_texture_pack(texture_pack.get());
+            }
+            if (!dump_textures_path.empty()) {
+                texture_dump = std::make_unique<mhf::ctr::TextureDump>(dump_textures_path);
+                gl->set_texture_dump(texture_dump.get());
+            }
         }
         if (!dump.empty()) {
             std::filesystem::create_directories(dump);

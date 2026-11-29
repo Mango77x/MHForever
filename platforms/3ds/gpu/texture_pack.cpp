@@ -1,0 +1,314 @@
+#include "texture_pack.hpp"
+
+#include <cityhash.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <system_error>
+
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#if defined(_MSC_VER)
+#pragma warning(push, 0)
+#endif
+#include <stb_image.h>
+#include <stb_image_write.h>
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+namespace mhf::ctr {
+
+namespace {
+
+// Just enough JSON for pack.json: objects, arrays, strings, booleans; numbers and null are skipped.
+struct Json {
+    enum class Kind { Null, Bool, String, Array, Object } kind = Kind::Null;
+    bool boolean{};
+    std::string text;
+    std::vector<Json> items;
+    std::vector<std::pair<std::string, Json>> members;
+
+    [[nodiscard]] const Json* find(const std::string& key) const {
+        for (const auto& [k, v] : members) {
+            if (k == key) return &v;
+        }
+        return nullptr;
+    }
+};
+
+class JsonReader {
+public:
+    explicit JsonReader(const std::string& s) : s_(s) {}
+    bool read(Json& out) {
+        skip();
+        if (at_ >= s_.size()) return false;
+        const char c = s_[at_];
+        if (c == '{') {
+            out.kind = Json::Kind::Object;
+            ++at_;
+            skip();
+            if (peek('}')) return ++at_, true;
+            while (true) {
+                Json key;
+                skip();
+                if (!string(key.text)) return false;
+                skip();
+                if (!peek(':')) return false;
+                ++at_;
+                Json value;
+                if (!read(value)) return false;
+                out.members.emplace_back(key.text, std::move(value));
+                skip();
+                if (peek(',')) { ++at_; continue; }
+                if (peek('}')) { ++at_; return true; }
+                return false;
+            }
+        }
+        if (c == '[') {
+            out.kind = Json::Kind::Array;
+            ++at_;
+            skip();
+            if (peek(']')) return ++at_, true;
+            while (true) {
+                Json value;
+                if (!read(value)) return false;
+                out.items.push_back(std::move(value));
+                skip();
+                if (peek(',')) { ++at_; continue; }
+                if (peek(']')) { ++at_; return true; }
+                return false;
+            }
+        }
+        if (c == '"') {
+            out.kind = Json::Kind::String;
+            return string(out.text);
+        }
+        if (s_.compare(at_, 4, "true") == 0) { out.kind = Json::Kind::Bool; out.boolean = true; at_ += 4; return true; }
+        if (s_.compare(at_, 5, "false") == 0) { out.kind = Json::Kind::Bool; at_ += 5; return true; }
+        if (s_.compare(at_, 4, "null") == 0) { at_ += 4; return true; }
+        while (at_ < s_.size() && (std::isdigit(static_cast<unsigned char>(s_[at_])) || std::strchr("+-.eE", s_[at_]) != nullptr)) ++at_;
+        return true;
+    }
+
+private:
+    bool peek(char c) const { return at_ < s_.size() && s_[at_] == c; }
+    void skip() {
+        while (at_ < s_.size()) {
+            if (std::isspace(static_cast<unsigned char>(s_[at_]))) {
+                ++at_;
+            } else if (s_.compare(at_, 2, "//") == 0) { // nlohmann's parse in Azahar allows comments
+                while (at_ < s_.size() && s_[at_] != '\n') ++at_;
+            } else {
+                break;
+            }
+        }
+    }
+    bool string(std::string& out) {
+        if (!peek('"')) return false;
+        ++at_;
+        while (at_ < s_.size() && s_[at_] != '"') {
+            if (s_[at_] == '\\' && at_ + 1 < s_.size()) ++at_;
+            out += s_[at_++];
+        }
+        if (!peek('"')) return false;
+        ++at_;
+        return true;
+    }
+    const std::string& s_;
+    std::size_t at_{};
+};
+
+bool hex(const std::string& s, std::uint64_t& out) {
+    if (s.empty() || s.size() > 16) return false;
+    out = 0;
+    for (const char c : s) {
+        const int v = std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : (std::tolower(static_cast<unsigned char>(c)) >= 'a' && std::tolower(static_cast<unsigned char>(c)) <= 'f') ? std::tolower(static_cast<unsigned char>(c)) - 'a' + 10 : -1;
+        if (v < 0) return false;
+        out = out << 4 | static_cast<std::uint64_t>(v);
+    }
+    return true;
+}
+
+void flip_rows(std::vector<std::uint8_t>& rgba, int width, int height) {
+    const std::size_t row = static_cast<std::size_t>(width) * 4;
+    std::vector<std::uint8_t> keep(row);
+    for (int y = 0; y < height / 2; ++y) {
+        std::uint8_t* a = rgba.data() + static_cast<std::size_t>(y) * row;
+        std::uint8_t* b = rgba.data() + static_cast<std::size_t>(height - 1 - y) * row;
+        std::memcpy(keep.data(), a, row);
+        std::memcpy(a, b, row);
+        std::memcpy(b, keep.data(), row);
+    }
+}
+
+} // namespace
+
+std::uint64_t TexturePack::hash(const std::uint8_t* data, std::size_t bytes) {
+    return Common::CityHash64(reinterpret_cast<const char*>(data), bytes);
+}
+
+std::unique_ptr<TexturePack> TexturePack::open(const std::filesystem::path& folder, std::string& message) {
+    std::error_code error;
+    if (!std::filesystem::is_directory(folder, error)) {
+        message = "no texture pack at " + folder.string();
+        return nullptr;
+    }
+    std::unique_ptr<TexturePack> pack(new TexturePack());
+    // Azahar's defaults without a pack.json are the old hash, which this runtime does not take yet.
+    bool new_hash = false;
+    bool has_config = false;
+    std::map<std::string, std::vector<std::uint64_t>> named; // pack.json's "textures": file name -> hashes
+    if (std::ifstream in(folder / "pack.json"); in) {
+        std::stringstream text;
+        text << in.rdbuf();
+        const std::string s = text.str();
+        Json json;
+        if (JsonReader(s).read(json) && json.kind == Json::Kind::Object) {
+            has_config = true;
+            if (const Json* options = json.find("options")) {
+                if (const Json* v = options->find("use_new_hash")) new_hash = v->boolean;
+                if (const Json* v = options->find("flip_png_files")) pack->flip_ = v->kind != Json::Kind::Bool || v->boolean;
+                if (const Json* v = options->find("skip_mipmap")) pack->skip_mipmap_ = v->boolean;
+            }
+            if (const Json* textures = json.find("textures")) {
+                for (const auto& [key, value] : textures->members) {
+                    std::uint64_t h = 0;
+                    if (!hex(key, h)) continue;
+                    if (value.kind == Json::Kind::String) {
+                        named[std::filesystem::path(value.text).filename().string()].push_back(h);
+                    }
+                    for (const Json& item : value.items) {
+                        if (item.kind == Json::Kind::String) named[std::filesystem::path(item.text).filename().string()].push_back(h);
+                    }
+                }
+            }
+        }
+    }
+    if (!new_hash) {
+        message = has_config ? "the texture pack takes Azahar's old hashes (use_new_hash false), which are not read yet"
+                             : "the texture pack has no pack.json: Azahar reads it with its old hashes, which are not read yet";
+        return nullptr;
+    }
+    std::size_t skipped = 0;
+    for (auto it = std::filesystem::recursive_directory_iterator(folder, std::filesystem::directory_options::skip_permission_denied, error);
+         !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+        if (!it->is_regular_file(error)) continue;
+        const std::filesystem::path& path = it->path();
+        std::string ext = path.extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (ext == ".dds" || ext == ".ktx") {
+            ++skipped; // compressed formats come later
+            continue;
+        }
+        if (ext != ".png") continue;
+        const std::string name = path.filename().string();
+        if (name.find(".norm.") != std::string::npos) continue; // normal maps: not drawn here
+        std::vector<std::uint64_t> hashes;
+        if (const auto found = named.find(name); found != named.end()) hashes = found->second;
+        unsigned width = 0;
+        unsigned height = 0;
+        unsigned long long h = 0;
+        unsigned format = 0;
+        if (std::sscanf(name.c_str(), "tex1_%ux%u_%llX_%u", &width, &height, &h, &format) == 4 &&
+            std::find(hashes.begin(), hashes.end(), h) == hashes.end()) {
+            hashes.push_back(h);
+        }
+        for (const std::uint64_t one : hashes) pack->files_.emplace(one, path);
+    }
+    if (pack->files_.empty()) {
+        message = "no texture in the pack at " + folder.string() + (skipped != 0 ? " (its DDS and KTX images are not read yet)" : "");
+        return nullptr;
+    }
+    message = "texture pack: " + std::to_string(pack->files_.size()) + " textures from " + folder.string() +
+              (skipped != 0 ? ", " + std::to_string(skipped) + " DDS or KTX images left out" : "");
+    pack->worker_ = std::thread([p = pack.get()] { p->work(); });
+    return pack;
+}
+
+TexturePack::~TexturePack() {
+    {
+        std::lock_guard lock(mutex_);
+        stopping_ = true;
+    }
+    wake_.notify_all();
+    if (worker_.joinable()) worker_.join();
+}
+
+std::shared_ptr<const TexturePack::Image> TexturePack::get(std::uint64_t hash) {
+    if (!has(hash)) return nullptr;
+    std::lock_guard lock(mutex_);
+    auto [it, fresh] = entries_.try_emplace(hash);
+    if (fresh) {
+        queue_.push_back(hash);
+        wake_.notify_one();
+        return nullptr;
+    }
+    return it->second.state == State::Ready ? it->second.image : nullptr;
+}
+
+void TexturePack::work() {
+    while (true) {
+        std::uint64_t hash = 0;
+        {
+            std::unique_lock lock(mutex_);
+            wake_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
+            if (stopping_) return;
+            hash = queue_.front();
+            queue_.pop_front();
+        }
+        auto image = std::make_shared<Image>();
+        bool ok = false;
+        const auto found = files_.find(hash);
+        if (found != files_.end()) {
+            std::ifstream in(found->second, std::ios::binary);
+            const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            int w = 0;
+            int h = 0;
+            int channels = 0;
+            if (stbi_uc* pixels = bytes.empty() ? nullptr : stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4)) {
+                image->width = w;
+                image->height = h;
+                image->rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
+                stbi_image_free(pixels);
+                // A PNG is stored top row first; the GPU's textures are decoded bottom row first.
+                if (flip_) flip_rows(image->rgba, w, h);
+                ok = true;
+            }
+        }
+        std::lock_guard lock(mutex_);
+        Entry& entry = entries_[hash];
+        entry.state = ok ? State::Ready : State::Failed;
+        if (ok) entry.image = std::move(image);
+    }
+}
+
+TextureDump::TextureDump(std::filesystem::path folder) : folder_(std::move(folder)) {
+    std::error_code error;
+    std::filesystem::create_directories(folder_, error);
+    if (!std::filesystem::exists(folder_ / "pack.json", error)) {
+        std::ofstream(folder_ / "pack.json") << "{\n    \"author\": \"\",\n    \"version\": \"1.0.0\",\n    \"description\": \"\",\n    \"options\": {\n"
+                                                "        \"skip_mipmap\": false,\n        \"flip_png_files\": true,\n        \"use_new_hash\": true\n    }\n}\n";
+    }
+}
+
+void TextureDump::write(std::uint64_t hash, std::uint32_t width, std::uint32_t height, std::uint32_t format, std::uint32_t level, const std::uint8_t* rgba) {
+    // As Azahar: one file per hash, and only sizes in powers of two (others are framebuffers drawn into).
+    if (written_.count(hash) != 0 || (width & (width - 1)) != 0 || (height & (height - 1)) != 0) return;
+    written_[hash] = true;
+    char name[96];
+    std::snprintf(name, sizeof name, "tex1_%ux%u_%016llX_%u_mip%u.png", width, height, static_cast<unsigned long long>(hash), format, level);
+    std::vector<std::uint8_t> pixels(rgba, rgba + static_cast<std::size_t>(width) * height * 4);
+    flip_rows(pixels, static_cast<int>(width), static_cast<int>(height));
+    stbi_write_png((folder_ / name).string().c_str(), static_cast<int>(width), static_cast<int>(height), 4, pixels.data(), static_cast<int>(width) * 4);
+}
+
+} // namespace mhf::ctr

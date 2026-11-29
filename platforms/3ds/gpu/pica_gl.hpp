@@ -2,6 +2,7 @@
 
 #include "pica.hpp"
 #include "screen_layout.hpp"
+#include "texture_pack.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -45,6 +46,10 @@ public:
     std::vector<std::uint8_t> read_screen(std::uint32_t physical, int& width, int& height);
     // The next present() also writes the whole window, as it is shown, to a PPM file (developers).
     void dump_window(const std::string& path);
+    // Textures from a pack in Azahar's format in place of the title's, and the title's written out as Azahar names them
+    // (texture_pack.hpp). Either may be null; both must outlive this.
+    void set_texture_pack(TexturePack* pack);
+    void set_texture_dump(TextureDump* dump);
     // What the graphics card was asked to do since the last call, for developers.
     std::string take_stats();
 
