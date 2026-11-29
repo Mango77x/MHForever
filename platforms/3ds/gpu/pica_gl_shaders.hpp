@@ -226,6 +226,52 @@ float light_value(int lookup, int row, int number) {
     return l.w * table(row, int(entry) & 255, result * 128.0 - entry);
 }
 
+// One light. Called once per slot with the slot written out, rather than from a loop: the compiler then knows every
+// index, where a loop it may not unroll would leave them to be looked up for each pixel.
+void light_slot(int slot, bool shadow, int shadow_bits, vec4 shadow_texel, int fresnel_bits, inout vec4 diffuse_sum, inout vec4 specular_sum) {
+    if (slot >= light_config.y) return;
+    g_light = light_flags(slot).x != 0 ? lights[slot].direction.xyz : normalize(lights[slot].position.xyz + v_view);
+    vec3 half_vector = g_view + g_light;
+    g_half = normalize(half_vector);
+    int bits = light_flags(slot).w;
+    int number = light_number(slot).x;
+    float distance_factor = 1.0;
+    if ((bits & 1) != 0) {
+        vec3 offset = -v_view - lights[slot].position.xyz;
+        float place = clamp(lights[slot].distance.y * length(offset) + lights[slot].distance.x, 0.0, 1.0);
+        float entry = clamp(floor(place * 256.0), 0.0, 255.0);
+        distance_factor = table(16 + number, int(entry), place * 256.0 - entry);
+    }
+    float spot = (bits & 2) != 0 ? light_value(6, 8 + number, slot) : 1.0;
+    float d0 = lookups[0].x != 0.0 ? light_value(0, 0, slot) : 1.0;
+    float d1 = lookups[1].x != 0.0 ? light_value(1, 1, slot) : 1.0;
+    float red = lookups[3].x != 0.0 ? light_value(3, 6, slot) : 1.0;
+    vec3 reflection = vec3(red, lookups[4].x != 0.0 ? light_value(4, 5, slot) : red, lookups[5].x != 0.0 ? light_value(5, 4, slot) : red);
+    vec3 specular0 = lights[slot].specular0.rgb * d0;
+    vec3 specular1 = d1 * reflection * lights[slot].specular1.rgb;
+    if (slot == light_config.y - 1 && lookups[2].x != 0.0) {
+        float f = light_value(2, 3, slot);
+        if ((fresnel_bits & 1) != 0) diffuse_sum.a = f;
+        if ((fresnel_bits & 2) != 0) specular_sum.a = f;
+    }
+    float facing = dot(g_light, g_normal);
+    facing = light_flags(slot).y != 0 ? abs(facing) : max(facing, 0.0);
+    float highlights = (fresnel_bits & 4) != 0 && facing == 0.0 ? 0.0 : 1.0;
+    int geometric = light_flags(slot).z;
+    if (geometric != 0) {
+        float squared = dot(half_vector, half_vector);
+        float factor = squared == 0.0 ? 0.0 : min(facing / squared, 1.0);
+        if ((geometric & 1) != 0) specular0 *= factor;
+        if ((geometric & 2) != 0) specular1 *= factor;
+    }
+    bool dark_primary = shadow && (shadow_bits & 4) != 0 && (bits & 4) != 0;
+    bool dark_secondary = shadow && (shadow_bits & 8) != 0 && (bits & 4) != 0;
+    vec3 d = (lights[slot].diffuse.rgb * facing + lights[slot].ambient.rgb) * distance_factor * spot;
+    vec3 s = (specular0 + specular1) * highlights * distance_factor * spot;
+    diffuse_sum.rgb += d * (dark_primary ? shadow_texel.rgb : vec3(1.0));
+    specular_sum.rgb += s * (dark_secondary ? shadow_texel.rgb : vec3(1.0));
+}
+
 void shade(vec4 samples[4], out vec4 diffuse_out, out vec4 specular_out) {
     float len = length(v_quaternion);
     vec4 q = len > 0.0 ? v_quaternion / len : vec4(0.0, 0.0, 0.0, 1.0);
@@ -251,48 +297,14 @@ void shade(vec4 samples[4], out vec4 diffuse_out, out vec4 specular_out) {
     vec4 diffuse_sum = vec4(0.0, 0.0, 0.0, 1.0);
     vec4 specular_sum = vec4(0.0, 0.0, 0.0, 1.0);
     int fresnel_bits = light_config2.w;
-    for (int slot = 0; slot < light_config.y; ++slot) {
-        g_light = light_flags(slot).x != 0 ? lights[slot].direction.xyz : normalize(lights[slot].position.xyz + v_view);
-        vec3 half_vector = g_view + g_light;
-        g_half = normalize(half_vector);
-        int bits = light_flags(slot).w;
-        int number = light_number(slot).x;
-        float distance_factor = 1.0;
-        if ((bits & 1) != 0) {
-            vec3 offset = -v_view - lights[slot].position.xyz;
-            float place = clamp(lights[slot].distance.y * length(offset) + lights[slot].distance.x, 0.0, 1.0);
-            float entry = clamp(floor(place * 256.0), 0.0, 255.0);
-            distance_factor = table(16 + number, int(entry), place * 256.0 - entry);
-        }
-        float spot = (bits & 2) != 0 ? light_value(6, 8 + number, slot) : 1.0;
-        float d0 = lookups[0].x != 0.0 ? light_value(0, 0, slot) : 1.0;
-        float d1 = lookups[1].x != 0.0 ? light_value(1, 1, slot) : 1.0;
-        float red = lookups[3].x != 0.0 ? light_value(3, 6, slot) : 1.0;
-        vec3 reflection = vec3(red, lookups[4].x != 0.0 ? light_value(4, 5, slot) : red, lookups[5].x != 0.0 ? light_value(5, 4, slot) : red);
-        vec3 specular0 = lights[slot].specular0.rgb * d0;
-        vec3 specular1 = d1 * reflection * lights[slot].specular1.rgb;
-        if (slot == light_config.y - 1 && lookups[2].x != 0.0) {
-            float f = light_value(2, 3, slot);
-            if ((fresnel_bits & 1) != 0) diffuse_sum.a = f;
-            if ((fresnel_bits & 2) != 0) specular_sum.a = f;
-        }
-        float facing = dot(g_light, g_normal);
-        facing = light_flags(slot).y != 0 ? abs(facing) : max(facing, 0.0);
-        float highlights = (fresnel_bits & 4) != 0 && facing == 0.0 ? 0.0 : 1.0;
-        int geometric = light_flags(slot).z;
-        if (geometric != 0) {
-            float squared = dot(half_vector, half_vector);
-            float factor = squared == 0.0 ? 0.0 : min(facing / squared, 1.0);
-            if ((geometric & 1) != 0) specular0 *= factor;
-            if ((geometric & 2) != 0) specular1 *= factor;
-        }
-        bool dark_primary = shadow && (shadow_bits & 4) != 0 && (bits & 4) != 0;
-        bool dark_secondary = shadow && (shadow_bits & 8) != 0 && (bits & 4) != 0;
-        vec3 d = (lights[slot].diffuse.rgb * facing + lights[slot].ambient.rgb) * distance_factor * spot;
-        vec3 s = (specular0 + specular1) * highlights * distance_factor * spot;
-        diffuse_sum.rgb += d * (dark_primary ? shadow_texel.rgb : vec3(1.0));
-        specular_sum.rgb += s * (dark_secondary ? shadow_texel.rgb : vec3(1.0));
-    }
+    light_slot(0, shadow, shadow_bits, shadow_texel, fresnel_bits, diffuse_sum, specular_sum);
+    light_slot(1, shadow, shadow_bits, shadow_texel, fresnel_bits, diffuse_sum, specular_sum);
+    light_slot(2, shadow, shadow_bits, shadow_texel, fresnel_bits, diffuse_sum, specular_sum);
+    light_slot(3, shadow, shadow_bits, shadow_texel, fresnel_bits, diffuse_sum, specular_sum);
+    light_slot(4, shadow, shadow_bits, shadow_texel, fresnel_bits, diffuse_sum, specular_sum);
+    light_slot(5, shadow, shadow_bits, shadow_texel, fresnel_bits, diffuse_sum, specular_sum);
+    light_slot(6, shadow, shadow_bits, shadow_texel, fresnel_bits, diffuse_sum, specular_sum);
+    light_slot(7, shadow, shadow_bits, shadow_texel, fresnel_bits, diffuse_sum, specular_sum);
     if (shadow && (shadow_bits & 16) != 0) {
         if ((fresnel_bits & 1) != 0) diffuse_sum.a *= shadow_texel.a;
         if ((fresnel_bits & 2) != 0) specular_sum.a *= shadow_texel.a;
@@ -373,6 +385,37 @@ vec4 pick(int source) {
     return g_previous;
 }
 
+// One combiner stage, called once per stage with its index written out (see light_slot).
+void tev_stage(int index, inout vec4 next_buffer) {
+    if (stage_ops[index].z == 0) {
+        g_constant = stage_constant[index];
+        ivec4 s = stage_sources[index];
+        int color_op = stage_ops[index].x;
+        int alpha_op = stage_ops[index].y;
+        vec3 rgb0 = color_operand(pick(s.x & 15), s.z & 15);
+        vec3 rgb1 = color_operand(pick((s.x >> 4) & 15), (s.z >> 4) & 15);
+        vec3 rgb2 = color_operand(pick((s.x >> 8) & 15), (s.z >> 8) & 15);
+        float alpha0 = alpha_operand(pick(s.y & 15), s.w & 7);
+        float alpha1 = alpha_operand(pick((s.y >> 4) & 15), (s.w >> 4) & 7);
+        float alpha2 = alpha_operand(pick((s.y >> 8) & 15), (s.w >> 8) & 7);
+        vec4 result;
+        if (color_op == 6 || color_op == 7) {
+            float d = clamp(dot(rgb0 * 2.0 - 1.0, rgb1 * 2.0 - 1.0), 0.0, 1.0);
+            result.rgb = vec3(d);
+        } else {
+            result.rgb = combine3(color_op, rgb0, rgb1, rgb2);
+        }
+        result.a = color_op == 7 ? result.r : combine1(alpha_op, alpha0, alpha1, alpha2);
+        g_previous.rgb = clamp(result.rgb * stage_scale[index].x, 0.0, 1.0);
+        g_previous.a = clamp(result.a * stage_scale[index].y, 0.0, 1.0);
+    }
+    g_buffer = next_buffer;
+    if (index < 4) {
+        if (update_color[min(index, 3)] != 0) next_buffer.rgb = g_previous.rgb; // min: the index is checked even where it cannot be 4 or 5
+        if (update_alpha[min(index, 3)] != 0) next_buffer.a = g_previous.a;
+    }
+}
+
 void main() {
     if (modes.z != 0) discard; // gas shading leaves the buffer as it was
     g_primary = clamp(v_color, 0.0, 1.0);
@@ -396,35 +439,12 @@ void main() {
     g_previous = g_primary;
     g_buffer = vec4(0.0);
     vec4 next_buffer = buffer_color;
-    for (int index = 0; index < 6; ++index) {
-        if (stage_ops[index].z == 0) {
-            g_constant = stage_constant[index];
-            ivec4 s = stage_sources[index];
-            int color_op = stage_ops[index].x;
-            int alpha_op = stage_ops[index].y;
-            vec3 rgb[3];
-            float alpha[3];
-            for (int k = 0; k < 3; ++k) {
-                rgb[k] = color_operand(pick((s.x >> (k * 4)) & 15), (s.z >> (k * 4)) & 15);
-                alpha[k] = alpha_operand(pick((s.y >> (k * 4)) & 15), (s.w >> (k * 4)) & 7);
-            }
-            vec4 result;
-            if (color_op == 6 || color_op == 7) {
-                float d = clamp(dot(rgb[0] * 2.0 - 1.0, rgb[1] * 2.0 - 1.0), 0.0, 1.0);
-                result.rgb = vec3(d);
-            } else {
-                result.rgb = combine3(color_op, rgb[0], rgb[1], rgb[2]);
-            }
-            result.a = color_op == 7 ? result.r : combine1(alpha_op, alpha[0], alpha[1], alpha[2]);
-            g_previous.rgb = clamp(result.rgb * stage_scale[index].x, 0.0, 1.0);
-            g_previous.a = clamp(result.a * stage_scale[index].y, 0.0, 1.0);
-        }
-        g_buffer = next_buffer;
-        if (index < 4) {
-            if (update_color[index] != 0) next_buffer.rgb = g_previous.rgb;
-            if (update_alpha[index] != 0) next_buffer.a = g_previous.a;
-        }
-    }
+    tev_stage(0, next_buffer);
+    tev_stage(1, next_buffer);
+    tev_stage(2, next_buffer);
+    tev_stage(3, next_buffer);
+    tev_stage(4, next_buffer);
+    tev_stage(5, next_buffer);
 
     vec4 result = floor(g_previous * 255.0);
     if (test.x != 0 && !compare(test.y, int(result.a), test.z)) discard;

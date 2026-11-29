@@ -122,7 +122,10 @@ void Process::wake() {
         next_audio_frame_ += kTicksPerSecond * 160 / 32728; // an audio frame: 160 samples at 32728 Hz
         dsp_frame();
     }
-    std::vector<Object*> pulsed;
+    // Scratch kept from call to call: this runs between any two slices of every thread.
+    static thread_local std::vector<Object*> pulsed;
+    static thread_local std::vector<Object*> objects;
+    pulsed.clear();
     for (const std::uint32_t handle : timers_) {
         const auto it = handles_.find(handle);
         if (it == handles_.end()) {
@@ -147,7 +150,7 @@ void Process::wake() {
     std::stable_sort(waiting.begin(), waiting.end(), [](const Thread* a, const Thread* b) { return a->priority < b->priority; });
     for (Thread* t : waiting) {
         if (t->wait == Thread::Wait::Objects) {
-            std::vector<Object*> objects;
+            objects.clear();
             for (const std::uint32_t h : t->wait_handles) {
                 const auto it = handles_.find(h);
                 objects.push_back(it == handles_.end() ? nullptr : &it->second);

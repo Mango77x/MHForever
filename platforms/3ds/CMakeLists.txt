@@ -31,6 +31,7 @@ add_library(mhf_3ds_runtime STATIC
     gpu/pica_raster.cpp
     gpu/pica_proctex.cpp
     gpu/pica_lighting.cpp
+    gpu/work_thread.cpp
 )
 target_include_directories(mhf_3ds_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
 target_link_libraries(mhf_3ds_runtime PUBLIC mhf_3ds_tools ${CMAKE_DL_LIBS} PRIVATE mhf_xxhash)

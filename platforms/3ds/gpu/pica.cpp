@@ -141,7 +141,8 @@ struct Pica::Job {
     std::uint32_t base{};
     std::vector<std::uint32_t> distinct; // the vertices named, in the order they first come
     std::vector<std::uint32_t> order;
-    std::vector<Vertex> vertices;
+    std::vector<Vertex> vertices; // grows only: `vertex_count` of them are this draw's
+    std::size_t vertex_count{};
     std::vector<std::array<Vec4, 16>> shaded; // the vertex shader's outputs, for a geometry shader
     bool geometry{};
     std::atomic<bool> faulted{false};
@@ -198,6 +199,9 @@ void Pica::run_list(std::uint32_t physical, std::uint32_t size) {
     }
     flush_immediate();
     run_jobs();
+    if (backend_ != nullptr) {
+        backend_->end_list();
+    }
 }
 
 void Pica::write(std::uint32_t reg, std::uint32_t value, std::uint32_t mask) {
@@ -293,7 +297,7 @@ void Pica::flush_immediate() {
     run_jobs();
     if (backend_ != nullptr) {
         const TableRows tables = backend_->capture(proctex_, light_tables_, fog_table_);
-        backend_->draw({&regs_, &vertices, &order, false, &tables});
+        backend_->draw({&regs_, &vertices, &order, false, &tables, vertices.size()});
     } else {
         draw_vertices(vertices, order);
     }
@@ -394,18 +398,36 @@ void Pica::draw(bool indexed) {
         }
     }
     job->order.resize(count);
-    std::vector<std::int32_t>& seen = scratch_seen_;
-    seen.assign((indices.empty() ? 0 : *std::max_element(indices.begin(), indices.end())) + 1, -1);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const std::uint32_t index = indices[i];
-        if (seen[index] < 0) {
-            seen[index] = static_cast<std::int32_t>(job->distinct.size());
-            job->distinct.push_back(index);
+    std::uint32_t highest = 0;
+    if (!indexed) { // every vertex once, in order
+        job->distinct.assign(indices.begin(), indices.end());
+        for (std::uint32_t i = 0; i < count; ++i) {
+            job->order[i] = i;
         }
-        job->order[i] = static_cast<std::uint32_t>(seen[index]);
+        highest = count != 0 ? indices[count - 1] : 0;
+    } else {
+        // Each index's place among the distinct ones, valid where its mark is this draw's: the table is never cleared.
+        highest = indices.empty() ? 0 : *std::max_element(indices.begin(), indices.end());
+        if (scratch_seen_.size() <= highest) {
+            scratch_seen_.resize(highest + 1);
+            scratch_marks_.resize(highest + 1, 0);
+        }
+        if (++mark_ == 0) { // after four billion draws
+            std::fill(scratch_marks_.begin(), scratch_marks_.end(), 0u);
+            mark_ = 1;
+        }
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::uint32_t index = indices[i];
+            if (scratch_marks_[index] != mark_) {
+                scratch_marks_[index] = mark_;
+                scratch_seen_[index] = static_cast<std::int32_t>(job->distinct.size());
+                job->distinct.push_back(index);
+            }
+            job->order[i] = static_cast<std::uint32_t>(scratch_seen_[index]);
+        }
     }
     for (Loader& loader : loaders) {
-        const std::size_t last = seen.size() - 1;
+        const std::size_t last = highest;
         loader.data = memory_.span(to_virtual_(base + loader.offset), last * loader.stride + std::min<std::size_t>(loader.size, 256));
     }
     vs_.decode();
@@ -413,14 +435,17 @@ void Pica::draw(bool indexed) {
         gs_.decode();
         job->shaded.resize(job->distinct.size());
         job->vertices.clear(); // the geometry shader's triangles are added to it
-        job->gs = gs_;
+        job->gs.copy_for_run(gs_);
     } else {
-        job->vertices.resize(job->distinct.size());
+        if (job->vertices.size() < job->distinct.size()) {
+            job->vertices.resize(job->distinct.size()); // new room is zeroed, so it only ever grows
+        }
+        job->vertex_count = job->distinct.size();
     }
     job->geometry = geometry;
     job->base = base;
     job->input_template = input_template;
-    job->vs = vs_;
+    job->vs.copy_for_run(vs_);
     job->regs = regs_;
     if (backend_ != nullptr) {
         job->tables = backend_->capture(proctex_, light_tables_, fog_table_);
@@ -551,7 +576,7 @@ void Pica::finish_job(Job& job) {
     const auto send = [&](const std::vector<std::uint32_t>& order, bool list) {
         if (backend_ != nullptr) {
             counters_.triangles += order.size() / 3;
-            backend_->draw({&job.regs, &job.vertices, &order, list, &job.tables});
+            backend_->draw({&job.regs, &job.vertices, &order, list, &job.tables, job.geometry ? job.vertices.size() : job.vertex_count});
         } else {
             draw_vertices(job.vertices, order, list);
         }

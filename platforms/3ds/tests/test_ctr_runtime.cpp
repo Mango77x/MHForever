@@ -6,10 +6,13 @@
 #include "guest_memory.hpp"
 #include "process.hpp"
 #include "screen_layout.hpp"
+#include "work_thread.hpp"
 
 #include "check.hpp"
 
 #include <cmath>
+#include <cstdint>
+#include <thread>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -197,11 +200,56 @@ void test_layouts() {
     MHF_CHECK(near(stacked.top.y1, 0.5f) && near(stacked.bottom.y0, 0.5f) && near(stacked.bottom.x0, 0.1f) && near(stacked.bottom.x1, 0.9f));
 }
 
+// The work thread runs what was recorded in order, with the data copied as it was then, whether it fits a batch or not.
+void test_work_thread() {
+    using mhf::ctr::WorkThread;
+    std::vector<std::uint32_t> seen;
+    std::thread::id worker;
+    {
+        WorkThread work("test");
+        auto* out = &seen;
+        for (std::uint32_t i = 0; i < 200000; ++i) { // many batches' worth
+            work.post([out, i] { out->push_back(i); });
+            work.submit_some();
+        }
+        std::uint32_t values[4] = {7, 8, 9, 10};
+        const std::uint32_t* copied = work.copy(values, 4);
+        values[0] = 99; // changed after recording: the work sees the copy
+        work.post([out, copied] { out->push_back(copied[0] + copied[3]); });
+        // Data larger than a batch goes in a batch of its own.
+        const std::size_t big = WorkThread::kBatchSize * 2;
+        auto* room = static_cast<std::uint8_t*>(work.room(big));
+        for (std::size_t k = 0; k < big; ++k) room[k] = static_cast<std::uint8_t>(k);
+        work.post([out, room, big] {
+            std::uint32_t sum = 0;
+            for (std::size_t k = 0; k < big; k += 4096) sum += room[k] + room[k + 4095];
+            out->push_back(sum);
+        });
+        std::thread::id* where = &worker;
+        work.run_now([where] { *where = std::this_thread::get_id(); });
+        MHF_CHECK(worker != std::this_thread::get_id());
+        MHF_CHECK(seen.size() == 200002);
+        work.post([out] { out->push_back(1); }); // left for the destructor to run
+    }
+    for (std::uint32_t i = 0; i < 200000; ++i) {
+        if (seen[i] != i) {
+            MHF_CHECK(seen[i] == i);
+            break;
+        }
+    }
+    MHF_CHECK(seen[200000] == 17);
+    std::uint32_t expected = 0;
+    for (std::size_t k = 0; k < WorkThread::kBatchSize * 2; k += 4096) expected += static_cast<std::uint8_t>(k) + static_cast<std::uint8_t>(k + 4095);
+    MHF_CHECK(seen[200001] == expected);
+    MHF_CHECK(seen.size() == 200003 && seen.back() == 1);
+}
+
 } // namespace
 
 int main() {
     test_memory();
     test_layouts();
+    test_work_thread();
 
     const auto path = std::filesystem::temp_directory_path() / "mhf_test_ctr_runtime.cci";
     {

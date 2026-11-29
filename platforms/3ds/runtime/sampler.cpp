@@ -11,6 +11,7 @@
 #include <dbghelp.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -29,7 +30,7 @@ struct Sampler::Impl {
         HANDLE thread{};
         std::string name;
         std::unordered_map<std::uint64_t, unsigned> hits;
-        std::unordered_map<std::uint64_t, unsigned> own; // the nearest function of the program itself on the stack
+        std::map<std::array<std::uint64_t, 4>, unsigned> own; // the nearest return addresses inside the program itself
         unsigned samples{};
     };
     std::mutex mutex;
@@ -41,10 +42,12 @@ struct Sampler::Impl {
     std::uint64_t exe_begin{};
     std::uint64_t exe_end{};
 
-    // Walks the stack up to the first return address inside the program (not a system or driver library).
-    std::uint64_t nearest_own(CONTEXT c) const {
-        for (int depth = 0; depth < 48 && c.Rip != 0; ++depth) {
-            if (c.Rip >= exe_begin && c.Rip < exe_end) return c.Rip;
+    // Walks the stack for the first return addresses inside the program (not a system or driver library).
+    std::array<std::uint64_t, 4> nearest_own(CONTEXT c) const {
+        std::array<std::uint64_t, 4> out{};
+        std::size_t found = 0;
+        for (int depth = 0; depth < 48 && c.Rip != 0 && found < out.size(); ++depth) {
+            if (c.Rip >= exe_begin && c.Rip < exe_end) out[found++] = c.Rip;
             DWORD64 base = 0;
             PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(c.Rip, &base, nullptr);
             if (entry == nullptr) {
@@ -56,7 +59,7 @@ struct Sampler::Impl {
                 RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, entry, &c, &data, &frame, nullptr);
             }
         }
-        return 0;
+        return out;
     }
 
     void run() {
@@ -75,7 +78,7 @@ struct Sampler::Impl {
                     context.ContextFlags = CONTEXT_FULL;
                     // Nothing that allocates while the thread is stopped: it may hold the heap's lock.
                     const bool got = GetThreadContext(t.thread, &context) != 0;
-                    const std::uint64_t own = got ? nearest_own(context) : 0;
+                    const std::array<std::uint64_t, 4> own = got ? nearest_own(context) : std::array<std::uint64_t, 4>{};
                     ResumeThread(t.thread);
                     if (got) {
                         ++t.hits[context.Rip];
@@ -152,13 +155,26 @@ void Sampler::report(int top) {
         }
         auto& owner = owners[t.name + ", by the program's own function underneath"];
         owner.first += t.samples;
-        for (const auto& [address, hits] : t.own) {
-            char buffer[sizeof(SYMBOL_INFO) + 256]{};
-            auto* symbol = reinterpret_cast<SYMBOL_INFO*>(buffer);
-            symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-            symbol->MaxNameLen = 255;
-            DWORD64 displacement = 0;
-            owner.second[address != 0 && SymFromAddr(process, address, &displacement, symbol) ? symbol->Name : "[none]"] += hits;
+        // The runtime library and the standard containers are passed over for the function that called them.
+        const auto helper = [](const std::string& name) {
+            return name.rfind("std::", 0) == 0 || name.rfind("memcpy", 0) == 0 || name.rfind("memset", 0) == 0 || name.rfind("memmove", 0) == 0 ||
+                   name.rfind("_malloc", 0) == 0 || name.rfind("_free", 0) == 0 || name == "malloc" || name == "free" ||
+                   name.rfind("operator new", 0) == 0 || name.rfind("operator delete", 0) == 0 || name.rfind("_Cnd_", 0) == 0 ||
+                   name.rfind("_Mtx_", 0) == 0 || name.rfind("mtx_", 0) == 0 || name.rfind("__security", 0) == 0;
+        };
+        for (const auto& [addresses, hits] : t.own) {
+            std::string chosen = "[none]";
+            for (const std::uint64_t address : addresses) {
+                char buffer[sizeof(SYMBOL_INFO) + 256]{};
+                auto* symbol = reinterpret_cast<SYMBOL_INFO*>(buffer);
+                symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+                symbol->MaxNameLen = 255;
+                DWORD64 displacement = 0;
+                if (address == 0 || !SymFromAddr(process, address, &displacement, symbol)) break;
+                chosen = symbol->Name;
+                if (!helper(chosen)) break;
+            }
+            owner.second[chosen] += hits;
         }
     }
     kinds.insert(owners.begin(), owners.end());

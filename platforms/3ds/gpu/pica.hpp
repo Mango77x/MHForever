@@ -51,6 +51,7 @@ public:
         Operand a, b, c;
         std::uint8_t dest{};
         std::uint8_t mask{};
+        std::uint32_t word{}; // the instruction itself, so that a copy made to run needs no program of its own
     };
 
     // One shader unit: its program, operand descriptors and uniforms (pica_shader.cpp).
@@ -71,6 +72,9 @@ public:
 
         // Before running, once the program and descriptors are in.
         void decode();
+        // What running needs, from a unit that has decoded: the uniforms and the decoded program, not the program's
+        // words or descriptors, which a draw waiting for its vertices would copy for nothing.
+        void copy_for_run(const ShaderUnit& from);
         void upload_float(std::uint32_t word);
         void configure(std::uint32_t offset, std::uint32_t value); // a write to the unit's block of registers
         // Runs the program over `input`, leaving the output registers in `output`. A geometry shader also fills
@@ -179,6 +183,7 @@ public:
         const std::vector<std::uint32_t>* order;
         bool list; // three at a time, whatever the registers' topology says
         const TableRows* tables;
+        std::size_t vertex_count; // the first ones of `vertices`: a vector kept from draw to draw may hold more
     };
 
     // A display transfer: a picture from tiled to linear rows.
@@ -193,6 +198,8 @@ public:
     public:
         virtual ~Backend() = default;
         virtual void begin_list() = 0;
+        // The list ran to its end: what it drew can go out.
+        virtual void end_list() {}
         // Takes the tables as a draw finds them.
         virtual TableRows capture(ProcTex& proctex, LightTables& lights, FogTable& fog) = 0;
         virtual void draw(const DrawInput& input) = 0;
@@ -259,6 +266,8 @@ private:
     std::vector<std::unique_ptr<Job>> spare_jobs_; // sent already, kept for their vectors' room
     std::vector<std::uint32_t> scratch_indices_;
     std::vector<std::int32_t> scratch_seen_;
+    std::vector<std::uint32_t> scratch_marks_; // whose draw each entry of scratch_seen_ is
+    std::uint32_t mark_{};
     ProcTex proctex_;
     LightTables light_tables_;
     FogTable fog_table_;

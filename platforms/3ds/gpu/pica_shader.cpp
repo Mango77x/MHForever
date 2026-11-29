@@ -27,6 +27,8 @@ namespace mhf::ctr {
 
 namespace {
 
+constexpr std::size_t kProgramWords = 512; // a unit's program memory
+
 #if defined(MHF_SHADER_VECTOR)
 bool has_ssse3() {
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -191,6 +193,14 @@ Pica::Operand operand_of(std::uint32_t reg, std::uint32_t index, std::uint32_t d
 
 } // namespace
 
+void Pica::ShaderUnit::copy_for_run(const ShaderUnit& from) {
+    floats = from.floats;
+    integers = from.integers;
+    bools = from.bools;
+    entry = from.entry;
+    decoded = from.decoded;
+}
+
 void Pica::ShaderUnit::decode() {
     if (decoded != nullptr) {
         return;
@@ -207,6 +217,7 @@ void Pica::ShaderUnit::decode() {
         const std::uint32_t word = program[pc];
         const std::uint32_t op = word >> 26;
         Decoded& out = (*table)[pc];
+        out.word = word;
         if (op >= 0x30) { // mad: the third source is the wide one in the inverted form
             const bool inverted = op < 0x38;
             const std::uint32_t d = descriptors[word & 0x1F];
@@ -251,7 +262,6 @@ void run_vector(const Pica::ShaderUnit& unit, const std::array<Vec4, 16>& input,
     int depth = 0;
     std::uint32_t pc = unit.entry;
     const Pica::Decoded* const code = unit.decoded->data();
-    const auto& program = unit.program;
     const float* const files[3] = {input[0].data(), temp[0].data(), unit.floats[0].data()};
     const __m128 one = _mm_set1_ps(1.0f);
 
@@ -324,10 +334,10 @@ void run_vector(const Pica::ShaderUnit& unit, const std::array<Vec4, 16>& input,
                 pc = top.start;
             }
         }
-        if (pc >= program.size()) {
+        if (pc >= kProgramWords) {
             return;
         }
-        const std::uint32_t word = program[pc];
+        const std::uint32_t word = code[pc].word;
         const std::uint32_t op = word >> 26;
         std::uint32_t next = pc + 1;
         if (op >= 0x30) {
@@ -661,10 +671,10 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
                 pc = top.start;
             }
         }
-        if (pc >= program.size()) {
+        if (pc >= kProgramWords) {
             break;
         }
-        const std::uint32_t word = program[pc];
+        const std::uint32_t word = code[pc].word;
         const std::uint32_t op = word >> 26;
         std::uint32_t next = pc + 1;
         if (op >= 0x30) {
@@ -900,10 +910,10 @@ void Pica::ShaderUnit::run_scalar(const std::array<Vec4, 16>& input, std::array<
                 pc = top.start;
             }
         }
-        if (pc >= program.size()) {
+        if (pc >= kProgramWords) {
             return;
         }
-        const std::uint32_t word = program[pc];
+        const std::uint32_t word = code[pc].word;
         const std::uint32_t op = word >> 26;
         std::uint32_t next = pc + 1;
         if (op >= 0x30) { // mad: the third source is the wide one in the inverted form
