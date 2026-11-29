@@ -203,7 +203,7 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
 `CodeLibrary::replace` for virtual functions, which the title reaches through our lookup.
 - **No second eye, no dither grid** (`9f53c6a`): the renderer's settings word has a stereo bit that drew the top screen
   twice even with nothing to show the second picture on, and dither bits that a larger picture shows as a grid; both
-  are cleared every frame (`MHF_STEREO=1`, `MHF_DITHER=1` keep them). The whole sandship script at 2x: 125 -> 193 fps
+  are cleared every frame (`--stereo`, `--dither` keep them). The whole sandship script at 2x: 125 -> 193 fps
   on average, 83 -> 149 at its slowest (the Dah'ren's arrival).
 - **The quest HUD on one screen** (`ceff3d0`): the HUD's panel types per slot and its state are read every frame. While
   hunting, the `top` and `top-corner` layouts show the map panel and the target camera panel alone in a corner of the
@@ -214,7 +214,7 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   through their virtual `getProjMatrix` and stretches the top screen; the layouts (HUD, menus, dialogs) are drawn
   narrower by the same factor in the copy of their vertex shader's uniforms (`Pica::set_vertex_patch`), so they keep
   their proportions, centred. Not done: moving the HUD's sides to the edges, as MH4UltimateDC does.
-- **Screen filters** (`193fc97`): `MHF_FILTERS_OFF=bloom,dof,motion_blur,radial_blur,haze`.
+- **Screen filters** (`193fc97`): `--filters-off bloom,dof,motion_blur,radial_blur,haze`.
 - **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps
   its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). Not done: MH4UltimateDC's fix for a race when a
   quest starts above 60 fps (a hook on a function the title calls directly).

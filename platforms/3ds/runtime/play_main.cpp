@@ -14,6 +14,13 @@
 // and to compare pictures and sound: --wav keeps the sound in a file, --cushion sets how many milliseconds of sound wait
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
 // --press-a holds A for 10 frames every so many.
+//
+// Monster Hunter 4 Ultimate (European 1.0, games/mh4u): --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n>
+// above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
+// motion_blur, radial_blur, haze); --dither and --stereo keep the dither pattern and the second eye's picture, which
+// are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
+// a frame, right button held, to turn the camera at full speed (12). F kicks, T works the target camera (the left and
+// right stick clicks on a controller).
 
 #include "code_library.hpp"
 #include "ctr_image.hpp"
@@ -185,6 +192,11 @@ int main(int argc, char** argv) {
     mhf::ctr::ScreenLayout layout = mhf::ctr::ScreenLayout::Stacked;
     float top_aspect = mhf::ctr::kTopAspect; // --widescreen: MH4U's top screen as wide as this (width over height)
     int fps = 0;                             // --fps: MH4U's frames a second above 60, with the screens refreshed as often
+    std::string filters_off = std::getenv("MHF_FILTERS_OFF") != nullptr ? std::getenv("MHF_FILTERS_OFF") : "";
+    bool keep_dither = std::getenv("MHF_DITHER") != nullptr && std::string(std::getenv("MHF_DITHER")) == "1";
+    bool keep_stereo = std::getenv("MHF_STEREO") != nullptr && std::string(std::getenv("MHF_STEREO")) == "1";
+    bool no_quest_hud = std::getenv("MHF_QUEST_HUD") != nullptr && std::string(std::getenv("MHF_QUEST_HUD")) == "0";
+    double mouse_full = std::getenv("MHF_MOUSE_CAMERA") != nullptr ? std::max(1.0, std::atof(std::getenv("MHF_MOUSE_CAMERA"))) : 12.0;
     std::string window_dump; // the window as shown at the end of a run with --frames, for developers
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -217,6 +229,16 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side\n");
                 return 2;
             }
+        } else if (arg == "--filters-off" && i + 1 < argc) {
+            filters_off = argv[++i];
+        } else if (arg == "--dither") {
+            keep_dither = true;
+        } else if (arg == "--stereo") {
+            keep_stereo = true;
+        } else if (arg == "--no-quest-hud") {
+            no_quest_hud = true;
+        } else if (arg == "--mouse-camera" && i + 1 < argc) {
+            mouse_full = std::max(1.0, std::atof(argv[++i]));
         } else if (arg == "--fps" && i + 1 < argc) {
             fps = std::clamp(std::atoi(argv[++i]), 0, 240);
         } else if (arg == "--widescreen" && i + 1 < argc) {
@@ -264,8 +286,7 @@ int main(int argc, char** argv) {
             process.set_refresh_rate(fps);
             frame_rate.cap = static_cast<float>(fps);
         }
-        // MHF_FILTERS_OFF="bloom,dof,motion_blur,radial_blur,haze" leaves those screen filters of MH4U out.
-        if (is_mh4u_eu && std::getenv("MHF_FILTERS_OFF") != nullptr) mhf::mh4u::ScreenFilters::without(std::getenv("MHF_FILTERS_OFF")).install(code);
+        if (is_mh4u_eu && !filters_off.empty()) mhf::mh4u::ScreenFilters::without(filters_off).install(code);
         mhf::ctr::layout_size(layout, options.width, options.height, top_aspect);
         options.scale = scale;
         options.hidden = hidden;
@@ -334,22 +355,24 @@ int main(int argc, char** argv) {
             }
         }
         // Monster Hunter 4 Ultimate's quest HUD (European 1.0 only, whose addresses quest_hud.hpp holds): the map and the
-        // target camera beside the top screen while hunting, the kick and the target camera on keys. MHF_QUEST_HUD=0 turns
-        // it off; MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
-        const bool quest_hud_on = is_mh4u_eu &&
-                                  !(std::getenv("MHF_QUEST_HUD") != nullptr && std::string(std::getenv("MHF_QUEST_HUD")) == "0");
+        // target camera beside the top screen while hunting (--no-quest-hud keeps the whole touch screen), the kick and the
+        // target camera on keys. MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
+        const bool quest_hud_on = is_mh4u_eu && !no_quest_hud;
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
         mhf::mh4u::QuestHud quest_hud;
-        // MH4U's dither pattern and its second eye's picture, off unless MHF_DITHER=1 or MHF_STEREO=1.
+        // MH4U's dither pattern and its second eye's picture, off unless --dither or --stereo.
         mhf::mh4u::RenderSettings render_settings;
-        render_settings.dither = std::getenv("MHF_DITHER") != nullptr && std::string(std::getenv("MHF_DITHER")) == "1";
-        render_settings.stereo = std::getenv("MHF_STEREO") != nullptr && std::string(std::getenv("MHF_STEREO")) == "1";
+        render_settings.dither = keep_dither;
+        render_settings.stereo = keep_stereo;
+        if (const char* c = std::getenv("MHF_RENDER_CLEAR")) render_settings.also_clear = static_cast<std::uint32_t>(std::strtoul(c, nullptr, 16));
         mhf::mh4u::QuestHud::State quest{};
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
-            if (quest_hud_on) {
+            if (is_mh4u_eu) {
                 render_settings.apply(process.memory());
                 if (fps > 60) frame_rate.apply(process.memory());
+            }
+            if (quest_hud_on) {
                 const auto before = quest;
                 quest = quest_hud.update(process.memory());
                 if (quest_hud_trace && (before.show != quest.show || before.has_map != quest.has_map || before.map.x != quest.map.x ||
@@ -469,8 +492,7 @@ int main(int argc, char** argv) {
         bool touching = false;
         bool target_held = false;
         // MH4U's camera with the mouse: held right button, the mouse's motion turns it as the C-stick does, full speed
-        // at MHF_MOUSE_CAMERA pointer units a frame (12 unless set).
-        const double mouse_full = std::getenv("MHF_MOUSE_CAMERA") != nullptr ? std::max(1.0, std::atof(std::getenv("MHF_MOUSE_CAMERA"))) : 12.0;
+        // at --mouse-camera pointer units a frame (12 unless set).
         bool mouse_looking = false;
         double mouse_last_x = 0;
         double mouse_last_y = 0;
@@ -481,7 +503,7 @@ int main(int argc, char** argv) {
             process.input.circle_y = -pad.left_y;
             process.input.c_stick_x = pad.right_x;
             process.input.c_stick_y = -pad.right_y;
-            if (quest_hud_on && !hidden) {
+            if (is_mh4u_eu && !hidden) {
                 const bool right_held = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
                 if (right_held != mouse_looking) {
                     mouse_looking = right_held;
@@ -547,7 +569,7 @@ int main(int argc, char** argv) {
                 }
             }
             process.input.touching = touching;
-            if (quest_hud_on) {
+            if (is_mh4u_eu) {
                 // The kick (F, or a click of the left stick) and the target camera (T, or the right stick), which only
                 // the touch screen's panels give on the console.
                 bool kick = keys != nullptr && keys[SDL_SCANCODE_F];

@@ -131,9 +131,10 @@ private:
 struct RenderSettings {
     bool dither = false;
     bool stereo = false;
+    std::uint32_t also_clear = 0; // more bits to clear, for developers (MHF_RENDER_CLEAR)
 
     void apply(ctr::GuestMemory& memory) const {
-        const std::uint32_t clear = (dither ? 0 : kDither) | (stereo ? 0 : kStereo);
+        const std::uint32_t clear = (dither ? 0 : kDither) | (stereo ? 0 : kStereo) | also_clear;
         if (clear == 0) return;
         try {
             const std::uint32_t render = memory.read32(kRenderPointer);
