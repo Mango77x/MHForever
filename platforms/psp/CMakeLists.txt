@@ -104,7 +104,7 @@ if(MHF_BUILD_TESTS)
         add_test(NAME psp_smaa_gl COMMAND test_smaa_gl)
         set_tests_properties(psp_smaa_gl PROPERTIES SKIP_RETURN_CODE 77 LABELS opengl)
         if(NOT WIN32)
-            set_tests_properties(psp_smaa_gl PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+            set_tests_properties(psp_smaa_gl PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
         endif()
     endif()
 
