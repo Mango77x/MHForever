@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -467,6 +468,12 @@ int main(int argc, char** argv) {
         mhf::ctr::ScreenPlacement placement = mhf::ctr::place_screens(layout, 400, 480, mhf::ctr::ScreenCorner::BottomRight, top_aspect);
         bool touching = false;
         bool target_held = false;
+        // MH4U's camera with the mouse: held right button, the mouse's motion turns it as the C-stick does, full speed
+        // at MHF_MOUSE_CAMERA pointer units a frame (12 unless set).
+        const double mouse_full = std::getenv("MHF_MOUSE_CAMERA") != nullptr ? std::max(1.0, std::atof(std::getenv("MHF_MOUSE_CAMERA"))) : 12.0;
+        bool mouse_looking = false;
+        double mouse_last_x = 0;
+        double mouse_last_y = 0;
         while (host.poll()) {
             const auto pad = host.input();
             process.input.buttons = buttons(pad);
@@ -474,6 +481,25 @@ int main(int argc, char** argv) {
             process.input.circle_y = -pad.left_y;
             process.input.c_stick_x = pad.right_x;
             process.input.c_stick_y = -pad.right_y;
+            if (quest_hud_on && !hidden) {
+                const bool right_held = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
+                if (right_held != mouse_looking) {
+                    mouse_looking = right_held;
+                    host.set_relative_mouse(right_held);
+                    host.mouse_motion(mouse_last_x, mouse_last_y);
+                }
+                if (mouse_looking) {
+                    double mx = 0;
+                    double my = 0;
+                    host.mouse_motion(mx, my);
+                    const float sx = static_cast<float>(std::clamp((mx - mouse_last_x) / mouse_full, -1.0, 1.0));
+                    const float sy = static_cast<float>(std::clamp(-(my - mouse_last_y) / mouse_full, -1.0, 1.0));
+                    mouse_last_x = mx;
+                    mouse_last_y = my;
+                    if (std::fabs(sx) > std::fabs(process.input.c_stick_x)) process.input.c_stick_x = sx;
+                    if (std::fabs(sy) > std::fabs(process.input.c_stick_y)) process.input.c_stick_y = sy;
+                }
+            }
             // F9 moves to the next layout of the screens.
             const bool* keys = SDL_GetKeyboardState(nullptr);
             const bool f9 = keys != nullptr && keys[SDL_SCANCODE_F9];
