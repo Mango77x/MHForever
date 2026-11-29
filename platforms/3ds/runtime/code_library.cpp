@@ -110,7 +110,20 @@ CodeLibrary::~CodeLibrary() {
     }
 }
 
+recomp::Code CodeLibrary::replace(std::uint32_t address, recomp::Code code) {
+    const recomp::Code original = search(address);
+    replaced_.emplace_back(address, code);
+    std::fill(found_.begin(), found_.end(), Found{});
+    return original;
+}
+
 recomp::Code CodeLibrary::search(std::uint32_t address) const {
+    for (const auto& [at, code] : replaced_) {
+        if (at == address) {
+            found_[(address >> 1) & (kFoundSlots - 1)] = {address, code};
+            return code;
+        }
+    }
     std::uint32_t low = 0;
     std::uint32_t high = tables_.entry_count;
     while (low < high) {

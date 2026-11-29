@@ -44,6 +44,11 @@ public:
         return found.address == address ? found.code : search(address);
     }
 
+    // Runs `code` instead of the function at `address` wherever the title reaches it through a register (a virtual
+    // call, a pointer to a function), and returns the recompiled function it replaces, or null when there is none.
+    // Calls the generated code makes directly still reach the original. For a title's enhancements (games/).
+    recomp::Code replace(std::uint32_t address, recomp::Code code);
+
     // Hashes the executable's code in memory against what each function was made from, and marks the functions
     // whose bytes differ so they never run. Returns how many are stale (0 when the code matches the title exactly).
     std::uint32_t check(const GuestMemory& memory);
@@ -59,6 +64,7 @@ private:
 
     [[nodiscard]] recomp::Code search(std::uint32_t address) const;
 
+    std::vector<std::pair<std::uint32_t, recomp::Code>> replaced_;
     Tables tables_;
     void* handle_{}; // the loaded library, when there is one
     mutable std::vector<Found> found_ = std::vector<Found>(kFoundSlots);

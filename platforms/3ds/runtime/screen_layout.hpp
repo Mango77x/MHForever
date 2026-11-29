@@ -64,19 +64,25 @@ inline bool parse_layout(const std::string& name, ScreenLayout& out) {
     return false;
 }
 
+// The top screen's own shape; a title made wider (MH4U's widescreen) shows it as wide as the window asks.
+inline constexpr float kTopAspect = 400.0f / 240.0f;
+
 // The size in the console's pixels that a layout shows, for the window's first size.
-inline void layout_size(ScreenLayout layout, int& width, int& height) {
+inline void layout_size(ScreenLayout layout, int& width, int& height, float top_aspect = kTopAspect) {
+    const int top = static_cast<int>(240.0f * top_aspect + 0.5f);
     switch (layout) {
-    case ScreenLayout::Stacked: width = 400; height = 480; return;
+    case ScreenLayout::Stacked: width = top; height = 480; return;
     case ScreenLayout::BottomMain: width = 320; height = 240; return;
-    case ScreenLayout::SideBySide: width = 720; height = 240; return;
-    default: width = 400; height = 240; return;
+    case ScreenLayout::SideBySide: width = top + 320; height = 240; return;
+    default: width = top; height = 240; return;
     }
 }
 
 // Where each screen goes in a window of `width` x `height` pixels.
 // `corner` is where the small screen of TopCorner and BottomMain goes.
-inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height, ScreenCorner corner = ScreenCorner::BottomRight) {
+// `top_aspect` is the top screen's shape (width over height).
+inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height, ScreenCorner corner = ScreenCorner::BottomRight,
+                                     float top_aspect = kTopAspect) {
     const float w = static_cast<float>(std::max(width, 1));
     const float h = static_cast<float>(std::max(height, 1));
     // The largest rectangle of `aspect` (width over height, in pixels) centred in the window.
@@ -102,14 +108,15 @@ inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height,
         const float y = lower ? main.y1 * h - ch : main.y0 * h;
         return ScreenRect{x / w, y / h, (x + cw) / w, (y + ch) / h, true};
     };
-    constexpr float kTop = 400.0f / 240.0f;
+    const float kTop = top_aspect;
+    const float top_w = 240.0f * top_aspect; // the top screen's width, in the bottom screen's pixels
     constexpr float kBottom = 320.0f / 240.0f;
     ScreenPlacement p;
     switch (layout) {
     case ScreenLayout::Stacked: {
-        const ScreenRect all = fit(400.0f / 480.0f);
+        const ScreenRect all = fit(top_w / 480.0f);
         const float mid = (all.y0 + all.y1) / 2;
-        const float inset = (all.x1 - all.x0) * 40.0f / 400.0f;
+        const float inset = (all.x1 - all.x0) * (top_w - 320.0f) / 2 / top_w;
         p.top = {all.x0, all.y0, all.x1, mid, true};
         p.bottom = {all.x0 + inset, mid, all.x1 - inset, all.y1, true};
         break;
@@ -127,8 +134,8 @@ inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height,
         p.bottom_first = true;
         break;
     case ScreenLayout::SideBySide: {
-        const ScreenRect all = fit(720.0f / 240.0f);
-        const float split = all.x0 + (all.x1 - all.x0) * 400.0f / 720.0f;
+        const ScreenRect all = fit((top_w + 320.0f) / 240.0f);
+        const float split = all.x0 + (all.x1 - all.x0) * top_w / (top_w + 320.0f);
         p.top = {all.x0, all.y0, split, all.y1, true};
         p.bottom = {split, all.y0, all.x1, all.y1, true};
         break;

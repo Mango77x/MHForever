@@ -21,6 +21,7 @@
 #include "pica_gl.hpp"
 #include "process.hpp"
 #include "quest_hud.hpp"
+#include "widescreen.hpp"
 #include "sampler.hpp"
 #include "screen_layout.hpp"
 
@@ -179,6 +180,7 @@ int main(int argc, char** argv) {
     int cushion_ms = 100;
     std::vector<ScriptStep> script;
     mhf::ctr::ScreenLayout layout = mhf::ctr::ScreenLayout::Stacked;
+    float top_aspect = mhf::ctr::kTopAspect; // --widescreen: MH4U's top screen as wide as this (width over height)
     std::string window_dump; // the window as shown at the end of a run with --frames, for developers
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -211,6 +213,17 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side\n");
                 return 2;
             }
+        } else if (arg == "--widescreen" && i + 1 < argc) {
+            // "16:9", "21:9", "32:9"...: the top screen's shape.
+            const std::string shape = argv[++i];
+            const auto colon = shape.find(':');
+            const float w = std::strtof(shape.c_str(), nullptr);
+            const float h = colon != std::string::npos ? std::strtof(shape.c_str() + colon + 1, nullptr) : 0;
+            if (w <= 0 || h <= 0 || w / h < 1.0f || w / h > 4.0f) {
+                std::fprintf(stderr, "--widescreen takes a shape such as 16:9\n");
+                return 2;
+            }
+            top_aspect = w / h;
         } else if (arg == "--window-dump" && i + 1 < argc) {
             window_dump = argv[++i];
         } else if (arg == "--script" && i + 1 < argc) {
@@ -237,7 +250,10 @@ int main(int argc, char** argv) {
 
         mhf::host::HostOptions options;
         options.title = "MHForever - 3DS runtime";
-        mhf::ctr::layout_size(layout, options.width, options.height);
+        const bool is_mh4u_eu = image.program_id() == 0x0004000000126100ull; // the only copy whose addresses games/mh4u has
+        if (!is_mh4u_eu) top_aspect = mhf::ctr::kTopAspect;
+        if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), top_aspect);
+        mhf::ctr::layout_size(layout, options.width, options.height, top_aspect);
         options.scale = scale;
         options.hidden = hidden;
         options.opengl = !software;
@@ -307,7 +323,7 @@ int main(int argc, char** argv) {
         // Monster Hunter 4 Ultimate's quest HUD (European 1.0 only, whose addresses quest_hud.hpp holds): the map and the
         // target camera beside the top screen while hunting, the kick and the target camera on keys. MHF_QUEST_HUD=0 turns
         // it off; MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
-        const bool quest_hud_on = image.program_id() == 0x0004000000126100ull &&
+        const bool quest_hud_on = is_mh4u_eu &&
                                   !(std::getenv("MHF_QUEST_HUD") != nullptr && std::string(std::getenv("MHF_QUEST_HUD")) == "0");
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
         mhf::mh4u::QuestHud quest_hud;
@@ -435,7 +451,7 @@ int main(int argc, char** argv) {
         bool f9_held = false;
         bool f10_held = false;
         mhf::ctr::ScreenCorner corner = mhf::ctr::ScreenCorner::BottomRight;
-        mhf::ctr::ScreenPlacement placement = mhf::ctr::place_screens(layout, 400, 480);
+        mhf::ctr::ScreenPlacement placement = mhf::ctr::place_screens(layout, 400, 480, mhf::ctr::ScreenCorner::BottomRight, top_aspect);
         bool touching = false;
         bool target_held = false;
         while (host.poll()) {
@@ -463,7 +479,7 @@ int main(int argc, char** argv) {
             int window_width = 0;
             int window_height = 0;
             host.window_pixel_size(window_width, window_height);
-            placement = mhf::ctr::place_screens(layout, window_width, window_height, corner);
+            placement = mhf::ctr::place_screens(layout, window_width, window_height, corner, top_aspect);
             // While hunting, the layouts that put the top screen first show the quest's map and target camera beside
             // it instead of the whole touch screen, and the whole touch screen for the quest menu and the big panels.
             if (quest_hud_on && (layout == mhf::ctr::ScreenLayout::TopOnly || layout == mhf::ctr::ScreenLayout::TopCorner)) {
@@ -476,7 +492,7 @@ int main(int argc, char** argv) {
                     placement.bottom.shown = false;
                     mhf::ctr::add_views(placement, parts, count, window_width, window_height, corner == mhf::ctr::ScreenCorner::BottomRight ? mhf::ctr::ScreenCorner::TopRight : corner);
                 } else if (quest.show == Show::Whole && layout == mhf::ctr::ScreenLayout::TopOnly) {
-                    placement = mhf::ctr::place_screens(mhf::ctr::ScreenLayout::TopCorner, window_width, window_height, corner);
+                    placement = mhf::ctr::place_screens(mhf::ctr::ScreenLayout::TopCorner, window_width, window_height, corner, top_aspect);
                 }
             }
             for (const auto& e : host.take_mouse_events()) {
