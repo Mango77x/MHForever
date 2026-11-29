@@ -35,6 +35,7 @@ struct Sampler::Impl {
     std::mutex mutex;
     std::vector<Target> targets;
     std::atomic<bool> stop{false};
+    std::atomic<bool> active{true};
     std::thread worker;
 
     std::uint64_t exe_begin{};
@@ -68,6 +69,7 @@ struct Sampler::Impl {
             {
                 std::lock_guard lock(mutex);
                 for (Target& t : targets) {
+                    if (!active) break;
                     if (SuspendThread(t.thread) == static_cast<DWORD>(-1)) continue;
                     CONTEXT context{};
                     context.ContextFlags = CONTEXT_FULL;
@@ -95,6 +97,8 @@ Sampler::~Sampler() {
     if (impl_->worker.joinable()) impl_->worker.join();
     for (auto& t : impl_->targets) CloseHandle(t.thread);
 }
+
+void Sampler::set_active(bool on) { impl_->active = on; }
 
 void Sampler::add_this_thread(const std::string& name) {
     HANDLE handle{};
@@ -125,6 +129,14 @@ void Sampler::report(int top) {
             std::string name;
             if (SymFromAddr(process, address, &displacement, symbol)) {
                 name = symbol->Name;
+                // MHF_SAMPLE_LINES names functions (a part of the name) whose samples are told apart by source line.
+                const char* lines = std::getenv("MHF_SAMPLE_LINES");
+                IMAGEHLP_LINE64 line{};
+                line.SizeOfStruct = sizeof line;
+                DWORD column = 0;
+                if (lines != nullptr && name.find(lines) != std::string::npos && SymGetLineFromAddr64(process, address, &column, &line)) {
+                    name += " line " + std::to_string(line.LineNumber);
+                }
             } else {
                 HMODULE module{};
                 char path[MAX_PATH]{};
@@ -178,6 +190,7 @@ struct Sampler::Impl {};
 Sampler::Sampler() = default;
 Sampler::~Sampler() = default;
 void Sampler::add_this_thread(const std::string&) {}
+void Sampler::set_active(bool) {}
 void Sampler::report(int) {}
 Sampler* global_sampler() { return nullptr; }
 } // namespace mhf::ctr

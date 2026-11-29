@@ -456,6 +456,313 @@ void run_vector(const Pica::ShaderUnit& unit, const std::array<Vec4, 16>& input,
 } // namespace
 #endif
 
+
+#if defined(MHF_SHADER_VECTOR)
+namespace {
+
+// Four vertices' registers, a vector per component: lane i is vertex i.
+struct Soa {
+    __m128 c[4];
+};
+
+Soa transpose_in(const Pica::ShaderUnit::Registers4& r, std::size_t reg) {
+    __m128 a = _mm_loadu_ps(r[0][reg].data());
+    __m128 b = _mm_loadu_ps(r[1][reg].data());
+    __m128 c = _mm_loadu_ps(r[2][reg].data());
+    __m128 d = _mm_loadu_ps(r[3][reg].data());
+    _MM_TRANSPOSE4_PS(a, b, c, d);
+    return {{a, b, c, d}};
+}
+
+void transpose_out(const Soa& s, Pica::ShaderUnit::Registers4& r, std::size_t reg) {
+    __m128 a = s.c[0], b = s.c[1], c = s.c[2], d = s.c[3];
+    _MM_TRANSPOSE4_PS(a, b, c, d);
+    _mm_storeu_ps(r[0][reg].data(), a);
+    _mm_storeu_ps(r[1][reg].data(), b);
+    _mm_storeu_ps(r[2][reg].data(), c);
+    _mm_storeu_ps(r[3][reg].data(), d);
+}
+
+// The lanes where `v` is below zero go to zero, as std::max(v, 0.0f) does, NaN and -0 included.
+inline __m128 max0(__m128 v) { return _mm_andnot_ps(_mm_cmplt_ps(v, _mm_setzero_ps()), v); }
+inline __m128 pick(__m128 mask, __m128 yes, __m128 no) { return _mm_or_ps(_mm_and_ps(mask, yes), _mm_andnot_ps(mask, no)); }
+
+__m128 compare4(std::uint32_t mode, __m128 a, __m128 b) {
+    switch (mode) {
+    case 0: return _mm_cmpeq_ps(a, b);
+    case 1: return _mm_cmpneq_ps(a, b);
+    case 2: return _mm_cmplt_ps(a, b);
+    case 3: return _mm_cmple_ps(a, b);
+    case 4: return _mm_cmpgt_ps(a, b);
+    case 5: return _mm_cmpge_ps(a, b);
+    default: return _mm_castsi128_ps(_mm_set1_epi32(-1));
+    }
+}
+
+template <typename F> __m128 per_lane(__m128 v, F f) {
+    alignas(16) float x[4];
+    _mm_store_ps(x, v);
+    return _mm_setr_ps(f(x[0]), f(x[1]), f(x[2]), f(x[3]));
+}
+
+} // namespace
+
+bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const {
+    if (!kVector) {
+        return false;
+    }
+    Soa in[16];
+    Soa temp[16];
+    Soa out[16];
+    const __m128 zero = _mm_setzero_ps();
+    const __m128 one = _mm_set1_ps(1.0f);
+    for (std::size_t r = 0; r < 16; ++r) {
+        in[r] = transpose_in(input4, r);
+        temp[r] = {{zero, zero, zero, one}};
+        out[r] = {{zero, zero, zero, zero}};
+    }
+    __m128i address01[2] = {_mm_setzero_si128(), _mm_setzero_si128()}; // a0 and a1, per lane
+    std::int32_t loop_address = 0;                                     // aL, the same for every lane
+    __m128 condition[2] = {zero, zero};                                // per lane
+    Block blocks[16];
+    int depth = 0;
+    std::uint32_t pc = entry;
+    const Decoded* const code = decoded->data();
+
+    // An operand's four components; a swizzle only picks which vectors.
+    const auto operand = [&](const Operand& o) {
+        Soa v;
+        if (o.file == 2) {
+            const std::uint32_t mode = o.relative;
+            if (mode == 0 || mode == 3) { // the same uniform for every lane
+                const std::int32_t u = static_cast<std::int32_t>(o.index) + (mode == 3 ? loop_address : 0);
+                if (u < 0 || u >= 96) {
+                    return Soa{{zero, zero, zero, zero}};
+                }
+                const Vec4& f = floats[static_cast<std::size_t>(u)];
+                for (int k = 0; k < 4; ++k) {
+                    v.c[k] = _mm_set1_ps(f[o.swizzle[static_cast<std::size_t>(k)]]);
+                }
+            } else { // a0 or a1: each vertex its own uniform
+                alignas(16) std::int32_t lanes[4];
+                _mm_store_si128(reinterpret_cast<__m128i*>(lanes), address01[mode - 1]);
+                alignas(16) float g[4][4];
+                for (int l = 0; l < 4; ++l) {
+                    const std::int32_t u = static_cast<std::int32_t>(o.index) + lanes[l];
+                    for (int k = 0; k < 4; ++k) {
+                        g[k][l] = u < 0 || u >= 96 ? 0.0f : floats[static_cast<std::size_t>(u)][o.swizzle[static_cast<std::size_t>(k)]];
+                    }
+                }
+                for (int k = 0; k < 4; ++k) {
+                    v.c[k] = _mm_load_ps(g[k]);
+                }
+            }
+        } else {
+            const Soa& s = o.file == 0 ? in[o.index] : temp[o.index];
+            for (int k = 0; k < 4; ++k) {
+                v.c[k] = s.c[o.swizzle[static_cast<std::size_t>(k)]];
+            }
+        }
+        if (o.negate) {
+            const __m128 sign = _mm_castsi128_ps(_mm_set1_epi32(static_cast<int>(0x80000000u)));
+            for (auto& c : v.c) {
+                c = _mm_xor_ps(c, sign);
+            }
+        }
+        return v;
+    };
+    const auto store = [&](std::uint32_t reg, std::uint32_t mask, const Soa& value) {
+        Soa* slot = reg < 0x10 ? &out[reg] : reg < 0x20 ? &temp[reg - 0x10] : nullptr;
+        if (slot == nullptr) {
+            return;
+        }
+        for (int k = 0; k < 4; ++k) {
+            if (mask & (8u >> k)) {
+                slot->c[k] = value.c[k];
+            }
+        }
+    };
+    const auto all = [](__m128 v) { return Soa{{v, v, v, v}}; };
+    const auto enter = [&](std::uint32_t start, std::uint32_t count, std::uint32_t return_address) {
+        if (depth < 16) {
+            blocks[depth++] = {start + count, return_address, 0, 0, start, false};
+        }
+        return start;
+    };
+    // A flow instruction's condition: true or false for all four, or `split` when the lanes disagree.
+    bool split = false;
+    const auto flow_condition = [&](std::uint32_t op, std::uint32_t word) {
+        const bool bit = (bools >> (word >> 22 & 15) & 1) != 0;
+        switch (op) {
+        case 0x24: return true;
+        case 0x26: case 0x27: return bit;
+        case 0x2D: return bit == ((word & 1) == 0);
+        default: {
+            const __m128 want_x = (word >> 25 & 1) != 0 ? _mm_castsi128_ps(_mm_set1_epi32(-1)) : zero;
+            const __m128 want_y = (word >> 24 & 1) != 0 ? _mm_castsi128_ps(_mm_set1_epi32(-1)) : zero;
+            const __m128 x = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(condition[0]), _mm_castps_si128(want_x)));
+            const __m128 y = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(condition[1]), _mm_castps_si128(want_y)));
+            __m128 r;
+            switch (word >> 22 & 3) {
+            case 0: r = _mm_or_ps(x, y); break;
+            case 1: r = _mm_and_ps(x, y); break;
+            case 2: r = x; break;
+            default: r = y; break;
+            }
+            const int lanes = _mm_movemask_ps(r);
+            if (lanes != 0 && lanes != 0xF) {
+                split = true;
+            }
+            return lanes == 0xF;
+        }
+        }
+    };
+
+    for (std::uint32_t budget = 0; budget < 0x10000; ++budget) {
+        while (depth > 0 && pc == blocks[depth - 1].end) {
+            Block& top = blocks[depth - 1];
+            loop_address += top.increment;
+            if (top.repeat == 0) {
+                pc = top.return_address;
+                --depth;
+            } else {
+                --top.repeat;
+                pc = top.start;
+            }
+        }
+        if (pc >= program.size()) {
+            break;
+        }
+        const std::uint32_t word = program[pc];
+        const std::uint32_t op = word >> 26;
+        std::uint32_t next = pc + 1;
+        if (op >= 0x30) {
+            const Decoded& n = code[pc];
+            const Soa a = operand(n.a);
+            const Soa b = operand(n.b);
+            const Soa c = operand(n.c);
+            Soa r;
+            for (int k = 0; k < 4; ++k) {
+                r.c[k] = _mm_add_ps(multiply4(a.c[k], b.c[k]), c.c[k]);
+            }
+            store(n.dest, n.mask, r);
+            pc = next;
+            continue;
+        }
+        const std::uint32_t target = word >> 10 & 0xFFF;
+        const std::uint32_t count = word & 0xFF;
+        bool ended = false;
+        switch (op) {
+        case 0x20:
+        case 0x23:
+            if (op == 0x20 || flow_condition(op, word)) {
+                while (depth > 0) {
+                    const Block block = blocks[--depth];
+                    if (block.is_loop) {
+                        next = block.return_address;
+                        break;
+                    }
+                }
+            }
+            break;
+        case 0x21: break;
+        case 0x22: ended = true; break;
+        case 0x24: case 0x25: case 0x26:
+            if (flow_condition(op, word)) {
+                next = enter(target, count, pc + 1);
+            }
+            break;
+        case 0x27: case 0x28:
+            if (flow_condition(op, word)) {
+                next = enter(pc + 1, target - std::min(pc + 1, target), target + count);
+            } else {
+                next = enter(target, count, target + count);
+            }
+            break;
+        case 0x29: {
+            const auto& i = integers[word >> 22 & 3];
+            loop_address = i[1];
+            if (depth < 16) {
+                blocks[depth++] = {target + 1, target + 1, i[0], static_cast<std::int8_t>(i[2]), pc + 1, true};
+            }
+            break;
+        }
+        case 0x2A: case 0x2B: // emit and setemit: a geometry shader's, never run four at a time
+            return false;
+        case 0x2C: case 0x2D:
+            if (flow_condition(op, word)) {
+                next = target;
+            }
+            break;
+        default: {
+            const Decoded& n = code[pc];
+            const Soa a = operand(n.a);
+            const Soa b = operand(n.b);
+            const std::uint32_t dest = n.dest;
+            const std::uint32_t mask = n.mask;
+            Soa r{};
+            switch (op) {
+            case 0x00: for (int k = 0; k < 4; ++k) r.c[k] = _mm_add_ps(a.c[k], b.c[k]); store(dest, mask, r); break;
+            case 0x01: case 0x02: case 0x03: case 0x18: {
+                __m128 sum = _mm_add_ps(zero, multiply4(a.c[0], b.c[0]));
+                sum = _mm_add_ps(sum, multiply4(a.c[1], b.c[1]));
+                sum = _mm_add_ps(sum, multiply4(a.c[2], b.c[2]));
+                if (op == 0x02) sum = _mm_add_ps(sum, multiply4(a.c[3], b.c[3]));
+                if (op == 0x03 || op == 0x18) sum = _mm_add_ps(sum, b.c[3]);
+                store(dest, mask, all(sum));
+                break;
+            }
+            case 0x04: case 0x19: store(dest, mask, Soa{{one, multiply4(a.c[1], b.c[1]), a.c[2], b.c[3]}}); break;
+            case 0x05: store(dest, mask, all(per_lane(a.c[0], [](float x) { return std::exp2(x); }))); break;
+            case 0x06: store(dest, mask, all(per_lane(a.c[0], [](float x) { return std::log2(x); }))); break;
+            case 0x07: { // litp
+                condition[0] = _mm_cmpge_ps(a.c[0], zero);
+                condition[1] = _mm_cmpge_ps(a.c[3], zero);
+                const __m128 lo = _mm_set1_ps(-127.9961f);
+                const __m128 hi = _mm_set1_ps(127.9961f);
+                const __m128 y = pick(_mm_cmplt_ps(a.c[1], lo), lo, pick(_mm_cmplt_ps(hi, a.c[1]), hi, a.c[1]));
+                store(dest, mask, Soa{{max0(a.c[0]), y, zero, max0(a.c[3])}});
+                break;
+            }
+            case 0x08: for (int k = 0; k < 4; ++k) r.c[k] = multiply4(a.c[k], b.c[k]); store(dest, mask, r); break;
+            case 0x09: case 0x1A: for (int k = 0; k < 4; ++k) r.c[k] = _mm_and_ps(_mm_cmpge_ps(a.c[k], b.c[k]), one); store(dest, mask, r); break;
+            case 0x0A: case 0x1B: for (int k = 0; k < 4; ++k) r.c[k] = _mm_and_ps(_mm_cmplt_ps(a.c[k], b.c[k]), one); store(dest, mask, r); break;
+            case 0x0B: for (int k = 0; k < 4; ++k) r.c[k] = per_lane(a.c[k], [](float x) { return std::floor(x); }); store(dest, mask, r); break;
+            case 0x0C: for (int k = 0; k < 4; ++k) r.c[k] = _mm_max_ps(a.c[k], b.c[k]); store(dest, mask, r); break;
+            case 0x0D: for (int k = 0; k < 4; ++k) r.c[k] = _mm_min_ps(a.c[k], b.c[k]); store(dest, mask, r); break;
+            case 0x0E: store(dest, mask, all(_mm_div_ps(one, a.c[0]))); break;
+            case 0x0F: store(dest, mask, all(_mm_div_ps(one, _mm_sqrt_ps(a.c[0])))); break;
+            case 0x12: // mova
+                if (mask & 8) address01[0] = _mm_cvttps_epi32(a.c[0]);
+                if (mask & 4) address01[1] = _mm_cvttps_epi32(a.c[1]);
+                break;
+            case 0x13: store(dest, mask, a); break;
+            case 0x2E: case 0x2F:
+                condition[0] = compare4(word >> 24 & 7, a.c[0], b.c[0]);
+                condition[1] = compare4(word >> 21 & 7, a.c[1], b.c[1]);
+                break;
+            default: break;
+            }
+            break;
+        }
+        }
+        if (split) {
+            return false;
+        }
+        if (ended) {
+            break;
+        }
+        pc = next;
+    }
+    for (std::size_t r = 0; r < 16; ++r) {
+        transpose_out(out[r], output4, r);
+    }
+    return true;
+}
+#else
+bool Pica::ShaderUnit::run4(const Registers4&, Registers4&) const { return false; }
+#endif
+
 void Pica::ShaderUnit::run(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const {
 #if defined(MHF_SHADER_VECTOR)
     if (kVector) {

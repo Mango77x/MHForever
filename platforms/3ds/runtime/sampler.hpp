@@ -16,6 +16,8 @@ public:
 
     // The calling thread is sampled from now on, counted under `name` (threads with the same name are summed).
     void add_this_thread(const std::string& name);
+    // Samples are only counted while this is on (it starts on).
+    void set_active(bool on);
     // Stops sampling and prints the `top` busiest functions of each kind of thread.
     void report(int top);
 

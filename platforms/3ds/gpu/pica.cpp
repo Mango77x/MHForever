@@ -436,38 +436,62 @@ void Pica::run_jobs() {
     }
     const auto shade_some = [this](Job& job, std::size_t first, std::size_t end) {
         std::array<std::uint8_t, 256> buffer{};
-        try {
-            for (std::size_t at = first; at < end; ++at) {
-                const std::uint32_t index = job.distinct[at];
-                std::array<Vec4, 16> input = job.input_template;
-                for (const Loader& loader : job.loaders) {
-                    const std::uint8_t* vertex = loader.data + static_cast<std::size_t>(index) * loader.stride;
-                    if (loader.data == nullptr) {
-                        memory_.read(to_virtual_(job.base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
-                        vertex = buffer.data();
-                    }
-                    for (std::uint32_t f = 0; f < loader.field_count; ++f) {
-                        const Field& field = loader.fields[f];
-                        Vec4 value{0, 0, 0, 1};
-                        const std::uint8_t* p = vertex + field.offset;
-                        for (std::uint32_t e = 0; e < field.count; ++e) {
-                            switch (field.type) {
-                            case 0: value[e] = static_cast<std::int8_t>(p[e]); break;
-                            case 1: value[e] = p[e]; break;
-                            case 2: value[e] = static_cast<std::int16_t>(p[e * 2] | p[e * 2 + 1] << 8); break;
-                            default: std::memcpy(&value[e], p + e * 4, 4); break;
-                            }
+        // A vertex's input registers, from the arrays the loaders read.
+        const auto gather = [&](std::uint32_t index, std::array<Vec4, 16>& input) {
+            input = job.input_template;
+            for (const Loader& loader : job.loaders) {
+                const std::uint8_t* vertex = loader.data + static_cast<std::size_t>(index) * loader.stride;
+                if (loader.data == nullptr) {
+                    memory_.read(to_virtual_(job.base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
+                    vertex = buffer.data();
+                }
+                for (std::uint32_t f = 0; f < loader.field_count; ++f) {
+                    const Field& field = loader.fields[f];
+                    Vec4 value{0, 0, 0, 1};
+                    const std::uint8_t* p = vertex + field.offset;
+                    for (std::uint32_t e = 0; e < field.count; ++e) {
+                        switch (field.type) {
+                        case 0: value[e] = static_cast<std::int8_t>(p[e]); break;
+                        case 1: value[e] = p[e]; break;
+                        case 2: value[e] = static_cast<std::int16_t>(p[e * 2] | p[e * 2 + 1] << 8); break;
+                        default: std::memcpy(&value[e], p + e * 4, 4); break;
                         }
-                        input[field.reg] = value;
+                    }
+                    input[field.reg] = value;
+                }
+            }
+        };
+        const auto keep = [&](std::size_t at, const std::array<Vec4, 16>& output) {
+            if (job.geometry) {
+                job.shaded[at] = output;
+            } else {
+                job.vertices[at] = job.plan.vertex(output);
+            }
+        };
+        try {
+            std::size_t at = first;
+            // Four vertices at a time where the processor can and the four take the same branches.
+            if (!job.geometry) {
+                ShaderUnit::Registers4 inputs;
+                ShaderUnit::Registers4 outputs;
+                for (; at + 4 <= end; at += 4) {
+                    for (std::size_t l = 0; l < 4; ++l) {
+                        gather(job.distinct[at + l], inputs[l]);
+                    }
+                    if (!job.vs.run4(inputs, outputs)) {
+                        break;
+                    }
+                    for (std::size_t l = 0; l < 4; ++l) {
+                        keep(at + l, outputs[l]);
                     }
                 }
+            }
+            for (; at < end; ++at) {
+                std::array<Vec4, 16> input;
+                gather(job.distinct[at], input);
                 std::array<Vec4, 16> output;
                 job.vs.run(input, output);
-                if (job.geometry) {
-                    job.shaded[at] = output;
-                } else {
-                    job.vertices[at] = job.plan.vertex(output);
-                }
+                keep(at, output);
             }
         } catch (const GuestFault&) {
             job.faulted = true;

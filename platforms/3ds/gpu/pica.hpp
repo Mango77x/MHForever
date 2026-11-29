@@ -76,6 +76,10 @@ public:
         // Runs the program over `input`, leaving the output registers in `output`. A geometry shader also fills
         // `emitter` with the triangles it emits.
         void run(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter = nullptr) const;
+        // Four vertices at once, each lane of the vectors one vertex: the same results as four run() calls, or false
+        // (and nothing to use) when the vertices would take different branches, or the processor cannot.
+        using Registers4 = std::array<std::array<Vec4, 16>, 4>;
+        bool run4(const Registers4& input, Registers4& output) const;
         // The same, one instruction at a time over plain floats: the reference the vector path has to match bit for bit.
         void run_scalar(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const;
     };

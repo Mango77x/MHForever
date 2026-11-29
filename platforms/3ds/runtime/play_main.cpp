@@ -280,8 +280,12 @@ int main(int argc, char** argv) {
         auto clock = std::chrono::steady_clock::now();
         std::uint64_t flips = 0;
         std::uint32_t last_top = 0;
+        // MHF_SAMPLE_FROM and MHF_SAMPLE_TO limit the sampling profiler to those frames.
+        const std::uint64_t sample_from = std::getenv("MHF_SAMPLE_FROM") != nullptr ? std::strtoull(std::getenv("MHF_SAMPLE_FROM"), nullptr, 10) : 0;
+        const std::uint64_t sample_to = std::getenv("MHF_SAMPLE_TO") != nullptr ? std::strtoull(std::getenv("MHF_SAMPLE_TO"), nullptr, 10) : ~0ull;
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
+            if (mhf::ctr::Sampler* sampler = mhf::ctr::global_sampler()) sampler->set_active(number >= sample_from && number < sample_to);
             if (process.screen_address(0) != last_top) { // a new picture: the title shows its other buffer
                 last_top = process.screen_address(0);
                 ++flips;
