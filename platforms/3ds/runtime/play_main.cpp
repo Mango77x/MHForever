@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -53,6 +54,73 @@ void blit(std::vector<std::uint32_t>& frame, const std::vector<std::uint8_t>& rg
             out[x] = 0xFF000000u | static_cast<std::uint32_t>(p[2]) << 16 | static_cast<std::uint32_t>(p[1]) << 8 | p[0];
         }
     }
+}
+
+// One line of an input script: from frame `from` to before `to`, these buttons, circle pad, C-stick and touch.
+struct ScriptStep {
+    std::uint64_t from{};
+    std::uint64_t to{};
+    std::uint32_t buttons{};
+    float circle_x{};
+    float circle_y{};
+    float c_x{};
+    float c_y{};
+    bool zl{};
+    bool zr{};
+    bool touching{};
+    int touch_x{};
+    int touch_y{};
+};
+
+// The script's lines: "<from> <to> <buttons> [c=x,y] [s=x,y] [t=x,y]", buttons a comma list of A B X Y L R ZL ZR START
+// SELECT UP DOWN LEFT RIGHT or "-", c the circle pad and s the C-stick from -1 to 1 (y up), t a touch on the bottom
+// screen in its pixels. "#" starts a comment; "+<n>" as <from> means n frames after the previous line's end, and as <to>
+// n frames after <from>.
+std::vector<ScriptStep> read_script(const std::string& path) {
+    std::vector<ScriptStep> steps;
+    std::ifstream in(path);
+    std::string line;
+    std::uint64_t last_end = 0;
+    while (std::getline(in, line)) {
+        if (const auto hash = line.find('#'); hash != std::string::npos) line.resize(hash);
+        std::istringstream words(line);
+        std::string from, to, keys;
+        if (!(words >> from >> to >> keys)) continue;
+        ScriptStep step;
+        step.from = from[0] == '+' ? last_end + std::strtoull(from.c_str() + 1, nullptr, 0) : std::strtoull(from.c_str(), nullptr, 0);
+        step.to = to[0] == '+' ? step.from + std::strtoull(to.c_str() + 1, nullptr, 0) : std::strtoull(to.c_str(), nullptr, 0);
+        last_end = step.to;
+        static const char* names[] = {"A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y"};
+        std::istringstream list(keys);
+        std::string key;
+        while (std::getline(list, key, ',')) {
+            for (int bit = 0; bit < 12; ++bit) {
+                if (key == names[bit]) step.buttons |= 1u << bit;
+            }
+            if (key == "ZL") step.zl = true;
+            if (key == "ZR") step.zr = true;
+        }
+        std::string extra;
+        while (words >> extra) {
+            float a = 0;
+            float b = 0;
+            if (extra.size() > 2 && extra[1] == '=' && std::sscanf(extra.c_str() + 2, "%f,%f", &a, &b) == 2) {
+                if (extra[0] == 'c') {
+                    step.circle_x = a;
+                    step.circle_y = b;
+                } else if (extra[0] == 's') {
+                    step.c_x = a;
+                    step.c_y = b;
+                } else if (extra[0] == 't') {
+                    step.touching = true;
+                    step.touch_x = static_cast<int>(a);
+                    step.touch_y = static_cast<int>(b);
+                }
+            }
+        }
+        steps.push_back(step);
+    }
+    return steps;
 }
 
 void write_wav(const std::string& path, const std::vector<std::int16_t>& samples) {
@@ -96,6 +164,7 @@ int main(int argc, char** argv) {
     std::string dump;
     std::string wav;
     int cushion_ms = 100;
+    std::vector<ScriptStep> script;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--code" && i + 1 < argc) {
@@ -122,6 +191,8 @@ int main(int argc, char** argv) {
             dump = argv[++i];
         } else if (arg == "--cushion" && i + 1 < argc) {
             cushion_ms = std::max(0, std::atoi(argv[++i]));
+        } else if (arg == "--script" && i + 1 < argc) {
+            script = read_script(argv[++i]);
         } else if (arg == "--wav" && i + 1 < argc) {
             wav = argv[++i];
         } else if (image_path.empty() && arg[0] != '-') {
@@ -185,6 +256,8 @@ int main(int argc, char** argv) {
         mhf::ctr::PicaGl::Screen screens[2];
         std::vector<std::uint8_t> rgb[2];
         std::uint64_t frame_number = 0;
+        std::vector<std::uint8_t> dump_picture;
+        int dump_scale = 1;
         unsigned underruns = 0;
         auto clock = std::chrono::steady_clock::now();
         process.on_frame = [&](std::uint64_t number) {
@@ -209,14 +282,29 @@ int main(int argc, char** argv) {
                     screens[screen].height = height;
                     blit(frame, rgb[screen], width, height, screen == 0 ? 0 : kBottomLeft, screen == 0 ? 0 : 240);
                 }
-                if (screen == 0 && !dump.empty() && number % every == 0) {
-                    std::vector<std::uint8_t> picture = kept ? gl->read_screen(screens[0].physical, width, height) : rgb[0];
-                    if (!picture.empty()) {
+                if (!dump.empty() && number % every == 0) { // both screens, one over the other as in the window
+                    std::vector<std::uint8_t> picture = kept ? gl->read_screen(screens[screen].physical, width, height) : rgb[screen];
+                    if (screen == 0) {
+                        dump_scale = std::max(1, width / 400);
+                        dump_picture.assign(static_cast<std::size_t>(kWidth) * kHeight * 3 * dump_scale * dump_scale, 0);
+                    }
+                    const int canvas = kWidth * dump_scale;
+                    const int left = screen == 0 ? 0 : kBottomLeft * dump_scale;
+                    const int top = screen == 0 ? 0 : 240 * dump_scale;
+                    for (int y = 0; y < height && top + y < kHeight * dump_scale && !picture.empty(); ++y) {
+                        for (int x = 0; x < width && left + x < canvas; ++x) {
+                            for (int c = 0; c < 3; ++c) {
+                                dump_picture[(static_cast<std::size_t>(top + y) * canvas + left + x) * 3 + c] =
+                                    picture[(static_cast<std::size_t>(y) * width + x) * 3 + c];
+                            }
+                        }
+                    }
+                    if (screen == 1) {
                         char name[64];
-                        std::snprintf(name, sizeof name, "frame%06llu_top.ppm", static_cast<unsigned long long>(number));
+                        std::snprintf(name, sizeof name, "frame%06llu.ppm", static_cast<unsigned long long>(number));
                         std::ofstream out(std::filesystem::path(dump) / name, std::ios::binary);
-                        out << "P6\n" << width << ' ' << height << "\n255\n";
-                        out.write(reinterpret_cast<const char*>(picture.data()), static_cast<std::streamsize>(picture.size()));
+                        out << "P6\n" << canvas << ' ' << kHeight * dump_scale << "\n255\n";
+                        out.write(reinterpret_cast<const char*>(dump_picture.data()), static_cast<std::streamsize>(dump_picture.size()));
                     }
                 }
             }
@@ -256,6 +344,28 @@ int main(int argc, char** argv) {
             process.input.touching = touching;
             if (press_a != 0) {
                 process.input.buttons = frame_number % press_a < 10 ? 1 : 0;
+            }
+            if (!script.empty()) {
+                process.input = {};
+                for (const ScriptStep& step : script) {
+                    if (frame_number < step.from || frame_number >= step.to) continue;
+                    process.input.buttons |= step.buttons;
+                    if (step.circle_x != 0 || step.circle_y != 0) {
+                        process.input.circle_x = step.circle_x;
+                        process.input.circle_y = step.circle_y;
+                    }
+                    if (step.c_x != 0 || step.c_y != 0) {
+                        process.input.c_stick_x = step.c_x;
+                        process.input.c_stick_y = step.c_y;
+                    }
+                    process.input.zl = process.input.zl || step.zl;
+                    process.input.zr = process.input.zr || step.zr;
+                    if (step.touching) {
+                        process.input.touching = true;
+                        process.input.touch_x = static_cast<std::uint16_t>(step.touch_x);
+                        process.input.touch_y = static_cast<std::uint16_t>(step.touch_y);
+                    }
+                }
             }
             if (frames != 0 && frame_number >= frames) {
                 break;
