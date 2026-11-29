@@ -356,6 +356,7 @@ struct PicaGl::Impl {
         variants_off = std::getenv("MHF_UBERSHADER") != nullptr;
         rect_location = gl.GetUniformLocation(present_program, "u_rect");
         turned_location = gl.GetUniformLocation(present_program, "u_turned");
+        source_location = gl.GetUniformLocation(present_program, "u_source");
 
         gl.GenVertexArrays(1, &vao);
         gl.BindVertexArray(vao);
@@ -1555,7 +1556,9 @@ struct PicaGl::Impl {
         const std::uint8_t* rgb{};
         int width{}, height{};
         float left{}, bottom{}, right{}, top{};
+        float source[4]{0, 0, 1, 1}; // the part of the screen shown, from its top left
     };
+    static constexpr int kShots = 2 + kMaxViews;
 
     void draw_screen(const Shot& shot) {
         if (shot.texture != 0) {
@@ -1569,6 +1572,7 @@ struct PicaGl::Impl {
         }
         gl.Uniform1i(turned_location, shot.texture != 0 ? 1 : 0);
         gl.Uniform4f(rect_location, shot.left, shot.bottom, shot.right, shot.top);
+        gl.Uniform4f(source_location, shot.source[0], shot.source[1], shot.source[2], shot.source[3]);
         gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
 
@@ -1609,7 +1613,10 @@ struct PicaGl::Impl {
                        ? static_cast<std::size_t>(screen.width) * static_cast<std::size_t>(screen.height) * 3
                        : 0;
         };
-        const std::size_t bytes = bytes_of(top, placement.top) + bytes_of(bottom, placement.bottom) + (window_dump.empty() ? 0 : window_dump.size() + 1);
+        // The views of parts of the touch screen need its picture too, when it is not kept here and not shown whole.
+        ScreenRect bottom_needed = placement.bottom;
+        if (placement.view_count > 0) bottom_needed.shown = true;
+        const std::size_t bytes = bytes_of(top, placement.top) + bytes_of(bottom, bottom_needed) + (window_dump.empty() ? 0 : window_dump.size() + 1);
         auto* room = bytes != 0 ? static_cast<std::uint8_t*>(work->room(bytes)) : nullptr;
         const auto shot = [&](const PicaGl::Screen& screen, const ScreenRect& r) {
             Shot out;
@@ -1631,8 +1638,31 @@ struct PicaGl::Impl {
             out.top = 1 - r.y0 * 2;
             return out;
         };
-        const Shot first = placement.bottom_first ? shot(bottom, placement.bottom) : shot(top, placement.top);
-        const Shot second = placement.bottom_first ? shot(top, placement.top) : shot(bottom, placement.bottom);
+        std::array<Shot, kShots> shots{};
+        int count = 0;
+        if (placement.bottom_first) {
+            shots[count++] = shot(bottom, placement.bottom);
+            shots[count++] = shot(top, placement.top);
+        } else {
+            shots[count++] = shot(top, placement.top);
+            shots[count++] = shot(bottom, placement.bottom);
+        }
+        // The views reuse the touch screen's picture: its texture, or the bytes copied for it just above.
+        Shot whole = placement.bottom.shown ? (placement.bottom_first ? shots[0] : shots[1]) : Shot{};
+        if (placement.view_count > 0 && !placement.bottom.shown) whole = shot(bottom, bottom_needed);
+        for (int i = 0; i < placement.view_count; ++i) {
+            const ScreenView& v = placement.views[static_cast<std::size_t>(i)];
+            Shot out = whole;
+            out.left = v.dest.x0 * 2 - 1;
+            out.bottom = 1 - v.dest.y1 * 2;
+            out.right = v.dest.x1 * 2 - 1;
+            out.top = 1 - v.dest.y0 * 2;
+            out.source[0] = v.source.x0;
+            out.source[1] = v.source.y0;
+            out.source[2] = v.source.x1;
+            out.source[3] = v.source.y1;
+            shots[count++] = out;
+        }
         const char* dump = nullptr;
         if (!window_dump.empty()) {
             std::memcpy(room, window_dump.c_str(), window_dump.size() + 1);
@@ -1640,7 +1670,7 @@ struct PicaGl::Impl {
             window_dump.clear();
         }
         Impl* self = this;
-        work->post([self, first, second, dump] { self->present_now(first, second, dump); });
+        work->post([self, shots, count, dump] { self->present_now(shots.data(), count, dump); });
         work->submit();
         // One picture at most waits to be shown beside the one being drawn, so the window stays close behind the game.
         ++presents_posted;
@@ -1692,7 +1722,7 @@ struct PicaGl::Impl {
     }
 
     // On the context's thread.
-    void present_now(const Shot& first, const Shot& second, const char* dump) {
+    void present_now(const Shot* shots, int count, const char* dump) {
         if (timers_on) time_frame(true); // the scene's queries end, the present's begin
         gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
         int window_width = 0;
@@ -1711,8 +1741,7 @@ struct PicaGl::Impl {
         gl.BindSampler(0, 0);
         gl.UseProgram(present_program);
         bound_program = present_program;
-        draw_screen(first);
-        draw_screen(second);
+        for (int i = 0; i < count; ++i) draw_screen(shots[i]);
         if (timers_on) time_frame(false); // the present's end, the next scene's begin
         if (dump != nullptr) {
             std::vector<std::uint8_t> pixels(static_cast<std::size_t>(window_width) * static_cast<std::size_t>(window_height) * 3);
@@ -1775,7 +1804,7 @@ struct PicaGl::Impl {
 
     GLuint program{}, present_program{}, vao{}, vertex_buffer{}, index_buffer{}, uniform_buffer{}, tables{}, proc_colors{}, blank{}, picture{};
     GLuint copy_from{}, copy_to{};
-    GLint flip_location{}, rect_location{}, turned_location{};
+    GLint flip_location{}, rect_location{}, turned_location{}, source_location{};
     struct {
         unsigned draws, surface_uploads, readbacks, screen_reads, texture_uploads, framebuffer_switches, lists;
         std::size_t texture_pixels, hashed, present_wait_us;

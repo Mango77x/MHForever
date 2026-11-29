@@ -26,10 +26,20 @@ struct ScreenRect {
     [[nodiscard]] bool contains(float x, float y) const { return shown && x >= x0 && x < x1 && y >= y0 && y < y1; }
 };
 
+// A part of the touch screen shown on its own over the top screen, such as a quest's map: `source` in fractions of the
+// touch screen, `dest` in fractions of the window. A touch on it lands on that part of the touch screen.
+struct ScreenView {
+    ScreenRect source;
+    ScreenRect dest;
+};
+inline constexpr int kMaxViews = 2;
+
 struct ScreenPlacement {
     ScreenRect top;
     ScreenRect bottom;
     bool bottom_first{}; // the bottom screen is drawn first, the top one over it
+    std::array<ScreenView, kMaxViews> views{};
+    int view_count{};
 };
 
 // Which corner the small screen goes to, clockwise from the top left.
@@ -125,6 +135,57 @@ inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height,
     }
     }
     return p;
+}
+
+// Parts of the touch screen, in its pixels (320 x 240), shown down the `corner` side of the top screen, the first
+// in the corner and the next beside it towards the middle. Each is as wide as `share` of the top screen.
+struct TouchPart {
+    int x{}, y{}, width{}, height{};
+};
+inline void add_views(ScreenPlacement& p, const TouchPart* parts, int count, int width, int height, ScreenCorner corner, float share = 0.27f) {
+    const float w = static_cast<float>(std::max(width, 1));
+    const float h = static_cast<float>(std::max(height, 1));
+    const bool right = corner == ScreenCorner::TopRight || corner == ScreenCorner::BottomRight;
+    const bool lower = corner == ScreenCorner::BottomRight || corner == ScreenCorner::BottomLeft;
+    const ScreenRect& main = p.top;
+    const float main_w = (main.x1 - main.x0) * w;
+    const float margin = main_w * 0.01f;
+    float y = lower ? main.y1 * h - margin : main.y0 * h + margin;
+    p.view_count = 0;
+    for (int i = 0; i < count && p.view_count < kMaxViews; ++i) {
+        const TouchPart& part = parts[i];
+        const float vw = main_w * share;
+        const float vh = vw * static_cast<float>(part.height) / static_cast<float>(std::max(part.width, 1));
+        const float x = right ? main.x1 * w - margin - vw : main.x0 * w + margin;
+        const float y0 = lower ? y - vh : y;
+        ScreenView& v = p.views[static_cast<std::size_t>(p.view_count++)];
+        v.source = {static_cast<float>(part.x) / 320.0f, static_cast<float>(part.y) / 240.0f, static_cast<float>(part.x + part.width) / 320.0f,
+                    static_cast<float>(part.y + part.height) / 240.0f, true};
+        v.dest = {x / w, y0 / h, (x + vw) / w, (y0 + vh) / h, true};
+        y = lower ? y0 - margin : y0 + vh + margin;
+    }
+}
+
+// Where a point of the window touches the touch screen, in its pixels, if a view or the screen itself is there.
+inline bool touch_at(const ScreenPlacement& p, float x, float y, int& tx, int& ty) {
+    const auto map = [&](const ScreenRect& dest, const ScreenRect& source) {
+        const float fx = source.x0 + (x - dest.x0) / std::max(dest.x1 - dest.x0, 1e-6f) * (source.x1 - source.x0);
+        const float fy = source.y0 + (y - dest.y0) / std::max(dest.y1 - dest.y0, 1e-6f) * (source.y1 - source.y0);
+        tx = std::clamp(static_cast<int>(fx * 320), 0, 319);
+        ty = std::clamp(static_cast<int>(fy * 240), 0, 239);
+    };
+    for (int i = p.view_count - 1; i >= 0; --i) { // the views are drawn last, over everything
+        const ScreenView& v = p.views[static_cast<std::size_t>(i)];
+        if (v.dest.contains(x, y)) {
+            map(v.dest, v.source);
+            return true;
+        }
+    }
+    if (p.bottom.contains(x, y)) {
+        map(p.bottom, ScreenRect{0, 0, 1, 1, true});
+        return true;
+    }
+    return false;
 }
 
 } // namespace mhf::ctr

@@ -469,9 +469,11 @@ inline constexpr const char* kPresentVertex = R"(#version 330 core
 out vec2 v_uv;
 uniform vec4 u_rect;   // where, in the window, from -1 to 1
 uniform int u_turned;  // a framebuffer: a screen turned a quarter, its rows the screen's columns
+uniform vec4 u_source; // the part of the screen shown, in fractions of it from its top left: x0, y0, x1, y1
 void main() {
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); // from the bottom left
-    v_uv = u_turned != 0 ? vec2(corner.y, corner.x) : vec2(corner.x, 1.0 - corner.y);
+    vec2 s = vec2(mix(u_source.x, u_source.z, corner.x), mix(u_source.w, u_source.y, corner.y)); // on the screen, from its top left
+    v_uv = u_turned != 0 ? vec2(1.0 - s.y, s.x) : s;
     gl_Position = vec4(mix(u_rect.xy, u_rect.zw, corner), 0.0, 1.0);
 }
 )";

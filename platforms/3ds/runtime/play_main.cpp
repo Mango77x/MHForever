@@ -20,6 +20,7 @@
 #include "host/sdl_host.hpp"
 #include "pica_gl.hpp"
 #include "process.hpp"
+#include "quest_hud.hpp"
 #include "sampler.hpp"
 #include "screen_layout.hpp"
 
@@ -74,13 +75,15 @@ struct ScriptStep {
     float c_y{};
     bool zl{};
     bool zr{};
+    bool kick{};   // MH4U: the kick and the target camera of the quest HUD (quest_hud.hpp)
+    bool target{};
     bool touching{};
     int touch_x{};
     int touch_y{};
 };
 
 // The script's lines: "<from> <to> <buttons> [c=x,y] [s=x,y] [t=x,y]", buttons a comma list of A B X Y L R ZL ZR START
-// SELECT UP DOWN LEFT RIGHT or "-", c the circle pad and s the C-stick from -1 to 1 (y up), t a touch on the bottom
+// SELECT UP DOWN LEFT RIGHT KICK TARGET or "-", c the circle pad and s the C-stick from -1 to 1 (y up), t a touch on the bottom
 // screen in its pixels. "#" starts a comment; "+<n>" as <from> means n frames after the previous line's end, and as <to>
 // n frames after <from>.
 std::vector<ScriptStep> read_script(const std::string& path) {
@@ -106,6 +109,8 @@ std::vector<ScriptStep> read_script(const std::string& path) {
             }
             if (key == "ZL") step.zl = true;
             if (key == "ZR") step.zr = true;
+            if (key == "KICK") step.kick = true;
+            if (key == "TARGET") step.target = true;
         }
         std::string extra;
         while (words >> extra) {
@@ -288,8 +293,51 @@ int main(int argc, char** argv) {
         // MHF_SAMPLE_FROM and MHF_SAMPLE_TO limit the sampling profiler to those frames.
         const std::uint64_t sample_from = std::getenv("MHF_SAMPLE_FROM") != nullptr ? std::strtoull(std::getenv("MHF_SAMPLE_FROM"), nullptr, 10) : 0;
         const std::uint64_t sample_to = std::getenv("MHF_SAMPLE_TO") != nullptr ? std::strtoull(std::getenv("MHF_SAMPLE_TO"), nullptr, 10) : ~0ull;
+        // MHF_MEMDUMP="<frame>,<frame>..." writes the title's writable memory at those frames into MHF_MEMDUMP_DIR (default
+        // "memdump"), one file per region named by its address, for developers looking for the title's structures.
+        std::vector<std::uint64_t> memdump_frames;
+        if (const char* m = std::getenv("MHF_MEMDUMP")) {
+            for (const char* p = m; *p != 0;) {
+                char* end = nullptr;
+                memdump_frames.push_back(std::strtoull(p, &end, 0));
+                p = *end == ',' ? end + 1 : end;
+                if (end == p && *p != 0) break;
+            }
+        }
+        // Monster Hunter 4 Ultimate's quest HUD (European 1.0 only, whose addresses quest_hud.hpp holds): the map and the
+        // target camera beside the top screen while hunting, the kick and the target camera on keys. MHF_QUEST_HUD=0 turns
+        // it off; MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
+        const bool quest_hud_on = image.program_id() == 0x0004000000126100ull &&
+                                  !(std::getenv("MHF_QUEST_HUD") != nullptr && std::string(std::getenv("MHF_QUEST_HUD")) == "0");
+        const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
+        mhf::mh4u::QuestHud quest_hud;
+        mhf::mh4u::QuestHud::State quest{};
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
+            if (quest_hud_on) {
+                const auto before = quest;
+                quest = quest_hud.update(process.memory());
+                if (quest_hud_trace && (before.show != quest.show || before.has_map != quest.has_map || before.map.x != quest.map.x ||
+                                        before.map.y != quest.map.y || before.has_target != quest.has_target || before.target.y != quest.target.y)) {
+                    std::printf("frame %llu: quest HUD %s, map %s at %d,%d, target camera %s at %d,%d\n", static_cast<unsigned long long>(number),
+                                quest.show == mhf::mh4u::QuestHud::Show::Panels ? "panels" : quest.show == mhf::mh4u::QuestHud::Show::Whole ? "whole" : "normal",
+                                quest.has_map ? "yes" : "no", quest.map.x, quest.map.y, quest.has_target ? "yes" : "no", quest.target.x, quest.target.y);
+                }
+            }
+            if (std::find(memdump_frames.begin(), memdump_frames.end(), number) != memdump_frames.end()) {
+                const char* dir = std::getenv("MHF_MEMDUMP_DIR");
+                const std::filesystem::path folder = std::filesystem::path(dir != nullptr ? dir : "memdump") / ("frame" + std::to_string(number));
+                std::filesystem::create_directories(folder);
+                for (const auto& region : process.memory().regions()) {
+                    if (!region.writable) continue;
+                    std::vector<std::uint8_t> bytes(region.size);
+                    process.memory().read(region.address, bytes.data(), bytes.size());
+                    char name[32];
+                    std::snprintf(name, sizeof name, "%08x.bin", region.address);
+                    std::ofstream(folder / name, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+                }
+                std::printf("memory written to %s\n", folder.string().c_str());
+            }
             if (mhf::ctr::Sampler* sampler = mhf::ctr::global_sampler()) sampler->set_active(number >= sample_from && number < sample_to);
             if (process.screen_address(0) != last_top) { // a new picture: the title shows its other buffer
                 last_top = process.screen_address(0);
@@ -384,6 +432,7 @@ int main(int argc, char** argv) {
         mhf::ctr::ScreenCorner corner = mhf::ctr::ScreenCorner::BottomRight;
         mhf::ctr::ScreenPlacement placement = mhf::ctr::place_screens(layout, 400, 480);
         bool touching = false;
+        bool target_held = false;
         while (host.poll()) {
             const auto pad = host.input();
             process.input.buttons = buttons(pad);
@@ -410,12 +459,26 @@ int main(int argc, char** argv) {
             int window_height = 0;
             host.window_pixel_size(window_width, window_height);
             placement = mhf::ctr::place_screens(layout, window_width, window_height, corner);
+            // While hunting, the layouts that put the top screen first show the quest's map and target camera beside
+            // it instead of the whole touch screen, and the whole touch screen for the quest menu and the big panels.
+            if (quest_hud_on && (layout == mhf::ctr::ScreenLayout::TopOnly || layout == mhf::ctr::ScreenLayout::TopCorner)) {
+                using Show = mhf::mh4u::QuestHud::Show;
+                if (quest.show == Show::Panels) {
+                    mhf::ctr::TouchPart parts[2];
+                    int count = 0;
+                    if (quest.has_map) parts[count++] = {quest.map.x, quest.map.y, quest.map.width, quest.map.height};
+                    if (quest.has_target) parts[count++] = {quest.target.x, quest.target.y, quest.target.width, quest.target.height};
+                    placement.bottom.shown = false;
+                    mhf::ctr::add_views(placement, parts, count, window_width, window_height, corner == mhf::ctr::ScreenCorner::BottomRight ? mhf::ctr::ScreenCorner::TopRight : corner);
+                } else if (quest.show == Show::Whole && layout == mhf::ctr::ScreenLayout::TopOnly) {
+                    placement = mhf::ctr::place_screens(mhf::ctr::ScreenLayout::TopCorner, window_width, window_height, corner);
+                }
+            }
             for (const auto& e : host.take_mouse_events()) {
-                // The mouse touches the bottom screen wherever the layout shows it.
-                const mhf::ctr::ScreenRect& r = placement.bottom;
-                const bool over = r.contains(e.x, e.y);
-                const int x = std::clamp(static_cast<int>((e.x - r.x0) / std::max(r.x1 - r.x0, 1e-6f) * 320), 0, 319);
-                const int y = std::clamp(static_cast<int>((e.y - r.y0) / std::max(r.y1 - r.y0, 1e-6f) * 240), 0, 239);
+                // The mouse touches the bottom screen wherever the layout shows it, or a part of it shown on its own.
+                int x = 0;
+                int y = 0;
+                const bool over = mhf::ctr::touch_at(placement, e.x, e.y, x, y);
                 if (e.kind == mhf::host::MouseEvent::Kind::Down && over) touching = true;
                 if (e.kind == mhf::host::MouseEvent::Kind::Up) touching = false;
                 if (over) {
@@ -424,6 +487,30 @@ int main(int argc, char** argv) {
                 }
             }
             process.input.touching = touching;
+            if (quest_hud_on) {
+                // The kick (F, or a click of the left stick) and the target camera (T, or the right stick), which only
+                // the touch screen's panels give on the console.
+                bool kick = keys != nullptr && keys[SDL_SCANCODE_F];
+                bool target = keys != nullptr && keys[SDL_SCANCODE_T];
+                for (const ScriptStep& step : script) {
+                    if (frame_number < step.from || frame_number >= step.to) continue;
+                    kick = kick || step.kick;
+                    target = target || step.target;
+                }
+                int pad_count = 0;
+                if (SDL_JoystickID* pads = SDL_GetGamepads(&pad_count)) {
+                    for (int i = 0; i < pad_count; ++i) {
+                        if (SDL_Gamepad* g = SDL_GetGamepadFromID(pads[i])) {
+                            kick = kick || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_LEFT_STICK);
+                            target = target || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+                        }
+                    }
+                    SDL_free(pads);
+                }
+                if (kick) mhf::mh4u::QuestHud::kick(process.memory());
+                if (target && !target_held) mhf::mh4u::QuestHud::target(process.memory());
+                target_held = target;
+            }
             if (press_a != 0) {
                 process.input.buttons = frame_number % press_a < 10 ? 1 : 0;
             }
