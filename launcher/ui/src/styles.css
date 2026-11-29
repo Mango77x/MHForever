@@ -132,6 +132,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .ghost:disabled { cursor: not-allowed; opacity: 0.5; }
 .ghost.mid { height: 48px; border-radius: 14px; font-size: 14px; }
 .ghost.top { height: 52px; border-radius: 16px; font-size: 14px; padding: 0 16px; }
+.ghost.back { height: 36px; border-radius: 12px; padding: 0 14px 0 10px; font-size: 13px; margin-bottom: 14px; gap: 6px; }
+.ghost.back span { font-size: 18px; line-height: 1; }
 .ghost.danger:hover:not(:disabled) { border-color: rgba(224, 104, 75, 0.6); background: rgba(224, 104, 75, 0.1); }
 
 .chip {
