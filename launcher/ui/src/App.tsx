@@ -320,6 +320,7 @@ export default function App() {
                   onLocateExecutable={locateExe}
                   onState={setState}
                   say={say}
+                  onBack={() => go('home')}
                 />
               )}
             </motion.div>

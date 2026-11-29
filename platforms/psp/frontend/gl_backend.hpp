@@ -6,6 +6,7 @@
 // into an upscaled render target, and presents the displayed one to the window.
 
 #include "backend.hpp"
+#include "frame_pacing_capture.hpp"
 #include "texture_filter.hpp"
 
 #include "psprecomp/guest_memory.hpp"
@@ -41,6 +42,7 @@ struct OverlayImage {
 
 // What the player can change while the game runs (read by the GE thread).
 struct LiveSettings {
+    FramePacingCapture frame_pacing;
     std::atomic<TextureFilter> texture_filter{TextureFilter::Auto};
     // SMAA 1x anti-aliasing (enhancement, off by default): runs on the 3D scene before 2D HUD/text.
     std::atomic<bool> smaa{false};
