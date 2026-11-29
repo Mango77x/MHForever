@@ -220,6 +220,14 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   quest starts above 60 fps (a hook on a function the title calls directly).
 - **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera as the C-stick does. Not tried with a
   real mouse yet.
+- **Fast forward and pause** (`e05609f`): Tab held, P. Not tried with real keys yet.
+- **Texture packs in Azahar's format** (`7232579`, `266c4bc`, `d55d135`): `--textures <folder>`, or
+  `<data>/textures/<title id>` (for MH4U, either region's id). A texture is found by Azahar's name for it, CityHash64
+  of its bytes (`use_new_hash`) or of its decoded pixels (the old hashes), with CityHash taken from Azahar unchanged;
+  PNGs load on their own thread, at their own size, within 2 GB of the graphics card. `--dump-textures` writes the
+  title's textures under the same names. Checked with packs made from our own dumps, both hashes; the community's
+  MH4U HD pack (mhondeck and the MH classic HD Project, 12 GB, USA build) is not tried yet. Not read yet: DDS and KTX
+  images, separate mip levels.
 
 | | This port | MH4UltimateDC | Azahar with cheats |
 |---|---|---|---|
@@ -231,8 +239,9 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
 | Dither, 3D pass, filters | off / off / each switchable | the same | cheats |
 | One-screen quest HUD | map + target camera views | map + target camera views | layouts only |
 | Kick, target camera on keys | yes | yes, and Skip after a quest | no |
+| Fast forward, pause | yes | yes | yes, and save states |
 | Mouse camera | right button | yes | no |
-| Texture packs | not yet | HD pack, mod catalog | yes |
+| Texture packs | Azahar's format (PNG) | Azahar's, HD pack in a mod catalog | yes |
 | Local multiplayer | not yet (M8) | Azahar rooms | Azahar rooms |
 | Upscaling | `--scale`, any | Azahar's | up to 18x |
 
