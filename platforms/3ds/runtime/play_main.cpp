@@ -22,6 +22,7 @@
 #include "process.hpp"
 #include "quest_hud.hpp"
 #include "widescreen.hpp"
+#include "filters.hpp"
 #include "sampler.hpp"
 #include "screen_layout.hpp"
 
@@ -253,6 +254,8 @@ int main(int argc, char** argv) {
         const bool is_mh4u_eu = image.program_id() == 0x0004000000126100ull; // the only copy whose addresses games/mh4u has
         if (!is_mh4u_eu) top_aspect = mhf::ctr::kTopAspect;
         if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), top_aspect);
+        // MHF_FILTERS_OFF="bloom,dof,motion_blur,radial_blur,haze" leaves those screen filters of MH4U out.
+        if (is_mh4u_eu && std::getenv("MHF_FILTERS_OFF") != nullptr) mhf::mh4u::ScreenFilters::without(std::getenv("MHF_FILTERS_OFF")).install(code);
         mhf::ctr::layout_size(layout, options.width, options.height, top_aspect);
         options.scale = scale;
         options.hidden = hidden;
