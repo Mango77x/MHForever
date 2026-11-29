@@ -91,7 +91,7 @@ Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_
     memory_.map(layout::kTlsArea, layout::kTlsPages * kPage, true, "thread local storage");
     memory_.map(layout::kVram, layout::kVramSize, true, "vram");
     memory_.map(layout::kDspRam, layout::kDspRamSize, true, "dsp memory");
-    next_vblank_ = kTicksPerSecond * 100 / 5983; // the screens refresh at 59.83 Hz
+    next_vblank_ = vblank_ticks_;
 
     host_ = {host_read8, host_read16, host_read32, host_write8, host_write16, host_write32, host_interpret, host_lookup,
              host_svc};

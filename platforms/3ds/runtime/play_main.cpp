@@ -23,6 +23,7 @@
 #include "quest_hud.hpp"
 #include "widescreen.hpp"
 #include "filters.hpp"
+#include "frame_rate.hpp"
 #include "sampler.hpp"
 #include "screen_layout.hpp"
 
@@ -182,6 +183,7 @@ int main(int argc, char** argv) {
     std::vector<ScriptStep> script;
     mhf::ctr::ScreenLayout layout = mhf::ctr::ScreenLayout::Stacked;
     float top_aspect = mhf::ctr::kTopAspect; // --widescreen: MH4U's top screen as wide as this (width over height)
+    int fps = 0;                             // --fps: MH4U's frames a second above 60, with the screens refreshed as often
     std::string window_dump; // the window as shown at the end of a run with --frames, for developers
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -214,6 +216,8 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side\n");
                 return 2;
             }
+        } else if (arg == "--fps" && i + 1 < argc) {
+            fps = std::clamp(std::atoi(argv[++i]), 0, 240);
         } else if (arg == "--widescreen" && i + 1 < argc) {
             // "16:9", "21:9", "32:9"...: the top screen's shape.
             const std::string shape = argv[++i];
@@ -254,6 +258,11 @@ int main(int argc, char** argv) {
         const bool is_mh4u_eu = image.program_id() == 0x0004000000126100ull; // the only copy whose addresses games/mh4u has
         if (!is_mh4u_eu) top_aspect = mhf::ctr::kTopAspect;
         if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), top_aspect);
+        mhf::mh4u::FrameRate frame_rate;
+        if (is_mh4u_eu && fps > 60) {
+            process.set_refresh_rate(fps);
+            frame_rate.cap = static_cast<float>(fps);
+        }
         // MHF_FILTERS_OFF="bloom,dof,motion_blur,radial_blur,haze" leaves those screen filters of MH4U out.
         if (is_mh4u_eu && std::getenv("MHF_FILTERS_OFF") != nullptr) mhf::mh4u::ScreenFilters::without(std::getenv("MHF_FILTERS_OFF")).install(code);
         mhf::ctr::layout_size(layout, options.width, options.height, top_aspect);
@@ -339,6 +348,7 @@ int main(int argc, char** argv) {
             frame_number = number;
             if (quest_hud_on) {
                 render_settings.apply(process.memory());
+                if (fps > 60) frame_rate.apply(process.memory());
                 const auto before = quest;
                 quest = quest_hud.update(process.memory());
                 if (quest_hud_trace && (before.show != quest.show || before.has_map != quest.has_map || before.map.x != quest.map.x ||

@@ -106,6 +106,9 @@ public:
     [[nodiscard]] const Framebuffer& framebuffer(int screen) const { return framebuffers_[screen]; }
     [[nodiscard]] std::vector<std::uint8_t> screen_rgb(int screen, int& width, int& height);
     [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }
+    // How often the screens refresh, 59.83 a second as on the console unless a title made faster asks for more (MH4U
+    // above 60 fps: the title shows at most one new picture per refresh).
+    void set_refresh_rate(double hz) { vblank_ticks_ = static_cast<std::uint64_t>(static_cast<double>(kTicksPerSecond) / hz); }
     [[nodiscard]] std::uint64_t command_lists() const noexcept { return command_lists_; }
     [[nodiscard]] const Pica::Counters& gpu() const noexcept { return pica_.counters(); }
     // The PICA200 and how addresses reach it, for a window that fills its triangles on the graphics card.
@@ -243,6 +246,7 @@ private:
     std::uint32_t gsp_slot_{};     // the title's slot in the shared block
     std::array<Framebuffer, 2> framebuffers_{};
     std::uint64_t next_vblank_{};
+    std::uint64_t vblank_ticks_{kTicksPerSecond * 100 / 5983}; // the screens refresh at 59.83 Hz
     std::uint64_t frames_{};
     std::uint64_t command_lists_{};
 

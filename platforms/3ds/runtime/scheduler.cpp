@@ -114,7 +114,7 @@ void Process::sleep_current(std::uint64_t wake_tick) {
 
 void Process::wake() {
     while (ticks_ >= next_vblank_) {
-        next_vblank_ += kTicksPerSecond * 100 / 5983;
+        next_vblank_ += vblank_ticks_;
         vblank();
     }
     ir_report();
