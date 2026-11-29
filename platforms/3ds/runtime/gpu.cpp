@@ -361,6 +361,7 @@ bool Process::handle_gsp(std::uint16_t id) {
     case 0x0005: { // SetBufferSwap(screen, info)
         const std::uint32_t screen = command(1) & 1;
         framebuffers_[screen] = {command(3), command(5), command(6) & 7};
+        if (screen == 0) ++counters_.swaps;
         reply(id, {});
         return true;
     }

@@ -1293,7 +1293,7 @@ struct PicaGl::Impl {
         (void)presenting;
     }
 
-    void present(const PicaGl::Screen& top, const PicaGl::Screen& bottom) {
+    void present(const PicaGl::Screen& top, const PicaGl::Screen& bottom, const ScreenPlacement& placement) {
         if (timers_on) time_frame(true); // the scene's queries end, the present's begin
         gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
         bound_key = {};
@@ -1313,9 +1313,34 @@ struct PicaGl::Impl {
         gl.BindSampler(0, 0);
         gl.UseProgram(present_program);
         used_program = 0;
-        draw_screen(top, -1.0f, 0.0f, 1.0f, 1.0f);
-        draw_screen(bottom, -0.8f, -1.0f, 0.8f, 0.0f);
+        // From fractions of the window, top left first, to OpenGL's -1 to 1 from the bottom left.
+        const auto show = [&](const PicaGl::Screen& screen, const ScreenRect& r) {
+            if (r.shown) {
+                draw_screen(screen, r.x0 * 2 - 1, 1 - r.y1 * 2, r.x1 * 2 - 1, 1 - r.y0 * 2);
+            }
+        };
+        if (placement.bottom_first) {
+            show(bottom, placement.bottom);
+            show(top, placement.top);
+        } else {
+            show(top, placement.top);
+            show(bottom, placement.bottom);
+        }
         if (timers_on) time_frame(false); // the present's end, the next scene's begin
+        if (!window_dump.empty()) {
+            std::vector<std::uint8_t> pixels(static_cast<std::size_t>(window_width) * static_cast<std::size_t>(window_height) * 3);
+            gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
+            gl.ReadBuffer(GL_BACK);
+            gl.ReadPixels(0, 0, window_width, window_height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+            if (FILE* out = std::fopen(window_dump.c_str(), "wb")) {
+                std::fprintf(out, "P6\n%d %d\n255\n", window_width, window_height);
+                for (int y = window_height - 1; y >= 0; --y) {
+                    std::fwrite(pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(window_width) * 3, 1, static_cast<std::size_t>(window_width) * 3, out);
+                }
+                std::fclose(out);
+            }
+            window_dump.clear();
+        }
         SDL_GL_SwapWindow(window);
     }
 
@@ -1369,6 +1394,7 @@ struct PicaGl::Impl {
         std::uint64_t gpu_scene_ns, gpu_present_ns;
     } stats{};
     bool timers_on = std::getenv("MHF_GL_STATS") != nullptr;
+    std::string window_dump;
     std::unordered_map<std::uint64_t, Variant> variants;
     bool variants_off{};
     GLuint used_program{}; // the fragment program bound last, so a draw with the same one binds nothing
@@ -1417,7 +1443,9 @@ bool PicaGl::transfer(const Pica::Transfer& transfer) { return impl_->transfer(t
 
 bool PicaGl::shows(std::uint32_t physical) const { return impl_->shown.find(physical) != impl_->shown.end(); }
 
-void PicaGl::present(const Screen& top, const Screen& bottom) { impl_->present(top, bottom); }
+void PicaGl::present(const Screen& top, const Screen& bottom, const ScreenPlacement& placement) { impl_->present(top, bottom, placement); }
+
+void PicaGl::dump_window(const std::string& path) { impl_->window_dump = path; }
 
 std::string PicaGl::take_stats() {
     auto& s = impl_->stats;

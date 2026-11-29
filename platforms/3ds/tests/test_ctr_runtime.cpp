@@ -5,9 +5,11 @@
 #include "ctr_image.hpp"
 #include "guest_memory.hpp"
 #include "process.hpp"
+#include "screen_layout.hpp"
 
 #include "check.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -160,10 +162,46 @@ void test_memory() {
     MHF_CHECK(m.region_at(0x20800).has_value() && m.region_at(0x20800)->name == "ro");
 }
 
+// The screens' layouts keep both screens' proportions in any window, and the touch screen is where the mouse finds it.
+void test_layouts() {
+    using namespace mhf::ctr;
+    const auto aspect = [](const ScreenRect& r, int w, int h) { return (r.x1 - r.x0) * static_cast<float>(w) / ((r.y1 - r.y0) * static_cast<float>(h)); };
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    for (const auto [w, h] : {std::pair{800, 960}, std::pair{1920, 1080}, std::pair{1280, 1024}, std::pair{640, 1200}}) {
+        for (int l = 0; l < kScreenLayouts; ++l) {
+            const auto layout = static_cast<ScreenLayout>(l);
+            const ScreenPlacement p = place_screens(layout, w, h);
+            if (p.top.shown) {
+                MHF_CHECK(near(aspect(p.top, w, h), 400.0f / 240.0f));
+                MHF_CHECK(p.top.x0 >= -0.001f && p.top.x1 <= 1.001f && p.top.y0 >= -0.001f && p.top.y1 <= 1.001f);
+            }
+            if (p.bottom.shown) {
+                MHF_CHECK(near(aspect(p.bottom, w, h), 320.0f / 240.0f));
+                MHF_CHECK(p.bottom.x0 >= -0.001f && p.bottom.x1 <= 1.001f && p.bottom.y0 >= -0.001f && p.bottom.y1 <= 1.001f);
+            }
+            MHF_CHECK(p.top.shown);
+            MHF_CHECK(p.bottom.shown == (layout != ScreenLayout::TopOnly));
+            ScreenLayout back{};
+            MHF_CHECK(parse_layout(layout_name(layout), back) && back == layout);
+        }
+    }
+    // On a wide window the top screen fills the height, and the touch screen sits in the corner asked for.
+    const ScreenPlacement wide = place_screens(ScreenLayout::TopCorner, 1920, 1080, ScreenCorner::BottomRight);
+    MHF_CHECK(near(wide.top.y0, 0) && near(wide.top.y1, 1));
+    MHF_CHECK(near(wide.bottom.x1, wide.top.x1) && near(wide.bottom.y1, 1));
+    MHF_CHECK(wide.bottom.contains((wide.bottom.x0 + wide.bottom.x1) / 2, (wide.bottom.y0 + wide.bottom.y1) / 2));
+    const ScreenPlacement left = place_screens(ScreenLayout::TopCorner, 1920, 1080, ScreenCorner::TopLeft);
+    MHF_CHECK(near(left.bottom.x0, left.top.x0) && near(left.bottom.y0, 0));
+    // Stacked as on the console: the touch screen under the top one, 320 of its 400 pixels wide.
+    const ScreenPlacement stacked = place_screens(ScreenLayout::Stacked, 400, 480);
+    MHF_CHECK(near(stacked.top.y1, 0.5f) && near(stacked.bottom.y0, 0.5f) && near(stacked.bottom.x0, 0.1f) && near(stacked.bottom.x1, 0.9f));
+}
+
 } // namespace
 
 int main() {
     test_memory();
+    test_layouts();
 
     const auto path = std::filesystem::temp_directory_path() / "mhf_test_ctr_runtime.cci";
     {

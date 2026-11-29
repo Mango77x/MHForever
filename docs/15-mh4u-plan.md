@@ -158,6 +158,21 @@ dialogs.
 **M9 — Enhancements.** Internal resolution, screen layouts (side by side, single screen with a swap key), 60 fps
 (game hook) and interpolation, widescreen, HUD, Azahar-format texture packs.
 
+*Measured 2026-11-29* [verified], European 1.0, headless at twice the size on the owner's PC (RTX 4060, 12 threads),
+walking on the sandship's deck:
+- **Frame rate**: the title already shows a new picture at every refresh, 60 a second. Its engine steps by the time
+  each frame took (MH4UltimateDC's notes: the limiter in `sMain` counts refreshes, and gameplay scales with them), and
+  our virtual processor leaves its threads waiting 84% of the time, where the console's could not finish a frame in one
+  refresh. So 60 fps needs no hook and no interpolation, only a PC that keeps up; interpolation is for later, above 60.
+- **Speed**: 68 refreshes a second at the start of the day, 104 after reusing draw jobs, letting the main thread
+  shade, vector shaders and specialised fragment shaders (`f0f5fb7`). The pictures stayed the same to the pixel. The
+  sound cuts the owner heard came from the game running under real time in heavy moments; paced, it now makes 100% of
+  real time and the sound never runs dry, windowed or not.
+- **Screens**: `mhf_3ds_play --layout` (`screen_layout.hpp`) shows them stacked, side by side, one filling the window
+  with the other in a corner (F10 picks the corner), or the top screen alone; F9 changes layout while playing, and the
+  mouse touches the bottom screen wherever it is. Every feature of the touch screen stays reachable in one window.
+  Next: moving the quest HUD's touch panels (map, target camera) as MH4UltimateDC does, which needs the panel hooks.
+
 ## 7. The launcher, without breaking Freedom Unite
 
 Done at M7, when there is a program to launch, and in this order:

@@ -70,6 +70,7 @@ public:
         std::uint64_t svcs{};
         std::uint64_t requests{};     // to services
         std::uint64_t idle_ticks{};   // virtual time that passed with every thread waiting
+        std::uint64_t swaps{};        // pictures the title put on the top screen
     };
 
     // Lays out the title's executable, stack, configuration pages and TLS. `image` and `code` must outlive the process.

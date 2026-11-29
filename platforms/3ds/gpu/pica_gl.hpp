@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pica.hpp"
+#include "screen_layout.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -36,10 +37,12 @@ public:
         int width{};
         int height{};
     };
-    // Shows both screens, one over the other, and swaps the window.
-    void present(const Screen& top, const Screen& bottom);
+    // Shows the screens where `placement` puts them (screen_layout.hpp) and swaps the window.
+    void present(const Screen& top, const Screen& bottom, const ScreenPlacement& placement);
     // The picture of a framebuffer as RGB bytes, top row first, at the size it was drawn.
     std::vector<std::uint8_t> read_screen(std::uint32_t physical, int& width, int& height);
+    // The next present() also writes the whole window, as it is shown, to a PPM file (developers).
+    void dump_window(const std::string& path);
     // What the graphics card was asked to do since the last call, for developers.
     std::string take_stats();
 

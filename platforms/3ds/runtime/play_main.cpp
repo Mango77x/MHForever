@@ -1,16 +1,19 @@
 // mhf_3ds_play: a title's recompiled code in a window, for developers (docs/15-mh4u-plan.md, M3).
 //
-//   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>] [--render <n>] [--software]
-//                [--hidden --frames <n> [--paced] [--press-a <frames>] [--dump <folder> [--every <frames>]] [--wav <file>]]
+//   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>] [--render <n>] [--software] [--layout <name>]
+//                [--script <file>] [--hidden --frames <n> [--paced] [--press-a <frames>] [--dump <folder> [--every <frames>]]
+//                [--wav <file>] [--window-dump <file>]]
 //
-// Both screens one over the other, with a controller or the keyboard (arrows the D-pad, WASD the circle pad, L A, K B,
-// I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen. Runs no faster than the console; a GPU in software
+// Both screens as --layout says (screen_layout.hpp: stacked, top-corner, top, bottom-corner, side; F9 the next one, F10
+// moves the small screen to the next corner), with a controller or the keyboard (arrows the D-pad, WASD the circle pad,
+// L A, K B, I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen wherever it is shown.
+// --script plays an input script (read_script below). Runs no faster than the console; a GPU in software
 // may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size, the window's
 // size unless it says otherwise. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
 // --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
 // and to compare pictures and sound: --wav keeps the sound in a file, --cushion sets how many milliseconds of sound wait
-// ahead of the device, and --dump
-// writes the top screen as PPM, and --press-a holds A for 10 frames every so many.
+// ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
+// --press-a holds A for 10 frames every so many.
 
 #include "code_library.hpp"
 #include "ctr_image.hpp"
@@ -18,6 +21,9 @@
 #include "pica_gl.hpp"
 #include "process.hpp"
 #include "sampler.hpp"
+#include "screen_layout.hpp"
+
+#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <chrono>
@@ -167,6 +173,8 @@ int main(int argc, char** argv) {
     std::string wav;
     int cushion_ms = 100;
     std::vector<ScriptStep> script;
+    mhf::ctr::ScreenLayout layout = mhf::ctr::ScreenLayout::Stacked;
+    std::string window_dump; // the window as shown at the end of a run with --frames, for developers
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--code" && i + 1 < argc) {
@@ -193,6 +201,13 @@ int main(int argc, char** argv) {
             dump = argv[++i];
         } else if (arg == "--cushion" && i + 1 < argc) {
             cushion_ms = std::max(0, std::atoi(argv[++i]));
+        } else if (arg == "--layout" && i + 1 < argc) {
+            if (!mhf::ctr::parse_layout(argv[++i], layout)) {
+                std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side\n");
+                return 2;
+            }
+        } else if (arg == "--window-dump" && i + 1 < argc) {
+            window_dump = argv[++i];
         } else if (arg == "--script" && i + 1 < argc) {
             script = read_script(argv[++i]);
         } else if (arg == "--wav" && i + 1 < argc) {
@@ -217,8 +232,7 @@ int main(int argc, char** argv) {
 
         mhf::host::HostOptions options;
         options.title = "MHForever - 3DS runtime";
-        options.width = kWidth;
-        options.height = kHeight;
+        mhf::ctr::layout_size(layout, options.width, options.height);
         options.scale = scale;
         options.hidden = hidden;
         options.opengl = !software;
@@ -261,9 +275,17 @@ int main(int argc, char** argv) {
         std::vector<std::uint8_t> dump_picture;
         int dump_scale = 1;
         unsigned underruns = 0;
+        std::uint64_t last_swaps = 0;
+        std::uint64_t last_idle = 0;
         auto clock = std::chrono::steady_clock::now();
+        std::uint64_t flips = 0;
+        std::uint32_t last_top = 0;
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
+            if (process.screen_address(0) != last_top) { // a new picture: the title shows its other buffer
+                last_top = process.screen_address(0);
+                ++flips;
+            }
             if (hidden && number % 120 == 0) {
                 const auto now = std::chrono::steady_clock::now();
                 std::printf("frame %llu: %.1f fps, sound queued %zu, speed %.3f, ran dry %u times\n", static_cast<unsigned long long>(number),
@@ -271,6 +293,13 @@ int main(int argc, char** argv) {
                 if (gl != nullptr && std::getenv("MHF_GL_STATS") != nullptr) {
                     std::printf("  gl over 120 frames: %s\n", gl->take_stats().c_str());
                 }
+                // How many of those refreshes brought a new picture, and how much of the console's time every thread waited.
+                const auto& c = process.counters();
+                std::printf("  the title's pictures: %llu in 120 refreshes, threads all waiting %.0f%% of the time\n",
+                            static_cast<unsigned long long>(flips - last_swaps),
+                            100.0 * static_cast<double>(c.idle_ticks - last_idle) / static_cast<double>(mhf::ctr::kTicksPerSecond * 120 * 100 / 5983));
+                last_swaps = flips;
+                last_idle = c.idle_ticks;
                 std::fflush(stdout);
                 clock = now;
             }
@@ -328,6 +357,10 @@ int main(int argc, char** argv) {
         if (mhf::ctr::Sampler* sampler = mhf::ctr::global_sampler()) sampler->add_this_thread("main");
         auto start = std::chrono::steady_clock::now();
         bool stopped = false;
+        bool f9_held = false;
+        bool f10_held = false;
+        mhf::ctr::ScreenCorner corner = mhf::ctr::ScreenCorner::BottomRight;
+        mhf::ctr::ScreenPlacement placement = mhf::ctr::place_screens(layout, 400, 480);
         bool touching = false;
         while (host.poll()) {
             const auto pad = host.input();
@@ -336,10 +369,31 @@ int main(int argc, char** argv) {
             process.input.circle_y = -pad.left_y;
             process.input.c_stick_x = pad.right_x;
             process.input.c_stick_y = -pad.right_y;
+            // F9 moves to the next layout of the screens.
+            const bool* keys = SDL_GetKeyboardState(nullptr);
+            const bool f9 = keys != nullptr && keys[SDL_SCANCODE_F9];
+            if (f9 && !f9_held) {
+                layout = static_cast<mhf::ctr::ScreenLayout>((static_cast<int>(layout) + 1) % mhf::ctr::kScreenLayouts);
+                std::printf("screens: %s\n", mhf::ctr::layout_name(layout));
+                std::fflush(stdout);
+            }
+            f9_held = f9;
+            // F10 moves the small screen to the next corner.
+            const bool f10 = keys != nullptr && keys[SDL_SCANCODE_F10];
+            if (f10 && !f10_held) {
+                corner = static_cast<mhf::ctr::ScreenCorner>((static_cast<int>(corner) + 1) % mhf::ctr::kScreenCorners);
+            }
+            f10_held = f10;
+            int window_width = 0;
+            int window_height = 0;
+            host.window_pixel_size(window_width, window_height);
+            placement = mhf::ctr::place_screens(layout, window_width, window_height, corner);
             for (const auto& e : host.take_mouse_events()) {
-                const int x = static_cast<int>(e.x * kWidth) - kBottomLeft;
-                const int y = static_cast<int>(e.y * kHeight) - 240;
-                const bool over = x >= 0 && x < 320 && y >= 0 && y < 240;
+                // The mouse touches the bottom screen wherever the layout shows it.
+                const mhf::ctr::ScreenRect& r = placement.bottom;
+                const bool over = r.contains(e.x, e.y);
+                const int x = std::clamp(static_cast<int>((e.x - r.x0) / std::max(r.x1 - r.x0, 1e-6f) * 320), 0, 319);
+                const int y = std::clamp(static_cast<int>((e.y - r.y0) / std::max(r.y1 - r.y0, 1e-6f) * 240), 0, 239);
                 if (e.kind == mhf::host::MouseEvent::Kind::Down && over) touching = true;
                 if (e.kind == mhf::host::MouseEvent::Kind::Up) touching = false;
                 if (over) {
@@ -453,7 +507,10 @@ int main(int argc, char** argv) {
             }
             if (fresh) {
                 if (gl != nullptr) {
-                    gl->present(screens[0], screens[1]);
+                    if (!window_dump.empty() && frames != 0 && frame_number + 1 >= frames) {
+                        gl->dump_window(window_dump);
+                    }
+                    gl->present(screens[0], screens[1], placement);
                 } else {
                     host.present(frame.data(), kWidth, kHeight, kWidth);
                 }
