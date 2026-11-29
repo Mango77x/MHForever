@@ -55,7 +55,7 @@ namespace {
     X(SamplerParameterf) X(SamplerParameterfv) X(SamplerParameteri) X(ShaderSource) X(StencilFunc) X(StencilMask)           \
     X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform4f) X(UniformBlockBinding)           \
     X(UseProgram) X(VertexAttribPointer) X(Viewport) X(GenQueries) X(BeginQuery) X(EndQuery) X(GetQueryObjectui64v)       \
-    X(GetQueryObjectiv) X(QueryCounter) X(GenerateMipmap)
+    X(GetQueryObjectiv) X(QueryCounter) X(GenerateMipmap) X(CompressedTexImage2D)
 
 struct Gl {
 #define X(name) decltype(&::gl##name) name{};
@@ -107,6 +107,11 @@ struct Deferred {
         const Gl* g = gl;
         const void* d = work->copy(static_cast<const std::byte*>(data), static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * pixel_bytes(format, type));
         work->post([g, target, level, internal, w, h, border, format, type, d] { g->TexImage2D(target, level, internal, w, h, border, format, type, d); });
+    }
+    void CompressedTexImage2D(GLenum target, GLint level, GLenum internal, GLsizei w, GLsizei h, GLint border, GLsizei size, const void* data) {
+        const Gl* g = gl;
+        const void* d = work->copy(static_cast<const std::byte*>(data), static_cast<std::size_t>(size));
+        work->post([g, target, level, internal, w, h, border, size, d] { g->CompressedTexImage2D(target, level, internal, w, h, border, size, d); });
     }
     void TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void* data) {
         const Gl* g = gl;
@@ -295,12 +300,14 @@ struct PicaGl::Impl {
     void use_replacement(Decoded& t, const TexturePack::Image& image, std::uint32_t levels, std::uint64_t name) {
         gx.ActiveTexture(GL_TEXTURE5);
         gx.BindTexture(GL_TEXTURE_2D, t.texture);
-        gx.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
-        if (levels > 1) {
-            gx.GenerateMipmap(GL_TEXTURE_2D);
-            gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
-        } else {
+        if (image.compressed != 0) {
+            // A DDS's first level as it is; no mipmaps are made from compressed pictures.
+            gx.CompressedTexImage2D(GL_TEXTURE_2D, 0, image.compressed, image.width, image.height, 0, static_cast<GLsizei>(image.rgba.size()), image.rgba.data());
             gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        } else {
+            gx.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
+            if (levels > 1) gx.GenerateMipmap(GL_TEXTURE_2D);
+            gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels > 1 ? 1000 : 0);
         }
         ++stats.replaced;
         replaced_bytes -= t.replaced_bytes;

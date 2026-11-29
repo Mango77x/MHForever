@@ -226,8 +226,8 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   of its bytes (`use_new_hash`) or of its decoded pixels (the old hashes), with CityHash taken from Azahar unchanged;
   PNGs load on their own thread, at their own size, within 2 GB of the graphics card. `--dump-textures` writes the
   title's textures under the same names. Checked with packs made from our own dumps, both hashes; the community's
-  MH4U HD pack (mhondeck and the MH classic HD Project, 12 GB, USA build) is not tried yet. Not read yet: DDS and KTX
-  images, separate mip levels.
+  MH4U HD pack (mhondeck and the MH classic HD Project, 12 GB, USA build) is not tried yet. DDS images (RGBA8, BC1,
+  BC3, BC5, BC7: their first level, unflipped, as Azahar) too; not read yet: KTX, separate mip levels.
 
 | | This port | MH4UltimateDC | Azahar with cheats |
 |---|---|---|---|
@@ -241,7 +241,7 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
 | Kick, target camera on keys | yes | yes, and Skip after a quest | no |
 | Fast forward, pause | yes | yes | yes, and save states |
 | Mouse camera | right button | yes | no |
-| Texture packs | Azahar's format (PNG) | Azahar's, HD pack in a mod catalog | yes |
+| Texture packs | Azahar's format (PNG, DDS) | Azahar's, HD pack in a mod catalog | yes |
 | Local multiplayer | not yet (M8) | Azahar rooms | Azahar rooms |
 | Upscaling | `--scale`, any | Azahar's | up to 18x |
 

@@ -138,6 +138,58 @@ bool hex(const std::string& s, std::uint64_t& out) {
     return true;
 }
 
+// A DDS's first level, as Azahar's DecodeDDS takes it (dds-ktx's first sub-image, unflipped): RGBA8, BC1, BC3, BC5 or
+// BC7, from the old four-character codes or the DX10 header.
+bool read_dds(const std::vector<std::uint8_t>& file, TexturePack::Image& out) {
+    const auto u32 = [&](std::size_t at) {
+        std::uint32_t v = 0;
+        if (at + 4 <= file.size()) std::memcpy(&v, file.data() + at, 4);
+        return v;
+    };
+    if (file.size() < 128 || std::memcmp(file.data(), "DDS ", 4) != 0) return false;
+    const std::uint32_t height = u32(12);
+    const std::uint32_t width = u32(16);
+    const std::uint32_t pf_flags = u32(80);
+    const std::uint32_t four_cc = u32(84);
+    const std::uint32_t bits = u32(88);
+    const std::uint32_t red_mask = u32(92);
+    std::size_t data = 128;
+    constexpr std::uint32_t kDxt1 = 0x31545844, kDxt5 = 0x35545844, kAti2 = 0x32495441, kBc5u = 0x55354342, kDx10 = 0x30315844;
+    enum { Rgba, Bgra, Bc1, Bc3, Bc5, Bc7, Unknown } kind = Unknown;
+    if ((pf_flags & 4) != 0) { // a four-character code
+        if (four_cc == kDxt1) kind = Bc1;
+        else if (four_cc == kDxt5) kind = Bc3;
+        else if (four_cc == kAti2 || four_cc == kBc5u) kind = Bc5;
+        else if (four_cc == kDx10) {
+            data += 20;
+            switch (u32(128)) {
+            case 28: case 29: kind = Rgba; break;
+            case 87: case 91: kind = Bgra; break;
+            case 71: case 72: kind = Bc1; break;
+            case 77: case 78: kind = Bc3; break;
+            case 83: case 84: kind = Bc5; break;
+            case 98: case 99: kind = Bc7; break;
+            default: break;
+            }
+        }
+    } else if ((pf_flags & 0x40) != 0 && bits == 32) { // uncompressed RGB(A)
+        kind = red_mask == 0x000000FF ? Rgba : Bgra;
+    }
+    if (kind == Unknown || width == 0 || height == 0) return false;
+    const std::size_t blocks = static_cast<std::size_t>(std::max(1u, (width + 3) / 4)) * std::max(1u, (height + 3) / 4);
+    const std::size_t size = kind == Rgba || kind == Bgra ? static_cast<std::size_t>(width) * height * 4 : blocks * (kind == Bc1 ? 8 : 16);
+    if (data + size > file.size()) return false;
+    out.width = static_cast<int>(width);
+    out.height = static_cast<int>(height);
+    out.rgba.assign(file.begin() + static_cast<std::ptrdiff_t>(data), file.begin() + static_cast<std::ptrdiff_t>(data + size));
+    if (kind == Bgra) {
+        for (std::size_t i = 0; i < size; i += 4) std::swap(out.rgba[i], out.rgba[i + 2]);
+    }
+    // OpenGL's compressed formats: S3TC DXT1 and DXT5, RGTC2, BPTC.
+    out.compressed = kind == Bc1 ? 0x83F1 : kind == Bc3 ? 0x83F3 : kind == Bc5 ? 0x8DBD : kind == Bc7 ? 0x8E8C : 0;
+    return true;
+}
+
 void flip_rows(std::vector<std::uint8_t>& rgba, int width, int height) {
     const std::size_t row = static_cast<std::size_t>(width) * 4;
     std::vector<std::uint8_t> keep(row);
@@ -231,11 +283,11 @@ std::unique_ptr<TexturePack> TexturePack::open(const std::filesystem::path& fold
         const std::filesystem::path& path = it->path();
         std::string ext = path.extension().string();
         std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (ext == ".dds" || ext == ".ktx") {
-            ++skipped; // compressed formats come later
+        if (ext == ".ktx") {
+            ++skipped; // KTX comes later
             continue;
         }
-        if (ext != ".png") continue;
+        if (ext != ".png" && ext != ".dds") continue;
         const std::string name = path.filename().string();
         if (name.find(".norm.") != std::string::npos) continue; // normal maps: not drawn here
         std::vector<std::uint64_t> hashes;
@@ -251,11 +303,11 @@ std::unique_ptr<TexturePack> TexturePack::open(const std::filesystem::path& fold
         for (const std::uint64_t one : hashes) pack->files_.emplace(one, path);
     }
     if (pack->files_.empty()) {
-        message = "no texture in the pack at " + folder.string() + (skipped != 0 ? " (its DDS and KTX images are not read yet)" : "");
+        message = "no texture in the pack at " + folder.string() + (skipped != 0 ? " (its KTX images are not read yet)" : "");
         return nullptr;
     }
     message = "texture pack: " + std::to_string(pack->files_.size()) + " textures from " + folder.string() + (new_hash ? "" : " (old hashes)") +
-              (skipped != 0 ? ", " + std::to_string(skipped) + " DDS or KTX images left out" : "");
+              (skipped != 0 ? ", " + std::to_string(skipped) + " KTX images left out" : "");
     pack->worker_ = std::thread([p = pack.get()] { p->work(); });
     return pack;
 }
@@ -305,7 +357,9 @@ void TexturePack::work() {
             int w = 0;
             int h = 0;
             int channels = 0;
-            if (stbi_uc* pixels = bytes.empty() ? nullptr : stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4)) {
+            if (bytes.size() >= 4 && std::memcmp(bytes.data(), "DDS ", 4) == 0) {
+                ok = read_dds(bytes, *image);
+            } else if (stbi_uc* pixels = bytes.empty() ? nullptr : stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4)) {
                 image->width = w;
                 image->height = h;
                 image->rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);

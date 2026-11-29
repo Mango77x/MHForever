@@ -1,7 +1,7 @@
 #pragma once
 
 // 3DS texture packs in Azahar's format (docs/15-mh4u-plan.md, M9): a folder of images named
-// tex1_<width>x<height>_<hash>_<format>[_mip<n>].png, anywhere below it, with an optional pack.json whose "options" say
+// tex1_<width>x<height>_<hash>_<format>[_mip<n>].png (or .dds), anywhere below it, with an optional pack.json whose "options" say
 // how its hashes were taken and whose "textures" maps other file names to hashes. A texture the title uploads is found
 // by CityHash64 of its bytes in the console's memory (the pack's "use_new_hash"), so a pack made with Azahar works here
 // unchanged. Images load on a thread of their own: the title's texture shows until its replacement is ready.
@@ -23,11 +23,13 @@ namespace mhf::ctr {
 
 class TexturePack {
 public:
-    // A replacement's pixels, RGBA, rows in OpenGL's order (the bottom first), as the GPU's own textures are decoded.
+    // A replacement's pixels, rows in OpenGL's order (the bottom first), as the GPU's own textures are decoded: RGBA, or
+    // a DDS's first level as it is in the file (BC1, BC3, BC5 or BC7, `compressed` the OpenGL format), as Azahar takes it.
     struct Image {
         int width{};
         int height{};
         std::vector<std::uint8_t> rgba;
+        std::uint32_t compressed{};
     };
 
     // Reads the folder's names (not its images). Returns null when it holds no image to use; `message` says why, or what
