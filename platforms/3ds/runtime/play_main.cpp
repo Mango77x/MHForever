@@ -277,6 +277,9 @@ int main(int argc, char** argv) {
         unsigned underruns = 0;
         std::uint64_t last_swaps = 0;
         std::uint64_t last_idle = 0;
+        std::uint64_t last_instructions = 0;
+        std::uint64_t last_interpreted = 0;
+        std::uint64_t last_svcs = 0;
         auto clock = std::chrono::steady_clock::now();
         auto last_frame = clock;
         double longest_frame = 0;
@@ -310,6 +313,13 @@ int main(int argc, char** argv) {
                 std::printf("  the title's pictures: %llu in 120 refreshes, threads all waiting %.0f%% of the time\n",
                             static_cast<unsigned long long>(flips - last_swaps),
                             100.0 * static_cast<double>(c.idle_ticks - last_idle) / static_cast<double>(mhf::ctr::kTicksPerSecond * 120 * 100 / 5983));
+                // What the title's code did per refresh: instructions run, those the interpreter took, and its svcs.
+                std::printf("  per refresh: %.2fM instructions, %.1fk interpreted, %.1fk svcs\n",
+                            static_cast<double>(c.instructions - last_instructions) / 120e6, static_cast<double>(c.interpreted - last_interpreted) / 120e3,
+                            static_cast<double>(c.svcs - last_svcs) / 120e3);
+                last_instructions = c.instructions;
+                last_interpreted = c.interpreted;
+                last_svcs = c.svcs;
                 last_swaps = flips;
                 last_idle = c.idle_ticks;
                 std::fflush(stdout);

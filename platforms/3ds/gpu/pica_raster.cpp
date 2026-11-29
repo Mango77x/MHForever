@@ -453,9 +453,14 @@ public:
     }
     void stream_add(int count) {
         published_.fetch_add(count);
-        if (sleeping_.load() > 0) { // one thread; it wakes another if there is more (take_stream)
+        const int sleeping = sleeping_.load();
+        if (sleeping > 0) { // as many threads as there are new pieces, at once: waking each other one by one is slow
             std::lock_guard lock(mutex_);
-            more_.notify_one();
+            if (count >= sleeping) {
+                more_.notify_all();
+            } else {
+                for (int i = 0; i < count; ++i) more_.notify_one();
+            }
         }
     }
     // Takes one published piece on this thread, if one is there.
