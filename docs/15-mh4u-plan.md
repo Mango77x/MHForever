@@ -185,6 +185,13 @@ walking on the sandship's deck:
   limit again (the title, shading, texture hashes: five lists a frame, 5.9 MB hashed). Tools: `MHF_GL_DRAW_TIMES=<n>`
   times one frame's draws on the card, `MHF_SHADERS_WAIT=1` and `MHF_SHADER_SALT` for compile tests, and the sampler
   names the caller of library code.
+- **Less for the main thread** (`a978ba1`): the shading threads write vertices straight into a ring the OpenGL thread
+  uploads from (no copy on the main thread, which had been a tenth of its time), and start on a draw as soon as it is
+  read instead of when its list ends. Deck 143 fps; the Dah'ren's arrival 139 on average, 98 at its slowest. Tried and
+  dropped: Windows' write watching instead of texture hashes (asking costs as much as hashing), smaller shading pieces
+  and sending draws during the list (no gain). Measured: the title runs 1.7M instructions a refresh, about 6 host cycles
+  each, and some 150k after each list before it waits; running it beside the PICA could save up to about 12% of the
+  main thread, but would change the title's timing and every pixel reference, so it waits.
 - **Played headless** with `--script` from the owner's save: character select, the sandship's deck, the caravaneer's
   tutorial, the Remobras and the Dah'ren Mohran's arrival, the cannon, running up its arm, the rope and the bilge, with
   no stop and nothing drawn wrong that the dumps show. Not reached yet: Val Habar, a quest, a monster fight.
