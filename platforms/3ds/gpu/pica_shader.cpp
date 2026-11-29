@@ -524,8 +524,23 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
     __m128i address01[2] = {_mm_setzero_si128(), _mm_setzero_si128()}; // a0 and a1, per lane
     std::int32_t loop_address = 0;                                     // aL, the same for every lane
     __m128 condition[2] = {zero, zero};                                // per lane
-    Block blocks[16];
+    // A block, as run_scalar's, or the two sides of an if the lanes disagree on: each side runs for its own lanes.
+    struct Block4 {
+        std::uint32_t end, return_address, repeat;
+        std::int32_t increment;
+        std::uint32_t start;
+        bool is_loop;
+        bool masked{};    // an if the lanes disagree on
+        bool on_else{};   // its second side is running
+        std::uint32_t else_start{}, else_count{};
+        __m128 saved{};   // the lanes live before it
+        __m128 taken{};   // the lanes that took the first side
+    };
+    Block4 blocks[16];
     int depth = 0;
+    const __m128 every = _mm_castsi128_ps(_mm_set1_epi32(-1));
+    __m128 live = every; // the lanes still running: all of them, except inside an if they disagree on
+    bool all_live = true;
     std::uint32_t pc = entry;
     const Decoded* const code = decoded->data();
 
@@ -578,7 +593,7 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
         }
         for (int k = 0; k < 4; ++k) {
             if (mask & (8u >> k)) {
-                slot->c[k] = value.c[k];
+                slot->c[k] = all_live ? value.c[k] : pick(live, value.c[k], slot->c[k]);
             }
         }
     };
@@ -591,6 +606,7 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
     };
     // A flow instruction's condition: true or false for all four, or `split` when the lanes disagree.
     bool split = false;
+    __m128 last_condition = every;
     const auto flow_condition = [&](std::uint32_t op, std::uint32_t word) {
         const bool bit = (bools >> (word >> 22 & 15) & 1) != 0;
         switch (op) {
@@ -609,20 +625,35 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
             case 2: r = x; break;
             default: r = y; break;
             }
-            const int lanes = _mm_movemask_ps(r);
-            if (lanes != 0 && lanes != 0xF) {
+            last_condition = r;
+            const int live_lanes = _mm_movemask_ps(live);
+            const int lanes = _mm_movemask_ps(r) & live_lanes;
+            if (lanes != 0 && lanes != live_lanes) {
                 split = true;
             }
-            return lanes == 0xF;
+            return lanes == live_lanes;
         }
         }
     };
 
     for (std::uint32_t budget = 0; budget < 0x10000; ++budget) {
         while (depth > 0 && pc == blocks[depth - 1].end) {
-            Block& top = blocks[depth - 1];
+            Block4& top = blocks[depth - 1];
+            if (top.masked && !top.on_else) {
+                top.on_else = true;
+                live = _mm_andnot_ps(top.taken, top.saved);
+                all_live = false;
+                pc = top.else_start;
+                top.end = top.else_start + top.else_count;
+                continue;
+            }
             loop_address += top.increment;
-            if (top.repeat == 0) {
+            if (top.masked) {
+                live = top.saved;
+                all_live = _mm_movemask_ps(live) == 0xF;
+                pc = top.return_address;
+                --depth;
+            } else if (top.repeat == 0) {
                 pc = top.return_address;
                 --depth;
             } else {
@@ -655,9 +686,10 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
         switch (op) {
         case 0x20:
         case 0x23:
+            if (!all_live) return false; // a break would leave its loop for some lanes only
             if (op == 0x20 || flow_condition(op, word)) {
                 while (depth > 0) {
-                    const Block block = blocks[--depth];
+                    const Block4 block = blocks[--depth];
                     if (block.is_loop) {
                         next = block.return_address;
                         break;
@@ -666,7 +698,10 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
             }
             break;
         case 0x21: break;
-        case 0x22: ended = true; break;
+        case 0x22:
+            if (!all_live) return false;
+            ended = true;
+            break;
         case 0x24: case 0x25: case 0x26:
             if (flow_condition(op, word)) {
                 next = enter(target, count, pc + 1);
@@ -675,11 +710,24 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
         case 0x27: case 0x28:
             if (flow_condition(op, word)) {
                 next = enter(pc + 1, target - std::min(pc + 1, target), target + count);
+            } else if (split && op == 0x28 && depth < 16) {
+                split = false;
+                Block4 b{target, target + count, 0, 0, pc + 1, false};
+                b.masked = true;
+                b.else_start = target;
+                b.else_count = count;
+                b.saved = live;
+                b.taken = _mm_and_ps(last_condition, live);
+                blocks[depth++] = b;
+                live = b.taken;
+                all_live = false;
+                next = pc + 1;
             } else {
                 next = enter(target, count, target + count);
             }
             break;
         case 0x29: {
+            if (!all_live) return false; // aL is one for all lanes: a loop on one side would change it for the other side too
             const auto& i = integers[word >> 22 & 3];
             loop_address = i[1];
             if (depth < 16) {
@@ -716,8 +764,8 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
             case 0x05: store(dest, mask, all(per_lane(a.c[0], [](float x) { return std::exp2(x); }))); break;
             case 0x06: store(dest, mask, all(per_lane(a.c[0], [](float x) { return std::log2(x); }))); break;
             case 0x07: { // litp
-                condition[0] = _mm_cmpge_ps(a.c[0], zero);
-                condition[1] = _mm_cmpge_ps(a.c[3], zero);
+                condition[0] = pick(live, _mm_cmpge_ps(a.c[0], zero), condition[0]);
+                condition[1] = pick(live, _mm_cmpge_ps(a.c[3], zero), condition[1]);
                 const __m128 lo = _mm_set1_ps(-127.9961f);
                 const __m128 hi = _mm_set1_ps(127.9961f);
                 const __m128 y = pick(_mm_cmplt_ps(a.c[1], lo), lo, pick(_mm_cmplt_ps(hi, a.c[1]), hi, a.c[1]));
@@ -732,14 +780,17 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
             case 0x0D: for (int k = 0; k < 4; ++k) r.c[k] = _mm_min_ps(a.c[k], b.c[k]); store(dest, mask, r); break;
             case 0x0E: store(dest, mask, all(_mm_div_ps(one, a.c[0]))); break;
             case 0x0F: store(dest, mask, all(_mm_div_ps(one, _mm_sqrt_ps(a.c[0])))); break;
-            case 0x12: // mova
-                if (mask & 8) address01[0] = _mm_cvttps_epi32(a.c[0]);
-                if (mask & 4) address01[1] = _mm_cvttps_epi32(a.c[1]);
+            case 0x12: { // mova
+                const __m128i keep = _mm_castps_si128(live);
+                const auto set = [&](__m128i& reg, __m128i value) { reg = _mm_or_si128(_mm_and_si128(keep, value), _mm_andnot_si128(keep, reg)); };
+                if (mask & 8) set(address01[0], _mm_cvttps_epi32(a.c[0]));
+                if (mask & 4) set(address01[1], _mm_cvttps_epi32(a.c[1]));
                 break;
+            }
             case 0x13: store(dest, mask, a); break;
             case 0x2E: case 0x2F:
-                condition[0] = compare4(word >> 24 & 7, a.c[0], b.c[0]);
-                condition[1] = compare4(word >> 21 & 7, a.c[1], b.c[1]);
+                condition[0] = pick(live, compare4(word >> 24 & 7, a.c[0], b.c[0]), condition[0]);
+                condition[1] = pick(live, compare4(word >> 21 & 7, a.c[1], b.c[1]), condition[1]);
                 break;
             default: break;
             }
