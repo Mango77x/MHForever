@@ -491,6 +491,8 @@ int main(int argc, char** argv) {
         mhf::ctr::ScreenPlacement placement = mhf::ctr::place_screens(layout, 400, 480, mhf::ctr::ScreenCorner::BottomRight, top_aspect);
         bool touching = false;
         bool target_held = false;
+        bool paused = false;
+        bool p_held = false;
         // MH4U's camera with the mouse: held right button, the mouse's motion turns it as the C-stick does, full speed
         // at --mouse-camera pointer units a frame (12 unless set).
         bool mouse_looking = false;
@@ -628,9 +630,22 @@ int main(int argc, char** argv) {
             if (real - guest > 0.1) {
                 start += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(real - guest));
             }
-            const bool ahead = paced && guest > real;
+            // Tab held runs as fast as the PC can, without sound; P pauses and goes on. Either way the clock starts again
+            // from where the game is, so that nothing waits or rushes afterwards.
+            const bool fast = !hidden && keys != nullptr && keys[SDL_SCANCODE_TAB];
+            const bool p_key = !hidden && keys != nullptr && keys[SDL_SCANCODE_P];
+            if (p_key && !p_held) {
+                paused = !paused;
+                std::printf("%s\n", paused ? "paused" : "going on");
+                std::fflush(stdout);
+            }
+            p_held = p_key;
+            if (fast || paused) {
+                start = std::chrono::steady_clock::now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(guest));
+            }
+            const bool ahead = paced && !fast && guest > real;
 
-            if (!stopped && !ahead) {
+            if (!stopped && !ahead && !paused) {
                 const mhf::ctr::Stop stop = process.run(50'000'000, true);
                 if (stop.kind != mhf::ctr::Stop::Kind::Budget) {
                     for (const std::string& line : recent) {
@@ -641,7 +656,8 @@ int main(int argc, char** argv) {
                     stopped = true;
                 }
             }
-            const std::vector<std::int16_t> sound = process.take_audio();
+            std::vector<std::int16_t> sound = process.take_audio();
+            if (fast) sound.clear();
             if (paced) {
                 // The device plays on whatever happens here, so it gets a cushion to live on through a late frame, filled
                 // again if it ever runs dry, and plays a little slower or faster to keep the cushion its size.
@@ -707,8 +723,8 @@ int main(int argc, char** argv) {
                 }
                 fresh = false;
             }
-            if (stopped || ahead) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(stopped ? 16 : 1));
+            if (stopped || ahead || paused) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(stopped || paused ? 16 : 1));
             }
         }
         if (!wav.empty()) {
