@@ -283,12 +283,16 @@ struct PicaGl::Impl {
         std::uint64_t used{};
         std::uint64_t replacement{}; // the texture pack's name for it, while its replacement loads
         bool waiting{};
+        std::size_t replaced_bytes{}; // what its replacement takes on the graphics card
     };
+    // What the textures from the pack take on the graphics card; past the budget the longest unused go.
+    std::size_t replaced_bytes{};
+    static constexpr std::size_t kReplacedBudget = std::size_t{2} << 30;
     TexturePack* pack{};
     TextureDump* texture_dump{};
 
     // The pack's image in place of the title's texture, mipmaps made from it when the title has levels.
-    void use_replacement(Decoded& t, const TexturePack::Image& image, std::uint32_t levels) {
+    void use_replacement(Decoded& t, const TexturePack::Image& image, std::uint32_t levels, std::uint64_t name) {
         gx.ActiveTexture(GL_TEXTURE5);
         gx.BindTexture(GL_TEXTURE_2D, t.texture);
         gx.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
@@ -299,6 +303,10 @@ struct PicaGl::Impl {
             gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         }
         ++stats.replaced;
+        replaced_bytes -= t.replaced_bytes;
+        t.replaced_bytes = image.rgba.size() * (levels > 1 ? 4 : 3) / 3;
+        replaced_bytes += t.replaced_bytes;
+        pack->forget(name); // the recorded upload holds its own copy of the pixels
     }
     // A picture a display transfer made, as rows of memory: row 0 of the framebuffer is row 0 here.
     struct Shown {
@@ -1118,7 +1126,7 @@ struct PicaGl::Impl {
         if (!fresh && hash == t.hash) {
             if (t.waiting) { // its replacement may have loaded since
                 if (const auto image = pack->get(t.replacement)) {
-                    use_replacement(t, *image, levels);
+                    use_replacement(t, *image, levels, t.replacement);
                     t.waiting = false;
                 }
             }
@@ -1129,6 +1137,8 @@ struct PicaGl::Impl {
             gx.GenTextures(1, &t.texture);
         }
         t.waiting = false;
+        replaced_bytes -= t.replaced_bytes;
+        t.replaced_bytes = 0;
         if (pack != nullptr || texture_dump != nullptr) {
             // Azahar's name for the texture: CityHash64 of its first level's bytes, or of its pixels for a pack made
             // with Azahar's old hashes.
@@ -1146,7 +1156,7 @@ struct PicaGl::Impl {
             if (pack != nullptr && !pack->new_hash() && first <= bytes) name = TexturePack::old_hash(data, format, width, height, rgba.data());
             if (pack != nullptr && pack->has(name)) {
                 if (const auto image = pack->get(name)) {
-                    use_replacement(t, *image, levels);
+                    use_replacement(t, *image, levels, name);
                     return t.texture;
                 }
                 t.replacement = name;
@@ -1171,11 +1181,23 @@ struct PicaGl::Impl {
     }
 
     void evict() {
+        // Replacements past their budget: the longest unused go first, the ones of the last lists never.
+        while (replaced_bytes > kReplacedBudget) {
+            auto oldest = textures.end();
+            for (auto it = textures.begin(); it != textures.end(); ++it) {
+                if (it->second.replaced_bytes != 0 && it->second.used + 2 < list && (oldest == textures.end() || it->second.used < oldest->second.used)) oldest = it;
+            }
+            if (oldest == textures.end()) break;
+            replaced_bytes -= oldest->second.replaced_bytes;
+            gx.DeleteTextures(1, &oldest->second.texture);
+            textures.erase(oldest);
+        }
         if (textures.size() < 3000) {
             return;
         }
         for (auto it = textures.begin(); it != textures.end();) {
             if (it->second.used + 2000 < list) {
+                replaced_bytes -= it->second.replaced_bytes;
                 gx.DeleteTextures(1, &it->second.texture);
                 it = textures.erase(it);
             } else {

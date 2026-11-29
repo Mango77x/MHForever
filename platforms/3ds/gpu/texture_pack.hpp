@@ -50,6 +50,8 @@ public:
     // The replacement for `hash` once it has loaded; the first ask starts loading it. Null meanwhile, and for good when
     // its image cannot be read.
     std::shared_ptr<const Image> get(std::uint64_t hash);
+    // Lets the image's pixels go once the GPU has its copy; asking again loads it again.
+    void forget(std::uint64_t hash);
     [[nodiscard]] bool skip_mipmap() const { return skip_mipmap_; }
     [[nodiscard]] std::size_t size() const { return files_.size(); }
 

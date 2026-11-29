@@ -281,6 +281,11 @@ std::shared_ptr<const TexturePack::Image> TexturePack::get(std::uint64_t hash) {
     return it->second.state == State::Ready ? it->second.image : nullptr;
 }
 
+void TexturePack::forget(std::uint64_t hash) {
+    std::lock_guard lock(mutex_);
+    if (const auto it = entries_.find(hash); it != entries_.end() && it->second.state == State::Ready) entries_.erase(it);
+}
+
 void TexturePack::work() {
     while (true) {
         std::uint64_t hash = 0;

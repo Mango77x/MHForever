@@ -319,8 +319,12 @@ int main(int argc, char** argv) {
             char title[17];
             std::snprintf(title, sizeof title, "%016llX", static_cast<unsigned long long>(image.program_id()));
             std::filesystem::path pack_folder = textures_path;
-            if (pack_folder.empty() && !data_path.empty() && std::filesystem::is_directory(std::filesystem::path(data_path) / "textures" / title)) {
-                pack_folder = std::filesystem::path(data_path) / "textures" / title;
+            // By default <data>/textures/<title id>; for MH4U the other region's folder too, since Azahar packs find
+            // textures by their contents and the community's HD pack comes in the USA game's folder.
+            for (const char* id : std::initializer_list<const char*>{title, image.program_id() == 0x0004000000126100ull ? "0004000000126300" : "", image.program_id() == 0x0004000000126300ull ? "0004000000126100" : ""}) {
+                if (pack_folder.empty() && *id != 0 && !data_path.empty() && std::filesystem::is_directory(std::filesystem::path(data_path) / "textures" / id)) {
+                    pack_folder = std::filesystem::path(data_path) / "textures" / id;
+                }
             }
             if (!pack_folder.empty()) {
                 std::string message;
