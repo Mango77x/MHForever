@@ -124,4 +124,30 @@ private:
     State last_{};
 };
 
+// The renderer's settings word, which the game reads every frame (sLtRender's mDitherDisplay0/1, mULCDEnableEdit...;
+// the community's "dither off" and "3D off" cheats write the same word). Without the dither bits the game draws no
+// dither pattern, which a picture drawn larger than the console's shows as a grid; without the stereo bit it draws the
+// top screen once instead of once per eye.
+struct RenderSettings {
+    bool dither = false;
+    bool stereo = false;
+
+    void apply(ctr::GuestMemory& memory) const {
+        const std::uint32_t clear = (dither ? 0 : kDither) | (stereo ? 0 : kStereo);
+        if (clear == 0) return;
+        try {
+            const std::uint32_t render = memory.read32(kRenderPointer);
+            if (render == 0) return;
+            const std::uint32_t flags = memory.read32(render + kFlags);
+            if ((flags & clear) != 0) memory.write32(render + kFlags, flags & ~clear);
+        } catch (const ctr::GuestFault&) {
+        }
+    }
+
+    static constexpr std::uint32_t kRenderPointer = 0x010572c4; // sLtRender's instance (USA 1.3.0: 0x010572cc)
+    static constexpr std::uint32_t kFlags = 0x6ba8;
+    static constexpr std::uint32_t kDither = 0x300000;
+    static constexpr std::uint32_t kStereo = 0x40;
+};
+
 } // namespace mhf::mh4u

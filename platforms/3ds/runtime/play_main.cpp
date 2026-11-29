@@ -311,10 +311,15 @@ int main(int argc, char** argv) {
                                   !(std::getenv("MHF_QUEST_HUD") != nullptr && std::string(std::getenv("MHF_QUEST_HUD")) == "0");
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
         mhf::mh4u::QuestHud quest_hud;
+        // MH4U's dither pattern and its second eye's picture, off unless MHF_DITHER=1 or MHF_STEREO=1.
+        mhf::mh4u::RenderSettings render_settings;
+        render_settings.dither = std::getenv("MHF_DITHER") != nullptr && std::string(std::getenv("MHF_DITHER")) == "1";
+        render_settings.stereo = std::getenv("MHF_STEREO") != nullptr && std::string(std::getenv("MHF_STEREO")) == "1";
         mhf::mh4u::QuestHud::State quest{};
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
             if (quest_hud_on) {
+                render_settings.apply(process.memory());
                 const auto before = quest;
                 quest = quest_hud.update(process.memory());
                 if (quest_hud_trace && (before.show != quest.show || before.has_map != quest.has_map || before.map.x != quest.map.x ||
