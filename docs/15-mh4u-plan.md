@@ -174,6 +174,17 @@ walking on the sandship's deck:
   with the other in a corner (F10 picks the corner), or the top screen alone; F9 changes layout while playing, and the
   mouse touches the bottom screen wherever it is. Every feature of the touch screen stays reachable in one window.
   Next: moving the quest HUD's touch panels (map, target camera) as MH4UltimateDC does, which needs the panel hooks.
+- **OpenGL on its own thread** (`a7cc00c`, `653c43b`): the backend records its calls into batches that a second
+  thread, which owns the context, runs and swaps (`work_thread.hpp`); the title, the PICA and every read or write of
+  guest memory stay on the main thread, so the title's timing and the pictures do not change. With the swap gone from
+  the main thread the graphics card showed up as the limit, at 85-93% busy: the fragment shader's TEV and light loops
+  were not unrolled, and their indices went through local memory for every pixel. One call per stage and per light
+  fixed it portably: 4x went from 53 to 109 fps. Headless at 2x: deck 104 -> 136 fps, the Dah'ren's arrival 111 -> 127
+  on average and 79 -> 85 at its slowest. Shader variants now compile in the background (the general shader draws
+  meanwhile): with a cold driver cache the longest refresh there went from 780 ms to 43 ms. The main thread is the
+  limit again (the title, shading, texture hashes: five lists a frame, 5.9 MB hashed). Tools: `MHF_GL_DRAW_TIMES=<n>`
+  times one frame's draws on the card, `MHF_SHADERS_WAIT=1` and `MHF_SHADER_SALT` for compile tests, and the sampler
+  names the caller of library code.
 - **Played headless** with `--script` from the owner's save: character select, the sandship's deck, the caravaneer's
   tutorial, the Remobras and the Dah'ren Mohran's arrival, the cannon, running up its arm, the rope and the bilge, with
   no stop and nothing drawn wrong that the dumps show. Not reached yet: Val Habar, a quest, a monster fight.
