@@ -5,7 +5,8 @@
 // cap, 60 in the European 1.0) and to one new picture per refresh of the screens. So more refreshes and a higher cap
 // give more pictures at the same game speed: the runtime refreshes the screens as often as asked
 // (Process::set_refresh_rate) and the cap is written once a frame. As MH4UltimateDC (GPL-3.0) found and does for USA
-// 1.3.0; its notes also report a race when a quest starts above 60 fps, which it fixes with a hook we do not have yet.
+// 1.3.0. Its notes also report a race when a quest starts above 60 fps, from Azahar's asynchronous file reads; it never
+// showed with reads done in place, as this runtime does them.
 
 #include "guest_memory.hpp"
 

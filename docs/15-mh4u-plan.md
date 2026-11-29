@@ -216,8 +216,9 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   their proportions, centred. Not done: moving the HUD's sides to the edges, as MH4UltimateDC does.
 - **Screen filters** (`193fc97`): `--filters-off bloom,dof,motion_blur,radial_blur,haze`.
 - **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps
-  its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). Not done: MH4UltimateDC's fix for a race when a
-  quest starts above 60 fps (a hook on a function the title calls directly).
+  its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). The race MH4UltimateDC fixed when a quest starts
+  above 60 fps came from Azahar's asynchronous file reads (the quest's file not yet in the list); with reads done in
+  place it never showed, and ours are done in place. Not tried on a quest yet.
 - **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera as the C-stick does. Not tried with a
   real mouse yet.
 - **Fast forward and pause** (`e05609f`): Tab held, P. Not tried with real keys yet.
@@ -234,7 +235,7 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
 | Runs on | its own runtime, native | Azahar's core and app | emulator |
 | Version | EU 1.0 (USA next) | USA 1.3.0, EU 1.1 | any |
 | 60 fps | yes, nothing to do | yes | cheat |
-| Above 60 | `--fps` (quest race open) | 120 and more | no |
+| Above 60 | `--fps` (not tried on a quest) | 120 and more | no |
 | Widescreen | Hor+, HUD centred | true wide render, HUD at the edges | no |
 | Dither, 3D pass, filters | off / off / each switchable | the same | cheats |
 | One-screen quest HUD | map + target camera views | map + target camera views | layouts only |
