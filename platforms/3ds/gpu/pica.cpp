@@ -143,6 +143,7 @@ struct Pica::Job {
     std::vector<std::uint32_t> order;
     std::vector<Vertex> vertices; // grows only: `vertex_count` of them are this draw's
     std::size_t vertex_count{};
+    Vertex* out{}; // where its vertices are shaded: the backend's room, or `vertices`
     std::vector<std::array<Vec4, 16>> shaded; // the vertex shader's outputs, for a geometry shader
     bool geometry{};
     std::atomic<bool> faulted{false};
@@ -151,7 +152,13 @@ struct Pica::Job {
 };
 
 Pica::Pica(GuestMemory& memory, std::function<std::uint32_t(std::uint32_t)> to_virtual)
-    : memory_(memory), to_virtual_(std::move(to_virtual)) {}
+    : memory_(memory), to_virtual_(std::move(to_virtual)) {
+    stream_piece_ = [this](int i) {
+        const Task& task = task_chunks_[static_cast<std::size_t>(i) / kTaskChunk][static_cast<std::size_t>(i) % kTaskChunk];
+        shade_range(*task.job, task.first, task.end);
+        task.job->waiting.fetch_sub(1, std::memory_order_release);
+    };
+}
 
 Pica::~Pica() = default;
 
@@ -297,7 +304,7 @@ void Pica::flush_immediate() {
     run_jobs();
     if (backend_ != nullptr) {
         const TableRows tables = backend_->capture(proctex_, light_tables_, fog_table_);
-        backend_->draw({&regs_, &vertices, &order, false, &tables, vertices.size()});
+        backend_->draw({&regs_, &vertices, &order, false, &tables, vertices.size(), vertices.data()});
     } else {
         draw_vertices(vertices, order);
     }
@@ -437,10 +444,14 @@ void Pica::draw(bool indexed) {
         job->vertices.clear(); // the geometry shader's triangles are added to it
         job->gs.copy_for_run(gs_);
     } else {
-        if (job->vertices.size() < job->distinct.size()) {
-            job->vertices.resize(job->distinct.size()); // new room is zeroed, so it only ever grows
-        }
         job->vertex_count = job->distinct.size();
+        job->out = backend_ != nullptr ? backend_->vertex_room(job->vertex_count) : nullptr;
+        if (job->out == nullptr) {
+            if (job->vertices.size() < job->distinct.size()) {
+                job->vertices.resize(job->distinct.size()); // new room is zeroed, so it only ever grows
+            }
+            job->out = job->vertices.data();
+        }
     }
     job->geometry = geometry;
     job->base = base;
@@ -451,8 +462,105 @@ void Pica::draw(bool indexed) {
         job->tables = backend_->capture(proctex_, light_tables_, fog_table_);
     }
     jobs_.push_back(std::move(job));
+    if (backend_ != nullptr) {
+        publish(*jobs_.back());
+        finish_ready(); // the draws shaded while the list was read go out now, not all at its end
+    }
     if (backend_ == nullptr || jobs_.size() >= 1024) {
         run_jobs();
+    }
+}
+
+void Pica::shade_range(Job& job, std::size_t first, std::size_t end) {
+    std::array<std::uint8_t, 256> buffer{};
+    // A vertex's input registers, from the arrays the loaders read.
+    const auto gather = [&](std::uint32_t index, std::array<Vec4, 16>& input) {
+        input = job.input_template;
+        for (const Loader& loader : job.loaders) {
+            const std::uint8_t* vertex = loader.data + static_cast<std::size_t>(index) * loader.stride;
+            if (loader.data == nullptr) {
+                memory_.read(to_virtual_(job.base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
+                vertex = buffer.data();
+            }
+            for (std::uint32_t f = 0; f < loader.field_count; ++f) {
+                const Field& field = loader.fields[f];
+                Vec4 value{0, 0, 0, 1};
+                const std::uint8_t* p = vertex + field.offset;
+                for (std::uint32_t e = 0; e < field.count; ++e) {
+                    switch (field.type) {
+                    case 0: value[e] = static_cast<std::int8_t>(p[e]); break;
+                    case 1: value[e] = p[e]; break;
+                    case 2: value[e] = static_cast<std::int16_t>(p[e * 2] | p[e * 2 + 1] << 8); break;
+                    default: std::memcpy(&value[e], p + e * 4, 4); break;
+                    }
+                }
+                input[field.reg] = value;
+            }
+        }
+    };
+    const auto keep = [&](std::size_t at, const std::array<Vec4, 16>& output) {
+        if (job.geometry) {
+            job.shaded[at] = output;
+        } else {
+            job.out[at] = job.plan.vertex(output);
+        }
+    };
+    try {
+        std::size_t at = first;
+        // Four vertices at a time where the processor can and the four take the same branches.
+        if (!job.geometry) {
+            ShaderUnit::Registers4 inputs;
+            ShaderUnit::Registers4 outputs;
+            for (; at + 4 <= end; at += 4) {
+                for (std::size_t l = 0; l < 4; ++l) {
+                    gather(job.distinct[at + l], inputs[l]);
+                }
+                if (!job.vs.run4(inputs, outputs)) {
+                    break;
+                }
+                for (std::size_t l = 0; l < 4; ++l) {
+                    keep(at + l, outputs[l]);
+                }
+            }
+        }
+        for (; at < end; ++at) {
+            std::array<Vec4, 16> input;
+            gather(job.distinct[at], input);
+            std::array<Vec4, 16> output;
+            job.vs.run(input, output);
+            keep(at, output);
+        }
+    } catch (const GuestFault&) {
+        job.faulted = true;
+    }
+}
+
+void Pica::publish(Job& job) {
+    if (!streaming_) {
+        if (!stream_begin(stream_piece_)) {
+            job.waiting = 0;
+            return; // no other cores: run_jobs() shades it
+        }
+        streaming_ = true;
+        task_count_ = tasks_published_ = vertices_unpublished_ = 0;
+    }
+    constexpr std::size_t kBatch = 256;
+    const std::size_t size = job.distinct.size();
+    job.waiting = static_cast<std::uint32_t>((size + kBatch - 1) / kBatch); // before any of its pieces is published
+    for (std::size_t first = 0; first < size; first += kBatch) {
+        std::unique_ptr<Task[]>& chunk = task_chunks_[task_count_ / kTaskChunk];
+        if (chunk == nullptr) {
+            chunk = std::make_unique<Task[]>(kTaskChunk);
+        }
+        chunk[task_count_ % kTaskChunk] = {&job, first, std::min(first + kBatch, size)};
+        ++task_count_;
+    }
+    // Published some at a time: waking a thread for every small draw would cost this thread more than it saves.
+    vertices_unpublished_ += size;
+    if (vertices_unpublished_ >= 512) {
+        stream_add(static_cast<int>(task_count_ - tasks_published_));
+        tasks_published_ = task_count_;
+        vertices_unpublished_ = 0;
     }
 }
 
@@ -460,123 +568,77 @@ void Pica::run_jobs() {
     if (jobs_.empty()) {
         return;
     }
-    const auto shade_some = [this](Job& job, std::size_t first, std::size_t end) {
-        std::array<std::uint8_t, 256> buffer{};
-        // A vertex's input registers, from the arrays the loaders read.
-        const auto gather = [&](std::uint32_t index, std::array<Vec4, 16>& input) {
-            input = job.input_template;
-            for (const Loader& loader : job.loaders) {
-                const std::uint8_t* vertex = loader.data + static_cast<std::size_t>(index) * loader.stride;
-                if (loader.data == nullptr) {
-                    memory_.read(to_virtual_(job.base + loader.offset + index * loader.stride), buffer.data(), std::min<std::size_t>(loader.size, buffer.size()));
-                    vertex = buffer.data();
-                }
-                for (std::uint32_t f = 0; f < loader.field_count; ++f) {
-                    const Field& field = loader.fields[f];
-                    Vec4 value{0, 0, 0, 1};
-                    const std::uint8_t* p = vertex + field.offset;
-                    for (std::uint32_t e = 0; e < field.count; ++e) {
-                        switch (field.type) {
-                        case 0: value[e] = static_cast<std::int8_t>(p[e]); break;
-                        case 1: value[e] = p[e]; break;
-                        case 2: value[e] = static_cast<std::int16_t>(p[e * 2] | p[e * 2 + 1] << 8); break;
-                        default: std::memcpy(&value[e], p + e * 4, 4); break;
-                        }
-                    }
-                    input[field.reg] = value;
+    if (streaming_) {
+        // The other cores have been shading since the first draw of the list: what is left is shared, and the draws go
+        // out in order as theirs are done.
+        if (task_count_ > tasks_published_) {
+            stream_add(static_cast<int>(task_count_ - tasks_published_));
+            tasks_published_ = task_count_;
+        }
+        for (; finished_ < jobs_.size(); ++finished_) {
+            Job& job = *jobs_[finished_];
+            while (job.waiting.load(std::memory_order_acquire) != 0) {
+                if (!stream_help()) {
+                    std::this_thread::yield();
                 }
             }
-        };
-        const auto keep = [&](std::size_t at, const std::array<Vec4, 16>& output) {
-            if (job.geometry) {
-                job.shaded[at] = output;
+            if (job.faulted) {
+                ++counters_.skipped;
             } else {
-                job.vertices[at] = job.plan.vertex(output);
+                finish_job(job);
             }
-        };
-        try {
-            std::size_t at = first;
-            // Four vertices at a time where the processor can and the four take the same branches.
-            if (!job.geometry) {
-                ShaderUnit::Registers4 inputs;
-                ShaderUnit::Registers4 outputs;
-                for (; at + 4 <= end; at += 4) {
-                    for (std::size_t l = 0; l < 4; ++l) {
-                        gather(job.distinct[at + l], inputs[l]);
-                    }
-                    if (!job.vs.run4(inputs, outputs)) {
-                        break;
-                    }
-                    for (std::size_t l = 0; l < 4; ++l) {
-                        keep(at + l, outputs[l]);
-                    }
-                }
-            }
-            for (; at < end; ++at) {
-                std::array<Vec4, 16> input;
-                gather(job.distinct[at], input);
-                std::array<Vec4, 16> output;
-                job.vs.run(input, output);
-                keep(at, output);
-            }
-        } catch (const GuestFault&) {
-            job.faulted = true;
         }
-    };
-    struct Task {
-        Job* job;
-        std::size_t first, end;
-    };
-    constexpr std::size_t kBatch = 256;
-    std::vector<Task> tasks;
-    std::size_t total = 0;
-    for (const auto& job : jobs_) {
-        const std::size_t size = job->distinct.size();
-        total += size;
-        for (std::size_t first = 0; first < size; first += kBatch) {
-            tasks.push_back({job.get(), first, std::min(first + kBatch, size)});
-            ++job->waiting;
-        }
-    }
-    // The other cores shade while this thread sends out what is ready, in order: they take the batches in that order too.
-    const std::function<void(int)> work = [&](int i) {
-        const Task& task = tasks[static_cast<std::size_t>(i)];
-        shade_some(*task.job, task.first, task.end);
-        task.job->waiting.fetch_sub(1, std::memory_order_release);
-    };
-    if (total <= kBatch) {
-        for (std::size_t i = 0; i < tasks.size(); ++i) {
-            work(static_cast<int>(i));
-        }
+        stream_end();
+        streaming_ = false;
     } else {
-        parallel_begin(static_cast<int>(tasks.size()), work);
-    }
-    for (const auto& job : jobs_) {
-        while (job->waiting.load(std::memory_order_acquire) != 0) {
-            if (total <= kBatch || !parallel_help()) { // shades a batch itself while it would wait
-                std::this_thread::yield();
+        // No backend (the software fill, which runs a draw at a time) or no other cores: shaded here, over the cores.
+        std::vector<Task> tasks;
+        for (const auto& job : jobs_) {
+            const std::size_t size = job->distinct.size();
+            job->waiting = 0;
+            for (std::size_t first = 0; first < size; first += 256) {
+                tasks.push_back({job.get(), first, std::min<std::size_t>(first + 256, size)});
             }
         }
-        if (job->faulted) {
-            ++counters_.skipped;
-        } else {
-            finish_job(*job);
+        parallel(static_cast<int>(tasks.size()), [&](int i) {
+            const Task& task = tasks[static_cast<std::size_t>(i)];
+            shade_range(*task.job, task.first, task.end);
+        });
+        for (const auto& job : jobs_) {
+            if (job->faulted) {
+                ++counters_.skipped;
+            } else {
+                finish_job(*job);
+            }
         }
-    }
-    if (total > kBatch) {
-        parallel_end();
     }
     for (auto& job : jobs_) {
         spare_jobs_.push_back(std::move(job));
     }
     jobs_.clear();
+    finished_ = 0;
+}
+
+void Pica::finish_ready() {
+    for (; finished_ < jobs_.size(); ++finished_) {
+        Job& job = *jobs_[finished_];
+        if (job.waiting.load(std::memory_order_acquire) != 0) {
+            return;
+        }
+        if (job.faulted) {
+            ++counters_.skipped;
+        } else {
+            finish_job(job);
+        }
+    }
 }
 
 void Pica::finish_job(Job& job) {
     const auto send = [&](const std::vector<std::uint32_t>& order, bool list) {
         if (backend_ != nullptr) {
             counters_.triangles += order.size() / 3;
-            backend_->draw({&job.regs, &job.vertices, &order, list, &job.tables, job.geometry ? job.vertices.size() : job.vertex_count});
+            backend_->draw({&job.regs, &job.vertices, &order, list, &job.tables, job.geometry ? job.vertices.size() : job.vertex_count,
+                            job.geometry ? job.vertices.data() : job.out});
         } else {
             draw_vertices(job.vertices, order, list);
         }

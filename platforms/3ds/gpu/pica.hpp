@@ -183,7 +183,8 @@ public:
         const std::vector<std::uint32_t>* order;
         bool list; // three at a time, whatever the registers' topology says
         const TableRows* tables;
-        std::size_t vertex_count; // the first ones of `vertices`: a vector kept from draw to draw may hold more
+        std::size_t vertex_count; // how many there are
+        const Vertex* vertex_data; // where they are: `vertices`, or room the backend gave (vertex_room)
     };
 
     // A display transfer: a picture from tiled to linear rows.
@@ -203,6 +204,10 @@ public:
         // Takes the tables as a draw finds them.
         virtual TableRows capture(ProcTex& proctex, LightTables& lights, FogTable& fog) = 0;
         virtual void draw(const DrawInput& input) = 0;
+        // Room for a draw's `count` shaded vertices, written by the shading threads and handed back in its draw, so
+        // that they need not be copied; null to have them in a vector as usual. Room asked for and never drawn (a draw
+        // that faults) is the backend's to take back.
+        virtual Vertex* vertex_room(std::size_t count) { (void)count; return nullptr; }
         // Before something reads guest memory: what was drawn there has to be in it.
         virtual void flush(std::uint32_t physical, std::uint32_t size) = 0;
         // After something else wrote guest memory.
@@ -227,6 +232,12 @@ public:
     static void parallel_end();
     // Shades one more piece of what parallel_begin() started on this thread, if one is left.
     static bool parallel_help();
+    // Pieces handed to the other cores as they are made: stream_add(count) publishes `count` more, numbered on from the
+    // last; stream_help() takes one here; stream_end() takes the rest and waits. False when there are no other cores.
+    static bool stream_begin(const std::function<void(int)>& piece);
+    static void stream_add(int count);
+    static bool stream_help();
+    static void stream_end();
 
     // Pictures between guest memory and RGBA bytes with the bottom row first (pica_raster.cpp). Depth buffers go to words
     // of depth over stencil, as OpenGL's 24_8 keeps them.
@@ -252,6 +263,24 @@ private:
     // vertices to share among threads, but a command list has hundreds of draws.
     void run_jobs();
     void finish_job(Job& job);
+    // Shades vertices [first, end) of a job's distinct ones, on any thread.
+    void shade_range(Job& job, std::size_t first, std::size_t end);
+    // A job's vertices in pieces for the other cores, which start on them while the list is still being read.
+    void publish(Job& job);
+    // Sends out, in order, the draws at the front whose vertices are all shaded, without waiting for the others.
+    void finish_ready();
+    std::size_t finished_{}; // jobs_ sent out already
+    struct Task {
+        Job* job;
+        std::size_t first, end;
+    };
+    static constexpr std::size_t kTaskChunk = 4096;
+    std::array<std::unique_ptr<Task[]>, 64> task_chunks_{}; // never moved, so the shading threads read them safely
+    std::size_t task_count_{};     // made this list
+    std::size_t tasks_published_{};
+    std::size_t vertices_unpublished_{};
+    bool streaming_{};
+    std::function<void(int)> stream_piece_;
     // `list` takes the vertices three at a time, whatever the registers' topology says: a geometry shader's triangles.
     void draw_vertices(const std::vector<Vertex>& vertices, const std::vector<std::uint32_t>& order, bool list = false);
     [[nodiscard]] bool prepare(DrawState& state);

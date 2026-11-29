@@ -172,7 +172,17 @@ void Sampler::report(int top) {
                 DWORD64 displacement = 0;
                 if (address == 0 || !SymFromAddr(process, address, &displacement, symbol)) break;
                 chosen = symbol->Name;
-                if (!helper(chosen)) break;
+                if (!helper(chosen)) {
+                    // MHF_SAMPLE_LINES splits these by the line too: which call of the function took the time.
+                    const char* lines = std::getenv("MHF_SAMPLE_LINES");
+                    IMAGEHLP_LINE64 line{};
+                    line.SizeOfStruct = sizeof line;
+                    DWORD column = 0;
+                    if (lines != nullptr && chosen.find(lines) != std::string::npos && SymGetLineFromAddr64(process, address, &column, &line)) {
+                        chosen += " line " + std::to_string(line.LineNumber);
+                    }
+                    break;
+                }
             }
             owner.second[chosen] += hits;
         }

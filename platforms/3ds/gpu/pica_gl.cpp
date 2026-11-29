@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <new>
 #include <stdexcept>
@@ -1226,7 +1227,35 @@ struct PicaGl::Impl {
         bool lit;
         int variant;
         float flip;
+        std::uint64_t ring_end; // where the vertices end in the ring, counted from its start ever; 0 when copied
     };
+
+    // The ring the shading threads write vertices into (vertex_room): the main thread hands out room in order, and the
+    // context's thread takes it back in the same order once a draw's vertices are in the graphics card's buffer.
+    // Positions count vertices from the start ever, so that full and empty are told apart.
+    static constexpr std::size_t kRingVertices = 1u << 19; // 46 MB
+    std::unique_ptr<Pica::Vertex[]> ring = std::make_unique<Pica::Vertex[]>(kRingVertices);
+    std::uint64_t ring_given{};                 // main thread
+    std::atomic<std::uint64_t> ring_taken_back{}; // the context's thread
+    std::deque<std::pair<const Pica::Vertex*, std::uint64_t>> ring_rooms; // given, not yet drawn: where, and its end
+
+    Pica::Vertex* vertex_room(std::size_t count) {
+        if (count == 0 || count > kRingVertices / 4) return nullptr;
+        std::uint64_t at = ring_given;
+        if (at % kRingVertices + count > kRingVertices) {
+            at += kRingVertices - at % kRingVertices; // not across the end: the rest of the lap stays unused
+        }
+        // Full: the vector is used instead. Waiting could wait for draws of this same list, not sent yet.
+        if (at + count - ring_taken_back.load(std::memory_order_acquire) > kRingVertices) return nullptr;
+        ring_given = at + count;
+        Pica::Vertex* room = ring.get() + at % kRingVertices;
+        ring_rooms.emplace_back(room, ring_given);
+        return room;
+    }
+
+    void give_back(const DrawPacket& p) {
+        if (p.ring_end != 0) ring_taken_back.store(p.ring_end, std::memory_order_release);
+    }
 
     // On the context's thread: a draw's values, triangles and vertices into the rings, and the draw.
     void draw_now(const DrawPacket& p) {
@@ -1268,6 +1297,7 @@ struct PicaGl::Impl {
             indices.assign(order, order + count / 3 * 3);
         }
         if (indices.empty()) {
+            give_back(p);
             return;
         }
 
@@ -1307,6 +1337,7 @@ struct PicaGl::Impl {
         const std::size_t vertex_bytes = vertex_count * sizeof(Pica::Vertex);
         const std::size_t index_bytes = indices.size() * sizeof(std::uint32_t);
         if (indices.empty() || vertex_bytes > kVertexRing || index_bytes > kIndexRing) {
+            give_back(p);
             return;
         }
         if (vertex_at + vertex_bytes > kVertexRing) {
@@ -1318,6 +1349,7 @@ struct PicaGl::Impl {
             index_at = 0;
         }
         gl.BufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(vertex_at), static_cast<GLsizeiptr>(vertex_bytes), vertices);
+        give_back(p);
         gl.BufferSubData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLintptr>(index_at), static_cast<GLsizeiptr>(index_bytes), indices.data());
         gl.DrawElementsBaseVertex(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_INT, reinterpret_cast<const void*>(index_at),
                                   static_cast<GLint>(vertex_at / sizeof(Pica::Vertex)));
@@ -1468,14 +1500,23 @@ struct PicaGl::Impl {
         // The values, the vertices and their order go to the context's thread in one piece, where the triangles are
         // made and drawn (draw_now).
         const std::size_t vertex_count = input.vertex_count;
-        auto* room = static_cast<std::byte*>(work->room(sizeof(DrawPacket) + vertex_count * sizeof(Pica::Vertex) + count * sizeof(std::uint32_t)));
+        // Vertices shaded into the ring go as they are; the ring is taken back up to their end once they are drawn.
+        std::uint64_t ring_end = 0;
+        const auto given = std::find_if(ring_rooms.begin(), ring_rooms.end(), [&](const auto& r) { return r.first == input.vertex_data; });
+        if (given != ring_rooms.end()) {
+            ring_end = given->second;
+            ring_rooms.erase(ring_rooms.begin(), given + 1); // with the room of draws before it that were never sent
+        }
+        const std::size_t copied = ring_end != 0 ? 0 : vertex_count;
+        auto* room = static_cast<std::byte*>(work->room(sizeof(DrawPacket) + copied * sizeof(Pica::Vertex) + count * sizeof(std::uint32_t)));
         auto* packet = new (room) DrawPacket;
         packet->block = block;
         auto* vertices = reinterpret_cast<Pica::Vertex*>(room + sizeof(DrawPacket));
-        std::memcpy(vertices, input.vertices->data(), vertex_count * sizeof(Pica::Vertex));
-        auto* order = reinterpret_cast<std::uint32_t*>(vertices + vertex_count);
+        std::memcpy(vertices, input.vertex_data, copied * sizeof(Pica::Vertex));
+        auto* order = reinterpret_cast<std::uint32_t*>(vertices + copied);
         std::memcpy(order, input.order->data(), count * sizeof(std::uint32_t));
-        packet->vertices = vertices;
+        packet->vertices = ring_end != 0 ? input.vertex_data : vertices;
+        packet->ring_end = ring_end;
         packet->vertex_count = vertex_count;
         packet->order = order;
         packet->count = count;
@@ -1794,6 +1835,8 @@ void PicaGl::end_list() { impl_->work->submit(); }
 Pica::TableRows PicaGl::capture(Pica::ProcTex& proctex, Pica::LightTables& lights, Pica::FogTable& fog) { return impl_->capture(proctex, lights, fog); }
 
 void PicaGl::draw(const Pica::DrawInput& input) { impl_->draw(input); }
+
+Pica::Vertex* PicaGl::vertex_room(std::size_t count) { return impl_->vertex_room(count); }
 
 void PicaGl::flush(std::uint32_t physical, std::uint32_t size) { impl_->flush(physical, size); }
 

@@ -25,6 +25,7 @@ public:
     void end_list() override;
     Pica::TableRows capture(Pica::ProcTex& proctex, Pica::LightTables& lights, Pica::FogTable& fog) override;
     void draw(const Pica::DrawInput& input) override;
+    Pica::Vertex* vertex_room(std::size_t count) override;
     void flush(std::uint32_t physical, std::uint32_t size) override;
     void invalidate(std::uint32_t physical, std::uint32_t size) override;
     bool transfer(const Pica::Transfer& transfer) override;

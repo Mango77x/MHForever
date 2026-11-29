@@ -436,6 +436,53 @@ public:
 
     [[nodiscard]] bool any() const noexcept { return !threads_.empty(); }
 
+    // Pieces published while this thread goes on making more: stream_add() says `count` more are there, and the
+    // threads take them as they come. stream_end() takes what is left here and returns once all are done.
+    void stream_begin(const std::function<void(int)>& piece) {
+        {
+            std::lock_guard lock(mutex_);
+            job_ = &piece;
+            streaming_ = true;
+            closed_ = false;
+            published_.store(0);
+            next_.store(0);
+            running_ = static_cast<int>(threads_.size());
+            ++generation_;
+        }
+        wake_.notify_all();
+    }
+    void stream_add(int count) {
+        published_.fetch_add(count);
+        if (sleeping_.load() > 0) { // one thread; it wakes another if there is more (take_stream)
+            std::lock_guard lock(mutex_);
+            more_.notify_one();
+        }
+    }
+    // Takes one published piece on this thread, if one is there.
+    bool stream_help() {
+        int i = next_.load();
+        while (i < published_.load()) {
+            if (next_.compare_exchange_weak(i, i + 1)) {
+                (*job_)(i);
+                return true;
+            }
+        }
+        return false;
+    }
+    void stream_end() {
+        {
+            std::lock_guard lock(mutex_);
+            closed_ = true;
+        }
+        more_.notify_all();
+        while (stream_help()) {
+        }
+        std::unique_lock lock(mutex_);
+        done_.wait(lock, [this] { return running_ == 0; });
+        job_ = nullptr;
+        streaming_ = false;
+    }
+
     // Takes one piece of the running job on this thread, if one is left.
     bool help() {
         const int i = next_.fetch_add(1);
@@ -447,6 +494,24 @@ public:
     }
 
 private:
+    void take_stream() {
+        for (;;) {
+            if (stream_help()) {
+                if (next_.load() < published_.load() && sleeping_.load() > 0) { // more than this thread can take now
+                    std::lock_guard lock(mutex_);
+                    more_.notify_one();
+                }
+                continue;
+            }
+            std::unique_lock lock(mutex_);
+            sleeping_.fetch_add(1);
+            more_.wait(lock, [&] { return next_.load() < published_.load() || closed_; });
+            sleeping_.fetch_sub(1);
+            if (closed_ && next_.load() >= published_.load()) {
+                return;
+            }
+        }
+    }
     void take() {
         for (int i = next_.fetch_add(1); i < count_; i = next_.fetch_add(1)) {
             (*job_)(i);
@@ -456,6 +521,7 @@ private:
         if (Sampler* sampler = global_sampler()) sampler->add_this_thread("shading worker");
         std::uint64_t seen = 0;
         for (;;) {
+            bool streaming = false;
             {
                 std::unique_lock lock(mutex_);
                 wake_.wait(lock, [&] { return quit_ || generation_ != seen; });
@@ -463,8 +529,13 @@ private:
                     return;
                 }
                 seen = generation_;
+                streaming = streaming_;
             }
-            take();
+            if (streaming) {
+                take_stream();
+            } else {
+                take();
+            }
             {
                 std::lock_guard lock(mutex_);
                 --running_;
@@ -483,6 +554,11 @@ private:
     int running_{};
     std::uint64_t generation_{};
     bool quit_{};
+    bool streaming_{};
+    bool closed_{};
+    std::atomic<int> published_{};
+    std::atomic<int> sleeping_{};
+    std::condition_variable more_;
 };
 
 Workers& workers() {
@@ -800,6 +876,18 @@ void Pica::parallel_begin(int count, const std::function<void(int)>& work) {
 }
 
 bool Pica::parallel_help() { return workers().any() && workers().help(); }
+
+bool Pica::stream_begin(const std::function<void(int)>& piece) {
+    if (!workers().any()) return false;
+    workers().stream_begin(piece);
+    return true;
+}
+
+void Pica::stream_add(int count) { workers().stream_add(count); }
+
+bool Pica::stream_help() { return workers().stream_help(); }
+
+void Pica::stream_end() { workers().stream_end(); }
 
 void Pica::parallel_end() {
     if (workers().any()) {
