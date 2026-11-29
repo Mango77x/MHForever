@@ -9,7 +9,11 @@
 // host/keymap.hpp and host/padmap.hpp are not included here on purpose: the PSP runtime and the homebrew runners include this
 // header without the SDL host's include directories. The keyboard and controller bindings travel as templates instead.
 #include <functional>
+#include <cstdint>
 #include <memory>
+#include <array>
+#include <utility>
+#include <vector>
 #include <optional>
 #include <string>
 
@@ -44,11 +48,28 @@ public:
     // game runs; what the player does with them (invite, dismiss an invite) goes to `actions`.
     void set_friends_files(const std::string &friends, const std::string &actions);
     // A texture pack (frontend/texture_pack.hpp): its folder, and the release being played ("ULES01213"), which
-    // chooses the pack's ini. Before attach(). The Video tab of the in-game menu then turns it on and off.
-    void set_texture_pack(const std::string &folder, const std::string &game_id);
+    // chooses the pack's ini; `mipmaps` makes mip levels for its images that ship none, and `anisotropy` (1: off, 2, 4,
+    // 8 or 16) filters them (gl_backend.hpp, LiveSettings). Before attach(). The Video tab of the in-game menu then
+    // turns the pack on and off.
+    void set_texture_pack(const std::string &folder, const std::string &game_id, bool mipmaps = false, int anisotropy = 16);
+    // What a game knows about its textures, for the projected shadows (LiveSettings). Before attach().
+    void set_shadow_textures(std::vector<std::uint64_t> air, std::vector<std::uint64_t> solid, std::vector<std::uint64_t> cave);
+    void set_shadow_cave_zones(std::vector<std::string> zones);
+    void set_shadow_haze_textures(std::vector<std::uint64_t> textures); // the shadows are worked out before these
+    void set_shadow_zone_suns(std::vector<std::pair<std::string, std::array<float, 3>>> suns); // zone: height in degrees, darkness (< 0: 0.4), turn in degrees
+    void set_shadow_zones(std::vector<std::string> names, std::vector<std::pair<std::uint32_t, int>> textures);
     // The quest HUD's size in percent, 50..100 (gl_backend.hpp, LiveSettings). The Video tab of the in-game menu
     // changes it while playing.
     void set_hud(int size);
+    // Widescreen (gl_backend.hpp, LiveSettings): the 3D fills a window wider than the PSP's screen, 2D keeps its shape.
+    // Before attach(); the Video tab turns it on and off while playing.
+    void set_widescreen(bool on);
+    // The shape the game should draw its 3D at (width over height), 0 while widescreen does not apply. Read by the
+    // game program's camera hooks.
+    [[nodiscard]] float game_aspect() const;
+    // The projected shadows as the launcher keeps them (gl_backend.hpp, LiveSettings): on, whole map, quality 0..2,
+    // darkness 0..100. The Video tab changes them while playing, and the controls file keeps them for the launcher.
+    void set_shadows(bool on, bool whole_map, int quality, int darkness);
     // Turns the hunting horn's songs on (an enhancement, off unless called) at the place the player chose; the Game tab
     // of the in-game menu changes the place or lets the player drag them anywhere, and the controls file keeps the new
     // spot for the launcher.
@@ -73,6 +94,9 @@ public:
     // its quest HUD and no menu, system dialog or notice is up; std::nullopt (no horn, not in a quest) hides them. Only
     // the OpenGL renderer finds the quest HUD, so the software renderer never shows them.
     void set_song_panel(std::optional<overlay::SongPanel> panel);
+    // A short game-provided action prompt; hidden with the quest HUD and while menus are open.
+    void set_game_hint(std::string hint, std::vector<overlay::HintSprite> sprites = {});
+    [[nodiscard]] bool game_input_blocked() const;
     // Mouse look: while `wanted` says so and the game has the input (no menu, system dialog or song placing), the mouse
     // is held in the window and its motion reaches the game's hooks (ControllerState::mouse_x and mouse_y). Asked on the
     // game's thread at every poll.

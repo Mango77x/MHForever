@@ -51,6 +51,14 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     for (const auto &name : all) MHF_CHECK(entries.contains(name));
     MHF_CHECK(entries.contains("mh_overlay_region_bases") && entries.at("mh_overlay_region_bases").has_value());
 
+    // Gathering shares host logic across the stock releases and FUComplete.
+    for (const char *name : {"mh_gathering_probe", "mh_gathering_interact", "mh_inventory_slot",
+                             "mh_gathering_dynamic_nodes", "mh_stage_manager", "mh_stage_gathering_nodes",
+                             "mh_gathering_hud_file", "mh_gathering_items_file"}) {
+        MHF_CHECK(entries.contains(name));
+        if (entries.contains(name)) MHF_CHECK(entries.at(name).has_value());
+    }
+
     const fs::path map_path = fs::path(MHF_MHFU_REGIONS_DIR) / disc_id / "symbols.toml";
     const auto map = mhf::psp::recomp::toml::parse_file(map_path);
     const auto functions = map.tables.find("functions");
@@ -58,32 +66,39 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     if (functions != map.tables.end()) {
         for (const char *hooked :
              {"mh_overlay_prepare", "mh_supply_box_update", "mh_smithy_create_list_update",
-              "mh_smithy_improve_list_update", "mh_smithy_panel_draw", "mh_smithy_model_update"}) {
+              "mh_smithy_improve_list_update", "mh_smithy_panel_draw", "mh_smithy_model_update", "mh_draw_wait"}) {
             MHF_CHECK(mhf::psp::recomp::toml::get(functions->second, hooked).has_value());
         }
     }
     // --smithy-browse and --smithy-layout: their nine patches, all in the village overlay, the two Info functions and
     // the layout tables. --analog-camera: its four call patches, in the camera's d-pad code in the executable (not
-    // mapped for every release: then none).
-    std::set<std::string> smithy_patches, camera_patches;
+    // mapped for every release: then none). Widescreen: its three call patches where a camera is set up and where it
+    // makes its culling planes, in every release.
+    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches;
     for (const auto &p : mhf::psp::recomp::region_patches(map_path)) {
         if (p.patch.name.starts_with("mh_smithy_")) {
             MHF_CHECK(p.module == "lobby_task.ovl");
             smithy_patches.insert(p.patch.name);
+        } else if (p.patch.name.starts_with("mh_gathering_")) {
+            MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
+            gathering_patches.insert(p.patch.name);
         } else {
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
-            camera_patches.insert(p.patch.name);
+            (p.patch.name.starts_with("mh_camera_aspect_") ? aspect_patches : camera_patches).insert(p.patch.name);
         }
     }
+    MHF_CHECK(gathering_patches == std::set<std::string>{"mh_gathering_prompt_update"});
     MHF_CHECK(smithy_patches.size() == 9);
     MHF_CHECK(camera_patches == (camera_mapped ? std::set<std::string>({"mh_camera_buttons_copied",
                                                                         "mh_camera_tilt_preset_chosen",
                                                                         "mh_camera_turn_buttons_test",
                                                                         "mh_camera_turn_amount_chosen"})
                                                : std::set<std::string>{}));
+    MHF_CHECK(aspect_patches ==
+              std::set<std::string>({"mh_camera_aspect_made", "mh_camera_aspect_reset", "mh_camera_aspect_culling"}));
     for (const char *table : {"mh_smithy_panel_layout", "mh_smithy_side_layout", "mh_smithy_question_box",
                               "mh_smithy_skill_info_hint", "mh_smithy_model_scissor", "mh_smithy_panel_draw_entry",
-                              "mh_pad_input"}) {
+                              "mh_pad_input", "mh_draw_done"}) {
         MHF_CHECK(entries.contains(table) && entries.at(table).has_value());
     }
     MHF_CHECK(entries.contains("mh_smithy_create_info_setup") && entries.at("mh_smithy_create_info_setup").has_value());

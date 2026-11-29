@@ -5,7 +5,7 @@
 - **Gamepad-first**: the whole launcher works with a controller (the Deck has no comfortable keyboard). Mouse and keyboard too.
 - Fullscreen by default on Deck; resizable window on desktop.
 - No jargon: "Add my copy", "Play", "Play with friends".
-- No art from the series in the launcher UI, except optionally the icon read from the player's copy (pending legal OK).
+- No art from the series in the launcher UI, except the small icon read from the player's own copy and pictures the player chooses for the launcher (both stored locally, never shipped).
 
 ## 2. First-run flow
 
@@ -41,7 +41,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the library, the Library chooses which one Home, Game settings, Play and the save import work on (`mhf_selectGame`,
   stored as `selectedDisc` in `launcher.json`); Remove deletes only that copy.
 - **Settings (2026-10-26)**: Home's **Game settings** are per copy (video, audio, controls, saves, the copy's files), titled with
-  the game and its region tag, e.g. "Monster Hunter Freedom Unite (NA)": the Japanese release has other controls.
+  the game and its region tag, e.g. "Monster Hunter Freedom Unite (NA)": the Japanese release has other controls. A **Back**
+  button above the title returns to Home with the same copy selected, as B or Escape do (issue #179).
   They live in `launcher.json` under `gameSettings.<DISC_ID>` and start from what `settings` already held, so an older file
   loses nothing; control changes made in the game's own menu go to the copy that was started. The launcher's **Settings**
   keep what is shared: profile, whether to keep a copy of the disc image, and About.
@@ -59,11 +60,11 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   pseudonym, identity seed, settings, library, stats. Adding a copy reads PARAM.SFO (`platforms/psp/tools/param_sfo`)
   and compares size + SHA-1 with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
   data only). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
-  `--smooth-textures`, `--fps`, `--true-weapon-values`, `--fast-supply-box`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records play time and
+  `--smooth-textures`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--true-weapon-values`, `--fast-supply-box`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records play time and
   sessions. The game also needs the prepared executable: the installer produces it (below); developer builds can instead use
   `../exe/<DISC_ID>_EBOOT.BIN` (or one next to the ISO), checked against `dev_executable` in region.toml.
-- **Friend code**: generated locally (SHA-256 of a random identity seed, Crockford base32). Provisional: online play will
-  derive it from the Ed25519 public key (`08-multiplayer.md` §4.1); the backup file carries the seed.
+- **Friend code**: the first 80 bits of SHA-256 of the player's Nostr public key, which is derived from a random identity
+  seed made locally (`08-multiplayer.md` §4.1); the backup file carries the seed.
 - **Input**: mouse, keyboard (arrows/Enter/Esc) and gamepad (Gamepad API: D-pad/stick move focus spatially, A selects,
   B goes back; menus, drawers and dialogs trap focus via `data-nav-scope`). `prefers-reduced-motion` is honoured.
 - **Windows details**: dark title bar (DWM), WebView2 background colour set before creation (no white flash), message
@@ -75,7 +76,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   - *Per-user data* (`data_dir`): `MHF_DATA_DIR`, else `%APPDATA%/MHForever` or `$XDG_DATA_HOME/MHForever`
     (`~/.local/share/MHForever`); layout `games/<DISC_ID>/executable.elf` and, when the image is copied, `image.iso`.
     Executable lookup order: the path set in Settings, the per-user folder, then the developer layout (`../exe`, next to the ISO).
-    `launcher.json` lives in that folder too (an old one next to the executable is copied once); `game.log` stays next to the launcher; saves live in `<Documents>/MHForever/saves/<DISC_ID>` (`install::user_saves_dir()`, `MHF_SAVES_DIR` overrides), imported once from the old `<launcher>/memstick`. Settings → Storage → **Saves folder** picks another folder (`savesFolder` in `launcher.json`; "Use default" goes back): every game's saves are copied there, a game that already has saves in the new folder keeps them, and nothing is moved or deleted.
+    `launcher.json` lives in that folder too (an old one next to the executable is copied once); `game.log` stays next to the launcher; saves live in `<Documents>/MHForever/saves/<DISC_ID>` (`install::user_saves_dir()`, `MHF_SAVES_DIR` overrides), imported once from the old `<launcher>/memstick`. Settings → Storage → **Saves folder** picks another folder (`savesFolder` in `launcher.json`; "Use default" goes back): every game's saves are copied there, a game that already has saves in the new folder keeps them, and nothing is moved or deleted. Only the games' own folders (named by a disc id the launcher knows) are copied, since players keep their saves in folders other programs use too (issue #151); a folder inside the current one, a folder around it and a `PSP/SAVEDATA` folder are refused.
   - *Executable preparation* (`executable_preparation`): reads `PSP_GAME/SYSDIR/EBOOT.BIN` from the image, accepts it only if
     its size and SHA-1 equal `[encrypted_executable]` in `region.toml`, then refuses any output whose SHA-1 is not
     `[dev_executable]`'s. The decryption itself is a replaceable `Decryptor`; `builtin_decryptor()` (`prx_decryptor.cpp`) wraps PPSSPP's PRX
@@ -89,7 +90,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **Release packaging (2026-10-19, Linux 2026-10-22)**: `scripts/package_release.py` assembles the Windows zip and the Linux
   tarball (launcher, game program, free fonts, licenses and the platform's player README) and refuses anything that looks
   like game data. Windows archives keep `dist/PLAYER_README.txt`; Linux archives use `dist/PLAYER_README_LINUX.txt` and
-  keep the execute permission of the programs (launcher, `mhfu`, `mhfu-us`, `mhfu-jp`, `mhfu-fuc`). 0.1.0, 0.2.0, 0.2.1, 0.2.2, 0.2.3, 0.3.0, 0.4.0, 0.4.1, 0.4.2, 0.5.0, 0.6.0, 0.6.1, 0.6.2, 0.7.0, 0.8.0, 0.8.1, 0.8.2, 0.8.3, 0.8.4, 0.9.0, 0.9.1, 0.9.2, 0.9.3, 0.9.4 and 0.9.5 were published as Windows
+  keep the execute permission of the programs (launcher, `mhfu`, `mhfu-us`, `mhfu-jp`, `mhfu-fuc`, `mhf1`, `mhf1-us`, `mhf1-jp`, `mhf1-fdx`, `mhf1-fdx-us`, `mhf1-fdx-jp`, `mhf1-fdx-en`). 0.1.0, 0.2.0, 0.2.1, 0.2.2, 0.2.3, 0.3.0, 0.4.0, 0.4.1, 0.4.2, 0.5.0, 0.6.0, 0.6.1, 0.6.2, 0.7.0, 0.8.0, 0.8.1, 0.8.2, 0.8.3, 0.8.4, 0.9.0, 0.9.1, 0.9.2, 0.9.3, 0.9.4, 0.9.5, 0.10.0, 0.10.1, 0.10.2, 0.11.0, 0.11.1, 0.12.0 and 0.12.1 were published as Windows
   zips this way (0.4.1 together with the first Linux tarball).
 - **Linux integration**: `cmake --install build/linux-clang --prefix ~/.local` installs the launcher and the game (when it
   was built) in `bin/`, the fonts next to them, and `packaging/linux/MHForever.desktop` plus the icon in the desktop's
@@ -105,7 +106,27 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the pack's size plus 64 MB free, shows its progress and can be cancelled) or **Use it where it is** (nothing copied; if the
   folder moves, the game is started without it). A switch turns it off and on; *Remove* forgets a pack used where it is
   and, after a confirmation, deletes MHForever's copy. The game gets `--texture-pack <folder>` and chooses the ini for its
-  own release.
+  own release. Without the window (Steam Deck), `MHForever-cli --texture-pack <folder> | on | off [--disc <id>]` reviews
+  the folder the same way and uses the pack where it is; `off` and `on` work the switch (2026-11-22). With a pack chosen, two filtering choices follow it (2026-11-11): **Mipmaps** (`packMipmaps`, off by
+  default: images are drawn as PPSSPP draws them, sharp far away with some shimmer; on, mip levels are made for images
+  that ship none, softer far away without shimmer; passed as `--pack-mipmaps`) and **Anisotropic filtering**
+  (`anisotropy`: Off, 2x, 4x, 8x or 16x, 16x by default; passed as `--anisotropy N` when not 16). Both go to the game
+  with the pack only; the in-game menu's Video tab changes both while playing (mipmaps upload the pack's images
+  again) and the launcher keeps what was chosen there (`option.packMipmaps`, `option.anisotropy` in the controls file).
+- **Text font (2026-11-14)**: Game settings > Video > **Text font** takes a TrueType or OpenType file of the player's for
+  that copy (`set_text_font`: the file is checked by its first bytes, copied to `<data>/fonts/<DISC_ID>` and kept as
+  `textFont` / `textFontName` in `gameSettings.<DISC_ID>`); **Default** goes back to Liberation Sans with Kaneda's HD
+  text and deletes the copy. The game gets `--font <file>` (every game program: Freedom Unite and Freedom), draws the
+  text from that font, sharp at any resolution, and takes the characters it lacks from Liberation Sans and Noto Sans JP;
+  Kaneda's glyphs, made for Liberation Sans, are left out. `MHForever-cli --font <file> | default [--disc <id>]` does
+  the same without the window.
+- **Projected shadows (2026-11-11)**: set in the in-game menu's Video tab (docs/05-runtime-hle.md) and kept per copy:
+  `projectedShadows` (off by default, `--projected-shadows`), `wholeMapShadows` (on by default, `--no-whole-map-shadows`
+  when off), `shadowQuality` (0 low by default, 1 medium, 2 high; `--shadow-quality N` when not 0) and `shadowDarkness`
+  (0..100, 50 by default; `--shadow-darkness N` when not 50). The launcher reads them back from the controls file
+  (`option.projectedShadows`, `option.wholeMapShadows`, `option.shadowQuality`, `option.shadowDarkness`); the last three
+  travel even while the shadows are off, so turning them on in the game finds them as they were.
+- **Widescreen (2026-11-11)**: **Game settings → Video → Widescreen** (`widescreen` per copy, off by default, passed as `--widescreen`): in a window or on a screen wider than the PSP's, the 3D fills it with a wider view and the 2D keeps its shape (`05-runtime-hle.md`, GL backend). The in-game menu's Video tab turns it on and off while playing (GPU renderer only) and the launcher keeps it (`option.widescreen` in the controls file).
 - **HUD scale (2026-11-02)**: **Game settings → Video → HUD scale** (100% down to 50%, steps of 10; `hudSize` per copy,
   passed as `--hud-size`) shrinks the hunting HUD into its corners; the in-game menu's Video tab has the same choice for the
   session. Only the quest HUD is sized: scaling the menus was tried and dropped (`05-runtime-hle.md`, HUD scale).
@@ -113,7 +134,9 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   copy, passed as `--horn-songs`) lists the songs the hunter's horn can play over the quest HUD (`06-mhfu-module.md` §9).
   Its position (`hornSongsPlace`, `--horn-songs-place`): next to the horn's note sheet (default), top middle, under the
   name plates, bottom left, or `custom:X,Y`. The in-game menu's Game tab picks the position or drags the list anywhere;
-  the game writes the choice to the controls file and the launcher keeps it. The same Game section holds **Show true weapon
+  the game writes the choice to the controls file and the launcher keeps it. The same Game section holds **Skip intro**
+  (`skipIntro`, `--skip-intro`, off by default: the boot goes from the memory stick check straight to the title screen,
+  without the violence notice, the logos and the opening movie; issue #106), **Show true weapon
   values** (`trueWeaponValues`, `--true-weapon-values`), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
   off by default: the supply box takes the next button 2 frames after a take-out instead of 30), **Smithy: browse
   with panels open** (`smithyBrowse`, `--smithy-browse`, off by default: the smithy's lists scroll with the materials
@@ -134,8 +157,22 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   replaces is kept as `<name>.old` until the next start, and a failure at any step puts everything back. Then it restarts.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
   (tests use a `file://` one). Saves and settings live outside the program folder, so they are never touched.
-- Still to do: launcher-managed updates (signed), Steam Deck packaging
-  (AppImage/Flatpak), moving the per-user folder, moving saves there.
+- **Library scenery (2026-11-24)**: Home's hero and each Library card draw the game's own original, abstract scenery:
+  Freedom a blue mountain valley, Freedom Unite a brighter green one, and any other game the same mountain range
+  tinted from its own icon. No art from the series is shipped (§1), and copies of different games no longer share
+  one fallback picture.
+- **Game artwork (2026-11-24)**: the card shows the small `ICON0.PNG` from the player's own copy as a rounded badge;
+  a copy without an icon shows no badge or frame at all, and **Show game icons** (Settings > Game artwork) hides it for
+  players who want a clean picture. In **Settings > Game artwork** the player can choose a cover for the Library card
+  (3:4) and a banner for Home (12:5), each in a crop/pan window. Both are written as image files in the launcher's data
+  folder (`art/<discId>-cover.jpg` and `art/<discId>-banner.jpg`, at most 2 MiB each) and stay on that computer;
+  `launcher.json` only keeps whether they exist and a version, so settings changes stay small and the UI fetches each
+  picture once. **Use my artwork** (Settings > Game artwork, the default) shows them; off keeps the drawn scenery. The
+  crop window also works with a controller: stick/D-pad moves, triggers or the right stick zoom, A saves, B cancels,
+  X removes and Y picks a file; the pad hints appear only after controller input. The card edge follows the picture's
+  own tone when there is one, otherwise the game's icon accent. Nothing is bundled in the repository.
+- Still to do: signed updates, an AppImage or Flatpak, moving the per-user folder (the saves folder can already be moved,
+  Settings > Storage).
 
 ## 3c. The in-game menu (decided 2026-10-22)
 
@@ -150,6 +187,18 @@ the launcher: the launcher stays what it is, the screen where you add games, set
 that stretched the launcher's own window over the game was dropped on purpose: laying one window over another (focus,
 fullscreen, resizing, closing the game while it is up) is fragile on Windows and impossible on the Steam Deck's game
 mode, where no second window can be shown.
+
+**Comparing video settings.** With the OpenGL renderer, open **Video → Measure frame pacing**. The menu closes.
+Play the same stretch of a quest for ten seconds, then reopen Video. Change one setting (for example, projected
+shadows), repeat the route and compare **Previous** and **Latest**. Opening the menu early ends the run at the
+last recorded frame. Both results stay in the menu until the game closes. **Copy results** puts the settings
+and figures on the clipboard as plain text for a performance report.
+
+The measurement starts at the first successful gameplay buffer swap and ends on the first swap at or after ten
+seconds. It includes interpolated pictures and excludes menu redraws. Average fps counts completed intervals
+per elapsed second. P99 is the time within which 99% of intervals finished, and worst is the longest interval.
+The interpolation count tells how many measured intervals ended with an in-between picture. These are host swap
+times, so the monitor's scanout and the game's simulation rate are separate measurements.
 
 - Sections: **Game** (back to the game, quit with a confirmation), **Audio** (music, sound effects), **Video** (internal
   resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, smooth textures, texture pack, HUD scale), **Controls**, and **Online** when a server
@@ -239,7 +288,8 @@ mode, where no second window can be shown.
     `--padmap "south=south,left_shoulder=left_shoulder+left_trigger,...,stick=left"`; `core/host/padmap*` resolves it.
     In the launcher the controller's own navigation pauses while a button is recorded; Backspace or Delete removes a source,
     Esc cancels, and a source already in use is swapped. The Guide button is never offered (it opens the in-game menu).
-  - Per-controller profiles, deadzones, sensitivity and a mouse camera are pending; rumble optional (the PSP has none).
+  - Per-controller profiles, deadzones and sensitivity are pending (the mouse camera is done, 0.9.4); rumble optional (the
+    PSP has none).
 - In the game: the in-game menu has a **Controls** tab with the same bindings. Pick a row, press the new key or button and it
   applies at once; Esc or a click cancels, Backspace unbinds, F11 stays reserved. The host reports the next key or button by
   name while the menu waits for one (`SdlHost::set_capture`). The game writes every change, and the Audio tab's volumes, to
@@ -257,7 +307,7 @@ mode, where no second window can be shown.
   name is the one in `--name`); empty keeps the game offline and nothing is contacted. The page says the server sees the name
   and the game. Each server shows how long a TCP connection to it takes (`mhf_probeServer`, `native/probe.cpp`); the list
   is only measured once the player is online or asks for it, so an offline launcher contacts no one. Before a release that
-  reads PPSSPP's list itself, PPSSPP and the operators are asked first (`08-multiplayer.md` section 1.2).
+  reads PPSSPP's list itself, PPSSPP and the operators are asked first (`08-multiplayer.md` §7).
 - Several local pads: player 1 only (the PSP is single-player). Local multiplayer on one machine = several instances: out of scope v1.
 
 ## 6. Steam Deck / Linux
@@ -266,17 +316,33 @@ mode, where no second window can be shown.
 - Distribution: the portable `MHForever-<version>-linux-x64.tar.gz` made by `scripts/package_release.py` is the first
   supported form; `cmake --install` adds the desktop entry and the icon. **AppImage** next; Flatpak later (check Flathub
   content policies). The launcher's window needs WebKitGTK 4.1 and GTK 3 at runtime, which most desktops have and
-  **SteamOS does not**: the dynamic loader stops `MHForever` before it can show anything (issue #50, 0.8.2). So the archive also
-  carries **`MHForever-cli`** (`launcher/native/cli.cpp`), the launcher without a window: `--install`, `--list`, `--set`,
-  `--play`, `--update`. It links no web view and, with `MHF_NO_GTK`, no GTK (the file dialogs are stubs), so it needs only
-  libc and libstdc++. `--play` stays running while the game does (what a Game Mode entry needs) and keeps what the
-  player changes in the game's menu, as the window does.
+  **SteamOS does not** have WebKitGTK (issue #50, 0.8.2), and its system cannot be changed (what pacman adds is gone
+  after the next update). So on Linux `MHForever` is a small program (`launcher/native/starter_linux.cpp`, nothing but
+  libc and libstdc++) that starts the window, `MHForever-window`, and the archive carries WebKitGTK in `lib/webkit`
+  (`scripts/bundle_webkit_linux.py`: Ubuntu 24.04's packages, the build machine's). The starter uses the system's
+  WebKitGTK when it has one; otherwise it resolves the window's libraries as the dynamic loader does and links only the
+  bundled ones the system lacks into `/tmp/.mhforever-webkit2gtk-4.1-helpers-1/lib`, first in `LD_LIBRARY_PATH` (on
+  SteamOS 3.8: WebKitGTK, JavaScriptCore, ICU 74, libxml2.so.2 and libxslt with it, libmanette, libhyphen,
+  harfbuzz-icu). Graphics drivers, GTK and the C/C++ runtimes are always the system's. WebKit starts its helper programs
+  from a folder written into it at build time: the bundled copy has that same-length `/tmp` path instead, which the
+  starter links to the helpers (a private folder of the user's; it refuses one owned by someone else). GIO's TLS
+  module comes from the system (SteamOS has glib-networking) or else from `lib/webkit/gio`. The starter also drops
+  Steam's runtime from `LD_LIBRARY_PATH` (non-Steam shortcuts get it), and the window hands the game the environment as
+  it came (`Process::start`, `MHF_RESTORE_ENV`). CI checks the archive in the system of Valve's latest recovery image,
+  as the deck user (`scripts/steamos_smoke_test.sh`, job `steamos`). In Game Mode (gamescope) the window hides while
+  the game runs, and the UI takes a controller (Web Gamepad API, libmanette in WebKitGTK); neither has been tried on a
+  Deck yet.
+  The archive also carries **`MHForever-cli`** (`launcher/native/cli.cpp`), the launcher without a window: `--install`,
+  `--list`, `--set`, `--play`, `--update`. It links no web view and, with `MHF_NO_GTK`, no GTK (the file dialogs are
+  stubs), so it needs only libc and libstdc++. `--play` stays running while the game does and keeps what the player
+  changes in the game's menu, as the window does. `MHForever <command>` hands these commands to it.
 - Deck resolution 1280×800 (16:10); PSP 480×272 (~16:9). Integer scaling (×2 = 960×544) or fitted with a filter, crop option, and
   widescreen as an enhancement.
 - Test: suspend/resume, Game Mode input, performance and battery.
 - Real testing: maintainers have no Deck. Reports of the game working on a Steam Deck came from players who had installed
   WebKitGTK themselves; a Deck as it ships could not start the launcher until `MHForever-cli` (0.8.3), which a player has since
-  run on a Deck (issue #57). Friends with Decks test builds already validated on a Linux machine. They need their own copy
+  run on a Deck (issue #57). The window on the bundled WebKitGTK is tested on SteamOS's own system, not yet on a Deck
+  (gamescope, Steam Input and the Deck's GPU are what that test cannot cover). Friends with Decks test builds already validated on a Linux machine. They need their own copy
   to test the game; for the rest (input, launcher, scaling) use the test scene built from our own homebrew.
 
 ## 7. User data

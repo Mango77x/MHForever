@@ -103,6 +103,9 @@ struct RuntimeOptions {
     // The PSP's system language, as sceUtilityGetSystemParamInt(8) reports it: 0 Japanese, 1 English, 2 French,
     // 3 Spanish, 4 German, 5 Italian. English by default. A game that reads it starts in that language.
     int system_language = 1;
+    // A font file of the player's (TrueType or OpenType) drawn instead of Liberation Sans; the characters it lacks still
+    // come from Liberation Sans and Noto Sans JP. Empty, or a file that cannot be read: Liberation Sans.
+    std::filesystem::path custom_font;
 };
 
 class Runtime {
@@ -244,6 +247,8 @@ private:
 [[nodiscard]] std::string adhoc_room_code(std::string_view text);
 [[nodiscard]] std::string new_adhoc_room_code();
 [[nodiscard]] std::string format_adhoc_room_code(const std::string &code);
+// "02:AB:CD:EF:01:23" (or with dashes): RuntimeOptions::adhoc_mac as the launcher passes it.
+[[nodiscard]] bool parse_adhoc_mac(std::string_view text, std::array<std::uint8_t, 6> &mac);
 
 // Resolves and runs an imported function (also used by generated import wrappers through abi::call_import).
 void call_import(Runtime &rt, Context &ctx, ImportEntry &import);

@@ -12,6 +12,11 @@ export interface Game {
   region: string; // or a patched edition's own name (FUComplete)
   market?: string; // EU, US or JP: the disc the copy comes from
   discId: string;
+  iconUrl?: string | null; // the player's own ICON0.PNG as a bounded PNG data URL; absent when there is none
+  hasCover?: boolean; // a cover file for the Library card exists in the launcher's data folder
+  coverVersion?: number; // bumped when the cover changes, so the UI refetches it
+  hasBanner?: boolean; // a banner file for Home exists in the launcher's data folder
+  bannerVersion?: number; // bumped when the banner changes, so the UI refetches it
   version: string;
   isoPath: string;
   verification: Verification;
@@ -22,6 +27,9 @@ export interface Settings {
   scale: number; // 1..4
   fullscreen: boolean;
   smoothTextures: boolean;
+  packMipmaps?: boolean; // texture packs: mip levels made for images that ship none (softer at a distance, no shimmer)
+  anisotropy?: number; // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
+  widescreen?: boolean; // the 3D fills a window wider than the PSP's screen, 2D keeps its shape
   fps: number; // 30..180, a multiple of 30
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
@@ -33,6 +41,8 @@ export interface Settings {
   analogCameraTiltSpeed?: number;
   mouseCamera?: boolean; // with the analog camera: the mouse turns and tilts it too
   mouseCameraSpeed?: number; // its sensitivity in percent: 25..300 in steps of 25
+  gatheringAssistance?: boolean; // nearby indicators and automatic gathering tools
+  skipIntro?: boolean; // start at the title screen, without the start-up logos and the opening movie
   hornSongs?: boolean; // the hunting horn's songs over the quest HUD
   hornSongsPlace?: string; // and where: 'next-to-sheet', 'top-middle', 'under-names', 'bottom-left', or 'custom:X,Y' (moved in the game)
   // The language the game speaks and reads: 'en', 'fr', 'de', 'es', 'it'; '' keeps the game's own language screen.
@@ -47,7 +57,22 @@ export interface Settings {
   fucLaoEarlyKill?: boolean;
   fucFullChest?: boolean;
   fucDrinkBuff?: boolean;
+  // Freedom DX's own options, for Freedom DX copies (launcher/native/fdx_config.hpp).
+  fdxHoldToGather?: boolean;
+  fdxTrueRaw?: boolean;
+  fdxLaoEarlyKill?: boolean;
+  fdxSnsDebuff?: boolean;
+  fdxFileReplacer?: boolean;
+  fdxFelyneSkills?: boolean;
+  fdxDrinkBuff?: boolean;
+  fdxInstantSupply?: boolean;
+  fdxOfflineTreasure?: boolean;
+  fdxDosBonus?: number; // 0 off, 1 blue Poogie outfit, 2 pink
+  fdxFov?: number; // 0..255, 95 is the game's own
+  fdxCamera?: number; // 1..5, 4 is the game's own
   copyImage: boolean; // keep a copy of the disc image in MHForever's own folder
+  useCustomArt?: boolean; // show the cover and banner the player uploaded; off keeps the drawn scenery
+  showGameIcon?: boolean; // show the small ICON0 badge on Library cards; off hides it
   musicVolume: number; // 0..100
   sfxVolume: number; // 0..100
   // Which physical key stands for which pad button: UI Events codes ("KeyK", "ArrowLeft"...), '' when unbound.
@@ -66,6 +91,10 @@ export interface Settings {
   texturePack?: string;
   texturePackEnabled?: boolean;
   texturePackSummary?: string;
+  // This copy's text font: MHForever's copy of a font file the player chose, and its file name (missing: the default,
+  // Liberation Sans with the HD text).
+  textFont?: string;
+  textFontName?: string;
 }
 
 // A line of the game's Online tab: a friend and where they are, or an invite from one.
@@ -108,6 +137,7 @@ export interface State {
   savesFolder: string; // where the saves are kept (Settings > Storage)
   savesFolderCustom: boolean; // the player chose it; false: the default one
   texturePackInstalled: boolean; // the shown copy's texture pack is MHForever's copy of it (removing it deletes it)
+  fdxData?: boolean; // the shown copy's saves hold Freedom DX's FDXDAT folder
 }
 
 // What a texture pack in a chosen folder holds for the shown copy of the game (Game settings > Texture pack), before
@@ -168,6 +198,8 @@ export interface UpdateInfo {
 type Native = {
   mhf_getState(): Promise<State>;
   mhf_setSettings(settings: Partial<Settings>): Promise<State>;
+  mhf_setGameArt(discId: string, kind: 'cover' | 'banner', dataUrl: string): Promise<State>;
+  mhf_getGameArt(discId: string, kind: 'cover' | 'banner'): Promise<string>; // the image data URL, empty when there is none
   mhf_setPseudonym(name: string): Promise<State>;
   mhf_addGame(): Promise<{ started: boolean }>;
   mhf_removeGame(id: string): Promise<State>;
@@ -190,6 +222,10 @@ type Native = {
   // into MHForever's folder (events: texturePackProgress, then texturePackDone or texturePackFailed), 'cancel' stops the
   // copy, 'on'/'off' switch it, 'none' forgets it (deleting MHForever's copy).
   mhf_texturePack(mode: 'review' | 'use' | 'copy' | 'cancel' | 'on' | 'off' | 'none'): Promise<{ picked?: boolean; review?: PackReview; error?: string; state: State }>;
+  // Text font: 'choose' asks for a font file and uses it for the chosen copy, 'default' goes back to the default font.
+  mhf_textFont(mode: 'choose' | 'default'): Promise<{ picked?: boolean; error?: string; state: State }>;
+  // Freedom DX: asks for the FDXDAT folder of the player's download and copies it into the copy's saves.
+  mhf_fdxData(): Promise<{ picked?: boolean; error?: string; state: State }>;
 };
 
 const listeners = new Set<(e: LauncherEvent) => void>();
@@ -207,6 +243,7 @@ export const isNative = typeof w.mhf_getState === 'function';
 
 function simulated(): Native {
   const emit = (e: LauncherEvent) => setTimeout(() => (window as unknown as { __mhfEvent: (e: LauncherEvent) => void }).__mhfEvent(e), 0);
+  const mockArt = new Map<string, string>();
   const defaultKeys: Record<string, string> = {
     south: 'KeyK', east: 'KeyL', west: 'KeyJ', north: 'KeyI',
     left_shoulder: 'KeyQ', right_shoulder: 'KeyE', start: 'Enter', select: 'Backspace',
@@ -219,16 +256,16 @@ function simulated(): Native {
     up: 'dpad_up', down: 'dpad_down', left: 'dpad_left', right: 'dpad_right', stick: 'left',
   };
   const state: State = {
-    version: '0.9.5-dev',
+    version: '0.13.1-dev',
     platform: 'browser',
     pseudonym: 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, smoothTextures: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false,
+      scale: 4, fullscreen: false, smoothTextures: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
-      hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, musicVolume: 80, sfxVolume: 90,
+      gatheringAssistance: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', checkUpdates: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],
     },
@@ -246,6 +283,24 @@ function simulated(): Native {
   return {
     async mhf_getState() { return copy(); },
     async mhf_setSettings(s) { Object.assign(state.settings, s); return copy(); },
+    async mhf_setGameArt(discId, kind, dataUrl) {
+      const game = state.games.find((g) => g.discId === discId);
+      if (game) {
+        if (kind === 'cover') {
+          game.hasCover = Boolean(dataUrl);
+          game.coverVersion = (game.coverVersion ?? 0) + 1;
+        } else {
+          game.hasBanner = Boolean(dataUrl);
+          game.bannerVersion = (game.bannerVersion ?? 0) + 1;
+        }
+      }
+      if (dataUrl) mockArt.set(`${discId}:${kind}`, dataUrl);
+      else mockArt.delete(`${discId}:${kind}`);
+      return copy();
+    },
+    async mhf_getGameArt(discId, kind) {
+      return mockArt.get(`${discId}:${kind}`) ?? '';
+    },
     async mhf_setPseudonym(n) { state.pseudonym = n; return copy(); },
     async mhf_addGame() {
       let p = 0;
@@ -306,6 +361,20 @@ function simulated(): Native {
       state.savesFolderCustom = mode !== 'default';
       state.savesFolder = mode === 'default' ? 'C:\\Users\\Hunter\\Documents\\MHForever\\saves' : 'D:\\Games\\MHForever saves';
       return { picked: true, copied: mode === 'default' ? 0 : 1, error: '', state: copy() };
+    },
+    async mhf_fdxData() {
+      state.fdxData = true;
+      return { picked: true, state: copy() };
+    },
+    async mhf_textFont(mode) {
+      if (mode === 'choose') {
+        state.settings.textFont = 'C:\\Users\\Hunter\\AppData\\Roaming\\MHForever\\fonts\\ULES01213\\MyFont.ttf';
+        state.settings.textFontName = 'MyFont.ttf';
+      } else {
+        delete state.settings.textFont;
+        delete state.settings.textFontName;
+      }
+      return { picked: mode === 'choose', state: copy() };
     },
     async mhf_texturePack(mode) {
       const folder = 'D:\\Mods\\MH2G_KHD 1.3\\MAIN';

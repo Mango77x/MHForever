@@ -35,7 +35,8 @@ export function move(dir: Dir) {
     return;
   }
   if (current instanceof HTMLInputElement && current.type === 'range' && (dir === 'left' || dir === 'right')) {
-    const step = Number(current.step || 1) * 5;
+    // Use each camera setting's own increment. Volume sliders omit step and move by five.
+    const step = Number(current.step || 5);
     const next = Math.min(Number(current.max), Math.max(Number(current.min), Number(current.value) + (dir === 'right' ? step : -step)));
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     setter?.call(current, String(next));
@@ -70,12 +71,18 @@ export function back() {
 
 function activate() {
   const el = document.activeElement as HTMLElement | null;
-  if (el && el !== document.body) el.click();
+  if (el && el !== document.body && scopeRoot().contains(el)) el.click();
   else move('down');
 }
 
 let started = false;
 let paused = false;
+let padUsedCallback: ((used: boolean) => void) | null = null;
+
+// The crop dialog uses this to show the pad hints only after the controller is actually used.
+export function markPadUsed(used: boolean) {
+  padUsedCallback?.(used);
+}
 
 // While the player is recording a key in Settings, neither the keyboard nor a pad may move the focus around.
 export function setNavigationPaused(value: boolean) {
@@ -85,6 +92,7 @@ export function setNavigationPaused(value: boolean) {
 export function startNavigation(onPadUsed: (used: boolean) => void) {
   if (started) return;
   started = true;
+  padUsedCallback = onPadUsed;
 
   window.addEventListener('keydown', (e) => {
     if (paused) return;

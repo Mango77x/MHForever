@@ -62,6 +62,10 @@ public:
     // Settings belong to a copy of a game (Home's "Game settings": video, audio, controls), except `copyImage`, which is the
     // launcher's own. set_settings() changes the copy chosen in the Library; state()["settings"] shows the same copy's values.
     void set_settings(const Json &partial);
+    // The player's own cover (Library card) or banner (Home), cropped in the launcher; empty clears it.
+    void set_game_art(const std::string &disc_id, const std::string &kind, const std::string &data_url);
+    // The same picture as a data URL for the web UI, read from the data folder on demand.
+    std::string game_art(const std::string &disc_id, const std::string &kind);
     // The bindings the player changed in the game's own menu: the game writes them to controls_file() as it goes, and
     // this folds them into the settings (validated like any other change) and removes the file. Called when the launcher
     // starts, before a launch and when the game ends.
@@ -132,6 +136,16 @@ public:
     // MHForever's copy. False (nothing changed) when there is no pack there for that release.
     bool set_texture_pack(const std::string &disc_id, const std::filesystem::path &folder);
     void set_texture_pack_enabled(const std::string &disc_id, bool enabled);
+    // The text font of the copy `disc_id`: a TrueType or OpenType file of the player's, copied into the data folder
+    // (fonts/<disc_id>) and passed to the game as --font. Empty `file` goes back to the default (Liberation Sans with the
+    // HD text). An error message when the file is not a font (nothing changed), else empty.
+    std::string set_text_font(const std::string &disc_id, const std::filesystem::path &file);
+    // Freedom DX reads its options and event quests from PSP/SAVEDATA/FDXDAT on the memory stick; the folder comes with
+    // the player's Freedom DX download, not on the disc. Copies the chosen folder (FDXDAT itself, or a folder holding
+    // it) into the copy's saves. An error message when there is none there, else empty.
+    std::string set_fdx_data(const std::string &disc_id, const std::filesystem::path &folder);
+    // Whether the copy's saves hold Freedom DX's folder.
+    [[nodiscard]] bool has_fdx_data(const std::string &disc_id) const;
     // Copies the pack in `folder` into the data folder (textures/<disc_id>) and uses it from there. The copy goes to a
     // hidden folder first: the pack in use stays until the copy is complete, and the copy before is kept in
     // textures/.backup/<time>. `progress` gets the share done and the file being copied, and stops the copy by returning false.

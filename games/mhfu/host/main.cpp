@@ -3,19 +3,25 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--scale N] [--fullscreen]
-//             [--smooth-textures] [--fps 30..180] [--hud-size 50-100] [--true-weapon-values] [--fast-supply-box]
+//             [--smooth-textures] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
 //             [--mouse-camera [--mouse-camera-speed 25-300]]
+//             [--gathering-indicators] [--auto-gathering-tools]
 //             [--horn-songs [--horn-songs-place next-to-sheet|top-middle|under-names|bottom-left|custom:X,Y]]
-//             [--music-volume 0-100] [--sfx-volume 0-100]
-//             [--language en|fr|de|es|it|jp]
+//             [--projected-shadows [--no-whole-map-shadows] [--shadow-quality 0-2] [--shadow-darkness 0-100]]
+//             [--music-volume 0-100] [--sfx-volume 0-100] [--font <font file>]
+//             [--language en|fr|de|es|it|jp] [--skip-intro]
 //             [--keymap "south=KeyK,east=KeyL,..."] [--padmap "south=south,left_shoulder=left_shoulder+left_trigger,..."]
 //             [--controls-file <path>]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
 // The executable supplies the initial data sections. The launcher's installer prepares it from the player's own disc image
 // (launcher/native/install/); developer builds can also point --exe at a file that matches region.toml's dev_executable.
 
+#include "gathering.hpp"
+#include "gathering_game_art.hpp"
+#include "texture_pack.hpp"
+#include "mhf/psp/abi.hpp"
 #include "mhf/psp/frame_dump.hpp"
 #include "mhf/psp/generated.hpp"
 #include "mhf/psp/host.hpp"
@@ -43,6 +49,7 @@
 #if defined(MHF_HAS_FRONTEND)
 #include "horn_songs.hpp"
 #include "psp_frontend.hpp"
+#include "shadow_textures.hpp"
 #endif
 #include <cstdlib>
 #include <cstring>
@@ -75,6 +82,8 @@ namespace {
 using mhf::psp::Context;
 using mhf::psp::Runtime;
 namespace region = mhf::psp::generated::mhfu_region_data;
+mhf::mhfu::Gathering g_gathering;
+void on_gathering_update(Runtime &rt, Context &ctx) { g_gathering.update(rt, ctx); }
 
 bool g_log_overlays = true;
 
@@ -202,6 +211,67 @@ std::vector<ScriptedPress> parse_input_script(const std::string &text) {
     return out;
 }
 
+// --skip-intro. The demo_task overlay runs the start-up screens one after another (the memory stick check, the violence
+// notice, the company and audio logos, the opening movie, the title screen): each, when it ends, names the next screen
+// by a record {0, -1, screen, 0} in the overlay's data. The region map names two of those words: the screen that follows
+// the memory stick check, and the title screen as the game's own shortcut to it names it. Copying the second into the
+// first sends the boot from the memory stick check straight to the title screen. The title's own wait still plays the
+// logos and the movie when left alone, as the original does.
+constexpr bool kSkipIntroMapped = region::mh_intro_first_scene.has_value() && region::mh_intro_title_scene.has_value();
+bool g_skip_intro = false;
+
+// A next-screen record of `overlay` around the screen word at `address`.
+bool scene_record_at(psprecomp::GuestMemory &memory, const mhf::psp::Program &overlay, std::uint32_t address) {
+    const std::uint32_t screen = memory.load32(address);
+    return memory.load32(address - 8) == 0u && memory.load32(address - 4) == 0xFFFFFFFFu && memory.load32(address + 4) == 0u &&
+           screen >= overlay.code_start && screen < overlay.code_end;
+}
+
+// The skipped screens are also where the game loads its sounds: the violence notice (Europe and North America) or the
+// company logo (Japan) loads the sound effects, one set a frame, and the company logo the sound banks, one a frame, each
+// by a step function of demo_sub.ovl that the screen calls every frame until it reports done. Without them the title
+// screen and the menus are silent. So while the title screen runs, the host takes the same steps for it, in the same
+// order; it is done within about a second. Once per start: later visits to the title (after quitting a game) come by
+// the game's own shortcut, with the sounds already in.
+constexpr bool kIntroSoundsMapped = kSkipIntroMapped && region::mh_intro_sound_sets.has_value() &&
+                                    region::mh_intro_sound_banks.has_value() && region::mh_intro_sub.has_value();
+bool g_intro_sounds_done = false;
+
+void on_intro_title_screen([[maybe_unused]] Runtime &rt, [[maybe_unused]] Context &ctx) {
+    if constexpr (kIntroSoundsMapped) {
+        if (!g_skip_intro || g_intro_sounds_done) return;
+        const mhf::psp::Program *sub = rt.active_overlay_at(*region::mh_intro_sound_banks);
+        if (sub == nullptr || !std::string_view(sub->name).ends_with("_ovl_demo_sub")) return;
+        const std::uint32_t object = rt.memory().load32(*region::mh_intro_sub);
+        if (object == 0 || !rt.memory().contains(object)) return;
+        constexpr std::uint8_t kSetsLoaded = 0x02, kBanksLoaded = 0x04; // the flags the two steps set when done
+        const std::uint8_t flags = rt.memory().load8(object);
+        if ((flags & kBanksLoaded) != 0) {
+            g_intro_sounds_done = true;
+            return;
+        }
+        Context call = ctx;
+        call.gpr[4] = object;
+        rt.call(call, (flags & kSetsLoaded) != 0 ? *region::mh_intro_sound_banks : *region::mh_intro_sound_sets);
+    }
+}
+
+// When demo_task has just been loaded: points the screen after the memory stick check at the title screen. Nothing is
+// written unless both words hold such records of that overlay, so a release whose data differs keeps its intro.
+void skip_intro(Runtime &rt) {
+    if constexpr (kSkipIntroMapped) {
+        const std::uint32_t first = *region::mh_intro_first_scene, title = *region::mh_intro_title_scene;
+        const mhf::psp::Program *overlay = rt.active_overlay_at(first);
+        if (overlay == nullptr || !std::string_view(overlay->name).ends_with("_ovl_demo_task")) return;
+        psprecomp::GuestMemory &memory = rt.memory();
+        if (!scene_record_at(memory, *overlay, first) || !scene_record_at(memory, *overlay, title)) {
+            std::fprintf(stderr, "[mhfu] --skip-intro: the start-up screens are not where the region map says, ignored\n");
+            return;
+        }
+        memory.store32(first, memory.load32(title));
+    }
+}
+
 // Hook on mh_overlay_prepare(image, size): the overlay image (header included) is already in guest memory and its
 // static initializers are about to run, so its recompiled code must become the active one for its region now.
 void on_overlay_prepare(Runtime &rt, Context &ctx) {
@@ -211,6 +281,7 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhfu] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
     }
+    if (ok && g_skip_intro) skip_intro(rt);
 }
 
 // --fast-supply-box. Taking an item out of the supply box sets a cooldown in the Player to 30 frames, and the box ignores
@@ -220,6 +291,21 @@ constexpr std::uint8_t kFastSupplyBoxFrames = 2;          // what is left of it:
 
 // Hook on mh_supply_box_update(?, Player*), before the game counts the cooldown down.
 std::atomic<bool> g_fast_supply_box{false}; // the in-game menu turns it on and off while playing
+
+// The game's wait for its draw-done flag (region map mh_draw_wait): it reads the flag in a loop until an interrupt (a
+// finished display list) sets it, which kept a core busy for as long as the drawing took and slowed busy scenes on
+// machines with few cores, the projected shadows most. Hooked at its start: the host sleeps until an interrupt may be
+// due, services it (the guest thread it wakes may set the flag) and looks again; the game's own loop then finds the
+// flag set and returns.
+constexpr bool kDrawWaitMapped = region::mh_draw_done.has_value();
+void on_draw_wait([[maybe_unused]] Runtime &rt, Context &) {
+    if constexpr (kDrawWaitMapped) {
+        while (rt.memory().load8(*region::mh_draw_done) == 0) {
+            mhf::psp::abi::wait_for_interrupt();
+            mhf::psp::abi::service_interrupts(rt);
+        }
+    }
+}
 
 void on_supply_box_update(Runtime &rt, Context &ctx) {
     if (!g_fast_supply_box.load()) return;
@@ -498,6 +584,8 @@ int g_tilt_level = 0;          // the level the tilt last saw or set: when the g
 bool g_stick_tilted = false;   // the stick has tilted since that d-pad step: the curve holds the camera, not a level
 float g_tilt_pitch = 0.0f;     // where on the curve, as the angle the camera looks down at
 std::optional<std::uint32_t> g_tilt_preset_block; // where the curve's preset is written
+float g_fov_level0 = kFovLevel0; // the field of view the game last set at level 0, and at levels 1-4
+float g_fov_other = kFovOther;
 
 // The camera has copied this frame's buttons from the pad (into s0, its button copy): a0 is 1 when it took them all.
 // Otherwise a menu or a scene has the pad (the camera keeps only L, or nothing), and the stick leaves the camera alone
@@ -544,7 +632,8 @@ void mouse_aim(Runtime &rt, float dx, float dy) {
     const float speed = g_mouse_speed.load() / kMousePixelsPerPush;
     // Left turns the aim up the angle, as the d-pad's Left; a turn and a raise too small for a whole step carry over.
     const float turn = std::clamp(-dx * speed, -kMouseMostPush, kMouseMostPush) * kAimTurnPerPush + g_aim_turn_rest;
-    const long whole_turn = std::lround(turn);
+    // Keep a stationary axis still: rounding its carried half-step again would reverse the last step.
+    const long whole_turn = dx == 0.0f ? 0L : std::lround(turn);
     g_aim_turn_rest = turn - static_cast<float>(whole_turn);
     if (whole_turn != 0) {
         const auto yaw = static_cast<std::uint16_t>(memory.load16(player + kPlayerAimYaw) + static_cast<std::uint16_t>(whole_turn));
@@ -552,12 +641,101 @@ void mouse_aim(Runtime &rt, float dx, float dy) {
         memory.store16(player + kPlayerAimYawCopy, yaw);
     }
     const float raise = std::clamp(-dy * speed, -kMouseMostPush, kMouseMostPush) * kAimRaisePerPush + g_aim_raise_rest;
-    const long whole_raise = std::lround(raise);
+    const long whole_raise = dy == 0.0f ? 0L : std::lround(raise);
     g_aim_raise_rest = raise - static_cast<float>(whole_raise);
     if (whole_raise != 0) {
         const int height = std::clamp(static_cast<int>(static_cast<std::int8_t>(memory.load8(player + kPlayerAimHeight))) +
                                           static_cast<int>(whole_raise), -kAimHeightMost, kAimHeightMost);
         memory.store8(player + kPlayerAimHeight, static_cast<std::uint8_t>(static_cast<std::int8_t>(height)));
+    }
+}
+
+// --widescreen. The game's 3D camera keeps its aspect ratio (width over height) at camera + 8, which the projection reads
+// for every picture. The two functions that set a camera up store the PSP's 480:272 there (built with lui/ori in v0);
+// their call patches (the region map's mh_camera_aspect_made and mh_camera_aspect_reset) put the window's shape in v0
+// instead. The main camera (EU 0x09998D30, JP 0x09994A70) is set up again whenever a screen or a zone loads; the game
+// can set up others in between. Every camera set up is remembered, and at every host poll each one that still holds
+// 480:272 or a shape put there before gets the wanted shape, so a change of window or setting applies at once, also to
+// a camera the game reset itself. The camera's update builds its projection again only when camera + 12 differs from
+// the copy it keeps at camera + 16 (the copy is taken as it builds it), so a shape written from outside also changes
+// that copy: the next update builds the projection with the new shape. The GL backend stretches the picture to the
+// same shape (gl_backend.cpp).
+constexpr std::uint32_t kCameraAspect = 8;             // float
+constexpr std::uint32_t kCameraBuilt = 12;             // float, read by the projection
+constexpr std::uint32_t kCameraBuiltCopy = 16;         // float, kCameraBuilt as the projection was last built
+constexpr std::uint32_t kPspAspectBits = 0x3FE1E1E2u;  // 480 / 272, as the game builds it
+std::atomic<std::uint32_t> g_wanted_aspect{kPspAspectBits}; // from the frontend at every poll
+std::vector<std::uint32_t> g_cameras;                   // the cameras set up so far (the latest last)
+std::vector<std::uint32_t> g_aspects_put;               // the shapes put into them so far (wider than 480:272)
+
+void set_camera_aspect(Context &ctx, std::uint32_t camera) {
+    const std::uint32_t wanted = g_wanted_aspect.load();
+    ctx.gpr[2] = wanted; // v0: what the next instruction stores at camera + 8
+    std::erase(g_cameras, camera);
+    g_cameras.push_back(camera);
+    if (g_cameras.size() > 16) g_cameras.erase(g_cameras.begin()); // the oldest: long gone
+    if (wanted != kPspAspectBits && std::find(g_aspects_put.begin(), g_aspects_put.end(), wanted) == g_aspects_put.end()) {
+        if (g_aspects_put.empty()) {
+            std::fprintf(stderr, "[mhfu] widescreen: the camera at %08X draws at %.3f:1\n", camera, std::bit_cast<float>(wanted));
+        }
+        g_aspects_put.push_back(wanted);
+    }
+}
+void on_camera_aspect_made(Runtime &, Context &ctx) { set_camera_aspect(ctx, ctx.gpr[16]); }  // s0 is the camera
+void on_camera_aspect_reset(Runtime &, Context &ctx) { set_camera_aspect(ctx, ctx.gpr[4]); }  // a0 is the camera
+
+// The camera's culling planes (view space, through the eye, the game draws characters and props only inside them),
+// made at every update (call patch mh_camera_aspect_culling, right after). The game makes the side planes from the
+// field of view alone, a little wider than the PSP's picture, and the top and bottom ones from those divided by the
+// aspect ratio: with a wider shape the sides stay where they were (what the picture shows past them, an NPC, a post,
+// is left out) and the top and bottom close in. With a wider shape than 480:272 the planes are made again as the PSP
+// has them, the sides then widened by as much as the picture: everything keeps the margin it has on the PSP.
+constexpr std::uint32_t kCameraCullLeft = 3408, kCameraCullRight = 3424, kCameraCullTop = 3440, kCameraCullBottom = 3456;
+void on_camera_aspect_culling(Runtime &rt, Context &ctx) {
+    auto &memory = rt.memory();
+    const std::uint32_t camera = ctx.gpr[16]; // s0
+    if (!memory.contains(camera + kCameraAspect, 4) ||
+        !memory.contains(camera + kCameraCullLeft, kCameraCullBottom + 16 - kCameraCullLeft)) {
+        return;
+    }
+    const float aspect = std::bit_cast<float>(memory.load32(camera + kCameraAspect));
+    const float psp = std::bit_cast<float>(kPspAspectBits);
+    if (!(aspect > psp * 1.001f) || aspect > 16.0f) return;
+    // The right plane's normal is (cos a, 0, sin a) for a side half-angle a (the view looks down -z): tan a = z / x.
+    const float x = std::bit_cast<float>(memory.load32(camera + kCameraCullRight));
+    const float z = std::bit_cast<float>(memory.load32(camera + kCameraCullRight + 8));
+    if (!(x > 1e-4f) || !(z > 0.0f)) return;
+    const float side = z / x * (aspect / psp); // tan of the side half-angle, widened with the picture
+    const float up = z / x / psp;              // tan of the top half-angle, as on the PSP
+    const auto put = [&](std::uint32_t plane, float nx, float ny, float nz) {
+        memory.store32(camera + plane, std::bit_cast<std::uint32_t>(nx));
+        memory.store32(camera + plane + 4, std::bit_cast<std::uint32_t>(ny));
+        memory.store32(camera + plane + 8, std::bit_cast<std::uint32_t>(nz));
+    };
+    const float side_len = std::sqrt(1.0f + side * side), up_len = std::sqrt(1.0f + up * up);
+    put(kCameraCullLeft, -1.0f / side_len, 0.0f, side / side_len);
+    put(kCameraCullRight, 1.0f / side_len, 0.0f, side / side_len);
+    put(kCameraCullTop, 0.0f, 1.0f / up_len, up / up_len);
+    put(kCameraCullBottom, 0.0f, -1.0f / up_len, up / up_len);
+}
+
+// At every host poll: the shape the frontend wants, into every remembered camera that holds 480:272 or a shape put there
+// before. A camera holding anything else is left alone (the game set it itself, or that memory is something else now).
+void keep_camera_aspect(Runtime &rt, float aspect) {
+    const std::uint32_t wanted = aspect > 0.0f ? std::bit_cast<std::uint32_t>(aspect) : kPspAspectBits;
+    g_wanted_aspect = wanted;
+    if (wanted != kPspAspectBits && std::find(g_aspects_put.begin(), g_aspects_put.end(), wanted) == g_aspects_put.end()) {
+        g_aspects_put.push_back(wanted);
+    }
+    auto &memory = rt.memory();
+    for (const std::uint32_t camera : g_cameras) {
+        if (!memory.contains(camera + kCameraAspect, kCameraBuiltCopy - kCameraAspect + 4)) continue;
+        const std::uint32_t now = memory.load32(camera + kCameraAspect);
+        if (now == wanted) continue;
+        if (now == kPspAspectBits || std::find(g_aspects_put.begin(), g_aspects_put.end(), now) != g_aspects_put.end()) {
+            memory.store32(camera + kCameraAspect, wanted);
+            memory.store32(camera + kCameraBuiltCopy, memory.load32(camera + kCameraBuilt) ^ 1u); // build it again
+        }
     }
 }
 
@@ -668,13 +846,17 @@ void on_camera_tilt_preset_chosen(Runtime &rt, Context &ctx) {
     // A camera with a fixed preset of its own is not tilted.
     if (level >= kTiltLevels || memory.load32(camera + kCameraPreset) != tilt_preset(table, level)) return;
 
+    // The field of view the game has just set for its level (it sets it every time, right before this): FUComplete's
+    // field of view option rewrites the one of levels 1-4 (issue #105), so the curve takes the game's, not ours.
+    const float game_fov = std::bit_cast<float>(memory.load32(camera + kCameraFov));
+    if (std::isfinite(game_fov) && game_fov > 0.0f) (level == 0 ? g_fov_level0 : g_fov_other) = game_fov;
     std::array<CameraView, kTiltLevels> levels;
     for (int l = 0; l < kTiltLevels; ++l) {
         const std::uint32_t at = tilt_preset(table, l);
         if (!memory.contains(at, kPresetSize)) return;
         for (std::size_t i = 0; i < levels[l].preset.size(); ++i)
             levels[l].preset[i] = std::bit_cast<float>(memory.load32(at + static_cast<std::uint32_t>(i) * 4u));
-        levels[l].fov = l == 0 ? kFovLevel0 : kFovOther;
+        levels[l].fov = l == 0 ? g_fov_level0 : g_fov_other;
     }
     TiltCurve curve;
     for (std::size_t i = 0; i < curve.size(); ++i) {
@@ -736,21 +918,6 @@ std::string disc_product_code(const std::filesystem::path &disc_image) {
     } catch (const std::exception &) {
     }
     return {};
-}
-
-// "AA:BB:CC:DD:EE:FF" (or with '-') as bytes. False for anything else.
-bool parse_mac(const std::string &text, std::array<std::uint8_t, 6> &mac) {
-    unsigned v[6];
-    char sep[5];
-    if (std::sscanf(text.c_str(), "%2x%c%2x%c%2x%c%2x%c%2x%c%2x", &v[0], &sep[0], &v[1], &sep[1], &v[2], &sep[2], &v[3], &sep[3], &v[4],
-                    &sep[4], &v[5]) != 11) {
-        return false;
-    }
-    for (const char c : sep) {
-        if (c != ':' && c != '-') return false;
-    }
-    for (int i = 0; i < 6; ++i) mac[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v[i]);
-    return true;
 }
 
 // "MHForever - <the disc's own title>": the window names the game that is running. The title comes from the disc image's
@@ -820,6 +987,11 @@ int main(int argc, char **argv) {
     bool smooth_textures = false;
     int target_fps = 30; // --fps N: 30 (the game's own rate) or a multiple of it up to 180
     int hud_size = 100; // --hud-size N: the quest HUD's size in percent (enhancement)
+    bool widescreen = false; // --widescreen: the 3D fills a window wider than the PSP's screen (enhancement)
+    // The projected shadows (enhancement): --projected-shadows turns them on, --no-whole-map-shadows leaves only the hunter and
+    // monsters casting, --shadow-quality 0..2 (low by default), --shadow-darkness 0..100 (50: as each zone was tuned).
+    bool projected_shadows = false, whole_map_shadows = true;
+    int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
     bool smithy_browse = false; // --smithy-browse: the smithy's lists scroll with the R or Info panel open
@@ -831,6 +1003,8 @@ int main(int argc, char **argv) {
     mhf::host::PadBindings controller; // --padmap: the launcher's controller bindings
     std::string controls_file;         // --controls-file: where the in-game menu writes the bindings the player changes
     std::string texture_pack;          // --texture-pack: a texture pack's folder (MHF_TEXTURE_PACK too; the argument wins)
+    bool pack_mipmaps = false;         // --pack-mipmaps: mip levels made for the pack's images that ship none
+    int anisotropy = 16;               // --anisotropy N: the pack's anisotropic filtering, 1 (off) to 16
     std::string friends_file, friend_actions_file; // --friends-file, --friend-actions-file: friends in the Online tab
     std::string adhoc_nick;            // --adhoc-nick: the name other players see online (default: --name)
     std::vector<ScriptedPress> script;
@@ -853,6 +1027,11 @@ int main(int argc, char **argv) {
         else if (a == "--smooth-textures") smooth_textures = true; // enhancement, off by default
         else if (a == "--fps" && i + 1 < argc) target_fps = std::clamp(std::stoi(argv[++i]), 30, 180); // enhancement
         else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
+        else if (a == "--widescreen") widescreen = true; // enhancement, off by default
+        else if (a == "--projected-shadows") projected_shadows = true; // enhancement, off by default
+        else if (a == "--no-whole-map-shadows") whole_map_shadows = false;
+        else if (a == "--shadow-quality" && i + 1 < argc) shadow_quality = std::clamp(std::stoi(argv[++i]), 0, 2);
+        else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
         else if (a == "--smithy-browse") smithy_browse = true; // enhancement, off by default
@@ -865,6 +1044,9 @@ int main(int argc, char **argv) {
         else if (a == "--mouse-camera") g_mouse_camera = true; // enhancement, off by default; works with --analog-camera
         else if (a == "--mouse-camera-speed" && i + 1 < argc)
             g_mouse_speed = static_cast<float>(std::clamp(std::stoi(argv[++i]), 25, 300)) / 100.0f; // in percent
+        else if (a == "--skip-intro") g_skip_intro = true; // enhancement, off by default
+        else if (a == "--gathering-indicators") g_gathering.indicators = true;
+        else if (a == "--auto-gathering-tools") g_gathering.automatic_tools = true;
         else if (a == "--horn-songs") horn_songs = true; // enhancement
         else if (a == "--horn-songs-place" && i + 1 < argc) horn_songs_place = argv[++i];
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
@@ -886,16 +1068,19 @@ int main(int argc, char **argv) {
         else if (a == "--padmap" && i + 1 < argc) controller = mhf::host::parse_padmap(argv[++i]);
         else if (a == "--controls-file" && i + 1 < argc) controls_file = argv[++i];
         else if (a == "--texture-pack" && i + 1 < argc) texture_pack = argv[++i];
+        else if (a == "--pack-mipmaps") pack_mipmaps = true;
+        else if (a == "--anisotropy" && i + 1 < argc) anisotropy = std::clamp(std::stoi(argv[++i]), 1, 16);
         else if (a == "--friends-file" && i + 1 < argc) friends_file = argv[++i];
         else if (a == "--friend-actions-file" && i + 1 < argc) friend_actions_file = argv[++i];
         else if (a == "--adhoc-server" && i + 1 < argc) options.adhoc_server = argv[++i]; // online play: an ad hoc server (PPSSPP's)
         else if (a == "--adhoc-nick" && i + 1 < argc) adhoc_nick = argv[++i];
         else if (a == "--adhoc-room" && i + 1 < argc) options.adhoc_room = argv[++i]; // a private room's code
         else if (a == "--adhoc-mac" && i + 1 < argc) {
-            if (!parse_mac(argv[++i], options.adhoc_mac)) std::fprintf(stderr, "[mhfu] --adhoc-mac: not a MAC address, ignored\n");
+            if (!mhf::psp::parse_adhoc_mac(argv[++i], options.adhoc_mac)) std::fprintf(stderr, "[mhfu] --adhoc-mac: not a MAC address, ignored\n");
         }
         else if (a == "--input" && i + 1 < argc) script = parse_input_script(argv[++i]);
         else if (a == "--name" && i + 1 < argc) options.osk_default_text = argv[++i]; // text typed into keyboards
+        else if (a == "--font" && i + 1 < argc) options.custom_font = argv[++i]; // a font file of the player's
         else if (a == "--auto-dialogs") auto_dialogs = true; // system dialogs answer at once even in a window
         else {
             std::fprintf(stderr, "usage: %s --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]\n",
@@ -939,6 +1124,35 @@ int main(int argc, char **argv) {
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
         g_fast_supply_box = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
+        g_gathering.language = language_pick ? options.system_language
+                               : kFucomplete ? 1 : disc_product_code(options.disc_image) == "ULJM05500" ? 0 : options.system_language;
+        bool gathering_icons_loaded = false;
+        const auto load_gathering_icons = [&] {
+            if (gathering_icons_loaded) return;
+            gathering_icons_loaded = true; // failed loads keep the text fallback; do not retry every frame
+            const char *gathering_icons = "unavailable (text fallback)";
+            unsigned gathering_pack_atlases = 0;
+            if (region::mh_gathering_hud_file && region::mh_gathering_items_file) {
+                std::unique_ptr<mhf::psp::textures::Pack> pack;
+                if (!texture_pack.empty()) {
+                    const auto game_id = disc_product_code(options.disc_image);
+                    const auto folder = mhf::psp::textures::Pack::locate(texture_pack, game_id);
+                    std::string error;
+                    if (!folder.empty()) pack = mhf::psp::textures::Pack::open(folder, game_id, error);
+                }
+                if (auto art = mhf::mhfu::load_game_gathering_art(options.disc_image, exe,
+                        *region::mh_gathering_hud_file, *region::mh_gathering_items_file, pack.get(), &gathering_pack_atlases)) {
+                    g_gathering.set_icons(std::move(*art));
+                    gathering_icons = gathering_pack_atlases ? "selected texture pack" : "original game textures";
+                }
+            }
+            std::fprintf(stderr, "[gathering] icons: %s (%u/2 pack atlases, originals for the rest)\n",
+                         gathering_icons, gathering_pack_atlases);
+        };
+        if (g_gathering.indicators || g_gathering.automatic_tools) load_gathering_icons();
+        runtime.register_hook("mh_gathering_prompt_update", &on_gathering_update);
+        runtime.register_hook("mh_draw_wait", &on_draw_wait); // sleeps through the game's wait for its drawing
+        runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen); // --skip-intro's sound banks
         if (smithy_layout) smithy_browse = true; // the layout scrolls the list with Info open
         if (smithy_browse && kSmithyBrowseMapped) {
             for (const char *patch : kSmithyBrowsePatches) runtime.enable_patch(patch);
@@ -957,6 +1171,9 @@ int main(int argc, char **argv) {
         }
         g_analog_camera = analog_camera;
         { // the region map's call patches (FUComplete's camera function runs in the interpreter, which runs them too)
+            runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // widescreen
+            runtime.register_hook("mh_camera_aspect_reset", &on_camera_aspect_reset);
+            runtime.register_hook("mh_camera_aspect_culling", &on_camera_aspect_culling);
             runtime.register_hook("mh_camera_buttons_copied", &on_camera_buttons_copied);
             runtime.register_hook("mh_camera_turn_buttons_test", &on_camera_turn_buttons_test);
             runtime.register_hook("mh_camera_turn_amount_chosen", &on_camera_turn_amount_chosen);
@@ -1044,53 +1261,82 @@ int main(int argc, char **argv) {
         if (window && frontend.open(window_title(options.disc_image).c_str(), false, 2, !software, render_scale, fullscreen, smooth_textures, target_fps, keyboard, controller)) {
             frontend.set_controls_file(controls_file);
             frontend.set_friends_files(friends_file, friend_actions_file);
-            if (!texture_pack.empty()) frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image));
+            if (!texture_pack.empty()) frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
+            frontend.set_shadow_textures({std::begin(kShadowAirTextures), std::end(kShadowAirTextures)},
+                                         {std::begin(kShadowSolidTextures), std::end(kShadowSolidTextures)},
+                                         {}); // caves go by the zones below
+            frontend.set_shadow_cave_zones({std::begin(kShadowCaveZones), std::end(kShadowCaveZones)});
+            frontend.set_shadow_haze_textures({std::begin(kShadowHazeTextures), std::end(kShadowHazeTextures)});
+            frontend.set_shadow_zone_suns(shadow_zone_suns());
+            frontend.set_shadow_zones({std::begin(kShadowZoneNames), std::end(kShadowZoneNames)}, shadow_zone_textures());
             frontend.set_hud(hud_size);
+            frontend.set_widescreen(widescreen);
+            const char *shadow_env = std::getenv("MHF_SHADOW"); // MHF_SHADOW=1 turns them on as --projected-shadows does
+            frontend.set_shadows(projected_shadows || (shadow_env != nullptr && shadow_env[0] != '0'), whole_map_shadows, shadow_quality,
+                                 shadow_darkness);
             // The horn's songs over the quest HUD, read from the game a few times a second (horn_songs.hpp). The
             // in-game menu turns them on and off, so they are read even while off.
+            g_gathering.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
             frontend.offer_songs(horn_songs, mhf::overlay::parse_song_spot(horn_songs_place).value_or(mhf::overlay::SongSpot{}));
             extra = [&frontend, rt = &runtime, songs = mhf::mhfu::HornSongs{}, read_at = std::uint64_t{0},
                      previous = std::move(extra)]() mutable {
                 if (const std::uint64_t now = rt->now_us(); now - read_at >= 50'000) {
                     read_at = now;
                     frontend.set_song_panel(songs.read(*rt));
+                    auto sprites = g_gathering.sprites(*rt);
+                    auto text = sprites.empty() ? g_gathering.hint(*rt) : std::string{};
+                    frontend.set_game_hint(std::move(text), std::move(sprites));
                 }
                 if (previous) previous();
             };
+            if (region::mh_gathering_probe && region::mh_gathering_interact) {
+                frontend.add_game_option({"gatheringAssistance", "Gathering assistance",
+                    "Shows nearby targets; Circle selects a usable pickaxe or bug net.",
+                    false, g_gathering.indicators && g_gathering.automatic_tools ? 1 : 0, 0, 1, 1, "",
+                    [&load_gathering_icons](int v) {
+                        if (v != 0) load_gathering_icons();
+                        g_gathering.indicators = g_gathering.automatic_tools = v != 0;
+                    }});
+            }
             // The enhancements the in-game menu changes while playing; the launcher keeps what is chosen there.
             const auto percent = [](float speed) { return static_cast<int>(std::lround(speed * 100.0f)); };
             if (kTrueWeaponValuesMapped && !kFucomplete) {
                 frontend.add_game_option({"trueWeaponValues", "Show true weapon values",
-                                          "Menus show attack and element without the game's display multipliers.", false,
+                                          "Displays attack and element without the game's display multipliers.", false,
                                           g_true_weapon_values ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_true_weapon_values = v != 0; }});
             }
             frontend.add_game_option({"fastSupplyBox", "Fast supply box",
-                                      "After you take an item out, the supply box takes the next button 2 frames later instead of 30.",
+                                      "Shortens the delay between items taken from the supply box.",
                                       false, g_fast_supply_box ? 1 : 0, 0, 1, 1, "",
                                       [](int v) { g_fast_supply_box = v != 0; }});
             {
                 frontend.add_game_option({"analogCamera", "Analog camera",
-                                          "The right stick turns the camera as fast as you push it and tilts it smoothly.",
+                                          "The right stick turns and tilts the camera in proportion to how far it is pushed.",
                                           false, g_analog_camera ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_analog_camera = v != 0; }});
-                frontend.add_game_option({"analogCameraTurnSpeed", "Camera turn speed", "100% is as fast as the d-pad.", true,
+                frontend.add_game_option({"analogCameraTurnSpeed", "Camera turn speed", "100% matches the D-pad.", true,
                                           percent(g_turn_speed), 50, 200, 10, "analogCamera",
                                           [](int v) { g_turn_speed = static_cast<float>(v) / 100.0f; }});
                 frontend.add_game_option({"analogCameraTiltSpeed", "Camera tilt speed",
-                                          "At 100% the camera goes from its lowest view to its highest in about a second.",
+                                          "Tilt speed at full stick deflection.",
                                           true, percent(g_tilt_speed), 50, 200, 10, "analogCamera",
                                           [](int v) { g_tilt_speed = static_cast<float>(v) / 100.0f; }});
                 frontend.add_game_option({"mouseCamera", "Mouse camera",
-                                          "The mouse turns and tilts the camera, and aims a bow or a bowgun. Escape lets the mouse go.", false,
+                                          "The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.", false,
                                           g_mouse_camera ? 1 : 0, 0, 1, 1, "analogCamera",
                                           [](int v) { g_mouse_camera = v != 0; }});
-                frontend.add_game_option({"mouseCameraSpeed", "Mouse sensitivity", "How far the camera moves for the same mouse motion.",
+                frontend.add_game_option({"mouseCameraSpeed", "Mouse sensitivity", "Camera sensitivity to mouse movement.",
                                           true, percent(g_mouse_speed), 25, 300, 25, "mouseCamera",
                                           [](int v) { g_mouse_speed = static_cast<float>(v) / 100.0f; }});
                 // The mouse is held in the window while it moves the camera: both switches on.
                 frontend.set_mouse_look([] { return g_analog_camera.load() && g_mouse_camera.load(); });
             }
+            // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
+            extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
+                keep_camera_aspect(*rt, fe->game_aspect());
+                if (previous) previous();
+            };
             frontend.attach(runtime, extra);
         } else if (window) {
             // A player asked for a window: never keep running invisibly.

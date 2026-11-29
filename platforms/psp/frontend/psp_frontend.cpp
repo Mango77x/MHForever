@@ -122,6 +122,8 @@ struct Frontend::Impl {
     bool menu_pad_used{}; // the last key came from a controller: its hints, and the code keyboard for typing
     std::string title;
     LiveSettings live; // what the menu changes while the game runs
+    std::string capture_settings, last_capture, previous_capture, capture_copy_note;
+    bool capture_too_short{};
     bool open{};
     bool gpu{};
     int render_scale{4};
@@ -157,6 +159,7 @@ struct Frontend::Impl {
         overlay::SongSpot spot;
         int hud_size{}, width{}, height{};
         bool placing{};
+        float aspect{}; // widescreen: the stretched picture's shape (0: the PSP's)
         bool operator==(const SongsView &) const = default;
     };
     std::optional<overlay::SongSpot> song_spot; // where the player wants them (std::nullopt: the songs are off)
@@ -165,6 +168,15 @@ struct Frontend::Impl {
     std::vector<Frontend::GameOption> game_options; // add_game_option: the Game tab's options of the game
     std::function<bool()> mouse_look;               // set_mouse_look
     bool hud_size_changed{}; // the Video tab changed the HUD's size: the controls file keeps it
+    bool widescreen_known{}; // widescreen came from the launcher or the Video tab changed it: the controls file keeps it
+    bool pack_filter_changed{}; // the Video tab changed the texture pack's mipmaps or anisotropic filtering: kept too
+    bool shadows_known{}; // the shadows' settings came from the launcher or the Video tab changed them: the controls file keeps them
+    // The game supports them (it called set_widescreen / set_shadows: camera hooks, zones): only then does the Video tab
+    // offer them. A game without them (Freedom) would get a stretched picture, or shadows that cost and show nothing.
+    bool widescreen_offered{}, shadows_offered{};
+    bool game_hint_input_latched = false;
+    std::string game_hint;
+    std::vector<overlay::HintSprite> game_hint_sprites;
     std::optional<overlay::SongPanel> songs;
     std::optional<overlay::SongPanel> songs_seen; // the last songs the host gave, for moving them from the menu
     // Moving the songs (the Game tab's "Move them anywhere"): where the card's top left corner is now, and the mouse's
@@ -212,6 +224,7 @@ struct Frontend::Impl {
                     if (!menu_open && !dialog_visible && (!down || overlay_owner == OverlayOwner::notice)) {
                         overlay.pixels = std::move(pixels);
                         overlay.width = width;
+                        overlay.aspect = 0.0f;
                         overlay.height = height;
                         overlay.visible = !down;
                         overlay_owner = down ? OverlayOwner::none : OverlayOwner::notice;
@@ -227,7 +240,13 @@ struct Frontend::Impl {
                     std::vector<std::uint32_t> pixels;
                     if (songs_view) {
                         if (!menu_renderer) menu_renderer = std::make_unique<overlay::MenuRenderer>(font_directory);
-                        const SongAnchor a = song_anchor(songs_view->spot, songs_view->hud_size);
+                        SongAnchor a = song_anchor(songs_view->spot, songs_view->hud_size);
+                        // Widescreen: the canvas is wider than 480. The spots by the HUD keep their distance from the left
+                        // edge (the HUD moved there); the middle and the player's own spot move with the middle.
+                        const auto place = songs_view->spot.place;
+                        if (songs_view->aspect > 0.0f && (place == overlay::SongPlace::top_middle || place == overlay::SongPlace::custom)) {
+                            a.x += (272.0f * songs_view->aspect - 480.0f) * 0.5f;
+                        }
                         menu_renderer->render_song_panel(songs_view->panel, a.x, a.y, a.ax, a.ay, songs_view->width, songs_view->height,
                                                          pixels, songs_view->placing);
                     }
@@ -236,6 +255,7 @@ struct Frontend::Impl {
                     if (!menu_open && !dialog_visible && free) {
                         overlay.pixels = std::move(pixels);
                         overlay.width = songs_view ? songs_view->width : 0;
+                        overlay.aspect = songs_view ? songs_view->aspect : 0.0f;
                         overlay.height = songs_view ? songs_view->height : 0;
                         overlay.visible = songs_view.has_value();
                         overlay_owner = songs_view ? OverlayOwner::songs : OverlayOwner::none;
@@ -265,6 +285,7 @@ struct Frontend::Impl {
                 if (menu_open) { // the menu may have been closed while this was drawn
                     overlay.pixels = std::move(pixels);
                     overlay.width = width;
+                    overlay.aspect = 0.0f;
                     overlay.height = height;
                     if (!overlay.visible) overlay.visible = true;
                     overlay_owner = OverlayOwner::menu;
@@ -286,6 +307,7 @@ struct Frontend::Impl {
                 std::lock_guard lock(overlay.mutex);
                 overlay.pixels = std::move(pixels);
                 overlay.width = width;
+                overlay.aspect = 0.0f;
                 overlay.height = height;
                 overlay.visible = visible;
                 overlay_owner = visible ? OverlayOwner::dialog : OverlayOwner::none;
@@ -334,12 +356,46 @@ bool Frontend::open(const char *title, bool hidden, int scale, bool gpu, int ren
 
 void Frontend::set_controls_file(const std::string &path) { impl_->controls_file = std::filesystem::path(path); }
 
-void Frontend::set_texture_pack(const std::string &folder, const std::string &game_id) {
+void Frontend::set_texture_pack(const std::string &folder, const std::string &game_id, bool mipmaps, int anisotropy) {
     impl_->live.texture_pack_folder = folder;
     impl_->live.texture_pack_game = game_id;
+    impl_->live.texture_pack_mipmaps = mipmaps;
+    impl_->live.texture_pack_anisotropy = std::clamp(anisotropy, 1, 16);
+}
+
+void Frontend::set_shadow_textures(std::vector<std::uint64_t> air, std::vector<std::uint64_t> solid, std::vector<std::uint64_t> cave) {
+    impl_->live.shadow_air_textures = std::move(air);
+    impl_->live.shadow_solid_textures = std::move(solid);
+    impl_->live.shadow_cave_textures = std::move(cave);
+}
+
+void Frontend::set_shadow_haze_textures(std::vector<std::uint64_t> textures) { impl_->live.shadow_haze_textures = std::move(textures); }
+void Frontend::set_shadow_zone_suns(std::vector<std::pair<std::string, std::array<float, 3>>> suns) { impl_->live.shadow_zone_suns = std::move(suns); }
+void Frontend::set_shadow_cave_zones(std::vector<std::string> zones) { impl_->live.shadow_cave_zones = std::move(zones); }
+
+void Frontend::set_shadow_zones(std::vector<std::string> names, std::vector<std::pair<std::uint32_t, int>> textures) {
+    impl_->live.shadow_zone_names = std::move(names);
+    impl_->live.shadow_zone_textures = std::move(textures);
 }
 
 void Frontend::set_hud(int size) { impl_->live.hud_size = std::clamp(size, 50, 100); }
+
+void Frontend::set_widescreen(bool on) {
+    impl_->live.widescreen = on;
+    impl_->widescreen_known = true;
+    impl_->widescreen_offered = true;
+}
+
+float Frontend::game_aspect() const { return impl_->live.wide_aspect.load(std::memory_order_relaxed); }
+
+void Frontend::set_shadows(bool on, bool whole_map, int quality, int darkness) {
+    impl_->live.shadow = on;
+    impl_->live.shadow_whole_map = whole_map;
+    impl_->live.shadow_quality = std::clamp(quality, 0, 2);
+    impl_->live.shadow_strength = static_cast<float>(std::clamp(darkness, 0, 100)) / 100.0f;
+    impl_->shadows_known = true;
+    impl_->shadows_offered = true;
+}
 
 void Frontend::set_song_spot(overlay::SongSpot spot) { impl_->song_spot = spot; }
 
@@ -352,6 +408,15 @@ void Frontend::offer_songs(bool on, overlay::SongSpot spot) {
 void Frontend::add_game_option(GameOption option) { impl_->game_options.push_back(std::move(option)); }
 
 void Frontend::set_mouse_look(std::function<bool()> wanted) { impl_->mouse_look = std::move(wanted); }
+
+bool Frontend::game_input_blocked() const {
+    return impl_->menu_open || impl_->song_placing || impl_->dialog_visible || impl_->game_hint_input_latched;
+}
+
+void Frontend::set_game_hint(std::string hint, std::vector<overlay::HintSprite> sprites) {
+    impl_->game_hint = std::move(hint);
+    impl_->game_hint_sprites = std::move(sprites);
+}
 
 void Frontend::set_song_panel(std::optional<overlay::SongPanel> panel) {
     if (panel) impl_->songs_seen = panel;
@@ -527,23 +592,44 @@ void show_songs(Frontend::Impl &impl, Runtime &rt) {
         panel = &*impl.songs;
         spot = *impl.song_spot;
     }
+    std::optional<overlay::SongPanel> combined;
+    if ((!impl.game_hint.empty() || !impl.game_hint_sprites.empty()) && hud && impl.gpu_state == 1 && !impl.dialog_visible &&
+        !impl.notice_shown && !impl.song_placing) {
+        combined = panel ? *panel : overlay::SongPanel{};
+        combined->hint = impl.game_hint;
+        combined->hint_sprites = impl.game_hint_sprites;
+        panel = &*combined;
+    }
     int width = 0, height = 0;
+    // Widescreen: over the stretched picture, so that they stay by the quest HUD at the window's edge.
+    const float aspect = impl.live.wide_aspect.load(std::memory_order_relaxed);
     if (panel != nullptr) {
         std::lock_guard lock(impl.dialog_mutex);
         shown_size(impl.host, impl.overlay_pixel_w, impl.overlay_pixel_h);
         width = impl.overlay_pixel_w;
         height = impl.overlay_pixel_h;
+        if (aspect > 0.0f) {
+            int pixel_w = 0, pixel_h = 0;
+            impl.host.window_pixel_size(pixel_w, pixel_h);
+            width = pixel_w;
+            height = static_cast<int>(std::lround(static_cast<float>(pixel_w) / aspect));
+            if (height > pixel_h) {
+                height = pixel_h;
+                width = static_cast<int>(std::lround(static_cast<float>(pixel_h) * aspect));
+            }
+        }
     }
     const int hud_size = impl.live.hud_size.load();
     const auto &shown = impl.songs_shown;
     const bool same = panel == nullptr ? !shown
                                        : shown && shown->panel == *panel && shown->spot == spot && shown->hud_size == hud_size &&
-                                             shown->width == width && shown->height == height && shown->placing == impl.song_placing;
+                                             shown->width == width && shown->height == height && shown->placing == impl.song_placing &&
+                                             shown->aspect == aspect;
     // Asked again when the screen lost them to something that is gone now (the overlay is free).
     const bool lost = panel != nullptr && impl.overlay_owner == Owner::none;
     if (same && !lost) return;
     std::optional<Frontend::Impl::SongsView> want;
-    if (panel != nullptr) want = Frontend::Impl::SongsView{*panel, spot, hud_size, width, height, impl.song_placing};
+    if (panel != nullptr) want = Frontend::Impl::SongsView{*panel, spot, hud_size, width, height, impl.song_placing, aspect};
     {
         std::lock_guard lock(impl.dialog_mutex);
         if (same && impl.songs_pending) return; // lost, but asked again already and not drawn yet
@@ -598,7 +684,8 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
 
 enum MenuId {
     kResume = 1, kQuit, kQuitYes, kQuitNo, kMusic, kSfx, kScale, kFps, kFullscreen, kSmooth, kTexturePack, kHudSize, kSongPlace, kSongMove, kPadStick, kRestoreKeys, kRestorePad,
-    kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn
+    kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn, kPackMipmaps, kAnisotropy, kShadow, kShadowStrength, kShadowWholeMap, kShadowQuality, kWidescreen,
+    kMeasureFramePacing, kCopyFramePacing
 };
 constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
@@ -608,7 +695,7 @@ struct AdhocServerChoice {
     std::string_view host, name, location;
 };
 constexpr AdhocServerChoice kServers[] = {
-    {"socom.cc", "Socom", "France, PPSSPP's default and the busiest"},
+    {"socom.cc", "Socom", "France, the busiest"},
     {"psp.mgn.pub", "MGN", "United States, has a Monster Hunter community"},
     {"adhoc.gamesnexus.ovh", "Games Nexus", "Italy"},
     {"psi-hate.com", "Psi-Hate", "United States"},
@@ -686,6 +773,7 @@ constexpr std::string_view kStickChoices[] = {"left", "right", ""};
 constexpr int kMaxScale = 10;                 // 1x..10x the PSP's 480x272
 constexpr int kFpsChoices[] = {30, 60, 90, 120, 150, 180}; // whole multiples of the game's 30 fps
 constexpr int kHudSizes[] = {100, 90, 80, 70, 60, 50};      // percent of the size the game draws its HUD at
+constexpr int kAnisotropyLevels[] = {1, 2, 4, 8, 16};       // a texture pack's anisotropic filtering, 1 being off
 
 // The on-screen keyboard for a friend's room code (with a controller): these characters, then Delete and Join.
 constexpr std::string_view kCodeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // Crockford base32, as room codes
@@ -716,10 +804,10 @@ void menu_heading(overlay::MenuView &v, const Frontend::Impl &impl) {
 overlay::MenuTab menu_online(const Frontend::Impl &impl) {
     using Kind = overlay::MenuItem::Kind;
     const bool private_room = !impl.room.empty();
-    overlay::MenuTab tab{"Online", {}, "Who you meet in the Gathering Hall.", private_room ? "Private" : "Public"};
+    overlay::MenuTab tab{"Online", {}, "Choose who you meet in the Gathering Hall.", private_room ? "Private" : "Public"};
     overlay::MenuItem halls = menu_item(Kind::Choice, kHalls, "", private_room ? 1 : 0);
     halls.options = {"Public halls", "Private room"};
-    halls.option_details = {"Everyone on the server, PPSSPP and PSP players too.", "Only friends with your room code, on MHForever."};
+    halls.option_details = {"Everyone on the server, including PSP and PPSSPP players.", "Only friends with your room code."};
     tab.items.push_back(halls);
 
     // Friends: invites first, then who is online; five at most unless the player asks for all.
@@ -848,9 +936,9 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     menu_heading(v, impl);
 
     overlay::MenuItem resume = menu_item(Kind::Button, kResume, "Back to the game");
-    resume.detail = impl.online ? "The game keeps running behind this menu, so you stay in your hall or quest." : "Esc does the same.";
+    resume.detail = impl.online ? "The game keeps running while this menu is open." : "Esc also resumes.";
     overlay::MenuItem quit = menu_item(Kind::Button, kQuit, "Quit the game");
-    quit.detail = "Back to the launcher. Progress since your last save is lost.";
+    quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
     overlay::MenuTab game{"Game", {resume, quit}, v.subtitle};
     // The game's options that change while playing (add_game_option); a row shown with a switch only while it is on.
@@ -879,7 +967,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     if (impl.song_spot && impl.songs_offered) { // the songs can be shown: the player turns them on and off here
         game.items.push_back(menu_item(Kind::Heading, 0, "Hunting horn songs"));
         overlay::MenuItem on = menu_item(Kind::Toggle, kSongsOn, "Show hunting horn songs", impl.songs_on ? 1 : 0);
-        on.detail = "In quests with a hunting horn, the songs it can play, the one being played and the ones in effect.";
+        on.detail = "Shows the horn's songs, the song being played and active effects during quests.";
         game.items.push_back(on);
     }
     if (impl.song_spot && impl.songs_on) { // the hunting horn's songs are on (the launcher's setting, or the switch above)
@@ -888,18 +976,18 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         const bool own = impl.song_spot->place == overlay::SongPlace::custom;
         overlay::MenuItem place = menu_item(Kind::Choice, kSongPlace, "Position", own ? -1 : static_cast<int>(impl.song_spot->place));
         for (const std::string_view label : overlay::kSongPlaceLabels) place.options.emplace_back(label);
-        place.detail = own ? "Shown in quests at the spot you moved them to." : "Where the songs your horn can play are shown in quests.";
+        place.detail = own ? "Custom position." : "Position of the song list during quests.";
         game.items.push_back(place);
         overlay::MenuItem move = menu_item(Kind::Button, kSongMove, "Move them anywhere");
-        move.detail = impl.songs_seen ? "Drag them with the mouse, or move them with the arrows or the D-pad."
-                                      : "Go on a quest with a hunting horn first: they are moved where they are shown.";
+        move.detail = impl.songs_seen ? "Drag with the mouse, or use the arrow keys or the D-pad."
+                                      : "Available after a quest with a hunting horn.";
         move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1; // only the OpenGL renderer shows them
         game.items.push_back(move);
     }
 
     overlay::MenuTab audio{"Audio", {menu_item(Kind::Slider, kMusic, "Music", impl.music_volume),
                                       menu_item(Kind::Slider, kSfx, "Sound effects", impl.sfx_volume)},
-                           "Changes are heard at once."};
+                           "Changes apply immediately."};
 
     overlay::MenuItem scale = menu_item(Kind::Choice, kScale, "Internal resolution", impl.render_scale - 1);
     for (int n = 1; n <= kMaxScale; ++n) scale.options.push_back(std::to_string(n) + "x");
@@ -911,24 +999,73 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         if (kFpsChoices[i] <= impl.target_fps) fps_index = static_cast<int>(i);
     }
     fps.value = fps_index;
-    fps.detail = "The game runs at 30; the rest are in-between pictures.";
+    fps.detail = "Frames above 30 fps are interpolated.";
     overlay::MenuTab video{"Video", {scale, fps,
                                       menu_item(Kind::Toggle, kFullscreen, "Fullscreen", impl.host.window_rect().fullscreen ? 1 : 0),
                                       menu_item(Kind::Toggle, kSmooth, "Smooth textures", impl.live.smooth_textures ? 1 : 0)},
-                           "Changes apply at the next picture."};
+                           "Changes apply immediately."};
+    if (impl.gpu_state == 1 && impl.widescreen_offered) { // the GPU renderer stretches the picture; the software one draws the PSP's screen as it is
+        overlay::MenuItem wide = menu_item(Kind::Toggle, kWidescreen, "Widescreen", impl.live.widescreen ? 1 : 0);
+        wide.detail = "Fills wide windows and screens with a wider view.";
+        video.items.push_back(wide);
+    }
     if (!impl.live.texture_pack_folder.empty()) {
         overlay::MenuItem pack = menu_item(Kind::Toggle, kTexturePack, "Texture pack", impl.live.texture_pack ? 1 : 0);
-        pack.detail = "Off draws the game's own textures again.";
+        pack.detail = "Replaces the game's textures with the selected pack.";
         video.items.push_back(pack);
+    }
+    if (!impl.live.texture_pack_folder.empty() && impl.live.texture_pack) { // its filtering, shown only while it is on
+        overlay::MenuItem mips = menu_item(Kind::Toggle, kPackMipmaps, "Texture pack mipmaps", impl.live.texture_pack_mipmaps ? 1 : 0);
+        mips.detail = "Smooths distant textures and reduces shimmering.";
+        video.items.push_back(mips);
+        overlay::MenuItem aniso = menu_item(Kind::Choice, kAnisotropy, "Anisotropic filtering");
+        for (std::size_t i = 0; i < std::size(kAnisotropyLevels); ++i) {
+            aniso.options.push_back(kAnisotropyLevels[i] == 1 ? std::string("Off") : std::to_string(kAnisotropyLevels[i]) + "x");
+            if (kAnisotropyLevels[i] <= impl.live.texture_pack_anisotropy) aniso.value = static_cast<int>(i);
+        }
+        aniso.detail = "Sharpens textures viewed at an angle.";
+        video.items.push_back(aniso);
+    }
+    if (impl.shadows_offered) {
+        overlay::MenuItem shadow = menu_item(Kind::Toggle, kShadow, "Projected shadows", impl.live.shadow ? 1 : 0);
+        shadow.detail = "Characters and scenery cast shadows.";
+        video.items.push_back(shadow);
+    }
+    if (impl.shadows_offered && impl.live.shadow) { // its settings unfold under the switch while it is on
+        overlay::MenuItem whole = menu_item(Kind::Toggle, kShadowWholeMap, "Whole map shadows", impl.live.shadow_whole_map ? 1 : 0);
+        whole.detail = "Scenery casts shadows too.";
+        video.items.push_back(whole);
+        overlay::MenuItem quality = menu_item(Kind::Choice, kShadowQuality, "Shadow quality");
+        quality.options = {"Low", "Medium", "High"};
+        quality.value = impl.live.shadow_quality.load();
+        quality.detail = "Higher quality costs more performance.";
+        video.items.push_back(quality);
+        overlay::MenuItem dark = menu_item(Kind::Slider, kShadowStrength, "Shadow darkness", static_cast<int>(impl.live.shadow_strength * 100.0f + 0.5f));
+        dark.detail = "Adjusts how dark shadows are.";
+        video.items.push_back(dark);
     }
     overlay::MenuItem hud = menu_item(Kind::Choice, kHudSize, "HUD scale");
     for (std::size_t i = 0; i < std::size(kHudSizes); ++i) {
         hud.options.push_back(std::to_string(kHudSizes[i]) + "%");
         if (kHudSizes[i] == impl.live.hud_size) hud.value = static_cast<int>(i);
     }
-    hud.detail = "In quests: the health bar, the minimap and the items, each in its corner.";
+    hud.detail = "Size of the quest HUD.";
     video.items.push_back(hud);
-    overlay::MenuTab controls{"Controls", {menu_item(Kind::Heading, 0, "Keyboard")}, "Click a key or a button, then press the new one."};
+    if (impl.gpu_state == 1) {
+        video.items.push_back(menu_item(Kind::Heading, 0, "Frame pacing"));
+        if (!impl.previous_capture.empty()) video.items.push_back(menu_item(Kind::Info, 0, "Previous: " + impl.previous_capture));
+        if (!impl.last_capture.empty()) video.items.push_back(menu_item(Kind::Info, 0, "Latest: " + impl.last_capture));
+        if (impl.capture_too_short) video.items.push_back(menu_item(Kind::Info, 0, "Too few frames to measure. Try again."));
+        auto measure = menu_item(Kind::Button, kMeasureFramePacing, "Measure frame pacing");
+        measure.detail = "Play for 10 seconds, then return here for results.";
+        video.items.push_back(measure);
+        if (!impl.last_capture.empty()) {
+            auto copy = menu_item(Kind::Button, kCopyFramePacing, "Copy results");
+            copy.detail = impl.capture_copy_note;
+            video.items.push_back(copy);
+        }
+    }
+    overlay::MenuTab controls{"Controls", {menu_item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
     for (std::size_t i = 0; i < host::kKeyActions.size(); ++i) {
         const int id = kKeyBase + static_cast<int>(i);
         overlay::MenuItem row = menu_item(Kind::Binding, id, std::string(kActionLabels[i]), impl.capture_id == id ? 1 : 0);
@@ -962,7 +1099,7 @@ overlay::MenuView menu_confirm_quit(const Frontend::Impl &impl) {
     overlay::MenuItem yes = menu_item(Kind::Button, kQuitYes, "Quit without saving");
     yes.danger = true;
     v.tabs = {overlay::MenuTab{"Quit the game?", {menu_item(Kind::Button, kQuitNo, "Keep playing"), yes},
-                               "Progress since your last save in the game is lost."}};
+                               "Unsaved progress will be lost."}};
     return v;
 }
 
@@ -979,6 +1116,17 @@ void save_controls(const Frontend::Impl &impl) {
         if (impl.song_spot) out << "horn-songs-place=" << overlay::format_song_spot(*impl.song_spot) << "\n";
         if (impl.songs_offered) out << "horn-songs=" << (impl.songs_on ? "true" : "false") << "\n";
         if (impl.hud_size_changed) out << "hud-size=" << impl.live.hud_size.load() << "\n";
+        if (impl.widescreen_known) out << "option.widescreen=" << (impl.live.widescreen ? "true" : "false") << "\n";
+        if (impl.pack_filter_changed) {
+            out << "option.packMipmaps=" << (impl.live.texture_pack_mipmaps ? "true" : "false") << "\n";
+            out << "option.anisotropy=" << impl.live.texture_pack_anisotropy.load() << "\n";
+        }
+        if (impl.shadows_known) {
+            out << "option.projectedShadows=" << (impl.live.shadow ? "true" : "false") << "\n";
+            out << "option.wholeMapShadows=" << (impl.live.shadow_whole_map ? "true" : "false") << "\n";
+            out << "option.shadowQuality=" << impl.live.shadow_quality.load() << "\n";
+            out << "option.shadowDarkness=" << static_cast<int>(impl.live.shadow_strength * 100.0f + 0.5f) << "\n";
+        }
         for (const Frontend::GameOption &o : impl.game_options) {
             out << "option." << o.setting << "=";
             if (o.slider) out << o.value << "\n";
@@ -1210,6 +1358,26 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
     case overlay::Menu::Event::Kind::Activated:
         switch (e.id) {
         case kResume: return false;
+        case kMeasureFramePacing: {
+            impl.capture_settings = std::to_string(impl.target_fps) + " fps target, " + std::to_string(impl.render_scale) + "x";
+            if (impl.shadows_offered) {
+                constexpr const char *quality[] = {"low", "medium", "high"};
+                impl.capture_settings += ", shadows ";
+                impl.capture_settings += impl.live.shadow ? quality[std::clamp(impl.live.shadow_quality.load(), 0, 2)] : "off";
+                if (impl.live.shadow && impl.live.shadow_whole_map) impl.capture_settings += " (whole map)";
+            }
+            if (!impl.live.texture_pack_folder.empty()) impl.capture_settings += impl.live.texture_pack ? ", pack on" : ", pack off";
+            impl.live.frame_pacing.start(FramePacingCapture::Clock::now());
+            return false;
+        }
+        case kCopyFramePacing: {
+            std::string report = "MHForever frame pacing\n";
+            if (!impl.previous_capture.empty()) report += "Previous: " + impl.previous_capture + "\n";
+            report += "Latest: " + impl.last_capture;
+            impl.capture_copy_note = impl.host.set_clipboard_text(report) ? "Copied." : "Clipboard unavailable.";
+            refresh_menu(impl);
+            return true;
+        }
         case kSongMove: // the menu closes, and the songs are moved over the game
             impl.song_placing_requested = impl.songs_seen.has_value() && impl.gpu_state == 1;
             return false;
@@ -1306,7 +1474,48 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
         case kSfx: impl.sfx_volume = e.value; apply_volumes(impl, rt); break;
         case kFullscreen: impl.host.toggle_fullscreen(); break;
         case kSmooth: impl.live.smooth_textures = e.value != 0; break;
-        case kTexturePack: impl.live.texture_pack = e.value != 0; break;
+        case kTexturePack:
+            impl.live.texture_pack = e.value != 0;
+            refresh_menu(impl); // its mipmaps and anisotropic filtering show with it
+            break;
+        case kPackMipmaps:
+            impl.live.texture_pack_mipmaps = e.value != 0;
+            impl.pack_filter_changed = true;
+            save_controls(impl); // the launcher keeps it for the next time
+            break;
+        case kAnisotropy:
+            if (e.value >= 0 && e.value < static_cast<int>(std::size(kAnisotropyLevels))) {
+                impl.live.texture_pack_anisotropy = kAnisotropyLevels[e.value];
+                impl.pack_filter_changed = true;
+                save_controls(impl);
+            }
+            break;
+        case kShadow:
+            impl.live.shadow = e.value != 0;
+            impl.shadows_known = true;
+            save_controls(impl); // the launcher keeps them for the next time
+            refresh_menu(impl); // the settings under it appear or go
+            break;
+        case kShadowStrength:
+            impl.live.shadow_strength = static_cast<float>(std::clamp(e.value, 0, 100)) / 100.0f;
+            impl.shadows_known = true;
+            save_controls(impl);
+            break;
+        case kShadowWholeMap:
+            impl.live.shadow_whole_map = e.value != 0;
+            impl.shadows_known = true;
+            save_controls(impl);
+            break;
+        case kShadowQuality:
+            impl.live.shadow_quality = std::clamp(e.value, 0, 2);
+            impl.shadows_known = true;
+            save_controls(impl);
+            break;
+        case kWidescreen:
+            impl.live.widescreen = e.value != 0;
+            impl.widescreen_known = true;
+            save_controls(impl); // the launcher keeps it for the next time
+            break;
         case kHudSize:
             if (e.value >= 0 && e.value < static_cast<int>(std::size(kHudSizes))) {
                 impl.live.hud_size = kHudSizes[e.value];
@@ -1405,6 +1614,21 @@ void menu_pad_keys(MenuPad &state, const host::GamepadState &g, std::uint64_t no
 // puts it up, `step_menu` runs on every poll of the emulation thread until the player goes back to the game or quits,
 // and `close_menu` takes it down. The menu is drawn as an overlay over the running game.
 void open_menu(Frontend::Impl &impl, Runtime &rt) {
+    if (!impl.capture_settings.empty()) {
+        impl.capture_copy_note.clear();
+        const auto result = impl.live.frame_pacing.finish();
+        impl.capture_too_short = !result.has_value();
+        if (result) {
+            char metrics[192];
+            std::snprintf(metrics, sizeof metrics,
+                          "%.1f fps over %.1f s. P99 %.1f ms, worst %.1f ms. %zu/%zu frames interpolated.",
+                          result->fps, result->seconds, result->p99_ms, result->worst_ms,
+                          result->interpolated, result->intervals);
+            impl.previous_capture = std::move(impl.last_capture);
+            impl.last_capture = impl.capture_settings + ". " + metrics;
+        }
+        impl.capture_settings.clear();
+    }
     if (impl.font_directory.empty()) impl.font_directory = rt.options().font_directory;
     if (!impl.dialog_thread.joinable() && impl.gpu_state == 1) impl.dialog_thread = std::thread([&impl] { impl.dialog_worker(); });
     impl.menu_confirming_quit = false;
@@ -1452,6 +1676,7 @@ void close_menu(Frontend::Impl &impl) {
     impl.code_keyboard = false;
     impl.capture_id = 0;
     impl.host.set_capture(false);
+    impl.game_hint_input_latched = impl.host.input().east;
     impl.menu_open = false;
     {
         std::lock_guard lock(impl.overlay.mutex);
@@ -1753,6 +1978,11 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
     impl->music_volume = rt.options().music_volume;
     impl->sfx_volume = rt.options().sfx_volume;
     impl->live.smooth_textures = impl->smooth_textures;
+    if (std::error_code ec; rt.options().custom_font.empty() || !std::filesystem::is_regular_file(rt.options().custom_font, ec)) {
+        // Kaneda's HD text is drawn over Liberation Sans: with a font of the player's, the text is drawn from that font.
+        const std::u8string folder = (rt.options().font_directory / "hd-text").u8string();
+        impl->live.builtin_textures_folder.assign(folder.begin(), folder.end());
+    }
     if (impl->gpu && impl->open) {
         set_gpu_backend_factory(rt, [impl, runtime]() -> std::unique_ptr<gpu::Backend> {
             auto backend = make_gl_backend(static_cast<SDL_Window *>(impl->host.window_handle()), impl->render_scale,
@@ -1771,7 +2001,20 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 runtime->exit_program_from_host(0);
                 return;
             }
+            // Widescreen: the shape the game draws its 3D at, the window's (from the PSP's 480:272 up to 32:9). Only the
+            // GPU renderer stretches the picture; a window narrower than 480:272 keeps the game as it is.
+            {
+                float aspect = 0.0f;
+                int pixel_w = 0, pixel_h = 0;
+                impl->host.window_pixel_size(pixel_w, pixel_h);
+                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && pixel_w > 0 && pixel_h > 0) {
+                    const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);
+                    if (window > 480.0f / 272.0f * 1.01f) aspect = std::min(window, 32.0f / 9.0f);
+                }
+                impl->live.wide_aspect.store(aspect, std::memory_order_relaxed);
+            }
             const host::GamepadState pad = impl->host.input();
+            if (!pad.east) impl->game_hint_input_latched = false;
             // Mouse look holds the mouse only while the game has the input: a menu, a system dialog or moving the
             // songs lets it go (the in-game menu is used with the mouse).
             impl->host.set_relative_mouse(!impl->menu_open && !impl->song_placing && impl->mouse_look && impl->mouse_look() &&
@@ -1790,6 +2033,8 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 show_songs(*impl, *runtime);
             } else {
                 ControllerState state = map_input(pad);
+                // A held Circle that closed the menu belongs to the menu until released.
+                if (impl->game_hint_input_latched) state.buttons &= ~buttons::kCircle;
                 impl->host.mouse_motion(state.mouse_x, state.mouse_y);
                 set_controller_state(*runtime, state);
                 update_dialogs(*impl, *runtime);

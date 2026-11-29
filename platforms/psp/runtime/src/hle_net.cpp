@@ -120,7 +120,7 @@ void start_link(NetState &s) {
         s.adhocctl->add_hall_prefix(prefix);
     }
     if (!o.adhoc_room.empty()) {
-        NET_TRACE("private room %s", s.room.empty() ? "(not a valid code: public halls)" : s.room.c_str());
+        NET_TRACE("room mode: %s", s.room.empty() ? "public (invalid code)" : "private");
     }
     NetState *state = &s;
     s.rt->kernel().pollers.push_back([state] {
@@ -402,7 +402,7 @@ void Runtime::set_adhoc_room(std::string_view code) {
     hle::NetState &s = hle::net_state(*this);
     s.room = adhoc::normalize_room_code(code);
     s.adhocctl->set_room(s.room);
-    NET_TRACE("room changed: %s", s.room.empty() ? "public halls" : s.room.c_str());
+    NET_TRACE("room changed: %s", s.room.empty() ? "public halls" : "private");
 }
 
 std::string Runtime::adhoc_room() { return hle::net_state(*this).room; }
@@ -451,6 +451,20 @@ std::string new_adhoc_room_code() {
     std::string code;
     for (int i = 0; i < 8; ++i) code.push_back(alphabet[random() & 31u]);
     return code;
+}
+
+bool parse_adhoc_mac(std::string_view text, std::array<std::uint8_t, 6> &mac) {
+    unsigned v[6];
+    char sep[5];
+    if (std::sscanf(std::string(text).c_str(), "%2x%c%2x%c%2x%c%2x%c%2x%c%2x", &v[0], &sep[0], &v[1], &sep[1], &v[2],
+                    &sep[2], &v[3], &sep[3], &v[4], &sep[4], &v[5]) != 11) {
+        return false;
+    }
+    for (const char c : sep) {
+        if (c != ':' && c != '-') return false;
+    }
+    for (std::size_t i = 0; i < mac.size(); ++i) mac[i] = static_cast<std::uint8_t>(v[i]);
+    return true;
 }
 
 std::string format_adhoc_room_code(const std::string &code) {

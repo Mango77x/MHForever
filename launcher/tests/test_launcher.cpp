@@ -50,6 +50,14 @@ int main(int argc, char **argv) {
         std::printf("child ran\n");
         return std::atoi(argv[2]);
     }
+    if (argc > 1 && std::string(argv[1]) == "--print-env") {
+        for (const char *name : {"LD_LIBRARY_PATH", "GIO_EXTRA_MODULES", "MHF_RESTORE_ENV", "MHF_SYSTEM_LD_LIBRARY_PATH",
+                                 "MHF_TEST_KEPT"}) {
+            const char *value = std::getenv(name);
+            std::printf("%s=%s\n", name, value != nullptr ? value : "(unset)");
+        }
+        return 0;
+    }
 
     // Hashes: FIPS 180 test vectors.
     CHECK(sha1_of("abc") == "a9993e364706816aba3e25717850c26c9cd0d89d");
@@ -130,6 +138,29 @@ int main(int argc, char **argv) {
         std::string line;
         std::getline(in, line);
         CHECK(line == "child ran");
+
+#if !defined(_WIN32)
+        // The environment the launcher's first program changed for the window (starter_linux.cpp) goes back to what it
+        // was for the programs the window starts: LD_LIBRARY_PATH restored, GIO_EXTRA_MODULES removed (it was not set),
+        // and what it did not change kept.
+        setenv("MHF_RESTORE_ENV", "LD_LIBRARY_PATH:GIO_EXTRA_MODULES", 1);
+        setenv("LD_LIBRARY_PATH", "/tmp/.mhforever-test/lib:/opt/system", 1);
+        setenv("MHF_SYSTEM_LD_LIBRARY_PATH", "/opt/system:/steam/ubuntu12_64", 1);
+        setenv("GIO_EXTRA_MODULES", "/opt/bundle/gio", 1);
+        unsetenv("MHF_SYSTEM_GIO_EXTRA_MODULES");
+        setenv("MHF_TEST_KEPT", "kept", 1);
+        auto env_child = platform::Process::start(program, {"--print-env"}, base, log, error);
+        for (const char *name : {"MHF_RESTORE_ENV", "LD_LIBRARY_PATH", "MHF_SYSTEM_LD_LIBRARY_PATH", "GIO_EXTRA_MODULES",
+                                 "MHF_TEST_KEPT"}) {
+            unsetenv(name);
+        }
+        CHECK(env_child.has_value());
+        if (env_child) CHECK(env_child->wait() == 0);
+        std::ifstream env_in(log);
+        const std::string env_text((std::istreambuf_iterator<char>(env_in)), std::istreambuf_iterator<char>());
+        CHECK(env_text == "LD_LIBRARY_PATH=/opt/system:/steam/ubuntu12_64\nGIO_EXTRA_MODULES=(unset)\n"
+                          "MHF_RESTORE_ENV=(unset)\nMHF_SYSTEM_LD_LIBRARY_PATH=(unset)\nMHF_TEST_KEPT=kept\n");
+#endif
     }
 
     // HKDF-SHA256 with an empty salt: RFC 5869 test case 3 (the first 32 bytes of its output).
@@ -282,6 +313,63 @@ int main(int argc, char **argv) {
         mouse["mouseCameraSpeed"] = 0;
         l.set_settings(mouse);
         CHECK(l.state()["settings"]["mouseCameraSpeed"].as_number() == 25);
+        // Texture pack filtering: mipmaps off and anisotropy 16x by default; anisotropy snaps to 1, 2, 4, 8 or 16.
+        CHECK(!l.state()["settings"]["packMipmaps"].as_bool(true));
+        CHECK(l.state()["settings"]["anisotropy"].as_number() == 16);
+        Json filtering;
+        filtering["packMipmaps"] = true;
+        filtering["anisotropy"] = 5;
+        l.set_settings(filtering);
+        CHECK(l.state()["settings"]["packMipmaps"].as_bool());
+        CHECK(l.state()["settings"]["anisotropy"].as_number() == 4);
+        filtering["anisotropy"] = 0;
+        l.set_settings(filtering);
+        CHECK(l.state()["settings"]["anisotropy"].as_number() == 1);
+        filtering["anisotropy"] = 64;
+        l.set_settings(filtering);
+        CHECK(l.state()["settings"]["anisotropy"].as_number() == 16);
+        filtering["packMipmaps"] = false;
+        l.set_settings(filtering);
+        // Projected shadows: off, whole map, low quality and darkness 50 by default; quality 0..2, darkness 0..100.
+        CHECK(!l.state()["settings"]["projectedShadows"].as_bool(true));
+        CHECK(l.state()["settings"]["wholeMapShadows"].as_bool(false));
+        CHECK(l.state()["settings"]["shadowQuality"].as_number() == 0);
+        CHECK(l.state()["settings"]["shadowDarkness"].as_number() == 50);
+        Json shadows;
+        shadows["projectedShadows"] = true;
+        shadows["wholeMapShadows"] = false;
+        shadows["shadowQuality"] = 7;
+        shadows["shadowDarkness"] = -20;
+        l.set_settings(shadows);
+        CHECK(l.state()["settings"]["projectedShadows"].as_bool());
+        CHECK(!l.state()["settings"]["wholeMapShadows"].as_bool(true));
+        CHECK(l.state()["settings"]["shadowQuality"].as_number() == 2);
+        CHECK(l.state()["settings"]["shadowDarkness"].as_number() == 0);
+        shadows["projectedShadows"] = false;
+        shadows["wholeMapShadows"] = true;
+        shadows["shadowQuality"] = 0;
+        shadows["shadowDarkness"] = 50;
+        l.set_settings(shadows);
+        // Widescreen: off by default, a bool turns it on.
+        CHECK(!l.state()["settings"]["widescreen"].as_bool(true));
+        Json wide;
+        wide["widescreen"] = true;
+        l.set_settings(wide);
+        CHECK(l.state()["settings"]["widescreen"].as_bool());
+        wide["widescreen"] = "yes";
+        l.set_settings(wide);
+        CHECK(l.state()["settings"]["widescreen"].as_bool()); // not a bool: unchanged
+        wide["widescreen"] = false;
+        l.set_settings(wide);
+        CHECK(!l.state()["settings"]["skipIntro"].as_bool(true)); // the intro plays unless asked
+        CHECK(!l.state()["settings"]["gatheringAssistance"].as_bool(true));
+        Json gathering;
+        gathering["gatheringAssistance"] = true;
+        l.set_settings(gathering);
+        CHECK(l.state()["settings"]["gatheringAssistance"].as_bool());
+        gathering["gatheringAssistance"] = "no";
+        l.set_settings(gathering);
+        CHECK(l.state()["settings"]["gatheringAssistance"].as_bool());
         // Hunting horn songs: off by default, a bool turns them on, anything else is ignored.
         CHECK(!l.state()["settings"]["hornSongs"].as_bool(true));
         Json horn;
@@ -431,9 +519,20 @@ int main(int argc, char **argv) {
         {
             std::ofstream(l.controls_file()) << "horn-songs=true\nhud-size=70\noption.fastSupplyBox=true\noption.analogCamera=true\n"
                                              << "option.analogCameraTurnSpeed=140\noption.analogCameraTiltSpeed=999\n"
-                                             << "option.trueWeaponValues=maybe\noption.copyImage=true\n";
+                                             << "option.trueWeaponValues=maybe\noption.copyImage=true\n"
+                                             << "option.packMipmaps=true\noption.anisotropy=8\n"
+                                             << "option.projectedShadows=true\noption.wholeMapShadows=false\n"
+                                             << "option.shadowQuality=1\noption.shadowDarkness=70\n"
+                                             << "option.widescreen=true\noption.gatheringAssistance=false\n";
         }
         l.import_game_controls();
+        CHECK(l.state()["settings"]["packMipmaps"].as_bool()); // the texture pack filtering from the Video tab
+        CHECK(l.state()["settings"]["anisotropy"].as_number() == 8);
+        CHECK(l.state()["settings"]["projectedShadows"].as_bool()); // the shadows' settings from the Video tab
+        CHECK(!l.state()["settings"]["wholeMapShadows"].as_bool(true));
+        CHECK(l.state()["settings"]["shadowQuality"].as_number() == 1);
+        CHECK(l.state()["settings"]["shadowDarkness"].as_number() == 70);
+        CHECK(l.state()["settings"]["widescreen"].as_bool()); // widescreen from the Video tab
         CHECK(l.state()["settings"]["hornSongs"].as_bool());
         CHECK(l.state()["settings"]["hudSize"].as_number() == 70);
         CHECK(l.state()["settings"]["fastSupplyBox"].as_bool());
@@ -443,6 +542,10 @@ int main(int argc, char **argv) {
         CHECK(l.state()["settings"]["trueWeaponValues"].as_bool() == true_values_before); // not a switch: unchanged
         CHECK(!l.state()["settings"]["copyImage"].as_bool(true));                // not one the game changes
 
+        CHECK(!l.state()["settings"]["gatheringAssistance"].as_bool(true));
+        std::ofstream(l.controls_file()) << "option.gatheringAssistance=true\n";
+        l.import_game_controls();
+        CHECK(l.state()["settings"]["gatheringAssistance"].as_bool());
         auto plan = l.plan_launch("mhfu");
         CHECK(!plan.error.empty()); // no game files here
     }
@@ -452,6 +555,7 @@ int main(int argc, char **argv) {
         CHECK(again.state()["friends"].as_array().size() == 1);
         CHECK(again.state()["settings"]["fullscreen"].as_bool());
         CHECK(again.state()["settings"]["fps"].as_number() == 90);
+        CHECK(again.state()["settings"]["gatheringAssistance"].as_bool());
         CHECK(again.state()["settings"]["sfxVolume"].as_number() == 35); // the game's volume survives a restart
         CHECK(again.state()["settings"]["language"].as_string() == "es");
         CHECK(again.state()["settings"]["keys"]["south"].as_string() == "KeyZ");
@@ -549,6 +653,42 @@ int main(int argc, char **argv) {
         CHECK(back.changed && back.error.empty());
         CHECK(again.saves_dir() == data / "saves");
         CHECK(!again.state()["savesFolderCustom"].as_bool());
+    }
+
+    // Issue #151: a saves folder other programs use too (here RetroArch's, with PPSSPP's folders in it). Only the games'
+    // own folders are copied out of it, a folder around it or a PSP/SAVEDATA folder is refused, and nothing is touched.
+    {
+        const fs::path base = dir / "shared_base", data = dir / "shared_data", shared = dir / "retroarch" / "saves";
+        const fs::path mine = shared / "ULES01213" / "PSP" / "SAVEDATA" / "ULES01213SLOT1" / "DATA.BIN";
+        fs::create_directories(mine.parent_path());
+        std::ofstream(mine, std::ios::binary) << "mine";
+        fs::create_directories(shared / "PSP" / "SAVEDATA" / "ULUS10391SLOT1");
+        std::ofstream(shared / "PSP" / "SAVEDATA" / "ULUS10391SLOT1" / "DATA.BIN") << "ppsspp";
+        fs::create_directories(shared / "SYSTEM");
+        std::ofstream(shared / "notes.txt") << "theirs";
+        Launcher l(base, data);
+        CHECK(l.set_saves_folder(shared).changed);
+        CHECK(l.saves_dir() == shared);
+
+        const auto around = l.set_saves_folder(dir / "retroarch"); // the folder right outside the current one
+        CHECK(!around.changed && !around.error.empty());
+        CHECK(!fs::exists(dir / "retroarch" / "PSP"));
+        CHECK(l.saves_dir() == shared);
+
+        const auto savedata = l.set_saves_folder(dir / "ppsspp" / "memstick" / "psp" / "savedata");
+        CHECK(!savedata.changed && !savedata.error.empty());
+        CHECK(!fs::exists(dir / "ppsspp"));
+
+        const fs::path elsewhere = dir / "elsewhere";
+        const auto moved = l.set_saves_folder(elsewhere);
+        CHECK(moved.changed && moved.error.empty());
+        CHECK(moved.copied == 1); // ULES01213 only
+        CHECK(fs::is_regular_file(elsewhere / "ULES01213" / "PSP" / "SAVEDATA" / "ULES01213SLOT1" / "DATA.BIN"));
+        CHECK(!fs::exists(elsewhere / "PSP"));
+        CHECK(!fs::exists(elsewhere / "SYSTEM"));
+        CHECK(!fs::exists(elsewhere / "notes.txt"));
+        CHECK(fs::is_regular_file(mine)); // the old folder is untouched
+        CHECK(fs::is_regular_file(shared / "PSP" / "SAVEDATA" / "ULUS10391SLOT1" / "DATA.BIN"));
     }
 
     // Updates: versions, the release GitHub describes, and putting the new files in place (and back on failure).
@@ -931,6 +1071,46 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Launch arguments and saved choices for every Unite edition, using synthetic files only.
+    for (const auto &edition : catalog()) {
+        if (std::string_view(edition.game) != "mhfu") continue;
+        const fs::path base = dir / (std::string("gathering_") + edition.disc_id), data = base / "data";
+        fs::create_directories(data);
+        const fs::path image = base / "disc.iso";
+        std::ofstream(image) << "synthetic image";
+        std::ofstream(base / (std::string(edition.disc_id) + "_EBOOT.BIN"), std::ios::binary)
+            << std::string(edition.dev_executable_size, '\0');
+        const std::string_view disc = edition.disc_id;
+        std::string program = disc == "ULUS10391" ? "mhfu-us" : disc == "ULJM05500" ? "mhfu-jp"
+                              : disc == "ULJM05500-FUC" ? "mhfu-fuc" : "mhfu";
+#if defined(_WIN32)
+        program += ".exe";
+#endif
+        std::ofstream(base / program) << "synthetic program";
+        std::ofstream(data / "launcher.json") << "{\"games\":[{\"discId\":\"" << edition.disc_id
+            << "\",\"isoPath\":\"" << image.generic_string() << "\"}]}";
+        if (std::string_view(edition.edition) == "fuc") {
+            const fs::path stick = data / "saves" / edition.disc_id;
+            fs::create_directories(fuc::save_folder(stick));
+            std::ofstream(fuc::save_folder(stick) / "CONFIG.BIN", std::ios::binary) << std::string(64, '\0');
+        }
+        Launcher l(base, data);
+        for (bool enabled : {false, true, false}) {
+            Json gathering;
+            gathering["gatheringAssistance"] = enabled;
+            gathering["skipIntro"] = enabled;
+            l.set_settings(gathering);
+            const auto plan = l.plan_launch("mhfu");
+            CHECK(plan.error.empty());
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--skip-intro") != plan.args.end()) == enabled);
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--gathering-indicators") != plan.args.end()) == enabled);
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--auto-gathering-tools") != plan.args.end()) == enabled);
+            Launcher again(base, data);
+            CHECK(again.state()["settings"]["gatheringAssistance"].as_bool() == enabled);
+            CHECK(again.state()["settings"]["skipIntro"].as_bool() == enabled);
+        }
+    }
+
     // FUComplete's options go into its CONFIG.BIN, byte by byte, and its minimap size always stays at its default.
     {
         std::vector<std::uint8_t> config(64, 0);
@@ -1017,6 +1197,76 @@ int main(int argc, char **argv) {
             // With the camera off the speeds still go (the in-game menu can turn it on), the switch does not.
             CHECK(std::find(off.args.begin(), off.args.end(), "--analog-camera") == off.args.end());
             CHECK(std::find(off.args.begin(), off.args.end(), "--analog-camera-turn-speed") != off.args.end());
+
+            // Texture pack filtering reaches the game with the pack only: mipmaps when on, anisotropy when not 16x.
+            const fs::path pack = dir / "launch_pack";
+            fs::create_directories(pack);
+            std::ofstream(pack / "textures.ini") << "[hashes]\n000000000000000000000001 = a.png\n";
+            std::ofstream(pack / "a.png") << "png";
+            Json filtering;
+            filtering["packMipmaps"] = true;
+            filtering["anisotropy"] = 4;
+            l.set_settings(filtering);
+            const auto no_pack = l.plan_launch("mhfu");
+            CHECK(std::find(no_pack.args.begin(), no_pack.args.end(), "--pack-mipmaps") == no_pack.args.end());
+            CHECK(std::find(no_pack.args.begin(), no_pack.args.end(), "--anisotropy") == no_pack.args.end());
+            const std::string disc = "ULES01213";
+            CHECK(l.set_texture_pack(disc, pack));
+            const auto with_pack = l.plan_launch("mhfu");
+            CHECK(std::find(with_pack.args.begin(), with_pack.args.end(), "--pack-mipmaps") != with_pack.args.end());
+            const auto level = std::find(with_pack.args.begin(), with_pack.args.end(), "--anisotropy");
+            CHECK(level != with_pack.args.end());
+            if (level != with_pack.args.end()) CHECK(level + 1 != with_pack.args.end() && *(level + 1) == "4");
+            CHECK(l.set_texture_pack(disc, {}));
+
+            // The shadows' settings reach the game when they differ from its defaults, the switch only when on.
+            const auto has = [](const auto &args, const char *flag) { return std::find(args.begin(), args.end(), flag) != args.end(); };
+            const auto value_of = [](const auto &args, const char *flag) {
+                const auto at = std::find(args.begin(), args.end(), flag);
+                return at != args.end() && at + 1 != args.end() ? *(at + 1) : std::string();
+            };
+            Json shadows;
+            shadows["projectedShadows"] = false;
+            shadows["wholeMapShadows"] = true;
+            shadows["shadowQuality"] = 0;
+            shadows["shadowDarkness"] = 50;
+            l.set_settings(shadows);
+            const auto defaults = l.plan_launch("mhfu");
+            CHECK(!has(defaults.args, "--projected-shadows") && !has(defaults.args, "--no-whole-map-shadows"));
+            CHECK(!has(defaults.args, "--shadow-quality") && !has(defaults.args, "--shadow-darkness"));
+            shadows["projectedShadows"] = true;
+            shadows["wholeMapShadows"] = false;
+            shadows["shadowQuality"] = 2;
+            shadows["shadowDarkness"] = 30;
+            l.set_settings(shadows);
+            const auto chosen = l.plan_launch("mhfu");
+            CHECK(has(chosen.args, "--projected-shadows") && has(chosen.args, "--no-whole-map-shadows"));
+            CHECK(value_of(chosen.args, "--shadow-quality") == "2");
+            CHECK(value_of(chosen.args, "--shadow-darkness") == "30");
+            shadows["projectedShadows"] = false;
+            l.set_settings(shadows);
+            const auto off_but_kept = l.plan_launch("mhfu");
+            CHECK(!has(off_but_kept.args, "--projected-shadows") && value_of(off_but_kept.args, "--shadow-quality") == "2");
+
+            Json gathering;
+            for (bool enabled : {false, true, false}) {
+                gathering["gatheringAssistance"] = enabled;
+                l.set_settings(gathering);
+                const auto gathered = l.plan_launch("mhfu");
+                CHECK(has(gathered.args, "--gathering-indicators") == enabled);
+                CHECK(has(gathered.args, "--auto-gathering-tools") == enabled);
+            }
+
+            // Widescreen reaches the game as a switch, only when on.
+            Json wide;
+            wide["widescreen"] = false;
+            l.set_settings(wide);
+            CHECK(!has(l.plan_launch("mhfu").args, "--widescreen"));
+            wide["widescreen"] = true;
+            l.set_settings(wide);
+            CHECK(has(l.plan_launch("mhfu").args, "--widescreen"));
+            wide["widescreen"] = false;
+            l.set_settings(wide);
         }
         // Executable preparation: the encrypted executable on the disc must pass the identity gate of the catalog.
         // Without a decryptor in this build the only acceptable outcome is "unavailable", never "another release".

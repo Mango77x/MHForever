@@ -22,6 +22,13 @@ mh_static_init_run      = 0x0890C41C # (begin, end, ...): runs a static-initiali
 # until it reaches 0.
 mh_supply_box_update    = 0x088476F4 # (?, Player*): the supply box menu, once per frame while it is open
 
+# The game's wait for its draw-done flag (found 2026-11-12 profiling the village): a loop that reads the flag until
+# an interrupt (a finished display list) sets it. Hooked: the host sleeps until the next interrupt instead of spinning.
+mh_draw_wait            = 0x088597BC # (): returns once mh_draw_done is set
+
+# The title screen of demo_task.ovl (--skip-intro, 2026-11-27): hooked to load the sounds the skipped screens load.
+mh_intro_title_screen   = 0x09A60290 # (Screen*): the title screen, once per frame
+
 # Smithy lists in lobby_task.ovl (--smithy-browse; found 2026-11-05 by matching the EU code; 0x100 higher, like the
 # overlay). The list a function gets holds the cursor (s16 at +0x3C), the Info level (u8 at +0x22: 0 the list, 1 Info)
 # and flags (u32 at +0x4C, 0x20: the R panel).
@@ -31,6 +38,19 @@ mh_smithy_panel_draw          = 0x09A83CD8 # (List*): the panel the list shows (
 mh_smithy_model_update        = 0x09AB71C8 # (Model*): the smithy's weapon model; the left stick turns it
 
 [data]
+# Original icon atlases in DATA.BIN: first Western language has the same icon layout as the other languages.
+mh_gathering_hud_file = 30 # HUD atlas is image 1
+mh_gathering_items_file = 5355 # item atlas is image 0
+
+# Gathering assistance: matched against EU functions in this release's executable and game_task overlay.
+# Only relocated address operands differ; target layout, tool IDs and action codes are unchanged.
+mh_gathering_probe = 0x09A6F490 # (Player*, u16* type, float* position) -> static node index
+mh_gathering_interact = 0x09AA6E70 # stock validated interaction (mode 2 for tools)
+mh_gathering_dynamic_nodes = 0x09A4F1A0 # pointer; 20 nodes at +4, stride32
+mh_stage_manager = 0x08A62D9C # StageManager*
+mh_stage_gathering_nodes = 0x08869570 # (StageManager*, stage id) -> static nodes, stride24
+mh_inventory_slot = 0x08856884 # (GameSys*, slot) -> {u16 item, u16 count}
+
 mh_overlay_region_bases = 0x089CBB90 # u32[6], region base address per group
 mh_language_screen_stage = 0x08B21844 # u32, boot scene counter: 7 while the language screen waits (docs/06-mhfu-module.md section 8)
 
@@ -74,6 +94,12 @@ mh_smithy_skill_info_hint = 0x09B04338 # 1 pair: where the Skill Info hint ends 
 mh_smithy_model_scissor  = 0x09B086D0 # first entry: the screen rectangle the weapon model is drawn in
 mh_smithy_panel_draw_entry = 0x09A83CD8 # mh_smithy_panel_draw, which the game program also calls (both panels at once)
 mh_pad_input             = 0x08A62D84 # Pad*: this frame's buttons and sticks as the game reads them (s8 stick x at +2, y at +4)
+mh_draw_done             = 0x08A62D65 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
+mh_intro_first_scene     = 0x09A61C38 # u32 in demo_task's data: the start-up screen after the memory stick check (the violence notice)
+mh_intro_title_scene     = 0x09A61C28 # u32 in demo_task's data: the title screen, where the game's own shortcut goes
+mh_intro_sound_sets      = 0x09C19370 # demo_sub.ovl: (Sub*) -> done; loads the next set of sound effects, one a call (the first screen after the memory stick check calls it every frame)
+mh_intro_sound_banks     = 0x09C19448 # demo_sub.ovl: (Sub*) -> done; loads the next sound bank, one a call (the company logo calls it every frame)
+mh_intro_sub             = 0x09C1B820 # u32 in demo_sub's data: the Sub* both functions take (flags at +0: 2 sets loaded, 4 banks loaded)
 
 [offsets]
 system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN file id per group (0xFFFF = none); built by the same instructions as in EU
@@ -82,6 +108,8 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # move (and paging) while the R panel is open (a test of flag 0x20; immediate 0 never finds it set) and while
 # Info is open (a branch on the Info level, never taken).
 [patches]
+mh_gathering_prompt_update = "executable 0x08845CE4 call"
+
 mh_smithy_create_requires_blocks_up_down     = "lobby_task.ovl 0x09AA303C immediate 0"
 mh_smithy_create_requires_blocks_paging      = "lobby_task.ovl 0x09AA3100 immediate 0"
 mh_smithy_create_info_blocks_up_down         = "lobby_task.ovl 0x09AA3030 never"
@@ -99,3 +127,12 @@ mh_camera_buttons_copied     = "executable 0x0888D094 call" # the camera has cop
 mh_camera_tilt_preset_chosen = "executable 0x088870B4 call" # the tilt level has picked the preset the camera moves to
 mh_camera_turn_buttons_test  = "executable 0x08887474 call" # the camera tests whether Left or Right is held (a1)
 mh_camera_turn_amount_chosen = "executable 0x088874A4 call" # v1 holds this frame's turn amount (Left adds, Right subtracts)
+
+# Call patches registered by the widescreen setting (found 2026-11-11): the two functions that set up a camera store
+# its aspect ratio (the PSP's 480:272, 0x3FE1E1E2, built with lui/ori into v0) at camera + 8. The hook runs before
+# that store and changes v0 (the same place PPSSPP's ultrawide cheat for Portable 2nd G patches).
+mh_camera_aspect_made  = "executable 0x08812ACC call" # a camera is made (s0 is the camera)
+mh_camera_aspect_reset = "executable 0x08812BC4 call" # a camera is set up again, as when a zone loads (a0 is the camera)
+# The camera's update makes its culling planes (camera + 3408..3471, in view space) right before this: the
+# game draws a character or a prop only inside them (found 2026-11-12, an NPC vanishing at the edges in 32:9).
+mh_camera_aspect_culling = "executable 0x08814664 call" # the culling planes are made (s0 is the camera)

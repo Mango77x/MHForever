@@ -236,6 +236,10 @@ provides. Writes go through a temporary file and a rename, so a crash never leav
 means "none" (the folder is the game name alone). Where the system would show a list for the player, the slot is chosen
 from the game's list and focus hint (newest existing save for loads, first empty slot for new saves) and written back to
 `saveName`. Parameter offsets were checked with `offsetof()` against the pspsdk header (structure size 0x600).
+The memory stick reports 1 GiB free (32 KiB clusters). Get size (mode 22) answers, besides the free space, how much space
+is still missing beyond it (`neededKB`, and `overwriteKB` over the save already there): 0 when the files fit. Freedom
+Unite's data install (183 files, about 580 MB) reads anything else as "not enough free space"; until 2026-11-22 the total
+size went there and the install always stopped.
 
 **Save encryption (2026-10-22).** The original system encrypts the data file with a 16-byte key that the game passes in the
 request (offset 0x5DC of `SceUtilitySavedataParam`; one key per version of the game: the European and American releases
@@ -380,6 +384,15 @@ one ubershader (texture functions, fog, alpha test, depth range) and fixed-funct
   Limits: the cost of an in-between picture grows with the geometry of the scene, so 180 fps is not sustained in the
   heaviest areas; the output has no vsync yet, so a monitor whose refresh differs from the target may show uneven
   pacing or tearing.
+- *Widescreen* (enhancement, off by default; `--widescreen`, the Video tab changes it while playing; 2026-11-11): in a window wider than 480:272 the game draws its 3D at the window's shape (up to 32:9; the camera hooks in `06-mhfu-module.md` §9) and a picture with 3D in it is stretched to the window. 2D drawn over such a picture is narrowed by as much, so it keeps its shape: the quest HUD toward the edge it sits at (the clock's layer to the left, the minimap and the item panel to the right, as `size_hud` places them), everything else toward the middle; what covers the whole screen (fades, backgrounds) is stretched with the picture. A narrowed draw is filtered and its texture coordinates pulled in by half a texel, as a sized HUD piece. A screen without 3D (menus, movies, loading) is shown at 480:272. The hunting horn's songs are drawn over the stretched picture, by the HUD at the left edge (top middle and the player's own spot stay around the middle). The in-game menu and the system dialogs keep 480:272. A window no wider than 480:272 and the software renderer change nothing. Name tags over hunters are 2D the game places where the head is (a weapon icon and a draw per letter): a small piece whose bottom sits on the top of a skinned 3D draw (a head or hood) is narrowed toward that draw's middle instead, and the other pieces of the same tag take the same anchor, so the tag stays over the head wherever the hunter is on screen. Debugging: `MHF_WINDOW_SIZE=2560x1080` opens the window at that size and `MHF_WINDOW_HIDDEN=1` keeps it hidden (with `MHF_GL_DUMP`, wide pictures can be checked without a wide screen).
+- *Projected shadows* (enhancement, off by default; `--projected-shadows` or `MHF_SHADOW=1` turns them on): the hunter,
+  the monsters and, with Whole map shadows, the scenery cast shadows from the game's own light, and sides turned away from
+  it go dark. The Video tab of the in-game menu turns them on and off and sets Whole map shadows (`--no-whole-map-shadows`),
+  Shadow quality (`--shadow-quality 0-2`, Low by default) and Shadow darkness (`--shadow-darkness 0-100`; 50: as each zone
+  was tuned, 0: no shade, 100: half as dark again); the controls file keeps them as `option.projectedShadows`,
+  `option.wholeMapShadows`, `option.shadowQuality` and `option.shadowDarkness`. Zones are recognised from their textures
+  (`games/mhfu/host/shadow_zones.inc`, made by `games/mhfu/tools/make_shadow_zones.py` from the zone folders of the
+  MH2G_KHD texture pack's ini), and the zone settings live in `games/mhfu/host/shadow_textures.hpp`.
 
 Why OpenGL first instead of Vulkan : the same code runs on Windows, Linux and the Steam Deck, it needs no shader
 toolchain, and it was the fastest way to 30 fps at high resolution. The backend interface keeps a Vulkan
@@ -393,7 +406,7 @@ Remaining components for a fuller hardware backend (Vulkan or extending this one
 4. **Texture cache**: by address + format + CLUT + hash; deswizzle; CLUT shift/mask; DXT.
 5. **Framebuffer manager**: each GE framebuffer ↔ a Vulkan image; detect textures reading a framebuffer (render-to-texture), copies
    to/from RAM, depth reads. The hardest part; start with what FU needs.
-6. **Scaling**: internal resolution ×N; widescreen (enhancement) later.
+6. **Scaling**: internal resolution ×N; widescreen as an enhancement (done, 2026-11-11: see the GL backend).
 
 Behavior references: PPSSPP docs, ACX recomp's `runtime/gpu` (respect its license).
 
@@ -420,8 +433,9 @@ its folder (`--texture-pack`, or `MHF_TEXTURE_PACK`).
   image is decoded the game's own texture is drawn; loader threads (a third of the cores, 1 to 3) decode KTX2 through Basis
   Universal (UASTC/ETC1S, zstd) and PNG through stb_image, with the mip levels a file or the pack (`_1`, `_2`...) gives.
   At most 6 images reach the GPU a flip, each with the mip levels the pack gives (none made: an image of one level is
-  sampled at full size, as PPSSPP, sharp at a distance; `MHF_TEXTURE_PACK_MIPMAPS=1` makes them with `glGenerateMipmap`),
-  with up to 16x anisotropic filtering (as PPSSPP; surfaces seen at a slant stay sharp);
+  sampled at full size, as PPSSPP, sharp at a distance; `--pack-mipmaps`, the launcher's Mipmaps choice, or
+  `MHF_TEXTURE_PACK_MIPMAPS=1` makes them with `glGenerateMipmap`), with anisotropic filtering up to 16x (as PPSSPP;
+  surfaces seen at a slant stay sharp; `--anisotropy 1|2|4|8|16`, 1 being off, caps it below what the GPU offers);
   `[filtering]` overrides the game's filter. A `[hashranges]` image covers part of the
   texture, so its coordinates are scaled. Pack images on the GPU are kept within 1 GB (`MHF_TEXTURE_PACK_MEMORY` in MB):
   past it, those drawn least recently go and are loaded again when drawn. Decoded images nobody took are dropped past
@@ -432,6 +446,26 @@ its folder (`--texture-pack`, or `MHF_TEXTURE_PACK`).
   texture's key and what the pack does with it, and a summary every 300 flips; `MHF_TEXTURE_DUMP=<folder>` writes every
   texture the game uploads, once, as `<key>.png` with a `textures.ini`, which makes the folder a pack to edit (an edited
   image is never written over).
+- **HD text**: the game draws its text from two 4-bit pages (256x256, palette) that sceLibFont fills: one built at
+  boot (digits, Latin letters) and a cache it fills as new characters appear (accented letters, kana, kanji), whose
+  content changes with what has been shown, so no key can name it. The runtime keeps every glyph it draws into a page
+  (`mhf/psp/font_glyphs.hpp`: where, which character, and the same glyph drawn at 8 times the size from the same
+  font), and the GL frontend draws a page at 8 times its size whenever it changes: the texture as the game has it,
+  scaled up, with every glyph still in it (something other than the background in its box) drawn again sharp, with
+  mip levels. Every release, every character, no pack needed.
+  - **Glyph sheets**: an artist's drawing takes the font's place, a sheet per block of 256 code points,
+    `glyphs-XXXX.png` (XXXX the block's first code point in hex), 16 x 16 cells of 32 pixels at the PSP's size or any
+    whole multiple of it, character c in cell c & 0xFF (row-major) with its pen at (6, 24) in the cell; white on
+    transparent, the alpha is the coverage (a sheet without alpha: its grey). A sheet is decoded away from the
+    drawing thread when a glyph of its block is first wanted (the font draws it meanwhile, and the pages are drawn
+    again when it arrives), three are kept decoded at a time, and the glyphs taken from them are kept on their own.
+    MHForever ships Kaneda's sheets for every block in `fonts/hd-text/` (greyscale). They are looked for in the player's pack folder first, then in
+    `fonts/hd-text/`. `MHF_GLYPH_SHEETS=<folder>` writes the font's own sheets to draw over (Latin text, stars,
+    Japanese punctuation, kana and full-width forms at start, any other block once a glyph of it is drawn;
+    `MHF_GLYPH_SHEETS_ALL=1` adds every block of kanji).
+  - **The boot page as one texture**: MHForever also ships the European and North American boot page drawn at 16
+    times its size by Kaneda, as a built-in pack in `fonts/hd-text/` (from `assets/hd-text/`), drawn with or without
+    the player's pack (the player's wins for the same key). A pack's image for a page takes the place of the HD page.
 - Not supported: zipped packs (unzip them), DDS and ZIM images, and `[indexed]` (palette-index images).
 
 ### HUD scale (`frontend/gl_backend.cpp`, `size_hud`)

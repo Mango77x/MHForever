@@ -5,6 +5,7 @@
 #include "adhocctl.hpp"
 
 #include "check.hpp"
+#include "mhf/psp/runtime.hpp"
 
 #include <cstring>
 #include <deque>
@@ -166,6 +167,26 @@ int main() {
         MHF_CHECK(c.poll().empty() && c.groups().size() == 2);
     }
 
+    // A cancelled request can still send untagged scan packets on the same link.
+    for (bool reinitialize : {false, true}) {
+        FakeLink link;
+        Adhocctl c(&link);
+        MHF_CHECK(c.init() == 0 && c.scan() == 0);
+        if (reinitialize) {
+            MHF_CHECK(c.term() == 0 && c.init() == 0);
+        } else {
+            MHF_CHECK(c.disconnect() == 0);
+        }
+        MHF_CHECK(c.scan() == error::kBusy && link.scans == 1);
+        link.say(LinkEvent::Kind::Scan).group = group("OLD");
+        link.say(LinkEvent::Kind::ScanComplete);
+        MHF_CHECK(c.poll().empty() && c.groups().empty());
+        MHF_CHECK(c.scan() == 0 && link.scans == 2);
+        link.say(LinkEvent::Kind::Scan).group = group("NEW");
+        link.say(LinkEvent::Kind::ScanComplete);
+        MHF_CHECK(c.poll().size() == 1);
+        MHF_CHECK(c.groups().size() == 1 && c.groups().front().name == group("NEW"));
+    }
     // Losing the server: a group in progress ends with DISCONNECT, a scan with SCAN.
     {
         FakeLink link;
@@ -180,6 +201,69 @@ int main() {
         link.say(LinkEvent::Kind::Error);
         const auto scan_notes = c.poll();
         MHF_CHECK(scan_notes.size() == 1 && scan_notes[0].event == kEventScan && c.state() == State::Disconnected);
+    }
+
+    // Changing rooms while a scan is in flight must not expose public or previous-room halls.
+    {
+        FakeLink link;
+        Adhocctl c(&link);
+        MHF_CHECK(c.init() == 0);
+        const GroupName hall = group("MHPSP000");
+        c.add_hall_prefix({'M', 'H', 'P', 'S', 'P', '0'});
+        MHF_CHECK(c.scan() == 0);
+        link.say(LinkEvent::Kind::Scan).group = hall;
+        link.say(LinkEvent::Kind::ScanComplete);
+        (void)c.poll();
+        MHF_CHECK(c.groups().size() == 1);
+
+        MHF_CHECK(c.scan() == 0);
+        link.say(LinkEvent::Kind::Scan).group = group("PUBLIC01");
+        (void)c.poll();
+        c.set_room("K7QF29XM");
+        MHF_CHECK(c.groups().empty());
+        link.say(LinkEvent::Kind::Scan).group = private_name(c.room(), hall);
+        link.say(LinkEvent::Kind::ScanComplete);
+        const auto cancelled = c.poll();
+        MHF_CHECK(cancelled.size() == 1 && cancelled[0].event == kEventScan);
+        MHF_CHECK(c.groups().empty() && c.idle());
+
+        MHF_CHECK(c.scan() == 0);
+        link.say(LinkEvent::Kind::Scan).group = private_name(c.room(), hall);
+        (void)c.poll();
+        c.set_room("k7qf-29xm"); // same normalized room: preserve this scan
+        link.say(LinkEvent::Kind::ScanComplete);
+        (void)c.poll();
+        MHF_CHECK(c.groups().size() == 1 && c.groups()[0].name == hall);
+
+        MHF_CHECK(c.connect(hall) == 0);
+        link.say(LinkEvent::Kind::LeaderMac).mac = mac(2);
+        (void)c.poll();
+        c.set_room("");
+        MHF_CHECK(c.state() == State::Connected && c.joined_room() == "K7QF29XM");
+        MHF_CHECK(c.groups().empty() && c.leader() == mac(2));
+        MHF_CHECK(c.disconnect() == 0 && c.leader() == Mac{});
+    }
+
+    // A failed refresh invalidates both the published and the incomplete lists.
+    {
+        FakeLink link;
+        Adhocctl c(&link);
+        MHF_CHECK(c.init() == 0 && c.scan() == 0);
+        link.say(LinkEvent::Kind::Scan).group = group("OLD");
+        link.say(LinkEvent::Kind::ScanComplete);
+        (void)c.poll();
+        MHF_CHECK(c.groups().size() == 1 && c.scan() == 0);
+        link.say(LinkEvent::Kind::Scan).group = group("PARTIAL");
+        link.say(LinkEvent::Kind::Error);
+        link.say(LinkEvent::Kind::ScanComplete);
+        const auto notes = c.poll();
+        MHF_CHECK(notes.size() == 1 && notes[0].event == kEventScan);
+        MHF_CHECK(c.groups().empty() && c.idle());
+        MHF_CHECK(c.scan() == 0);
+        link.say(LinkEvent::Kind::Scan).group = group("FRESH");
+        link.say(LinkEvent::Kind::ScanComplete);
+        (void)c.poll();
+        MHF_CHECK(c.groups().size() == 1 && c.groups()[0].name == group("FRESH"));
     }
 
     // No server configured: the library works, a scan finds nothing at once, a join never completes.
@@ -215,6 +299,17 @@ int main() {
         MHF_CHECK(normalize_room_code("K7QF29XMM").empty()); // too long
         MHF_CHECK(normalize_room_code("K7QF29XU").empty());  // U is not in the alphabet
         MHF_CHECK(normalize_room_code("").empty());
+    }
+
+    // The virtual MAC as the launcher passes it to the game programs.
+    {
+        std::array<std::uint8_t, 6> parsed{};
+        MHF_CHECK(mhf::psp::parse_adhoc_mac("02:AB:cd:EF:01:23", parsed));
+        MHF_CHECK((parsed == std::array<std::uint8_t, 6>{0x02, 0xAB, 0xCD, 0xEF, 0x01, 0x23}));
+        MHF_CHECK(mhf::psp::parse_adhoc_mac("02-00-00-00-00-01", parsed) && parsed[5] == 1);
+        MHF_CHECK(!mhf::psp::parse_adhoc_mac("02:AB:CD:EF:01", parsed));
+        MHF_CHECK(!mhf::psp::parse_adhoc_mac("02.AB.CD.EF.01.23", parsed));
+        MHF_CHECK(!mhf::psp::parse_adhoc_mac("", parsed));
     }
 
     // A private name: "F", five characters from the code and the game's prefix, then the hall number.
@@ -278,6 +373,30 @@ int main() {
         // A code that is not valid means the public halls.
         c.set_room("nope");
         MHF_CHECK(c.room().empty());
+    }
+
+    // Freedom's halls ("MHPSP0" and two digits) go private the same way, without meeting Freedom Unite's of the same code.
+    {
+        FakeLink link;
+        Adhocctl c(&link);
+        MHF_CHECK(c.init() == 0);
+        c.set_room("K7QF29XM");
+        c.add_hall_prefix({'M', 'H', 'P', 'S', 'P', '0'});
+        MHF_CHECK(private_name("K7QF29XM", group("MHPSP000")) != private_name("K7QF29XM", group("MHP2Q000")));
+        MHF_CHECK(c.scan() == 0);
+        const auto report = [&](const GroupName &name, std::uint8_t leader) {
+            auto &e = link.say(LinkEvent::Kind::Scan);
+            e.group = name;
+            e.mac = mac(leader);
+        };
+        report(group("MHPSP000"), 1);                           // a public hall
+        report(private_name("K7QF29XM", group("MHPSP000")), 2); // our room's
+        report(private_name("K7QF29XM", group("MHP2Q001")), 3); // the same code's, in the other game
+        link.say(LinkEvent::Kind::ScanComplete);
+        (void)c.poll();
+        MHF_CHECK(c.groups().size() == 1 && c.groups()[0].name == group("MHPSP000") && c.groups()[0].leader == mac(2));
+        MHF_CHECK(c.connect(group("MHPSP000")) == 0);
+        MHF_CHECK(link.connects.size() == 1 && link.connects[0] == private_name("K7QF29XM", group("MHPSP000")));
     }
 
     // Group names in logs: Freedom Unite's halls as they are, the Japanese release's Shift-JIS bytes in hex.

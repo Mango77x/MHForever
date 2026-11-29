@@ -91,11 +91,31 @@ void bind(const char *name, Handler handler) {
 
 void *native_window() { return webview_get_window(g_app.view); }
 
+// In Steam's Game Mode the launcher's window steps aside while the game runs, and comes back when it closes.
+void show_launcher(bool shown) {
+    if (!platform::game_mode()) return;
+    webview_dispatch(
+        g_app.view, [](webview_t, void *arg) { platform::show_window(native_window(), arg != nullptr); },
+        shown ? &g_app : nullptr);
+}
+
 void on_get_state(const char *id, const Json &) { reply(id, g_app.launcher->state()); }
 
 void on_set_settings(const char *id, const Json &args) {
     g_app.launcher->set_settings(args.as_array().empty() ? Json() : args.as_array()[0]);
     reply(id, g_app.launcher->state());
+}
+
+void on_set_game_art(const char *id, const Json &args) {
+    const auto &a = args.as_array();
+    if (a.size() >= 3) g_app.launcher->set_game_art(a[0].as_string(), a[1].as_string(), a[2].as_string());
+    reply(id, g_app.launcher->state());
+}
+
+void on_get_game_art(const char *id, const Json &args) {
+    const auto &a = args.as_array();
+    const std::string url = a.size() >= 2 ? g_app.launcher->game_art(a[0].as_string(), a[1].as_string()) : std::string();
+    reply(id, Json(url));
 }
 
 void on_set_pseudonym(const char *id, const Json &args) {
@@ -230,7 +250,7 @@ void on_texture_pack(const char *id, const Json &args) {
     Json r;
     const auto &a = args.as_array();
     const std::string mode = a.empty() ? std::string() : a[0].as_string();
-    const std::string disc = g_app.launcher->disc_id_for("mhfu");
+    const std::string disc = g_app.launcher->disc_id_for("");
     r["error"] = std::string();
     if (disc.empty() && mode != "cancel") {
         r["error"] = std::string("Add your copy of the game first.");
@@ -299,6 +319,35 @@ void on_pick_executable(const char *id, const Json &) {
         g_app.launcher->set_executable(*file);
     }
     reply(id, g_app.launcher->state());
+}
+
+// The chosen copy's Freedom DX folder: asks for it and copies it into the copy's saves.
+void on_fdx_data(const char *id, const Json &) {
+    Json r(Json::Object{});
+    const std::string disc_id = g_app.launcher->disc_id_for("");
+    if (const auto folder = platform::open_folder(native_window(), "Choose the FDXDAT folder from your Freedom DX download")) {
+        r["picked"] = true;
+        if (const std::string error = g_app.launcher->set_fdx_data(disc_id, *folder); !error.empty()) r["error"] = error;
+    }
+    r["state"] = g_app.launcher->state();
+    reply(id, r);
+}
+
+// The chosen copy's text font: 'choose' asks for a font file, 'default' goes back to Liberation Sans with the HD text.
+void on_text_font(const char *id, const Json &args) {
+    const std::string mode = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
+    Json r(Json::Object{});
+    const std::string disc_id = g_app.launcher->disc_id_for("");
+    if (mode == "choose") {
+        if (const auto file = platform::open_file(native_window(), "Choose a font", "Fonts", {"*.ttf", "*.otf", "*.ttc", "*.TTF", "*.OTF"})) {
+            r["picked"] = true;
+            if (const std::string error = g_app.launcher->set_text_font(disc_id, *file); !error.empty()) r["error"] = error;
+        }
+    } else if (mode == "default") {
+        g_app.launcher->set_text_font(disc_id, {});
+    }
+    r["state"] = g_app.launcher->state();
+    reply(id, r);
 }
 
 void on_copy_text(const char *id, const Json &args) {
@@ -517,9 +566,11 @@ void on_play(const char *id, const Json &args) {
             if (!running && std::chrono::steady_clock::now() - started > std::chrono::milliseconds(1500)) {
                 running = true;
                 phase("running");
+                show_launcher(false);
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
+        if (running) show_launcher(true);
         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
         if (code != 0 && seconds < 10) {
             return fail("The game closed right away (code " + std::to_string(code) + "). Its log is in " +
@@ -593,6 +644,8 @@ int main(int argc, char **argv) {
 
     bind("mhf_getState", on_get_state);
     bind("mhf_setSettings", on_set_settings);
+    bind("mhf_setGameArt", on_set_game_art);
+    bind("mhf_getGameArt", on_get_game_art);
     bind("mhf_setPseudonym", on_set_pseudonym);
     bind("mhf_addGame", on_add_game);
     bind("mhf_removeGame", on_remove_game);
@@ -606,6 +659,8 @@ int main(int argc, char **argv) {
     bind("mhf_selectGame", on_select_game);
     bind("mhf_play", on_play);
     bind("mhf_copyText", on_copy_text);
+    bind("mhf_textFont", on_text_font);
+    bind("mhf_fdxData", on_fdx_data);
     bind("mhf_exportIdentity", on_export_identity);
     bind("mhf_setFriends", on_set_friends);
     bind("mhf_setGameFriends", on_set_game_friends);

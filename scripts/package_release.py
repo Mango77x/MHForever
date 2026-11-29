@@ -3,14 +3,17 @@
 
   package_release.py --launcher <MHForever[.exe]> --game <mhfu[.exe]> --fonts <fonts dir>
                      [--ffmpeg-dlls <dir>] [--platform windows|linux] [--version <version>] [--out <dir>]
+                     [--launcher-window <MHForever-window> --webkit-bundle <dir>]   (Linux)
 
 The version defaults to the one in `project(MHForever VERSION ...)` (CMakeLists.txt), so archives, the launcher and the
 core program never drift apart; pass --version only to override it.
 
 The archive contains our programs, the free fonts, the project and third-party licenses and a player README. On Windows
 it also carries FFmpeg's DLLs (--ffmpeg-dlls, the folder CMake copies them to), because the game loads them from its own
-folder and a clean PC has none. It never contains game data: the script refuses disc images, executables other than the
-two programs and those DLLs, and anything it does not know.
+folder and a clean PC has none. On Linux, MHForever is a small program that starts the window, MHForever-window
+(--launcher-window), and the archive carries WebKitGTK for systems without it (--webkit-bundle, the folder
+scripts/bundle_webkit_linux.py wrote: lib/webkit and its licences). It never contains game data: the script refuses
+disc images, executables other than our programs, those DLLs and WebKit's helpers, and anything it does not know.
 
 Windows produces MHForever-<version>-windows-x64.zip; Linux produces MHForever-<version>-linux-x64.tar.gz.
 """
@@ -88,7 +91,11 @@ def check_inputs(args, launcher_name: str, game_name: str) -> dict[str, pathlib.
         print(f"error: {args.fonts} is not a folder", file=sys.stderr)
         return None
     for font in sorted(args.fonts.iterdir()):
-        if font.suffix.lower() in {".ttf", ".otf"} or font.name == "LICENSE" or font.name.startswith("LICENSE-"):
+        if font.is_dir() and font.name == "hd-text":  # the HD text, a texture pack drawn with the game's font
+            for image in sorted(font.iterdir()):
+                if image.suffix.lower() in {".png", ".ini"}:
+                    files[f"fonts/hd-text/{image.name}"] = image
+        elif font.suffix.lower() in {".ttf", ".otf"} or font.name == "LICENSE" or font.name.startswith("LICENSE-"):
             files[f"fonts/{font.name}"] = font
         else:
             print(f"error: unexpected file in the fonts folder: {font.name}", file=sys.stderr)
@@ -126,7 +133,8 @@ def write_zip(path: pathlib.Path, folder: str, readme: str, files: dict[str, pat
 
 def write_tarball(path: pathlib.Path, folder: str, readme: str, files: dict[str, pathlib.Path],
                   executables: set[str]) -> None:
-    with tarfile.open(path, "w:gz", compresslevel=9) as t:
+    # Store the selected files even when the build outputs are links on the packaging machine.
+    with tarfile.open(path, "w:gz", compresslevel=9, dereference=True) as t:
         readme_bytes = readme.encode("utf-8")
         info = tarfile.TarInfo(f"{folder}/README.txt")
         info.size = len(readme_bytes)
@@ -141,13 +149,19 @@ def write_tarball(path: pathlib.Path, folder: str, readme: str, files: dict[str,
         t.addfile(info, io.BytesIO(enet))
         for name, source in files.items():
             info = t.gettarinfo(str(source), arcname=f"{folder}/{name}")
-            if info is None:  # only symlinks can fail here, and the inputs are regular files
-                continue
             info.mode = 0o755 if name in executables else 0o644
             info.uid = info.gid = 0
             info.uname = info.gname = ""
             with source.open("rb") as handle:
                 t.addfile(info, handle)
+
+
+def archive_sha256(path: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as archive, memoryview(bytearray(256 * 1024)) as buffer:
+        while size := archive.readinto(buffer):
+            digest.update(buffer[:size])
+    return digest.hexdigest()
 
 
 def main() -> int:
@@ -163,9 +177,26 @@ def main() -> int:
     ap.add_argument("--game-fuc", type=pathlib.Path, default=None,
                     help="the program for Japanese images patched with FUComplete (mhfu-fuc[.exe]); only with its "
                          "authors' agreement (docs/06-mhfu-module.md section 2.1)")
+    ap.add_argument("--game-mhf1", type=pathlib.Path, default=None,
+                    help="the Freedom program (mhf1[.exe]): another game, one program per region as for Freedom Unite")
+    ap.add_argument("--game-mhf1-us", type=pathlib.Path, default=None, help="Freedom's North America program (mhf1-us[.exe])")
+    ap.add_argument("--game-mhf1-jp", type=pathlib.Path, default=None,
+                    help="the Japanese program of Freedom (Monster Hunter Portable, mhf1-jp[.exe])")
+    ap.add_argument("--game-mhf1-fdx", type=pathlib.Path, default=None,
+                    help="the Freedom DX program (mhf1-fdx[.exe]): a European image patched with Freedom DX")
+    ap.add_argument("--game-mhf1-fdx-us", type=pathlib.Path, default=None,
+                    help="Freedom DX on the North American image (mhf1-fdx-us[.exe])")
+    ap.add_argument("--game-mhf1-fdx-jp", type=pathlib.Path, default=None,
+                    help="Freedom DX on the Japanese image, original Japanese (mhf1-fdx-jp[.exe])")
+    ap.add_argument("--game-mhf1-fdx-en", type=pathlib.Path, default=None,
+                    help="Freedom DX on the Japanese image, English translation (mhf1-fdx-en[.exe])")
     ap.add_argument("--launcher-cli", type=pathlib.Path, default=None,
                     help="the launcher without a window (MHForever-cli[.exe]): installs and starts the game where the "
                          "launcher's window cannot start (no WebKitGTK, as on the Steam Deck's SteamOS)")
+    ap.add_argument("--launcher-window", type=pathlib.Path, default=None,
+                    help="Linux: the launcher's window (MHForever-window), which --launcher (MHForever) starts")
+    ap.add_argument("--webkit-bundle", type=pathlib.Path, default=None,
+                    help="Linux: the folder scripts/bundle_webkit_linux.py wrote (WebKitGTK for systems without it)")
     ap.add_argument("--fonts", required=True, type=pathlib.Path)
     ap.add_argument("--ffmpeg-dlls", type=pathlib.Path, default=None,
                     help="Windows: the folder holding FFmpeg's DLLs (CMake copies them to <build>/bin)")
@@ -193,6 +224,17 @@ def main() -> int:
         if not program.is_file():
             print(f"error: missing {name}: {program}", file=sys.stderr)
             return 2
+    for variant, program in (("mhf1", args.game_mhf1), ("mhf1-us", args.game_mhf1_us), ("mhf1-jp", args.game_mhf1_jp),
+                             ("mhf1-fdx", args.game_mhf1_fdx), ("mhf1-fdx-us", args.game_mhf1_fdx_us),
+                             ("mhf1-fdx-jp", args.game_mhf1_fdx_jp), ("mhf1-fdx-en", args.game_mhf1_fdx_en)):
+        if program is None:
+            continue
+        name = game_name.replace("mhfu", variant)
+        if not program.is_file():
+            print(f"error: missing {name}: {program}", file=sys.stderr)
+            return 2
+        files[name] = program
+        programs.add(name)
 
     if args.launcher_cli is not None:
         name = launcher_name.replace("MHForever", "MHForever-cli", 1)
@@ -201,6 +243,33 @@ def main() -> int:
             return 2
         files[name] = args.launcher_cli
         programs.add(name)
+
+    if args.platform == "linux":
+        if args.launcher_window is None:
+            print("error: the Linux archive needs the launcher's window: pass --launcher-window <MHForever-window>",
+                  file=sys.stderr)
+            return 2
+        if not args.launcher_window.is_file():
+            print(f"error: missing MHForever-window: {args.launcher_window}", file=sys.stderr)
+            return 2
+        files["MHForever-window"] = args.launcher_window
+        programs.add("MHForever-window")
+        if args.webkit_bundle is not None:
+            webkit = args.webkit_bundle / "lib/webkit"
+            notices = args.webkit_bundle / "licenses/webkitgtk"
+            if not (webkit / "libwebkit2gtk-4.1.so.0").is_file() or not (notices / "README.txt").is_file():
+                print(f"error: {args.webkit_bundle} is not what scripts/bundle_webkit_linux.py writes", file=sys.stderr)
+                return 2
+            for folder in (webkit, notices):
+                for path in sorted(folder.rglob("*")):
+                    if path.is_file():
+                        name = path.relative_to(args.webkit_bundle).as_posix()
+                        files[name] = path
+                        if path.stat().st_mode & 0o111 and not name.endswith(".so") and ".so." not in name:
+                            programs.add(name)  # the helper programs WebKit starts
+    elif args.launcher_window is not None or args.webkit_bundle is not None:
+        print("error: --launcher-window and --webkit-bundle are for the Linux archive", file=sys.stderr)
+        return 2
 
     readme = (ROOT / readme_name).read_text(encoding="utf-8").replace("@VERSION@", args.version)
     folder = f"MHForever-{args.version}"
@@ -211,7 +280,7 @@ def main() -> int:
     else:
         path = args.out / f"{folder}-{suffix}.tar.gz"
         write_tarball(path, folder, readme, files, {launcher_name} | programs)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = archive_sha256(path)
     (args.out / f"{path.name}.sha256").write_text(f"{digest}  {path.name}\n", encoding="utf-8")
     print(f"{path} ({path.stat().st_size / 1e6:.1f} MB)\nsha256 {digest}")
     return 0

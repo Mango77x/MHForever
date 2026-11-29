@@ -1,5 +1,6 @@
 #include "launcher.hpp"
 
+#include "fdx_config.hpp"
 #include "fuc_config.hpp"
 #include "hash.hpp"
 #include "host/keymap.hpp"
@@ -17,6 +18,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <ctime>
 #include <fstream>
 #include <iterator>
@@ -47,6 +49,149 @@ const char *region_name(const CatalogEntry &e) {
     return "Unknown region";
 }
 
+std::string base64_encode(const std::vector<std::uint8_t> &bytes) {
+    constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(4 * ((bytes.size() + 2) / 3));
+    for (std::size_t i = 0; i < bytes.size(); i += 3) {
+        const bool has_second = i + 1 < bytes.size();
+        const bool has_third = i + 2 < bytes.size();
+        const auto first = std::uint32_t(bytes[i]);
+        const auto second = has_second ? std::uint32_t(bytes[i + 1]) : 0;
+        const auto third = has_third ? std::uint32_t(bytes[i + 2]) : 0;
+        out += alphabet[first >> 2];
+        out += alphabet[((first & 3) << 4) | (second >> 4)];
+        out += has_second ? alphabet[((second & 15) << 2) | (third >> 6)] : '=';
+        out += has_third ? alphabet[third & 63] : '=';
+    }
+    return out;
+}
+
+std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view text) {
+    const auto value = [](char c) -> int {
+        if (c >= 'A' && c <= 'Z') return c - 'A';
+        if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+        if (c >= '0' && c <= '9') return c - '0' + 52;
+        if (c == '+') return 62;
+        if (c == '/') return 63;
+        return -1;
+    };
+    std::vector<std::uint8_t> out;
+    out.reserve(text.size() / 4 * 3);
+    std::uint32_t buffer = 0;
+    int bits = 0;
+    for (char c : text) {
+        if (c == '=') break;
+        const int v = value(c);
+        if (v < 0) return std::nullopt;
+        buffer = (buffer << 6) | static_cast<std::uint32_t>(v);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<std::uint8_t>((buffer >> bits) & 0xFF));
+        }
+    }
+    return out;
+}
+
+// A small PNG from the player's own disc, as a bounded data URL for the web UI. Nothing is downloaded or shipped.
+std::string png_data_url(const std::vector<std::uint8_t> &bytes, std::uint32_t max_side) {
+    constexpr std::uint8_t png_header[] = {
+        0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
+    };
+    if (bytes.size() < 33 || !std::equal(std::begin(png_header), std::end(png_header), bytes.begin())) return {};
+    const auto dimension = [&](std::size_t offset) {
+        return (std::uint32_t(bytes[offset]) << 24) | (std::uint32_t(bytes[offset + 1]) << 16) |
+               (std::uint32_t(bytes[offset + 2]) << 8) | std::uint32_t(bytes[offset + 3]);
+    };
+    const auto width = dimension(16), height = dimension(20);
+    if (width == 0 || height == 0 || width > max_side || height > max_side) return {};
+    return "data:image/png;base64," + base64_encode(bytes);
+}
+
+std::string disc_png(psp::IsoImage &image, std::string_view path, std::size_t max_bytes,
+                     std::uint32_t max_side) {
+    const auto entry = image.find(path);
+    if (!entry || entry->size < 33 || entry->size > max_bytes) return {};
+    return png_data_url(image.read_file(*entry, 0, entry->size), max_side);
+}
+
+struct DiscArt {
+    std::string icon; // ICON0.PNG, the small Library-card icon
+};
+
+// Read the small icon in one pass over the image. A missing or broken icon must never stop a copy from working.
+DiscArt disc_art(const fs::path &iso) {
+    DiscArt art;
+    if (iso.empty()) return art;
+    try {
+        psp::IsoImage image(iso);
+        art.icon = disc_png(image, "/PSP_GAME/ICON0.PNG", 256 * 1024, 512);
+    } catch (const std::exception &) {
+    }
+    return art;
+}
+
+std::optional<std::string> image_extension(const std::string &url) {
+    if (url.rfind("data:image/png;base64,", 0) == 0) return ".png";
+    if (url.rfind("data:image/jpeg;base64,", 0) == 0) return ".jpg";
+    return std::nullopt;
+}
+
+// A picture the player uploaded and cropped in the launcher: a bounded data URL, never downloaded or shipped.
+bool valid_image_data_url(const std::string &url, std::size_t max_bytes) {
+    if (url.size() > max_bytes || !image_extension(url)) return false;
+    const auto comma = url.find(',');
+    if (comma == std::string::npos) return false;
+    return std::all_of(url.begin() + static_cast<std::ptrdiff_t>(comma + 1), url.end(), [](char c) {
+        const auto u = static_cast<unsigned char>(c);
+        return std::isalnum(u) || c == '+' || c == '/' || c == '=';
+    });
+}
+
+fs::path art_file(const fs::path &data_dir, const std::string &disc_id, const std::string &kind,
+                  const std::string &extension) {
+    return data_dir / "art" / (disc_id + "-" + kind + extension);
+}
+
+// Writes the player's picture next to launcher.json, so the settings and the UI state stay small.
+bool write_art_file(const fs::path &data_dir, const std::string &disc_id, const std::string &kind,
+                    const std::string &data_url) {
+    const auto extension = image_extension(data_url);
+    if (!extension) return false;
+    const auto comma = data_url.find(',');
+    if (comma == std::string::npos) return false;
+    const auto bytes = base64_decode(std::string_view(data_url).substr(comma + 1));
+    if (!bytes || bytes->empty()) return false;
+    std::error_code ec;
+    fs::create_directories(data_dir / "art", ec);
+    if (ec) return false;
+    const fs::path path = art_file(data_dir, disc_id, kind, *extension);
+    const fs::path tmp = path.string() + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char *>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
+        out.close();
+        if (!out) {
+            fs::remove(tmp, ec);
+            return false;
+        }
+    }
+    std::error_code copy_ec;
+    fs::copy_file(tmp, path, fs::copy_options::overwrite_existing, copy_ec);
+    std::error_code remove_ec;
+    fs::remove(tmp, remove_ec);
+    if (copy_ec) return false;
+    fs::remove(art_file(data_dir, disc_id, kind, *extension == ".png" ? ".jpg" : ".png"), remove_ec);
+    return true;
+}
+
+void remove_art_files(const fs::path &data_dir, const std::string &disc_id, const std::string &kind) {
+    std::error_code ec;
+    fs::remove(art_file(data_dir, disc_id, kind, ".jpg"), ec);
+    fs::remove(art_file(data_dir, disc_id, kind, ".png"), ec);
+}
+
 #if defined(_WIN32)
 constexpr const char *kProgramSuffix = ".exe";
 #else
@@ -67,7 +212,10 @@ std::string game_program_name(const CatalogEntry &e) {
     return name + kProgramSuffix;
 }
 
-// The copy of `game_id` the player chose (launcher.json "selectedDisc"), else the first supported one.
+constexpr const char *kAnyGame = ""; // chosen_copy: whichever game the chosen copy is of
+
+// The copy of `game_id` the player chose (launcher.json "selectedDisc"), else the first supported one. An empty
+// `game_id`: the chosen copy of any game (the one Home, Settings and Play work on).
 const Json *chosen_copy(const Json &data, const std::string &game_id, const CatalogEntry **entry_out) {
     const Json *first = nullptr;
     const CatalogEntry *first_entry = nullptr;
@@ -76,7 +224,7 @@ const Json *chosen_copy(const Json &data, const std::string &game_id, const Cata
         for (const auto &c : catalog()) {
             if (g["discId"].as_string() == c.disc_id) e = &c;
         }
-        if (e == nullptr || game_id != e->game || std::string(e->status) == "planned") continue;
+        if (e == nullptr || (!game_id.empty() && game_id != e->game) || std::string(e->status) == "planned") continue;
         if (g["discId"].as_string() == data["selectedDisc"].as_string()) {
             *entry_out = e;
             return &g;
@@ -92,7 +240,7 @@ const Json *chosen_copy(const Json &data, const std::string &game_id, const Cata
 
 // The launcher's own settings: everything else is kept per copy of a game.
 bool is_launcher_setting(const std::string &key) {
-    return key == "copyImage" || key == "adhocServer" || key == "adhocRoom" || key == "checkUpdates" || key == "friendRelays";
+    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" || key == "adhocServer" || key == "adhocRoom" || key == "checkUpdates" || key == "friendRelays";
 }
 
 // What a copy of a game uses: its own settings, over what the launcher.json "settings" hold (the values every copy started
@@ -129,8 +277,15 @@ Json default_settings() {
     s["scale"] = 4;
     s["fullscreen"] = false;
     s["smoothTextures"] = false;
+    s["packMipmaps"] = false; // texture packs: mip levels made for images that ship none (softer far away, no shimmer)
+    s["anisotropy"] = 16;     // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
+    s["projectedShadows"] = false; // projected shadows from the game's light (the in-game menu changes them too)
+    s["wholeMapShadows"] = true;   // the scenery casts as well as the hunter and monsters
+    s["shadowQuality"] = 0;        // 0 low, 1 medium, 2 high: the size of the shadow map
+    s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
+    s["widescreen"] = false; // the 3D fills a window wider than the PSP's screen (the in-game menu changes it too)
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
     s["smithyBrowse"] = false; // the smithy's lists scroll with the R (materials) or Info panel open
@@ -140,9 +295,13 @@ Json default_settings() {
     s["analogCameraTiltSpeed"] = 100;
     s["mouseCamera"] = false;     // with the analog camera: the mouse turns and tilts it too
     s["mouseCameraSpeed"] = 100;  // its sensitivity in percent: 25..300 in steps of 25
+    s["gatheringAssistance"] = false; // nearby indicators and automatic pickaxe/bug-net selection
+    s["skipIntro"] = false; // start at the title screen, without the start-up logos and the opening movie
     s["hornSongs"] = false; // the hunting horn's songs over the quest HUD
     s["hornSongsPlace"] = "next-to-sheet"; // and where: a place's name, or "custom:X,Y" (overlay/song_panel.hpp)
     s["copyImage"] = false; // keep a copy of the disc image in the data directory
+    s["useCustomArt"] = true; // show the cover and banner the player uploaded for each game; off keeps the drawn scenery
+    s["showGameIcon"] = true; // show the small ICON0 badge on Library cards; off hides it for a cleaner picture
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
@@ -160,6 +319,13 @@ Json default_settings() {
     s["fucLaoEarlyKill"] = false;
     s["fucFullChest"] = false;
     s["fucDrinkBuff"] = false;
+    // Freedom DX's own options, for Freedom DX copies only (fdx_config.hpp); its minimap scale is never offered either.
+    for (const char *key : {"fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer", "fdxFelyneSkills",
+                            "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"})
+        s[key] = false;
+    s["fdxDosBonus"] = 0; // 0 off, 1 with the blue Poogie outfit, 2 the pink one
+    s["fdxFov"] = 95;     // the game's field of view
+    s["fdxCamera"] = 4;   // starting vertical camera position in quests, 1 (lowest) to 5 (highest)
     // Keyboard bindings (docs/07-launcher-ux.md section 5). Values are UI Events codes, so they name the key's
     // position rather than the character printed on it, and they are the same on every keyboard layout.
     const host::KeyBindings defaults;
@@ -272,10 +438,32 @@ Launcher::SavesFolderChange Launcher::set_saves_folder(const fs::path &folder) {
     std::error_code ec;
     const bool same = fs::exists(target, ec) && fs::exists(saves_dir_, ec) && fs::equivalent(target, saves_dir_, ec);
     if (!same) {
-        // A folder inside the current one would be copied into itself.
+        // Players often keep their saves in folders other programs use too (PPSSPP's or RetroArch's, a synced one), so
+        // nothing here may copy what is not the launcher's (issue #151): one folder must not hold the other (a folder
+        // inside the current one would be copied into itself, and a folder around it mixes the two), and only the games'
+        // own folders, named by their disc id, are copied.
         const fs::path from = fs::weakly_canonical(saves_dir_, ec), to = fs::weakly_canonical(target, ec);
-        if (std::mismatch(from.begin(), from.end(), to.begin(), to.end()).first == from.end()) {
+        const auto holds = [](const fs::path &outer, const fs::path &inner) {
+            return std::mismatch(outer.begin(), outer.end(), inner.begin(), inner.end()).first == outer.end();
+        };
+        if (holds(from, to)) {
             result.error = "That folder is inside the current saves folder. Choose one outside it.";
+            return result;
+        }
+        if (holds(to, from)) {
+            result.error = "That folder holds the current saves folder. Choose one that is not around it.";
+            return result;
+        }
+        // A PSP/SAVEDATA folder (PPSSPP's, RetroArch's) holds saves directly, while the launcher's holds one folder per
+        // game with its own PSP/SAVEDATA inside: the two cannot be the same folder.
+        const auto named = [](const fs::path &p, std::string_view name) {
+            const std::string s = platform::to_utf8(p.filename());
+            return std::equal(s.begin(), s.end(), name.begin(), name.end(),
+                              [](char a, char b) { return std::toupper(static_cast<unsigned char>(a)) == b; });
+        };
+        if (named(to, "SAVEDATA") && named(to.parent_path(), "PSP")) {
+            result.error = "That is a PSP/SAVEDATA folder, like PPSSPP's. Choose another folder; to bring saves from there, use "
+                           "Game settings > Saves.";
             return result;
         }
         fs::create_directories(target, ec);
@@ -287,6 +475,7 @@ Launcher::SavesFolderChange Launcher::set_saves_folder(const fs::path &folder) {
             for (const auto &game : fs::directory_iterator(saves_dir_, ec)) {
                 std::error_code item;
                 if (!game.is_directory(item)) continue;
+                if (entry_for(platform::to_utf8(game.path().filename())) == nullptr) continue; // not a game's folder: not ours
                 const fs::path destination = target / game.path().filename();
                 if (fs::exists(destination, item)) continue; // that game already has saves there: they stay as they are
                 fs::copy(game.path(), destination, fs::copy_options::recursive, item);
@@ -397,6 +586,97 @@ bool Launcher::set_texture_pack(const std::string &disc_id, const fs::path &fold
     own["texturePackEnabled"] = true;
     save();
     return true;
+}
+
+namespace {
+
+// A TrueType, OpenType or TrueType collection file, by its first four bytes.
+bool looks_like_font(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    char tag[4] = {};
+    if (!in.read(tag, 4)) return false;
+    const std::string_view t(tag, 4);
+    return t == std::string_view("\0\1\0\0", 4) || t == "true" || t == "OTTO" || t == "ttcf";
+}
+
+} // namespace
+
+bool Launcher::has_fdx_data(const std::string &disc_id) const {
+    std::error_code ec;
+    const fs::path folder = install::game_saves_dir(saves_dir_, disc_id) / "PSP" / "SAVEDATA" / "FDXDAT";
+    return fs::is_regular_file(folder / "EVENT.BIN", ec); // the launcher makes CONFIG.BIN itself; the event quests are the player's
+}
+
+std::string Launcher::set_fdx_data(const std::string &disc_id, const fs::path &folder) {
+    if (disc_id.empty()) return "Add your copy of the game first.";
+    std::error_code ec;
+    // The folder chosen, or an FDXDAT inside it (the unzipped download).
+    fs::path source;
+    for (const fs::path &candidate : {folder, folder / "FDXDAT"}) {
+        if (fs::is_regular_file(candidate / "EVENT.BIN", ec) || fs::is_regular_file(candidate / "CONFIG.BIN", ec)) {
+            source = candidate;
+            break;
+        }
+    }
+    if (source.empty()) return "No FDXDAT folder there. Choose the FDXDAT folder from your Freedom DX download.";
+    const fs::path savedata = install::game_saves_dir(saves_dir_, disc_id) / "PSP" / "SAVEDATA";
+    const fs::path target = savedata / "FDXDAT";
+    const fs::path staged = savedata / ".FDXDAT-incoming";
+    fs::remove_all(staged, ec);
+    fs::create_directories(staged, ec);
+    fs::copy(source, staged, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        fs::remove_all(staged, ec);
+        return "Could not copy the FDXDAT folder: " + ec.message();
+    }
+    fs::remove_all(target, ec);
+    fs::rename(staged, target, ec);
+    if (ec) {
+        fs::remove_all(staged, ec);
+        return "Could not put the FDXDAT folder in place: " + ec.message();
+    }
+    return {};
+}
+
+std::string Launcher::set_text_font(const std::string &disc_id, const fs::path &file) {
+    if (disc_id.empty()) return "Add your copy of the game first.";
+    std::error_code ec;
+    const fs::path folder = data_dir_ / "fonts" / disc_id;
+    if (file.empty()) {
+        std::lock_guard lock(mutex_);
+        Json &own = own_settings(data_, disc_id);
+        own.object().erase("textFont");
+        own.object().erase("textFontName");
+        fs::remove_all(folder, ec);
+        save();
+        return {};
+    }
+    const auto size = fs::file_size(file, ec);
+    if (ec || size == 0 || size > 64ull * 1024 * 1024 || !looks_like_font(file)) {
+        return "That file is not a font. Choose a .ttf or .otf file.";
+    }
+    // Copied, so the game still finds it if the original moves; the copy before goes once the new one is in place.
+    const fs::path staged = data_dir_ / "fonts" / (".incoming-" + disc_id);
+    fs::remove_all(staged, ec);
+    fs::create_directories(staged, ec);
+    const fs::path target_name = file.filename();
+    fs::copy_file(file, staged / target_name, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        fs::remove_all(staged, ec);
+        return "Could not copy the font: " + ec.message();
+    }
+    fs::remove_all(folder, ec);
+    fs::rename(staged, folder, ec);
+    if (ec) {
+        fs::remove_all(staged, ec);
+        return "Could not keep the font: " + ec.message();
+    }
+    std::lock_guard lock(mutex_);
+    Json &own = own_settings(data_, disc_id);
+    own["textFont"] = platform::to_utf8(folder / target_name);
+    own["textFontName"] = platform::to_utf8(target_name);
+    save();
+    return {};
 }
 
 void Launcher::set_texture_pack_enabled(const std::string &disc_id, bool enabled) {
@@ -533,6 +813,8 @@ Launcher::SaveScan Launcher::scan_saves(const std::string &disc_id, const fs::pa
     // picks (its folders carry that release's id), and decrypts them with that release's key.
     std::string wanted = upper_ascii(disc_id);
     const CatalogEntry *entry = entry_for(disc_id);
+    // A patched edition reads the saves of the disc it was made from (Freedom DX: the European release's).
+    if (entry != nullptr && *entry->sfo_disc_id != '\0') wanted = upper_ascii(entry->sfo_disc_id);
     const bool fucomplete = entry != nullptr && std::string_view(entry->edition) == "fuc";
     if (fucomplete) {
         std::lock_guard lock(mutex_);
@@ -688,6 +970,7 @@ void Launcher::load() {
         ss << in.rdbuf();
         if (auto parsed = Json::parse(ss.str()); parsed && parsed->is_object()) data_ = std::move(*parsed);
     }
+    in.close(); // Windows cannot replace the file while it is open when save() runs below.
     if (!data_.is_object()) data_ = Json(Json::Object{});
     bool changed = false;
     const std::string seed_hex = data_["identitySeed"].as_string();
@@ -704,8 +987,46 @@ void Launcher::load() {
     Json settings = default_settings();
     for (const auto &[k, v] : data_["settings"].as_object()) settings[k] = v;
     data_["settings"] = settings;
+    if (data_["settings"].object().erase("useGameImage") != 0) changed = true; // the old automatic-picture switch
     if (!data_["gameSettings"].is_object()) data_["gameSettings"] = Json(Json::Object{});
     if (!data_["games"].is_array()) data_["games"] = Json(Json::Array{});
+    // The cards and Home show the player's own icon; read it once for copies saved before icons existed.
+    // A missing or broken icon just keeps the drawn scenery, and nothing is downloaded.
+    // Covers and banners used to sit in launcher.json as base64; move them to the data folder once.
+    for (auto &game : data_["games"].array()) {
+        if (!game.is_object()) continue;
+        const std::string disc_id = game["discId"].as_string();
+        if (disc_id.empty()) continue;
+        const auto migrate = [&](const char *url_key, const char *kind, const char *has_key, const char *version_key) {
+            const std::string data_url = game[url_key].as_string();
+            if (data_url.empty()) return;
+            const bool valid = valid_image_data_url(data_url, 2 * 1024 * 1024);
+            if (valid && write_art_file(data_dir_, disc_id, kind, data_url)) {
+                game[has_key] = true;
+                game[version_key] = game[version_key].as_number() + 1;
+                game.object().erase(url_key);
+                changed = true;
+            } else if (!valid) {
+                game.object().erase(url_key); // corrupt or unusable legacy data
+                changed = true;
+            }
+        };
+        migrate("coverUrl", "cover", "hasCover", "coverVersion");
+        migrate("bannerUrl", "banner", "hasBanner", "bannerVersion");
+        if (entry_for(disc_id) == nullptr) continue;
+        if (game["picUrl"].is_string()) { // the old automatic PIC1 background: no longer used, drop it to keep launcher.json small
+            game.object().erase("picUrl");
+            changed = true;
+        }
+        if (!game["iconUrl"].as_string().empty()) continue;
+        const std::string iso = game["isoPath"].as_string();
+        if (iso.empty()) continue;
+        const auto art = disc_art(platform::from_utf8(iso));
+        if (!art.icon.empty()) {
+            game["iconUrl"] = art.icon;
+            changed = true;
+        }
+    }
     if (!data_["stats"].is_object()) {
         Json stats;
         stats["secondsPlayed"] = 0;
@@ -777,7 +1098,7 @@ const CatalogEntry *Launcher::entry_for(const std::string &disc_id) const {
 namespace {
 
 // The catalog entry of a disc image whose PARAM.SFO says `sfo_disc_id`, or nullptr.
-const CatalogEntry *identify(const psp::IsoImage &image, const std::string &sfo_disc_id) {
+const CatalogEntry *identify(psp::IsoImage &image, const std::string &sfo_disc_id) {
     // A patched edition (its marker file is on the disc) wins over the plain release with the same disc id.
     const CatalogEntry *plain = nullptr;
     for (const auto &e : catalog()) {
@@ -785,7 +1106,15 @@ const CatalogEntry *identify(const psp::IsoImage &image, const std::string &sfo_
         if (id != sfo_disc_id) continue;
         if (*e.marker_file == '\0') {
             if (plain == nullptr) plain = &e;
-        } else if (image.find(e.marker_file)) {
+        } else if (const auto marker = image.find(e.marker_file)) {
+            // An edition that adds no file of its own (Freedom DX) names the executable, which every disc has: it is
+            // that edition's only when it has the edition's size (the release's is encrypted, and larger).
+            if (std::string_view(e.marker_file) == "/PSP_GAME/SYSDIR/EBOOT.BIN") {
+                if (marker->size != e.encrypted_executable_size) continue;
+                // Two editions of one release can have executables of the same size (Freedom DX's Japanese and
+                // English-translated patches): the hash tells them apart.
+                if (install::sha1_hex(image.read_file(*marker, 0, marker->size)) != e.encrypted_executable_sha1) continue;
+            }
             return &e;
         }
     }
@@ -832,7 +1161,7 @@ Json Launcher::state() {
     s["friends"] = data_["friends"].is_array() ? data_["friends"] : Json(Json::Array{});
     s["blocked"] = data_["blocked"].is_array() ? data_["blocked"] : Json(Json::Array{});
     const CatalogEntry *shown = nullptr;
-    chosen_copy(data_, "mhfu", &shown);
+    chosen_copy(data_, kAnyGame, &shown);
     s["settings"] = settings_for(data_, shown != nullptr ? shown->disc_id : "");
     s["keyDefaults"] = default_settings()["keys"]; // what "Restore defaults" puts back
     s["padDefaults"] = default_settings()["pad"];
@@ -842,6 +1171,7 @@ Json Launcher::state() {
     // The shown copy's texture pack is in its settings; whether it is MHForever's copy of it (removing deletes that).
     const std::string pack = s["settings"]["texturePack"].is_string() ? s["settings"]["texturePack"].as_string() : std::string();
     s["texturePackInstalled"] = shown != nullptr && !pack.empty() && platform::from_utf8(pack) == installed_texture_pack(shown->disc_id);
+    s["fdxData"] = shown != nullptr && has_fdx_data(shown->disc_id); // Freedom DX's folder in the shown copy's saves
     Json games(Json::Array{});
     const CatalogEntry *playable = nullptr;
     for (const auto &g : data_["games"].as_array()) {
@@ -856,12 +1186,21 @@ Json Launcher::state() {
         out["version"] = e->version;
         out["isoPath"] = g["isoPath"];
         out["verification"] = g["verification"];
+        out["iconUrl"] = g["iconUrl"];
+        const std::string disc = e->disc_id;
+        std::error_code art_ec;
+        out["hasCover"] = fs::is_regular_file(art_file(data_dir_, disc, "cover", ".jpg"), art_ec) ||
+                          fs::is_regular_file(art_file(data_dir_, disc, "cover", ".png"), art_ec);
+        out["coverVersion"] = g["coverVersion"].as_number();
+        out["hasBanner"] = fs::is_regular_file(art_file(data_dir_, disc, "banner", ".jpg"), art_ec) ||
+                           fs::is_regular_file(art_file(data_dir_, disc, "banner", ".png"), art_ec);
+        out["bannerVersion"] = g["bannerVersion"].as_number();
         out["supported"] = std::string(e->status) != "planned";
         games.array().push_back(out);
     }
     s["games"] = games;
     // Home, Settings and Play work on one copy of the game: the one the player chose, else the first playable.
-    chosen_copy(data_, "mhfu", &playable);
+    chosen_copy(data_, kAnyGame, &playable);
     s["selectedDisc"] = playable != nullptr ? std::string(playable->disc_id) : std::string();
     Json exe;
     const fs::path found = playable ? find_executable(*playable) : fs::path{};
@@ -898,9 +1237,11 @@ void Launcher::import_game_controls() {
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
-                static constexpr std::string_view kGameOptions[] = {"trueWeaponValues", "fastSupplyBox", "analogCamera",
+                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "trueWeaponValues", "fastSupplyBox", "analogCamera",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
-                                                                    "mouseCamera", "mouseCameraSpeed"};
+                                                                    "mouseCamera", "mouseCameraSpeed", "packMipmaps", "anisotropy",
+                                                                    "projectedShadows", "wholeMapShadows", "shadowQuality",
+                                                                    "shadowDarkness", "widescreen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
                 int value = 0;
@@ -931,7 +1272,7 @@ void Launcher::import_game_controls() {
     {
         std::lock_guard lock(mutex_);
         const CatalogEntry *entry = nullptr;
-        chosen_copy(data_, "mhfu", &entry);
+        chosen_copy(data_, kAnyGame, &entry);
         // The game that wrote the file is the one that was started, even if the Library shows another copy by now.
         apply_settings(!launched_disc_.empty() ? launched_disc_ : (entry != nullptr ? std::string(entry->disc_id) : std::string()), partial);
     }
@@ -941,8 +1282,57 @@ void Launcher::import_game_controls() {
 void Launcher::set_settings(const Json &partial) {
     std::lock_guard lock(mutex_);
     const CatalogEntry *entry = nullptr;
-    chosen_copy(data_, "mhfu", &entry);
+    chosen_copy(data_, kAnyGame, &entry);
     apply_settings(entry != nullptr ? entry->disc_id : "", partial);
+}
+
+// A cover for the Library card or a banner for Home, cropped by the player in the launcher. Empty clears it.
+// The picture lives next to launcher.json; the settings only keep a small has/version pair.
+void Launcher::set_game_art(const std::string &disc_id, const std::string &kind, const std::string &data_url) {
+    std::lock_guard lock(mutex_);
+    if (kind != "cover" && kind != "banner") return;
+    for (auto &game : data_["games"].array()) {
+        if (!game.is_object() || game["discId"].as_string() != disc_id) continue;
+        const char *has_key = kind == "cover" ? "hasCover" : "hasBanner";
+        const char *version_key = kind == "cover" ? "coverVersion" : "bannerVersion";
+        if (data_url.empty()) {
+            remove_art_files(data_dir_, disc_id, kind);
+            game[has_key] = false;
+        } else {
+            if (!valid_image_data_url(data_url, 2 * 1024 * 1024)) return;
+            if (!write_art_file(data_dir_, disc_id, kind, data_url)) return;
+            game[has_key] = true;
+        }
+        game[version_key] = game[version_key].as_number() + 1;
+        game.object().erase(kind == "cover" ? "coverUrl" : "bannerUrl");
+        save();
+        return;
+    }
+}
+
+// The player's own cover/banner, read from the data folder on demand so the UI state does not carry the image.
+std::string Launcher::game_art(const std::string &disc_id, const std::string &kind) {
+    std::lock_guard lock(mutex_);
+    if (kind != "cover" && kind != "banner") return {};
+    for (const auto &game : data_["games"].as_array()) {
+        if (!game.is_object() || game["discId"].as_string() != disc_id) continue;
+        for (const std::string extension : {".jpg", ".png"}) {
+            const fs::path path = art_file(data_dir_, disc_id, kind, extension);
+            std::error_code ec;
+            if (!fs::is_regular_file(path, ec)) continue;
+            const auto size = fs::file_size(path, ec);
+            if (ec || size == 0 || size > 2 * 1024 * 1024) return {};
+            std::ifstream in(path, std::ios::binary);
+            if (!in) return {};
+            std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+            in.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            if (!in) return {};
+            return "data:image/" + std::string(extension == ".png" ? "png" : "jpeg") + ";base64," +
+                   base64_encode(bytes);
+        }
+        return {};
+    }
+    return {};
 }
 
 // A room code as the game takes it: 8 characters of Crockford base32, "K7QF-29XM" -> "K7QF29XM" (O reads as 0, I and L
@@ -981,6 +1371,9 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         own = &all[disc_id];
     }
     Json &s = own != nullptr ? *own : launcher_settings;
+    // A launcher-wide choice, not a per-copy one: both cards and Home follow it.
+    if (partial["useCustomArt"].is_bool()) launcher_settings["useCustomArt"] = partial["useCustomArt"];
+    if (partial["showGameIcon"].is_bool()) launcher_settings["showGameIcon"] = partial["showGameIcon"];
     const auto num = [&](const char *key, double lo, double hi) {
         if (partial[key].is_number()) s[key] = std::clamp(std::round(partial[key].as_number()), lo, hi);
     };
@@ -990,6 +1383,8 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     num("musicVolume", 0, 100);
     num("sfxVolume", 0, 100);
+    num("shadowQuality", 0, 2);
+    num("shadowDarkness", 0, 100);
     if (partial["hudSize"].is_number()) { // the in-game menu's steps: 50, 60, ... 100
         s["hudSize"] = std::clamp(std::round(partial["hudSize"].as_number() / 10.0), 5.0, 10.0) * 10.0;
     }
@@ -999,12 +1394,20 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     if (partial["mouseCameraSpeed"].is_number()) { // 25, 50, ... 300
         s["mouseCameraSpeed"] = std::clamp(std::round(partial["mouseCameraSpeed"].as_number() / 25.0), 1.0, 12.0) * 25.0;
     }
-    for (const char *key : {"fullscreen", "smoothTextures", "trueWeaponValues", "fastSupplyBox", "smithyBrowse", "smithyLayout",
-                            "analogCamera", "mouseCamera", "hornSongs", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
-                            "fucDrinkBuff"}) {
+    if (partial["anisotropy"].is_number()) { // 1 (off), 2, 4, 8 or 16: the nearest power of two
+        const double level = std::clamp(partial["anisotropy"].as_number(), 1.0, 16.0);
+        s["anisotropy"] = std::exp2(std::round(std::log2(level)));
+    }
+    for (const char *key : {"fullscreen", "smoothTextures", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "trueWeaponValues", "fastSupplyBox", "smithyBrowse", "smithyLayout",
+                            "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
+                            "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
+                            "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
         if (partial[key].is_bool()) s[key] = partial[key];
     }
     num("fucCamera", 1, 5);
+    num("fdxDosBonus", 0, 2);
+    num("fdxFov", 0, 255);
+    num("fdxCamera", 1, 5);
     for (const auto &[key, names] : {std::pair{"fucSaveRegion", std::vector<const char *>(fuc::kSaveRegions.begin(), fuc::kSaveRegions.end())},
                                      std::pair{"fucFov", std::vector<const char *>(fuc::kFieldsOfView.begin(), fuc::kFieldsOfView.end())}}) {
         if (!partial[key].is_string()) continue;
@@ -1235,6 +1638,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
             stored_iso = installed.image;
         }
     }
+    const auto art = disc_art(iso);
     {
         std::lock_guard lock(mutex_);
         auto &games = data_["games"].array();
@@ -1245,6 +1649,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         g["discId"] = entry->disc_id;
         g["isoPath"] = platform::to_utf8(fs::weakly_canonical(stored_iso, ec));
         g["verification"] = verification;
+        if (!art.icon.empty()) g["iconUrl"] = art.icon;
         games.insert(games.begin(), g);
         save();
     }
@@ -1279,6 +1684,8 @@ void Launcher::remove_game(const std::string &id) {
     for (const auto &disc_id : removed) {
         std::error_code ec;
         fs::remove_all(install::game_dir(data_dir_, disc_id), ec); // only our own folder; never the player's image
+        remove_art_files(data_dir_, disc_id, "cover");
+        remove_art_files(data_dir_, disc_id, "banner");
     }
     save();
 }
@@ -1346,6 +1753,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--language");
         plan.args.push_back(language);
     }
+    if (s["widescreen"].as_bool()) plan.args.push_back("--widescreen");
     if (s["hudSize"].is_number() && s["hudSize"].as_number() < 100) {
         plan.args.push_back("--hud-size");
         plan.args.push_back(num("hudSize"));
@@ -1372,6 +1780,25 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
             plan.error = problem;
             return plan;
         }
+    } else if (std::string_view(entry->edition).starts_with("fdx")) { // Freedom DX: fdx, fdx-us, fdx-jp, fdx-en
+        // Freedom DX reads its options from FDXDAT on the memory stick at every start: they are written there now.
+        fdx::Options options;
+        options.hold_to_gather = s["fdxHoldToGather"].as_bool();
+        options.true_raw = s["fdxTrueRaw"].as_bool();
+        options.lao_early_kill = s["fdxLaoEarlyKill"].as_bool();
+        options.sns_debuff = s["fdxSnsDebuff"].as_bool();
+        options.file_replacer = s["fdxFileReplacer"].as_bool();
+        options.felyne_skills = s["fdxFelyneSkills"].as_bool();
+        options.drink_buff = s["fdxDrinkBuff"].as_bool();
+        options.dos_bonus = s["fdxDosBonus"].is_number() ? static_cast<int>(s["fdxDosBonus"].as_number()) : 0;
+        options.instant_supply = s["fdxInstantSupply"].as_bool();
+        options.fov = s["fdxFov"].is_number() ? static_cast<int>(s["fdxFov"].as_number()) : 95;
+        options.camera = s["fdxCamera"].is_number() ? static_cast<int>(s["fdxCamera"].as_number()) - 1 : 3;
+        options.offline_treasure = s["fdxOfflineTreasure"].as_bool();
+        if (const std::string problem = fdx::prepare(stick, options); !problem.empty()) {
+            plan.error = problem;
+            return plan;
+        }
     } else if (s["trueWeaponValues"].as_bool()) {
         plan.args.push_back("--true-weapon-values");
     }
@@ -1394,6 +1821,11 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--mouse-camera-speed");
         plan.args.push_back(num("mouseCameraSpeed"));
     }
+    if (std::string_view(entry->game) == "mhfu" && s["skipIntro"].as_bool()) plan.args.push_back("--skip-intro");
+    if (std::string_view(entry->game) == "mhfu" && s["gatheringAssistance"].as_bool()) {
+        plan.args.push_back("--gathering-indicators");
+        plan.args.push_back("--auto-gathering-tools");
+    }
     if (s["hornSongs"].as_bool()) plan.args.push_back("--horn-songs");
     if (s["hornSongsPlace"].is_string()) { // even with the songs off: the in-game menu can turn them on while playing
         plan.args.push_back("--horn-songs-place");
@@ -1406,7 +1838,31 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         if (!pack.empty() && fs::is_directory(platform::from_utf8(pack), pack_ec)) {
             plan.args.push_back("--texture-pack");
             plan.args.push_back(pack);
+            if (s["packMipmaps"].as_bool()) plan.args.push_back("--pack-mipmaps");
+            if (s["anisotropy"].is_number() && s["anisotropy"].as_number() != 16) {
+                plan.args.push_back("--anisotropy");
+                plan.args.push_back(num("anisotropy"));
+            }
         }
+    }
+    if (s["textFont"].is_string() && !s["textFont"].as_string().empty()) {
+        // The player's font, while its copy in the data folder is there.
+        std::error_code font_ec;
+        if (fs::is_regular_file(platform::from_utf8(s["textFont"].as_string()), font_ec)) {
+            plan.args.push_back("--font");
+            plan.args.push_back(s["textFont"].as_string());
+        }
+    }
+    // The shadows' settings travel even while they are off, so that turning them on in the game's menu finds them.
+    if (s["projectedShadows"].as_bool()) plan.args.push_back("--projected-shadows");
+    if (!s["wholeMapShadows"].as_bool(true)) plan.args.push_back("--no-whole-map-shadows");
+    if (s["shadowQuality"].is_number() && s["shadowQuality"].as_number() != 0) {
+        plan.args.push_back("--shadow-quality");
+        plan.args.push_back(num("shadowQuality"));
+    }
+    if (s["shadowDarkness"].is_number() && s["shadowDarkness"].as_number() != 50) {
+        plan.args.push_back("--shadow-darkness");
+        plan.args.push_back(num("shadowDarkness"));
     }
     if (s["fps"].as_number() > 30) {
         plan.args.push_back("--fps");
