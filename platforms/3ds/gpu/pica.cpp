@@ -329,7 +329,7 @@ void Pica::draw(bool indexed) {
         job->loaders.clear();
         job->distinct.clear();
         job->shaded.clear();
-        job->vertices.clear();
+        // vertices keeps its size: a draw that shades as many writes every one, so nothing needs clearing.
         job->faulted = false;
         job->waiting = 0;
     }
@@ -412,6 +412,7 @@ void Pica::draw(bool indexed) {
     if (geometry) {
         gs_.decode();
         job->shaded.resize(job->distinct.size());
+        job->vertices.clear(); // the geometry shader's triangles are added to it
         job->gs = gs_;
     } else {
         job->vertices.resize(job->distinct.size());

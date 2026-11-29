@@ -432,8 +432,13 @@ struct PicaGl::Impl {
             return {program, flip_location};
         }
         const VariantKey key = variant_key(b);
+        if (last_variant.program != 0 && std::memcmp(&key, &last_key, sizeof key) == 0) { // most draws follow one like them
+            return last_variant;
+        }
+        last_key = key;
         const std::uint64_t hash = XXH3_64bits(&key, sizeof key);
         if (const auto found = variants.find(hash); found != variants.end()) {
+            last_variant = found->second;
             return found->second;
         }
         Variant v{program, flip_location};
@@ -446,6 +451,7 @@ struct PicaGl::Impl {
             v = {program, flip_location};
         }
         variants.emplace(hash, v);
+        last_variant = v;
         return v;
     }
 
@@ -1396,6 +1402,8 @@ struct PicaGl::Impl {
     bool timers_on = std::getenv("MHF_GL_STATS") != nullptr;
     std::string window_dump;
     std::unordered_map<std::uint64_t, Variant> variants;
+    VariantKey last_key{};
+    Variant last_variant{};
     bool variants_off{};
     GLuint used_program{}; // the fragment program bound last, so a draw with the same one binds nothing
     std::array<GLuint, 3> samplers_gl{};
