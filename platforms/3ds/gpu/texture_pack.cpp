@@ -156,6 +156,35 @@ std::uint64_t TexturePack::hash(const std::uint8_t* data, std::size_t bytes) {
     return Common::CityHash64(reinterpret_cast<const char*>(data), bytes);
 }
 
+std::uint64_t TexturePack::old_hash(const std::uint8_t* data, std::uint32_t format, std::uint32_t width, std::uint32_t height, const std::uint8_t* rgba) {
+    static constexpr std::uint32_t kBytes[5] = {4, 3, 2, 2, 2}; // RGBA8, RGB8, RGB5A1, RGB565, RGBA4
+    if (format < 5) {
+        // Azahar's decode without conversion: each pixel's own bytes, out of the 8 x 8 tiles, the bottom row first.
+        static constexpr std::uint32_t xs[8] = {0x00, 0x01, 0x04, 0x05, 0x10, 0x11, 0x14, 0x15};
+        static constexpr std::uint32_t ys[8] = {0x00, 0x02, 0x08, 0x0A, 0x20, 0x22, 0x28, 0x2A};
+        const std::uint32_t bpp = kBytes[format];
+        std::vector<std::uint8_t> out(static_cast<std::size_t>(width) * height * bpp);
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const std::uint32_t ty = height - 1 - y;
+            for (std::uint32_t x = 0; x < width; ++x) {
+                const std::uint32_t at = ((ty / 8) * (width / 8) + x / 8) * 64 + xs[x & 7] + ys[ty & 7];
+                std::memcpy(out.data() + (static_cast<std::size_t>(y) * width + x) * bpp, data + static_cast<std::size_t>(at) * bpp, bpp);
+            }
+        }
+        return Common::CityHash64(reinterpret_cast<const char*>(out.data()), out.size());
+    }
+    const std::size_t size = static_cast<std::size_t>(width) * height * 4;
+    if (format != 6) return Common::CityHash64(reinterpret_cast<const char*>(rgba), size);
+    // HILO8: Azahar reads it as (first byte's partner, first byte, 0, 255) where the GPU here has (0, ..., ...).
+    std::vector<std::uint8_t> out(rgba, rgba + size);
+    for (std::size_t i = 0; i < size; i += 4) {
+        out[i] = rgba[i + 1];
+        out[i + 1] = rgba[i + 2];
+        out[i + 2] = 0;
+    }
+    return Common::CityHash64(reinterpret_cast<const char*>(out.data()), out.size());
+}
+
 std::unique_ptr<TexturePack> TexturePack::open(const std::filesystem::path& folder, std::string& message) {
     std::error_code error;
     if (!std::filesystem::is_directory(folder, error)) {
@@ -193,11 +222,8 @@ std::unique_ptr<TexturePack> TexturePack::open(const std::filesystem::path& fold
             }
         }
     }
-    if (!new_hash) {
-        message = has_config ? "the texture pack takes Azahar's old hashes (use_new_hash false), which are not read yet"
-                             : "the texture pack has no pack.json: Azahar reads it with its old hashes, which are not read yet";
-        return nullptr;
-    }
+    pack->new_hash_ = new_hash;
+    if (!has_config) pack->skip_mipmap_ = true; // Azahar's defaults without one
     std::size_t skipped = 0;
     for (auto it = std::filesystem::recursive_directory_iterator(folder, std::filesystem::directory_options::skip_permission_denied, error);
          !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
@@ -228,7 +254,7 @@ std::unique_ptr<TexturePack> TexturePack::open(const std::filesystem::path& fold
         message = "no texture in the pack at " + folder.string() + (skipped != 0 ? " (its DDS and KTX images are not read yet)" : "");
         return nullptr;
     }
-    message = "texture pack: " + std::to_string(pack->files_.size()) + " textures from " + folder.string() +
+    message = "texture pack: " + std::to_string(pack->files_.size()) + " textures from " + folder.string() + (new_hash ? "" : " (old hashes)") +
               (skipped != 0 ? ", " + std::to_string(skipped) + " DDS or KTX images left out" : "");
     pack->worker_ = std::thread([p = pack.get()] { p->work(); });
     return pack;
@@ -291,12 +317,13 @@ void TexturePack::work() {
     }
 }
 
-TextureDump::TextureDump(std::filesystem::path folder) : folder_(std::move(folder)) {
+TextureDump::TextureDump(std::filesystem::path folder, bool old_hash) : folder_(std::move(folder)), old_hash_(old_hash) {
     std::error_code error;
     std::filesystem::create_directories(folder_, error);
     if (!std::filesystem::exists(folder_ / "pack.json", error)) {
         std::ofstream(folder_ / "pack.json") << "{\n    \"author\": \"\",\n    \"version\": \"1.0.0\",\n    \"description\": \"\",\n    \"options\": {\n"
-                                                "        \"skip_mipmap\": false,\n        \"flip_png_files\": true,\n        \"use_new_hash\": true\n    }\n}\n";
+                                                "        \"skip_mipmap\": false,\n        \"flip_png_files\": true,\n        \"use_new_hash\": "
+                                             << (old_hash_ ? "false" : "true") << "\n    }\n}\n";
     }
 }
 

@@ -329,7 +329,8 @@ int main(int argc, char** argv) {
                 gl->set_texture_pack(texture_pack.get());
             }
             if (!dump_textures_path.empty()) {
-                texture_dump = std::make_unique<mhf::ctr::TextureDump>(dump_textures_path);
+                // MHF_DUMP_OLD_HASH=1 names them by Azahar's old hashes (developers).
+                texture_dump = std::make_unique<mhf::ctr::TextureDump>(dump_textures_path, std::getenv("MHF_DUMP_OLD_HASH") != nullptr);
                 gl->set_texture_dump(texture_dump.get());
             }
         }

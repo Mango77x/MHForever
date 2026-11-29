@@ -39,6 +39,12 @@ public:
 
     // Azahar's name for a texture: CityHash64 of its bytes as the console holds them (one level).
     static std::uint64_t hash(const std::uint8_t* data, std::size_t bytes);
+    // Azahar's old name for it (packs whose pack.json says "use_new_hash": false, or has none): CityHash64 of its
+    // pixels in OpenGL's row order, the colour formats (0 to 4) as their own bytes, the others as RGBA. `rgba` is the
+    // texture decoded as the GPU decodes it (Pica::decode_texture).
+    static std::uint64_t old_hash(const std::uint8_t* data, std::uint32_t format, std::uint32_t width, std::uint32_t height, const std::uint8_t* rgba);
+    // Which of the two this pack's names are.
+    [[nodiscard]] bool new_hash() const { return new_hash_; }
 
     [[nodiscard]] bool has(std::uint64_t hash) const { return files_.find(hash) != files_.end(); }
     // The replacement for `hash` once it has loaded; the first ask starts loading it. Null meanwhile, and for good when
@@ -52,6 +58,7 @@ private:
     void work();
 
     std::unordered_map<std::uint64_t, std::filesystem::path> files_;
+    bool new_hash_{true};
     bool flip_{true};
     bool skip_mipmap_{};
 
@@ -71,12 +78,15 @@ private:
 // Writes the textures a title uploads as PNG files named as Azahar names them, each once.
 class TextureDump {
 public:
-    explicit TextureDump(std::filesystem::path folder);
+    // `old_hash` names them by Azahar's old hashes (and says so in the pack.json it writes).
+    explicit TextureDump(std::filesystem::path folder, bool old_hash = false);
+    [[nodiscard]] bool old_hash() const { return old_hash_; }
     // `rgba` in OpenGL's order (the bottom row first), as decoded.
     void write(std::uint64_t hash, std::uint32_t width, std::uint32_t height, std::uint32_t format, std::uint32_t level, const std::uint8_t* rgba);
 
 private:
     std::filesystem::path folder_;
+    bool old_hash_{};
     std::unordered_map<std::uint64_t, bool> written_;
 };
 

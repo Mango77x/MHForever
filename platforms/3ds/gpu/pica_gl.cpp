@@ -1130,14 +1130,20 @@ struct PicaGl::Impl {
         }
         t.waiting = false;
         if (pack != nullptr || texture_dump != nullptr) {
-            // Azahar's name for the texture: CityHash64 of its first level's bytes.
+            // Azahar's name for the texture: CityHash64 of its first level's bytes, or of its pixels for a pack made
+            // with Azahar's old hashes.
             const std::size_t first = static_cast<std::size_t>(width) * height * Pica::texture_bits(format) / 8;
-            const std::uint64_t name = TexturePack::hash(data, std::min(first, bytes));
-            if (texture_dump != nullptr) {
-                std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * height * 4);
+            std::uint64_t name = TexturePack::hash(data, std::min(first, bytes));
+            std::vector<std::uint8_t> rgba;
+            if (texture_dump != nullptr || (pack != nullptr && !pack->new_hash())) {
+                rgba.resize(static_cast<std::size_t>(width) * height * 4);
                 Pica::decode_texture(data, format, width, height, rgba.data());
-                texture_dump->write(name, width, height, format, 0, rgba.data());
             }
+            if (texture_dump != nullptr) {
+                const std::uint64_t dumped = texture_dump->old_hash() && first <= bytes ? TexturePack::old_hash(data, format, width, height, rgba.data()) : name;
+                texture_dump->write(dumped, width, height, format, 0, rgba.data());
+            }
+            if (pack != nullptr && !pack->new_hash() && first <= bytes) name = TexturePack::old_hash(data, format, width, height, rgba.data());
             if (pack != nullptr && pack->has(name)) {
                 if (const auto image = pack->get(name)) {
                     use_replacement(t, *image, levels);
