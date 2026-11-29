@@ -50,7 +50,7 @@ namespace {
     X(DepthMask) X(Disable) X(DrawArrays) X(DrawElementsBaseVertex) X(Enable) X(EnableVertexAttribArray)                    \
     X(FramebufferTexture2D) X(FrontFace) X(GenBuffers) X(GenFramebuffers) X(GenSamplers) X(GenTextures) X(GenVertexArrays)  \
     X(GetIntegerv) X(GetProgramInfoLog) X(GetProgramiv) X(GetShaderInfoLog) X(GetShaderiv) X(GetString)                     \
-    X(GetUniformBlockIndex) X(GetUniformLocation) X(LinkProgram) X(LogicOp) X(PixelStorei) X(ReadBuffer) X(ReadPixels)      \
+    X(GetStringi) X(GetUniformBlockIndex) X(GetUniformLocation) X(LinkProgram) X(LogicOp) X(PixelStorei) X(ReadBuffer) X(ReadPixels)      \
     X(SamplerParameterf) X(SamplerParameterfv) X(SamplerParameteri) X(ShaderSource) X(StencilFunc) X(StencilMask)           \
     X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform4f) X(UniformBlockBinding)           \
     X(UseProgram) X(VertexAttribPointer) X(Viewport) X(GenQueries) X(BeginQuery) X(EndQuery) X(GetQueryObjectui64v)       \
@@ -328,6 +328,22 @@ struct PicaGl::Impl {
         std::printf("OpenGL: %s\n", reinterpret_cast<const char*>(gl.GetString(GL_RENDERER)));
 
         program = link(gl_shaders::kVertex, gl_shaders::kFragment);
+        vertex_shader = compile(GL_VERTEX_SHADER, gl_shaders::kVertex);
+        GLint extensions = 0;
+        gl.GetIntegerv(GL_NUM_EXTENSIONS, &extensions);
+        for (GLint i = 0; i < extensions; ++i) {
+            const auto* name = reinterpret_cast<const char*>(gl.GetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+            if (name != nullptr && (std::strcmp(name, "GL_KHR_parallel_shader_compile") == 0 || std::strcmp(name, "GL_ARB_parallel_shader_compile") == 0)) {
+                parallel_compile = true;
+            }
+        }
+        if (parallel_compile) {
+            using Threads = void(APIENTRY*)(GLuint);
+            auto threads = reinterpret_cast<Threads>(SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsKHR"));
+            if (threads == nullptr) threads = reinterpret_cast<Threads>(SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsARB"));
+            if (threads != nullptr) threads(0xFFFFFFFFu); // as many as the driver likes
+        }
+        std::printf("OpenGL: shader variants compiled %s\n", parallel_compile ? "in the background" : "on the drawing thread");
         present_program = link(gl_shaders::kPresentVertex, gl_shaders::kPresentFragment);
         gl.UseProgram(program);
         const char* samplers[5] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex"};
@@ -425,9 +441,14 @@ struct PicaGl::Impl {
     // The fragment shader made for one configuration: the settings that choose what the shader does become constants,
     // and the driver's compiler keeps only the paths they take. The general shader, which reads them from the block, is
     // what a draw uses if a variant cannot be made.
+    //
+    // A variant is made on the context's thread while draws go on: until its program is linked, the general shader draws
+    // what would use it, the same picture at a higher cost to the graphics card, and nothing waits for the compiler.
+    // MHF_SHADERS_WAIT=1 waits for each one instead, so that runs compare to the pixel (developers).
     struct Variant {
         GLuint program{};
         GLint flip{};
+        int state{}; // 0 being compiled, 1 ready, 2 failed: the general shader draws it
     };
 
     static std::string glsl_float(float v) {
@@ -503,6 +524,9 @@ struct PicaGl::Impl {
         rename("vec4 lookups[7];", "vec4 u_lookups[7];");
         rename("ivec4 proc_config;", "ivec4 u_proc_config;");
         std::string c = "#define VARIANT 1\n";
+        if (const char* salt = std::getenv("MHF_SHADER_SALT")) { // a source the driver has not seen: its cache cannot help (developers)
+            c += std::string("// ") + salt + "\n";
+        }
         const auto ivec4_array = [&c](const char* name, const Int4* v, int n) {
             c += std::string("const ivec4 ") + name + "[" + std::to_string(n) + "] = ivec4[" + std::to_string(n) + "](";
             for (int i = 0; i < n; ++i) c += (i != 0 ? "," : "") + glsl_ivec4(v[i]);
@@ -537,12 +561,13 @@ struct PicaGl::Impl {
         return gl.GetUniformLocation(p, "u_flip");
     }
 
-    Variant variant_for(const FragmentBlock& b) {
+    // The number of the variant a draw's values call for, -1 for the general shader. A new one starts compiling.
+    int variant_for(const FragmentBlock& b) {
         if (variants_off) {
-            return {program, flip_location};
+            return -1;
         }
         const VariantKey key = variant_key(b);
-        if (last_variant.program != 0 && std::memcmp(&key, &last_key, sizeof key) == 0) { // most draws follow one like them
+        if (last_variant >= 0 && std::memcmp(&key, &last_key, sizeof key) == 0) { // most draws follow one like them
             return last_variant;
         }
         last_key = key;
@@ -551,22 +576,71 @@ struct PicaGl::Impl {
             last_variant = found->second;
             return found->second;
         }
-        Variant v{program, flip_location};
+        int id = -1;
         try {
             const std::string source = variant_source(key);
-            const auto began = std::chrono::steady_clock::now();
-            sync([&] {
-                v.program = link(gl_shaders::kVertex, source.c_str());
-                v.flip = prepare_program(v.program);
-            });
-            stats.compile_us += static_cast<std::size_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
+            id = static_cast<int>(variants.size());
+            char* text = static_cast<char*>(work->room(source.size() + 1));
+            std::memcpy(text, source.c_str(), source.size() + 1);
+            Impl* self = this;
+            work->post([self, id, text] { self->start_variant(id, text); });
         } catch (const std::exception& e) {
             std::fprintf(stderr, "shader variant failed, the general shader draws it: %s\n", e.what());
-            v = {program, flip_location};
+            id = -1;
         }
-        variants.emplace(hash, v);
-        last_variant = v;
-        return v;
+        variants.emplace(hash, id);
+        last_variant = id;
+        return id;
+    }
+
+    // On the context's thread: the variant's program starts linking, in the background where the driver can.
+    void start_variant(int id, const char* source) {
+        if (programs.size() <= static_cast<std::size_t>(id)) {
+            programs.resize(static_cast<std::size_t>(id) + 1);
+        }
+        Variant& v = programs[static_cast<std::size_t>(id)];
+        const GLuint fragment = gl.CreateShader(GL_FRAGMENT_SHADER);
+        gl.ShaderSource(fragment, 1, &source, nullptr);
+        gl.CompileShader(fragment);
+        v.program = gl.CreateProgram();
+        gl.AttachShader(v.program, vertex_shader);
+        gl.AttachShader(v.program, fragment);
+        gl.LinkProgram(v.program);
+        gl.DeleteShader(fragment); // goes with the program
+        v.state = 0;
+    }
+
+    // On the context's thread: the program a draw uses, and where its flip goes.
+    std::pair<GLuint, GLint> program_for(int id) {
+        if (id < 0 || static_cast<std::size_t>(id) >= programs.size()) {
+            return {program, flip_location};
+        }
+        Variant& v = programs[static_cast<std::size_t>(id)];
+        if (v.state == 0) {
+            GLint done = 1;
+            if (parallel_compile && !wait_for_shaders) {
+                gl.GetProgramiv(v.program, 0x91B1, &done); // COMPLETION_STATUS_KHR: asking does not wait
+            }
+            if (done != 0) {
+                GLint good = 0;
+                gl.GetProgramiv(v.program, GL_LINK_STATUS, &good);
+                if (good == 0) {
+                    std::string log(4096, '\0');
+                    gl.GetProgramInfoLog(v.program, static_cast<GLsizei>(log.size()), nullptr, log.data());
+                    std::fprintf(stderr, "shader variant failed, the general shader draws it: %s\n", log.c_str());
+                    gl.DeleteProgram(v.program);
+                    v.state = 2;
+                } else {
+                    v.flip = prepare_program(v.program);
+                    bound_program = v.program;
+                    v.state = 1;
+                }
+            }
+        }
+        if (v.state == 1) {
+            return {v.program, v.flip};
+        }
+        return {program, flip_location};
     }
 
     GLuint link(const char* vertex, const char* fragment) {
@@ -1150,10 +1224,18 @@ struct PicaGl::Impl {
         std::size_t count;
         std::uint32_t topology;
         bool lit;
+        int variant;
+        float flip;
     };
 
     // On the context's thread: a draw's values, triangles and vertices into the rings, and the draw.
     void draw_now(const DrawPacket& p) {
+        const auto [use, flip_at] = program_for(p.variant);
+        if (use != bound_program) {
+            gl.UseProgram(use);
+            bound_program = use;
+        }
+        gl.Uniform1f(flip_at, p.flip);
         if (uniform_at + uniform_stride > kUniformRing) {
             gl.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer);
             gl.BufferData(GL_UNIFORM_BUFFER, kUniformRing, nullptr, GL_STREAM_DRAW);
@@ -1381,12 +1463,7 @@ struct PicaGl::Impl {
         // The shader's values.
         std::memset(&block, 0, sizeof block);
         fill_block(input, block, lit, lighting, units_on);
-        const Variant variant = variant_for(block);
-        if (variant.program != used_program) {
-            gx.UseProgram(variant.program);
-            used_program = variant.program;
-        }
-        gx.Uniform1f(variant.flip, flip ? -1.0f : 1.0f);
+        const int variant = variant_for(block);
 
         // The values, the vertices and their order go to the context's thread in one piece, where the triangles are
         // made and drawn (draw_now).
@@ -1404,15 +1481,17 @@ struct PicaGl::Impl {
         packet->count = count;
         packet->topology = topology;
         packet->lit = lit;
+        packet->variant = variant;
+        packet->flip = flip ? -1.0f : 1.0f;
         Impl* self = this;
         work->post([self, packet] { self->draw_now(*packet); });
         ++stats.draws;
         if (timing_draws) {
             char note[200];
-            std::snprintf(note, sizeof note, "draw: %zu indices, %zu vertices, viewport %.0fx%.0f into %ux%u format %u%s, %s, textures %u, %s, program %u",
+            std::snprintf(note, sizeof note, "draw: %zu indices, %zu vertices, viewport %.0fx%.0f into %ux%u format %u%s, %s, textures %u, %s, variant %d",
                           triangles * 3, vertex_count, static_cast<double>(vw), static_cast<double>(vh), color.width, color.height, color.format,
                           depth != nullptr ? " with depth" : "", lit ? "lit" : "unlit", units_on,
-                          (regs[kColorOperation] & 0x100) != 0 ? "blended" : logic != 3 ? "logic op" : "opaque", variant.program);
+                          (regs[kColorOperation] & 0x100) != 0 ? "blended" : logic != 3 ? "logic op" : "opaque", variant);
             mark(note);
         }
         work->submit_some();
@@ -1477,7 +1556,6 @@ struct PicaGl::Impl {
 
     void present(const PicaGl::Screen& top, const PicaGl::Screen& bottom, const ScreenPlacement& placement) {
         bound_key = {};
-        used_program = 0;
         ++presents_seen;
         if (timing_draws) report_draw_times();
         if (draw_times_at != 0 && presents_seen + 1 == draw_times_at) {
@@ -1591,6 +1669,7 @@ struct PicaGl::Impl {
         gl.ActiveTexture(GL_TEXTURE0);
         gl.BindSampler(0, 0);
         gl.UseProgram(present_program);
+        bound_program = present_program;
         draw_screen(first);
         draw_screen(second);
         if (timers_on) time_frame(false); // the present's end, the next scene's begin
@@ -1658,7 +1737,7 @@ struct PicaGl::Impl {
     GLint flip_location{}, rect_location{}, turned_location{};
     struct {
         unsigned draws, surface_uploads, readbacks, screen_reads, texture_uploads, framebuffer_switches, lists;
-        std::size_t texture_pixels, hashed, compile_us, present_wait_us;
+        std::size_t texture_pixels, hashed, present_wait_us;
     } stats{};
     std::uint64_t gpu_scene_ns{}, gpu_present_ns{}; // the context's thread's
     std::unique_ptr<WorkThread> work;
@@ -1667,11 +1746,15 @@ struct PicaGl::Impl {
     std::atomic<std::uint64_t> presents_done{};
     bool timers_on = std::getenv("MHF_GL_STATS") != nullptr;
     std::string window_dump;
-    std::unordered_map<std::uint64_t, Variant> variants;
+    std::unordered_map<std::uint64_t, int> variants; // a configuration's hash to its variant's number
+    std::vector<Variant> programs;                   // the context's thread's, by number
+    GLuint vertex_shader{};                          // every variant's
+    bool parallel_compile{};
+    bool wait_for_shaders = std::getenv("MHF_SHADERS_WAIT") != nullptr;
+    GLuint bound_program{};                          // the context's thread's: the program bound last
     VariantKey last_key{};
-    Variant last_variant{};
+    int last_variant = -1;
     bool variants_off{};
-    GLuint used_program{}; // the fragment program bound last, so a draw with the same one binds nothing
     std::array<GLuint, 3> samplers_gl{};
     std::size_t uniform_stride{}, uniform_at{}, vertex_at{}, index_at{};
     std::map<SurfaceKey, Surface> surfaces;
@@ -1733,8 +1816,8 @@ std::string PicaGl::take_stats() {
         present_ns = std::exchange(impl_->gpu_present_ns, 0);
     });
     char text[512];
-    std::snprintf(text, sizeof text, "lists %u, draws %u, framebuffers %u, textures %u (%zu kpixels), %zu kB hashed, surfaces in %u, back %u, screens read %u, variants %zu (%.1f ms compiling), waited for the window %.1f ms, gpu ms per frame: scene %.2f present %.2f",
-                  s.lists, s.draws, s.framebuffer_switches, s.texture_uploads, s.texture_pixels / 1000, s.hashed / 1000, s.surface_uploads, s.readbacks, s.screen_reads, impl_->variants.size(), static_cast<double>(s.compile_us) / 1000, static_cast<double>(s.present_wait_us) / 1000,
+    std::snprintf(text, sizeof text, "lists %u, draws %u, framebuffers %u, textures %u (%zu kpixels), %zu kB hashed, surfaces in %u, back %u, screens read %u, variants %zu, waited for the window %.1f ms, gpu ms per frame: scene %.2f present %.2f",
+                  s.lists, s.draws, s.framebuffer_switches, s.texture_uploads, s.texture_pixels / 1000, s.hashed / 1000, s.surface_uploads, s.readbacks, s.screen_reads, impl_->variants.size(), static_cast<double>(s.present_wait_us) / 1000,
                   static_cast<double>(scene_ns) / 120e6, static_cast<double>(present_ns) / 120e6);
     s = {};
     return text;

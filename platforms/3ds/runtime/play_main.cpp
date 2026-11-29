@@ -278,6 +278,8 @@ int main(int argc, char** argv) {
         std::uint64_t last_swaps = 0;
         std::uint64_t last_idle = 0;
         auto clock = std::chrono::steady_clock::now();
+        auto last_frame = clock;
+        double longest_frame = 0;
         std::uint64_t flips = 0;
         std::uint32_t last_top = 0;
         // MHF_SAMPLE_FROM and MHF_SAMPLE_TO limit the sampling profiler to those frames.
@@ -290,10 +292,16 @@ int main(int argc, char** argv) {
                 last_top = process.screen_address(0);
                 ++flips;
             }
+            if (hidden) { // the longest refresh of the report, where a stall shows that an average hides
+                const auto now = std::chrono::steady_clock::now();
+                longest_frame = std::max(longest_frame, std::chrono::duration<double, std::milli>(now - last_frame).count());
+                last_frame = now;
+            }
             if (hidden && number % 120 == 0) {
                 const auto now = std::chrono::steady_clock::now();
-                std::printf("frame %llu: %.1f fps, sound queued %zu, speed %.3f, ran dry %u times\n", static_cast<unsigned long long>(number),
-                            120.0 / std::chrono::duration<double>(now - clock).count(), host.queued_audio_frames(), static_cast<double>(sound_speed), underruns);
+                std::printf("frame %llu: %.1f fps, longest %.1f ms, sound queued %zu, speed %.3f, ran dry %u times\n", static_cast<unsigned long long>(number),
+                            120.0 / std::chrono::duration<double>(now - clock).count(), longest_frame, host.queued_audio_frames(), static_cast<double>(sound_speed), underruns);
+                longest_frame = 0;
                 if (gl != nullptr && std::getenv("MHF_GL_STATS") != nullptr) {
                     std::printf("  gl over 120 frames: %s\n", gl->take_stats().c_str());
                 }
