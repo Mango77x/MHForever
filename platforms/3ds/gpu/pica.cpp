@@ -457,6 +457,7 @@ void Pica::draw(bool indexed) {
     job->base = base;
     job->input_template = input_template;
     job->vs.copy_for_run(vs_);
+    if (vertex_patch_ != nullptr) vertex_patch_(job->vs.floats);
     job->regs = regs_;
     if (backend_ != nullptr) {
         job->tables = backend_->capture(proctex_, light_tables_, fog_table_);

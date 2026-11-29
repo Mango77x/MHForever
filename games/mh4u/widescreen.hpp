@@ -2,8 +2,11 @@
 
 // Monster Hunter 4 Ultimate wider than the 3DS's top screen (docs/15-mh4u-plan.md, M9): the cameras' projections are
 // widened by the ratio of the window's shape to the top screen's (more to the sides, the same height: Hor+), and the
-// window stretches the top screen to that shape. The picture keeps its 400 x 240 pixels at the chosen scale, and the
-// HUD, drawn into the same picture, is stretched with it.
+// window stretches the top screen to that shape. The picture keeps its 400 x 240 pixels at the chosen scale. The 2D
+// layouts drawn into it (the HUD, menus, dialogs) are drawn narrower by the same factor, so that they keep their
+// proportions once stretched, centred: their vertex shader takes the layout's orthographic projection in uniforms
+// c24 to c27, whose c25.z is 2 / the screen's width (1/200 on the top screen), and the GPU changes that one number
+// in the copy of the uniforms each such draw is shaded with (Pica::set_vertex_patch).
 //
 // The cameras' getProjMatrix() is virtual, so the title reaches it through the code library's lookup, where
 // CodeLibrary::replace puts ours: it runs the original and divides the matrix's first element. Culling follows, since
@@ -13,9 +16,11 @@
 
 #include "code_library.hpp"
 #include "guest_memory.hpp"
+#include "pica.hpp"
 #include "recomp_abi.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -27,8 +32,9 @@ public:
     static constexpr float kNative = 400.0f / 240.0f;
 
     // Widens the view to `aspect` (width over height); nothing when it is the 3DS's own.
-    static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, float aspect) {
+    static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, ctr::Pica& pica, float aspect) {
         memory_ = &memory;
+        pica.set_vertex_patch(&narrower_layouts);
         factor_ = kNative / aspect;
         originals_[0] = code.replace(kCameras[0], &projection<0>);
         originals_[1] = code.replace(kCameras[1], &projection<1>);
@@ -40,6 +46,12 @@ private:
     // 0x0032e338). It returns the matrix by value: the result's address in r0, the camera in r1.
     static constexpr std::array<std::uint32_t, 3> kCameras = {0x00c45d38, 0x002534c8, 0x0032e224};
     static constexpr std::uint32_t kCameraSystem = 0x01057294; // sCamera's instance: 8 viewports of 0x1a8 bytes at +0x18
+
+    // A draw of the top screen's layouts: their projection's 1/200 across and 1/120 down.
+    static void narrower_layouts(std::array<ctr::Pica::Vec4, 96>& floats) {
+        float& across = floats[25][2];
+        if (std::fabs(across - 0.005f) < 1e-7f && std::fabs(floats[24][3] - 1.0f / 120.0f) < 1e-7f) across *= factor_;
+    }
 
     template <int I>
     static void projection(ctr::recomp::Context* ctx) {

@@ -216,6 +216,10 @@ public:
         virtual bool transfer(const Transfer& transfer) = 0;
     };
     void set_backend(Backend* backend) noexcept { backend_ = backend; }
+    // Changes a draw's vertex shader uniforms before its vertices are shaded, for a title's enhancements (games/): the
+    // copy the draw runs with, never the registers the title set.
+    using VertexPatch = void (*)(std::array<Vec4, 96>& floats);
+    void set_vertex_patch(VertexPatch patch) noexcept { vertex_patch_ = patch; }
     void flush(std::uint32_t physical, std::uint32_t size) {
         if (backend_ != nullptr) backend_->flush(physical, size);
     }
@@ -291,6 +295,7 @@ private:
     ShaderUnit vs_;
     ShaderUnit gs_;
     Backend* backend_{};
+    VertexPatch vertex_patch_{};
     std::vector<std::unique_ptr<Job>> jobs_;
     std::vector<std::unique_ptr<Job>> spare_jobs_; // sent already, kept for their vectors' room
     std::vector<std::uint32_t> scratch_indices_;

@@ -257,7 +257,7 @@ int main(int argc, char** argv) {
         options.title = "MHForever - 3DS runtime";
         const bool is_mh4u_eu = image.program_id() == 0x0004000000126100ull; // the only copy whose addresses games/mh4u has
         if (!is_mh4u_eu) top_aspect = mhf::ctr::kTopAspect;
-        if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), top_aspect);
+        if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), process.pica(), top_aspect);
         mhf::mh4u::FrameRate frame_rate;
         if (is_mh4u_eu && fps > 60) {
             process.set_refresh_rate(fps);
