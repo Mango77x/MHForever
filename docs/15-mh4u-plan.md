@@ -196,6 +196,46 @@ walking on the sandship's deck:
   tutorial, the Remobras and the Dah'ren Mohran's arrival, the cannon, running up its arm, the rope and the bilge, with
   no stop and nothing drawn wrong that the dumps show. Not reached yet: Val Habar, a quest, a monster fight.
 
+*2026-11-30, the PC version's own features* [verified headless unless noted]. MH4UltimateDC (MH4U recompiled into
+Azahar's core, USA 1.3.0, GPL-3.0) is the furthest anyone has gone; its research notes describe the engine's objects,
+and ours are the same 8 bytes earlier in the European 1.0 (`games/mh4u/*.hpp` say where each address came from). Two
+ways in, neither changing the recompiled code: a few bytes of memory read or written once a frame, and
+`CodeLibrary::replace` for virtual functions, which the title reaches through our lookup.
+- **No second eye, no dither grid** (`9f53c6a`): the renderer's settings word has a stereo bit that drew the top screen
+  twice even with nothing to show the second picture on, and dither bits that a larger picture shows as a grid; both
+  are cleared every frame (`MHF_STEREO=1`, `MHF_DITHER=1` keep them). The whole sandship script at 2x: 125 -> 193 fps
+  on average, 83 -> 149 at its slowest (the Dah'ren's arrival).
+- **The quest HUD on one screen** (`ceff3d0`): the HUD's panel types per slot and its state are read every frame. While
+  hunting, the `top` and `top-corner` layouts show the map panel and the target camera panel alone in a corner of the
+  top screen (the mouse touches them as it would the touch screen); the quest menu and the big panels bring the whole
+  touch screen back. The kick (F, left stick click) and the target camera (T, right stick click) are on keys, by the
+  same bits the panels set. Checked on the sandship: the target camera panel and the kick. The map needs a quest.
+- **Widescreen** (`09613e6`, `5f1ce74`): `--widescreen 16:9` (or 21:9, 32:9) widens the three cameras' projections
+  through their virtual `getProjMatrix` and stretches the top screen; the layouts (HUD, menus, dialogs) are drawn
+  narrower by the same factor in the copy of their vertex shader's uniforms (`Pica::set_vertex_patch`), so they keep
+  their proportions, centred. Not done: moving the HUD's sides to the edges, as MH4UltimateDC does.
+- **Screen filters** (`193fc97`): `MHF_FILTERS_OFF=bloom,dof,motion_blur,radial_blur,haze`.
+- **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps
+  its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). Not done: MH4UltimateDC's fix for a race when a
+  quest starts above 60 fps (a hook on a function the title calls directly).
+- **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera as the C-stick does. Not tried with a
+  real mouse yet.
+
+| | This port | MH4UltimateDC | Azahar with cheats |
+|---|---|---|---|
+| Runs on | its own runtime, native | Azahar's core and app | emulator |
+| Version | EU 1.0 (USA next) | USA 1.3.0, EU 1.1 | any |
+| 60 fps | yes, nothing to do | yes | cheat |
+| Above 60 | `--fps` (quest race open) | 120 and more | no |
+| Widescreen | Hor+, HUD centred | true wide render, HUD at the edges | no |
+| Dither, 3D pass, filters | off / off / each switchable | the same | cheats |
+| One-screen quest HUD | map + target camera views | map + target camera views | layouts only |
+| Kick, target camera on keys | yes | yes, and Skip after a quest | no |
+| Mouse camera | right button | yes | no |
+| Texture packs | not yet | HD pack, mod catalog | yes |
+| Local multiplayer | not yet (M8) | Azahar rooms | Azahar rooms |
+| Upscaling | `--scale`, any | Azahar's | up to 18x |
+
 ## 7. The launcher, without breaking Freedom Unite
 
 Done at M7, when there is a program to launch, and in this order:
