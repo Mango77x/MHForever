@@ -285,11 +285,19 @@ int main() {
     }
     MHF_CHECK(bob_net.ptp_stats().size() == 2); // the listener and the connection
     MHF_CHECK(alice_net.ptp_close(static_cast<int>(client)) == 0);
+    // A flush that observes the closed peer must also update the guest-visible socket state.
+    MHF_CHECK(until([&] {
+        const auto status = bob_net.ptp_flush(static_cast<int>(accepted));
+        return status == 0 ? sockerr::kWouldBlock : status;
+    }) == sockerr::kDisconnected);
+    const auto stats = bob_net.ptp_stats();
+    const auto connection = std::find_if(stats.begin(), stats.end(), [&](const PtpStat &s) { return s.id == accepted; });
+    MHF_CHECK(connection != stats.end() && connection->state == PtpState::Closed);
     length = sizeof(buffer);
     MHF_CHECK(until([&] {
         length = sizeof(buffer);
         return bob_net.ptp_recv(static_cast<int>(accepted), buffer, length);
-    }) == sockerr::kDisconnected);
+    }) == sockerr::kNotConnected);
     MHF_CHECK(bob_net.ptp_close(static_cast<int>(accepted)) == 0 && bob_net.ptp_close(static_cast<int>(listener)) == 0);
     MHF_CHECK(alice_net.pdp_delete(static_cast<int>(a_pdp)) == 0 && alice_net.pdp_delete(static_cast<int>(a_pdp)) == sockerr::kInvalidSocketId);
 
