@@ -55,6 +55,14 @@ export function OnlineSettings({ server, onChange }: { server: string; onChange:
     if (server !== '' && !preset) measure([server]);
   }, [server, preset, measure]);
 
+  const [relayHost, controlPort = '27312'] = server.split(':');
+  const relay = validServer(server) && Number(controlPort) < 65535
+    ? relayHost + ':' + (Number(controlPort) + 1)
+    : '';
+  useEffect(() => {
+    if (relay) measure([relay]);
+  }, [relay, measure]);
+
   const pick = (host: string) => {
     setCustomOpen(false);
     if (host !== server) onChange(host);
@@ -77,7 +85,7 @@ export function OnlineSettings({ server, onChange }: { server: string; onChange:
             not shown to other players.
           </span>
         </div>
-        <button className="ghost mid" onClick={() => { measureAll(); if (server !== '' && !preset) measure([server]); }}>
+        <button className="ghost mid" onClick={() => { measureAll(); if (relay) measure([relay]); if (server !== '' && !preset) measure([server]); }}>
           {measured ? 'Measure again' : 'Measure ping'}
         </button>
       </div>
@@ -108,6 +116,15 @@ export function OnlineSettings({ server, onChange }: { server: string; onChange:
           </div>
         )}
       </div>
+      {server && (
+        <div className="srow">
+          <div className="slabel">
+            <b>Game relay</b>
+            <span>{relay ? 'TCP connection to ' + relay : 'No relay port available after the control port.'}</span>
+          </div>
+          {relay && <PingBadge ping={pings[relay]} />}
+        </div>
+      )}
     </>
   );
 }
