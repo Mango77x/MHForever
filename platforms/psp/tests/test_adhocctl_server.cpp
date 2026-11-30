@@ -253,6 +253,36 @@ int main() {
         return alice_net.ptp_recv(static_cast<int>(client), buffer, length);
     }) == 0);
     MHF_CHECK(length == 4 && std::memcmp(buffer, "pong", 4) == 0);
+    // Delay the reader, then verify the entire stream across partial sends and receives.
+    if (connected && accepted > 0) {
+        std::vector<std::uint8_t> expected(256 * 1024), received(expected.size());
+        std::uint32_t pattern = 1;
+        for (auto &byte : expected) {
+            pattern = pattern * 1664525u + 1013904223u;
+            byte = static_cast<std::uint8_t>(pattern >> 24);
+        }
+        std::size_t written = 0, read = 0;
+        const auto resume = Clock::now() + std::chrono::milliseconds(250);
+        const auto deadline = resume + std::chrono::seconds(15);
+        while (read < received.size() && Clock::now() < deadline) {
+            if (written < expected.size()) {
+                auto count = static_cast<std::uint32_t>(std::min<std::size_t>(8192, expected.size() - written));
+                const auto status = alice_net.ptp_send(static_cast<int>(client), expected.data() + written, count);
+                MHF_CHECK(status == 0 || status == sockerr::kWouldBlock);
+                if (status == 0) written += count;
+                else if (status != sockerr::kWouldBlock) break;
+            }
+            if (Clock::now() >= resume) {
+                auto count = static_cast<std::uint32_t>(std::min<std::size_t>(4093, received.size() - read));
+                const auto status = bob_net.ptp_recv(static_cast<int>(accepted), received.data() + read, count);
+                MHF_CHECK(status == 0 || status == sockerr::kWouldBlock);
+                if (status == 0) read += count;
+                else if (status != sockerr::kWouldBlock) break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        MHF_CHECK(written == expected.size() && read == received.size() && received == expected);
+    }
     MHF_CHECK(bob_net.ptp_stats().size() == 2); // the listener and the connection
     MHF_CHECK(alice_net.ptp_close(static_cast<int>(client)) == 0);
     length = sizeof(buffer);
