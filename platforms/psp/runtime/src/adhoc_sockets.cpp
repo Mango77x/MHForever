@@ -422,7 +422,9 @@ std::uint32_t Sockets::ptp_flush(int id) {
     if (handle == nullptr || s->state != PtpState::Established) return 0;
     const int room = ::ptp_send_buf_not_full(handle);
     if (room == 1) return 0;
-    return room == 0 ? sockerr::kWouldBlock : sockerr::kDisconnected;
+    if (room == 0) return sockerr::kWouldBlock;
+    s->state = PtpState::Closed;
+    return sockerr::kDisconnected;
 }
 
 std::uint32_t Sockets::ptp_close(int id) {
