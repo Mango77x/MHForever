@@ -25,7 +25,7 @@ Fetched at build time (not stored in the repository):
 | Component | Used by | License | Version | Origin |
 |---|---|---|---|---|
 | libdatachannel | reliable WebRTC data channels in private halls | MPL-2.0 | 0.24.2 (`4e4f489`) | https://github.com/paullouisageneau/libdatachannel |
-| libjuice | ICE transport for libdatachannel | MPL-2.0 | `5948a41` | https://github.com/paullouisageneau/libjuice |
+| libjuice | ICE transport for libdatachannel (picohash callbacks use matching function types; patch in `third_party/peer_transport/`) | MPL-2.0 | `5948a41` | https://github.com/paullouisageneau/libjuice |
 | usrsctp | ordered SCTP streams for libdatachannel | BSD-3-Clause | `fec583d` | https://github.com/paullouisageneau/usrsctp |
 | plog | libdatachannel logging | MIT | `94899e0` | https://github.com/SergiusTheBest/plog |
 | Mbed TLS | DTLS backend for libdatachannel | Apache-2.0 OR GPL-2.0-or-later | 3.6.8 (`82e6999`) | https://github.com/Mbed-TLS/mbedtls |

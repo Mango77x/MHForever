@@ -23,5 +23,7 @@ set(NO_SERVER ON)
 FetchContent_Declare(mhf_datachannel
     GIT_REPOSITORY https://github.com/paullouisageneau/libdatachannel.git
     GIT_TAG 4e4f4892dccb2a57fe3a490d0c9d958de4244e74
-    GIT_SUBMODULES deps/libjuice deps/plog deps/usrsctp)
+    GIT_SUBMODULES deps/libjuice deps/plog deps/usrsctp
+    PATCH_COMMAND "${CMAKE_COMMAND}" "-DJUICE_DIR=<SOURCE_DIR>/deps/libjuice"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/patch_libjuice.cmake")
 FetchContent_MakeAvailable(mhf_datachannel)
