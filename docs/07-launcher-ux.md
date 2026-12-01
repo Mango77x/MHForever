@@ -41,7 +41,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the library, the Library chooses which one Home, Game settings, Play and the save import work on (`mhf_selectGame`,
   stored as `selectedDisc` in `launcher.json`); Remove deletes only that copy.
 - **Settings (2026-10-26)**: Home's **Game settings** are per copy (video, audio, controls, saves, the copy's files), titled with
-  the game and its region tag, e.g. "Monster Hunter Freedom Unite (NA)": the Japanese release has other controls.
+  the game and its region tag, e.g. "Monster Hunter Freedom Unite (NA)": the Japanese release has other controls. A **Back**
+  button above the title returns to Home with the same copy selected, as B or Escape do (issue #179).
   They live in `launcher.json` under `gameSettings.<DISC_ID>` and start from what `settings` already held, so an older file
   loses nothing; control changes made in the game's own menu go to the copy that was started. The launcher's **Settings**
   keep what is shared: profile, whether to keep a copy of the disc image, and About.
@@ -186,6 +187,18 @@ the launcher: the launcher stays what it is, the screen where you add games, set
 that stretched the launcher's own window over the game was dropped on purpose: laying one window over another (focus,
 fullscreen, resizing, closing the game while it is up) is fragile on Windows and impossible on the Steam Deck's game
 mode, where no second window can be shown.
+
+**Comparing video settings.** With the OpenGL renderer, open **Video → Measure frame pacing**. The menu closes.
+Play the same stretch of a quest for ten seconds, then reopen Video. Change one setting (for example, projected
+shadows), repeat the route and compare **Previous** and **Latest**. Opening the menu early ends the run at the
+last recorded frame. Both results stay in the menu until the game closes. **Copy results** puts the settings
+and figures on the clipboard as plain text for a performance report.
+
+The measurement starts at the first successful gameplay buffer swap and ends on the first swap at or after ten
+seconds. It includes interpolated pictures and excludes menu redraws. Average fps counts completed intervals
+per elapsed second. P99 is the time within which 99% of intervals finished, and worst is the longest interval.
+The interpolation count tells how many measured intervals ended with an in-between picture. These are host swap
+times, so the monitor's scanout and the game's simulation rate are separate measurements.
 
 - Sections: **Game** (back to the game, quit with a confirmation), **Audio** (music, sound effects), **Video** (internal
   resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, smooth textures, texture pack, HUD scale), **Controls**, and **Online** when a server
