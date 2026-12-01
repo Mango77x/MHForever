@@ -54,6 +54,34 @@ if(MHF_WITH_SDL)
     target_link_libraries(mhf_psp_frontend PUBLIC mhf_psp_runtime mhf_overlay PRIVATE mhf_core_host mhf_stb_truetype mhf_psp_interpolation
                                                                     mhf_texture_pack mhf_texture_images mhf_smaa_shaders)
     target_compile_definitions(mhf_psp_frontend PUBLIC MHF_HAS_FRONTEND=1)
+    # Keep the capture's build revision current across ordinary commits and branch switches.
+    find_package(Git QUIET)
+    set(pacing_revision "unknown")
+    if(Git_FOUND)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --verify HEAD
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE pacing_head
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(pacing_head MATCHES "^[0-9a-f]+$")
+            set(pacing_revision "${pacing_head}")
+            execute_process(COMMAND "${GIT_EXECUTABLE}" symbolic-ref -q HEAD
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE pacing_ref
+                OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+            foreach(ref IN ITEMS HEAD packed-refs "${pacing_ref}")
+                if(ref STREQUAL "")
+                    continue()
+                endif()
+                execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --git-path "${ref}"
+                    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE pacing_path
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+                get_filename_component(pacing_path "${pacing_path}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+                if(EXISTS "${pacing_path}")
+                    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pacing_path}")
+                endif()
+            endforeach()
+        endif()
+    endif()
+    set_source_files_properties(frontend/psp_frontend.cpp PROPERTIES
+        COMPILE_DEFINITIONS "MHF_PACING_VERSION=\"${PROJECT_VERSION}\";MHF_PACING_REVISION=\"${pacing_revision}\"")
     mhf_target_warnings(mhf_psp_frontend)
 endif()
 
@@ -102,14 +130,21 @@ if(MHF_BUILD_TESTS)
     add_test(NAME psp_smaa COMMAND test_smaa)
 
     if(MHF_WITH_SDL)
+        add_executable(test_frame_pacing_gl tests/test_frame_pacing_gl.cpp)
+        target_include_directories(test_frame_pacing_gl PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
+        target_link_libraries(test_frame_pacing_gl PRIVATE mhf_psp_frontend SDL3::SDL3-static)
+        mhf_target_warnings(test_frame_pacing_gl)
+        add_test(NAME psp_frame_pacing_gl COMMAND test_frame_pacing_gl)
+
         add_executable(test_smaa_gl tests/test_smaa_gl.cpp)
         target_include_directories(test_smaa_gl PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
         target_link_libraries(test_smaa_gl PRIVATE mhf_smaa_shaders SDL3::SDL3-static)
         mhf_target_warnings(test_smaa_gl)
         add_test(NAME psp_smaa_gl COMMAND test_smaa_gl)
-        set_tests_properties(psp_smaa_gl PROPERTIES SKIP_RETURN_CODE 77 LABELS opengl)
+        set_tests_properties(psp_frame_pacing_gl psp_smaa_gl PROPERTIES SKIP_RETURN_CODE 77 LABELS opengl)
         if(NOT WIN32)
-            set_tests_properties(psp_smaa_gl PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
+            set_tests_properties(psp_frame_pacing_gl psp_smaa_gl PROPERTIES
+                ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
         endif()
     endif()
 
