@@ -596,9 +596,10 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
   );
 }
 
-export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, onLocateExecutable, onState, say }: Omit<Props, 'onPseudonym' | 'onCopyCode' | 'onGameArt' | 'padMode'> & {
+export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, onLocateExecutable, onState, say, onBack }: Omit<Props, 'onPseudonym' | 'onCopyCode' | 'onGameArt' | 'padMode'> & {
   onState: (s: State) => void;
   say: (text: string) => void;
+  onBack: () => void; // back to Home, with this copy still selected (issue #179)
 }) {
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
@@ -609,6 +610,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
+        <button className="ghost back" onClick={onBack}><span aria-hidden="true">‹</span> Back</button>
         <h2>{game ? `${game.title} (${regionTag(game)})` : 'Game settings'}</h2>
         <p>Saved automatically for this copy of the game. Changes apply the next time the game starts.</p>
       </motion.div>

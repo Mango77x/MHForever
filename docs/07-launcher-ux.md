@@ -41,7 +41,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the library, the Library chooses which one Home, Game settings, Play and the save import work on (`mhf_selectGame`,
   stored as `selectedDisc` in `launcher.json`); Remove deletes only that copy.
 - **Settings (2026-10-26)**: Home's **Game settings** are per copy (video, audio, controls, saves, the copy's files), titled with
-  the game and its region tag, e.g. "Monster Hunter Freedom Unite (NA)": the Japanese release has other controls.
+  the game and its region tag, e.g. "Monster Hunter Freedom Unite (NA)": the Japanese release has other controls. A **Back**
+  button above the title returns to Home with the same copy selected, as B or Escape do (issue #179).
   They live in `launcher.json` under `gameSettings.<DISC_ID>` and start from what `settings` already held, so an older file
   loses nothing; control changes made in the game's own menu go to the copy that was started. The launcher's **Settings**
   keep what is shared: profile, whether to keep a copy of the disc image, and About.
@@ -153,10 +154,12 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the latest release; when it is newer, Home offers "Update now". The launcher downloads the archive for its system with the
   system's `curl`, checks it against the SHA-256 GitHub computes for every release asset (nothing to publish besides the
   archives), unpacks it with the system's `tar` (both ship with Windows 10 and 11) and puts its files in place: each one it
-  replaces is kept as `<name>.old` until the next start, and a failure at any step puts everything back. Then it restarts.
-  Downloads have a connection timeout; release metadata also has a per-attempt deadline. Archive transfers have no
-  overall deadline, but stalled, failed or wrong-size downloads are discarded before installation.
-  The launcher offers **Retry update** after a failed attempt.
+  replaces is kept at its original relative path under `.mhforever-update-backup/files`. The next start removes that
+  directory after a completed update. An install error triggers rollback. If the update is interrupted or rollback fails,
+  the launcher preserves the remaining backups. On the first start with a packaged file list, legacy adjacent
+  `.old` backups are removed only if the corresponding regular file is shipped and present. Other `.old` files
+  are left alone; a personal backup named exactly like a shipped file's legacy backup cannot be distinguished.
+  The migration is marked complete once, so later personal backups are not removed.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
   (tests use a `file://` one). Saves and settings live outside the program folder, so they are never touched.
 - **Library scenery (2026-11-24)**: Home's hero and each Library card draw the game's own original, abstract scenery:
@@ -189,6 +192,18 @@ the launcher: the launcher stays what it is, the screen where you add games, set
 that stretched the launcher's own window over the game was dropped on purpose: laying one window over another (focus,
 fullscreen, resizing, closing the game while it is up) is fragile on Windows and impossible on the Steam Deck's game
 mode, where no second window can be shown.
+
+**Comparing video settings.** With the OpenGL renderer, open **Video → Measure frame pacing**. The menu closes.
+Play the same stretch of a quest for ten seconds, then reopen Video. Change one setting (for example, projected
+shadows), repeat the route and compare **Previous** and **Latest**. Opening the menu early ends the run at the
+last recorded frame. Both results stay in the menu until the game closes. **Copy results** puts the settings
+and figures on the clipboard as plain text for a performance report.
+
+The measurement starts at the first successful gameplay buffer swap and ends on the first swap at or after ten
+seconds. It includes interpolated pictures and excludes menu redraws. Average fps counts completed intervals
+per elapsed second. P99 is the time within which 99% of intervals finished, and worst is the longest interval.
+The interpolation count tells how many measured intervals ended with an in-between picture. These are host swap
+times, so the monitor's scanout and the game's simulation rate are separate measurements.
 
 - Sections: **Game** (back to the game, quit with a confirmation), **Audio** (music, sound effects), **Video** (internal
   resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, smooth textures, texture pack, HUD scale), **Controls**, and **Online** when a server

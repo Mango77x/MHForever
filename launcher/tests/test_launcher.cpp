@@ -727,29 +727,110 @@ int main(int argc, char **argv) {
         fs::remove_all(root);
         fs::create_directories(app / "fonts");
         fs::create_directories(unpacked / "fonts");
+        const auto text = [](const fs::path &p) { std::ifstream in(p); std::string t; std::getline(in, t); return t; };
+        const fs::path backup = app / ".mhforever-update-backup";
         std::ofstream(app / "MHForever.exe") << "old launcher";
         std::ofstream(app / "fonts" / "a.ttf") << "old font";
         std::ofstream(app / "game.log") << "mine";
+        std::ofstream(app / "MHForever.exe.old") << "personal launcher backup";
+        std::ofstream(app / "fonts" / "personal.old") << "personal nested file";
+        up::remove_old(app);
+        CHECK(text(app / "MHForever.exe.old") == "personal launcher backup");
+        CHECK(text(app / "fonts" / "personal.old") == "personal nested file");
         std::ofstream(unpacked / "MHForever.exe") << "new launcher";
         std::ofstream(unpacked / "fonts" / "a.ttf") << "new font";
         std::ofstream(unpacked / "fonts" / "b.ttf") << "added";
         CHECK(up::install(unpacked, app).empty());
-        const auto text = [](const fs::path &p) { std::ifstream in(p); std::string t; std::getline(in, t); return t; };
         CHECK(text(app / "MHForever.exe") == "new launcher");
         CHECK(text(app / "fonts" / "a.ttf") == "new font");
         CHECK(text(app / "fonts" / "b.ttf") == "added");
         CHECK(text(app / "game.log") == "mine"); // not in the archive: untouched
-        CHECK(text(app / "MHForever.exe.old") == "old launcher");
+        CHECK(text(backup / "files" / "MHForever.exe") == "old launcher");
+        CHECK(text(backup / "files" / "fonts" / "a.ttf") == "old font");
         up::remove_old(app);
-        CHECK(!fs::exists(app / "MHForever.exe.old") && !fs::exists(app / "fonts" / "a.ttf.old"));
-        // A file that cannot be written (a folder in its place) puts everything back.
+        CHECK(!fs::exists(backup));
+        CHECK(text(app / "MHForever.exe.old") == "personal launcher backup");
+        CHECK(text(app / "fonts" / "personal.old") == "personal nested file");
+#ifndef _WIN32
+        // Release archives contain ordinary files. Reject linked entries and linked destination folders.
+        fs::create_symlink("a.ttf", unpacked / "fonts" / "alias.ttf");
+        CHECK(!up::install(unpacked, app).empty());
+        fs::remove(unpacked / "fonts" / "alias.ttf");
+        fs::create_directory(unpacked / "linked");
+        std::ofstream(unpacked / "linked" / "new.txt") << "new file";
+        fs::create_directory_symlink("fonts", app / "linked");
+        CHECK(!up::install(unpacked, app).empty());
+        CHECK(!fs::exists(app / "fonts" / "new.txt"));
+        CHECK(!fs::exists(backup));
+        fs::remove(app / "linked");
+        fs::remove_all(unpacked / "linked");
+#endif
+        // A conflicting directory path after earlier replacements puts those files back.
         fs::create_directories(unpacked / "zz_blocked");
         std::ofstream(unpacked / "zz_blocked" / "file") << "x";
         std::ofstream(app / "zz_blocked") << "a file where the archive has a folder";
         std::ofstream(unpacked / "MHForever.exe") << "newer launcher";
+        fs::create_directories(unpacked / "added" / "nested");
+        std::ofstream(unpacked / "added" / "nested" / "file") << "new file";
         CHECK(!up::install(unpacked, app).empty());
         CHECK(text(app / "MHForever.exe") == "new launcher"); // rolled back
-        CHECK(!fs::exists(app / "MHForever.exe.old"));
+        CHECK(!fs::exists(app / "added"));
+        CHECK(fs::is_directory(app / "fonts"));
+        CHECK(!fs::exists(backup));
+        CHECK(text(app / "MHForever.exe.old") == "personal launcher backup");
+
+        // Startup and a retry preserve the backups of an unfinished install.
+        fs::create_directories(backup / "files");
+        std::ofstream(backup / "files" / "MHForever.exe") << "interrupted update backup";
+        up::remove_old(app);
+        CHECK(!up::install(unpacked, app).empty());
+        CHECK(text(backup / "files" / "MHForever.exe") == "interrupted update backup");
+        CHECK(text(app / "MHForever.exe") == "new launcher");
+        // The legacy updater's adjacent .old files are cleaned only once, using the release's file list.
+        const fs::path legacy = root / "legacy";
+        fs::create_directories(legacy / "fonts");
+        std::ofstream(legacy / "MHForever.exe") << "new launcher";
+        std::ofstream(legacy / "MHForever.exe.old") << "legacy updater backup";
+        std::ofstream(legacy / "fonts" / "a.ttf") << "new font";
+        std::ofstream(legacy / "fonts" / "a.ttf.old") << "legacy font backup";
+        std::ofstream(legacy / "notes") << "personal";
+        std::ofstream(legacy / "notes.old") << "personal backup";
+        std::ofstream(legacy / "fonts" / "personal.old") << "personal nested backup";
+        std::ofstream(legacy / "missing.old") << "no corresponding shipped file";
+        const fs::path manifest = legacy / ".mhforever-release-files";
+        const fs::path migrated = legacy / ".mhforever-legacy-cleanup-complete";
+        up::remove_old(legacy);
+        CHECK(fs::exists(legacy / "MHForever.exe.old") && !fs::exists(migrated));
+        std::ofstream(manifest) << "MHForever release files v1\nMHForever.exe\n../outside\n";
+        up::remove_old(legacy);
+        CHECK(fs::exists(legacy / "MHForever.exe.old") && !fs::exists(migrated));
+#ifndef _WIN32
+        fs::create_directory(root / "outside");
+        std::ofstream(root / "outside" / "file") << "outside";
+        std::ofstream(root / "outside" / "file.old") << "outside backup";
+        fs::create_directory_symlink(root / "outside", legacy / "linked");
+        std::ofstream(legacy / "real") << "real";
+        fs::create_symlink(root / "outside" / "file.old", legacy / "real.old");
+#endif
+        {
+            std::ofstream list(manifest, std::ios::binary);
+            list << "MHForever release files v1\nMHForever.exe\nfonts/a.ttf\nmissing\nlinked/file\nreal\n";
+        }
+        up::remove_old(legacy);
+        CHECK(!fs::exists(legacy / "MHForever.exe.old"));
+        CHECK(!fs::exists(legacy / "fonts" / "a.ttf.old"));
+        CHECK(text(legacy / "notes.old") == "personal backup");
+        CHECK(text(legacy / "fonts" / "personal.old") == "personal nested backup");
+        CHECK(fs::exists(legacy / "missing.old"));
+#ifndef _WIN32
+        CHECK(text(root / "outside" / "file.old") == "outside backup");
+        CHECK(fs::is_symlink(legacy / "real.old"));
+#endif
+        CHECK(fs::is_directory(migrated));
+        std::ofstream(legacy / "MHForever.exe.old") << "personal backup created after migration";
+        up::remove_old(legacy);
+        CHECK(text(legacy / "MHForever.exe.old") == "personal backup created after migration");
+
         const fs::path hashed = root / "hashed.bin";
         std::ofstream(hashed, std::ios::binary) << "abc";
         CHECK(up::sha256_of(hashed) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
