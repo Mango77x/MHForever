@@ -14,4 +14,4 @@ postoffice relay (TCP 27313, or UDP through ENet), as used by PPSSPP and by the 
 
 How MHForever uses it: `docs/08-multiplayer.md` section 1.2.
 
-MHForever adds single-write TCP helpers in `client/postoffice.c` for scheduler-driven retries. The relay wire format is unchanged.
+MHForever adds single-write TCP helpers in `client/postoffice.c` for scheduler-driven retries and preserves buffered PTP data after remote closure. The relay wire format is unchanged.

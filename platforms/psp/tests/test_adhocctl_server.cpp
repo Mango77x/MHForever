@@ -66,6 +66,7 @@ GroupName group(const char *name) {
 struct Fixture {
     Player &alice, &bob;
     Sockets &a, &b;
+    Mac alice_mac, bob_mac;
     bool wait(const std::function<bool()> &done, int seconds = 12) {
         const auto end = Clock::now() + std::chrono::seconds(seconds);
         do {
@@ -80,7 +81,6 @@ struct Fixture {
         return false;
     }
     bool pair(int listener, std::uint16_t port, int &out, int &in) {
-        const Mac bob_mac = alice.library.peers().front().mac;
         out = static_cast<int>(a.ptp_open(port, bob_mac, 2401));
         in = -1;
         bool connected = false;
@@ -89,7 +89,7 @@ struct Fixture {
         return wait([&] {
             if (in < 0) in = static_cast<int>(b.ptp_accept(listener, remote, source));
             if (!connected) connected = a.ptp_connect(out) == 0;
-            return connected && in > 0 && remote == bob.library.peers().front().mac && source == port;
+            return connected && in > 0 && remote == alice_mac && source == port;
         });
     }
 };
@@ -149,6 +149,19 @@ void test_adaptive(Fixture &f, Player &carol, const std::string &code, const Gro
     MHF_CHECK(f.a.ptp_send(relay_out, reinterpret_cast<const std::uint8_t *>("hall"), n) == 0 && n == 4);
     MHF_CHECK(f.wait([&] { n = sizeof(buffer); return f.b.ptp_recv(relay_in, buffer, n) == 0; }));
     MHF_CHECK(n == 4 && std::memcmp(buffer, "hall", 4) == 0);
+    // A flush sees the FIN while the reader still owns the tail of the stream.
+    n = 6;
+    MHF_CHECK(f.a.ptp_send(relay_out, reinterpret_cast<const std::uint8_t *>("ending"), n) == 0 && n == 6);
+    MHF_CHECK(f.wait([&] {
+        const auto stats = f.b.ptp_stats();
+        return std::any_of(stats.begin(), stats.end(), [&](const auto &stat) { return stat.id == relay_in && stat.recv_available == 6; });
+    }));
+    MHF_CHECK(f.a.ptp_close(relay_out) == 0);
+    MHF_CHECK(f.wait([&] { return f.b.ptp_flush(relay_in) == sockerr::kDisconnected; }));
+    n = 2;
+    MHF_CHECK(f.b.ptp_recv(relay_in, buffer, n) == 0 && n == 2);
+    n = 4;
+    MHF_CHECK(f.b.ptp_recv(relay_in, buffer + 2, n) == 0 && n == 4 && std::memcmp(buffer, "ending", 6) == 0);
     MHF_CHECK(f.wait([&] {
         write();
         auto count = static_cast<std::uint32_t>(std::min<std::size_t>(4093, result.size() - read));
@@ -165,7 +178,7 @@ void test_adaptive(Fixture &f, Player &carol, const std::string &code, const Gro
     MHF_CHECK(n == 5 && std::memcmp(buffer, "final", 5) == 0);
     MHF_CHECK(f.wait([&] { n = sizeof(buffer); return f.a.ptp_recv(sender, buffer, n) == sockerr::kDisconnected; }));
     MHF_CHECK(f.a.ptp_connect(sender) == sockerr::kDisconnected); // a dead established stream cannot reconnect on the relay
-    MHF_CHECK(f.a.ptp_close(sender) == 0 && f.a.ptp_close(relay_out) == 0);
+    MHF_CHECK(f.a.ptp_close(sender) == 0);
     MHF_CHECK(f.b.ptp_close(relay_in) == 0 && f.b.ptp_close(listener) == 0);
 }
 
@@ -241,7 +254,7 @@ int main() {
     alice_config.adaptive = bob_config.adaptive = test_direct;
     alice_config.bind_address = bob_config.bind_address = "127.0.0.1";
     Sockets alice_net(alice_config), bob_net(bob_config);
-    Fixture fixture{alice, bob, alice_net, bob_net};
+    Fixture fixture{alice, bob, alice_net, bob_net, alice_mac, bob_mac};
     // Retries `attempt` until it answers (not "would block") or the time runs out.
     const auto until = [](const std::function<std::uint32_t()> &attempt, int seconds = 10) {
         const auto end = Clock::now() + std::chrono::seconds(seconds);
@@ -260,6 +273,7 @@ int main() {
     MHF_CHECK(alice_net.pdp_create(1000) == as_status(sockerr::kPortInUse));
     // A datagram sent before the other socket exists on the relay is lost, as on any UDP: give both a moment to log in.
     std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    { Sockets replacement(alice_config); } // live sockets must survive the replacement
     const std::uint8_t hello[] = {'h', 'e', 'l', 'l', 'o'};
     MHF_CHECK(until([&] { return alice_net.pdp_send(static_cast<int>(a_pdp), bob_mac, 2000, hello, sizeof(hello)); }) == 0);
     std::uint8_t buffer[64] = {};

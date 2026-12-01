@@ -1,5 +1,7 @@
 # Data-only WebRTC. Keep the same static TLS backend on Windows and Linux.
 include(FetchContent)
+# Honor local options in dependencies with an older policy version.
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(BUILD_SHARED_LIBS OFF)
 set(ENABLE_PROGRAMS OFF)
 set(ENABLE_TESTING OFF)

@@ -22,6 +22,9 @@ namespace mhf::psp::adhoc {
 namespace {
 
 constexpr auto kLoginRetry = std::chrono::seconds(1);
+// aemu socket tables are shared while a replacement runtime is being constructed.
+std::mutex library_mutex;
+unsigned library_users = 0;
 
 bool aborted(void *flag) { return static_cast<std::atomic<bool> *>(flag)->load(); }
 
@@ -75,11 +78,16 @@ struct Sockets::Socket {
     int accepted_port = 0;
 };
 
-Sockets::Sockets(Config config) : config_(std::move(config)) { library_up_ = init_aemu_postoffice(false) == 0; }
+Sockets::Sockets(Config config) : config_(std::move(config)) {
+    std::lock_guard lock(library_mutex);
+    library_up_ = library_users || init_aemu_postoffice(false) == 0;
+    if (library_up_) ++library_users;
+}
 
 Sockets::~Sockets() {
     close_all();
-    if (library_up_) deinit_aemu_postoffice();
+    std::lock_guard lock(library_mutex);
+    if (library_up_ && --library_users == 0) deinit_aemu_postoffice();
 }
 
 std::shared_ptr<Sockets::Socket> Sockets::find(int id) const {
@@ -90,6 +98,10 @@ std::shared_ptr<Sockets::Socket> Sockets::find(int id) const {
 
 int Sockets::allocate(std::shared_ptr<Socket> socket) {
     std::lock_guard lock(mutex_);
+    if (!closing_.empty()) {
+        const auto free = std::count(table_.begin(), table_.end(), nullptr);
+        if (static_cast<std::size_t>(free) <= closing_.size()) return 0;
+    }
     for (int i = 0; i < kMaxSockets; ++i) {
         if (!table_[static_cast<std::size_t>(i)]) {
             socket->id = i + 1;
@@ -377,6 +389,7 @@ std::uint32_t Sockets::ptp_connect(int id) {
     const auto s = find(id);
     if (!s || s->kind != Socket::Kind::PtpClient) return s ? sockerr::kNotOpened : sockerr::kInvalidSocketId;
     if (s->state == PtpState::Established) return 0;
+    if (s->state == PtpState::Closed && s->committed) return sockerr::kDisconnected;
     if (!s->chose_path) {
         s->chose_path = true;
         if (paths_) s->direct = paths_->connect(s->local_port, s->peer, s->peer_port);
@@ -398,6 +411,7 @@ std::uint32_t Sockets::ptp_connect(int id) {
     if (s->job == 2) {
         (void)reap(s->worker, s->job);
         if (s->handle != nullptr) {
+            s->committed = true;
             s->state = PtpState::Established;
             return 0;
         }
@@ -422,6 +436,7 @@ std::int64_t Sockets::ptp_accept(int id, Mac &peer, std::uint16_t &port) {
         stream->handle = handle;
         stream->direct = std::move(direct);
         stream->state = PtpState::Established;
+        stream->committed = true;
         const int new_id = allocate(stream);
         if (!new_id) { shut(*stream); return as_status(sockerr::kNoSpace); }
         if (stream->direct && !stream->direct->confirm()) {
@@ -492,15 +507,18 @@ std::uint32_t Sockets::ptp_send(int id, const std::uint8_t *data, std::uint32_t 
 std::uint32_t Sockets::ptp_recv(int id, std::uint8_t *buffer, std::uint32_t &length) {
     const auto s = find(id);
     if (!s || s->kind == Socket::Kind::Pdp || s->kind == Socket::Kind::PtpListen) return s ? sockerr::kNotConnected : sockerr::kInvalidSocketId;
+    void *handle = s->handle;
+    if (s->state == PtpState::Closed) {
+        const bool buffered = s->direct ? s->direct->available() > 0 : handle && ::ptp_peek_next_size(handle) > 0;
+        if (!buffered) return sockerr::kNotConnected;
+    }
     if (s->direct) {
         const auto status = s->direct->recv({buffer, length}, length);
-        if (status == 0) { s->committed = true; s->state = PtpState::Established; }
+        if (status == 0 && s->state == PtpState::SynSent) { s->committed = true; s->state = PtpState::Established; }
         if (status == sockerr::kDisconnected) s->state = PtpState::Closed;
         return status;
     }
-    if (s->state != PtpState::Established && s->state != PtpState::SynSent) return sockerr::kNotConnected;
-    void *handle = s->handle;
-    if (handle == nullptr) return sockerr::kWouldBlock;
+    if (!handle) return s->job == 2 ? sockerr::kConnectionRefused : sockerr::kWouldBlock;
     int received = static_cast<int>(length);
     const int result = ::ptp_recv(handle, reinterpret_cast<char *>(buffer), &received, true);
     if (result == AEMU_POSTOFFICE_CLIENT_OK) {
@@ -536,7 +554,7 @@ std::uint32_t Sockets::ptp_close(int id) {
     if (!s || s->kind == Socket::Kind::Pdp) return sockerr::kInvalidSocketId;
     const bool direct_close = s->direct && s->state == PtpState::Established;
     if (direct_close) s->direct->finish();
-    if ((s->writer.remaining() || direct_close) && closing_.size() < kMaxSockets) {
+    if (s->writer.remaining() || direct_close) {
         s->deadline = Clock::now() + std::chrono::seconds(5);
         closing_.push_back(s);
     } else shut(*s);
@@ -578,7 +596,10 @@ std::vector<PtpStat> Sockets::ptp_stats() {
         } else if (handle != nullptr && s->kind != Socket::Kind::PtpListen) {
             const int available = ::ptp_peek_next_size(handle);
             stat.recv_available = available > 0 ? static_cast<std::uint32_t>(available) : 0;
-            if (s->state == PtpState::SynSent) s->state = stat.state = PtpState::Established;
+            if (s->state == PtpState::SynSent && available >= 0) {
+                s->committed = true;
+                s->state = stat.state = PtpState::Established;
+            }
         }
         out.push_back(stat);
     }
