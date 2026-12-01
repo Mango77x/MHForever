@@ -484,6 +484,12 @@ export function SettingsPage({ state, onChange, onGameArt, padMode, onPseudonym,
       <motion.div className="glass section" {...rise(0.2)}>
         <h3>Online (experimental)</h3>
         <OnlineSettings server={s.adhocServer ?? ''} onChange={(adhocServer) => onChange({ adhocServer })} />
+        <div className="srow">
+          <div className="slabel"><b>Try direct connections in private halls</b>
+            <span>When everyone opts in, compare the relay with a direct link before opening a stream.
+              This contacts Google's STUN service and shares network addresses with the relay and your peers.</span></div>
+          <Toggle on={!!s.adhocAdaptive} onToggle={() => onChange({ adhocAdaptive: !s.adhocAdaptive })} label="Try direct connections in private halls" />
+        </div>
       </motion.div>
 
       <motion.div className="glass section" {...rise(0.1)}>

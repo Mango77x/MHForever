@@ -38,6 +38,7 @@ struct NetState {
     std::unique_ptr<adhoc::Sockets> sockets; // between sceNetAdhocInit and sceNetAdhocTerm, with a server
     bool adhoc_inited = false;               // sceNetAdhocInit
     bool poller_added = false;
+    std::uint64_t send_wait_us = 0;
     std::string room; // the private room (Runtime::set_adhoc_room), kept here until the library exists
     std::string server;      // the ad hoc server in use ("" none)
     std::string next_server; // Runtime::set_adhoc_server, waiting for the game to be in no hall (server_pending)
@@ -76,8 +77,14 @@ struct NetState {
     // Called by the kernel on every scheduler pass: tells the game's handlers what the library saw.
     void deliver() {
         if (sockets) sockets->pump_writes();
-        if (!adhocctl || !adhocctl->initialized()) return;
-        for (const adhoc::Notification &n : adhocctl->poll()) {
+        if (!adhocctl) return;
+        if (!adhocctl->initialized()) {
+            if (sockets) sockets->update_hall(false, {}, {});
+            return;
+        }
+        const auto notifications = adhocctl->poll();
+        if (sockets) sockets->update_hall(adhocctl->state() == adhoc::State::Connected, adhocctl->joined_room(), adhocctl->peers());
+        for (const auto &n : notifications) {
             NET_TRACE("event %d error %d to %zu handler(s)", n.event, n.error, adhocctl->handlers().size());
             const std::vector<adhoc::Handler> handlers = adhocctl->handlers(); // a handler may add or remove handlers
             for (const adhoc::Handler &h : handlers) {

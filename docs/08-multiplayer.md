@@ -41,7 +41,7 @@ in-process network for tests (`local_network.*`). Other consoles' kinds of multi
 ### 1.2 The transport: the community's ad hoc servers
 
 MHForever plays on the servers the PSP community already runs for PPSSPP and real PSPs (aemu), not on servers of its
-own and not peer to peer:
+own. The default transport is the community relay:
 - **It works on every network.** Each player only connects out to the server over TCP, so CG-NAT, mobile data and
   strict NATs are no obstacle and nobody opens ports.
 - **No cost.** The servers are run by volunteers and listed by PPSSPP.
@@ -52,9 +52,9 @@ Two services on the same host:
 | Service | Port | What goes through it |
 |---|---|---|
 | adhocctl (control) | TCP 27312 (`host:port` overrides it) | login (virtual MAC, nickname, product code), groups (the game's halls), scans, peer lists |
-| aemu postoffice (relay) | TCP 27313, the next port up | every datagram (PDP, up to 10 KiB) and stream (PTP, up to 50 KiB) between players |
+| aemu postoffice (relay) | TCP 27313, the next port up | all PSP datagrams (PDP, up to 10 KiB) and relayed streams (PTP, up to 50 KiB per send) |
 
-The client is aemu_postoffice's, vendored unmodified (`third_party/aemu_postoffice`, GPL-3.0, the one PPSSPP uses). On
+The client is aemu_postoffice's, vendored with nonblocking TCP write helpers (`third_party/aemu_postoffice`, GPL-3.0, the one PPSSPP uses). On
 top of it the runtime implements `sceNetAdhocctl` (`adhocctl.*`, `adhoc_link_aemu.*`), `sceNetAdhoc` PDP and PTP
 (`adhoc_sockets.*`, `hle_net_sockets.cpp`) and a `sceNetAdhocDiscover` stub. Ports go on the wire plus 10000, as in
 PPSSPP, so both meet.
@@ -210,6 +210,8 @@ datagrams were sent and read; `=2` also dumps the start of every datagram. `BUIL
 - `psp_adhocctl` (no network): the control library against a fake server.
 - `psp_adhocctl_server`: two players against a real server (`MHF_ADHOC_TEST_SERVER`), with groups, datagrams, a stream,
   a private room, and optionally a 45 s keepalive and a jitter run; skipped without a server.
+  With a local reference server, also set `MHF_ADHOC_TEST_DIRECT=1` to test direct PTP, a delayed reader,
+  an ordered close and a third relay-only participant joining a private hall.
 - `launcher/ui/tools/friends-live-check.ts`: two identities on the default Nostr relays add each other and exchange
   presence and an invite.
 
@@ -240,15 +242,30 @@ datagrams were sent and read; `=2` also dumps the start of every datagram. `BUIL
   Japanese bridge; a built-in server for LAN or VPN play (aemu's server is GPL-3.0, so it can be bundled); proposing
   hidden groups to aemu_postoffice (`14-rooms-and-friends.md` §2).
 
-## 8. Not pursued: direct peer-to-peer links
+## 8. Optional direct PTP streams in private halls
 
-The first design (2026-10-17) had players link to each other directly: Ed25519 identities, discovery through the
-BitTorrent Mainline DHT, UDP hole punching with IPv6 and UPnP/NAT-PMP/PCP port mapping, and relaying through another
-player when that failed. The community servers made it unnecessary for Freedom Unite: they work behind any NAT, hide IP
-addresses and bring PPSSPP players. Hole punching succeeds for about 70 % of pairs in large measurements, and only about
-11 % of Spanish users have IPv6, so a relay would be needed anyway. It could come back for lower latency or LAN play;
-the libraries checked then (libjuice MPL-2.0, jech/dht MIT, miniupnpc/libnatpmp BSD-3, libsodium ISC, Monocypher
-BSD-2/CC0) are all compatible with the repository's GPL-3.0-or-later.
+Settings → Online can test a direct connection when everyone in a private hall has opted in.
+The launcher times TCP connections to the control service and the game relay separately. After joining a hall,
+the Online menu reports peer-to-peer round-trip times, the longest interval between probe echoes, the transport
+of active streams and the wall time guest threads spent waiting in blocking PTP sends. A legacy peer has no echo
+service, so its peer measurement stays unavailable.
+
+Each client logs in one hidden PDP endpoint on wire port 10000. Port zero binds to a nonzero ephemeral port in
+the guest. Peers exchange versioned probes with per-hall epochs and the sorted roster. After every member advertises
+willingness with that same roster, the relay carries ICE/DTLS descriptions for reliable, ordered WebRTC data channels.
+The relay and participating peers can see candidate addresses. The default STUN service is Google
+(`stun:stun.l.google.com:19302`); the game accepts `--adhoc-stun URL`, or an empty string for host candidates alone.
+The standalone game option for opting in is `--adhoc-adaptive`. No public STUN service is used in the test fixture.
+
+Both paths echo sequence-numbered probes every 300 ms. The nearest-rank p95 uses the last 20 replies within eight
+seconds, requires at least four and expires after two seconds without a reply. New streams use direct only if every
+peer sees at least a 2 ms p95 advantage and advertises readiness. Public halls, missing measurements and mixed groups
+use the relay for new streams. Each established stream keeps its transport until close. Direct channels grant 64 KiB
+of receive credit and return credit as the guest consumes data. The ordinary relay writer retains at most one partially
+written frame per socket and drains it on later scheduler passes.
+
+The original DHT and third-party relay design remains outside this implementation. Matchmaking and guest PDP packets
+continue to use the community server. The game loop and regional address maps are shared with ordinary relayed play.
 
 ## 9. Sources
 

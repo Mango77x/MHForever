@@ -38,6 +38,8 @@ LICENSES = {
     "licenses/pokke_save_crypto-LICENSE.txt": ROOT / "third_party/pokke_save_crypto/LICENSE",
     # The online client (GPL-3.0, the same licence as the programs) and ENet, which it includes (MIT, below).
     "licenses/aemu_postoffice-NOTICE.md": ROOT / "third_party/aemu_postoffice/NOTICE.md",
+    **{f"licenses/{name}-LICENSE.txt": ROOT / "third_party/peer_transport" / f"{name}-LICENSE"
+       for name in ("libdatachannel", "libjuice", "usrsctp", "plog", "mbedtls")},
     # FFmpeg's own licence and source note. On Windows the library travels as DLLs (below, with their LGPL-3 text); on
     # Linux it is linked into the programs.
     "licenses/FFmpeg-SOURCE.txt": ROOT / "third_party/ffmpeg/FFmpeg-SOURCE.txt",

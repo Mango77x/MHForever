@@ -62,6 +62,113 @@ GroupName group(const char *name) {
     return g;
 }
 
+// These sockets use a real local relay and real ICE/DTLS/SCTP with loopback candidates.
+struct Fixture {
+    Player &alice, &bob;
+    Sockets &a, &b;
+    bool wait(const std::function<bool()> &done, int seconds = 12) {
+        const auto end = Clock::now() + std::chrono::seconds(seconds);
+        do {
+            for (auto [player, net] : {std::pair{&alice, &a}, std::pair{&bob, &b}}) {
+                (void)player->library.poll();
+                net->update_hall(player->library.state() == State::Connected, player->library.joined_room(), player->library.peers());
+                net->pump_writes();
+            }
+            if (done()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        } while (Clock::now() < end);
+        return false;
+    }
+    bool pair(int listener, std::uint16_t port, int &out, int &in) {
+        const Mac bob_mac = alice.library.peers().front().mac;
+        out = static_cast<int>(a.ptp_open(port, bob_mac, 2401));
+        in = -1;
+        bool connected = false;
+        Mac remote{};
+        std::uint16_t source{};
+        return wait([&] {
+            if (in < 0) in = static_cast<int>(b.ptp_accept(listener, remote, source));
+            if (!connected) connected = a.ptp_connect(out) == 0;
+            return connected && in > 0 && remote == bob.library.peers().front().mac && source == port;
+        });
+    }
+};
+
+void test_adaptive(Fixture &f, Player &carol, const std::string &code, const GroupName &hall) {
+    const bool ready = f.wait([&] {
+        const auto a = f.a.quality(), b = f.b.quality();
+        return a.size() == 1 && b.size() == 1 && a[0].direct_ready && b[0].direct_ready;
+    });
+    const auto q = f.a.quality();
+    if (!q.empty()) std::printf("Private hall: relay p95 %d ms, direct p95 %d ms, longest echo gap %d ms\n",
+                               q[0].relay_ms, q[0].direct_ms, q[0].gap_ms);
+    MHF_CHECK(ready);
+    if (!ready) return;
+    const auto bob_mac = q[0].mac;
+    const int listener = static_cast<int>(f.b.ptp_listen(2401));
+    int sender, reader;
+    const bool paired = f.pair(listener, 2402, sender, reader);
+    MHF_CHECK(paired);
+    if (!paired) return;
+    MHF_CHECK(f.a.quality().front().direct_streams == 1);
+    std::vector<std::uint8_t> data(193 * 1024), result(data.size());
+    for (std::size_t n = 0; n < data.size(); ++n) data[n] = static_cast<std::uint8_t>((n * 197u) ^ (n >> 9));
+    std::size_t written = 0, read = 0;
+    const auto write = [&] {
+        if (written == data.size()) return false;
+        auto n = static_cast<std::uint32_t>(data.size() - written);
+        auto rc = f.a.ptp_send(sender, data.data() + written, n);
+        MHF_CHECK(rc == 0 || rc == sockerr::kWouldBlock);
+        if (!rc) written += n;
+        return rc == sockerr::kWouldBlock;
+    };
+    MHF_CHECK(f.wait(write));
+    MHF_CHECK(written > 0 && written < data.size());
+
+    // A real control client without the MHForever side channel joins. The open stream is
+    // pinned even while full; only newly opened streams use the ordinary aemu relay.
+    MHF_CHECK(carol.library.disconnect() == 0);
+    carol.library.set_room(code);
+    MHF_CHECK(carol.library.connect(hall) == 0);
+    const bool mixed = f.wait([&] {
+        (void)carol.library.poll();
+        const auto a = f.a.quality(), b = f.b.quality();
+        return a.size() == 2 && b.size() == 2 && !a[0].direct_ready && !b[0].direct_ready;
+    });
+    MHF_CHECK(mixed);
+    if (!mixed) return;
+    int relay_out, relay_in;
+    const bool relay = f.pair(listener, 2403, relay_out, relay_in);
+    MHF_CHECK(relay);
+    if (!relay) return;
+    const auto paths = f.a.quality();
+    const auto peer = std::find_if(paths.begin(), paths.end(), [&](const auto &p) { return p.mac == bob_mac; });
+    MHF_CHECK(peer != paths.end() && peer->direct_streams == 1 && peer->relay_streams == 1);
+    std::uint32_t n = 4;
+    std::uint8_t buffer[32]{};
+    MHF_CHECK(f.a.ptp_send(relay_out, reinterpret_cast<const std::uint8_t *>("hall"), n) == 0 && n == 4);
+    MHF_CHECK(f.wait([&] { n = sizeof(buffer); return f.b.ptp_recv(relay_in, buffer, n) == 0; }));
+    MHF_CHECK(n == 4 && std::memcmp(buffer, "hall", 4) == 0);
+    MHF_CHECK(f.wait([&] {
+        write();
+        auto count = static_cast<std::uint32_t>(std::min<std::size_t>(4093, result.size() - read));
+        const auto rc = f.b.ptp_recv(reader, result.data() + read, count);
+        MHF_CHECK(rc == 0 || rc == sockerr::kWouldBlock);
+        if (!rc) read += count;
+        return read == result.size();
+    }));
+    MHF_CHECK(written == data.size() && data == result);
+    n = 5;
+    MHF_CHECK(f.b.ptp_send(reader, reinterpret_cast<const std::uint8_t *>("final"), n) == 0 && n == 5);
+    MHF_CHECK(f.b.ptp_close(reader) == 0);
+    MHF_CHECK(f.wait([&] { n = sizeof(buffer); return f.a.ptp_recv(sender, buffer, n) == 0; }));
+    MHF_CHECK(n == 5 && std::memcmp(buffer, "final", 5) == 0);
+    MHF_CHECK(f.wait([&] { n = sizeof(buffer); return f.a.ptp_recv(sender, buffer, n) == sockerr::kDisconnected; }));
+    MHF_CHECK(f.a.ptp_connect(sender) == sockerr::kDisconnected); // a dead established stream cannot reconnect on the relay
+    MHF_CHECK(f.a.ptp_close(sender) == 0 && f.a.ptp_close(relay_out) == 0);
+    MHF_CHECK(f.b.ptp_close(relay_in) == 0 && f.b.ptp_close(listener) == 0);
+}
+
 } // namespace
 
 int main() {
@@ -130,7 +237,11 @@ int main() {
     alice_config.relay_port = bob_config.relay_port = static_cast<std::uint16_t>(port + 1);
     alice_config.mac = alice_mac;
     bob_config.mac = bob_mac;
+    const bool test_direct = std::getenv("MHF_ADHOC_TEST_DIRECT") != nullptr;
+    alice_config.adaptive = bob_config.adaptive = test_direct;
+    alice_config.bind_address = bob_config.bind_address = "127.0.0.1";
     Sockets alice_net(alice_config), bob_net(bob_config);
+    Fixture fixture{alice, bob, alice_net, bob_net};
     // Retries `attempt` until it answers (not "would block") or the time runs out.
     const auto until = [](const std::function<std::uint32_t()> &attempt, int seconds = 10) {
         const auto end = Clock::now() + std::chrono::seconds(seconds);
@@ -265,6 +376,8 @@ int main() {
         const auto resume = Clock::now() + std::chrono::milliseconds(250);
         const auto deadline = resume + std::chrono::seconds(15);
         while (read < received.size() && Clock::now() < deadline) {
+            alice_net.pump_writes();
+            bob_net.pump_writes();
             if (written < expected.size()) {
                 auto count = static_cast<std::uint32_t>(std::min<std::size_t>(8192, expected.size() - written));
                 const auto status = alice_net.ptp_send(static_cast<int>(client), expected.data() + written, count);
@@ -300,6 +413,15 @@ int main() {
     }) == sockerr::kNotConnected);
     MHF_CHECK(bob_net.ptp_close(static_cast<int>(accepted)) == 0 && bob_net.ptp_close(static_cast<int>(listener)) == 0);
     MHF_CHECK(alice_net.pdp_delete(static_cast<int>(a_pdp)) == 0 && alice_net.pdp_delete(static_cast<int>(a_pdp)) == sockerr::kInvalidSocketId);
+
+    if (test_direct) {
+        MHF_CHECK(fixture.wait([&] {
+            const auto paths = alice_net.quality();
+            return paths.size() == 1 && paths[0].relay_ms >= 0 && paths[0].direct_ms < 0 && !paths[0].direct_ready;
+        }));
+        alice_net.update_hall(false, {}, {});
+        bob_net.update_hall(false, {}, {});
+    }
 
     // ---- a private room (docs/14-rooms-and-friends.md section 3): Alice and Bob share a room code and meet in a hall;
     // Carol, in the public halls, does not see it, and joining the hall of the same number puts her somewhere else.
@@ -343,6 +465,7 @@ int main() {
         MHF_CHECK(carol.wait([&] { return false; }, 2) || carol.library.peers().empty());
         MHF_CHECK(alice.wait([&] { return alice.library.peers().size() == 1; })); // Bob, and not Carol
         MHF_CHECK(!alice.library.peers().empty() && alice.library.peers()[0].nickname == "Bob");
+        if (test_direct) test_adaptive(fixture, carol, code, group(hall.c_str()));
         MHF_CHECK(carol.library.disconnect() == 0 && alice.library.disconnect() == 0 && bob.library.disconnect() == 0);
     }
 

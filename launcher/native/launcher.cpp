@@ -240,7 +240,7 @@ const Json *chosen_copy(const Json &data, const std::string &game_id, const Cata
 
 // The launcher's own settings: everything else is kept per copy of a game.
 bool is_launcher_setting(const std::string &key) {
-    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" || key == "adhocServer" || key == "adhocRoom" || key == "checkUpdates" || key == "friendRelays";
+    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" || key == "adhocServer" || key == "adhocRoom" || key == "adhocAdaptive" || key == "checkUpdates" || key == "friendRelays";
 }
 
 // What a copy of a game uses: its own settings, over what the launcher.json "settings" hold (the values every copy started
@@ -341,6 +341,7 @@ Json default_settings() {
         if (const std::string *source = host::pad_binding(pad_defaults, action)) pad[std::string(action)] = *source;
     }
     s["pad"] = pad;
+    s["adhocAdaptive"] = false;
     s["adhocServer"] = ""; // PSP ad hoc server for online play ("host" or "host:port"); empty: offline
     s["adhocRoom"] = "";   // private room code (docs/14-rooms-and-friends.md section 3); empty: the public halls
     // The public Nostr relays friends meet through (docs/14 section 4.3): each forwards the ephemeral events the friends
@@ -1428,6 +1429,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     if (partial["copyImage"].is_bool()) launcher_settings["copyImage"] = partial["copyImage"];
     if (partial["checkUpdates"].is_bool()) launcher_settings["checkUpdates"] = partial["checkUpdates"];
+    if (partial["adhocAdaptive"].is_bool()) launcher_settings["adhocAdaptive"] = partial["adhocAdaptive"];
     if (partial["adhocServer"].is_string() && valid_server(partial["adhocServer"].as_string())) launcher_settings["adhocServer"] = partial["adhocServer"];
     if (partial["adhocRoom"].is_string()) { // "" or a valid code; anything else is ignored
         const std::string text = partial["adhocRoom"].as_string(), code = room_code(text);
@@ -1884,6 +1886,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         const auto digest = sha.finish();
         char mac[18];
         std::snprintf(mac, sizeof mac, "02:%02X:%02X:%02X:%02X:%02X", digest[0], digest[1], digest[2], digest[3], digest[4]);
+        if (s["adhocAdaptive"].as_bool()) plan.args.push_back("--adhoc-adaptive");
         plan.args.push_back("--adhoc-server");
         plan.args.push_back(server);
         plan.args.push_back("--adhoc-mac");

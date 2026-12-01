@@ -82,6 +82,7 @@ export interface Settings {
   pad: Record<string, string>;
   // The PSP ad hoc server used for online play, "host" or "host:port"; '' keeps the game offline.
   adhocServer: string;
+  adhocAdaptive?: boolean;
   // The private room's code ("K7QF29XM"), '' for the public halls (docs/14-rooms-and-friends.md section 3).
   adhocRoom: string;
   checkUpdates: boolean; // ask GitHub for a newer release when the launcher starts

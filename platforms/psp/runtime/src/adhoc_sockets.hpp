@@ -5,7 +5,7 @@
 // connection with the other player's listening socket) runs on a thread of its own and the calls report "would block" until
 // it is done, so the HLE can wait the way the PSP's calls do without holding the game up. docs/08-multiplayer.md 1.2.
 
-#include "adhocctl.hpp"
+#include "peer_paths.hpp"
 
 #include <array>
 #include <atomic>
@@ -60,6 +60,8 @@ public:
     struct Config {
         std::string host;             // the server's address (the relay is on `relay_port`)
         std::uint16_t relay_port{};   // TCP port of the relay
+        bool adaptive = false;
+        std::string stun, bind_address;
         Mac mac{};                    // this console's virtual MAC
     };
 
@@ -90,6 +92,8 @@ public:
     // Closes everything (the game left the ad hoc library, or the server was lost).
     void close_all();
     void pump_writes();
+    void update_hall(bool connected, const std::string &room, const std::vector<Peer> &peers);
+    std::vector<PathQuality> quality() const;
     // No socket is open.
     [[nodiscard]] bool empty() const;
 
@@ -115,6 +119,9 @@ private:
     std::array<std::shared_ptr<Socket>, kMaxSockets> table_{};
     bool writers_pending_ = false;
     std::vector<std::shared_ptr<Socket>> closing_;
+    std::shared_ptr<Socket> signal_;
+    std::unique_ptr<PeerPaths> paths_;
+    std::string room_;
     bool library_up_ = false;
 };
 

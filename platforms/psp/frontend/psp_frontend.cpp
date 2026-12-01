@@ -927,6 +927,10 @@ overlay::MenuTab menu_online(const Frontend::Impl &impl) {
         server.options.push_back(impl.server);
     }
     tab.items.push_back(server);
+    if (!impl.hall.diagnostics.empty()) {
+        tab.items.push_back(menu_item(Kind::Heading, 0, "Connection to hall peers"));
+        for (const auto &line : impl.hall.diagnostics) tab.items.push_back(menu_item(Kind::Info, 0, line));
+    }
     return tab;
 }
 
@@ -1193,7 +1197,7 @@ bool look_at_hall(Frontend::Impl &impl, Runtime &rt) {
     if (now - impl.hall_looked < std::chrono::seconds(1)) return false;
     impl.hall_looked = now;
     Runtime::AdhocHall hall = rt.adhoc_hall();
-    if (hall.in == impl.hall.in && hall.room == impl.hall.room && hall.players == impl.hall.players) return false;
+    if (hall.in == impl.hall.in && hall.room == impl.hall.room && hall.players == impl.hall.players && hall.diagnostics == impl.hall.diagnostics) return false;
     impl.hall = std::move(hall);
     return true;
 }

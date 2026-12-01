@@ -58,7 +58,7 @@ bool unavailable(NetState &s, std::uint32_t &error) {
 // A blocking call that waits for a second is reported (every five seconds after that) with MHF_TRACE_ADHOC, because the
 // normal trace line comes only when the call returns, so a call that never returns would leave nothing in the log.
 template <typename Attempt>
-std::uint32_t wait_for(Runtime &rt, std::uint32_t timeout_us, bool nonblocking, Attempt &&attempt, const char *call = "?", int id = 0) {
+std::uint32_t wait_for(Runtime &rt, std::uint32_t timeout_us, bool nonblocking, Attempt &&attempt, const char *call = "?", int id = 0, std::uint64_t *wait_us = nullptr) {
     const std::uint64_t start = rt.kernel().now_us();
     std::uint64_t next_report = start + 1000000u;
     for (;;) {
@@ -70,7 +70,9 @@ std::uint32_t wait_for(Runtime &rt, std::uint32_t timeout_us, bool nonblocking, 
             next_report = now + 5000000u;
         }
         if (timeout_us != 0 && now - start >= timeout_us) return se::kTimeout;
+        const auto before = wait_us ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         rt.kernel().wait(Kernel::WaitType::Delay, 0, now + kPollStepUs);
+        if (wait_us) *wait_us += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - before).count();
         if (rt.kernel().exiting()) return se::kTimeout;
     }
 }
@@ -260,7 +262,7 @@ void PtpSend(Runtime &rt, Context &ctx) {
     const std::uint32_t result = wait_for(rt, arg(ctx, 3), arg(ctx, 4) != 0, [&] {
         length = static_cast<std::uint32_t>(data.size());
         return s.sockets->ptp_send(id, data.data(), length);
-    }, "sceNetAdhocPtpSend", id);
+    }, "sceNetAdhocPtpSend", id, &s.send_wait_us);
     if (result == 0) rt.memory().store32(length_address, length);
     NET_TRACE("sceNetAdhocPtpSend(%d, %d bytes) = %08X", id, wanted, result);
     ret(ctx, result);

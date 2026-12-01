@@ -25,5 +25,5 @@ target_include_directories(mhf_aemu_postoffice PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/client
     ${CMAKE_CURRENT_SOURCE_DIR}/adhocctl/client
 )
-# Warnings are off: this is upstream code we keep unchanged.
+# Warnings are off: this target contains the vendored C client.
 target_compile_options(mhf_aemu_postoffice PRIVATE -w)

@@ -80,6 +80,8 @@ std::unique_ptr<ad::Sockets> make_sockets(const NetState &s) {
     ad::Sockets::Config config;
     config.host = host;
     config.relay_port = static_cast<std::uint16_t>(port + 1);
+    config.adaptive = s.rt->options().adhoc_adaptive;
+    config.stun = s.rt->options().adhoc_stun;
     config.mac = s.mac;
     return std::make_unique<ad::Sockets>(std::move(config));
 }
@@ -427,7 +429,9 @@ bool Runtime::adhoc_server_pending() { return hle::net_state(*this).server_pendi
 bool Runtime::adhoc_in_hall() { return hle::net_state(*this).adhocctl->state() == adhoc::State::Connected; }
 
 Runtime::AdhocHall Runtime::adhoc_hall() {
-    const adhoc::Adhocctl &c = *hle::net_state(*this).adhocctl;
+    const auto &net = hle::net_state(*this);
+    const auto &c = *net.adhocctl;
+    const auto quality = net.sockets ? net.sockets->quality() : std::vector<adhoc::PathQuality>{};
     AdhocHall hall;
     if (c.state() != adhoc::State::Connected) return hall;
     hall.in = true;
@@ -438,8 +442,20 @@ Runtime::AdhocHall Runtime::adhoc_hall() {
             if (static_cast<unsigned char>(ch) >= 0x20 && ch != 0x7F) name.push_back(ch);
         }
         hall.players.push_back(name.substr(0, 32));
+        const auto q = std::find_if(quality.begin(), quality.end(), [&](const auto &entry) { return entry.mac == p.mac; });
+        const auto prefix = hall.players.back().empty() ? std::string("Peer") : hall.players.back();
+        if (q == quality.end() || q->relay_ms < 0) hall.diagnostics.push_back(prefix + " | No recent peer measurement");
+        else {
+            std::string row = prefix + " | Relay p95 " + std::to_string(q->relay_ms) + " ms";
+            if (q->direct_ms >= 0) row += " | Direct p95 " + std::to_string(q->direct_ms) + " ms";
+            row += " | Longest echo gap " + std::to_string(q->gap_ms) + " ms";
+            hall.diagnostics.push_back(std::move(row));
+            hall.diagnostics.push_back(std::string("New streams: ") + (q->direct_ready ? "direct" : "relay") + " | Active: " +
+                std::to_string(q->relay_streams) + " relay, " + std::to_string(q->direct_streams) + " direct");
+        }
         if (hall.players.size() == 16) break;
     }
+    if (!hall.players.empty()) hall.diagnostics.push_back("PTP send wait this session: " + std::to_string(net.send_wait_us / 1000) + " ms");
     return hall;
 }
 

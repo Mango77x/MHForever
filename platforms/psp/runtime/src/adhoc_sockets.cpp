@@ -49,6 +49,8 @@ struct Sockets::Socket {
     std::atomic<void *> handle{nullptr}; // the aemu client's socket, once the relay has it
     std::atomic<bool> abort{false};
     PtpState state = PtpState::Closed;
+    std::shared_ptr<PeerStream> direct;
+    bool chose_path = false, committed = false;
     RelayWriter writer;
     Clock::time_point deadline{};
     int write_some(const std::uint8_t *bytes, std::size_t n) const {
@@ -143,7 +145,7 @@ void Sockets::start_pdp_login(Socket &s) {
             address.addr = ip;
             address.port = htons(config_.relay_port);
             int state = 0;
-            s.handle = ::pdp_create_v4(&address, reinterpret_cast<const char *>(s.local.data()), to_wire(s.local_port), false, false, &aborted,
+            s.handle = ::pdp_create_v4(&address, reinterpret_cast<const char *>(s.local.data()), s.id == 0 ? PeerPaths::kSignalPort : to_wire(s.local_port), false, false, &aborted,
                                      &s.abort, &state);
         }
         if (s.handle == nullptr) s.retry_at = Clock::now() + kLoginRetry;
@@ -186,6 +188,7 @@ void Sockets::start_ptp_connect(Socket &s) {
 }
 
 void Sockets::shut(Socket &s) {
+    s.direct.reset();
     s.abort = true;
     if (s.worker.joinable()) s.worker.join();
     if (s.accept_worker.joinable()) s.accept_worker.join();
@@ -210,6 +213,9 @@ bool Sockets::empty() const {
 }
 
 void Sockets::close_all() {
+    if (signal_) shut(*signal_);
+    signal_.reset();
+    paths_.reset();
     for (auto &s : closing_) shut(*s);
     closing_.clear();
     for (int id = 1; id <= kMaxSockets; ++id) {
@@ -218,6 +224,44 @@ void Sockets::close_all() {
             release(id);
         }
     }
+}
+
+void Sockets::update_hall(bool connected, const std::string &room, const std::vector<Peer> &peers) {
+    if (!library_up_) return;
+    if (!connected || peers.empty() || room != room_) {
+        if (signal_) shut(*signal_);
+        signal_.reset();
+        paths_.reset();
+        room_ = room;
+        if (!connected || peers.empty()) return;
+    }
+    if (!signal_) {
+        signal_ = std::make_shared<Socket>(); // hidden PDP endpoint outside the guest socket table
+        signal_->local = config_.mac;
+    }
+    if (!signal_->handle) {
+        start_pdp_login(*signal_);
+        return;
+    }
+    if (!paths_) paths_ = std::make_unique<PeerPaths>(config_.mac, config_.stun, config_.bind_address);
+    if (!paths_->poll(signal_->handle, peers, config_.adaptive && !room.empty())) {
+        shut(*signal_);
+        signal_.reset();
+        paths_.reset();
+    }
+}
+
+std::vector<PathQuality> Sockets::quality() const {
+    auto result = paths_ ? paths_->quality() : std::vector<PathQuality>{};
+    for (auto &q : result) {
+        for (const auto &s : table_) {
+            if (s && s->peer == q.mac && s->state == PtpState::Established) {
+                if (s->direct) ++q.direct_streams;
+                else ++q.relay_streams;
+            }
+        }
+    }
+    return result;
 }
 
 // ---------------------------------------------------------------- PDP
@@ -333,6 +377,23 @@ std::uint32_t Sockets::ptp_connect(int id) {
     const auto s = find(id);
     if (!s || s->kind != Socket::Kind::PtpClient) return s ? sockerr::kNotOpened : sockerr::kInvalidSocketId;
     if (s->state == PtpState::Established) return 0;
+    if (!s->chose_path) {
+        s->chose_path = true;
+        if (paths_) s->direct = paths_->connect(s->local_port, s->peer, s->peer_port);
+    }
+    if (s->direct) {
+        const auto status = s->direct->status();
+        if (status == 0) { s->state = PtpState::Established; s->committed = true; }
+        else if (status == sockerr::kWouldBlock) s->state = PtpState::SynSent;
+        else {
+            s->state = PtpState::Closed;
+            if (s->committed) return sockerr::kDisconnected;
+            // No guest data was accepted. An explicit connection retry can use the relay.
+            s->direct.reset();
+            return sockerr::kConnectionRefused;
+        }
+        return status;
+    }
     if (s->job == 1) return sockerr::kWouldBlock;
     if (s->job == 2) {
         (void)reap(s->worker, s->job);
@@ -351,33 +412,42 @@ std::uint32_t Sockets::ptp_connect(int id) {
 std::int64_t Sockets::ptp_accept(int id, Mac &peer, std::uint16_t &port) {
     const auto s = find(id);
     if (!s || s->kind != Socket::Kind::PtpListen) return as_status(s ? sockerr::kNotListened : sockerr::kInvalidSocketId);
-    void *listener = s->handle;
-    if (listener == nullptr) {
-        start_listen_login(*s);
-        return as_status(sockerr::kWouldBlock);
-    }
+    const auto connection = [&](void *handle, std::shared_ptr<PeerStream> direct, const Mac &remote, std::uint16_t source) -> std::int64_t {
+        auto stream = std::make_shared<Socket>();
+        stream->kind = Socket::Kind::PtpAccepted;
+        stream->local = s->local;
+        stream->local_port = s->local_port;
+        stream->peer = remote;
+        stream->peer_port = source;
+        stream->handle = handle;
+        stream->direct = std::move(direct);
+        stream->state = PtpState::Established;
+        const int new_id = allocate(stream);
+        if (!new_id) { shut(*stream); return as_status(sockerr::kNoSpace); }
+        if (stream->direct && !stream->direct->confirm()) {
+            shut(*stream);
+            release(new_id);
+            return as_status(sockerr::kWouldBlock);
+        }
+        peer = remote;
+        port = source;
+        return new_id;
+    };
     if (s->accept_job == 2) {
         (void)reap(s->accept_worker, s->accept_job);
         void *accepted = s->accepted_handle;
         s->accepted_handle = nullptr;
-        if (accepted == nullptr) return as_status(sockerr::kWouldBlock);
-        auto connection = std::make_shared<Socket>();
-        connection->kind = Socket::Kind::PtpAccepted;
-        connection->local = s->local;
-        connection->local_port = s->local_port;
-        connection->peer = s->accepted_mac;
-        connection->peer_port = from_wire(s->accepted_port);
-        connection->handle = accepted;
-        connection->state = PtpState::Established;
-        const int new_id = allocate(connection);
-        if (new_id == 0) {
-            ::ptp_close(accepted);
-            connection->handle = nullptr;
-            return as_status(sockerr::kNoSpace);
-        }
-        peer = connection->peer;
-        port = connection->peer_port;
-        return new_id;
+        if (accepted) return connection(accepted, {}, s->accepted_mac, from_wire(s->accepted_port));
+    }
+    if (paths_) {
+        Mac remote{};
+        std::uint16_t source = 0;
+        if (auto direct = paths_->accept(s->local_port, remote, source)) return connection(nullptr, std::move(direct), remote, source);
+    }
+    void *listener = s->handle;
+    if (!listener) {
+        start_listen_login(*s);
+        return as_status(sockerr::kWouldBlock);
     }
     if (s->accept_job == 1) return as_status(sockerr::kWouldBlock);
     if (::ptp_listen_has_request(listener) > 0) {
@@ -399,8 +469,14 @@ std::uint32_t Sockets::ptp_send(int id, const std::uint8_t *data, std::uint32_t 
     const auto s = find(id);
     if (!s || s->kind == Socket::Kind::Pdp || s->kind == Socket::Kind::PtpListen) return s ? sockerr::kNotConnected : sockerr::kInvalidSocketId;
     if (s->state != PtpState::Established && s->state != PtpState::SynSent) return sockerr::kNotConnected;
+    if (s->direct) {
+        const auto status = s->direct->send({data, length}, length);
+        if (status == 0) { s->committed = true; s->state = PtpState::Established; }
+        if (status == sockerr::kDisconnected) s->state = PtpState::Closed;
+        return status;
+    }
     void *handle = s->handle;
-    if (handle == nullptr) return sockerr::kWouldBlock; // the pairing is still going on
+    if (handle == nullptr) return s->job == 2 ? sockerr::kConnectionRefused : sockerr::kWouldBlock;
     const std::uint32_t chunk = std::min<std::uint32_t>(length, AEMU_POSTOFFICE_PTP_BLOCK_MAX);
     const int result = s->writer.send(aemu_postoffice_ptp_data{chunk}, {data, chunk}, [&](auto bytes, auto n) { return s->write_some(bytes, n); });
     if (s->writer.remaining()) writers_pending_ = true;
@@ -416,6 +492,12 @@ std::uint32_t Sockets::ptp_send(int id, const std::uint8_t *data, std::uint32_t 
 std::uint32_t Sockets::ptp_recv(int id, std::uint8_t *buffer, std::uint32_t &length) {
     const auto s = find(id);
     if (!s || s->kind == Socket::Kind::Pdp || s->kind == Socket::Kind::PtpListen) return s ? sockerr::kNotConnected : sockerr::kInvalidSocketId;
+    if (s->direct) {
+        const auto status = s->direct->recv({buffer, length}, length);
+        if (status == 0) { s->committed = true; s->state = PtpState::Established; }
+        if (status == sockerr::kDisconnected) s->state = PtpState::Closed;
+        return status;
+    }
     if (s->state != PtpState::Established && s->state != PtpState::SynSent) return sockerr::kNotConnected;
     void *handle = s->handle;
     if (handle == nullptr) return sockerr::kWouldBlock;
@@ -433,6 +515,11 @@ std::uint32_t Sockets::ptp_recv(int id, std::uint8_t *buffer, std::uint32_t &len
 std::uint32_t Sockets::ptp_flush(int id) {
     const auto s = find(id);
     if (!s || s->kind == Socket::Kind::Pdp || s->kind == Socket::Kind::PtpListen) return s ? sockerr::kNotConnected : sockerr::kInvalidSocketId;
+    if (s->direct) {
+        const auto status = s->direct->flush();
+        if (status == sockerr::kDisconnected) s->state = PtpState::Closed;
+        return status;
+    }
     void *handle = s->handle;
     if (handle == nullptr || s->state != PtpState::Established) return 0;
     const int drained = s->drain();
@@ -447,7 +534,9 @@ std::uint32_t Sockets::ptp_flush(int id) {
 std::uint32_t Sockets::ptp_close(int id) {
     const auto s = find(id);
     if (!s || s->kind == Socket::Kind::Pdp) return sockerr::kInvalidSocketId;
-    if (s->writer.remaining() && closing_.size() < kMaxSockets) {
+    const bool direct_close = s->direct && s->state == PtpState::Established;
+    if (direct_close) s->direct->finish();
+    if ((s->writer.remaining() || direct_close) && closing_.size() < kMaxSockets) {
         s->deadline = Clock::now() + std::chrono::seconds(5);
         closing_.push_back(s);
     } else shut(*s);
@@ -462,7 +551,8 @@ void Sockets::pump_writes() {
         if (s && s->writer.remaining() && s->drain() == 0) writers_pending_ = true;
     }
     std::erase_if(closing_, [&](const auto &s) {
-        if (s->drain() == 0 && Clock::now() < s->deadline) return false;
+        const bool waiting = s->direct ? !s->direct->finished() : s->drain() == 0;
+        if (waiting && Clock::now() < s->deadline) return false;
         shut(*s);
         return true;
     });
@@ -482,7 +572,10 @@ std::vector<PtpStat> Sockets::ptp_stats() {
         stat.state = s->state;
         stat.send_pending = static_cast<std::uint32_t>(s->writer.remaining());
         void *handle = s->handle;
-        if (handle != nullptr && s->kind != Socket::Kind::PtpListen) {
+        if (s->direct) {
+            stat.send_pending = s->direct->pending();
+            stat.recv_available = s->direct->available();
+        } else if (handle != nullptr && s->kind != Socket::Kind::PtpListen) {
             const int available = ::ptp_peek_next_size(handle);
             stat.recv_available = available > 0 ? static_cast<std::uint32_t>(available) : 0;
             if (s->state == PtpState::SynSent) s->state = stat.state = PtpState::Established;

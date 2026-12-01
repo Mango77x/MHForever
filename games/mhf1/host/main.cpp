@@ -214,6 +214,8 @@ int main(int argc, char **argv) {
         else if (a == "--anisotropy" && i + 1 < argc) anisotropy = std::clamp(std::stoi(argv[++i]), 1, 16);
         else if (a == "--friends-file" && i + 1 < argc) friends_file = argv[++i];
         else if (a == "--friend-actions-file" && i + 1 < argc) friend_actions_file = argv[++i];
+        else if (a == "--adhoc-adaptive") options.adhoc_adaptive = true;
+        else if (a == "--adhoc-stun" && i + 1 < argc) options.adhoc_stun = argv[++i];
         else if (a == "--adhoc-server" && i + 1 < argc) options.adhoc_server = argv[++i]; // online play: an ad hoc server (PPSSPP's)
         else if (a == "--adhoc-nick" && i + 1 < argc) adhoc_nick = argv[++i];
         else if (a == "--adhoc-room" && i + 1 < argc) options.adhoc_room = argv[++i]; // a private room's code

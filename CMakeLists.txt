@@ -69,6 +69,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ffmpeg.cmake)
 # The Japanese font of sceLibFont, downloaded and checked (cmake/fonts.cmake).
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/fonts.cmake)
 add_subdirectory(third_party/aemu_postoffice)
+add_subdirectory(third_party/peer_transport EXCLUDE_FROM_ALL)
 add_subdirectory(core)
 add_subdirectory(platforms/psp)
 foreach(game IN LISTS MHF_GAMES)
