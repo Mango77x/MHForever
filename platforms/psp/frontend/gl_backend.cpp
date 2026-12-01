@@ -360,7 +360,14 @@ void main() {
 
 // With a small blur: the wide soft edges come from a few samples, which would show as grain.
 constexpr const char *kShadowApplyFragment = R"(#version 330 core
-uniform sampler2D u_factor, u_depth;
+uniform sampler2D u_factor, u_depth, u_mask;
+uniform int u_mask_on; // u_mask: how much see-through effects that keep no depth (splashes, dust) cover each pixel
+uniform vec4 u_proj;   // as in the factor's shader: for the depth back to eye space
+uniform vec2 u_proj_z, u_vz;
+float eye_z(float d) {
+    float zn = (d * 65535.0 - u_vz.y) / u_vz.x;
+    return (u_proj_z.x - zn * u_proj_z.y) / (zn * u_proj.w - u_proj.z);
+}
 uniform int u_step, u_down; // u_down: pixels of the picture per pixel of the factor, each way
 out vec4 o_color;
 void main() {
@@ -395,7 +402,20 @@ void main() {
         sharp = weight > 0.02 ? total / weight : closest;
     }
     // Only the scenery's wide edges have grain: the shadows of characters and objects stay as they are.
-    o_color = vec4(mix(sharp, sum.rgb, clamp(sum.a * 4.0, 0.0, 1.0)), 1.0);
+    vec3 shade = mix(sharp, sum.rgb, clamp(sum.a * 4.0, 0.0, 1.0));
+    // What such an effect covers keeps its own colour: the shade belongs to the ground behind it.
+    // Only where the effect stands well in front of what is left there: not under what was drawn later in front of it (the
+    // sky's backdrop is drawn first, the ground over it), and not on what it lies on (the snow and mud painted on the ground
+    // take the shade with it).
+    if (u_mask_on != 0) {
+        vec4 m = texelFetch(u_mask, full, 0);
+        float behind = abs(eye_z(texelFetch(u_depth, full, 0).r)) - abs(eye_z(m.a));
+        // r: what is blended over (it may be paint lying on the ground); g: light added, which never is, and counts down to it.
+        float covered = m.r * clamp((behind - 20.0) / 30.0, 0.0, 1.0);
+        if (behind > -2.0) covered = 1.0 - (1.0 - covered) * (1.0 - m.g);
+        shade = mix(shade, vec3(1.0), covered);
+    }
+    o_color = vec4(shade, 1.0);
 }
 )";
 
@@ -411,7 +431,7 @@ uniform vec3 u_rc0, u_rc1, u_rc2, u_t; // this picture's eye space to the map's,
 uniform vec3 u_f0, u_f1, u_f2, u_ft;  // the eye space these triangles were worked out in to the map's: they last a few flips
 uniform int u_clear;                  // 1: taking the shadows off pieces of the air, at their exact depth
 uniform vec3 u_fog;                   // as in kShadowFactorFragment
-out float v_reach, v_fog;
+out float v_reach, v_fog, v_ze; // v_ze: the eye depth of the piece itself, before any correction
 void main() {
     vec3 m = u_f0 * a_eye.x + u_f1 * a_eye.y + u_f2 * a_eye.z + u_ft;
     vec3 e = vec3(dot(m, vec3(u_rc0.x, u_rc1.x, u_rc2.x)), dot(m, vec3(u_rc0.y, u_rc1.y, u_rc2.y)),
@@ -419,29 +439,46 @@ void main() {
     float w = u_proj.w * e.z + u_proj_z.y;
     vec2 pixel = e.xy * u_proj.xy / w * u_vp.xy + u_vp.zw;
     // Layers of ground lie a little over the surface shaded here, and would cut the shade along their edges: it is drawn a little
-    // nearer to the camera, along the line of sight, which leaves it in the same place on the screen.
+    // nearer to the camera, along the line of sight, which leaves it in the same place on the screen. Enough to cover what an
+    // in-between picture's depth is off by: on walls almost along the sun, where the map's own shadow does not hold, the shade
+    // came and went with it.
     float e_length = max(length(e), 1.0);
-    float ze = u_clear != 0 ? e.z : e.z * max(1.0 - 10.0 / e_length, 0.0);
+    // Cut-outs are pulled nearer too: their holes are told by v_ze below, the piece's own depth; unpulled they fought with
+    // the surface itself in in-between pictures, where the correction to the game's depth does not hold.
+    float ze = u_clear != 0 ? e.z : e.z * max(1.0 - 40.0 / e_length, 0.0);
     float z = ((u_proj.z * ze + u_proj_z.x) / (u_proj.w * ze + u_proj_z.y) * u_vz.x + u_vz.y) / 65535.0 + a_depth;
     gl_Position = vec4((pixel / u_target * 2.0 - 1.0) * w, (z * 2.0 - 1.0) * w, w);
     v_reach = a_reach;
+    v_ze = e.z;
     v_fog = u_fog.z > 0.0 ? pow(clamp((e.z + u_fog.x) * u_fog.y, 0.0, 1.0), u_fog.z) : 1.0;
 }
 )";
 constexpr const char *kShadowFacingFragment = R"(#version 330 core
-in float v_reach, v_fog;
+in float v_reach, v_fog, v_ze;
 uniform float u_darkness;
 uniform int u_clear, u_down;
 uniform sampler2D u_depth;
+uniform vec4 u_proj;
+uniform vec2 u_proj_z, u_vz;
 out vec4 o_color;
+float eye_z(float d) {
+    float zn = (d * 65535.0 - u_vz.y) / u_vz.x;
+    return (u_proj_z.x - zn * u_proj_z.y) / (zn * u_proj.w - u_proj.z);
+}
 void main() {
     float scene = texelFetch(u_depth, ivec2(gl_FragCoord.xy) * u_down, 0).r;
     // Only where the scene's depth is this very piece: not what stands before it, nor what shows through its gaps.
     if (u_clear != 0 && abs(scene - gl_FragCoord.z) > 0.0004) discard;
     // The rest against the scene's depth, with a little to spare on slopes.
     float spare = max(abs(dFdx(gl_FragCoord.z)), abs(dFdy(gl_FragCoord.z))) + 8.0 / 16777216.0;
+    // A cut-out: only where the picture shows this very piece, not what lies behind its holes.
+    bool exact = v_reach > 1.5;
+    // Measured in the world, from the piece's own eye depth: the correction to the game's depth holds only for the game's own
+    // pictures, and moved an in-between picture's piece by tens of units. What shows through a hole lies well behind it.
+    if (u_clear == 0 && exact && abs(abs(eye_z(scene)) - abs(v_ze)) > 40.0) discard;
     if (u_clear == 0 && gl_FragCoord.z > scene + spare) discard;
-    o_color = vec4(vec3(1.0 - u_darkness * v_fog * (1.0 - v_reach)), 1.0);
+    float reach = exact ? v_reach - 2.0 : v_reach;
+    o_color = vec4(vec3(1.0 - u_darkness * v_fog * (1.0 - reach)), 1.0);
 }
 )";
 
@@ -488,6 +525,7 @@ uniform int u_alpha_ref;
 uniform int u_alpha_mask;
 uniform int u_zrange_enable;
 uniform vec2 u_zrange;
+uniform int u_mask_out; // how much this covers, for the shadows' mask of see-through effects: 1 by its alpha, 2 by the light it adds
 out vec4 o_color;
 bool compare(int f, int a, int b) {
     if (f == 0) return false;
@@ -523,6 +561,11 @@ void main() {
         }
     }
     o_color = clamp(c, 0.0, 1.0);
+    if (u_mask_out != 0) { // how much it covers, and how near it is; its clear parts cover nothing
+        float covers = u_mask_out == 2 ? max(max(o_color.r, o_color.g), o_color.b) * o_color.a : o_color.a;
+        if (covers < 0.004) discard;
+        o_color = vec4(covers, covers, 0.0, gl_FragCoord.z); // r or g, by the colour mask: see shadow_mask_effect
+    }
 }
 )";
 
@@ -653,6 +696,8 @@ struct DrawSetup {
     std::uint64_t tex_hash{}; // the texture's, for the shadows
     bool listed{};            // on one of the shadows' lists of textures
     std::uint32_t largest_draw{}; // triangles of the largest single draw in the batch
+    std::uint32_t layer{0xFFFFu}; // the game's layer its draws are in (gpu::DrawInfo::kNoLayer: none)
+    bool moving{true};            // not one of the map's own textures (see fx_map_textures_)
     float hud[3]{1, 0, 0};  // HUD size: the scale of a 2D draw and the point it shrinks toward (its scissor follows)
     bool hud_clamp{};       // and its texture coordinates stay inside the texture (no repeating pattern)
     // Widescreen: a 2D draw over a widened 3D picture, narrowed by wide[0] (1 / the stretch) toward x = wide[1] (the
@@ -819,10 +864,96 @@ public:
 
     bool init();
 
-    // The game's own round shadows under hunters and monsters: over the ground without writing the depth, from a texture each
-    // map shares with dust and other effects. Those are light and fade; these are always the same dark grey and opaque, and
-    // nothing else that dark was drawn with this alpha test.
-    bool hidden_round_shadow(const gpu::Ge &ge, const gpu::Vertex &a) {
+    // The round shadows' image is a corner of a texture the game shares with dust and other effects. Some monsters' are
+    // drawn from that same corner in other ways (white over a dark image, opaque, writing the depth): what is drawn from only
+    // that corner, blended over, and comes out as dark as a round shadow is one too. Dust from the same image stays: it comes
+    // out light. Learnt again in each zone, as each map has its own texture at that address.
+    struct BlobCorner {
+        float u0{1e9f}, v0{1e9f}, u1{-1e9f}, v1{-1e9f};
+        std::vector<std::uint32_t> texels;
+        std::uint32_t width{}, height{};
+        float shade[3]{1.0f, 1.0f, 1.0f}; // the image's colour there, weighted by its alpha
+        std::unordered_map<std::uint64_t, std::array<float, 3>> cells; // the shade of other places of its size, by where
+    };
+    std::unordered_map<std::uint32_t, BlobCorner> blob_corners_; // by texture address, for the zone shadow_zone_
+    static void blob_shade(BlobCorner &k) { blob_shade(k, k.u0, k.v0, k.u1, k.v1, k.shade); }
+    static void blob_shade(const BlobCorner &k, float u0, float v0, float u1, float v1, float *shade) {
+        if (k.texels.empty() || k.width == 0 || k.height == 0) return;
+        const auto x0 = static_cast<std::uint32_t>(std::clamp(u0 * k.width, 0.0f, k.width - 1.0f));
+        const auto x1 = static_cast<std::uint32_t>(std::clamp(u1 * k.width, 0.0f, k.width - 1.0f));
+        const auto y0 = static_cast<std::uint32_t>(std::clamp(v0 * k.height, 0.0f, k.height - 1.0f));
+        const auto y1 = static_cast<std::uint32_t>(std::clamp(v1 * k.height, 0.0f, k.height - 1.0f));
+        double sum[3]{}, weight = 0.0;
+        for (std::uint32_t y = y0; y <= y1; ++y) {
+            for (std::uint32_t x = x0; x <= x1; ++x) {
+                const std::uint32_t px = k.texels[static_cast<std::size_t>(y) * k.width + x];
+                const double alpha = static_cast<double>(px >> 24u);
+                for (int i = 0; i < 3; ++i) sum[i] += alpha * static_cast<double>((px >> (8u * i)) & 0xFFu);
+                weight += alpha;
+            }
+        }
+        if (weight <= 0.0) return;
+        for (int i = 0; i < 3; ++i) shade[i] = static_cast<float>(sum[i] / weight / 255.0);
+    }
+    bool hidden_round_shadow(const gpu::Ge &ge, const gpu::Vertex &a, const gpu::Vertex &b, const gpu::Vertex &c) {
+        const std::uint32_t tex = (ge.reg(kTexAddr0) & 0xFFFFF0u) | ((ge.reg(kTexBufWidth0) & 0x0F0000u) << 8u);
+        if (hidden_round_shadow_rule(ge, a)) {
+            BlobCorner &k = blob_corners_[tex];
+            bool grew = false;
+            for (const gpu::Vertex *v : {&a, &b, &c}) {
+                if (v->u < k.u0) k.u0 = v->u, grew = true;
+                if (v->u > k.u1) k.u1 = v->u, grew = true;
+                if (v->v < k.v0) k.v0 = v->v, grew = true;
+                if (v->v > k.v1) k.v1 = v->v, grew = true;
+            }
+            if (k.texels.empty() && (ge.reg(kTextureMapEnable) & 1u) != 0) {
+                const auto info = ge.texture_info();
+                if (info.width != 0 && info.height != 0 && info.width <= 1024 && info.height <= 1024) {
+                    k.width = info.width;
+                    k.height = info.height;
+                    k.texels.resize(static_cast<std::size_t>(info.width) * info.height);
+                    ge.decode_texture(k.texels.data());
+                    grew = true;
+                }
+            }
+            if (grew) blob_shade(k);
+            return true;
+        }
+        if (!a.has_world || (ge.reg(kAlphaBlendEnable) & 1u) == 0 || (ge.reg(kTextureMapEnable) & 1u) == 0 || ge.reg(kBlendMode) != 0x32u) return false;
+        const auto corner = blob_corners_.find(tex);
+        if (corner == blob_corners_.end()) return false;
+        BlobCorner &k = corner->second;
+        constexpr float e = 0.002f;
+        bool inside = true;
+        for (const gpu::Vertex *v : {&a, &b, &c})
+            inside = inside && v->u >= k.u0 - e && v->u <= k.u1 + e && v->v >= k.v0 - e && v->v <= k.v1 + e;
+        // As dark as the hunters' round shadow comes out (their grey of up to 35 over the image): up to 60 of 255.
+        float out = std::max({a.r * k.shade[0], a.g * k.shade[1], a.b * k.shade[2]});
+        // Some monsters' round shadow is another image of the same size next to the hunters' (the snowy mountains: just
+        // above it), learnt only where one was also drawn the hunters' way. A place of that size, as dark: one too.
+        if (!inside) {
+            const float u0 = std::min({a.u, b.u, c.u}), u1 = std::max({a.u, b.u, c.u});
+            const float v0 = std::min({a.v, b.v, c.v}), v1 = std::max({a.v, b.v, c.v});
+            const float w = k.u1 - k.u0, h = k.v1 - k.v0;
+            if (w > 0.0f && h > 0.0f && std::fabs((u1 - u0) - w) <= 0.15f * w + e && std::fabs((v1 - v0) - h) <= 0.15f * h + e && !k.texels.empty()) {
+                const std::uint64_t where = static_cast<std::uint64_t>(std::lround(u0 * 4096.0f)) << 32u | static_cast<std::uint32_t>(std::lround(v0 * 4096.0f));
+                auto cell = k.cells.find(where);
+                if (cell == k.cells.end()) {
+                    std::array<float, 3> shade{1.0f, 1.0f, 1.0f};
+                    blob_shade(k, u0, v0, u1, v1, shade.data());
+                    cell = k.cells.emplace(where, shade).first;
+                }
+                out = std::max({a.r * cell->second[0], a.g * cell->second[1], a.b * cell->second[2]});
+                inside = true;
+            }
+        }
+        inside = inside && out <= 60.0f;
+        return inside && live_ != nullptr && live_->shadow.load(std::memory_order_relaxed);
+    }
+
+    // The game's own round shadows under hunters and monsters: over the ground without writing the depth, always the same dark
+    // grey, and nothing else that dark was drawn with this alpha test.
+    bool hidden_round_shadow_rule(const gpu::Ge &ge, const gpu::Vertex &a) {
         if ((ge.reg(kZWriteDisable) & 1u) == 0 || ge.reg(kBlendMode) != 0x32u || a.a < 250.0f || ge.reg(kAlphaTest) != 0x00FF0006u) return false;
         const auto dark_grey = [](float value) { return value >= 15.0f && value <= 35.0f; };
         if (!dark_grey(a.r) || !dark_grey(a.g) || !dark_grey(a.b)) return false;
@@ -830,7 +961,7 @@ public:
     }
 
     void triangle(const gpu::Ge &ge, const gpu::Vertex &a, const gpu::Vertex &b, const gpu::Vertex &c) override {
-        if (hidden_round_shadow(ge, a)) return;
+        if (hidden_round_shadow(ge, a, b, c)) return;
         prepare(ge);
         if (!through_ && !(a.has_world && b.has_world && c.has_world)) raw_incomplete(); // a 3D line, say
         const bool flat = (ge.reg(kShadeMode) & 1u) == 0;
@@ -859,7 +990,7 @@ public:
     }
 
     void triangle_unclipped(const gpu::Ge &ge, const gpu::Vertex &a, const gpu::Vertex &b, const gpu::Vertex &c) override {
-        if (hidden_round_shadow(ge, a)) return;
+        if (hidden_round_shadow(ge, a, b, c)) return;
         if (shadow_draw_ok_) {
             shadow_capture(ge, a, b, c);
         }
@@ -1156,6 +1287,20 @@ private:
     void drop_smaa_targets();
     void apply_smaa(RenderTarget &rt);
     bool shadow_effect(const DrawSetup &setup, const GpuVertex *vertices, std::size_t count);
+    // The game's layers 8 and on (its weather: a swamp's mist coming down, a sandstorm) are drawn over the shadows, as a haze is:
+    // they veil them as they veil the rest of the picture.
+    static bool weather_sheet(const DrawSetup &setup) {
+        return setup.layer != gpu::DrawInfo::kNoLayer && setup.layer >= 8u && !setup.through &&
+               (key_reg(setup.key, kZWriteDisable) & 1u) != 0 && (key_reg(setup.key, kAlphaBlendEnable) & 1u) != 0;
+    }
+    // The textures drawn in the effects' layers in a zone's first flips: the map's own (the jungle sorts its plants there,
+    // swaying, so they move every flip too), not effects, which come later.
+    std::unordered_set<std::uint64_t> fx_map_textures_;
+    int fx_zone_ = -2;
+    std::uint64_t fx_zone_frame_{};
+    // The layer of the batch shadow_mask_wanted last took, and whether it was one of the map's own textures.
+    std::uint32_t shadow_mask_layer_ = 0xFFFFu;
+    bool shadow_mask_moving_ = true;
     void size_hud();
     void finish_hud_flip();
     [[nodiscard]] bool shown_target(std::uint32_t address) const {
@@ -1480,6 +1625,10 @@ private:
         double calc_us{}, upload_us{}, state_us{}, draw_us{};
         double show_us{}, swap_us{}; // putting a picture on the window, and the buffer swap inside it (waits for the GPU)
     } cost_;
+    // Whether each draw is taken as an effect (1; 2: worked out) for the in-between pictures of flip between_flip_: they draw the same
+    // batches, so it holds for all of them.
+    std::vector<std::uint8_t> between_checks_;
+    std::uint64_t between_flip_ = 0, between_checks_flip_ = ~std::uint64_t{0};
     std::chrono::steady_clock::time_point last_flip_{};
     std::uint64_t shown_{1};                // pictures put on screen
     struct {
@@ -1542,16 +1691,24 @@ private:
     int shadow_known_zone_{-2};
     float shadow_fog_[2]{};                 // the game's fog end and scale, from the scene's last draw with fog
     std::uint64_t shadow_fog_frame_{~0ull}; // the picture it was taken in
-    float shadow_storm_darkness_{-1.0f}; // the darkness in a sandstorm, as it eases to where it goes (-1: none)
-    std::chrono::steady_clock::time_point shadow_storm_time_{};
     std::vector<std::uint32_t> shadow_sources_; // for each captured vertex, its point (shared points, for smooth normals)
     std::vector<float> shadow_normals_, shadow_facing_; // eye x, y, z and how much sun the surface faces
     std::unordered_map<std::uint64_t, std::uint32_t> shadow_points_;
+    std::vector<std::int8_t> shadow_draw_sides_; // by draw: 1 or -1, the side its corners' order makes the outside; 0: none
+    std::unordered_map<std::uint64_t, std::int8_t> shadow_piece_sides_; // an upright piece's, kept by its known key for the zone
+    int shadow_piece_sides_zone_ = -2;
+    std::uint64_t shadow_piece_sides_since_ = 0; // the flip the zone came at: nothing is kept for a moment after it
+    bool shadow_sides_built_settling_ = false;    // the side shade in use was worked out within that moment
+    static constexpr std::uint64_t kShadowSidesSettle = 20; // flips, two thirds of a second
     GLuint shadow_facing_program_{}, shadow_facing_vao_[2]{}, shadow_facing_vbo_[2]{};
     // Where the shadows' time goes, written to the log. On the graphics card, in order: map, hunter's map, factor, facing, applying.
     GLsizei shadow_facing_count_[2]{}; // by buffer: a picture keeps its own triangles while the next ones are made
     int shadow_facing_held_{}, shadow_facing_age_{};  // the buffer in use, and for how many flips it has been reused
+    // How many flips the side shade is reused for at most. Worked out again it costs a few ms, and each time an in-between picture
+    // came late (a small jolt, several a second at 3). Each piece keeps its side wherever the camera is, so it may last longer.
+    static constexpr int kShadowFacingFlips = 90;
     bool shadow_facing_reusable_{};
+    int shadow_facing_zone_ = -2; // the zone it was worked out in
     interpolation::Matrix shadow_facing_eye_{};       // the eye space it was worked out in, seen from the scenery's model
     float shadow_facing_dir_[3]{};
     GLsizei shadow_clear_count_[2]{};  // and after them, the listed pieces of the air: no shadow falls on those
@@ -1561,6 +1718,25 @@ private:
     int shadow_quality_used_{2};
     GLuint shadow_map_program_{}, shadow_factor_program_{}, shadow_apply_program_{}, shadow_vao_{},
         shadow_vbo_{}, shadow_fbo_[2]{}, shadow_depth_[2]{}, shadow_color_[2]{}, shadow_factor_fbo_{}, shadow_factor_tex_{};
+    // How much see-through effects cover each pixel of the scene this frame (see shadow_mask_effect), and the frame it was
+    // drawn for. The in-between pictures of frame interpolation use their flip's: one of their own, made of particles moved to a
+    // moment of their own (the ash of the volcano's zone 6), came out different from picture to picture, and the shadows
+    // came and went.
+    GLuint shadow_mask_fbo_{}, shadow_mask_tex_{}, shadow_mask_depth_{};
+    GLsizei shadow_mask_w_{}, shadow_mask_h_{};
+    std::uint64_t shadow_mask_frame_{};
+    bool shadow_mask_wanted(const DrawSetup &setup, const GpuVertex *vertices, std::size_t count, bool effect);
+    // How much of the scene's solid ground and models (triangles that keep their depth) is drawn so far in this picture, and in
+    // all of the last one: the mask takes no effect drawn before most of it. The backdrop (sky, far mountains, the night's
+    // haze) is drawn first, often close to the camera, and would lighten the shade of whatever stands in front of it later.
+    std::size_t shadow_solid_now_{}, shadow_solid_last_{};
+    bool shadow_solid_before_{true};
+    std::uint64_t shadow_solid_frame_{};
+    static bool keeps_depth(const DrawSetup &setup, bool effect) {
+        return !effect && !setup.through && (key_reg(setup.key, kZWriteDisable) & 1u) == 0 && (key_reg(setup.key, kZTestEnable) & 1u) != 0;
+    }
+    DrawKey shadow_mask_key_{}; // the state of the batch shadow_mask_wanted last took
+    void shadow_mask_effect(RenderTarget &rt, GLint first, GLsizei count);
     int shadow_cur_{};
     ShadowPass shadow_pass_;
     ShadowKept shadow_kept_[3];        // by generation: the flip shown, the one before it, and the one being drawn
@@ -2673,7 +2849,7 @@ void GlBackend::shadow_begin_draw(const gpu::DrawInfo &draw) {
         shadow_skipped_ = 0;
         // Only while the side shade will not be worked out again, and with the scenery's shadows kept.
         shadow_left_known_ = 0u;
-        shadow_leave_known_ = !shadow_known_.empty() && shadow_seen_built_ && shadow_facing_reusable_ && shadow_facing_age_ < 3;
+        shadow_leave_known_ = !shadow_known_.empty() && shadow_seen_built_ && shadow_facing_reusable_ && shadow_facing_age_ < kShadowFacingFlips;
         shadow_light_ok_ = false;
     }
     const bool skinned = ((draw.vertex_type >> 9u) & 3u) != 0;
@@ -3197,11 +3373,12 @@ void GlBackend::run_shadow(RenderTarget &rt) {
     const bool desert_walls = shadow_zone_ >= 0 && (shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/desert/area3" ||
                                                                      shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/desert/area7" ||
                                                                      shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/desert/area9");
-    // The jungle's zone 7 by day: its white walls.
-    const bool jungle_walls = !shadow_night_ && shadow_zone_ >= 0 && shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/jungle/area7";
+    // The jungle's zone 7, by day and by night: its white walls.
+    const bool jungle_walls = shadow_zone_ >= 0 && shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/jungle/area7";
     const bool walls_look_like_sky = desert_walls || jungle_walls || (shadow_zone_ >= 0 && (shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/volcano/area3" ||
                                                            shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/tower_1_2/area1" ||
                                                            shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/old_jungle/area8" ||
+                                                           shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/volcano/area4" ||
                                                            shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/volcano/area5" ||
                                                            shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/volcano/area6" ||
                                                            shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/forestandhills/area6" ||
@@ -3289,6 +3466,11 @@ void GlBackend::run_shadow(RenderTarget &rt) {
     const auto scene_now = std::chrono::steady_clock::now();
     const bool after_a_pause = scene_now - shadow_last_scene_ > std::chrono::milliseconds(150);
     shadow_last_scene_ = scene_now;
+    if (after_a_pause) {
+        blob_corners_.clear(); // a load: the texture where the round shadows are may be another map's now
+        shadow_piece_sides_.clear(); // and the walls' sides start again, once the camera has settled
+        shadow_piece_sides_since_ = frame_;
+    }
     // Where the game is: the zone with the largest share of its own textures on the screen, once that has held for a while. Not
     // the one with the most triangles: a zone with few textures of its own loses to a neighbour it shares its pieces with.
     shadow_zone_seen_.clear();
@@ -3358,6 +3540,7 @@ void GlBackend::run_shadow(RenderTarget &rt) {
         // Zones load behind a moment with no 3D at all: what comes after it is a new zone, and showing the old one's shadows
         // until it is sure would flash. While the game plays on, it has to hold for a while.
         if (shadow_zone_votes_ >= 15 || after_a_pause) {
+            blob_corners_.clear(); // each map has its own texture where the round shadows are
             shadow_zone_ = zone_now;
             shadow_zone_votes_ = 0;
         }
@@ -3462,13 +3645,27 @@ void GlBackend::run_shadow(RenderTarget &rt) {
     float facing_motion[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
     bool facing_reused = false;
     interpolation::Matrix facing_inverse{};
-    if (whole_map && stage != nullptr && shadow_facing_reusable_ && shadow_facing_age_ < 3 && interpolation::affine_inverse(shadow_facing_eye_, facing_inverse)) {
+    // Never another zone's: kept on into the next, the last zone's side shade lay over the new one until it was worked out
+    // again (the farm coming from the village, its rocks shaded one way and then the other).
+    if (after_a_pause || shadow_facing_zone_ != shadow_zone_) shadow_facing_reusable_ = false;
+    if (whole_map && stage != nullptr && shadow_facing_reusable_ && shadow_facing_age_ < kShadowFacingFlips && interpolation::affine_inverse(shadow_facing_eye_, facing_inverse)) {
         const interpolation::Matrix m = interpolation::multiply(stage_eye, facing_inverse);
         const float moved = std::sqrt(m[12] * m[12] + m[13] * m[13] + m[14] * m[14]);
         float turned = 0.0f;
         for (std::size_t k = 0; k < 3; ++k) turned += (m[k] * shadow_facing_dir_[0] + m[4 + k] * shadow_facing_dir_[1] + m[8 + k] * shadow_facing_dir_[2]) * dir[k];
-        if ((moved < 4000.0f && turned > 0.9999f) || shadow_left_known_ != 0u) {
+        // Which side of a piece is out was told partly by where the camera stood: once it has gone elsewhere (down a slope and
+        // back up), the kept shade would sit on the wrong side of roofs for the seconds the buffer lasts.
+        const float scale = std::max(std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]), 1e-6f);
+        // And worked out again as soon as the moment after a zone came is over: from then on the walls keep their sides.
+        const bool settled_since = shadow_sides_built_settling_ && frame_ - shadow_piece_sides_since_ >= kShadowSidesSettle;
+        const bool still = moved < 500.0f && (m[0] + m[5] + m[10]) / scale > 1.0f + 2.0f * 0.985f && // and turned under 10 degrees
+                           !settled_since;
+        const bool fits = moved < 4000.0f && turned > 0.9999f && still;
+        if (fits || shadow_left_known_ != 0u) {
             facing_reused = true;
+            // Left out this flip's known pieces, so kept once more; worked out again on the next (the sun turned, as it does
+            // a flip after a zone comes: kept on, the side shade was the last sun's until it was due).
+            if (!fits) shadow_facing_age_ = kShadowFacingFlips;
             for (std::size_t c = 0; c < 4; ++c) {
                 for (std::size_t k = 0; k < 3; ++k) facing_motion[3 * c + k] = m[4 * c + k];
             }
@@ -3510,10 +3707,77 @@ void GlBackend::run_shadow(RenderTarget &rt) {
         const auto solid = [&](const ShadowDraw &d) {
             const ShadowGroup &g = shadow_groups_[d.group];
             // A shell on the list takes the shade too (it shows through gaps in a wall), but it still casts nothing.
-            return d.count != 0 && d.target == rt.address && !d.cutout && !air(d) && !g.skinned && !backdrop(g) && (!shell(d) || d.listed == 2);
+            // A cut-out with few holes (rock with a ragged edge, as at the mouth of the volcano camp's cave) takes it too, only where
+            // the piece itself shows: leaves and plants, mostly holes, stay out.
+            return d.count != 0 && d.target == rt.address && (!d.cutout || (d.holes < 0.3f && !d.translucent)) && !air(d) && !g.skinned &&
+                   !backdrop(g) && (!shell(d) || d.listed == 2);
         };
+        // Which side of a triangle is the outside. A piece of the scenery keeps the order of its corners, so the same order means the
+        // same side all over it. Turned to the camera triangle by triangle instead, the faces it cannot see (the back of a mound)
+        // turned upside down and bent the light of their neighbours as it walked and turned (zone 8 of the forest and hills). A
+        // piece that lies mostly flat is ground, its outside up, wherever the camera is; but for a roof or the underside of an arch:
+        // hanging above the camera, and showing it clearly the side that faces down. A piece that is mostly upright: see below.
+        const auto outside = [&](const ShadowDraw &d) {
+            float facing_up = 0.0f, total = 0.0f, height = 0.0f, to_camera = 0.0f;
+            for (std::uint32_t v = d.first; v + 3u <= d.first + d.count; v += 3u) {
+                const float *a = shadow_vertices_.data() + static_cast<std::size_t>(v) * 5u, *b = a + 5, *c = a + 10;
+                const float e0[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e1[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+                float n[3];
+                cross(e0, e1, n);
+                const float area = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                facing_up += n[0] * up_axis[0] + n[1] * up_axis[1] + n[2] * up_axis[2];
+                total += area;
+                height += area * (height_of(a) + height_of(b) + height_of(c)) / 3.0f; // from the camera, which is at 0
+                const float m[3] = {(a[0] + b[0] + c[0]) / 3.0f, (a[1] + b[1] + c[1]) / 3.0f, (a[2] + b[2] + c[2]) / 3.0f};
+                const float away = std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+                if (away > 0.0f) to_camera -= (n[0] * m[0] + n[1] * m[1] + n[2] * m[2]) / away;
+            }
+            if (total <= 0.0f) return 0;
+            // Just after a zone loads the camera may still be the last zone's, or moving into place: what it says then is taken
+            // the same way, but anything it says later overrides it. (Facing the camera triangle by triangle until then, as
+            // before, the walls changed their look all at once when it was over.)
+            const bool settling = frame_ - shadow_piece_sides_since_ < kShadowSidesSettle;
+            if (std::fabs(facing_up) < 0.5f * total) {
+                // Upright (walls, faces of rock): the side most of it shows the camera, kept for the piece while the camera does not
+                // clearly show it the other; one never seen clearly faces the camera triangle by triangle.
+                int said = std::fabs(to_camera) >= 0.3f * total ? (to_camera > 0.0f ? 1 : -1) : 0;
+                if (d.known_key != 0u) {
+                    const auto [kept, added] = shadow_piece_sides_.try_emplace(d.known_key, static_cast<std::int8_t>(said));
+                    if (!added) {
+                        if (said != 0 && (settling || std::fabs(to_camera) >= 0.6f * total)) kept->second = static_cast<std::int8_t>(said);
+                        else if (kept->second != 0) said = kept->second;
+                        else kept->second = static_cast<std::int8_t>(said);
+                    }
+                }
+                return said;
+            }
+            const int raw_up = facing_up > 0.0f ? 1 : -1;           // the order of the corners makes this side face up (1) or down
+            // The side facing down, as the camera sees it: clearly towards it means a roof seen from under it.
+            const float down_to_camera = raw_up > 0 ? -to_camera : to_camera;
+            const bool roof = height > 0.0f && down_to_camera >= 0.3f * total;
+            const int wanted = roof ? -1 : 1;
+            return raw_up == wanted ? 1 : -1;
+        };
+        // 1: the order of the corners gives the outside; -1: the other side; 0: towards the camera.
+        const auto turn_out = [&](const float *a, float *n, int side) {
+            const bool flip = side > 0 ? false : side < 0 ? true : n[0] * a[0] + n[1] * a[1] + n[2] * a[2] > 0.0f;
+            if (flip) {
+                for (int k = 0; k < 3; ++k) n[k] = -n[k];
+            }
+        };
+        if (shadow_piece_sides_zone_ != shadow_zone_) {
+            shadow_piece_sides_.clear();
+            shadow_piece_sides_zone_ = shadow_zone_;
+            shadow_piece_sides_since_ = frame_;
+        }
+        shadow_sides_built_settling_ = frame_ - shadow_piece_sides_since_ < kShadowSidesSettle;
+        shadow_draw_sides_.assign(shadow_draws_.size(), 0);
+        for (std::size_t i = 0; i < shadow_draws_.size(); ++i) {
+            if (solid(shadow_draws_[i])) shadow_draw_sides_[i] = static_cast<std::int8_t>(outside(shadow_draws_[i]));
+        }
         for (const ShadowDraw &d : shadow_draws_) {
             if (!solid(d)) continue;
+            const int side = shadow_draw_sides_[static_cast<std::size_t>(&d - shadow_draws_.data())];
             for (std::uint32_t v = d.first; v + 3u <= d.first + d.count; v += 3u) {
                 const float *a = shadow_vertices_.data() + static_cast<std::size_t>(v) * 5u, *b = a + 5, *c = a + 10;
                 const float e0[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e1[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
@@ -3523,9 +3787,7 @@ void GlBackend::run_shadow(RenderTarget &rt) {
                     for (std::uint32_t k = 0; k < 3u; ++k) points[v + k] = point_of(v + k) * 3u;
                     continue;
                 }
-                if (n[0] * a[0] + n[1] * a[1] + n[2] * a[2] > 0.0f) {
-                    for (float &x : n) x = -x;
-                }
+                turn_out(a, n, side);
                 for (std::uint32_t k = 0; k < 3u; ++k) {
                     const std::uint32_t at = point_of(v + k) * 3u;
                     points[v + k] = at;
@@ -3541,6 +3803,7 @@ void GlBackend::run_shadow(RenderTarget &rt) {
         };
         for (const ShadowDraw &d : shadow_draws_) {
             if (!solid(d)) continue;
+            const int side = shadow_draw_sides_[static_cast<std::size_t>(&d - shadow_draws_.data())];
             for (std::uint32_t v = d.first; v + 3u <= d.first + d.count; v += 3u) {
                 float r[3] = {reach(points[v]), reach(points[v + 1u]), reach(points[v + 2u])};
                 // Thin upright strips between pieces of the ground are seams, not sides of anything.
@@ -3557,9 +3820,7 @@ void GlBackend::run_shadow(RenderTarget &rt) {
                     float n[3];
                     cross(e0, e1, n);
                     if (normalize(n) && std::fabs(n[0] * up_axis[0] + n[1] * up_axis[1] + n[2] * up_axis[2]) < 0.7f) {
-                        if (n[0] * t[0] + n[1] * t[1] + n[2] * t[2] > 0.0f) {
-                            for (float &x : n) x = -x;
-                        }
+                        turn_out(t, n, side);
                         const float x = std::clamp((n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2] + 0.25f) / 0.2f, 0.0f, 1.0f);
                         const float own = x * x * (3.0f - 2.0f * x);
                         for (float &x : r) x = std::min(x, own);
@@ -3577,7 +3838,8 @@ void GlBackend::run_shadow(RenderTarget &rt) {
                     const float *p = shadow_vertices_.data() + static_cast<std::size_t>(v + k) * 5u;
                     const float real = shadow_depths_[v + k], w = shadow_proj_[3] * p[2] + shadow_proj_[5];
                     const float worked_out = ((shadow_proj_[2] * p[2] + shadow_proj_[4]) / w * shadow_vz_[0] + shadow_vz_[1]) / 65535.0f;
-                    shadow_facing_.insert(shadow_facing_.end(), {p[0], p[1], p[2], r[k], real >= 0.0f ? real - worked_out : 0.0f});
+                    // A cut-out's corners carry 2 more: shaded only where the picture's depth is the piece's own (not through its holes).
+                    shadow_facing_.insert(shadow_facing_.end(), {p[0], p[1], p[2], r[k] + (d.cutout ? 2.0f : 0.0f), real >= 0.0f ? real - worked_out : 0.0f});
                 }
             }
         }
@@ -3617,7 +3879,11 @@ void GlBackend::run_shadow(RenderTarget &rt) {
     gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(shadow_facing_.size() * sizeof(float)), shadow_facing_.data(), GL_STREAM_DRAW);
     shadow_facing_held_ = next_map;
     shadow_facing_age_ = 0;
+    // Worked out without the pieces left out of this flip (they were to come from the buffer kept, which another zone's or a
+    // load made no good): worked out again whole on the next flip, not kept like this until it is due.
+    if (shadow_left_known_ != 0u) shadow_facing_age_ = kShadowFacingFlips;
     shadow_facing_reusable_ = whole_map && stage != nullptr;
+    shadow_facing_zone_ = shadow_zone_;
     shadow_facing_eye_ = stage_eye;
     std::copy(dir, dir + 3, shadow_facing_dir_);
     }
@@ -3644,27 +3910,6 @@ void GlBackend::run_shadow(RenderTarget &rt) {
     const float slider = std::clamp(live_->shadow_strength.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float darker = slider <= 0.5f ? slider / 0.5f : 1.0f + (slider - 0.5f);
     p.darkness = std::clamp((zone_darkness >= 0.0f ? zone_darkness : 0.4f) * darker, 0.0f, 1.0f);
-    // Zone 5 of the desert by day: in a sandstorm the game dims the sun, and the shadows stood out black. Down to 10% once
-    // the sun is well dimmed (it goes from about e0 to 40 as the storm comes), and back as it clears; over a second or two, not
-    // at once.
-    if (!shadow_night_ && shadow_zone_ >= 0 && shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] == "areas/hunting/desert/area5") {
-        const std::uint32_t sun = shadow_light_colours_[2];
-        const float most = static_cast<float>(std::max({sun & 0xFFu, sun >> 8u & 0xFFu, sun >> 16u & 0xFFu}));
-        const float clear = std::clamp((most - 72.0f) / 40.0f, 0.0f, 1.0f); // 0 at 0x48 and under, 1 from 0x70
-        const float least = std::min(p.darkness, 0.10f * darker);
-        const float wanted = least + (p.darkness - least) * clear;
-        const auto now = std::chrono::steady_clock::now();
-        if (shadow_storm_darkness_ < 0.0f) {
-            shadow_storm_darkness_ = wanted;
-        } else {
-            const float seconds = std::chrono::duration<float>(now - shadow_storm_time_).count();
-            shadow_storm_darkness_ += (wanted - shadow_storm_darkness_) * std::clamp(seconds / 1.5f, 0.0f, 1.0f);
-        }
-        shadow_storm_time_ = now;
-        p.darkness = shadow_storm_darkness_;
-    } else {
-        shadow_storm_darkness_ = -1.0f;
-    }
     // Zones 1, 2, 4, 5 and 6 of the swamp, 8 and 10 of the forest and hills, 1, 2, 3 and 7 of the old jungle, the old swamp's camp and zones 1, 2, 4 and 9, the town's zone 3 the fortress's zones 2 to 5 and the peak's zone 1 hang in mist: far shadows fade with the game's fog.
     const std::string &fog_zone = shadow_zone_ >= 0 ? shadow_zone_names_[static_cast<std::size_t>(shadow_zone_)] : std::string();
     const bool fog_fades = fog_zone == "areas/hunting/swamp/area1" || fog_zone == "areas/hunting/swamp/area2" || fog_zone == "areas/hunting/swamp/area4" ||
@@ -3680,15 +3925,16 @@ void GlBackend::run_shadow(RenderTarget &rt) {
                            fog_zone == "areas/hunting/snowy_mountains_peak/area1";
     p.fog[0] = shadow_fog_[0];
     p.fog[1] = shadow_fog_[1];
-    // How hard: the swamp's twice as hard as the game's fog. The forest's mist is lighter, a fifth of that.
-    const bool light_mist = fog_zone == "areas/hunting/forestandhills/area8" || fog_zone == "areas/hunting/forestandhills/area10" ||
-                            fog_zone.rfind("areas/hunting/old_swamp/", 0) == 0; // and the old swamp's, the same
+    // How hard: the swamp's twice as hard as the game's fog. The old swamp's mist is lighter, a fifth of that.
+    const bool light_mist = fog_zone.rfind("areas/hunting/old_swamp/", 0) == 0;
+    // The forest's zones 8 and 10, 0.6.
+    const bool forest_mist = fog_zone == "areas/hunting/forestandhills/area8" || fog_zone == "areas/hunting/forestandhills/area10";
     // The old jungle's and the fortress's zone 5, half.
     const bool half_mist = fog_zone.rfind("areas/hunting/old_jungle/", 0) == 0 || fog_zone == "areas/hunting/fortress/area5"; // and the fortress's
     const bool town_mist = fog_zone == "areas/hunting/town/area3"; // the town's, 0.7
     // The peak's fog lies far: its fade is 4.2 times the swamp's, for it to show.
     const bool peak_mist = fog_zone == "areas/hunting/snowy_mountains_peak/area1";
-    p.fog[2] = fog_fades && shadow_fog_frame_ == frame_ ? 2.0f * (light_mist ? 0.2f : half_mist ? 0.5f : town_mist ? 0.7f : peak_mist ? 4.2f : 1.0f) : 0.0f;
+    p.fog[2] = fog_fades && shadow_fog_frame_ == frame_ ? 2.0f * (light_mist ? 0.2f : forest_mist ? 0.6f : half_mist ? 0.5f : town_mist ? 0.7f : peak_mist ? 4.2f : 1.0f) : 0.0f;
     // The player and what it carries, on a small map of its own.
     shadow_player_groups_.clear();
     p.player_half = 0.0f;
@@ -4028,8 +4274,10 @@ void GlBackend::pair_player_pieces(const ShadowKept &kept, const ShadowKept &old
 // R's rows in its first nine numbers and t in the last three.
 void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float *eye_to_map) {
     const GLsizei full_w = static_cast<GLsizei>(rt.width) * scale_, full_h = static_cast<GLsizei>(rt.height) * scale_;
-    // At a small internal resolution there is nothing to spare.
-    const int down = scale_ >= 2 ? 2 : 1;
+    // At a small internal resolution there is nothing to spare. At a big one (9 times the PSP's and over) the shadows are worked out
+    // at a third or a quarter of it each way: their edges come back to full size by the depth of each pixel, and in-between
+    // pictures, which do this again each, no longer hold the drawing up.
+    const int down = scale_ >= 9 ? std::min(scale_ / 3, 4) : scale_ >= 2 ? 2 : 1;
     const GLsizei w = (full_w + down - 1) / down, h = (full_h + down - 1) / down;
     gl_.Disable(GL_SCISSOR_TEST);
     gl_.Disable(GL_BLEND);
@@ -4173,6 +4421,17 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.BindTexture(GL_TEXTURE_2D, rt.depth);
     gl_.ActiveTexture(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, shadow_factor_tex_);
+    // An in-between picture takes its flip's mask, drawn while the next flip is gathered.
+    const bool between = &rt == &scratch_;
+    const bool masked = (between ? shadow_mask_frame_ + 2u >= frame_ : shadow_mask_frame_ == frame_ && shadow_mask_depth_ == rt.depth) &&
+                        shadow_mask_w_ == full_w && shadow_mask_h_ == full_h;
+    gl_.Uniform1i(uniform(shadow_apply_program_, "u_mask"), 3);
+    gl_.Uniform1i(uniform(shadow_apply_program_, "u_mask_on"), masked ? 1 : 0);
+    gl_.Uniform4f(uniform(shadow_apply_program_, "u_proj"), p.proj[0], p.proj[1], p.proj[2], p.proj[3]);
+    gl_.Uniform2f(uniform(shadow_apply_program_, "u_proj_z"), p.proj[4], p.proj[5]);
+    gl_.Uniform2f(uniform(shadow_apply_program_, "u_vz"), p.vz[0], p.vz[1]);
+    gl_.ActiveTexture(GL_TEXTURE3);
+    gl_.BindTexture(GL_TEXTURE_2D, masked ? shadow_mask_tex_ : 0);
     gl_.Enable(GL_BLEND);
     gl_.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
     gl_.BlendFuncSeparate(GL_ZERO, GL_SRC_COLOR, GL_ZERO, GL_ONE);
@@ -4181,6 +4440,8 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, rt.depth, 0);
     gl_.Disable(GL_BLEND);
     gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl_.BindTexture(GL_TEXTURE_2D, 0);
+    gl_.ActiveTexture(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
     gl_.ActiveTexture(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
@@ -4553,6 +4814,16 @@ void GlBackend::read_back() {
 
 void GlBackend::draw_batch() {
     if (batch_.empty() && raw_batch_.empty()) return;
+    setup_.layer = batch_layer_;
+    if (shadow_zone_ != fx_zone_) {
+        fx_zone_ = shadow_zone_;
+        fx_zone_frame_ = frame_;
+        fx_map_textures_.clear();
+    }
+    if (batch_layer_ != gpu::DrawInfo::kNoLayer && batch_layer_ >= 6u && setup_.tex_hash != 0u && !setup_.through && frame_ - fx_zone_frame_ < 20u) {
+        fx_map_textures_.insert(setup_.tex_hash);
+    }
+    setup_.moving = fx_map_textures_.count(setup_.tex_hash) == 0;
     if (setup_.through && !batch_.empty()) {
         size_hud();
     } else if (!batch_.empty() && shown_target(setup_.target)) {
@@ -4602,7 +4873,7 @@ void GlBackend::draw_batch() {
         for (GpuVertex &v : batch_) v.x = 240.0f + (v.x - 240.0f) * setup_.overlay_stretch;
     }
     if (!batch_.empty()) {
-        const bool haze = setup_.haze || is_camera_haze(setup_.key, batch_);
+        const bool haze = setup_.haze || is_camera_haze(setup_.key, batch_) || weather_sheet(setup_);
         const bool shadows_next = shadow_scene_frame_ == frame_ && shadow_done_frame_ != frame_ && live_->shadow.load(std::memory_order_relaxed);
         if (shadows_next && !haze) {
             std::copy_n(shadow_proj_, 6, shadow_scene_view_);
@@ -4627,12 +4898,137 @@ void GlBackend::draw_batch() {
         if (effect) gl_.DepthMask(GL_FALSE);
         draw_vertices(batch_);
         if (effect) gl_.DepthMask(GL_TRUE);
+        // A see-through effect that keeps no depth (a splash, dust), drawn before the shadows of its scene: what it covers is
+        // written down, for the shade of the ground behind it not to show through.
+        if (setup_.target == shadow_scene_address_ && !haze) {
+            if (shadow_solid_frame_ != frame_) {
+                shadow_solid_frame_ = frame_;
+                shadow_solid_last_ = shadow_solid_now_;
+                shadow_solid_now_ = 0;
+            }
+            if (keeps_depth(setup_, effect)) shadow_solid_now_ += batch_.size() / 3u;
+        }
+        shadow_solid_before_ = shadow_solid_frame_ == frame_ ? shadow_solid_now_ * 4u >= shadow_solid_last_ : false;
+        if (!haze && shadow_scene_frame_ == frame_ && shadow_done_frame_ != frame_ && setup_.target == shadow_scene_address_ &&
+            live_->shadow.load(std::memory_order_relaxed) && shadow_mask_wanted(setup_, batch_.data(), batch_.size(), effect)) {
+            if (const auto it = targets_.find(setup_.target); it != targets_.end()) {
+                shadow_mask_effect(it->second, 0, static_cast<GLsizei>(batch_.size())); // the vertices draw_vertices just sent
+            }
+        }
     }
     batch_.clear();
     setup_.largest_draw = 0;
     batch_origins_.clear();
     raw_batch_.clear();
     raw_complete_ = true;
+}
+
+// Particles face the camera: most of their triangles at one depth (0..65535). The ground's paint, or a solid piece, lies
+// in the scene, its depth changing across it.
+static bool facing_camera(const GpuVertex *vertices, std::size_t count) {
+    std::size_t facing = 0, triangles = 0;
+    for (std::size_t i = 0; i + 3u <= count; i += 3u, ++triangles) {
+        const float lo = std::min({vertices[i].z, vertices[i + 1].z, vertices[i + 2].z});
+        const float hi = std::max({vertices[i].z, vertices[i + 1].z, vertices[i + 2].z});
+        if (hi - lo < 2.0f) ++facing;
+    }
+    return triangles != 0 && facing * 10u >= triangles * 7u;
+}
+
+// A see-through effect that keeps no depth (a splash, dust), drawn before the shadows of its scene: what it covers is
+// written down, for the shade of the ground behind it not to show through. `effect`: one of ours, drawn without depth.
+bool GlBackend::shadow_mask_wanted(const DrawSetup &setup, const GpuVertex *vertices, std::size_t count, bool effect) {
+    const auto R = [&](std::uint32_t reg) { return key_reg(setup.key, reg); };
+    // What the game sorts into its effects' layers (6 and on) is an effect, whatever its size or alpha, and drawn after the
+    // scene: none of the guesses below are needed for it (but characters fading out, which come there too).
+    if (setup.moving && setup.layer != gpu::DrawInfo::kNoLayer && setup.layer >= 6u) {
+        const bool fx = !setup.through && (R(kClearMode) & 1u) == 0 && (R(kAlphaBlendEnable) & 1u) != 0 && ((R(kVertexType) >> 9u) & 3u) == 0;
+        if (fx) {
+            shadow_mask_key_ = setup.key;
+            shadow_mask_layer_ = setup.layer;
+            shadow_mask_moving_ = true;
+        }
+        return fx;
+    }
+    const std::size_t triangles = count / 3u;
+    const std::uint32_t largest = setup.largest_draw != 0 ? setup.largest_draw : static_cast<std::uint32_t>(triangles);
+    // Blended over what is behind, or a glow added to it (a fixed factor for what is behind: an ice spray, a flash).
+    std::uint32_t behind = (R(kBlendMode) >> 4u) & 0xFu;
+    // A fixed factor for what is behind adds light only when it keeps all of it; one that dims it is a shade, not a glow.
+    const std::uint32_t fix_b = R(kBlendFixedB);
+    if (behind == 10u && ((fix_b & 0xFFu) < 0xF0u || ((fix_b >> 8u) & 0xFFu) < 0xF0u || ((fix_b >> 16u) & 0xFFu) < 0xF0u)) behind = 0u;
+    const bool see_through = !setup.through && (R(kClearMode) & 1u) == 0 && (R(kAlphaBlendEnable) & 1u) != 0 &&
+                             (R(kZTestEnable) & 1u) != 0 && ((R(kVertexType) >> 9u) & 3u) == 0 && (behind == 3u || behind == 10u);
+    // Small draws (a particle each), however many: an ice spray or a snowstorm is hundreds of them in one batch.
+    if (!see_through || triangles > 1024u || largest > 24u) return false;
+    // An effect fades in and out: its vertices are never all opaque. What the game paints on the ground (the snow and mud of
+    // a village) is: whole, and drawn every picture.
+    std::uint8_t most = 0;
+    for (std::size_t i = 0; i < count; ++i) most = std::max(most, vertices[i].color[3]);
+    // Particles face the camera: each of their triangles at one depth. The ground's paint lies along the ground, its depth
+    // changing across it. A fresh puff of dust is still opaque, so the facing tells them apart where the fading cannot.
+    const bool particles = facing_camera(vertices, count);
+    // A glow is light added, never the ground's paint: opaque vertices or not, it is an effect.
+    if (!effect && ((R(kZWriteDisable) & 1u) == 0 || (most >= 250 && behind != 10u && !particles))) return false;
+    // Drawn before a quarter of the scene's solid ground and models: the backdrop, not an effect in front of them.
+    if (!shadow_solid_before_) return false;
+    shadow_mask_key_ = setup.key;
+    shadow_mask_layer_ = setup.layer;
+    shadow_mask_moving_ = setup.moving;
+    return true;
+}
+
+// Draws vertices [first, first + count) of the bound buffer again into the mask (its alpha, gathered as
+// 1 - (1 - a)(1 - b); and the nearest depth), against the scene's depth, which it does not change. The draw state stays
+// as emit_state set it.
+void GlBackend::shadow_mask_effect(RenderTarget &rt, GLint first, GLsizei count) {
+    const GLsizei w = static_cast<GLsizei>(rt.width) * scale_, h = static_cast<GLsizei>(rt.height) * scale_;
+    if (shadow_mask_fbo_ == 0) {
+        gl_.GenFramebuffers(1, &shadow_mask_fbo_);
+        gl_.GenTextures(1, &shadow_mask_tex_);
+    }
+    if (shadow_mask_w_ != w || shadow_mask_h_ != h) {
+        gl_.BindTexture(GL_TEXTURE_2D, shadow_mask_tex_);
+        gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, w, h, 0, GL_RGBA, GL_FLOAT, nullptr); // r: covered, a: nearest depth
+        set_texture_params(false, true, true);
+        gl_.BindTexture(GL_TEXTURE_2D, 0);
+        shadow_mask_w_ = w;
+        shadow_mask_h_ = h;
+        shadow_mask_depth_ = 0;
+    }
+    gl_.BindFramebuffer(GL_FRAMEBUFFER, shadow_mask_fbo_);
+    if (shadow_mask_depth_ != rt.depth) {
+        gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shadow_mask_tex_, 0);
+        gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, rt.depth, 0);
+        shadow_mask_depth_ = rt.depth;
+        shadow_mask_frame_ = 0;
+    }
+    if (shadow_mask_frame_ != frame_) { // the first effect of this frame: nothing covered yet
+        gl_.Disable(GL_SCISSOR_TEST);
+        gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl_.ClearColor(0, 0, 0, 1); // nothing covered, as far as can be
+        gl_.Clear(GL_COLOR_BUFFER_BIT);
+        gl_.ClearColor(0, 0, 0, 0);
+        gl_.Enable(GL_SCISSOR_TEST); // emit_state always has it on: its rectangle is still the batch's
+        shadow_mask_frame_ = frame_;
+    }
+    const bool glow = ((key_reg(shadow_mask_key_, kBlendMode) >> 4u) & 0xFu) == 10u;
+    // What the game draws in its effects' layers is never paint lying on the ground: like a glow, it takes the shade off right
+    // down to the ground (a burst of snow thrown up from it).
+    const bool lifted = glow || (shadow_mask_moving_ && shadow_mask_layer_ != gpu::DrawInfo::kNoLayer && shadow_mask_layer_ >= 6u);
+    gl_.ColorMask(lifted ? GL_FALSE : GL_TRUE, lifted ? GL_TRUE : GL_FALSE, GL_FALSE, GL_TRUE); // a glow into g, the rest into r
+    gl_.DepthMask(GL_FALSE);
+    gl_.Enable(GL_BLEND);
+    gl_.BlendEquationSeparate(GL_FUNC_ADD, GL_MIN); // covered gathered; the nearest depth kept
+    gl_.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ONE);
+    // A glow covers by the light it adds; the rest by its alpha.
+    gl_.Uniform1i(uniform(draw_program_, "u_mask_out"), ((key_reg(shadow_mask_key_, kBlendMode) >> 4u) & 0xFu) == 10u ? 2 : 1);
+    gl_.DrawArrays(GL_TRIANGLES, first, count);
+    gl_.Uniform1i(uniform(draw_program_, "u_mask_out"), 0);
+    gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl_.DepthMask(GL_TRUE);
+    gl_.BindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
+    have_state_ = false; // blending, masks: the next batch sets its own again
 }
 
 // Effects (a weapon's glow, a monster's roar): a few see-through triangles that never get near opaque, written into the
@@ -4648,6 +5044,14 @@ bool GlBackend::shadow_effect(const DrawSetup &setup, const GpuVertex *vertices,
     const auto R = [&](std::uint32_t reg) { return key_reg(setup.key, reg); };
     if ((R(kClearMode) & 1u) != 0 || (R(kAlphaBlendEnable) & 1u) == 0 || (R(kZTestEnable) & 1u) == 0 || (R(kZWriteDisable) & 1u) != 0) return false;
     if (shadow_air_textures_.count(setup.tex_hash) != 0) return true; // zone 6 of the fortress: what is air there
+    // What the game sorts into its layers 6 and on (after the ground in 3 and the characters in 5: a monster's burst of snow in
+    // 6, sparks and glows in 7) is an effect from its first picture, however opaque and however big its batch: the burst of
+    // snow is at its most opaque when it is biggest, and the shade showed on it until it faded. But the map's own textures
+    // there (the jungle's plants), and characters fading out.
+    if (setup.moving && setup.layer != gpu::DrawInfo::kNoLayer && setup.layer >= 6u && ((R(kVertexType) >> 9u) & 3u) == 0) {
+        told.insert(setup.tex_hash);
+        return true;
+    }
     if (setup.haze || setup.listed) return false;
     if ((setup.largest_draw != 0 ? setup.largest_draw : count / 3u) > 16u) return false;
     if (((R(kVertexType) >> 9u) & 3u) != 0) return false; // skinned
@@ -6075,7 +6479,11 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         if (live_->shadow.load(std::memory_order_relaxed)) {
         v2_scene_votes_.clear();
         for (const std::uint32_t n : v2_needed_) {
-            if (!summaries_before_[n].skinned && n < v2_new_count_.size() && v2_new_count_[n] != 0) v2_scene_votes_.push_back(n);
+            // Not an effect of the game's effects' layers: a monster's stream of fire, bigger than any piece of the ground, outvoted it
+            // and every shadow of the zone shook with the fire in the in-between pictures.
+            const std::uint32_t layer = summaries_before_[n].layer;
+            const bool effect = layer != gpu::DrawInfo::kNoLayer && layer >= 6u;
+            if (!summaries_before_[n].skinned && !effect && n < v2_new_count_.size() && v2_new_count_[n] != 0) v2_scene_votes_.push_back(n);
         }
         const std::size_t voters = std::min<std::size_t>(v2_scene_votes_.size(), 48u);
         std::partial_sort(v2_scene_votes_.begin(), v2_scene_votes_.begin() + static_cast<std::ptrdiff_t>(voters), v2_scene_votes_.end(),
@@ -6205,10 +6613,14 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
                              scratch_.height >= 272u && scratch_.height <= 274u;
     bool smaa_pending = live_->smaa.load(std::memory_order_relaxed) && smaa_target;
     bool smaa_scene_drawn = false;
+    if (between_checks_flip_ != between_flip_ || between_checks_.size() != now.size()) {
+        between_checks_.assign(now.size(), 0);
+        between_checks_flip_ = between_flip_;
+    }
     for (std::size_t i = 0; i < now.size(); ++i) {
         if (ranges_[i].count == 0) continue;
         if (shadow_pending && (key_reg(now[i].setup.key, kClearMode) & 1u) == 0) {
-            const bool haze = now[i].setup.haze || is_camera_haze(now[i].setup.key, now[i].vertices);
+            const bool haze = now[i].setup.haze || is_camera_haze(now[i].setup.key, now[i].vertices) || weather_sheet(now[i].setup);
             if (!now[i].setup.through && !haze) {
                 if ((key_reg(now[i].setup.key, kZTestEnable) & 1u) != 0 && (key_reg(now[i].setup.key, kZWriteDisable) & 1u) == 0) {
                     scene_drawn = true;
@@ -6278,7 +6690,13 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         }
         const auto t_state = Clock::now();
         emit_state(now[i].setup, scratch_);
-        const bool effect = shadow_effect(now[i].setup, staging_.data() + ranges_[i].first, ranges_[i].count);
+        // Whether it is an effect: worked out the first time this flip's batch is drawn, then kept for its other pictures.
+        std::uint8_t &checked = between_checks_[i];
+        if ((checked & 2u) == 0u) {
+            checked = 2u;
+            if (shadow_effect(now[i].setup, staging_.data() + ranges_[i].first, ranges_[i].count)) checked |= 1u;
+        }
+        const bool effect = (checked & 1u) != 0u;
         if (effect) gl_.DepthMask(GL_FALSE);
         const auto t_draw = Clock::now();
         gl_.DrawArrays(GL_TRIANGLES, static_cast<GLint>(ranges_[i].first), static_cast<GLsizei>(ranges_[i].count));
@@ -6554,6 +6972,7 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
         flip_.before_slot = 1 - fill_slot_;
         flip_.final_texture = slots_[fill_slot_].texture;
         flip_.shadow = shadow_pass_;
+        ++between_flip_; // its in-between pictures check each draw for the shadows once, the first time
         flip_.shadow.valid = shadow_pass_.valid && shadow_done_frame_ == frame_ && shadow_pass_.address == shown.address;
         flip_.uv_max[0] = uv_max[0];
         flip_.uv_max[1] = uv_max[1];
