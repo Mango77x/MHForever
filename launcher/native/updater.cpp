@@ -1,6 +1,7 @@
 #include "updater.hpp"
 
 #include "hash.hpp"
+#include "legacy_update_cleanup.hpp"
 #include "platform.hpp"
 
 #include <algorithm>
@@ -226,7 +227,7 @@ std::string install(const fs::path &unpacked, const fs::path &install) {
         }
         const bool exists = fs::exists(status);
         if (exists) {
-            if (!fs::is_regular_file(target, ec)) {
+            if (!fs::is_regular_file(status)) {
                 return undo("Cannot replace " + platform::to_utf8(relative) + ": not a regular file.");
             }
             fs::create_directories(old.parent_path(), ec);
@@ -246,12 +247,20 @@ void remove_old(const fs::path &install) {
     const fs::path backup = install / kBackupDir;
     const fs::path complete = backup / kComplete;
     std::error_code ec;
-    if (!fs::is_directory(fs::symlink_status(backup, ec)) ||
+    const auto status = fs::symlink_status(backup, ec);
+    if (status.type() == fs::file_type::not_found) {
+        detail::remove_legacy_backups(install);
+        return;
+    }
+    if (ec || !fs::is_directory(status) ||
         !fs::is_directory(fs::symlink_status(complete, ec))) return;
     // Claim cleanup by removing the marker. A concurrent launcher must leave the directory alone.
     if (!fs::remove(complete, ec)) return;
     fs::remove_all(backup / "files", ec);
-    if (!ec && fs::remove(backup, ec)) return;
+    if (!ec && fs::remove(backup, ec)) {
+        detail::remove_legacy_backups(install);
+        return;
+    }
     // For example, a previous launcher may still have one of the Windows files open.
     fs::create_directory(complete, ec);
 }
