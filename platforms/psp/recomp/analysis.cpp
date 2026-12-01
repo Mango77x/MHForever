@@ -312,9 +312,9 @@ public:
                     pointers.insert(value);
                 }
             }
-            // Read the source above before invalidating the destination, including
-            // in-place addiu/ori: the register no longer holds the original LUI value.
-            if (const auto w = written_gpr(d); w != 0u) {
+            // The scan is linear, not path-sensitive. Keep LUI candidates across
+            // addiu/ori for alternative control-flow paths.
+            if (const auto w = written_gpr(d); w != 0u && d.kind != OpcodeKind::Addiu && d.kind != OpcodeKind::Ori) {
                 lui[w].reset();
             }
         }

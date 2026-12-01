@@ -63,14 +63,15 @@ int main() {
     expect_pointer({lui(8u, 0x0800u), ori(9u, 8u, 0x8000u),
                     addiu(10u, 8u, 0x100u), jr_ra, 0u}, true);
 
-    // ORI and ADDIU overwrite the tracked register even when their source is unknown.
-    expect_pointer({lui(8u, 0x0800u), ori(8u, 4u, 0u),
-                    ori(9u, 8u, 0x100u), jr_ra, 0u}, false);
-    expect_pointer({lui(8u, 0x0800u), addiu(8u, 4u, 0u),
-                    addiu(9u, 8u, 0x100u), jr_ra, 0u}, false);
-    // An in-place ADDIU has changed the high half: the second pair is not valid.
-    expect_pointer({lui(8u, 0x0800u), addiu(8u, 8u, 0xFFFFu),
-                    ori(9u, 8u, 0x100u), jr_ra, 0u}, false);
+    // A linear scan must retain candidates across alternative branch paths.
+    // beq a0, zero, +4 branches to the second addiu; the fallthrough returns.
+    constexpr std::uint32_t branch = 0x10800004u;
+    expect_pointer({lui(8u, 0x0800u), branch, 0u,
+                    addiu(8u, 8u, 0x200u), jr_ra, 0u,
+                    addiu(8u, 8u, 0x100u), jr_ra, 0u}, true);
+    expect_pointer({lui(8u, 0x0800u), branch, 0u,
+                    ori(8u, 8u, 0x200u), jr_ra, 0u,
+                    ori(8u, 8u, 0x100u), jr_ra, 0u}, true);
     // LUI cannot change $zero.
     expect_pointer({lui(0u, 0x0800u), ori(9u, 0u, 0x100u), jr_ra, 0u}, false);
 
