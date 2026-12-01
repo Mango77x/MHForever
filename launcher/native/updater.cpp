@@ -270,7 +270,8 @@ std::string apply(const Release &release, const fs::path &work, const fs::path &
     const fs::path archive = work / release.archive, unpacked = work / "unpacked";
     std::error_code ec;
     phase("downloading", 0.0);
-    if (std::string error = download(release.archive_url, archive, "1800", release.archive_size,
+    // A slow but progressing archive download must not have a total time limit.
+    if (std::string error = download(release.archive_url, archive, "0", release.archive_size,
                                      [&](double f) { phase("downloading", f); }, work);
         !error.empty()) {
         return "The download failed. " + error;
