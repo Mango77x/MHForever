@@ -52,6 +52,30 @@ Mac mac(std::uint8_t last) { return Mac{0x02, 0, 0, 0, 0, last}; }
 } // namespace
 
 int main() {
+    // Discover writes its result after the timeout in the PSP parameter block.
+    {
+        mhf::psp::Runtime rt;
+        mhf::psp::Context ctx{};
+        const auto call = [&](std::uint32_t nid) {
+            const auto *function = rt.find_hle("sceNetAdhocDiscover", nid);
+            MHF_CHECK(function != nullptr);
+            if (function) function->handler(rt, ctx);
+            MHF_CHECK(ctx.gpr[2] == 0);
+        };
+        constexpr std::uint32_t params = 0x08A00000u;
+        auto &memory = rt.memory();
+        memory.store32(params + 12, 60);          // timeout in seconds
+        memory.store32(params + 16, 0xDEADBEEF); // result, set on completion
+        ctx.gpr[4] = params;
+        call(0x941B3877u); // InitStart
+        MHF_CHECK(memory.load32(params + 12) == 60);
+        MHF_CHECK(memory.load32(params + 16) == 0xDEADBEEF);
+        call(0xA423A21Bu); // RequestSuspend
+        call(0x52DE1B97u); // Update
+        MHF_CHECK(memory.load32(params + 12) == 60);
+        MHF_CHECK(memory.load32(params + 16) == 1); // cancelled
+    }
+
     // Nothing works before sceNetAdhocctlInit; Init works once.
     {
         FakeLink link;
