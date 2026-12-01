@@ -73,22 +73,7 @@ jobs:
         run: ctest --preset ${{ matrix.preset }}
       - name: Test peer transport with a local ad hoc server
         if: runner.os == 'Linux'
-        env:
-          MHF_ADHOC_TEST_SERVER: 127.0.0.1:27312
-          MHF_ADHOC_TEST_DIRECT: '1'
-        run: |
-          relay="$RUNNER_TEMP/aemu-relay"
-          git init -q "$relay"
-          git -C "$relay" fetch -q --depth=1 https://github.com/Kethen/aemu_postoffice dc54fe53082e3d136f9eef393d2418e2765086b2
-          git -C "$relay" checkout -q --detach FETCH_HEAD
-          cd "$relay/server_cpp"
-          bash build_linux.sh
-          sed -i 's/::FFFF:0.0.0.0/::FFFF:127.0.0.1/' config.json
-          ./aemu_postoffice > "$RUNNER_TEMP/aemu-server.log" 2>&1 &
-          relay_pid=$!
-          trap 'kill "$relay_pid" 2>/dev/null || true' EXIT
-          cd "$GITHUB_WORKSPACE"
-          ctest --preset linux-clang -V -R '^psp_adhocctl_server$' --timeout 120
+        run: bash scripts/test_adhoc_local.sh --preset linux-clang
       - name: Package the Linux release layout
         if: runner.os == 'Linux'
         run: |
@@ -200,3 +185,7 @@ jobs:
         env:
           UBSAN_OPTIONS: print_stacktrace=1
         run: ctest --preset linux-clang-asan
+      - name: Test peer transport under sanitizers
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: bash scripts/test_adhoc_local.sh --preset linux-clang-asan
