@@ -75,6 +75,7 @@ struct NetState {
 
     // Called by the kernel on every scheduler pass: tells the game's handlers what the library saw.
     void deliver() {
+        if (sockets) sockets->pump_writes();
         if (!adhocctl || !adhocctl->initialized()) return;
         for (const adhoc::Notification &n : adhocctl->poll()) {
             NET_TRACE("event %d error %d to %zu handler(s)", n.event, n.error, adhocctl->handlers().size());

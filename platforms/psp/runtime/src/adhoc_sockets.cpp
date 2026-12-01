@@ -1,6 +1,8 @@
 #include "adhoc_sockets.hpp"
 
 #include "adhoc_link_aemu.hpp"
+#include "relay_writer.hpp"
+#include "../aemu_postoffice_packets.h"
 
 #include "postoffice_client.h"
 
@@ -47,6 +49,16 @@ struct Sockets::Socket {
     std::atomic<void *> handle{nullptr}; // the aemu client's socket, once the relay has it
     std::atomic<bool> abort{false};
     PtpState state = PtpState::Closed;
+    RelayWriter writer;
+    Clock::time_point deadline{};
+    int write_some(const std::uint8_t *bytes, std::size_t n) const {
+        return ::ptp_write_some(handle, reinterpret_cast<const char *>(bytes), static_cast<int>(n));
+    }
+    int drain() {
+        const int result = writer.drain([this](auto bytes, auto n) { return write_some(bytes, n); });
+        if (result < 0) state = PtpState::Closed;
+        return result;
+    }
 
     // The login (PDP, listening) or the pairing (connecting) in progress, on a thread of its own.
     std::thread worker;
@@ -122,7 +134,7 @@ bool reap(std::thread &thread, std::atomic<int> &job) {
 } // namespace
 
 void Sockets::start_pdp_login(Socket &s) {
-    if (s.handle != nullptr || Clock::now() < s.retry_at || !reap(s.worker, s.job)) return;
+    if (s.handle != nullptr || !reap(s.worker, s.job) || Clock::now() < s.retry_at) return;
     s.job = 1;
     s.worker = std::thread([this, &s] {
         std::uint32_t ip = 0;
@@ -140,7 +152,7 @@ void Sockets::start_pdp_login(Socket &s) {
 }
 
 void Sockets::start_listen_login(Socket &s) {
-    if (s.handle != nullptr || Clock::now() < s.retry_at || !reap(s.worker, s.job)) return;
+    if (s.handle != nullptr || !reap(s.worker, s.job) || Clock::now() < s.retry_at) return;
     s.job = 1;
     s.worker = std::thread([this, &s] {
         std::uint32_t ip = 0;
@@ -194,10 +206,12 @@ void Sockets::shut(Socket &s) {
 
 bool Sockets::empty() const {
     std::lock_guard lock(mutex_);
-    return std::all_of(table_.begin(), table_.end(), [](const std::shared_ptr<Socket> &s) { return s == nullptr; });
+    return closing_.empty() && std::all_of(table_.begin(), table_.end(), [](const std::shared_ptr<Socket> &s) { return s == nullptr; });
 }
 
 void Sockets::close_all() {
+    for (auto &s : closing_) shut(*s);
+    closing_.clear();
     for (int id = 1; id <= kMaxSockets; ++id) {
         if (auto s = find(id)) {
             shut(*s);
@@ -388,12 +402,13 @@ std::uint32_t Sockets::ptp_send(int id, const std::uint8_t *data, std::uint32_t 
     void *handle = s->handle;
     if (handle == nullptr) return sockerr::kWouldBlock; // the pairing is still going on
     const std::uint32_t chunk = std::min<std::uint32_t>(length, AEMU_POSTOFFICE_PTP_BLOCK_MAX);
-    const int result = ::ptp_send(handle, reinterpret_cast<const char *>(data), static_cast<int>(chunk), true);
-    if (result == AEMU_POSTOFFICE_CLIENT_OK) {
+    const int result = s->writer.send(aemu_postoffice_ptp_data{chunk}, {data, chunk}, [&](auto bytes, auto n) { return s->write_some(bytes, n); });
+    if (s->writer.remaining()) writers_pending_ = true;
+    if (result > 0) {
         length = chunk;
         return 0;
     }
-    if (result == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK) return sockerr::kWouldBlock;
+    if (result == 0) return sockerr::kWouldBlock;
     s->state = PtpState::Closed;
     return sockerr::kDisconnected;
 }
@@ -420,6 +435,8 @@ std::uint32_t Sockets::ptp_flush(int id) {
     if (!s || s->kind == Socket::Kind::Pdp || s->kind == Socket::Kind::PtpListen) return s ? sockerr::kNotConnected : sockerr::kInvalidSocketId;
     void *handle = s->handle;
     if (handle == nullptr || s->state != PtpState::Established) return 0;
+    const int drained = s->drain();
+    if (drained <= 0) return drained == 0 ? sockerr::kWouldBlock : sockerr::kDisconnected;
     const int room = ::ptp_send_buf_not_full(handle);
     if (room == 1) return 0;
     if (room == 0) return sockerr::kWouldBlock;
@@ -430,9 +447,25 @@ std::uint32_t Sockets::ptp_flush(int id) {
 std::uint32_t Sockets::ptp_close(int id) {
     const auto s = find(id);
     if (!s || s->kind == Socket::Kind::Pdp) return sockerr::kInvalidSocketId;
-    shut(*s);
+    if (s->writer.remaining() && closing_.size() < kMaxSockets) {
+        s->deadline = Clock::now() + std::chrono::seconds(5);
+        closing_.push_back(s);
+    } else shut(*s);
     release(id);
     return 0;
+}
+
+void Sockets::pump_writes() {
+    if (!writers_pending_ && closing_.empty()) return;
+    writers_pending_ = false;
+    for (const auto &s : table_) {
+        if (s && s->writer.remaining() && s->drain() == 0) writers_pending_ = true;
+    }
+    std::erase_if(closing_, [&](const auto &s) {
+        if (s->drain() == 0 && Clock::now() < s->deadline) return false;
+        shut(*s);
+        return true;
+    });
 }
 
 std::vector<PtpStat> Sockets::ptp_stats() {
@@ -447,6 +480,7 @@ std::vector<PtpStat> Sockets::ptp_stats() {
         stat.local_port = s->local_port;
         stat.peer_port = s->peer_port;
         stat.state = s->state;
+        stat.send_pending = static_cast<std::uint32_t>(s->writer.remaining());
         void *handle = s->handle;
         if (handle != nullptr && s->kind != Socket::Kind::PtpListen) {
             const int available = ::ptp_peek_next_size(handle);

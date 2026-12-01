@@ -3,6 +3,9 @@
 
 #include "adhoc_link_aemu.hpp"
 #include "adhocctl.hpp"
+#include "relay_writer.hpp"
+
+#include <algorithm>
 
 #include "check.hpp"
 #include "mhf/psp/runtime.hpp"
@@ -405,6 +408,35 @@ int main() {
         MHF_CHECK(printable(group("")) == "");
         const GroupName shift_jis = {'\x8F', '\x57', '\x89', '\xEF', '\x8F', '\x8A', '0', '1'};
         MHF_CHECK(printable(shift_jis) == "\\x8FW\\x89\\xEF\\x8F\\x8A01");
+    }
+
+    {
+        RelayWriter writer;
+        std::vector<std::uint8_t> wire;
+        int room = 0;
+        const auto write = [&](const std::uint8_t *bytes, std::size_t n) {
+            if (room <= 0) return room;
+            const auto sent = std::min(n, static_cast<std::size_t>(room));
+            wire.insert(wire.end(), bytes, bytes + sent);
+            room -= static_cast<int>(sent);
+            return static_cast<int>(sent);
+        };
+        const std::uint8_t first[]{11, 22, 33}, second[]{44, 55};
+        MHF_CHECK(writer.send(std::uint32_t{3}, first, write) == 0 && !writer.remaining());
+        room = 1;
+        MHF_CHECK(writer.send(std::uint32_t{3}, first, write) == 1 && writer.remaining() == 6);
+        for (int i = 0; i < 200; ++i) MHF_CHECK(writer.send(std::uint32_t{2}, second, write) == 0);
+        room = 4;
+        MHF_CHECK(writer.drain(write) == 0 && writer.remaining() == 2);
+        room = 5;
+        MHF_CHECK(writer.send(std::uint32_t{2}, second, write) == 1 && writer.remaining() == 3);
+        room = 3;
+        MHF_CHECK(writer.drain(write) == 1 && !writer.remaining());
+        MHF_CHECK(wire == (std::vector<std::uint8_t>{3, 0, 0, 0, 11, 22, 33, 2, 0, 0, 0, 44, 55}));
+        room = 1;
+        MHF_CHECK(writer.send(std::uint32_t{3}, first, write) == 1);
+        room = -1;
+        MHF_CHECK(writer.drain(write) < 0 && !writer.remaining());
     }
 
     return mhf::test::finish("psp_adhocctl");
