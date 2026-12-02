@@ -14,9 +14,12 @@
 
 #include "hle.hpp"
 #include "param_sfo.hpp"
+#include "savedata_write.hpp"
 #include "save_crypto/save_crypto.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -24,8 +27,10 @@
 #include <random>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -121,17 +126,51 @@ std::optional<std::vector<std::uint8_t>> read_host(const fs::path &path) {
 }
 
 bool write_host(const fs::path &path, const std::vector<std::uint8_t> &data) {
-    const fs::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f.write(reinterpret_cast<const char *>(data.data()), static_cast<std::streamsize>(data.size()));
-        if (!f) return false;
-    }
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    return f && savedata::write_and_close(f, data);
+}
+
+bool replace_host(const fs::path &tmp, const fs::path &path) {
     std::error_code ec;
-    fs::rename(tmp, path, ec); // replace atomically so a crash never leaves half a save
+    // Both paths are on the same filesystem. Never delete the destination to retry.
+    fs::rename(tmp, path, ec);
+    if (ec) std::fprintf(stderr, "[hle] savedata: could not replace %s (%d)\n", path.filename().string().c_str(), ec.value());
     return !ec;
 }
+
+// Reserve a unique staging directory so a stale temporary or another writer can't be truncated.
+class SaveStaging {
+public:
+    explicit SaveStaging(const fs::path &dir) {
+        static std::atomic_uint64_t next{0};
+        for (int attempt = 0; attempt < 64; ++attempt) {
+            auto candidate = dir / (".mhf-write-" + std::to_string(next++) + ".tmp");
+            std::error_code ec;
+            if (fs::create_directory(candidate, ec)) {
+                path = std::move(candidate);
+                return;
+            }
+            if (ec && ec != std::errc::file_exists) return;
+        }
+    }
+
+    SaveStaging(const SaveStaging &) = delete;
+    SaveStaging &operator=(const SaveStaging &) = delete;
+
+    ~SaveStaging() {
+        if (path.empty()) return;
+        std::error_code ec;
+        if (keep_sfo) {
+            fs::remove(path / "data", ec);
+        } else {
+            fs::remove_all(path, ec);
+        }
+        if (ec) std::fprintf(stderr, "[hle] savedata: could not remove staging files (%d)\n", ec.value());
+    }
+
+    fs::path path;
+    bool keep_sfo = false;
+};
 
 // Host file time → microseconds since the Unix epoch.
 std::uint64_t file_time_us(const fs::path &path) {
@@ -403,18 +442,14 @@ struct Request {
         fs::copy_file(dir / "PARAM.SFO", keep / "PARAM.SFO", fs::copy_options::overwrite_existing, ec);
     }
 
-    // A plain data file written into a folder whose PARAM.SFO still says "encrypted" would no longer match its hash:
-    // the PARAM.SFO is rewritten without the encryption fields.
-    void strip_encryption(const fs::path &dir) const {
-        const auto bytes = read_host(dir / "PARAM.SFO");
-        if (!bytes) return;
-        const auto flags = pokke::save_crypto::params_flags(*bytes);
-        if (!flags || *flags == 0) return;
+    // Keep the remaining SFO fields when a write-data mode replaces encrypted data with plain data.
+    static std::optional<std::vector<std::uint8_t>> without_encryption(const std::vector<std::uint8_t> &sfo) {
+        if (pokke::save_crypto::params_flags(sfo).value_or(0) == 0) return std::nullopt;
         std::vector<SfoEntry> keep;
-        for (auto &e : parse_sfo(*bytes)) {
+        for (auto &e : parse_sfo(sfo)) {
             if (e.key != "SAVEDATA_PARAMS" && e.key != "SAVEDATA_FILE_LIST") keep.push_back(std::move(e));
         }
-        write_host(dir / "PARAM.SFO", build_sfo(std::move(keep)));
+        return build_sfo(std::move(keep));
     }
 
     // ---- operations
@@ -450,11 +485,32 @@ struct Request {
     }
 
     std::uint32_t save(const fs::path &dir, bool multi_call, bool write_sfo) const {
+        // Keep overlapping saves in this process from interleaving their data and metadata replacements.
+        static std::mutex save_mutex;
+        const std::lock_guard lock(save_mutex);
+        const std::uint32_t access_error = multi_call ? kMcAccess : kSaveAccess;
         std::error_code ec;
         fs::create_directories(dir, ec);
-        if (ec) return multi_call ? kMcAccess : kSaveAccess;
+        if (ec) return access_error;
+        SaveStaging staging(dir);
+        if (staging.path.empty()) return access_error;
+
         namespace sc = pokke::save_crypto;
         const std::string file = file_name();
+        const fs::path sfo_path = dir / "PARAM.SFO";
+        const auto same_name = [&file](std::string_view system_name) {
+            std::string_view name = file;
+#ifdef _WIN32
+            // Win32 ignores trailing spaces and dots in the final component.
+            const auto last = name.find_last_not_of(" .");
+            if (last == std::string_view::npos) return false;
+            name = name.substr(0, last + 1);
+#endif
+            return std::ranges::equal(name, system_name, [](char a, char b) {
+                return std::toupper(static_cast<unsigned char>(a)) == b;
+            });
+        };
+        if (same_name("PARAM.SFO")) return multi_call ? kMcAccess : kSaveParam;
         bool encrypted = false;
         sc::Block file_hash{};
         if (!file.empty()) {
@@ -476,16 +532,10 @@ struct Request {
                     }
                 }
             }
-            keep_previous(dir, file);
-            if (!write_host(dir / file, bytes)) return multi_call ? kMcAccess : kSaveAccess;
-            if (!encrypted) strip_encryption(dir);
+            if (!write_host(staging.path / "data", bytes)) return access_error;
         }
-        const struct { std::uint32_t field; const char *name; } extras[] = {
-            {kIcon0, "ICON0.PNG"}, {kIcon1, "ICON1.PMF"}, {kPic1, "PIC1.PNG"}, {kSnd0, "SND0.AT3"}};
-        for (const auto &x : extras) {
-            const std::uint32_t buffer = mem.load32(p + x.field), size = mem.load32(p + x.field + 8u);
-            if (buffer != 0 && size != 0) write_host(dir / x.name, read_guest(rt, buffer, size));
-        }
+
+        std::optional<std::vector<std::uint8_t>> sfo_bytes;
         if (write_sfo) {
             const std::string directory = dir.filename().string();
             std::vector<SfoEntry> sfo{
@@ -507,9 +557,59 @@ struct Request {
                 sfo.push_back(std::move(list));
                 sfo.push_back(std::move(params));
             }
-            auto sfo_bytes = build_sfo(std::move(sfo));
-            if (encrypted && !sc::sign_param_sfo(sfo_bytes, file, file_hash, 5)) return multi_call ? kMcAccess : kSaveAccess;
-            if (!write_host(dir / "PARAM.SFO", sfo_bytes)) return multi_call ? kMcAccess : kSaveAccess;
+            sfo_bytes = build_sfo(std::move(sfo));
+            if (encrypted && !sc::sign_param_sfo(*sfo_bytes, file, file_hash, 5)) return access_error;
+        } else if (!file.empty() && fs::exists(sfo_path, ec)) {
+            if (!fs::is_regular_file(sfo_path, ec)) return access_error;
+            try {
+                const auto old_sfo = read_host(sfo_path);
+                if (!old_sfo) return access_error;
+                sfo_bytes = without_encryption(*old_sfo);
+            } catch (const std::ios_base::failure &) {
+                return access_error;
+            }
+        }
+        if (ec) return access_error;
+
+        // Stage both files before replacing either. Publish the data last so an SFO failure leaves the old data in place.
+        // If the data rename fails, restore the previous SFO. Separate renames cannot make the pair crash-atomic.
+        const fs::path old_sfo_path = staging.path / "previous-sfo";
+        bool had_sfo = false;
+        if (sfo_bytes) {
+            if (!write_host(staging.path / "sfo", *sfo_bytes)) return access_error;
+            if (!file.empty()) {
+                had_sfo = fs::exists(sfo_path, ec);
+                if (ec || (had_sfo && !fs::copy_file(sfo_path, old_sfo_path, ec))) return access_error;
+            }
+        }
+        keep_previous(dir, file);
+        if (sfo_bytes && !replace_host(staging.path / "sfo", sfo_path)) return access_error;
+        if (!file.empty() && !replace_host(staging.path / "data", dir / file)) {
+            if (sfo_bytes) {
+                if (had_sfo) {
+                    if (!replace_host(old_sfo_path, sfo_path)) {
+                        staging.keep_sfo = true;
+                        std::fprintf(stderr, "[hle] savedata: original PARAM.SFO retained at %s\n",
+                                     old_sfo_path.string().c_str());
+                    }
+                } else {
+                    fs::remove(sfo_path, ec);
+                    if (ec) std::fprintf(stderr, "[hle] savedata: could not roll back PARAM.SFO (%d)\n", ec.value());
+                }
+            }
+            return access_error;
+        }
+
+        // Optional presentation assets follow PPSSPP's best-effort behavior. Log failures and preserve any old asset.
+        const struct { std::uint32_t field; const char *name; } extras[] = {
+            {kIcon0, "ICON0.PNG"}, {kIcon1, "ICON1.PMF"}, {kPic1, "PIC1.PNG"}, {kSnd0, "SND0.AT3"}};
+        for (const auto &x : extras) {
+            const std::uint32_t buffer = mem.load32(p + x.field), size = mem.load32(p + x.field + 8u);
+            if (buffer == 0 || size == 0 || same_name(x.name)) continue;
+            const fs::path tmp = staging.path / x.name;
+            if (!write_host(tmp, read_guest(rt, buffer, size)) || !replace_host(tmp, dir / x.name)) {
+                std::fprintf(stderr, "[hle] savedata: optional asset %s was not saved\n", x.name);
+            }
         }
         return 0;
     }
