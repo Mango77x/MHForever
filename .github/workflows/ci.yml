@@ -71,6 +71,9 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+      - name: Test relayed PTP with a local ad hoc server
+        if: runner.os == 'Linux'
+        run: bash scripts/test_adhoc_local.sh --preset linux-clang
       - name: Package the Linux release layout
         if: runner.os == 'Linux'
         run: |
@@ -182,3 +185,7 @@ jobs:
         env:
           UBSAN_OPTIONS: print_stacktrace=1
         run: ctest --preset linux-clang-asan
+      - name: Test relayed PTP under sanitizers
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: bash scripts/test_adhoc_local.sh --preset linux-clang-asan

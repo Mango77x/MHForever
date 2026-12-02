@@ -253,13 +253,64 @@ int main() {
         return alice_net.ptp_recv(static_cast<int>(client), buffer, length);
     }) == 0);
     MHF_CHECK(length == 4 && std::memcmp(buffer, "pong", 4) == 0);
+    // Delay the reader, then verify the entire stream across partial sends and receives.
+    if (connected && accepted > 0) {
+        std::vector<std::uint8_t> expected(256 * 1024), received(expected.size());
+        std::uint32_t pattern = 1;
+        for (auto &byte : expected) {
+            pattern = pattern * 1664525u + 1013904223u;
+            byte = static_cast<std::uint8_t>(pattern >> 24);
+        }
+        std::size_t written = 0, read = 0;
+        const auto resume = Clock::now() + std::chrono::milliseconds(250);
+        const auto deadline = resume + std::chrono::seconds(15);
+        while (read < received.size() && Clock::now() < deadline) {
+            if (written < expected.size()) {
+                auto count = static_cast<std::uint32_t>(std::min<std::size_t>(8192, expected.size() - written));
+                const auto status = alice_net.ptp_send(static_cast<int>(client), expected.data() + written, count);
+                MHF_CHECK(status == 0 || status == sockerr::kWouldBlock);
+                if (status == 0) written += count;
+                else if (status != sockerr::kWouldBlock) break;
+            }
+            if (Clock::now() >= resume) {
+                auto count = static_cast<std::uint32_t>(std::min<std::size_t>(4093, received.size() - read));
+                const auto status = bob_net.ptp_recv(static_cast<int>(accepted), received.data() + read, count);
+                MHF_CHECK(status == 0 || status == sockerr::kWouldBlock);
+                if (status == 0) read += count;
+                else if (status != sockerr::kWouldBlock) break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        MHF_CHECK(written == expected.size() && read == received.size() && received == expected);
+    }
     MHF_CHECK(bob_net.ptp_stats().size() == 2); // the listener and the connection
+    length = 6;
+    MHF_CHECK(alice_net.ptp_send(client, reinterpret_cast<const std::uint8_t *>("ending"), length) == 0 && length == 6);
+    MHF_CHECK(until([&] {
+        const auto stats = bob_net.ptp_stats();
+        return std::any_of(stats.begin(), stats.end(), [&](const PtpStat &s) {
+            return s.id == accepted && s.recv_available == 6;
+        }) ? 0u : sockerr::kWouldBlock;
+    }) == 0);
     MHF_CHECK(alice_net.ptp_close(static_cast<int>(client)) == 0);
+    // A flush that observes the closed peer must also update the guest-visible socket state.
+    MHF_CHECK(until([&] {
+        const auto status = bob_net.ptp_flush(static_cast<int>(accepted));
+        return status == 0 ? sockerr::kWouldBlock : status;
+    }) == sockerr::kDisconnected);
+    const auto stats = bob_net.ptp_stats();
+    const auto connection = std::find_if(stats.begin(), stats.end(), [&](const PtpStat &s) { return s.id == accepted; });
+    MHF_CHECK(connection != stats.end() && connection->state == PtpState::Closed);
+    length = 2;
+    MHF_CHECK(bob_net.ptp_recv(accepted, buffer, length) == 0 && length == 2);
+    length = 4;
+    MHF_CHECK(bob_net.ptp_recv(accepted, buffer + 2, length) == 0 && length == 4);
+    MHF_CHECK(std::memcmp(buffer, "ending", 6) == 0);
     length = sizeof(buffer);
     MHF_CHECK(until([&] {
         length = sizeof(buffer);
         return bob_net.ptp_recv(static_cast<int>(accepted), buffer, length);
-    }) == sockerr::kDisconnected);
+    }) == sockerr::kNotConnected);
     MHF_CHECK(bob_net.ptp_close(static_cast<int>(accepted)) == 0 && bob_net.ptp_close(static_cast<int>(listener)) == 0);
     MHF_CHECK(alice_net.pdp_delete(static_cast<int>(a_pdp)) == 0 && alice_net.pdp_delete(static_cast<int>(a_pdp)) == sockerr::kInvalidSocketId);
 
