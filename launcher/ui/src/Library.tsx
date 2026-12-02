@@ -43,7 +43,7 @@ function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game
           onError={(e) => { e.currentTarget.hidden = true; }}
         />
       )}
-      {showGameIcon && game.iconUrl?.startsWith('data:image/png;base64,') && (
+      {showGameIcon && game.iconUrl && /^data:image\/(png|jpeg|webp);base64,/.test(game.iconUrl) && (
         <img
           key={`${game.discId}-icon`}
           className="card-icon"

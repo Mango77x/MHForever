@@ -27,8 +27,8 @@ constexpr std::uint32_t kErrorAdhocctlNotInitialized = 0x80410B08u;
 constexpr std::uint32_t kPeerInfoSize = 152; // next, nickname[128], mac[6], padding[2], flags, last_recv (u64)
 constexpr std::uint32_t kScanInfoSize = 28;  // next, channel, group name[8], bssid (mac[6] + padding[2]), mode
 
-constexpr std::uint32_t kDiscoverResultOffset = 12; // SceNetAdhocDiscoverParam {unknown1, groupName[8], unknown2, result}
-constexpr std::int32_t kDiscoverNoPeer = 0, kDiscoverCanceled = 1;
+constexpr std::uint32_t kDiscoverResultOffset = 16; // SceNetAdhocDiscoverParam {mode, groupName[8], timeoutSec, result}
+constexpr std::int32_t kDiscoverCanceled = 1;
 
 std::unordered_map<const Runtime *, std::unique_ptr<NetState>> g_net;
 
@@ -283,7 +283,6 @@ void DiscoverInitStart(Runtime &rt, Context &ctx) {
     s.discover_params = arg(ctx, 0);
     s.discover_stopping = false;
     s.discover_status = kDiscoverInProgress;
-    rt.memory().store32(s.discover_params + kDiscoverResultOffset, static_cast<std::uint32_t>(kDiscoverNoPeer));
     ret(ctx, 0);
 }
 void DiscoverUpdate(Runtime &rt, Context &ctx) {

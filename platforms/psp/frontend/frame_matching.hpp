@@ -40,6 +40,7 @@ struct DrawSummary {
     // draws, clears and render-to-texture passes are shown as the frame drew them.
     bool eligible{};
     bool skinned{};
+    std::uint32_t layer{0xFFFFu}; // the game's layer of the draw (gpu::DrawInfo::kNoLayer: none)
     Matrix world{}, view{}, projection{};
 };
 

@@ -1,14 +1,41 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <vector>
 
 namespace mhf::psp {
+
+enum class PacingEvent {
+    Scheduled, Disabled, NoRenderTarget, NoPrevious, CopyOrSelfSample, TooFast, LongGap, EmptyTape, ChangedSprites,
+    Generated, InterpolatedSwapFailed, NonInterpolatedSwapFailed, TickPastDue, IntermediateAdvanced,
+    IntermediateReplacedByFinal, IntermediatePreemptedByFlip, Count
+};
+
+// Cumulative, drawing-thread only. The collector subtracts the first successful gameplay swap's totals.
+struct FramePacingTotals {
+    std::array<std::uint64_t, static_cast<std::size_t>(PacingEvent::Count)> events{};
+    double show_us{}, swap_us{}, interpolation_vertices_us{};
+
+    std::uint64_t &operator[](PacingEvent event) { return events[static_cast<std::size_t>(event)]; }
+    std::uint64_t operator[](PacingEvent event) const { return events[static_cast<std::size_t>(event)]; }
+
+    FramePacingTotals since(const FramePacingTotals &first) const {
+        FramePacingTotals result = *this;
+        for (std::size_t i = 0; i < events.size(); ++i) result.events[i] -= first.events[i];
+        result.show_us -= first.show_us;
+        result.swap_us -= first.swap_us;
+        result.interpolation_vertices_us -= first.interpolation_vertices_us;
+        return result;
+    }
+};
 
 // The menu starts a run and collects its result on reopening. Only the drawing thread records swaps.
 class FramePacingCapture {
@@ -16,9 +43,17 @@ public:
     using Clock = std::chrono::steady_clock;
 
     struct Result {
-        double seconds, fps, p99_ms, worst_ms;
+        double seconds, fps, p99_ms, worst_ms, low_1_fps, low_01_fps;
         std::size_t intervals, interpolated;
+        FramePacingTotals diagnostics;
+
+        double interpolated_fps() const { return static_cast<double>(interpolated) / seconds; }
+        double non_interpolated_fps() const { return static_cast<double>(intervals - interpolated) / seconds; }
+        double show_ms() const { return diagnostics.show_us / static_cast<double>(intervals) / 1000.0; }
+        double swap_ms() const { return diagnostics.swap_us / static_cast<double>(intervals) / 1000.0; }
     };
+
+    bool active() const { return active_.load(std::memory_order_relaxed); }
 
     void start(Clock::time_point requested) {
         std::lock_guard lock(mutex_);
@@ -30,12 +65,13 @@ public:
         active_.store(true, std::memory_order_relaxed);
     }
 
-    void presented(Clock::time_point now, bool interpolated) {
-        if (!active_.load(std::memory_order_relaxed)) return;
+    void presented(Clock::time_point now, bool interpolated, const FramePacingTotals &totals) {
+        if (!active()) return;
         std::lock_guard lock(mutex_);
-        if (!active_.load(std::memory_order_relaxed) || now < requested_) return;
+        if (!active() || now < requested_) return;
         if (!last_) {
             first_ = now;
+            baseline_ = totals;
         } else {
             if (now <= *last_) return;
             intervals_.push_back(now - *last_);
@@ -43,6 +79,7 @@ public:
             if (now - first_ >= std::chrono::seconds(10)) active_.store(false, std::memory_order_relaxed);
         }
         last_ = now;
+        latest_ = totals;
     }
 
     std::optional<Result> finish() {
@@ -53,10 +90,16 @@ public:
         std::sort(intervals_.begin(), intervals_.end());
         const std::size_t n = intervals_.size();
         using Milliseconds = std::chrono::duration<double, std::milli>;
+        // Low FPS is the reciprocal of the mean of the slowest ceil(n / divisor) intervals.
+        const auto low = [&](std::size_t divisor) {
+            const auto count = static_cast<std::ptrdiff_t>(1 + (n - 1) / divisor);
+            const auto duration = std::accumulate(intervals_.end() - count, intervals_.end(), Clock::duration{});
+            return static_cast<double>(count) / std::chrono::duration<double>(duration).count();
+        };
         // Nearest-rank P99: the smallest interval at or above the 99th percentile.
         return Result{seconds, static_cast<double>(n) / seconds,
                       Milliseconds(intervals_[n - 1 - n / 100]).count(), Milliseconds(intervals_.back()).count(),
-                      n, interpolated_};
+                      low(100), low(1000), n, interpolated_, latest_.since(baseline_)};
     }
 
 private:
@@ -66,6 +109,7 @@ private:
     std::optional<Clock::time_point> last_;
     std::vector<Clock::duration> intervals_;
     std::size_t interpolated_{};
+    FramePacingTotals baseline_, latest_;
 };
 
 } // namespace mhf::psp

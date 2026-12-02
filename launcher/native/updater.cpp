@@ -1,6 +1,7 @@
 #include "updater.hpp"
 
 #include "hash.hpp"
+#include "legacy_update_cleanup.hpp"
 #include "platform.hpp"
 
 #include <algorithm>
@@ -19,6 +20,9 @@ namespace mhf::launcher::update {
 namespace fs = std::filesystem;
 
 namespace {
+
+constexpr char kBackupDir[] = ".mhforever-update-backup";
+constexpr char kComplete[] = "complete";
 
 // "v0.6.3-beta" -> {0, 6, 3}
 std::vector<int> parts(std::string_view version) {
@@ -151,74 +155,147 @@ std::string install(const fs::path &unpacked, const fs::path &install) {
     std::error_code ec;
     std::vector<fs::path> files;
     for (auto it = fs::recursive_directory_iterator(unpacked, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        if (it->is_regular_file(ec)) files.push_back(fs::relative(it->path(), unpacked, ec));
+        const auto status = it->symlink_status(ec);
+        if (ec) break;
+        if (fs::is_directory(status)) continue;
+        const fs::path relative = it->path().lexically_relative(unpacked);
+        if (!fs::is_regular_file(status)) return "Unsupported update entry: " + platform::to_utf8(relative);
+        files.push_back(relative);
     }
     if (ec) return "Cannot read the unpacked update: " + ec.message();
     if (files.empty()) return "The update archive is empty.";
+    // Reserve a directory on the same volume so a running Windows executable can be renamed.
+    // An unmarked directory may contain the only copy of files from an interrupted update.
+    const fs::path backup = install / kBackupDir;
+    for (const fs::path &relative : files) {
+        if (lower(platform::to_utf8(*relative.begin())) == kBackupDir) {
+            return "The update archive contains the reserved backup directory.";
+        }
+    }
+    fs::create_directories(install, ec);
+    if (ec) return "Cannot open the installation directory: " + ec.message();
+    if (!fs::create_directory(backup, ec)) {
+        return "Cannot reserve the update backup directory " + platform::to_utf8(backup) +
+               (ec ? ": " + ec.message() : ". A previous or active update still has backups there.");
+    }
+
     struct Done {
-        fs::path target;
+        fs::path relative;
         bool had_old;
     };
     std::vector<Done> done;
-    const auto undo = [&] {
+    std::vector<fs::path> created_dirs;
+    const auto undo = [&](std::string error) {
+        bool restored = true;
         for (auto it = done.rbegin(); it != done.rend(); ++it) {
+            const fs::path target = install / it->relative;
             std::error_code e;
-            fs::remove(it->target, e);
-            if (it->had_old) fs::rename(fs::path(it->target.native() + fs::path(".old").native()), it->target, e);
+            fs::remove(target, e);
+            if (!e && it->had_old) fs::rename(backup / "files" / it->relative, target, e);
+            if (e) restored = false;
         }
+        for (auto it = created_dirs.rbegin(); it != created_dirs.rend(); ++it) {
+            std::error_code e;
+            fs::remove(*it, e); // removes only an empty directory
+            if (e) restored = false;
+        }
+        if (restored) {
+            std::error_code e;
+            fs::remove_all(backup, e);
+            if (!e) return error;
+        }
+        return error + " Automatic rollback or cleanup was incomplete. Check " + platform::to_utf8(backup) + ".";
     };
+
+    std::sort(files.begin(), files.end());
     for (const fs::path &relative : files) {
         const fs::path target = install / relative;
-        const fs::path old = fs::path(target.native() + fs::path(".old").native());
-        fs::create_directories(target.parent_path(), ec);
-        if (ec) {
-            undo();
-            return "Cannot write in " + platform::to_utf8(target.parent_path()) + ": " + ec.message();
-        }
-        const bool exists = fs::exists(target, ec);
-        if (exists) {
-            fs::remove(old, ec); // from an earlier update; still in use only if that launcher is somehow running
-            fs::rename(target, old, ec);
-            if (ec) {
-                undo();
-                return "Cannot replace " + platform::to_utf8(relative) + ": " + ec.message();
+        const fs::path old = backup / "files" / relative;
+        fs::path parent = install;
+        for (const auto &part : relative.parent_path()) {
+            parent /= part;
+            if (fs::create_directory(parent, ec)) {
+                created_dirs.push_back(parent);
+            } else if (!ec && !fs::is_directory(fs::symlink_status(parent, ec))) {
+                return undo("Update destination is not a directory: " + platform::to_utf8(parent));
             }
+            if (ec) return undo("Cannot write in " + platform::to_utf8(parent) + ": " + ec.message());
         }
-        done.push_back({target, exists});
-        fs::copy_file(unpacked / relative, target, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
-            undo();
-            return "Cannot write " + platform::to_utf8(relative) + ": " + ec.message();
+        const fs::file_status status = fs::symlink_status(target, ec);
+        if (ec && status.type() != fs::file_type::not_found) {
+            return undo("Cannot check " + platform::to_utf8(relative) + ": " + ec.message());
         }
+        const bool exists = fs::exists(status);
+        if (exists) {
+            if (!fs::is_regular_file(status)) {
+                return undo("Cannot replace " + platform::to_utf8(relative) + ": not a regular file.");
+            }
+            fs::create_directories(old.parent_path(), ec);
+            if (!ec) fs::rename(target, old, ec);
+            if (ec) return undo("Cannot replace " + platform::to_utf8(relative) + ": " + ec.message());
+        }
+        done.push_back({relative, exists});
+        fs::copy_file(unpacked / relative, target, fs::copy_options::none, ec);
+        if (ec) return undo("Cannot write " + platform::to_utf8(relative) + ": " + ec.message());
     }
+    fs::create_directory(backup / kComplete, ec);
+    if (ec) return undo("Cannot mark the update backup as complete: " + ec.message());
     return {};
 }
 
 void remove_old(const fs::path &install) {
+    const fs::path backup = install / kBackupDir;
+    const fs::path complete = backup / kComplete;
     std::error_code ec;
-    std::vector<fs::path> old;
-    for (auto it = fs::recursive_directory_iterator(install, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        std::error_code e;
-        if (it->is_regular_file(e) && it->path().extension() == ".old") old.push_back(it->path());
+    const auto status = fs::symlink_status(backup, ec);
+    if (status.type() == fs::file_type::not_found) {
+        detail::remove_legacy_backups(install);
+        return;
     }
-    for (const fs::path &file : old) fs::remove(file, ec);
+    if (ec || !fs::is_directory(status) ||
+        !fs::is_directory(fs::symlink_status(complete, ec))) return;
+    // Claim cleanup by removing the marker. A concurrent launcher must leave the directory alone.
+    if (!fs::remove(complete, ec)) return;
+    fs::remove_all(backup / "files", ec);
+    if (!ec && fs::remove(backup, ec)) {
+        detail::remove_legacy_backups(install);
+        return;
+    }
+    // For example, a previous launcher may still have one of the Windows files open.
+    fs::create_directory(complete, ec);
 }
 
-std::string download(const std::string &url, const fs::path &to, std::uint64_t expected_size, const Progress &progress,
-                     const fs::path &work) {
+using Progress = std::function<void(double)>;
+
+static std::string download(const std::string &url, const fs::path &to, const char *timeout_seconds,
+                            std::uint64_t expected_size, const Progress &progress, const fs::path &work) {
     const auto curl = tool("curl");
     if (!curl) return "curl was not found on this system.";
     std::error_code ec;
     fs::remove(to, ec);
-    const std::vector<std::string> args = {"--fail", "--location", "--silent", "--show-error", "--retry", "2",
-                                           "--connect-timeout", "20", "--user-agent", "MHForever-launcher",
-                                           "--output", platform::to_utf8(to), url};
-    return run(*curl, args, work, [&] {
+    // -q must be first. A user's curl configuration must not change the launcher's download or retry behavior.
+    const std::vector<std::string> args = {"-q", "--fail", "--location", "--silent", "--show-error", "--retry", "2",
+                                           "--retry-max-time", "60", "--connect-timeout", "10",
+                                           "--max-time", timeout_seconds, "--speed-limit", "1", "--speed-time", "30",
+                                           "--user-agent", "MHForever-launcher", "--output", platform::to_utf8(to), "--", url};
+    std::string error = run(*curl, args, work, [&] {
         if (!progress || expected_size == 0) return;
         std::error_code e;
         const auto size = fs::file_size(to, e);
         if (!e) progress(std::min(1.0, static_cast<double>(size) / static_cast<double>(expected_size)));
     });
+    if (!error.empty()) {
+        fs::remove(to, ec);
+        return error;
+    }
+    if (expected_size != 0) {
+        const auto size = fs::file_size(to, ec);
+        if (ec || size != expected_size) {
+            fs::remove(to, ec);
+            return "The downloaded file size does not match the release.";
+        }
+    }
+    return {};
 }
 
 std::string unpack(const fs::path &archive, const fs::path &into, const fs::path &work) {
@@ -238,7 +315,7 @@ std::string latest_release_url() {
 
 std::optional<Release> check(const fs::path &work, std::string_view current, std::string &error) {
     const fs::path json = work / "latest.json";
-    error = download(latest_release_url(), json, 0, {}, work);
+    error = download(latest_release_url(), json, "20", 0, {}, work);
     if (!error.empty()) return std::nullopt;
     const auto parsed = Json::parse(read_text(json));
     if (!parsed) {
@@ -254,7 +331,8 @@ std::string apply(const Release &release, const fs::path &work, const fs::path &
     const fs::path archive = work / release.archive, unpacked = work / "unpacked";
     std::error_code ec;
     phase("downloading", 0.0);
-    if (std::string error = download(release.archive_url, archive, release.archive_size,
+    // A slow but progressing archive download must not have a total time limit.
+    if (std::string error = download(release.archive_url, archive, "0", release.archive_size,
                                      [&](double f) { phase("downloading", f); }, work);
         !error.empty()) {
         return "The download failed. " + error;
@@ -274,7 +352,7 @@ std::string apply(const Release &release, const fs::path &work, const fs::path &
     for (const auto &entry : fs::directory_iterator(unpacked, ec)) entries.push_back(entry.path());
     if (entries.size() == 1 && fs::is_directory(entries.front(), ec)) top = entries.front();
     if (std::string error = update::install(top, install); !error.empty()) {
-        return error + " Nothing was changed; the new version can be downloaded from its release page.";
+        return error + " The new version can be downloaded from its release page.";
     }
     fs::remove(archive, ec);
     fs::remove_all(unpacked, ec);

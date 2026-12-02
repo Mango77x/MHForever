@@ -1,0 +1,60 @@
+#pragma once
+
+#include "frame_pacing_capture.hpp"
+
+#include <cstdio>
+#include <ostream>
+#include <string>
+#include <string_view>
+
+namespace mhf::psp {
+
+struct FramePacingReport {
+    std::string settings;
+    FramePacingCapture::Result result;
+
+    std::string summary() const {
+        char metrics[192];
+        std::snprintf(metrics, sizeof metrics,
+                      "%.1f fps over %.1f s. P99 %.1f ms, worst %.1f ms. %zu/%zu frames interpolated.",
+                      result.fps, result.seconds, result.p99_ms, result.worst_ms, result.interpolated, result.intervals);
+        return settings + ". " + metrics;
+    }
+
+    void write_csv_row(std::ostream &out, std::string_view run, std::string_view version, std::string_view revision) const {
+        out << run << ',' << version << ',' << revision << ",\"";
+        for (const char c : settings) {
+            if (c == '"') out << '"';
+            out << c;
+        }
+        out << "\"," << result.seconds << ',' << result.fps << ',' << result.p99_ms << ',' << result.worst_ms << ','
+            << result.low_1_fps << ',' << result.low_01_fps << ','
+            << result.intervals - result.interpolated << ',' << result.interpolated << ','
+            << result.non_interpolated_fps() << ',' << result.interpolated_fps() << ','
+            << result.show_ms() << ',' << result.swap_ms() << ',';
+        const auto generated = result.diagnostics[PacingEvent::Generated];
+        if (generated != 0) out << result.diagnostics.interpolation_vertices_us / static_cast<double>(generated) / 1000.0;
+        for (const auto count : result.diagnostics.events) out << ',' << count;
+        out << "\r\n";
+    }
+
+    static void write_csv_header(std::ostream &out) {
+        // Decision counts are per game flip. Late/advanced/preempted counts describe due callbacks, not a count of
+        // missing fixed slots. The three timing columns measure host elapsed time from the existing renderer stamps.
+        constexpr std::array event_columns{
+            "flips_scheduled", "flips_disabled", "flips_no_render_target", "flips_no_valid_previous",
+            "flips_copy_or_self_sample", "flips_under_22_ms", "flips_over_150_ms", "flips_empty_tape",
+            "flips_changed_sprites", "interpolated_pictures_generated", "interpolated_swaps_failed",
+            "non_interpolated_swaps_failed", "ticks_past_due", "due_intermediate_advanced",
+            "due_intermediate_replaced_by_final", "due_intermediate_preempted_by_next_flip"
+        };
+        static_assert(event_columns.size() == static_cast<std::size_t>(PacingEvent::Count));
+        out << "run,version,source_revision,settings,seconds,fps,p99_ms,worst_ms,low_1_pct_fps,low_0_1_pct_fps,"
+               "non_interpolated_intervals,interpolated_intervals,non_interpolated_fps,interpolated_fps,"
+               "mean_show_wall_ms,mean_sdl_swap_wall_ms,mean_interpolation_vertices_wall_ms";
+        for (const auto *name : event_columns) out << ',' << name;
+        out << "\r\n";
+    }
+};
+
+} // namespace mhf::psp

@@ -51,8 +51,7 @@ inline constexpr const char *kShadowCaveZones[] = {
     "areas/hunting/volcano/area5",        "areas/hunting/great_forest/area7",   "areas/hunting/great_forest/area8",
     "areas/hunting/old_jungle/area4",     "areas/hunting/old_jungle/area9",     "areas/hunting/old_jungle/area10",
     // The village's buildings: everything there but its open air.
-    "areas/pokke/farm",                   "areas/pokke/hall",                   "areas/pokke/house",
-    "areas/pokke/kitchen",
+    "areas/pokke/hall",                   "areas/pokke/house",                  "areas/pokke/kitchen", // the farm is open air
     "areas/hunting/fortress/base",        "areas/hunting/castle_schrade/area1",
     "areas/hunting/old_swamp/area7",      "areas/hunting/old_swamp/area8",      "areas/hunting/old_swamp/area11",
     "areas/hunting/tower_1_2/base",
@@ -76,8 +75,8 @@ inline constexpr ShadowZoneSun kShadowZoneSuns[] = {
     {"areas/hunting/desert/base", 44.5f, -1, 65},       {"areas/hunting/desert/area4", 84.5f, 30},
     {"areas/hunting/desert/area6", 35.5f, 40, 60},      {"areas/hunting/desert/area3", 21.8f, 20},
     {"areas/hunting/desert/area8", 70.75f},          {"areas/hunting/desert/area7", -1.0f, 20, 40},
-    {"areas/hunting/desert/area9", 62.7f, -1, 25},     {"areas/hunting/desert/area10", 76.4f},         {"areas/hunting/desert/area5", 44.5f, 20, 95},
-    {"areas/hunting/desert/area2", -1.0f, 20}, // the sandstorm: 20 darkness by day, as by night
+    {"areas/hunting/desert/area9", 62.7f, -1, 25},     {"areas/hunting/desert/area10", 76.4f},         {"areas/hunting/desert/area5", 44.5f, 30, 95},
+    {"areas/hunting/desert/area2", -1.0f, 30}, {"areas/hunting/desert/area1", -1.0f, 35},
     {"areas/hunting/jungle/area6", 90.0f, 30},     {"areas/hunting/jungle/area7", -1.0f, -1, 80},
     {"areas/hunting/jungle/area8", -1.0f, 40, 90},
     {"areas/hunting/jungle/area3", -1.0f, 50},
@@ -129,6 +128,7 @@ inline constexpr ShadowZoneSun kShadowZoneSuns[] = {
     {"areas/hunting/arena/base", 40.0f, -1, 45},
     {"areas/hunting/arena/area1", 30.9f},
     {"areas/pokke/hall", 53.6f, 30, 85},
+    {"areas/pokke/farm", -1.0f, -1, 50}, // the farm: the sun from exactly the other side
     // The fortress.
     {"areas/hunting/fortress/base", 90.0f},
     {"areas/hunting/fortress/area1", -1.0f, -1, 55},

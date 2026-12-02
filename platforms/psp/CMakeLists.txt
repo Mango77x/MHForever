@@ -40,14 +40,48 @@ target_include_directories(mhf_texture_images PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(mhf_texture_images PRIVATE mhf_basisu mhf_stb_image)
 mhf_target_warnings(mhf_texture_images)
 
+# SMAA 1x shader assembly and LUT views (frontend/smaa_shaders.*): pure C++, no SDL/OpenGL dependency.
+add_library(mhf_smaa_shaders STATIC frontend/smaa_shaders.cpp)
+target_include_directories(mhf_smaa_shaders PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+target_link_libraries(mhf_smaa_shaders PRIVATE mhf_smaa)
+mhf_target_warnings(mhf_smaa_shaders)
+
 if(MHF_WITH_SDL)
     add_library(mhf_psp_frontend STATIC frontend/psp_frontend.cpp frontend/gl_backend.cpp frontend/dialog_overlay.cpp)
     target_include_directories(mhf_psp_frontend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend
                                PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
     # mhf_overlay is public: psp_frontend.hpp takes the horn's song panel (overlay/song_panel.hpp).
     target_link_libraries(mhf_psp_frontend PUBLIC mhf_psp_runtime mhf_overlay PRIVATE mhf_core_host mhf_stb_truetype mhf_psp_interpolation
-                                                                    mhf_texture_pack mhf_texture_images)
+                                                                    mhf_texture_pack mhf_texture_images mhf_smaa_shaders)
     target_compile_definitions(mhf_psp_frontend PUBLIC MHF_HAS_FRONTEND=1)
+    # Keep the capture's build revision current across ordinary commits and branch switches.
+    find_package(Git QUIET)
+    set(pacing_revision "unknown")
+    if(Git_FOUND)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --verify HEAD
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE pacing_head
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(pacing_head MATCHES "^[0-9a-f]+$")
+            set(pacing_revision "${pacing_head}")
+            execute_process(COMMAND "${GIT_EXECUTABLE}" symbolic-ref -q HEAD
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE pacing_ref
+                OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+            foreach(ref IN ITEMS HEAD packed-refs "${pacing_ref}")
+                if(ref STREQUAL "")
+                    continue()
+                endif()
+                execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --git-path "${ref}"
+                    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE pacing_path
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+                get_filename_component(pacing_path "${pacing_path}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+                if(EXISTS "${pacing_path}")
+                    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pacing_path}")
+                endif()
+            endforeach()
+        endif()
+    endif()
+    set_source_files_properties(frontend/psp_frontend.cpp PROPERTIES
+        COMPILE_DEFINITIONS "MHF_PACING_VERSION=\"${PROJECT_VERSION}\";MHF_PACING_REVISION=\"${pacing_revision}\"")
     mhf_target_warnings(mhf_psp_frontend)
 endif()
 
@@ -89,11 +123,62 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_texture_pack)
     add_test(NAME psp_texture_pack COMMAND test_texture_pack)
 
+    add_executable(test_texture_filter tests/test_texture_filter.cpp)
+    target_include_directories(test_texture_filter PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+    mhf_target_warnings(test_texture_filter)
+    add_test(NAME psp_texture_filter COMMAND test_texture_filter)
+
+    add_executable(test_smaa tests/test_smaa.cpp)
+    target_include_directories(test_smaa PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_smaa PRIVATE mhf_smaa_shaders)
+    mhf_target_warnings(test_smaa)
+    add_test(NAME psp_smaa COMMAND test_smaa)
+
+    if(MHF_WITH_SDL)
+        add_executable(test_frame_pacing_gl tests/test_frame_pacing_gl.cpp)
+        target_include_directories(test_frame_pacing_gl PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
+        target_link_libraries(test_frame_pacing_gl PRIVATE mhf_psp_frontend SDL3::SDL3-static)
+        mhf_target_warnings(test_frame_pacing_gl)
+        add_test(NAME psp_frame_pacing_gl COMMAND test_frame_pacing_gl)
+
+        add_executable(test_smaa_gl tests/test_smaa_gl.cpp)
+        target_include_directories(test_smaa_gl PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+        target_link_libraries(test_smaa_gl PRIVATE mhf_smaa_shaders SDL3::SDL3-static)
+        mhf_target_warnings(test_smaa_gl)
+        add_test(NAME psp_smaa_gl COMMAND test_smaa_gl)
+        set_tests_properties(psp_frame_pacing_gl psp_smaa_gl PROPERTIES SKIP_RETURN_CODE 77 LABELS opengl)
+        if(NOT WIN32)
+            set_tests_properties(psp_frame_pacing_gl psp_smaa_gl PROPERTIES
+                ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
+        endif()
+    endif()
+
+    find_program(MHF_GLSLANG_VALIDATOR NAMES glslangValidator)
+    if(MHF_GLSLANG_VALIDATOR)
+        add_test(NAME psp_smaa_glslang
+                 COMMAND ${CMAKE_COMMAND}
+                     -DTEST_SMAA=$<TARGET_FILE:test_smaa>
+                     -DGLSLANG=${MHF_GLSLANG_VALIDATOR}
+                     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/smaa_glslang_check
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_smaa_glslang.cmake)
+    endif()
+
     add_executable(test_adhocctl tests/test_adhocctl.cpp)
     target_include_directories(test_adhocctl PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
     target_link_libraries(test_adhocctl PRIVATE mhf_psp_runtime)
     mhf_target_warnings(test_adhocctl)
     add_test(NAME psp_adhocctl COMMAND test_adhocctl)
+
+    add_executable(test_adhocctl_backpressure tests/test_adhocctl_backpressure.cpp runtime/src/adhoc_link_aemu.cpp)
+    target_include_directories(test_adhocctl_backpressure PRIVATE
+        ${PROJECT_SOURCE_DIR}/tests/support
+        ${PROJECT_SOURCE_DIR}/third_party/aemu_postoffice/adhocctl/client
+        ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
+    if(WIN32)
+        target_link_libraries(test_adhocctl_backpressure PRIVATE ws2_32)
+    endif()
+    mhf_target_warnings(test_adhocctl_backpressure)
+    add_test(NAME psp_adhocctl_backpressure COMMAND test_adhocctl_backpressure)
 
     # Against a real ad hoc server; skipped unless MHF_ADHOC_TEST_SERVER names one.
     add_executable(test_adhocctl_server tests/test_adhocctl_server.cpp)
@@ -120,6 +205,12 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_audio_mix PRIVATE mhf_psp_runtime)
     mhf_target_warnings(test_audio_mix)
     add_test(NAME psp_audio_mix COMMAND test_audio_mix)
+
+    add_executable(test_recomp_analysis tests/test_recomp_analysis.cpp)
+    target_include_directories(test_recomp_analysis PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_recomp_analysis PRIVATE mhf_psp_recomp)
+    mhf_target_warnings(test_recomp_analysis)
+    add_test(NAME psp_recomp_analysis COMMAND test_recomp_analysis)
 
     add_executable(test_region_data tests/test_region_data.cpp)
     target_include_directories(test_region_data PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
