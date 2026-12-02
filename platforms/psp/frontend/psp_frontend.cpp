@@ -1,6 +1,7 @@
 #include "psp_frontend.hpp"
 
 #include "dialog_overlay.hpp"
+#include "frame_pacing_report.hpp"
 #include "gl_backend.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
@@ -22,10 +23,13 @@
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <locale>
 #include <map>
 #include <set>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <thread>
 #include <vector>
 
@@ -122,7 +126,8 @@ struct Frontend::Impl {
     bool menu_pad_used{}; // the last key came from a controller: its hints, and the code keyboard for typing
     std::string title;
     LiveSettings live; // what the menu changes while the game runs
-    std::string capture_settings, last_capture, previous_capture, capture_copy_note;
+    std::string capture_settings, capture_copy_note;
+    std::optional<FramePacingReport> last_capture, previous_capture;
     bool capture_too_short{};
     bool open{};
     bool gpu{};
@@ -692,7 +697,7 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
 enum MenuId {
     kResume = 1, kQuit, kQuitYes, kQuitNo, kMusic, kSfx, kScale, kFps, kFullscreen, kTextureFilter, kSmaa, kTexturePack, kHudSize, kSongPlace, kSongMove, kPadStick, kRestoreKeys, kRestorePad,
     kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn, kPackMipmaps, kAnisotropy, kShadow, kShadowStrength, kShadowWholeMap, kShadowQuality, kWidescreen,
-    kMeasureFramePacing, kCopyFramePacing
+    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv
 };
 constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
@@ -1066,16 +1071,18 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     video.items.push_back(hud);
     if (impl.gpu_state == 1) {
         video.items.push_back(menu_item(Kind::Heading, 0, "Frame pacing"));
-        if (!impl.previous_capture.empty()) video.items.push_back(menu_item(Kind::Info, 0, "Previous: " + impl.previous_capture));
-        if (!impl.last_capture.empty()) video.items.push_back(menu_item(Kind::Info, 0, "Latest: " + impl.last_capture));
+        if (impl.previous_capture) video.items.push_back(menu_item(Kind::Info, 0, "Previous: " + impl.previous_capture->summary()));
+        if (impl.last_capture) video.items.push_back(menu_item(Kind::Info, 0, "Latest: " + impl.last_capture->summary()));
         if (impl.capture_too_short) video.items.push_back(menu_item(Kind::Info, 0, "Too few frames to measure. Try again."));
         auto measure = menu_item(Kind::Button, kMeasureFramePacing, "Measure frame pacing");
         measure.detail = "Play for 10 seconds, then return here for results.";
         video.items.push_back(measure);
-        if (!impl.last_capture.empty()) {
-            auto copy = menu_item(Kind::Button, kCopyFramePacing, "Copy results");
-            copy.detail = impl.capture_copy_note;
-            video.items.push_back(copy);
+        if (impl.last_capture) {
+            video.items.push_back(menu_item(Kind::Button, kCopyFramePacing, "Copy results"));
+            auto csv = menu_item(Kind::Button, kCopyFramePacingCsv, "Copy diagnostics as CSV");
+            csv.detail = "Includes interpolation decisions, swap rates and host timings.";
+            video.items.push_back(std::move(csv));
+            if (!impl.capture_copy_note.empty()) video.items.push_back(menu_item(Kind::Info, 0, impl.capture_copy_note));
         }
     }
     overlay::MenuTab controls{"Controls", {menu_item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
@@ -1384,14 +1391,33 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
                 if (impl.live.shadow && impl.live.shadow_whole_map) impl.capture_settings += " (whole map)";
             }
             if (!impl.live.texture_pack_folder.empty()) impl.capture_settings += impl.live.texture_pack ? ", pack on" : ", pack off";
+            impl.capture_settings += ", filter ";
+            impl.capture_settings += texture_filter_name(impl.live.texture_filter.load());
+            impl.capture_settings += impl.live.smaa ? ", SMAA on" : ", SMAA off";
+            impl.capture_settings += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
             impl.live.frame_pacing.start(FramePacingCapture::Clock::now());
             return false;
         }
         case kCopyFramePacing: {
+            if (!impl.last_capture) return true;
             std::string report = "MHForever frame pacing\n";
-            if (!impl.previous_capture.empty()) report += "Previous: " + impl.previous_capture + "\n";
-            report += "Latest: " + impl.last_capture;
+            if (impl.previous_capture) report += "Previous: " + impl.previous_capture->summary() + "\n";
+            report += "Latest: " + impl.last_capture->summary();
             impl.capture_copy_note = impl.host.set_clipboard_text(report) ? "Copied." : "Clipboard unavailable.";
+            refresh_menu(impl);
+            return true;
+        }
+        case kCopyFramePacingCsv: {
+            if (!impl.last_capture) return true;
+            std::ostringstream report;
+            report.imbue(std::locale::classic());
+            report << std::setprecision(10);
+            FramePacingReport::write_csv_header(report);
+            if (impl.previous_capture) {
+                impl.previous_capture->write_csv_row(report, "previous", MHF_PACING_VERSION, MHF_PACING_REVISION);
+            }
+            impl.last_capture->write_csv_row(report, "latest", MHF_PACING_VERSION, MHF_PACING_REVISION);
+            impl.capture_copy_note = impl.host.set_clipboard_text(report.str()) ? "Diagnostics copied." : "Clipboard unavailable.";
             refresh_menu(impl);
             return true;
         }
@@ -1647,13 +1673,8 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
         const auto result = impl.live.frame_pacing.finish();
         impl.capture_too_short = !result.has_value();
         if (result) {
-            char metrics[192];
-            std::snprintf(metrics, sizeof metrics,
-                          "%.1f fps over %.1f s. P99 %.1f ms, worst %.1f ms. %zu/%zu frames interpolated.",
-                          result->fps, result->seconds, result->p99_ms, result->worst_ms,
-                          result->interpolated, result->intervals);
             impl.previous_capture = std::move(impl.last_capture);
-            impl.last_capture = impl.capture_settings + ". " + metrics;
+            impl.last_capture = FramePacingReport{impl.capture_settings, *result};
         }
         impl.capture_settings.clear();
     }

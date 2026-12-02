@@ -1482,9 +1482,7 @@ private:
     } cost_;
     std::chrono::steady_clock::time_point last_flip_{};
     std::uint64_t shown_{1};                // pictures put on screen
-    struct {
-        std::uint64_t interpolated{}, skipped_shape{}, skipped_copy{}, skipped_timing{}, skipped_first{}, skipped_ui{}, late{};
-    } stats_;
+    FramePacingTotals pacing_totals_;
     bool have_state_{};
     bool through_{};
     float tex_width_{1}, tex_height_{1};
@@ -5171,9 +5169,11 @@ void GlBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32
     // Widescreen: a picture with 3D in it is stretched to the window's shape; the rest keeps the PSP's.
     picture_aspect_ = drawn != nullptr && frame_has_3d_ ? 480.0f / 272.0f * frame_stretch_ : 480.0f / 272.0f;
     if (interpolate_) {
+        if (drawn == nullptr) ++pacing_totals_[PacingEvent::NoRenderTarget];
         if (drawn == nullptr || !present_interpolated(*drawn, uv_max)) show(texture, uv_max[0], uv_max[1]);
         if (drawn == nullptr) previous_valid_ = false;
     } else {
+        ++pacing_totals_[PacingEvent::Disabled];
         show(texture, uv_max[0], uv_max[1]);
     }
     copy_shown_to_vram(drawn);
@@ -5312,9 +5312,19 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
     const auto swap_start = std::chrono::steady_clock::now();
     const bool swapped = SDL_GL_SwapWindow(window_);
     const auto swap_end = std::chrono::steady_clock::now();
-    if (swapped && !menu && !redraw_only_) live_->frame_pacing.presented(swap_end, interpolated);
-    cost_.swap_us += std::chrono::duration<double, std::micro>(swap_end - swap_start).count();
-    cost_.show_us += std::chrono::duration<double, std::micro>(swap_end - show_start).count();
+    const auto swap_us = std::chrono::duration<double, std::micro>(swap_end - swap_start).count();
+    const auto show_us = std::chrono::duration<double, std::micro>(swap_end - show_start).count();
+    if (!menu && !redraw_only_ && live_->frame_pacing.active()) {
+        if (swapped) {
+            pacing_totals_.swap_us += swap_us;
+            pacing_totals_.show_us += show_us;
+            live_->frame_pacing.presented(swap_end, interpolated, pacing_totals_);
+        } else {
+            ++pacing_totals_[interpolated ? PacingEvent::InterpolatedSwapFailed : PacingEvent::NonInterpolatedSwapFailed];
+        }
+    }
+    cost_.swap_us += swap_us;
+    cost_.show_us += show_us;
     ++cost_.shows;
     ++shown_;
 }
@@ -6194,7 +6204,9 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
     gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
     gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(staging_.size() * sizeof(GpuVertex)), staging_.data(),
                    GL_STREAM_DRAW);
-    cost_.calc_us += us(t_calc, t_upload);
+    const auto calc_us = us(t_calc, t_upload);
+    cost_.calc_us += calc_us;
+    if (live_->frame_pacing.active()) pacing_totals_.interpolation_vertices_us += calc_us;
     cost_.upload_us += us(t_upload, Clock::now());
     // Projected shadows, as in the flip's own picture: once, after the 3D scene and before the 2D drawing over it. The flip's
     // map holds while at most one newer one was drawn (there are two).
@@ -6290,6 +6302,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         apply_smaa(scratch_);
     }
     ++cost_.pictures;
+    ++pacing_totals_[PacingEvent::Generated];
     cost_.batches += now.size();
     cost_.vertices += staging_.size();
     have_state_ = false;
@@ -6339,6 +6352,14 @@ void GlBackend::tick() {
     }
     const auto now = std::chrono::steady_clock::now();
     const float phase = phase_at(now);
+    // A tick can run a little past its due time and still draw the same phase.
+    if (live_->frame_pacing.active() && now > pacing_.next_due) {
+        ++pacing_totals_[PacingEvent::TickPastDue];
+        const float due_phase = phase_at(pacing_.next_due);
+        if (due_phase < 0.999f && phase > due_phase) {
+            ++pacing_totals_[phase >= 0.999f ? PacingEvent::IntermediateReplacedByFinal : PacingEvent::IntermediateAdvanced];
+        }
+    }
     if (phase >= 0.999f) {
         show_final();
         return;
@@ -6355,7 +6376,12 @@ void GlBackend::tick() {
 }
 
 void GlBackend::flush_pictures() {
-    if (pacing_.active) show_final(); // the next flip came before this one was fully shown
+    if (pacing_.active) {
+        if (live_->frame_pacing.active() && phase_at(pacing_.next_due) < 0.999f) {
+            ++pacing_totals_[PacingEvent::IntermediatePreemptedByFlip];
+        }
+        show_final(); // the next flip came before this one was fully shown
+    }
 }
 
 // Schedules the in-between pictures, the first one due at once, ending with the flip's own picture. Returns false
@@ -6482,15 +6508,15 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
     bool done = false;
     std::vector<int> partner;
     if (!previous_valid_) {
-        ++stats_.skipped_first;
+        ++pacing_totals_[PacingEvent::NoPrevious];
     } else if (copied || self_sampled) {
-        ++stats_.skipped_copy;
+        ++pacing_totals_[PacingEvent::CopyOrSelfSample];
     } else if (ms < 22.0 || ms > 150.0) {
-        ++stats_.skipped_timing; // already fast, or a stall: nothing to fill in
+        ++pacing_totals_[ms < 22.0 ? PacingEvent::TooFast : PacingEvent::LongGap];
     } else if (mine.empty() || previous_.empty()) {
-        ++stats_.skipped_shape;
+        ++pacing_totals_[PacingEvent::EmptyTape];
     } else if (analyze_2d(mine, previous_, partner) > kMaxChangedSprites && !clears_screen(mine)) {
-        ++stats_.skipped_ui; // lists, menus and dialogs: sprites appear, vanish or jump
+        ++pacing_totals_[PacingEvent::ChangedSprites]; // lists, menus and dialogs: sprites appear, vanish or jump
     } else {
         flip_.partner = std::move(partner);
         flip_.before = std::move(previous_);
@@ -6563,7 +6589,7 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
         pacing_.interval = interval;
         pacing_.step = std::chrono::duration_cast<std::chrono::steady_clock::duration>(interval / factor_);
         pacing_.next_due = now; // the first in-between picture goes out at once
-        ++stats_.interpolated;
+        ++pacing_totals_[PacingEvent::Scheduled];
         done = true;
     }
     previous_ = std::move(mine);
@@ -6573,15 +6599,19 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
     fill_slot_ = 1 - fill_slot_;
 
     static const bool log = std::getenv("MHF_INTERP_LOG") != nullptr;
-    if (log && (stats_.interpolated + stats_.skipped_shape + stats_.skipped_copy + stats_.skipped_timing +
-                stats_.skipped_first + stats_.skipped_ui) % 120 == 0) {
+    if (log && (pacing_totals_[PacingEvent::Scheduled] + pacing_totals_[PacingEvent::EmptyTape] +
+                pacing_totals_[PacingEvent::CopyOrSelfSample] + pacing_totals_[PacingEvent::TooFast] +
+                pacing_totals_[PacingEvent::LongGap] + pacing_totals_[PacingEvent::NoPrevious] +
+                pacing_totals_[PacingEvent::ChangedSprites]) % 120 == 0) {
         std::fprintf(stderr,
                      "[interp] x%d: interpolated %llu, skipped: first %llu, copy %llu, timing %llu, shape %llu, "
                      "menus %llu; pictures on screen %.0f per second\n",
-                     factor_, static_cast<unsigned long long>(stats_.interpolated),
-                     static_cast<unsigned long long>(stats_.skipped_first), static_cast<unsigned long long>(stats_.skipped_copy),
-                     static_cast<unsigned long long>(stats_.skipped_timing), static_cast<unsigned long long>(stats_.skipped_shape),
-                     static_cast<unsigned long long>(stats_.skipped_ui),
+                     factor_, static_cast<unsigned long long>(pacing_totals_[PacingEvent::Scheduled]),
+                     static_cast<unsigned long long>(pacing_totals_[PacingEvent::NoPrevious]),
+                     static_cast<unsigned long long>(pacing_totals_[PacingEvent::CopyOrSelfSample]),
+                     static_cast<unsigned long long>(pacing_totals_[PacingEvent::TooFast] + pacing_totals_[PacingEvent::LongGap]),
+                     static_cast<unsigned long long>(pacing_totals_[PacingEvent::EmptyTape]),
+                     static_cast<unsigned long long>(pacing_totals_[PacingEvent::ChangedSprites]),
                      log_time_ == std::chrono::steady_clock::time_point{}
                          ? 0.0
                          : static_cast<double>(shown_ - log_shown_) /
