@@ -8,7 +8,7 @@ import { OnlineSettings } from './OnlineSettings';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
-import { anisotropyLevels, frameRates, hudSizes, resolutions, songPlaces } from './format';
+import { anisotropyLevels, frameRates, hudSizes, resolutions, songPlaces, textureFilters } from './format';
 import { setNavigationPaused } from './gamepad';
 import { keyGroups, keyLabel, reservedKeys } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
@@ -424,11 +424,19 @@ function Controls({ keys, pad, keyDefaults, padDefaults, onChange }: {
   );
 }
 
-export function SettingsPage({ state, onChange, onGameArt, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
+export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
+  openOnline: boolean;
   friendCode: string;
   onSavesFolder: (backToDefault: boolean) => void;
 }) {
   const s = state.settings;
+  const onlineHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (openOnline) {
+      onlineHeading.current?.focus({ preventScroll: true });
+      onlineHeading.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [openOnline]);
   const [crop, setCrop] = useState<{ game: Game; kind: ArtKind } | null>(null);
   const [cropInitial, setCropInitial] = useState<string | undefined>(undefined);
   const cropTrigger = useRef<HTMLButtonElement | null>(null);
@@ -482,13 +490,20 @@ export function SettingsPage({ state, onChange, onGameArt, padMode, onPseudonym,
         </div>
       </motion.div>
       <motion.div className="glass section" {...rise(0.2)}>
-        <h3>Online (experimental)</h3>
+        <h3 ref={onlineHeading} tabIndex={-1}>Online (experimental)</h3>
         <OnlineSettings server={s.adhocServer ?? ''} onChange={(adhocServer) => onChange({ adhocServer })} />
         <div className="srow">
           <div className="slabel"><b>Try direct connections in private halls</b>
             <span>When everyone opts in, compare the relay with a direct link before opening a stream.
               This contacts Google's STUN service and shares network addresses with the relay and your peers.</span></div>
           <Toggle on={!!s.adhocAdaptive} onToggle={() => onChange({ adhocAdaptive: !s.adhocAdaptive })} label="Try direct connections in private halls" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Share my server and room with friends</b>
+            <span>Friends can see where to join you. Turn this off to share your location only when you send an invite. Friends can still see which game you play.</span>
+          </div>
+          <Toggle label="Share my server and room with friends" on={s.shareFriendLocation ?? true}
+            onToggle={() => onChange({ shareFriendLocation: !(s.shareFriendLocation ?? true) })} />
         </div>
       </motion.div>
 
@@ -634,9 +649,29 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="slabel"><b>Widescreen</b><span>Fills wide windows and screens with a wider view.</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />
         </div>}
+        {(() => {
+          const filter = s.textureFilter ?? (s.smoothTextures ? 'linear' : 'auto');
+          const help = filter === 'linear'
+            ? 'Applies bilinear filtering to 3D textures.'
+            : filter === 'nearest'
+              ? 'Sharp, pixelated textures without smoothing.'
+              : "Uses the game's own texture filtering.";
+          return (
+            <div className="srow">
+              <div className="slabel"><b>Texture filtering</b><span>{help}</span></div>
+              <div className="seg wide" role="radiogroup" aria-label="Texture filtering" style={{ '--n': textureFilters.length } as CSSProperties}>
+                <span className="pill" style={{ transform: `translateX(${Math.max(0, textureFilters.findIndex((f) => f.id === filter)) * 100}%)` }} />
+                {textureFilters.map((f) => (
+                  <button key={f.id} className={filter === f.id ? 'on' : ''} role="radio" aria-checked={filter === f.id}
+                    onClick={() => onChange({ textureFilter: f.id })}>{f.label}</button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         <div className="srow">
-          <div className="slabel"><b>Smooth texture filtering</b><span>Applies bilinear filtering to the game's textures.</span></div>
-          <Toggle on={s.smoothTextures} onToggle={() => onChange({ smoothTextures: !s.smoothTextures })} label="Smooth texture filtering" />
+          <div className="slabel"><b>Anti-aliasing (SMAA)</b><span>Smooths jagged 3D edges without blurring textures.</span></div>
+          <Toggle on={!!s.smaa} onToggle={() => onChange({ smaa: !s.smaa })} label="Anti-aliasing (SMAA)" />
         </div>
         <div className="srow">
           <div className="slabel">

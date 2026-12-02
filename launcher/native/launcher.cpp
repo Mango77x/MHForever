@@ -240,7 +240,8 @@ const Json *chosen_copy(const Json &data, const std::string &game_id, const Cata
 
 // The launcher's own settings: everything else is kept per copy of a game.
 bool is_launcher_setting(const std::string &key) {
-    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" || key == "adhocServer" || key == "adhocRoom" || key == "adhocAdaptive" || key == "checkUpdates" || key == "friendRelays";
+    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" || key == "adhocServer" ||
+           key == "adhocRoom" || key == "adhocAdaptive" || key == "shareFriendLocation" || key == "checkUpdates" || key == "friendRelays";
 }
 
 // What a copy of a game uses: its own settings, over what the launcher.json "settings" hold (the values every copy started
@@ -276,7 +277,9 @@ Json default_settings() {
     Json s;
     s["scale"] = 4;
     s["fullscreen"] = false;
-    s["smoothTextures"] = false;
+    s["textureFilter"] = "auto"; // auto (the game's own), linear (bilinear 3D), or nearest (pixelated 3D/2D)
+    s["smoothTextures"] = false; // legacy mirror of textureFilter == "linear"
+    s["smaa"] = false; // SMAA 1x anti-aliasing on 3D scenes (the in-game menu changes it too)
     s["packMipmaps"] = false; // texture packs: mip levels made for images that ship none (softer far away, no shimmer)
     s["anisotropy"] = 16;     // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
     s["projectedShadows"] = false; // projected shadows from the game's light (the in-game menu changes them too)
@@ -302,6 +305,7 @@ Json default_settings() {
     s["copyImage"] = false; // keep a copy of the disc image in the data directory
     s["useCustomArt"] = true; // show the cover and banner the player uploaded for each game; off keeps the drawn scenery
     s["showGameIcon"] = true; // show the small ICON0 badge on Library cards; off hides it for a cleaner picture
+    s["shareFriendLocation"] = true; // existing players share their server and room through friend presence
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
@@ -376,7 +380,7 @@ host::PadBindings pad_bindings_from(const Json &pad) {
     return bindings;
 }
 
-// "host" or "host:port": letters, digits, dots, dashes and underscores, and a port from 1 to 65535. Empty is "offline".
+// "host" or "host:port": letters, digits, dots, dashes and underscores, and a control port from 1 to 65534 (the relay uses the next port). Empty is "offline".
 bool valid_server(const std::string &text) {
     if (text.empty()) return true;
     if (text.size() > 253) return false;
@@ -390,7 +394,7 @@ bool valid_server(const std::string &text) {
     const std::string port = text.substr(colon + 1);
     if (port.empty() || port.size() > 5 || !std::all_of(port.begin(), port.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
     const int value = std::stoi(port);
-    return value >= 1 && value <= 65535;
+    return value >= 1 && value <= 65534;
 }
 
 // An empty string is a pad button the player left without a source; otherwise every part must be a known one. The stick
@@ -985,11 +989,24 @@ void Launcher::load() {
         data_["pseudonym"] = "Hunter";
         changed = true;
     }
+    const bool migrate_global_tf = data_["settings"].is_object() && !data_["settings"].has("textureFilter") &&
+                                   data_["settings"]["smoothTextures"].is_bool();
     Json settings = default_settings();
     for (const auto &[k, v] : data_["settings"].as_object()) settings[k] = v;
+    if (migrate_global_tf) {
+        settings["textureFilter"] = settings["smoothTextures"].as_bool() ? "linear" : "auto";
+        changed = true;
+    }
     data_["settings"] = settings;
     if (data_["settings"].object().erase("useGameImage") != 0) changed = true; // the old automatic-picture switch
     if (!data_["gameSettings"].is_object()) data_["gameSettings"] = Json(Json::Object{});
+    for (auto &[disc, gs] : data_["gameSettings"].object()) {
+        (void)disc;
+        if (gs.is_object() && !gs.has("textureFilter") && gs["smoothTextures"].is_bool()) {
+            gs["textureFilter"] = gs["smoothTextures"].as_bool() ? "linear" : "auto";
+            changed = true;
+        }
+    }
     if (!data_["games"].is_array()) data_["games"] = Json(Json::Array{});
     // The cards and Home show the player's own icon; read it once for copies saved before icons existed.
     // A missing or broken icon just keeps the drawn scenery, and nothing is downloaded.
@@ -1240,7 +1257,7 @@ void Launcher::import_game_controls() {
                 // the launcher's own names. Only these settings; apply_settings checks each value.
                 static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "trueWeaponValues", "fastSupplyBox", "analogCamera",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
-                                                                    "mouseCamera", "mouseCameraSpeed", "packMipmaps", "anisotropy",
+                                                                    "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
                                                                     "shadowDarkness", "widescreen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
@@ -1248,6 +1265,7 @@ void Launcher::import_game_controls() {
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
                 if (text == "true" || text == "false") options[setting] = text == "true";
+                else if (setting == "textureFilter") options[setting] = text;
                 else if (error == std::errc{} && end == text.data() + text.size()) options[setting] = value;
             } else if (name == "horn-songs-place") { // where the game's Video tab put the hunting horn's songs (or dragged them)
                 song_place = text;
@@ -1399,7 +1417,20 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         const double level = std::clamp(partial["anisotropy"].as_number(), 1.0, 16.0);
         s["anisotropy"] = std::exp2(std::round(std::log2(level)));
     }
-    for (const char *key : {"fullscreen", "smoothTextures", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "trueWeaponValues", "fastSupplyBox", "smithyBrowse", "smithyLayout",
+    if (partial.has("textureFilter")) {
+        if (partial["textureFilter"].is_string()) {
+            const std::string mode = partial["textureFilter"].as_string();
+            if (mode == "auto" || mode == "linear" || mode == "nearest") {
+                s["textureFilter"] = mode;
+                s["smoothTextures"] = (mode == "linear");
+            }
+        }
+    } else if (partial["smoothTextures"].is_bool()) {
+        const bool smooth = partial["smoothTextures"].as_bool();
+        s["smoothTextures"] = smooth;
+        s["textureFilter"] = smooth ? "linear" : "auto";
+    }
+    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "trueWeaponValues", "fastSupplyBox", "smithyBrowse", "smithyLayout",
                             "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -1428,6 +1459,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         }
     }
     if (partial["copyImage"].is_bool()) launcher_settings["copyImage"] = partial["copyImage"];
+    if (partial["shareFriendLocation"].is_bool()) launcher_settings["shareFriendLocation"] = partial["shareFriendLocation"];
     if (partial["checkUpdates"].is_bool()) launcher_settings["checkUpdates"] = partial["checkUpdates"];
     if (partial["adhocAdaptive"].is_bool()) launcher_settings["adhocAdaptive"] = partial["adhocAdaptive"];
     if (partial["adhocServer"].is_string() && valid_server(partial["adhocServer"].as_string())) launcher_settings["adhocServer"] = partial["adhocServer"];
@@ -1747,7 +1779,13 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
                  platform::to_utf8(stick), "--window", "--scale", num("scale"), "--name",
                  data_["pseudonym"].as_string(), "--music-volume", num("musicVolume"), "--sfx-volume", num("sfxVolume")};
     if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
-    if (s["smoothTextures"].as_bool()) plan.args.push_back("--smooth-textures");
+    const std::string texture_filter = s["textureFilter"].is_string() ? s["textureFilter"].as_string()
+                                                                      : (s["smoothTextures"].as_bool() ? "linear" : "auto");
+    if (texture_filter == "linear" || texture_filter == "nearest") {
+        plan.args.push_back("--texture-filter");
+        plan.args.push_back(texture_filter);
+    }
+    if (s["smaa"].as_bool()) plan.args.push_back("--smaa");
     const std::string language = s["language"].as_string();
     if (!language.empty() && std::string_view(entry->market) != "JP") {
         // Straight into the chosen language: the game answers its own language screen (docs/06-mhfu-module.md). The
