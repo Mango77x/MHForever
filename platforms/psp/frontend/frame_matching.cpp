@@ -43,6 +43,7 @@ DrawSummary summarize(const gpu::DrawInfo &call) {
     draw.count = call.count;
     draw.primitive = call.primitive;
     draw.target = call.target;
+    draw.layer = call.layer;
     draw.world = from_4x3(call.world);
     draw.view = from_4x3(call.view);
     draw.projection = call.projection;
