@@ -16,20 +16,37 @@ struct FakePort final : InventoryPort {
         return missing ? std::nullopt : std::optional<std::int32_t>{count};
     }
     std::optional<std::int32_t> space(Destination, std::uint16_t) const override { return capacity - count; }
-    bool backup() override {
+    RecoveryState recovery = RecoveryState::clean;
+    bool fail_marker = false, fail_finish = false;
+    RecoveryState recovery_state() const override { return recovery; }
+    bool has_backup() const override { return saved >= 0; }
+    bool begin_recovery(const Access &expected) override {
+        if (state != expected || fail_marker) return false;
+        recovery = RecoveryState::required;
+        return true;
+    }
+    bool finish_recovery(const Access &expected) override {
+        if (state != expected || fail_finish) return false;
+        recovery = RecoveryState::clean;
+        return true;
+    }
+    bool backup(const Access &expected) override {
+        if (state != expected) return false;
         ++backups;
         if (fail_backup) return false;
         saved = count;
         if (connect_on_backup) { state.network = NetworkState::online; ++state.epoch; }
         return true;
     }
-    bool add_and_save(Destination, std::uint16_t, std::int16_t amount) override {
+    bool add_and_save(const Access &expected, Destination, std::uint16_t, std::int16_t amount) override {
+        if (state != expected || recovery != RecoveryState::required) return false;
         ++writes;
         count += partial ? amount - 1 : amount;
         return !fail_save;
     }
     bool save_unloaded() const override { return unloaded; }
-    bool restore() override {
+    bool restore(const Access &expected) override {
+        if (state != expected || !unloaded || recovery != RecoveryState::required) return false;
         if (saved < 0 || fail_restore) return false;
         count = saved;
         return true;
@@ -133,5 +150,26 @@ int main() {
     p.state.native_verified = false;
     MHF_CHECK(cheats.restore(true) == Result::restored);
     MHF_CHECK(p.count == 2);
+    p.state.native_verified = true;
+    p.unloaded = false;
+    p.fail_save = false;
+    p.fail_marker = true;
+    const auto before = p.writes;
+    MHF_CHECK(cheats.prepare(add) == Result::ready);
+    MHF_CHECK(cheats.confirm(add) == Result::recovery_required);
+    MHF_CHECK(p.writes == before);
+    p.fail_marker = false;
+    p.fail_finish = true;
+    MHF_CHECK(cheats.prepare(add) == Result::ready);
+    MHF_CHECK(cheats.confirm(add) == Result::recovery_required);
+    OfflineCheats restarted(p);
+    MHF_CHECK(restarted.prepare(add) == Result::denied);
+    restarted.set_invincible(true);
+    MHF_CHECK(restarted.filter_damage(true, -10) == -10);
+    p.unloaded = true;
+    p.fail_finish = false;
+    MHF_CHECK(restarted.restore(true) == Result::restored);
+    p.recovery = RecoveryState::unknown;
+    MHF_CHECK(restarted.prepare(add) == Result::denied);
     return mhf::test::finish("mhfu_offline_cheats");
 }
