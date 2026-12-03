@@ -14,6 +14,12 @@ add_library(mhf_game_mhfu INTERFACE)
 target_link_libraries(mhf_game_mhfu INTERFACE mhf_psp mhf_mhfu_data)
 
 if(MHF_BUILD_TESTS)
+    # Offline cheat action policy: synthetic adapter only, never linked into the game.
+    add_executable(test_mhfu_offline_cheats tests/test_offline_cheats.cpp)
+    target_include_directories(test_mhfu_offline_cheats PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_mhfu_offline_cheats)
+    add_test(NAME mhfu_offline_cheats COMMAND test_mhfu_offline_cheats)
+
     # The runtime scenarios need region metadata, not a recompiled executable or an ISO.
     add_executable(mhfu_test_region_data tests/prepare_region_data.cpp)
     target_link_libraries(mhfu_test_region_data PRIVATE mhf_psp_recomp)
