@@ -70,10 +70,13 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
                 <span className="chip warn"><AlertIcon size={14} /> Unverified dump</span>
               )}
               <span className="chip">{game.region} · {game.discId} · v{game.version}</span>
-              <span className="chip">Native · {resolutions[state.settings.scale - 1]}</span>
             </div>
             <h1>{game.title}</h1>
-            <p>Your own copy, running natively on PC. No emulator.</p>
+            <div className="row-wrap" role="group" aria-label="Launch settings" style={{ gap: 8 }}>
+              <span className="chip">Internal resolution · {resolutions[state.settings.scale - 1]}</span>
+              <span className="chip">{state.settings.fps} FPS target</span>
+              <span className="chip">{state.settings.fullscreen ? 'Fullscreen' : 'Windowed'}</span>
+            </div>
             {!state.executable.found && (
               <div className="notice">
                 <AlertIcon color="#f2c14e" />
