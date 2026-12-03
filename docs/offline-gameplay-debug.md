@@ -2,7 +2,27 @@
 
 This is the testable action policy for a future developer-only menu, not an
 in-game cheat menu. Only the synthetic test target includes the header. There
-are no game hooks, addresses, save-file writes, or network changes in this patch.
+are no game hooks or network changes in this patch.
+
+## Cold snapshots on a development checkout
+
+Run the following commands from the checkout. Stop the game and any other
+writer to the development memory stick before taking a snapshot.
+
+```sh
+python games/mhfu/tools/offline_profile.py create
+python games/mhfu/tools/offline_profile.py backup PROFILE_ID
+python games/mhfu/tools/offline_profile.py restore PROFILE_ID SNAPSHOT_ID --confirm
+```
+
+`create` and `restore` print a fresh profile ID and the path to its memory
+stick. `backup` prints a snapshot ID. Keep these IDs for the restore command.
+All output files live under the checkout's ignored `user_data/offline-debug/`.
+The tool checks the full path list, empty directories and SHA-256 file digests
+before publishing a generation. Restoration creates a new memory stick and
+preserves both the snapshot and the original profile. Use these commands for
+local development with a stopped game. Runtime save locking and the recovery
+marker still require integration with the host.
 
 ## Proposed actions
 
