@@ -1,4 +1,6 @@
-#include "../frontend/active_texture_unit.hpp"
+#include "active_texture_unit.hpp"
+
+#include "check.hpp"
 
 #include <vector>
 
@@ -10,5 +12,7 @@ int main() {
     for (unsigned unit : {1u, 2u, 2u, 1u, 0u}) state.select(unit, record);
     state = {};
     state.select(0, record);
-    return calls == std::vector<unsigned>{0, 1, 2, 1, 0, 0} ? 0 : 1;
+    const std::vector<unsigned> expected{0, 1, 2, 1, 0, 0};
+    MHF_CHECK(calls == expected);
+    return mhf::test::finish("active texture unit");
 }
