@@ -80,6 +80,45 @@ int main() {
     for (int i = 0; i < 12; ++i) scene.props.push_back(at(static_cast<float>(i * 300 - 1800), 0, -600.0f - static_cast<float>(i * 40)));
     for (int i = 0; i < 20; ++i) scene.tiles.push_back(at(static_cast<float>((i % 5) * 400 - 800), -50, static_cast<float>((i / 5) * -400 - 200)));
 
+    // Herd members can share both a mesh and a world matrix: only the skinned vertices place them apart.
+    // One member stays visible while another leaves and a distant animal using the same mesh enters.
+    {
+        const auto herd = [&](float camera_x, float first_x, float second_x) {
+            const Matrix cam = camera(0, camera_x, 0);
+            auto draws = frame(scene, cam, {});
+            for (float x : {first_x, second_x}) {
+                auto animal = draw(0x08B00000u, cam, identity());
+                animal.skinned = true;
+                animal.eligible = true;
+                animal.world_points = 3;
+                animal.world_sum = {3 * (x - camera_x), 0, -900};
+                draws.push_back(animal);
+            }
+            return draws;
+        };
+        const auto older = herd(0, 0, 400);
+        const auto newer = herd(30, 1000, 5);
+        Matcher matcher;
+        const auto &m = matcher.match(older, newer, CutThresholds{});
+        const auto first = scene.props.size();
+        MHF_CHECK(m.camera_found && m.cut == nullptr);
+        MHF_CHECK(m.newer_of[first] == static_cast<std::int32_t>(first + 1));
+        MHF_CHECK(m.newer_of[first + 1] == Matching::kFollowCamera);
+        MHF_CHECK(m.rejected_shared == 1 && std::fabs(m.max_rejected_motion - 600) < 0.01f);
+
+        // Only one distant instance remains. Missing geometry in one frame must fall back to matrix motion.
+        auto lone = newer;
+        lone.pop_back();
+        Matcher shrinking;
+        const auto &shrunk = shrinking.match(older, lone, CutThresholds{});
+        MHF_CHECK(shrunk.newer_of[first] == Matching::kNoPartner);
+        MHF_CHECK(shrunk.newer_of[first + 1] == Matching::kFollowCamera && shrunk.rejected_shared == 1);
+        lone.back().world_points = 0;
+        Matcher no_geometry;
+        const auto &fallback = no_geometry.match(older, lone, CutThresholds{});
+        MHF_CHECK(fallback.newer_of[first] == static_cast<std::int32_t>(first) && fallback.rejected == 0);
+    }
+
     // The camera turns 4 degrees and steps forward; the game draws other ground pieces in another order (one piece
     // leaves the view, one comes in): every piece is found again by where it is, not by drawing order.
     {
