@@ -135,6 +135,9 @@ if(MHF_BUILD_TESTS)
     add_test(NAME psp_smaa COMMAND test_smaa)
 
     if(MHF_WITH_SDL)
+        add_executable(test_active_texture_unit tests/test_active_texture_unit.cpp)
+        add_test(NAME psp_active_texture_unit COMMAND test_active_texture_unit)
+
         add_executable(test_frame_pacing_gl tests/test_frame_pacing_gl.cpp)
         target_include_directories(test_frame_pacing_gl PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
         target_link_libraries(test_frame_pacing_gl PRIVATE mhf_psp_frontend SDL3::SDL3-static)

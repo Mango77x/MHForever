@@ -8,6 +8,7 @@
 // game flips; one the GE has not drawn (CPU-made screens, movies) is uploaded from guest memory instead.
 
 #include "gl_backend.hpp"
+#include "active_texture_unit.hpp"
 #include "frame_matching.hpp"
 #include "shadow_geometry.hpp"
 #include "smaa_shaders.hpp"
@@ -1380,6 +1381,9 @@ private:
     bool overlay_visible_{};
     std::uint64_t overlay_shown_at_{}; // SDL ticks (ms) when it appeared, for the fade-in
     Gl gl_;
+    ActiveTextureUnit active_texture_unit_;
+
+    void select_texture_unit(GLenum unit) { active_texture_unit_.select(unit, gl_.ActiveTexture); }
 
     GLuint draw_program_{}, present_program_{}, vao_{}, vbo_{}, empty_vao_{};
     struct {
@@ -1805,6 +1809,7 @@ bool GlBackend::init() {
             ++shadow_zone_totals_[static_cast<std::size_t>(zone)];
         }
     }
+    active_texture_unit_ = {};
     context_ = SDL_GL_CreateContext(window_);
     if (context_ == nullptr) {
         std::fprintf(stderr, "[gl] cannot create an OpenGL 3.3 context: %s\n", SDL_GetError());
@@ -2771,7 +2776,7 @@ void GlBackend::apply_state(const gpu::Ge &ge) {
     tex_hash_ = 0;
     tex_zone_ = -1;
     if (textured) {
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
         setup.texture = texture_for(ge, setup.uv_xform);
         setup.self_sampled = setup.texture == copy_texture_;
         setup.texture_mips = tex_mips_;
@@ -3015,7 +3020,7 @@ bool GlBackend::shadow_setup() {
     shadow_facing_program_ = compile(kShadowFacingVertex, kShadowFacingFragment);
     shadow_ready_ = shadow_facing_program_ != 0 && shadow_map_program_ != 0 && shadow_factor_program_ != 0 && shadow_apply_program_ != 0;
     if (shadow_ready_) {
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
         for (int i = 0; i < 2; ++i) {
             gl_.GenTextures(1, &shadow_color_[i]);
             gl_.BindTexture(GL_TEXTURE_2D, shadow_color_[i]);
@@ -3088,7 +3093,7 @@ void GlBackend::run_shadow(RenderTarget &rt) {
     if (const int quality = live_->shadow_quality.load(std::memory_order_relaxed); quality != shadow_quality_used_ && shadow_ready_) {
         shadow_quality_used_ = quality;
         shadow_size_ = 2048 << std::clamp(quality, 0, 2);
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
         const auto resize = [&](GLuint color, GLuint depth) {
             gl_.BindTexture(GL_TEXTURE_2D, color);
             gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_R8, shadow_size_, shadow_size_, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
@@ -4004,7 +4009,7 @@ void GlBackend::run_shadow(RenderTarget &rt) {
         // What was kept belongs to the zone it was seen in, and its sun: nothing of it carries over to another.
         if (shadow_known_zone_ != shadow_zone_) shadow_forget_scenery();
         if (shadow_seen_fbo_ == 0) {
-            gl_.ActiveTexture(GL_TEXTURE0);
+            select_texture_unit(GL_TEXTURE0);
             gl_.GenTextures(1, &shadow_seen_color_);
             gl_.BindTexture(GL_TEXTURE_2D, shadow_seen_color_);
             gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_R8, shadow_size_, shadow_size_, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
@@ -4202,7 +4207,7 @@ void GlBackend::draw_shadow_map(const ShadowPass &p, ShadowMapGeometry &geometry
                        GL_STREAM_DRAW);
         geometry.uploaded = true;
     }
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
     for (const KeptRange &r : ranges) {
         gl_.Uniform1f(l_scenery, r.scenery ? 1.0f : 0.0f);
         gl_.Uniform1i(l_func, r.texture != 0 ? r.func : 1);
@@ -4290,7 +4295,7 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.Disable(GL_DEPTH_TEST);
     gl_.DepthMask(GL_FALSE);
     gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
     if (shadow_w_ != w || shadow_h_ != h) {
         if (shadow_factor_fbo_ != 0) {
             gl_.DeleteFramebuffers(1, &shadow_factor_fbo_);
@@ -4311,17 +4316,17 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.Viewport(0, 0, w, h);
     const GLuint f = shadow_factor_program_;
     gl_.UseProgram(f);
-    gl_.ActiveTexture(GL_TEXTURE1);
+    select_texture_unit(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, rt.depth);
-    gl_.ActiveTexture(GL_TEXTURE2);
+    select_texture_unit(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, shadow_depth_[p.map]);
     gl_.Uniform1i(uniform(f, "u_depth"), 1);
     gl_.Uniform1i(uniform(f, "u_map"), 2);
     gl_.Uniform1i(uniform(f, "u_kind"), 3);
-    gl_.ActiveTexture(GL_TEXTURE3);
+    select_texture_unit(GL_TEXTURE3);
     gl_.BindTexture(GL_TEXTURE_2D, shadow_color_[p.map]);
     gl_.Uniform1i(uniform(f, "u_player_map"), 4);
-    gl_.ActiveTexture(GL_TEXTURE4);
+    select_texture_unit(GL_TEXTURE4);
     gl_.BindTexture(GL_TEXTURE_2D, shadow_player_depth_);
     gl_.Uniform3f(uniform(f, "u_player_center"), p.player_center[0], p.player_center[1], p.player_center[2]);
     gl_.Uniform1f(uniform(f, "u_player_half"), p.player_half);
@@ -4347,11 +4352,11 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.Uniform1f(uniform(f, "u_drop"), p.drop);
     gl_.Uniform1f(uniform(f, "u_soft"), shadow_soft_);
     gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    gl_.ActiveTexture(GL_TEXTURE4);
+    select_texture_unit(GL_TEXTURE4);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
-    gl_.ActiveTexture(GL_TEXTURE3);
+    select_texture_unit(GL_TEXTURE3);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
-    gl_.ActiveTexture(GL_TEXTURE1);
+    select_texture_unit(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
     const auto facing_uniforms = [&](GLuint fp) {
         gl_.Uniform4f(uniform(fp, "u_proj"), p.proj[0], p.proj[1], p.proj[2], p.proj[3]);
@@ -4373,9 +4378,9 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     };
     if (shadow_facing_count_[p.facing] != 0) {
         // Against the scene's depth, which the shader reads: the darker of the two wins.
-        gl_.ActiveTexture(GL_TEXTURE1);
+        select_texture_unit(GL_TEXTURE1);
         gl_.BindTexture(GL_TEXTURE_2D, rt.depth);
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
         gl_.Enable(GL_BLEND);
         gl_.BlendEquationSeparate(GL_MIN, GL_MIN);
         gl_.BlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
@@ -4390,9 +4395,9 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
         gl_.BindVertexArray(empty_vao_);
         gl_.Disable(GL_BLEND);
         gl_.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
-        gl_.ActiveTexture(GL_TEXTURE1);
+        select_texture_unit(GL_TEXTURE1);
         gl_.BindTexture(GL_TEXTURE_2D, 0);
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
     }
     if (shadow_clear_count_[p.facing] != 0) {
         // The listed pieces of the air write depth, so the map's shadows land on them: those are taken off here. The factor's
@@ -4403,7 +4408,7 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
         gl_.Uniform1i(uniform(fp, "u_clear"), 1);
         gl_.Uniform1i(uniform(fp, "u_down"), down);
         gl_.Uniform1i(uniform(fp, "u_depth"), 1);
-        gl_.ActiveTexture(GL_TEXTURE1);
+        select_texture_unit(GL_TEXTURE1);
         gl_.BindTexture(GL_TEXTURE_2D, rt.depth);
         gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
         gl_.BindVertexArray(shadow_facing_vao_[p.facing]);
@@ -4411,7 +4416,7 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
         gl_.BindVertexArray(empty_vao_);
         gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         gl_.BindTexture(GL_TEXTURE_2D, 0);
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
     }
 
     gl_.BindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
@@ -4423,9 +4428,9 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.Uniform1i(uniform(shadow_apply_program_, "u_depth"), 1);
     gl_.Uniform1i(uniform(shadow_apply_program_, "u_down"), down);
     gl_.Uniform1i(uniform(shadow_apply_program_, "u_step"), std::max(1, scale_ / (2 * down)));
-    gl_.ActiveTexture(GL_TEXTURE1);
+    select_texture_unit(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, rt.depth);
-    gl_.ActiveTexture(GL_TEXTURE2);
+    select_texture_unit(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, shadow_factor_tex_);
     // An in-between picture takes its flip's mask, drawn while the next flip is gathered.
     const bool between = &rt == &scratch_;
@@ -4436,7 +4441,7 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.Uniform4f(uniform(shadow_apply_program_, "u_proj"), p.proj[0], p.proj[1], p.proj[2], p.proj[3]);
     gl_.Uniform2f(uniform(shadow_apply_program_, "u_proj_z"), p.proj[4], p.proj[5]);
     gl_.Uniform2f(uniform(shadow_apply_program_, "u_vz"), p.vz[0], p.vz[1]);
-    gl_.ActiveTexture(GL_TEXTURE3);
+    select_texture_unit(GL_TEXTURE3);
     gl_.BindTexture(GL_TEXTURE_2D, masked ? shadow_mask_tex_ : 0);
     gl_.Enable(GL_BLEND);
     gl_.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
@@ -4447,11 +4452,11 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.Disable(GL_BLEND);
     gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
-    gl_.ActiveTexture(GL_TEXTURE2);
+    select_texture_unit(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
-    gl_.ActiveTexture(GL_TEXTURE1);
+    select_texture_unit(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
 }
 
 void GlBackend::drop_smaa_targets() {
@@ -4515,7 +4520,7 @@ bool GlBackend::ensure_smaa(GLsizei w, GLsizei h) {
         gl_.Uniform1i(smaa_blend_color_, 0);
         gl_.Uniform1i(smaa_blend_weights_, 1);
 
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
         gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
         const smaa::LutView area = smaa::area_tex();
         gl_.GenTextures(1, &smaa_area_tex_);
@@ -4533,7 +4538,7 @@ bool GlBackend::ensure_smaa(GLsizei w, GLsizei h) {
     }
     if (smaa_w_ != w || smaa_h_ != h || smaa_color_fbo_ == 0) {
         drop_smaa_targets();
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
         const auto make_target = [&](GLuint &fbo, GLuint &tex) -> bool {
             gl_.GenTextures(1, &tex);
             gl_.BindTexture(GL_TEXTURE_2D, tex);
@@ -4602,7 +4607,7 @@ void GlBackend::apply_smaa(RenderTarget &rt) {
     gl_.Clear(GL_COLOR_BUFFER_BIT);
     gl_.UseProgram(smaa_edge_prog_);
     gl_.Uniform4f(smaa_edge_metrics_, inv_w, inv_h, fw, fh);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
     gl_.BindTexture(GL_TEXTURE_2D, smaa_color_tex_);
     gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
@@ -4611,11 +4616,11 @@ void GlBackend::apply_smaa(RenderTarget &rt) {
     gl_.Clear(GL_COLOR_BUFFER_BIT);
     gl_.UseProgram(smaa_weight_prog_);
     gl_.Uniform4f(smaa_weight_metrics_, inv_w, inv_h, fw, fh);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
     gl_.BindTexture(GL_TEXTURE_2D, smaa_edges_tex_);
-    gl_.ActiveTexture(GL_TEXTURE1);
+    select_texture_unit(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, smaa_area_tex_);
-    gl_.ActiveTexture(GL_TEXTURE2);
+    select_texture_unit(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, smaa_search_tex_);
     gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
@@ -4623,9 +4628,9 @@ void GlBackend::apply_smaa(RenderTarget &rt) {
     gl_.BindFramebuffer(GL_FRAMEBUFFER, smaa_out_fbo_);
     gl_.UseProgram(smaa_blend_prog_);
     gl_.Uniform4f(smaa_blend_metrics_, inv_w, inv_h, fw, fh);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
     gl_.BindTexture(GL_TEXTURE_2D, smaa_color_tex_);
-    gl_.ActiveTexture(GL_TEXTURE1);
+    select_texture_unit(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, smaa_blend_tex_);
     gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
@@ -4634,11 +4639,11 @@ void GlBackend::apply_smaa(RenderTarget &rt) {
     gl_.BindFramebuffer(GL_DRAW_FRAMEBUFFER, rt.fbo);
     gl_.BlitFramebuffer(0, 0, active_w, active_h, 0, 0, active_w, active_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
-    gl_.ActiveTexture(GL_TEXTURE2);
+    select_texture_unit(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
-    gl_.ActiveTexture(GL_TEXTURE1);
+    select_texture_unit(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
     gl_.BindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
     gl_.BindVertexArray(vao_);
@@ -4659,7 +4664,7 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
     const bool clear = (R(kClearMode) & 1u) != 0;
     const bool textured = !clear && (R(kTextureMapEnable) & 1u) != 0;
     if (textured) {
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
         gl_.BindTexture(GL_TEXTURE_2D, setup.texture);
         // 2D art drawn smaller than its pixels would shimmer if left nearest; filtered, a texture set to repeat would
         // also blend in its opposite edge (a faint frame around the minimap), so a sized draw that stays inside its
@@ -5700,7 +5705,7 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
         gl_.UseProgram(present_program_);
         gl_.Uniform1i(present_tex_, 0);
         gl_.Uniform2f(present_uv_max_, uv_max_x, uv_max_y);
-        gl_.ActiveTexture(GL_TEXTURE0);
+        select_texture_unit(GL_TEXTURE0);
         gl_.BindTexture(GL_TEXTURE_2D, texture);
         set_texture_params(true, true, true);
         gl_.BindVertexArray(empty_vao_);
@@ -7084,7 +7089,7 @@ void GlBackend::build_blur(GLuint source, float uv_max_x, float uv_max_y) {
     gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl_.Viewport(0, 0, kBlurW, kBlurH);
     gl_.BindVertexArray(empty_vao_);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
 
     // The picture itself, shrunk: with the present shader (which flips), so row 0 of the target is the picture's bottom.
     gl_.BindFramebuffer(GL_FRAMEBUFFER, blur_fbo_[0]);
@@ -7139,7 +7144,7 @@ void GlBackend::draw_blurred_background(int window_w, int window_h) {
     gl_.Uniform2f(blur_uv_scale_, scale_x, scale_y);
     gl_.Uniform2f(blur_dir_, 0.0f, 0.0f);
     gl_.Uniform1f(blur_dim_, 0.55f);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
     gl_.BindTexture(GL_TEXTURE_2D, blur_texture_[0]);
     set_texture_params(true, true, true);
     gl_.BindVertexArray(empty_vao_);
@@ -7233,7 +7238,7 @@ void GlBackend::draw_overlay() {
     gl_.Uniform1i(overlay_tex_, 0);
     gl_.Uniform1f(overlay_alpha_, alpha * (2.0f - alpha)); // ease out
     gl_.Uniform2f(overlay_uv_max_, 1.0f, 1.0f);
-    gl_.ActiveTexture(GL_TEXTURE0);
+    select_texture_unit(GL_TEXTURE0);
     gl_.BindTexture(GL_TEXTURE_2D, overlay_texture_);
     set_texture_params(true, true, true);
     gl_.BindVertexArray(empty_vao_);
