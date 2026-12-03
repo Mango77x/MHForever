@@ -32,9 +32,17 @@ identity and supported inventory entries on locally prepared game executables
 for each region. The existing inventory-slot accessor is read-only. External
 research identifies candidate ItemManager bag addition/capacity functions and
 a player damage function; their binary identity, return semantics and native
-execution still require verification. The box insertion function is unresolved. A locally installed FUComplete
-executable matches the region metadata by size and SHA-1, but this alone
-does not establish any of the required native function signatures.
+execution still require verification. The box insertion function is unresolved. Local FUComplete preparation has now been identified: the executable matches
+its region metadata by size and SHA-1, and the game_task, lobby_task and
+game_sub overlay files match their individual recorded SHA-256 hashes.
+A static comparison with the independently published
+[PSP memory map](https://github.com/MEKCCK/mh-psp-memory-map/blob/main/docs/en/memory-map.md)
+found a unique corresponding player virtual table in this executable; its
+candidate damage method accesses the expected health field, and the game-task
+overlay has indirect calls through that virtual-table slot. These findings
+are candidates, not an ABI or runtime validation. No symbol or hook is enabled
+until the signed argument, complete damage coverage and local actor identity
+are verified on the same build. The inventory APIs remain unverified.
 Do not use arbitrary memory writes or interpreter fallback.
 
 A future build must exclude the actual developer menu and its hooks from
