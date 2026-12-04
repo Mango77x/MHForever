@@ -35,11 +35,13 @@ struct Json {
     bool boolean{};
     std::string text;
     std::vector<Json> items;
-    std::vector<std::pair<std::string, Json>> members;
+    // An object's members, as two lists: a vector may hold the type it is part of, a pair may not (libstdc++ refuses it).
+    std::vector<std::string> keys;
+    std::vector<Json> values;
 
     [[nodiscard]] const Json* find(const std::string& key) const {
-        for (const auto& [k, v] : members) {
-            if (k == key) return &v;
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            if (keys[i] == key) return &values[i];
         }
         return nullptr;
     }
@@ -66,7 +68,8 @@ public:
                 ++at_;
                 Json value;
                 if (!read(value)) return false;
-                out.members.emplace_back(key.text, std::move(value));
+                out.keys.push_back(key.text);
+                out.values.push_back(std::move(value));
                 skip();
                 if (peek(',')) { ++at_; continue; }
                 if (peek('}')) { ++at_; return true; }
@@ -261,7 +264,9 @@ std::unique_ptr<TexturePack> TexturePack::open(const std::filesystem::path& fold
                 if (const Json* v = options->find("skip_mipmap")) pack->skip_mipmap_ = v->boolean;
             }
             if (const Json* textures = json.find("textures")) {
-                for (const auto& [key, value] : textures->members) {
+                for (std::size_t m = 0; m < textures->keys.size(); ++m) {
+                    const std::string& key = textures->keys[m];
+                    const Json& value = textures->values[m];
                     std::uint64_t h = 0;
                     if (!hex(key, h)) continue;
                     if (value.kind == Json::Kind::String) {
