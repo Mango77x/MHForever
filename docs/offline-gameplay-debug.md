@@ -38,7 +38,17 @@ python games/mhfu/tools/offline_profile.py import-session "<printed-memory-stick
 
 The command verifies the copy and prints a fresh profile ID. Use that ID with
 `backup` below. The session directory stays intact. For an empty profile use
-`create` instead. The game still starts with a fresh memory stick on each launch.
+`create` instead.
+
+To play from an imported or restored profile, close any writer to that profile and run:
+
+```sh
+python games/mhfu/tools/offline_profile.py resume PROFILE_ID --host <path-to-mhfu-fuc-offline-dev> --iso <disc-image> --exe <prepared-elf>
+```
+
+The host creates a new temporary memory stick and waits while the tool copies
+and verifies the profile. Gameplay writes to the copy. After quitting, use
+`import-session` with the newly printed path to keep this session's progress.
 
 ```sh
 python games/mhfu/tools/offline_profile.py create

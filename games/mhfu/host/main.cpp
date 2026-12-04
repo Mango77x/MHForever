@@ -982,6 +982,9 @@ std::string window_title(const std::filesystem::path &disc_image) {
 int main(int argc, char **argv) {
     mhf::psp::RuntimeOptions options;
     std::string exe;
+#ifdef MHF_OFFLINE_CHEATS
+    bool wait_for_profile = false;
+#endif
     std::filesystem::path dump_folder;
     unsigned dump_every = 30;
     double dump_from = 0.0; // seconds of run time before frames are dumped
@@ -1021,6 +1024,9 @@ int main(int argc, char **argv) {
         const std::string a = argv[i];
         if (a == "--iso" && i + 1 < argc) options.disc_image = argv[++i];
         else if (a == "--exe" && i + 1 < argc) exe = argv[++i];
+#ifdef MHF_OFFLINE_CHEATS
+        else if (a == "--offline-wait-for-profile") wait_for_profile = true;
+#endif
         else if (a == "--memstick" && i + 1 < argc) options.memstick_root = argv[++i];
         else if (a == "--trace") options.trace_imports = true;
         else if (a == "--quiet-overlays") g_log_overlays = false;
@@ -1159,6 +1165,15 @@ int main(int argc, char **argv) {
         options.memstick_root = std::filesystem::temp_directory_path() / ("mhfu-offline-" + std::to_string(session));
         if (!std::filesystem::create_directory(options.memstick_root)) return 2;
         std::fprintf(stderr, "Offline developer memory stick: %s\n", options.memstick_root.string().c_str());
+        if (wait_for_profile) {
+            std::puts(options.memstick_root.filename().string().c_str());
+            std::fflush(stdout);
+            char reply[16]{};
+            if (!std::fgets(reply, sizeof(reply), stdin) || std::strcmp(reply, "ready\n") != 0) {
+                std::fprintf(stderr, "Offline profile copy was not confirmed.\n");
+                return 2;
+            }
+        }
 #endif
         Runtime runtime{options};
 #ifdef MHF_OFFLINE_CHEATS

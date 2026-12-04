@@ -5,6 +5,10 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import offline_profile
 
 
 class ColdProfileTest(unittest.TestCase):
@@ -77,6 +81,31 @@ class ColdProfileTest(unittest.TestCase):
         session.touch()
         self.command("import-session", session, success=False)
         self.assertEqual(list(self.profiles.iterdir()), [self.stick.parent])
+
+    def test_resume_uses_independent_copy(self):
+        (self.stick / "slot").write_bytes(b"before")
+        host = """
+import sys, tempfile
+from pathlib import Path
+session = Path(tempfile.gettempdir()) / "mhfu-offline-42"
+session.mkdir()
+print(session.name, flush=True)
+assert sys.stdin.readline() == "ready\\n"
+assert (session / "slot").read_bytes() == b"before"
+(session / "slot").write_bytes(b"after")
+"""
+        with patch.object(tempfile, "tempdir", str(self.temp)):
+            offline_profile.resume(self.stick, [sys.executable, "-c", host])
+        self.assertEqual((self.stick / "slot").read_bytes(), b"before")
+        self.assertEqual((self.temp / "mhfu-offline-42/slot").read_bytes(), b"after")
+
+    def test_resume_rejects_nonempty_destination(self):
+        session = self.temp / "mhfu-offline-42"
+        session.mkdir()
+        (session / "existing").touch()
+        with patch.object(tempfile, "tempdir", str(self.temp)), self.assertRaisesRegex(ValueError, "empty"):
+            offline_profile.resume(self.stick, [sys.executable, "-c", "print('mhfu-offline-42')"])
+        self.assertEqual(list(session.iterdir()), [session / "existing"])
 
     def test_failed_backup_retains_previous_generation(self):
         good = self.command("backup", self.profile)

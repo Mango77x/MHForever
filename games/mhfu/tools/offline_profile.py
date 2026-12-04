@@ -3,10 +3,12 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import uuid
@@ -65,9 +67,9 @@ def manifest(tree):
     return entries
 
 
-def verified_copy(source, destination, expected):
+def verified_copy(source, destination, expected, *, existing=False):
     # Keep links as links during the copy so validation rejects them.
-    shutil.copytree(source, destination, symlinks=True)
+    shutil.copytree(source, destination, symlinks=True, dirs_exist_ok=existing)
     if manifest(destination) != expected or manifest(source) != expected:
         raise ValueError("snapshot verification failed")
 
@@ -81,6 +83,29 @@ def publish(parent, populate):
         populate(stage)
         stage.rename(parent / identifier)
     return identifier
+
+
+def resume(source, command):
+    expected = manifest(source)
+    temp = tempfile.gettempdir()
+    env = dict(os.environ, TMPDIR=temp, TEMP=temp, TMP=temp)
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as host:
+        try:
+            handshake = host.stdout.readline(80)
+            if not re.fullmatch(rb"mhfu-offline--?[0-9]+\r?\n", handshake):
+                raise ValueError("developer host did not announce a fresh session")
+            session = directory(Path(temp) / handshake.strip().decode("ascii"))
+            if any(session.iterdir()):
+                raise ValueError("developer session must be empty")
+            verified_copy(source, session, expected, existing=True)
+            host.stdin.write(b"ready\n")
+            host.stdin.close()
+            shutil.copyfileobj(host.stdout, sys.stdout.buffer)
+            if host.wait():
+                raise ValueError("developer host exited unsuccessfully")
+        except BaseException:
+            host.kill()
+            raise
 
 
 def run(args, root=ROOT):
@@ -102,6 +127,10 @@ def run(args, root=ROOT):
         return publish(profiles, lambda stage: verified_copy(source, stage / "memstick", expected))
 
     profile = identified(profiles, args.profile)
+    if args.action == "resume":
+        resume(profile / "memstick", [args.host.resolve(), "--offline-wait-for-profile",
+                                     "--window", "--iso", args.iso, "--exe", args.exe])
+        return
     snapshots = container(profile, "snapshots")
     if args.action == "backup":
         source = directory(profile / "memstick")
@@ -130,6 +159,11 @@ def main():
     actions.add_parser("create", help="create an empty isolated memory stick")
     session = actions.add_parser("import-session", help="copy a stopped offline session into a fresh profile")
     session.add_argument("session", type=Path, help="temporary memory stick path printed by the host")
+    launch = actions.add_parser("resume", help="launch a fresh offline session from a copy of a profile")
+    launch.add_argument("profile")
+    launch.add_argument("--host", type=Path, required=True, help="offline developer executable")
+    launch.add_argument("--iso", required=True)
+    launch.add_argument("--exe", required=True)
     backup = actions.add_parser("backup", help="snapshot a stopped development profile")
     backup.add_argument("profile")
     restore = actions.add_parser("restore", help="restore a snapshot into a fresh development profile")
@@ -141,6 +175,8 @@ def main():
         identifier = run(args)
     except (OSError, ValueError, shutil.Error) as error:
         parser.exit(1, f"error: {error}\n")
+    if identifier is None:
+        return
     print(identifier)
     if args.action != "backup":
         print(f"Memory stick: {ROOT / 'profiles' / identifier / 'memstick'}", file=sys.stderr)
