@@ -46,8 +46,10 @@ struct ScreenPlacement {
 enum class ScreenCorner { TopLeft, TopRight, BottomRight, BottomLeft };
 inline constexpr int kScreenCorners = 4;
 
-// How much of the window's width a screen shown in a corner takes.
-inline constexpr float kCornerShare = 0.32f;
+// How much of the top screen's width a screen shown in a corner takes, and each part of the touch screen shown on its own
+// (add_views), at the default size; --corner-size scales both.
+inline constexpr float kCornerShare = 0.21f;
+inline constexpr float kViewShare = 0.18f;
 
 // The layouts' names for the command line and the settings, and back.
 inline const char* layout_name(ScreenLayout layout) {
@@ -80,9 +82,10 @@ inline void layout_size(ScreenLayout layout, int& width, int& height, float top_
 
 // Where each screen goes in a window of `width` x `height` pixels.
 // `corner` is where the small screen of TopCorner and BottomMain goes.
-// `top_aspect` is the top screen's shape (width over height).
+// `top_aspect` is the top screen's shape (width over height). `corner_share` is how much of the main screen's width the
+// small one takes.
 inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height, ScreenCorner corner = ScreenCorner::BottomRight,
-                                     float top_aspect = kTopAspect) {
+                                     float top_aspect = kTopAspect, float corner_share = kCornerShare) {
     const float w = static_cast<float>(std::max(width, 1));
     const float h = static_cast<float>(std::max(height, 1));
     // The largest rectangle of `aspect` (width over height, in pixels) centred in the window.
@@ -97,12 +100,12 @@ inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height,
         const float y = (h - rh) / 2;
         return ScreenRect{x / w, y / h, (x + rw) / w, (y + rh) / h, true};
     };
-    // A screen of `aspect` in a corner of `main`, as wide as kCornerShare of it.
+    // A screen of `aspect` in a corner of `main`, as wide as `corner_share` of it.
     const bool right = corner == ScreenCorner::TopRight || corner == ScreenCorner::BottomRight;
     const bool lower = corner == ScreenCorner::BottomRight || corner == ScreenCorner::BottomLeft;
     const auto in_corner = [&](const ScreenRect& main, float aspect) {
         const float main_w = (main.x1 - main.x0) * w;
-        const float cw = main_w * kCornerShare;
+        const float cw = main_w * corner_share;
         const float ch = cw / aspect;
         const float x = right ? main.x1 * w - cw : main.x0 * w;
         const float y = lower ? main.y1 * h - ch : main.y0 * h;
@@ -149,7 +152,7 @@ inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height,
 struct TouchPart {
     int x{}, y{}, width{}, height{};
 };
-inline void add_views(ScreenPlacement& p, const TouchPart* parts, int count, int width, int height, ScreenCorner corner, float share = 0.27f) {
+inline void add_views(ScreenPlacement& p, const TouchPart* parts, int count, int width, int height, ScreenCorner corner, float share = kViewShare) {
     const float w = static_cast<float>(std::max(width, 1));
     const float h = static_cast<float>(std::max(height, 1));
     const bool right = corner == ScreenCorner::TopRight || corner == ScreenCorner::BottomRight;

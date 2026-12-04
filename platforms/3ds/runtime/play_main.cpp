@@ -8,8 +8,10 @@
 // moves the small screen to the next corner), with a controller or the keyboard (arrows the D-pad, WASD the circle pad,
 // L A, K B, I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen wherever it is shown.
 // --script plays an input script (read_script below). Runs no faster than the console; a GPU in software
-// may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size, the window's
-// size unless it says otherwise. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
+// may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size; what is drawn is
+// by default as large as the display needs for the top screen to fill it (in a hidden run, the window's size).
+// --fullscreen starts in borderless fullscreen (F11 toggles it); --corner-size <percent> sizes the small screen of the
+// corner layouts and the quest HUD's panels (100 by default). --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
 // --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
 // and to compare pictures and sound: --wav keeps the sound in a file, --cushion sets how many milliseconds of sound wait
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
@@ -181,6 +183,8 @@ int main(int argc, char** argv) {
     std::string data_path;
     int scale = 2;
     int render = 0;
+    int corner_size = 100;   // --corner-size: the small screen and the quest HUD's panels, in percent of their default size
+    bool fullscreen = false; // --fullscreen: start in borderless fullscreen (F11 goes back)
     bool software = false;
     bool hidden = false;
     bool paced = true;
@@ -213,6 +217,10 @@ int main(int argc, char** argv) {
             scale = std::max(1, std::atoi(argv[++i]));
         } else if (arg == "--render" && i + 1 < argc) {
             render = std::max(1, std::atoi(argv[++i]));
+        } else if (arg == "--corner-size" && i + 1 < argc) {
+            corner_size = std::clamp(std::atoi(argv[++i]), 50, 200);
+        } else if (arg == "--fullscreen") {
+            fullscreen = true;
         } else if (arg == "--software") {
             software = true;
         } else if (arg == "--hidden") {
@@ -306,11 +314,25 @@ int main(int argc, char** argv) {
             return 1;
         }
         host.set_mouse_events(true);
+        if (fullscreen && !hidden) host.toggle_fullscreen();
+        // What is drawn, unless --render says: enough for the top screen to fill the display the window is on, so that
+        // fullscreen is as sharp as the window (a smaller window shows the picture scaled down), never less than --scale.
+        int render_scale = render != 0 ? render : scale;
+        if (render == 0 && !hidden && !software) {
+            if (const SDL_DisplayID display = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(host.window_handle())); display != 0) {
+                if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display)) {
+                    const float density = mode->pixel_density > 0 ? mode->pixel_density : 1.0f;
+                    const float fill = std::min(static_cast<float>(mode->w) * density / (240.0f * top_aspect), static_cast<float>(mode->h) * density / 240.0f);
+                    render_scale = std::clamp(static_cast<int>(std::ceil(fill - 0.05f)), scale, 8);
+                }
+            }
+            std::printf("drawing at %dx the 3DS's size\n", render_scale);
+        }
 
         std::unique_ptr<mhf::ctr::PicaGl> gl;
         if (!software) {
             gl = std::make_unique<mhf::ctr::PicaGl>(host.window_handle(), process.memory(),
-                                                    [&process](std::uint32_t physical) { return process.virtual_address(physical); }, render != 0 ? render : scale);
+                                                    [&process](std::uint32_t physical) { return process.virtual_address(physical); }, render_scale);
             process.pica().set_backend(gl.get());
         }
         std::unique_ptr<mhf::ctr::TexturePack> texture_pack;
@@ -579,7 +601,8 @@ int main(int argc, char** argv) {
             int window_width = 0;
             int window_height = 0;
             host.window_pixel_size(window_width, window_height);
-            placement = mhf::ctr::place_screens(layout, window_width, window_height, corner, top_aspect);
+            const float corner_scale = static_cast<float>(corner_size) / 100.0f;
+            placement = mhf::ctr::place_screens(layout, window_width, window_height, corner, top_aspect, mhf::ctr::kCornerShare * corner_scale);
             // While hunting, the layouts that put the top screen first show the quest's map and target camera beside
             // it instead of the whole touch screen, and the whole touch screen for the quest menu and the big panels.
             if (quest_hud_on && (layout == mhf::ctr::ScreenLayout::TopOnly || layout == mhf::ctr::ScreenLayout::TopCorner)) {
@@ -590,9 +613,11 @@ int main(int argc, char** argv) {
                     if (quest.has_map) parts[count++] = {quest.map.x, quest.map.y, quest.map.width, quest.map.height};
                     if (quest.has_target) parts[count++] = {quest.target.x, quest.target.y, quest.target.width, quest.target.height};
                     placement.bottom.shown = false;
-                    mhf::ctr::add_views(placement, parts, count, window_width, window_height, corner == mhf::ctr::ScreenCorner::BottomRight ? mhf::ctr::ScreenCorner::TopRight : corner);
+                    mhf::ctr::add_views(placement, parts, count, window_width, window_height, corner == mhf::ctr::ScreenCorner::BottomRight ? mhf::ctr::ScreenCorner::TopRight : corner,
+                                          mhf::ctr::kViewShare * corner_scale);
                 } else if (quest.show == Show::Whole && layout == mhf::ctr::ScreenLayout::TopOnly) {
-                    placement = mhf::ctr::place_screens(mhf::ctr::ScreenLayout::TopCorner, window_width, window_height, corner, top_aspect);
+                    placement = mhf::ctr::place_screens(mhf::ctr::ScreenLayout::TopCorner, window_width, window_height, corner, top_aspect,
+                                                        mhf::ctr::kCornerShare * corner_scale);
                 }
             }
             for (const auto& e : host.take_mouse_events()) {
