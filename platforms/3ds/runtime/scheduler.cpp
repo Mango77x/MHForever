@@ -48,7 +48,7 @@ Process::Thread& Process::create_thread(std::string name, std::uint32_t entry, s
     Thread& thread = *t;
     threads_.push_back(std::move(t));
     thread.handle = new_handle(Object::Type::Thread, thread.name);
-    handles_[thread.handle].owner = &thread;
+    handles_[thread.handle]->owner = &thread;
     return thread;
 }
 
@@ -131,7 +131,7 @@ void Process::wake() {
         if (it == handles_.end()) {
             continue;
         }
-        Object& o = it->second;
+        Object& o = *it->second;
         if (o.next_tick != 0 && o.next_tick <= ticks_) {
             o.value = 1;
             o.next_tick = o.interval != 0 ? o.next_tick + o.interval : 0;
@@ -153,7 +153,7 @@ void Process::wake() {
             objects.clear();
             for (const std::uint32_t h : t->wait_handles) {
                 const auto it = handles_.find(h);
-                objects.push_back(it == handles_.end() ? nullptr : &it->second);
+                objects.push_back(it == handles_.end() ? nullptr : it->second.get());
             }
             if (t->wait_all) {
                 if (std::all_of(objects.begin(), objects.end(), [&](Object* o) { return o && signaled(*o, *t); })) {
@@ -207,7 +207,7 @@ std::uint64_t Process::next_event() const {
     for (const std::uint32_t handle : timers_) {
         const auto it = handles_.find(handle);
         if (it != handles_.end()) {
-            consider(it->second.next_tick);
+            consider(it->second->next_tick);
         }
     }
     return at;
@@ -233,7 +233,7 @@ std::string Process::describe_waits() const {
                 std::snprintf(text, sizeof text, " 0x%X", h);
                 out += text;
                 if (it != handles_.end()) {
-                    out += " (" + it->second.name + ")";
+                    out += " (" + it->second->name + ")";
                 }
             }
             break;

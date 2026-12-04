@@ -509,7 +509,10 @@ int main(int argc, char** argv) {
 
         // What the title did last, for when it stops.
         std::deque<std::string> recent;
+        // MHF_TRACE=1 prints every trace line but the screens' flips as it comes (developers).
+        const bool trace_all = std::getenv("MHF_TRACE") != nullptr;
         process.on_trace = [&](const std::string& line) {
+            if (trace_all && line.rfind("gsp: screen", 0) != 0) std::printf("[%llu] %s\n", static_cast<unsigned long long>(frame_number), line.c_str());
             recent.push_back(line);
             if (recent.size() > 60) {
                 recent.pop_front();
@@ -688,6 +691,10 @@ int main(int argc, char** argv) {
                     std::printf("stopped: %s\n", stop.message.c_str());
                     std::fflush(stdout);
                     stopped = true;
+                    if (!hidden) { // rather than a picture that no longer moves
+                        const std::string text = "The game stopped and cannot go on.\n\n" + stop.message + "\n\nThe console window has the details.";
+                        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MH4U", text.c_str(), nullptr);
+                    }
                 }
             }
             std::vector<std::int16_t> sound = process.take_audio();

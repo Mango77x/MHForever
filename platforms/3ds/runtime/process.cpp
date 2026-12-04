@@ -95,7 +95,7 @@ Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_
 
     host_ = {host_read8, host_read16, host_read32, host_write8, host_write16, host_write32, host_interpret, host_lookup,
              host_svc};
-    handles_[0xFFFF8001] = {Object::Type::Process, "self"}; // the current process's pseudo-handle
+    handles_[0xFFFF8001] = std::make_shared<Object>(Object{Object::Type::Process, "self"}); // the current process's pseudo-handle
     // The main thread starts at the beginning of text, with its stack under shared memory.
     current_ = &create_thread("main", exh.text.address, 0, layout::kStackTop, exh.main_thread_priority);
 }
@@ -217,15 +217,20 @@ std::uint32_t Process::new_handle(Object::Type type, std::string name, std::uint
     o.type = type;
     o.name = std::move(name);
     o.value = value;
-    handles_[handle] = std::move(o);
+    handles_[handle] = std::make_shared<Object>(std::move(o));
     return handle;
 }
 
 std::uint32_t Process::service_event(std::uint32_t& handle, const char* name) {
-    if (handle == 0 || handles_.find(handle) == handles_.end()) {
+    if (handle == 0) {
         handle = new_handle(Object::Type::Event, name);
     }
-    return handle;
+    // The service keeps its own handle; the title gets a new one naming the same event, as a copied handle is, so
+    // closing it (as a title does with the one it had before asking again) leaves the service's event alone.
+    const std::uint32_t copy = next_handle_++;
+    handles_[copy] = handles_.at(handle);
+    trace(std::string(name) + " event -> " + std::to_string(copy));
+    return copy;
 }
 
 Process::Object* Process::object(std::uint32_t handle) {
@@ -233,7 +238,7 @@ Process::Object* Process::object(std::uint32_t handle) {
         handle = current_->handle;
     }
     const auto it = handles_.find(handle);
-    return it == handles_.end() ? nullptr : &it->second;
+    return it == handles_.end() ? nullptr : it->second.get();
 }
 
 Process& Process::of(recomp::Context* ctx) { return *static_cast<Process*>(ctx->user); }

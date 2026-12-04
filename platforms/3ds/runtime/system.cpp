@@ -41,7 +41,7 @@ constexpr std::uint8_t kLanguageEnglish = 1;
 
 std::uint32_t Process::service_block(const std::string& name, std::uint32_t size) {
     const std::uint32_t handle = new_handle(Object::Type::MemoryBlock, name);
-    handles_[handle].size = (size + GuestMemory::kPageSize - 1) / GuestMemory::kPageSize * GuestMemory::kPageSize;
+    handles_[handle]->size = (size + GuestMemory::kPageSize - 1) / GuestMemory::kPageSize * GuestMemory::kPageSize;
     return handle;
 }
 

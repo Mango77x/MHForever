@@ -140,7 +140,7 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
             return;
         }
         const std::uint32_t handle = new_handle(Object::Type::Session, "fs file " + what);
-        handles_[handle].address = handle;
+        handles_[handle]->address = handle;
         fs_files_[handle] = std::move(file);
         reply_with_handle(id, handle);
     };
@@ -383,7 +383,7 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
             dir.entries.push_back(entry);
         }
         const std::uint32_t handle = new_handle(Object::Type::Session, "fs directory " + *path);
-        handles_[handle].address = handle;
+        handles_[handle]->address = handle;
         fs_directories_[handle] = std::move(dir);
         reply_with_handle(id, handle);
         return true;

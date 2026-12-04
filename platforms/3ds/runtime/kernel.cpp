@@ -186,7 +186,7 @@ void Process::handle_svc(std::uint32_t number) {
     case 0x13: { // CreateMutex(locked) -> handle
         const std::uint32_t handle = new_handle(Object::Type::Mutex, "mutex", r[1] != 0 ? 1 : 0);
         if (r[1] != 0) {
-            handles_[handle].owner = current_;
+            handles_[handle]->owner = current_;
         }
         trace(format("svc CreateMutex(locked %u) -> 0x%X", r[1], handle));
         r[0] = kSuccess;
@@ -208,7 +208,7 @@ void Process::handle_svc(std::uint32_t number) {
     }
     case 0x15: { // CreateSemaphore(initial, maximum) -> handle
         const std::uint32_t handle = new_handle(Object::Type::Semaphore, format("semaphore %u/%u", r[1], r[2]), r[1]);
-        handles_[handle].limit = r[2];
+        handles_[handle]->limit = r[2];
         trace(format("svc CreateSemaphore(%u, %u) -> 0x%X", r[1], r[2], handle));
         r[0] = kSuccess;
         r[1] = handle;
@@ -229,7 +229,7 @@ void Process::handle_svc(std::uint32_t number) {
     }
     case 0x17: { // CreateEvent(reset type) -> handle
         const std::uint32_t handle = new_handle(Object::Type::Event, format("event %u", next_handle_));
-        handles_[handle].limit = r[1];
+        handles_[handle]->limit = r[1];
         trace(format("svc CreateEvent(reset %u) -> 0x%X", r[1], handle));
         r[0] = kSuccess;
         r[1] = handle;
@@ -261,7 +261,7 @@ void Process::handle_svc(std::uint32_t number) {
     }
     case 0x1A: { // CreateTimer(reset type) -> handle
         const std::uint32_t handle = new_handle(Object::Type::Timer, format("timer %u", next_handle_));
-        handles_[handle].limit = r[1];
+        handles_[handle]->limit = r[1];
         timers_.push_back(handle);
         trace(format("svc CreateTimer(reset %u) -> 0x%X", r[1], handle));
         r[0] = kSuccess;
@@ -300,8 +300,8 @@ void Process::handle_svc(std::uint32_t number) {
     }
     case 0x1E: { // CreateMemoryBlock(other permission, address, size, my permission) -> handle
         const std::uint32_t handle = new_handle(Object::Type::MemoryBlock, format("memory block at 0x%08X", r[1]));
-        handles_[handle].address = r[1];
-        handles_[handle].size = r[2];
+        handles_[handle]->address = r[1];
+        handles_[handle]->size = r[2];
         trace(format("svc CreateMemoryBlock(0x%08X, size 0x%X) -> 0x%X", r[1], r[2], handle));
         r[0] = kSuccess;
         r[1] = handle;
@@ -390,9 +390,13 @@ void Process::handle_svc(std::uint32_t number) {
         }
         return;
     }
-    case 0x23: // CloseHandle(handle)
+    case 0x23: { // CloseHandle(handle)
+        if (const Object* o = object(r[0])) {
+            trace(format("svc CloseHandle(0x%X, %s)", r[0], o->name.c_str()));
+        }
         r[0] = handles_.erase(r[0]) != 0 ? kSuccess : kInvalidHandle;
         return;
+    }
     case 0x24:   // WaitSynchronization1(handle, -, timeout low, timeout high)
     case 0x25: { // WaitSynchronizationN(timeout low, handles, count, wait all, timeout high) -> index
         std::vector<std::uint32_t> wanted;
@@ -430,14 +434,13 @@ void Process::handle_svc(std::uint32_t number) {
         return;
     }
     case 0x27: { // DuplicateHandle(handle) -> new handle
-        Object* o = object(r[1]);
-        if (o == nullptr) {
+        const auto it = handles_.find(r[1] == 0xFFFF8000 ? current_->handle : r[1]);
+        if (it == handles_.end()) {
             r[0] = kInvalidHandle;
             return;
         }
-        const Object copy = *o;
         const std::uint32_t handle = next_handle_++;
-        handles_[handle] = copy;
+        handles_[handle] = it->second; // the same object, not a copy of it
         r[0] = kSuccess;
         r[1] = handle;
         return;

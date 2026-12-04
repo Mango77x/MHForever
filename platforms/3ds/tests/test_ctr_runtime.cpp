@@ -117,6 +117,27 @@ void writes_text(Context* c) { // the page table has no write pointer for text, 
     c->r[15] = kText + 4;
 }
 
+// A handle duplicated, then the first one closed: the copy still names the event, which the first one signalled
+// (as a title does with a service's event it asks for again, closing the handle it had before).
+void call(Context* c, std::uint32_t next, std::uint32_t svc) {
+    c->budget -= 2;
+    c->r[15] = next;
+    c->host->svc(c, svc);
+}
+void dup_create(Context* c) { c->r[1] = 0; call(c, kText + 4, 0x17); }                  // CreateEvent(one shot)
+void dup_duplicate(Context* c) { c->r[5] = c->r[1]; call(c, kText + 8, 0x27); }         // DuplicateHandle
+void dup_signal(Context* c) { c->r[6] = c->r[1]; c->r[0] = c->r[5]; call(c, kText + 12, 0x18); } // SignalEvent(first)
+void dup_close(Context* c) { c->r[0] = c->r[5]; call(c, kText + 16, 0x23); }            // CloseHandle(first)
+void dup_clear(Context* c) { c->r[7] = c->r[0]; c->r[0] = c->r[5]; call(c, kText + 20, 0x19); } // ClearEvent(first)
+void dup_wait(Context* c) { // WaitSynchronization1(copy, timeout 0)
+    c->r[8] = c->r[0];
+    c->r[0] = c->r[6];
+    c->r[2] = 0;
+    c->r[3] = 0;
+    call(c, kText + 24, 0x24);
+}
+void dup_exit(Context* c) { c->r[9] = c->r[0]; call(c, kText + 28, 0x03); }             // ExitProcess
+
 std::uint64_t fnv1a(const Bytes& bytes) {
     std::uint64_t hash = 0xCBF29CE484222325ull;
     for (const std::uint8_t b : bytes) {
@@ -321,6 +342,20 @@ int main() {
         MHF_CHECK(process2.run(1000).kind == mhf::ctr::Stop::Kind::Fault);
         MHF_CHECK(process2.memory().read32(kText) == 0x44332211);
         MHF_CHECK(process2.run(1000).kind == mhf::ctr::Stop::Kind::Fault); // a stopped process stays stopped
+    }
+    {
+        mhf::ctr::CtrImage image{path};
+        using namespace mhf::ctr::recomp;
+        const Entry steps[] = {{kText, dup_create}, {kText + 4, dup_duplicate}, {kText + 8, dup_signal}, {kText + 12, dup_close},
+                               {kText + 16, dup_clear}, {kText + 20, dup_wait}, {kText + 24, dup_exit}};
+        mhf::ctr::CodeLibrary code{{5, 0, 7, steps, 0, nullptr, nullptr}};
+        mhf::ctr::Process process{image, code};
+        MHF_CHECK(process.run(1000).kind == mhf::ctr::Stop::Kind::Exit);
+        const auto& r = process.context().r;
+        MHF_CHECK(r[5] != r[6]);
+        MHF_CHECK(r[7] == 0);          // closed
+        MHF_CHECK(r[8] == 0xD8E007F7); // the first handle is gone
+        MHF_CHECK(r[9] == 0);          // the copy's event was signalled through the first handle
     }
     {
         // Code for another version of the interface is refused.

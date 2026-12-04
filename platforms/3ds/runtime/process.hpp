@@ -178,8 +178,8 @@ private:
     [[nodiscard]] static std::uint64_t nanos_to_ticks(std::int64_t nanos);
 
     std::uint32_t new_handle(Object::Type type, std::string name, std::uint32_t value = 0);
-    // A service's event, made again if the title closed the handle it was given: a title that lets a service go and
-    // comes back asks for it anew.
+    // A new handle to a service's event (made the first time; `handle` is the service's own), as the console copies
+    // one to the title: each ask gives another handle to the same event.
     std::uint32_t service_event(std::uint32_t& handle, const char* name);
     [[nodiscard]] Object* object(std::uint32_t handle);
     void trace(const std::string& line);
@@ -218,7 +218,7 @@ private:
     std::uint32_t linear_used_{};
     std::uint32_t heap_used_{};
     std::uint32_t shared_next_{layout::kSharedMemory};
-    std::map<std::uint32_t, Object> handles_;
+    std::map<std::uint32_t, std::shared_ptr<Object>> handles_; // a handle names a kernel object; DuplicateHandle and handles copied to the title name the same one
     std::uint32_t next_handle_{0x10};
     std::vector<std::uint32_t> timers_; // the handles of the timers: time moves on every svc, and timers are few
     std::int32_t slice_{};              // the budget the code runs with now

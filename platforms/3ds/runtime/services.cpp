@@ -87,6 +87,11 @@ void Process::handle_request(const Object& session) {
     if (handle_system(name, id)) {
         return;
     }
+    if (name == "err:f" && id == 0x0001) { // ThrowFatalError(type and revision, result, address, ...): the title gives up
+        stop(Stop::Kind::ServiceCall, format("the game stopped on a fatal error: result 0x%08X at 0x%08X (err:f, type %u)", command(2),
+                                             command(3), command(1) & 0xFF));
+        return;
+    }
     if (name == "srv:") {
         switch (id) {
         case 0x0001: // RegisterClient
@@ -168,7 +173,7 @@ bool Process::handle_apt(std::uint16_t id) {
         apt_parameter_event_ = new_handle(Object::Type::Event, "APT parameter");
         // The application starts by receiving Wakeup: it waits for the parameter event, then reads the parameter.
         apt_parameter_ = AptParameter{0, kAptSignalWakeup};
-        handles_[apt_parameter_event_].value = 1;
+        handles_[apt_parameter_event_]->value = 1;
         memory_.write32(buffer, header(id, 1, 3));
         memory_.write32(buffer + 4, 0);
         memory_.write32(buffer + 8, copy_handles(2));

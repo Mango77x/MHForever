@@ -195,6 +195,14 @@ walking on the sandship's deck:
 - **Played headless** with `--script` from the owner's save: character select, the sandship's deck, the caravaneer's
   tutorial, the Remobras and the Dah'ren Mohran's arrival, the cannon, running up its arm, the rope and the bilge, with
   no stop and nothing drawn wrong that the dumps show. Not reached yet: Val Habar, a quest, a monster fight.
+- **The second video** (2026-12-04): the owner played the tutorial to its end, and the video after it stopped the game
+  on a fatal error (err:f) behind a black screen. Each time the game starts `y2r` it asks for its transfer-end event,
+  closes the handle it had from the last time, then clears the new one; we gave back the same handle, so closing the
+  old one destroyed the event. A handle now names a shared kernel object: a service's event goes to the title as a new
+  handle each time, and DuplicateHandle names the same object instead of a copy. Reproduced headless by leaving the
+  title screen until the attract video plays again (frame 2360); after the fix the video plays and the whole sandship
+  script runs as before. When the game stops anyway, the window says so in a message box and err:f's result and address
+  are printed. `MHF_TRACE=1` prints every trace line as it comes.
 
 *2026-11-30, the PC version's own features* [verified headless unless noted]. MH4UltimateDC (MH4U recompiled into
 Azahar's core, USA 1.3.0, GPL-3.0) is the furthest anyone has gone; its research notes describe the engine's objects,
