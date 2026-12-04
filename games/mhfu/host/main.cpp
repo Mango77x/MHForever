@@ -1373,6 +1373,9 @@ int main(int argc, char **argv) {
             frontend.add_game_option({"devInvincible", "Invincibility (local hunter)",
                                       "Ignore HP damage to your hunter. Healing still applies.",
                                       false, 0, 0, 1, 1, "", [](int value) { mhf::mhfu::debug::invincible = value != 0; }});
+            frontend.add_game_option({"devDamagePercent", "Incoming damage (local hunter)",
+                                      "Scale HP lost per hit. Invincibility overrides this setting.", true,
+                                      100, 25, 200, 25, "", [](int value) { mhf::mhfu::debug::damage_percent = value; }});
 #endif
             if (kTrueWeaponValuesMapped && !kFucomplete) {
                 frontend.add_game_option({"trueWeaponValues", "Show true weapon values",

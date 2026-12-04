@@ -9,6 +9,12 @@ function. The function continues to handle healing and clamping. The hook
 compares the actor with the current local hunter on every call. Damage paths
 that bypass the function still need quest testing.
 
+Use **Game → Incoming damage (local hunter)** to scale negative HP deltas
+from 25% to 200% in steps of 25%. The default is 100%. For example, a
+10 HP hit costs 5 HP at 50%. Fractional damage rounds to the nearest HP,
+with a minimum of 1 HP per hit. Invincibility overrides the slider until
+switched off. Healing and other actors retain their original deltas.
+
 Prepare from your own files with Python 3.11 or later. From the repository root:
 
 ```sh

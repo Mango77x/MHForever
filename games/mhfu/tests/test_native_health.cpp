@@ -50,5 +50,22 @@ int main(int argc, char **argv) {
     MHF_CHECK(health_after(other, 0xfffffff6u) == 70);
     debug::invincible = false;
     MHF_CHECK(health_after(local, 0xfff6u) == 70);
+    debug::damage_percent = 50;
+    MHF_CHECK(health_after(local, 0xfff6u) == 75);
+    MHF_CHECK(health_after(local, 0xfffffffdu) == 78); // 1.5 HP rounds to two.
+    MHF_CHECK(health_after(local, 10) == 90);
+    MHF_CHECK(health_after(other, 0xfff6u) == 70);
+    debug::damage_percent = 25;
+    MHF_CHECK(health_after(local, 0xffffu) == 79);
+    debug::damage_percent = 200;
+    MHF_CHECK(health_after(local, 0xfffffff6u) == 60);
+    ctx.gpr[4] = local;
+    ctx.gpr[5] = 0x8000;
+    debug::on_health_delta(rt, ctx);
+    MHF_CHECK(ctx.gpr[5] == 0xffff8000u);
+    debug::invincible = true;
+    MHF_CHECK(health_after(local, 0xfff6u) == 80);
+    debug::invincible = false;
+    MHF_CHECK(health_after(local, 0xfff6u) == 60);
     return mhf::test::finish("FUComplete native HP delta");
 }
