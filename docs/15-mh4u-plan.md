@@ -151,6 +151,14 @@ dialogs.
 
 **M7 — Launcher and first release.** The launcher refactor (§7), the CCI installer, packaging, the first public alpha.
 *Accept*: a player adds a `.cci` in the launcher and plays; Freedom Unite unchanged.
+*Started 2026-12-04* (developer builds): the launcher lists 4 Ultimate (`launcher/CMakeLists.txt` adds the 3DS games to
+the catalog, with `platform` and `program_id`); "Add my copy" takes a `.cci`/`.3ds`, told by its NCSD header's title id
+and checked against the known dump, and used where it is; Play starts `mhf_3ds_play` (placed next to the launcher) with
+the cartridge, the title's code library (`<program id>.dll`, next to the launcher, or located in Settings) and
+`<saves>/CTR-P-BFGP` as its data folder. Game settings show the 3DS options (window size, 60/120 fps, screens, small
+screen size, fullscreen, widescreen) and hide the PSP ones. The runtime now draws at the display's resolution (6x on a
+1440p screen: 148 fps on average headless against 164 at 3x), and the corner screen and quest panels are a third smaller.
+Not done: packaging the code library in a release, the controls and volumes from the launcher, the USA region.
 
 **M8 — Hunting together.** `nwm::UDS` (local wireless) over `core/net` rooms; private rooms and friends reused; gate G3.
 *Accept*: four players on different networks hunt together in the Gathering Hall.

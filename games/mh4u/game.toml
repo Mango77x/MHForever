@@ -1,5 +1,5 @@
 # Game module metadata. See docs/02-architecture.md §6 and docs/15-mh4u-plan.md.
-# Not in MHF_GAMES yet: neither the launcher nor the release build sees this module until M7.
+# Not in MHF_GAMES: the launcher lists it (launcher/CMakeLists.txt) and starts the 3DS runtime for it.
 id = "mh4u"
 platform = "3ds"
 display_name = "4 Ultimate (3DS)"   # descriptive only, never used as the product name

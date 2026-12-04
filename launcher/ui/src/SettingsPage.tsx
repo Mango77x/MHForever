@@ -8,7 +8,7 @@ import { OnlineSettings } from './OnlineSettings';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
-import { anisotropyLevels, frameRates, hudSizes, resolutions, songPlaces, textureFilters } from './format';
+import { anisotropyLevels, frameRates, frameRates3ds, hudSizes, resolutions, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
 import { setNavigationPaused } from './gamepad';
 import { keyGroups, keyLabel, reservedKeys } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
@@ -93,9 +93,9 @@ function PercentSlider({ id, label, help, min, max, step, value, onCommit }: {
 
 // Bringing in saves made by a PSP or PPSSPP: choose the folder, see what was found, confirm.
 // Where a copy of the game keeps its saves: its own folder inside the saves folder (launcher install::game_saves_dir).
-function copySavesPath(folder: string, discId: string): string {
+function copySavesPath(folder: string, discId: string, ...rest: string[]): string {
   const sep = folder.includes('\\') ? '\\' : '/';
-  return [folder.replace(/[\\/]+$/, ''), discId, 'PSP', 'SAVEDATA'].join(sep);
+  return [folder.replace(/[\\/]+$/, ''), discId, ...rest].join(sep);
 }
 
 function ImportSaves({ gameId }: { gameId: string | undefined }) {
@@ -607,6 +607,9 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // Freedom Unite's own enhancements (widescreen, HUD scale, the Game section); other games have none yet. Frame
   // interpolation is the frontend's and works for every game.
   const enhanced = !game || game.id === 'mhfu';
+  // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
+  const is3ds = game?.platform === '3ds';
+  const fps3ds = s.fps > 60 ? s.fps : 60;
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
@@ -617,7 +620,39 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
 
       <motion.div className="glass section" {...rise(0.06)}>
         <h3>Video</h3>
-        <div className="srow">
+        {is3ds && <>
+          <div className="srow">
+            <div className="slabel"><b>Window size</b><span>The picture is drawn at your display's resolution, so fullscreen stays sharp.</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Window size" style={{ '--n': windowScales3ds.length } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${Math.max(0, windowScales3ds.indexOf(s.scale)) * 100}%)` }} />
+              {windowScales3ds.map((n) => (
+                <button key={n} className={s.scale === n ? 'on' : ''} role="radio" aria-checked={s.scale === n} onClick={() => onChange({ scale: n })}>{n}×</button>
+              ))}
+            </div>
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Frame rate</b><span>{fps3ds === 60 ? "The game's own 60 fps." : `${fps3ds} fps. Experimental.`}</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': frameRates3ds.length } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${Math.max(0, frameRates3ds.indexOf(fps3ds)) * 100}%)` }} />
+              {frameRates3ds.map((n) => (
+                <button key={n} className={fps3ds === n ? 'on' : ''} role="radio" aria-checked={fps3ds === n} onClick={() => onChange({ fps: n })}>{n}</button>
+              ))}
+            </div>
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Screens</b><span>Where the touch screen goes. F9 changes it while playing, F10 moves the small screen.</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Screens" style={{ '--n': screenLayouts.length } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${Math.max(0, screenLayouts.findIndex((l) => l.id === (s.screenLayout ?? 'top-corner'))) * 100}%)` }} />
+              {screenLayouts.map((l) => (
+                <button key={l.id} className={(s.screenLayout ?? 'top-corner') === l.id ? 'on' : ''} role="radio" aria-checked={(s.screenLayout ?? 'top-corner') === l.id}
+                  onClick={() => onChange({ screenLayout: l.id })}>{l.label}</button>
+              ))}
+            </div>
+          </div>
+          <PercentSlider id="corner-size" label="Small screen size" help="The small screen and the map and target panels during quests." min={50} max={150} step={10}
+            value={s.cornerSize ?? 100} onCommit={(v) => onChange({ cornerSize: v })} />
+        </>}
+        {!is3ds && <div className="srow">
           <div className="slabel"><b>Internal resolution</b><span>{resolutions[s.scale - 1]}{s.scale === 4 ? ' (recommended)' : ''}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Internal resolution" style={{ '--n': resolutions.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${(s.scale - 1) * 100}%)` }} />
@@ -625,8 +660,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <button key={n} className={s.scale === n ? 'on' : ''} role="radio" aria-checked={s.scale === n} onClick={() => onChange({ scale: n })}>{n}×</button>
             ))}
           </div>
-        </div>
-        <div className="srow">
+        </div>}
+        {!is3ds && <div className="srow">
           <div className="slabel"><b>Frame rate</b><span>{s.fps === 30 ? 'Original frame rate.' : `${s.fps} fps with interpolated frames. Experimental.`}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': frameRates.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${Math.max(0, frameRates.indexOf(s.fps)) * 100}%)` }} />
@@ -634,16 +669,16 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <button key={n} className={s.fps === n ? 'on' : ''} role="radio" aria-checked={s.fps === n} onClick={() => onChange({ fps: n })}>{n}</button>
             ))}
           </div>
-        </div>
+        </div>}
         <div className="srow">
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
         </div>
-        {enhanced && <div className="srow">
-          <div className="slabel"><b>Widescreen</b><span>Fills wide windows and screens with a wider view.</span></div>
+        {(enhanced || is3ds) && <div className="srow">
+          <div className="slabel"><b>Widescreen</b><span>{is3ds ? 'Widens the top screen to 16:9.' : 'Fills wide windows and screens with a wider view.'}</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />
         </div>}
-        {(() => {
+        {!is3ds && (() => {
           const filter = s.textureFilter ?? (s.smoothTextures ? 'linear' : 'auto');
           const help = filter === 'linear'
             ? 'Applies bilinear filtering to 3D textures.'
@@ -663,11 +698,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           );
         })()}
-        <div className="srow">
+        {!is3ds && <div className="srow">
           <div className="slabel"><b>Anti-aliasing (SMAA)</b><span>Smooths jagged 3D edges without blurring textures.</span></div>
           <Toggle on={!!s.smaa} onToggle={() => onChange({ smaa: !s.smaa })} label="Anti-aliasing (SMAA)" />
-        </div>
-        <div className="srow">
+        </div>}
+        {!is3ds && <div className="srow">
           <div className="slabel">
             <b>Text font</b>
             <span>{s.textFontName ? `${s.textFontName}. Large fonts may overlap.` : 'Default font with HD text. Choose a .ttf or .otf file to use your own.'}</span>
@@ -680,7 +715,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             })}>Choose…</button>
             {s.textFontName && <button className="ghost mid" onClick={() => api.mhf_textFont('default').then((r) => onState(r.state))}>Default</button>}
           </div>
-        </div>
+        </div>}
         {enhanced && <div className="srow">
           <div className="slabel">
             <b>HUD scale</b>
@@ -757,7 +792,16 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
         )}
       </motion.div>}
-      <motion.div className="glass section" {...rise(0.07)}>
+      {is3ds && game && <motion.div className="glass section" {...rise(0.07)}>
+        <h3>Texture pack</h3>
+        <div className="srow">
+          <div className="slabel">
+            <b>Azahar-format packs</b>
+            <span>Place the pack so that its pack.json is in <span className="path">{copySavesPath(state.savesFolder, game.discId, 'textures', titleIds[game.discId] ?? '')}</span></span>
+          </div>
+        </div>
+      </motion.div>}
+      {!is3ds && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Texture pack</h3>
         <TexturePackSection state={state} onState={onState} say={say} toggle={(p) => <Toggle {...p} />} />
         {s.texturePack && s.texturePackEnabled && (
@@ -777,7 +821,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </>
         )}
-      </motion.div>
+      </motion.div>}
       {game?.discId.includes('-FDX') && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Freedom DX</h3>
         <div className="srow">
@@ -799,7 +843,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         <h3>FUComplete</h3>
         <FucOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
       </motion.div>}
-      {game?.market !== 'JP' && <motion.div className="glass section" {...rise(0.07)}>
+      {game?.market !== 'JP' && !is3ds && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Language</h3>
         <div className="srow">
           <div className="slabel">
@@ -821,24 +865,32 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
       </motion.div>}
       <motion.div className="glass section" {...rise(0.08)}>
         <h3>Controls</h3>
-        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} />
+        {is3ds && <>
+          <div className="srow">
+            <div className="slabel"><b>Keyboard</b><span>WASD Circle Pad, arrows D-pad, L A, K B, I X, J Y, Q and E L and R, Enter Start. F kicks, T works the target camera.</span></div>
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Mouse and controller</b><span>Left click touches the touch screen; hold the right button to turn the camera. A controller works as on the 3DS.</span></div>
+          </div>
+        </>}
+        {!is3ds && <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} />}
       </motion.div>
-      <motion.div className="glass section" {...rise(0.12)}>
+      {!is3ds && <motion.div className="glass section" {...rise(0.12)}>
         <h3>Audio</h3>
         <Volume id="vol-music" label="Music" value={s.musicVolume} onCommit={(v) => onChange({ musicVolume: v })} />
         <Volume id="vol-sfx" label="Sound effects" value={s.sfxVolume} onCommit={(v) => onChange({ sfxVolume: v })} />
-      </motion.div>
+      </motion.div>}
       <motion.div className="glass section" {...rise(0.21)}>
         <h3>Saves</h3>
         {game && (
           <div className="srow">
             <div className="slabel">
               <b>Saved in</b>
-              <span className="path">{copySavesPath(state.savesFolder, game.discId)}</span>
+              <span className="path">{is3ds ? copySavesPath(state.savesFolder, game.discId) : copySavesPath(state.savesFolder, game.discId, 'PSP', 'SAVEDATA')}</span>
             </div>
           </div>
         )}
-        <ImportSaves gameId={game?.supported ? game.id : undefined} />
+        {!is3ds && <ImportSaves gameId={game?.supported ? game.id : undefined} />}
       </motion.div>
       <motion.div className="glass section" {...rise(0.24)}>
         <h3>Your copy</h3>
@@ -851,7 +903,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         </div>
         <div className="srow">
           <div className="slabel">
-            <b>Decrypted executable (developer build)</b>
+            <b>{is3ds ? 'Recompiled code (developer build)' : 'Decrypted executable (developer build)'}</b>
             <span>{state.executable.found ? state.executable.path : 'Not found'}</span>
           </div>
           <button className="ghost mid" onClick={onLocateExecutable}>Locate</button>

@@ -32,6 +32,19 @@ export function lastPlayed(unix: number | null): string {
 }
 
 export const frameRates = [30, 60, 90, 120, 150, 180];
+// The 3DS runtime: its frame rates (the game's own 60, or more), window sizes (multiples of the 3DS's screens) and
+// screen layouts (platforms/3ds/runtime/screen_layout.hpp).
+export const frameRates3ds = [60, 120];
+export const windowScales3ds = [1, 2, 3, 4, 5, 6];
+export const screenLayouts = [
+  { id: 'top-corner', label: 'Corner' },
+  { id: 'top', label: 'Top only' },
+  { id: 'stacked', label: 'Stacked' },
+  { id: 'side', label: 'Side by side' },
+  { id: 'bottom-corner', label: 'Touch first' },
+] as const;
+// A 3DS copy's title id, the folder name its texture packs go in.
+export const titleIds: Record<string, string> = { 'CTR-P-BFGP': '0004000000126100', 'CTR-P-BFGE': '0004000000126300' };
 // HUD size in percent, as the in-game menu offers it (platforms/psp/frontend/psp_frontend.cpp, kHudSizes).
 export const hudSizes = [100, 90, 80, 70, 60, 50];
 // Anisotropic filtering of texture packs, 1 being off (the launcher's anisotropy setting, the game's --anisotropy).

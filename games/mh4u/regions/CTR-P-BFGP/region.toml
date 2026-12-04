@@ -4,7 +4,7 @@ disc_version = "1.0"
 market = "EU"
 program_id = "0004000000126100"
 languages = ["en", "fr", "de", "es", "it"]
-status = "planned"
+status = "in-development" # playable from the launcher in developer builds (docs/15-mh4u-plan.md, M7)
 
 # A decrypted, untrimmed cartridge image (.cci/.3ds). A trimmed dump has another size and hash; the executable below
 # identifies the game either way.
