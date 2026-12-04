@@ -62,6 +62,9 @@ void *ptp_listen_v4(const struct aemu_postoffice_sock_addr *addr, const char *pt
 void *ptp_accept(void *ptp_listen_handle, char *ptp_mac, int *ptp_port, bool nonblock, bool (*abort_connection)(void *arg), void *abort_connection_arg, int *state); // state is AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY when there is no slot anymore, AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK when there are no incoming connections, 0 on success
 void *ptp_connect_v6(const struct aemu_postoffice_sock6_addr *addr, const char *src_ptp_mac, int ptp_sport, const char *dst_ptp_mac, int ptp_dport, bool enet, bool (*abort_connection)(void *arg), void *abort_connection_arg, int *state); // state is AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY when there is no slot anymore, 0 on success, other < 0 results on other errors
 void *ptp_connect_v4(const struct aemu_postoffice_sock_addr *addr, const char *src_ptp_mac, int ptp_sport, const char *dst_ptp_mac, int ptp_dport, bool enet, bool (*abort_connection)(void *arg), void *abort_connection_arg, int *state); // state is AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY when there is no slot anymore, 0 on success, other < 0 results on other errors
+// MHForever TCP-only extension. Write once: positive byte count, zero when busy, -1 on disconnect.
+int ptp_write_some(void *handle, const char *data, int length);
+int pdp_write_some(void *handle, const char *data, int length);
 int ptp_send(void *ptp_handle, const char *buf, int len, bool non_block); // returns 0 on success, AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK when there is not currently buffer space for send queuing, and other < 0 results on other errors
 int ptp_recv(void *ptp_handle, char *buf, int *len, bool non_block); // returns 0 on success, AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK when there is no data to be received, other < 0 results on other errors
 void ptp_close(void *ptp_handle);

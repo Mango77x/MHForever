@@ -831,6 +831,28 @@ void *ptp_connect_v4(const struct aemu_postoffice_sock_addr *addr, const char *s
 	return ptp_connect(addr, NULL, src_ptp_mac, ptp_sport, dst_ptp_mac, ptp_dport, enet, abort_connection, abort_connection_arg, state);
 }
 
+// Desktop TCP framing can make progress on later guest scheduler passes.
+static int desktop_write_some(int sock, bool *dead, const char *data, int length) {
+    int n = native_send(sock, data, length);
+    if (n == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK) return 0;
+    if (n > 0) return n;
+    *dead = true;
+    close_wrapped(sock, NULL);
+    return -1;
+}
+
+int ptp_write_some(void *handle, const char *data, int length) {
+    struct ptp_session *s = handle;
+    if (!s || s->dead || s->abort || s->enet_handle) return -1;
+    return desktop_write_some(s->sock, &s->dead, data, length);
+}
+
+int pdp_write_some(void *handle, const char *data, int length) {
+    struct pdp_session *s = handle;
+    if (!s || s->dead || s->abort || s->enet_handle) return -1;
+    return desktop_write_some(s->sock, &s->dead, data, length);
+}
+
 int ptp_send(void *ptp_handle, const char *buf, int len, bool non_block){
 	if (ptp_handle == NULL){
 		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
@@ -982,35 +1004,17 @@ int ptp_recv(void *ptp_handle, char *buf, int *len, bool non_block){
 	}
 
 	struct ptp_session *session = (struct ptp_session *)ptp_handle;
-	if (session->dead || session->abort){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
+    if (session->abort) return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
+    // Already buffered bytes belong to the reader even after TCP has reported EOF.
+    while (session->recv_ring_buf_used == 0) {
+        if (session->dead || session->abort) return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
+        int result = ptp_drain_blocks_to_ring_buf_locked(session);
+        if (session->recv_ring_buf_used != 0) break;
+        if (result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD || non_block) return result;
+        delay(0);
+    }
 
-	while(true){
-		if (session->abort){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		int drain_result = ptp_drain_blocks_to_ring_buf_locked(session);
-		if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
-			if (non_block){
-				break;
-			}
-			if (session->recv_ring_buf_used != 0){
-				break;
-			}
-		}
-		// yield so that on the PSP new data can get into the recv buffer
-		delay(0);
-	}
-
-	if (session->recv_ring_buf_used == 0){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-	}
-
-	int ring_buffer_consumed = consume_ring_buf((uint8_t *)buf, *len, (uint8_t *)session->recv_ring_buf, sizeof(session->recv_ring_buf), &session->recv_ring_buf_start, &session->recv_ring_buf_used);
+    int ring_buffer_consumed = consume_ring_buf((uint8_t *)buf, *len, (uint8_t *)session->recv_ring_buf, sizeof(session->recv_ring_buf), &session->recv_ring_buf_start, &session->recv_ring_buf_used);
 	*len = ring_buffer_consumed;
 
 	return AEMU_POSTOFFICE_CLIENT_OK;
@@ -1057,19 +1061,11 @@ void ptp_listen_close(void *ptp_listen_handle){
 }
 
 int ptp_peek_next_size(void *ptp_handle){
-	struct ptp_session *session = ptp_handle;
-
-	if (session->dead || session->abort){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	int drain_result = ptp_drain_blocks_to_ring_buf_locked(session);
-	if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	// AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK
-
-	return session->recv_ring_buf_used;
+    struct ptp_session *session = ptp_handle;
+    if (!session || session->abort) return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
+    if (!session->dead) ptp_drain_blocks_to_ring_buf_locked(session);
+    if (session->recv_ring_buf_used) return session->recv_ring_buf_used;
+    return session->dead ? AEMU_POSTOFFICE_CLIENT_SESSION_DEAD : 0;
 }
 
 bool ptp_is_dead(void *ptp_handle){

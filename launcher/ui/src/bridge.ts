@@ -5,6 +5,7 @@
 // designed without the native host.
 
 export type Verification = 'verified' | 'unverified';
+export type TextureFilter = 'auto' | 'linear' | 'nearest';
 
 export interface Game {
   id: string;
@@ -26,7 +27,9 @@ export interface Game {
 export interface Settings {
   scale: number; // 1..4
   fullscreen: boolean;
-  smoothTextures: boolean;
+  textureFilter?: TextureFilter; // 'auto' (game default), 'linear' (bilinear 3D), or 'nearest' (pixelated 3D/2D)
+  smoothTextures?: boolean; // legacy mirror of textureFilter === 'linear'
+  smaa?: boolean; // SMAA 1x anti-aliasing on 3D scenes
   packMipmaps?: boolean; // texture packs: mip levels made for images that ship none (softer at a distance, no shimmer)
   anisotropy?: number; // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
   widescreen?: boolean; // the 3D fills a window wider than the PSP's screen, 2D keeps its shape
@@ -81,6 +84,7 @@ export interface Settings {
   // 'left', 'right' or ''.
   pad: Record<string, string>;
   // The PSP ad hoc server used for online play, "host" or "host:port"; '' keeps the game offline.
+  shareFriendLocation?: boolean;
   adhocServer: string;
   // The private room's code ("K7QF29XM"), '' for the public halls (docs/14-rooms-and-friends.md section 3).
   adhocRoom: string;
@@ -256,17 +260,17 @@ function simulated(): Native {
     up: 'dpad_up', down: 'dpad_down', left: 'dpad_left', right: 'dpad_right', stick: 'left',
   };
   const state: State = {
-    version: '0.13.1-dev',
+    version: '0.13.2-dev',
     platform: 'browser',
     pseudonym: 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, smoothTextures: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false,
+      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, musicVolume: 80, sfxVolume: 90,
-      keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', checkUpdates: true,
+      keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],
     },
     keyDefaults: defaultKeys,
@@ -335,7 +339,7 @@ function simulated(): Native {
       }, 6000);
       return { started: true };
     },
-    async mhf_copyText(text) { try { await navigator.clipboard.writeText(text); } catch { /* not allowed here */ } return true; },
+    async mhf_copyText(text) { try { await navigator.clipboard.writeText(text); } catch { return false; } return true; },
     async mhf_exportIdentity() { return { saved: true }; },
     async mhf_setFriends(friends, blocked) { state.friends = friends; state.blocked = blocked; return copy(); },
     async mhf_setGameFriends() { return true; },

@@ -3,6 +3,9 @@
 
 #include "adhoc_link_aemu.hpp"
 #include "adhocctl.hpp"
+#include "relay_writer.hpp"
+
+#include <algorithm>
 
 #include "check.hpp"
 #include "mhf/psp/runtime.hpp"
@@ -52,6 +55,30 @@ Mac mac(std::uint8_t last) { return Mac{0x02, 0, 0, 0, 0, last}; }
 } // namespace
 
 int main() {
+    // Discover writes its result after the timeout in the PSP parameter block.
+    {
+        mhf::psp::Runtime rt;
+        mhf::psp::Context ctx{};
+        const auto call = [&](std::uint32_t nid) {
+            const auto *function = rt.find_hle("sceNetAdhocDiscover", nid);
+            MHF_CHECK(function != nullptr);
+            if (function) function->handler(rt, ctx);
+            MHF_CHECK(ctx.gpr[2] == 0);
+        };
+        constexpr std::uint32_t params = 0x08A00000u;
+        auto &memory = rt.memory();
+        memory.store32(params + 12, 60);          // timeout in seconds
+        memory.store32(params + 16, 0xDEADBEEF); // result, set on completion
+        ctx.gpr[4] = params;
+        call(0x941B3877u); // InitStart
+        MHF_CHECK(memory.load32(params + 12) == 60);
+        MHF_CHECK(memory.load32(params + 16) == 0xDEADBEEF);
+        call(0xA423A21Bu); // RequestSuspend
+        call(0x52DE1B97u); // Update
+        MHF_CHECK(memory.load32(params + 12) == 60);
+        MHF_CHECK(memory.load32(params + 16) == 1); // cancelled
+    }
+
     // Nothing works before sceNetAdhocctlInit; Init works once.
     {
         FakeLink link;
@@ -405,6 +432,35 @@ int main() {
         MHF_CHECK(printable(group("")) == "");
         const GroupName shift_jis = {'\x8F', '\x57', '\x89', '\xEF', '\x8F', '\x8A', '0', '1'};
         MHF_CHECK(printable(shift_jis) == "\\x8FW\\x89\\xEF\\x8F\\x8A01");
+    }
+
+    {
+        RelayWriter writer;
+        std::vector<std::uint8_t> wire;
+        int room = 0;
+        const auto write = [&](const std::uint8_t *bytes, std::size_t n) {
+            if (room <= 0) return room;
+            const auto sent = std::min(n, static_cast<std::size_t>(room));
+            wire.insert(wire.end(), bytes, bytes + sent);
+            room -= static_cast<int>(sent);
+            return static_cast<int>(sent);
+        };
+        const std::uint8_t first[]{11, 22, 33}, second[]{44, 55};
+        MHF_CHECK(writer.send(std::uint32_t{3}, first, write) == 0 && !writer.remaining());
+        room = 1;
+        MHF_CHECK(writer.send(std::uint32_t{3}, first, write) == 1 && writer.remaining() == 6);
+        for (int i = 0; i < 200; ++i) MHF_CHECK(writer.send(std::uint32_t{2}, second, write) == 0);
+        room = 4;
+        MHF_CHECK(writer.drain(write) == 0 && writer.remaining() == 2);
+        room = 5;
+        MHF_CHECK(writer.send(std::uint32_t{2}, second, write) == 1 && writer.remaining() == 3);
+        room = 3;
+        MHF_CHECK(writer.drain(write) == 1 && !writer.remaining());
+        MHF_CHECK(wire == (std::vector<std::uint8_t>{3, 0, 0, 0, 11, 22, 33, 2, 0, 0, 0, 44, 55}));
+        room = 1;
+        MHF_CHECK(writer.send(std::uint32_t{3}, first, write) == 1);
+        room = -1;
+        MHF_CHECK(writer.drain(write) < 0 && !writer.remaining());
     }
 
     return mhf::test::finish("psp_adhocctl");

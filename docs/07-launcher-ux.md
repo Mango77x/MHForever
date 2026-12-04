@@ -60,7 +60,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   pseudonym, identity seed, settings, library, stats. Adding a copy reads PARAM.SFO (`platforms/psp/tools/param_sfo`)
   and compares size + SHA-1 with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
   data only). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
-  `--smooth-textures`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--true-weapon-values`, `--fast-supply-box`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records play time and
+  `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--true-weapon-values`, `--fast-supply-box`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records play time and
   sessions. The game also needs the prepared executable: the installer produces it (below); developer builds can instead use
   `../exe/<DISC_ID>_EBOOT.BIN` (or one next to the ISO), checked against `dev_executable` in region.toml.
 - **Friend code**: the first 80 bits of SHA-256 of the player's Nostr public key, which is derived from a random identity
@@ -154,7 +154,12 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the latest release; when it is newer, Home offers "Update now". The launcher downloads the archive for its system with the
   system's `curl`, checks it against the SHA-256 GitHub computes for every release asset (nothing to publish besides the
   archives), unpacks it with the system's `tar` (both ship with Windows 10 and 11) and puts its files in place: each one it
-  replaces is kept as `<name>.old` until the next start, and a failure at any step puts everything back. Then it restarts.
+  replaces is kept at its original relative path under `.mhforever-update-backup/files`. The next start removes that
+  directory after a completed update. An install error triggers rollback. If the update is interrupted or rollback fails,
+  the launcher preserves the remaining backups. On the first start with a packaged file list, legacy adjacent
+  `.old` backups are removed only if the corresponding regular file is shipped and present. Other `.old` files
+  are left alone; a personal backup named exactly like a shipped file's legacy backup cannot be distinguished.
+  The migration is marked complete once, so later personal backups are not removed.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
   (tests use a `file://` one). Saves and settings live outside the program folder, so they are never touched.
 - **Library scenery (2026-11-24)**: Home's hero and each Library card draw the game's own original, abstract scenery:
@@ -201,7 +206,7 @@ The interpolation count tells how many measured intervals ended with an in-betwe
 times, so the monitor's scanout and the game's simulation rate are separate measurements.
 
 - Sections: **Game** (back to the game, quit with a confirmation), **Audio** (music, sound effects), **Video** (internal
-  resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, smooth textures, texture pack, HUD scale), **Controls**, and **Online** when a server
+  resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, texture filtering, anti-aliasing (SMAA), texture pack, HUD scale), **Controls**, and **Online** when a server
   is set. Since 2026-11-09 the Game section also changes, while playing, the enhancements whose hooks read a switch every
   time (`Frontend::add_game_option`): true weapon values (not for FUComplete, which has its own), fast supply box, the
   analog camera with its turn and tilt speeds and the mouse camera with its sensitivity, and the hunting horn songs on or off. The controls file

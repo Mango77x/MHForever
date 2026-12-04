@@ -89,6 +89,7 @@ public:
 
     // Closes everything (the game left the ad hoc library, or the server was lost).
     void close_all();
+    void pump_writes();
     // No socket is open.
     [[nodiscard]] bool empty() const;
 
@@ -112,6 +113,8 @@ private:
     bool relay_ip_resolved_ = false;
     mutable std::mutex mutex_;             // the table; the sockets themselves are used by one guest thread at a time
     std::array<std::shared_ptr<Socket>, kMaxSockets> table_{};
+    bool writers_pending_ = false;
+    std::vector<std::shared_ptr<Socket>> closing_;
     bool library_up_ = false;
 };
 

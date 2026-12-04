@@ -123,10 +123,17 @@ def check_inputs(args, launcher_name: str, game_name: str) -> dict[str, pathlib.
     return files
 
 
+def release_file_manifest(files: dict[str, pathlib.Path]) -> bytes:
+    """List the shipped files so the launcher can migrate legacy update backups once."""
+    names = sorted(set(files) | {"README.txt", "licenses/enet-LICENSE.txt"})
+    return ("MHForever release files v1\n" + "\n".join(names) + "\n").encode("utf-8")
+
+
 def write_zip(path: pathlib.Path, folder: str, readme: str, files: dict[str, pathlib.Path]) -> None:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(f"{folder}/README.txt", readme.replace("\n", "\r\n"))
         z.writestr(f"{folder}/licenses/enet-LICENSE.txt", enet_license().replace(b"\n", b"\r\n"))
+        z.writestr(f"{folder}/.mhforever-release-files", release_file_manifest(files))
         for name, source in files.items():
             z.write(source, f"{folder}/{name}")
 
@@ -147,6 +154,12 @@ def write_tarball(path: pathlib.Path, folder: str, readme: str, files: dict[str,
         info.mode = 0o644
         info.mtime = int(time.time())
         t.addfile(info, io.BytesIO(enet))
+        manifest = release_file_manifest(files)
+        info = tarfile.TarInfo(f"{folder}/.mhforever-release-files")
+        info.size = len(manifest)
+        info.mode = 0o644
+        info.mtime = int(time.time())
+        t.addfile(info, io.BytesIO(manifest))
         for name, source in files.items():
             info = t.gettarinfo(str(source), arcname=f"{folder}/{name}")
             info.mode = 0o755 if name in executables else 0o644
