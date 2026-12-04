@@ -74,7 +74,15 @@ endif()
 # The game itself, built from code recompiled on the developer's machine (never committed, CONTRIBUTING.md).
 # Prepare it with games/mhfu/tools/prepare.py, then configure with -DMHF_MHFU_GENERATED=<that folder>.
 set(MHF_MHFU_GENERATED "" CACHE PATH "Folder with mhf_recomp output for Freedom Unite (developer-only)")
+option(MHF_MHFU_OFFLINE_CHEATS "Build the FUComplete offline cheat developer executable" OFF)
 if(MHF_MHFU_GENERATED)
+    if(MHF_MHFU_OFFLINE_CHEATS)
+        if(NOT EXISTS "${MHF_MHFU_GENERATED}/offline_cheats_build.hpp" OR NOT TARGET mhf_psp_frontend)
+            message(FATAL_ERROR "Offline cheats require the frontend and prepare.py --offline-cheats output")
+        endif()
+    elseif(EXISTS "${MHF_MHFU_GENERATED}/offline_cheats_build.hpp")
+        message(FATAL_ERROR "Use a production generation directory or enable MHF_MHFU_OFFLINE_CHEATS")
+    endif()
     file(GLOB mhfu_generated_sources CONFIGURE_DEPENDS ${MHF_MHFU_GENERATED}/*.cpp)
     # The generated code is its own library, compiled only against the stable ABI headers, so that host-side changes
     # (frontend, SDL, options) never force the long rebuild of the game code.
@@ -106,6 +114,23 @@ if(MHF_MHFU_GENERATED)
     set_target_properties(mhfu PROPERTIES OUTPUT_NAME ${MHF_MHFU_PROGRAM_NAME})
     # The FUComplete program leaves out what FUComplete's own options replace (host/main.cpp, kFucomplete).
     target_compile_definitions(mhfu PRIVATE MHF_MHFU_FUC=$<STREQUAL:${MHF_MHFU_PROGRAM_NAME},mhfu-fuc>)
+    if(MHF_MHFU_OFFLINE_CHEATS)
+        if(NOT MHF_MHFU_PROGRAM_NAME STREQUAL "mhfu-fuc")
+            message(FATAL_ERROR "Offline cheats require MHF_MHFU_PROGRAM_NAME=mhfu-fuc")
+        endif()
+        target_compile_definitions(mhfu PRIVATE MHF_OFFLINE_CHEATS=1)
+        set_target_properties(mhfu PROPERTIES OUTPUT_NAME mhfu-fuc-offline-dev)
+        set(MHF_MHFU_TEST_EBOOT "" CACHE FILEPATH "Local verified FUComplete ELF for native HP tests")
+        if(MHF_BUILD_TESTS AND MHF_MHFU_TEST_EBOOT)
+            add_executable(test_mhfu_native_health tests/test_native_health.cpp)
+            target_include_directories(test_mhfu_native_health PRIVATE host ${MHF_MHFU_GENERATED}
+                ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/platforms/psp/recomp)
+            target_link_libraries(test_mhfu_native_health PRIVATE mhfu_generated mhf_psp_runtime)
+            add_test(NAME mhfu_native_health COMMAND test_mhfu_native_health "${MHF_MHFU_TEST_EBOOT}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/regions/ULJM05500-FUC/symbols.toml")
+            set_tests_properties(mhfu_native_health PROPERTIES LABELS requires_game_data)
+        endif()
+    endif()
     target_include_directories(mhfu PRIVATE ${MHF_MHFU_GENERATED})
     target_link_libraries(mhfu PRIVATE mhfu_generated mhf_psp_runtime mhf_psp_tools mhf_core mhf_mhfu_data
         mhf_texture_pack mhf_texture_images)

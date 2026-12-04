@@ -55,6 +55,23 @@ Mac mac(std::uint8_t last) { return Mac{0x02, 0, 0, 0, 0, last}; }
 } // namespace
 
 int main() {
+    {
+        using namespace mhf::psp;
+        RuntimeOptions options;
+        options.disable_network = true;
+        options.adhoc_server = "localhost";
+        Runtime rt(options);
+        rt.set_adhoc_server("localhost");
+        MHF_CHECK(rt.adhoc_server().empty());
+        Context ctx{};
+        ImportEntry net{"sceNetAdhocctl", 0xE26F226Eu, 0, nullptr};
+        call_import(rt, ctx, net);
+        MHF_CHECK(ctx.gpr[2] == 0xFFFFFFFFu);
+        ImportEntry wlan{"sceWlanDrv", 0xD7763699u, 0, nullptr};
+        call_import(rt, ctx, wlan);
+        MHF_CHECK(ctx.gpr[2] == 0u);
+        MHF_CHECK(!rt.adhoc_in_hall());
+    }
     // Discover writes its result after the timeout in the PSP parameter block.
     {
         mhf::psp::Runtime rt;

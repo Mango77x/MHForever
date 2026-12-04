@@ -616,6 +616,10 @@ bool g_netconf_adhoc = false;
 std::uint64_t g_netconf_started = 0;
 
 void NetconfInitStart(Runtime &rt, Context &ctx) {
+    if (rt.options().disable_network) {
+        ctx.gpr[2] = 0xFFFFFFFFu;
+        return;
+    }
     g_netconf.params = arg(ctx, 0);
     rt.memory().store32(g_netconf.params + kResultOffset, 0);
     g_netconf.status = kInit;

@@ -1,8 +1,29 @@
 # Offline gameplay debug actions (draft)
 
-This is the testable action policy for a future developer-only menu, not an
-in-game cheat menu. Only the synthetic test target includes the header. There
-are no game hooks or network changes in this patch.
+## FUComplete developer cheat
+
+In the FUComplete developer executable, open the in-game menu and select
+**Game → Invincibility (local hunter)**. The switch starts off. Turning it
+on changes negative signed HP deltas to zero at the original player health
+function. The function continues to handle healing and clamping. The hook
+compares the actor with the current local hunter on every call. Damage paths
+that bypass the function still need quest testing.
+
+Prepare from your own files with Python 3.11 or later. From the repository root:
+
+```sh
+python games/mhfu/tools/prepare.py --region ULJM05500-FUC --offline-cheats --exe <prepared-elf> --iso <disc-image> --tools <tools-build-dir>
+cmake -S . -B <developer-build-dir> -DMHF_MHFU_GENERATED=<printed-folder> -DMHF_MHFU_PROGRAM_NAME=mhfu-fuc -DMHF_MHFU_OFFLINE_CHEATS=ON -DMHF_MHFU_TEST_EBOOT=<prepared-elf>
+cmake --build <developer-build-dir>
+ctest --test-dir <developer-build-dir> -R mhfu_native_health --output-on-failure
+```
+
+Run `mhfu-fuc-offline-dev --window --iso <disc-image> --exe <prepared-elf>`.
+Preparation checks the region ELF and overlay identities. The developer host
+checks the ELF again at launch, creates a fresh temporary memory stick, prints
+its location, and rejects guest network calls. Each launch starts a new session.
+Clear `MHF_ADHOC_SERVER` before launch. The production preparation and host
+exclude the cheat hook and switch.
 
 ## Cold snapshots on a development checkout
 
@@ -26,8 +47,6 @@ marker still require integration with the host.
 
 ## Proposed actions
 
-- Invincibility: filter negative damage deltas for the verified local player only.
-  Preserve healing, zero deltas and all other actors.
 - Add an item to the bag or box: validate the item and capacity, preview the exact
   request, consume explicit confirmation, take a complete verified snapshot,
   revalidate the request, invoke the native inventory and normal save path, and
@@ -47,29 +66,10 @@ filesystem adapter is implemented yet.
 
 ## Integration gates
 
-Before wiring any action into the host, verify the function signatures, actor
-identity and supported inventory entries on locally prepared game executables
-for each region. The existing inventory-slot accessor is read-only. External
-research identifies candidate ItemManager bag addition/capacity functions and
-a player damage function; their binary identity, return semantics and native
-execution still require verification. The box insertion function is unresolved. Local FUComplete preparation has now been identified: the executable matches
-its region metadata by size and SHA-1, and the game_task, lobby_task and
-game_sub overlay files match their individual recorded SHA-256 hashes.
-A static comparison with the independently published
-[PSP memory map](https://github.com/MEKCCK/mh-psp-memory-map/blob/main/docs/en/memory-map.md)
-found a unique corresponding player virtual table in this executable; its
-candidate damage method accesses the expected health field, and the game-task
-overlay has indirect calls through that virtual-table slot. These findings
-are candidates, not an ABI or runtime validation. No symbol or hook is enabled
-until the signed argument, complete damage coverage and local actor identity
-are verified on the same build. The inventory APIs remain unverified.
-Do not use arbitrary memory writes or interpreter fallback.
-
-A future build must exclude the actual developer menu and its hooks from
-production, use an isolated save root, prevent online entry, and demonstrate
-backup/restore with actual files. Test the native call path and offline gameplay
-on the developer's own copy, without committing game data. No multiplayer
-transport or protocol changes are proposed.
+Bag and box insertion still require verified native mutation and capacity APIs.
+The existing inventory-slot accessor is read-only. Complete the isolated
+save adapter and validate persistence before exposing those actions. Other
+regions require independent function and actor identity verification.
 
 ## Tests
 

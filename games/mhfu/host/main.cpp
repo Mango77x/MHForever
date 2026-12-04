@@ -19,6 +19,13 @@
 // (launcher/native/install/); developer builds can also point --exe at a file that matches region.toml's dev_executable.
 
 #include "gathering.hpp"
+#ifdef MHF_OFFLINE_CHEATS
+#include "offline_cheats_build.hpp"
+#include "local_invincibility.hpp"
+#include "psprecomp/sha256.hpp"
+#include <chrono>
+#include <fstream>
+#endif
 #include "gathering_game_art.hpp"
 #include "texture_pack.hpp"
 #include "mhf/psp/abi.hpp"
@@ -1119,7 +1126,44 @@ int main(int argc, char **argv) {
     // Japanese release's "集会所" in Shift-JIS. Any other prefix the game uses is learnt when it joins a hall.
     options.adhoc_hall_prefixes = {"MHP2Q0", "MHP2A0", "\x8F\x57\x89\xEF\x8F\x8A"};
     try {
+#ifdef MHF_OFFLINE_CHEATS
+        if (const char *mode = std::getenv("MHF_INTERPRET_ONLY"); mode && mode[0] == '1') {
+            std::fprintf(stderr, "Offline developer cheats require the recompiled game.\n");
+            return 2;
+        }
+        if (options.memstick_root != "memstick" || !options.adhoc_server.empty() || !options.adhoc_room.empty() ||
+            !controls_file.empty() || !friends_file.empty() || !friend_actions_file.empty()) {
+            std::fprintf(stderr, "Offline developer sessions require a fresh memory stick and disabled multiplayer.\n");
+            return 2;
+        }
+        if (psprecomp::sha256_file(exe) != MHF_DEBUG_EXE_SHA256) {
+            std::fprintf(stderr, "The executable differs from the verified developer build.\n");
+            return 2;
+        }
+        mhf::psp::IsoImage debug_disc(options.disc_image);
+        const auto disc_elf = debug_disc.find("/PSP_GAME/SYSDIR/EBOOT.BIN");
+        if (!disc_elf || !debug_disc.find("/FUC/PRELOAD.BIN") || disc_elf->size != std::filesystem::file_size(exe)) {
+            std::fprintf(stderr, "Offline developer cheats require the matching FUComplete disc.\n");
+            return 2;
+        }
+        const auto embedded = debug_disc.read_file(*disc_elf, 0, disc_elf->size);
+        std::vector<std::uint8_t> prepared(embedded.size());
+        std::ifstream input(exe, std::ios::binary);
+        if (!input.read(reinterpret_cast<char *>(prepared.data()), static_cast<std::streamsize>(prepared.size())) ||
+            prepared != embedded) {
+            std::fprintf(stderr, "FUComplete disc executable differs from the prepared ELF.\n");
+            return 2;
+        }
+        options.disable_network = true;
+        const auto session = std::chrono::steady_clock::now().time_since_epoch().count();
+        options.memstick_root = std::filesystem::temp_directory_path() / ("mhfu-offline-" + std::to_string(session));
+        if (!std::filesystem::create_directory(options.memstick_root)) return 2;
+        std::fprintf(stderr, "Offline developer memory stick: %s\n", options.memstick_root.string().c_str());
+#endif
         Runtime runtime{options};
+#ifdef MHF_OFFLINE_CHEATS
+        runtime.register_hook("mh_player_health_delta", &mhf::mhfu::debug::on_health_delta);
+#endif
         runtime.load_elf(exe);
         read_display_multipliers(runtime);
         g_true_weapon_values = true_weapon_values;
@@ -1310,6 +1354,11 @@ int main(int argc, char **argv) {
             }
             // The enhancements the in-game menu changes while playing; the launcher keeps what is chosen there.
             const auto percent = [](float speed) { return static_cast<int>(std::lround(speed * 100.0f)); };
+#ifdef MHF_OFFLINE_CHEATS
+            frontend.add_game_option({"devInvincible", "Invincibility (local hunter)",
+                                      "Ignore HP damage to your hunter. Healing still applies.",
+                                      false, 0, 0, 1, 1, "", [](int value) { mhf::mhfu::debug::invincible = value != 0; }});
+#endif
             if (kTrueWeaponValuesMapped && !kFucomplete) {
                 frontend.add_game_option({"trueWeaponValues", "Show true weapon values",
                                           "Displays attack and element without the game's display multipliers.", false,

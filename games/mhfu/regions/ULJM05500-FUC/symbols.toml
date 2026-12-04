@@ -5,6 +5,7 @@
 # the overlays), so the sections below are a copy of that map. Keep them in step with it.
 
 [functions]
+mh_player_health_delta = 0x088D8EDC # Player*, signed 16-bit HP change. Player virtual slot 26.
 mh_main                 = 0x089094D4 # module entry point (the ELF's own entry)
 
 # Overlay manager (docs/04-recompiler.md section 4.4). Groups: 0 eboot, 1 task, 2 sub, 3 em, 4 stage, 5 debug.

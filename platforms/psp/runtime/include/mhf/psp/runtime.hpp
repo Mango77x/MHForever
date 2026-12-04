@@ -79,6 +79,7 @@ struct RuntimeOptions {
     // Online play (docs/08-multiplayer.md section 1.2): the PSP ad hoc server the game's ad hoc library talks to, as "host" or
     // "host:port" (port 27312). Empty keeps the game offline: nothing is contacted.
     std::string adhoc_server;
+    bool disable_network = false; // Reject guest network imports for an isolated runtime.
     std::string adhoc_nickname = "Hunter";   // the name other players see
     std::string adhoc_product_code;          // ULES01213: servers group players by game
     std::array<std::uint8_t, 6> adhoc_mac{}; // this console's virtual MAC; all zeros: made from the nickname

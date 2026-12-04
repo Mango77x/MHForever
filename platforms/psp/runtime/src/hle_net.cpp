@@ -407,6 +407,7 @@ void Runtime::set_adhoc_room(std::string_view code) {
 std::string Runtime::adhoc_room() { return hle::net_state(*this).room; }
 
 void Runtime::set_adhoc_server(std::string_view server) {
+    if (options().disable_network) return;
     hle::NetState &s = hle::net_state(*this);
     const std::string text(server);
     if (text == (s.server_pending ? s.next_server : s.server)) return;

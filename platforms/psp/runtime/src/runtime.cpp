@@ -58,6 +58,7 @@ std::filesystem::path executable_directory() {
 Runtime::Runtime(RuntimeOptions options)
     : options_(std::move(options)), memory_(options_.ram_size), kernel_(std::make_unique<Kernel>(*this)) {
     g_active = this;
+    if (options_.disable_network) options_.adhoc_server.clear();
     // A relative font folder that does not exist from the working directory is looked up next to the executable.
     if (std::error_code ec; options_.font_directory.is_relative() && !std::filesystem::is_directory(options_.font_directory, ec)) {
         if (const auto dir = executable_directory(); !dir.empty()) options_.font_directory = dir / options_.font_directory;
@@ -365,6 +366,13 @@ void Runtime::log_unimplemented(const ImportEntry &import) {
 }
 
 void call_import(Runtime &rt, Context &ctx, ImportEntry &import) {
+    if (rt.options().disable_network) {
+        const std::string_view library(import.library);
+        if (library.starts_with("sceNet") || library.starts_with("sceWlan")) {
+            ctx.gpr[2] = library == "sceWlanDrv" && import.nid == 0xD7763699u ? 0u : 0xFFFFFFFFu;
+            return;
+        }
+    }
     if (import.hle == nullptr) {
         import.hle = rt.find_hle(import.library, import.nid);
     }
