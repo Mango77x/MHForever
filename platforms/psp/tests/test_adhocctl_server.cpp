@@ -12,6 +12,7 @@
 #include "adhocctl.hpp"
 
 #include "check.hpp"
+#include "network_probe.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -174,46 +175,66 @@ int main() {
     MHF_CHECK(alice_net.pdp_recv(static_cast<int>(a_pdp), from, from_port, buffer, length) == 0 && length == 40 && from_port == 2000);
     MHF_CHECK(alice_net.pdp_recv(static_cast<int>(a_pdp), from, from_port, buffer, length) == sockerr::kWouldBlock);
 
-    // How even the datagrams arrive: 30 per second for 10 s from Alice to Bob, each stamped with its send time. Only with
-    // MHF_ADHOC_TEST_JITTER=1; prints the delay and the gaps between arrivals (a game that sees them bunch up shows jerky movement).
+    // Synthetic PDP probes on one clock. Intentional omissions are tracked separately
+    // from unsuccessful submissions and accepted probes not observed by the deadline.
     if (std::getenv("MHF_ADHOC_TEST_JITTER") != nullptr) {
-        std::vector<double> delays, gaps;
-        double last_arrival = 0;
-        int sent_count = 0, received_count = 0;
+        constexpr unsigned count = 60;
+        mhf::test::ProbeSamples<count> delay, variation;
+        std::array<bool, count> submitted{}, observed{};
+        std::array<Clock::time_point, count> timestamps{};
+        unsigned omitted = 0, blocked = 0, errors = 0, received = 0;
+        std::optional<double> previous;
         const auto start = Clock::now();
-        const auto now_ms = [&] { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); };
-        auto next_send = 0.0;
-        while (now_ms() < 10000.0) {
-            if (now_ms() >= next_send) {
-                double stamp = now_ms();
-                std::uint8_t packet[24] = {};
-                std::memcpy(packet, &stamp, sizeof(stamp));
-                if (alice_net.pdp_send(static_cast<int>(a_pdp), bob_mac, 2000, packet, sizeof(packet)) == 0) ++sent_count;
-                next_send += 1000.0 / 30.0;
+        unsigned sequence = 0;
+        while (Clock::now() < start + std::chrono::seconds(5)) {
+            if (sequence < count && Clock::now() >= start + std::chrono::milliseconds(
+                    33 * sequence + mhf::test::probe_delay_ms(sequence))) {
+                const unsigned i = sequence++;
+                if (mhf::test::omit_probe(i)) {
+                    ++omitted;
+                } else {
+                    const std::uint8_t packet = static_cast<std::uint8_t>(i);
+                    timestamps[i] = Clock::now();
+                    const auto status = alice_net.pdp_send(static_cast<int>(a_pdp), bob_mac, 2000, &packet, 1);
+                    if (status == 0) submitted[i] = true;
+                    else if (status == sockerr::kWouldBlock) ++blocked;
+                    else ++errors;
+                }
             }
-            for (;;) {
-                std::uint8_t in[64];
+            // Bound work per iteration, even if unrelated datagrams arrive.
+            for (unsigned n = 0; n < count; ++n) {
+                std::uint8_t in[64]{};
                 std::uint32_t got = sizeof(in);
                 Mac who{};
                 std::uint16_t who_port = 0;
                 if (bob_net.pdp_recv(static_cast<int>(b_pdp), who, who_port, in, got) != 0) break;
-                double stamp = 0;
-                std::memcpy(&stamp, in, sizeof(stamp));
-                const double t = now_ms();
-                delays.push_back(t - stamp);
-                if (last_arrival > 0) gaps.push_back(t - last_arrival);
-                last_arrival = t;
-                ++received_count;
+                const unsigned i = in[0];
+                if (got != 1 || who != alice_mac || who_port != 1000 ||
+                    i >= count || !submitted[i] || observed[i]) continue;
+                observed[i] = true;
+                ++received;
+                const double ms = std::chrono::duration<double, std::milli>(Clock::now() - timestamps[i]).count();
+                delay.add(ms);
+                if (previous) variation.add(std::abs(ms - *previous));
+                previous = ms;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        const auto stat = [](std::vector<double> v, double q) {
-            if (v.empty()) return 0.0;
-            std::sort(v.begin(), v.end());
-            return v[static_cast<std::size_t>(q * static_cast<double>(v.size() - 1))];
+        const auto accepted_count = static_cast<unsigned>(std::count(submitted.begin(), submitted.end(), true));
+        std::printf("[PDP probes] scheduled=%u omitted=%u accepted=%u blocked=%u errors=%u observed=%u unobserved=%u\n",
+                    sequence, omitted, accepted_count, blocked, errors, received, accepted_count - received);
+        const auto report = [](const char *label, const auto &samples) {
+            if (samples.size())
+                std::printf("%s: n=%zu median=%.2f ms p95=%.2f ms\n", label, samples.size(),
+                            *samples.percentile(0.5), *samples.percentile(0.95));
+            else std::printf("%s: unavailable\n", label);
         };
-        std::printf("[jitter] sent %d, received %d; delay ms: median %.1f, 95%% %.1f, max %.1f; gap between arrivals ms: median %.1f, 95%% %.1f, max %.1f\n",
-                    sent_count, received_count, stat(delays, 0.5), stat(delays, 0.95), stat(delays, 1.0), stat(gaps, 0.5), stat(gaps, 0.95), stat(gaps, 1.0));
+        report("PDP application delivery delay", delay);
+        report("PDP successive delay variation", variation);
+        MHF_CHECK(sequence == count && omitted == 12);
+        MHF_CHECK(errors == 0 && received > 0);
+        if (std::getenv("MHF_ADHOC_TEST_STRICT") != nullptr)
+            MHF_CHECK(accepted_count == count - omitted && received == accepted_count);
     }
 
     // A stream: Bob listens, Alice opens and connects, Bob accepts; both talk; Alice closes, Bob sees it end.
@@ -262,25 +283,37 @@ int main() {
             byte = static_cast<std::uint8_t>(pattern >> 24);
         }
         std::size_t written = 0, read = 0;
+        unsigned send_blocked = 0, recv_blocked = 0;
+        std::uint32_t peak_pending = 0;
+        const auto transfer_start = Clock::now();
         const auto resume = Clock::now() + std::chrono::milliseconds(250);
         const auto deadline = resume + std::chrono::seconds(15);
         while (read < received.size() && Clock::now() < deadline) {
             if (written < expected.size()) {
-                auto count = static_cast<std::uint32_t>(std::min<std::size_t>(8192, expected.size() - written));
+                auto count = static_cast<std::uint32_t>(std::min<std::size_t>(written < 128 ? 7 : 8192, expected.size() - written));
                 const auto status = alice_net.ptp_send(static_cast<int>(client), expected.data() + written, count);
                 MHF_CHECK(status == 0 || status == sockerr::kWouldBlock);
                 if (status == 0) written += count;
-                else if (status != sockerr::kWouldBlock) break;
+                else if (status == sockerr::kWouldBlock) ++send_blocked;
+                else break;
             }
+            // Pending local frame bytes, not kernel queue occupancy.
+            for (const auto &stat : alice_net.ptp_stats())
+                peak_pending = std::max(peak_pending, stat.send_pending);
+            alice_net.pump_writes();
             if (Clock::now() >= resume) {
                 auto count = static_cast<std::uint32_t>(std::min<std::size_t>(4093, received.size() - read));
                 const auto status = bob_net.ptp_recv(static_cast<int>(accepted), received.data() + read, count);
                 MHF_CHECK(status == 0 || status == sockerr::kWouldBlock);
                 if (status == 0) read += count;
-                else if (status != sockerr::kWouldBlock) break;
+                else if (status == sockerr::kWouldBlock) ++recv_blocked;
+                else break;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        std::printf("[PTP transfer] sent=%zu received=%zu send_would_block=%u recv_would_block=%u peak_pending_frame_bytes=%u elapsed_ms=%.2f\n",
+                    written, read, send_blocked, recv_blocked, peak_pending,
+                    std::chrono::duration<double, std::milli>(Clock::now() - transfer_start).count());
         MHF_CHECK(written == expected.size() && read == received.size() && received == expected);
     }
     MHF_CHECK(bob_net.ptp_stats().size() == 2); // the listener and the connection
@@ -313,6 +346,36 @@ int main() {
     }) == sockerr::kNotConnected);
     MHF_CHECK(bob_net.ptp_close(static_cast<int>(accepted)) == 0 && bob_net.ptp_close(static_cast<int>(listener)) == 0);
     MHF_CHECK(alice_net.pdp_delete(static_cast<int>(a_pdp)) == 0 && alice_net.pdp_delete(static_cast<int>(a_pdp)) == sockerr::kInvalidSocketId);
+
+    // Three clients in the same hall, with a departure and explicit rejoin.
+    {
+        Player carol(server, "Carol", 4);
+        MHF_CHECK(carol.wait([&] { return carol.library.online(); }));
+        MHF_CHECK(carol.library.connect(group(name.c_str())) == 0);
+        for (Player *p : {&alice, &bob, &carol})
+            MHF_CHECK(p->wait([&] { return p->library.state() == State::Connected && p->library.peers().size() == 2; }));
+        MHF_CHECK(carol.library.disconnect() == 0);
+        for (Player *p : {&alice, &bob})
+            MHF_CHECK(p->wait([&] { return p->library.peers().size() == 1; }));
+        MHF_CHECK(carol.wait([&] { return carol.library.state() == State::Disconnected; }));
+        MHF_CHECK(carol.library.connect(group(name.c_str())) == 0);
+        for (Player *p : {&alice, &bob, &carol})
+            MHF_CHECK(p->wait([&] { return p->library.state() == State::Connected && p->library.peers().size() == 2; }));
+        // Destroy the connected control session without a hall leave.
+    }
+    for (Player *p : {&alice, &bob})
+        MHF_CHECK(p->wait([&] { return p->library.peers().size() == 1; }));
+    {
+        // A fresh login with the same identity must be able to join again.
+        Player carol(server, "Carol", 4);
+        MHF_CHECK(carol.wait([&] { return carol.library.online(); }));
+        MHF_CHECK(carol.library.connect(group(name.c_str())) == 0);
+        for (Player *p : {&alice, &bob, &carol})
+            MHF_CHECK(p->wait([&] { return p->library.state() == State::Connected && p->library.peers().size() == 2; }));
+        MHF_CHECK(carol.library.disconnect() == 0);
+        for (Player *p : {&alice, &bob})
+            MHF_CHECK(p->wait([&] { return p->library.peers().size() == 1; }));
+    }
 
     // ---- a private room (docs/14-rooms-and-friends.md section 3): Alice and Bob share a room code and meet in a hall;
     // Carol, in the public halls, does not see it, and joining the hall of the same number puts her somewhere else.
