@@ -27,5 +27,5 @@ if ! kill -0 "$relay_pid" 2>/dev/null; then
     cat "$temp/relay.log" >&2
     exit 1
 fi
-MHF_ADHOC_TEST_SERVER=127.0.0.1:27312 \
+MHF_ADHOC_TEST_STRICT=1 MHF_ADHOC_TEST_JITTER=1 MHF_ADHOC_TEST_SERVER=127.0.0.1:27312 \
     ctest "$@" -V -R '^psp_adhocctl_server$' --timeout 120 --no-tests=error

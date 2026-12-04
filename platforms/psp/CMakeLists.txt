@@ -180,6 +180,11 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_adhocctl_backpressure)
     add_test(NAME psp_adhocctl_backpressure COMMAND test_adhocctl_backpressure)
 
+    add_executable(test_network_probe tests/test_network_probe.cpp)
+    target_include_directories(test_network_probe PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_network_probe)
+    add_test(NAME psp_network_probe COMMAND test_network_probe)
+
     # Against a real ad hoc server; skipped unless MHF_ADHOC_TEST_SERVER names one.
     add_executable(test_adhocctl_server tests/test_adhocctl_server.cpp)
     target_include_directories(test_adhocctl_server PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)

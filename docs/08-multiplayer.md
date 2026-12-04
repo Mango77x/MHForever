@@ -280,3 +280,27 @@ BSD-2/CC0) are all compatible with the repository's GPL-3.0-or-later.
 - The servers' live status pages (socom.cc, Games Nexus, Neko PSP and others), October 2026.
 - Trautwein et al., "Challenging Tribal Knowledge – Large Scale Measurement Campaign on Decentralized NAT Traversal",
   arXiv:2510.27500; APNIC IPv6 measurements for Spain (to 2026-10-24).
+
+### Synthetic network diagnostics and reliability tests
+
+The game-free reference-server fixture (`scripts/test_adhoc_local.sh`) runs
+three-client hall join, leave and explicit rejoin, plus PDP and PTP exchanges.
+It enables the bounded synthetic PDP probe experiment
+(`MHF_ADHOC_TEST_JITTER=1`): 60 scheduled probes, alternating 0/12 ms
+application scheduling delays, and every fifth probe intentionally omitted.
+The report separates omissions, would-block, errors, accepted probes and
+accepted probes not observed before the five-second deadline. Delivery delay
+includes relay, local scheduling and receive polling; successive absolute
+delay differences describe variation, not TCP RTT or wire packet loss.
+Median and P95 use nearest rank; empty samples are unavailable. The local
+fixture enables strict mode (`MHF_ADHOC_TEST_STRICT=1`), requiring all
+non-omitted probes to be accepted and observed.
+
+The PTP transfer uses small initial application writes, a delayed reader,
+bounded retries and byte-for-byte verification. Its report includes would-block
+counts, the sampled maximum pending local frame bytes (not OS buffer occupancy),
+and elapsed transfer time. These measurements and fault patterns run only in
+the test fixture; no probes, logging, network changes or overhead are added
+to the normal game loop. The output contains only synthetic counts and timings.
+Real server failures, WAN packet loss and in-game PSP/PPSSPP interoperability
+still need separate validation.
