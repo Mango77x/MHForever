@@ -17,6 +17,8 @@ float length3(const float *v) noexcept {
     return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
 }
 
+float distance_squared(const Matrix &camera, const DrawSummary &from, const DrawSummary &to, bool use_geometry = true) noexcept;
+
 } // namespace
 
 Matrix identity() noexcept {
@@ -140,7 +142,6 @@ const Matching &Matcher::match(
         slot.last = index;
         ++slot.newer_count;
     }
-    shared_.assign(older.size(), 0u);
     older_slot_.assign(older.size(), -1);
     older_next_.assign(older.size(), -1);
     for (std::size_t i = 0; i < older.size(); ++i) {
@@ -158,7 +159,6 @@ const Matching &Matcher::match(
         ++slot.older_count;
         if (slot.cursor < 0) continue;
         out.newer_of[i] = slot.cursor;
-        shared_[i] = slot.first != slot.last ? 1u : 0u;
         slot.cursor = next_[static_cast<std::size_t>(slot.cursor)];
         ++out.matched;
     }
@@ -368,28 +368,21 @@ const Matching &Matcher::match(
     // older draw against where the newer one is, in eye space.
     if (out.camera_found && thresholds.max_own_motion > 0.0f) {
         const Matrix &c = out.camera;
-        // Only the translation column of view times world is used; summarize()
-        // stores it (eye_translation_of, the same sums as multiply()).
         for (std::size_t i = 0; i < older.size(); ++i) {
             const std::int32_t partner = out.newer_of[i];
             if (partner < 0) continue;
             const DrawSummary &from = older[i];
             const DrawSummary &to = newer[static_cast<std::size_t>(partner)];
-            const std::array<float, 3> before_column = from.eye_translation;
-            const std::array<float, 3> after_column = to.eye_translation;
-            float distance = 0.0f;
-            for (std::size_t row = 0; row < 3u; ++row) {
-                const float predicted = c[row] * before_column[0] + c[4u + row] * before_column[1] +
-                    c[8u + row] * before_column[2] + c[12u + row];
-                const float d = after_column[row] - predicted;
-                distance += d * d;
-            }
-            distance = std::sqrt(distance);
+            const Slot &slot = slots_[static_cast<std::size_t>(older_slot_[i])];
+            const bool shared = slot.older_count > 1u || slot.newer_count > 1u;
+            // Members of a herd can use one world matrix. Judge a shared skinned mesh by the same
+            // camera-compensated geometry that selected its nearest partner.
+            const float distance = std::sqrt(distance_squared(c, from, to, shared && from.skinned && to.skinned));
             if (distance > thresholds.max_own_motion) {
                 out.newer_of[i] = Matching::kFollowCamera;
                 ++out.rejected;
                 out.max_rejected_motion = std::max(out.max_rejected_motion, distance);
-                if (shared_[i] != 0u) ++out.rejected_shared;
+                if (shared) ++out.rejected_shared;
             } else {
                 out.max_own_motion = std::max(out.max_own_motion, distance);
             }
@@ -445,9 +438,9 @@ std::array<float, 3> eye_position(const DrawSummary &d) noexcept {
     return out;
 }
 
-float distance_squared(const Matrix &c, const DrawSummary &from, const DrawSummary &to) noexcept {
+float distance_squared(const Matrix &c, const DrawSummary &from, const DrawSummary &to, bool use_geometry) noexcept {
     // Both by their geometry when both have it (instances that share a matrix differ only there), else by translation.
-    const bool geometry = from.world_points != 0u && to.world_points != 0u;
+    const bool geometry = use_geometry && from.world_points != 0u && to.world_points != 0u;
     const std::array<float, 3> before = geometry ? eye_position(from) : from.eye_translation;
     const std::array<float, 3> after = geometry ? eye_position(to) : to.eye_translation;
     float sum = 0.0f;
