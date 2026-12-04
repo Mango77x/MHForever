@@ -93,6 +93,14 @@ def run(args, root=ROOT):
     if args.action == "create":
         return publish(profiles, lambda stage: (stage / "memstick").mkdir())
 
+    if args.action == "import-session":
+        source = args.session
+        if (source.parent != Path(tempfile.gettempdir())
+                or not re.fullmatch(r"mhfu-offline--?[0-9]+", source.name)):
+            raise ValueError("expected the temporary memory stick path printed by the offline developer host")
+        expected = manifest(source)
+        return publish(profiles, lambda stage: verified_copy(source, stage / "memstick", expected))
+
     profile = identified(profiles, args.profile)
     snapshots = container(profile, "snapshots")
     if args.action == "backup":
@@ -120,6 +128,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("create", help="create an empty isolated memory stick")
+    session = actions.add_parser("import-session", help="copy a stopped offline session into a fresh profile")
+    session.add_argument("session", type=Path, help="temporary memory stick path printed by the host")
     backup = actions.add_parser("backup", help="snapshot a stopped development profile")
     backup.add_argument("profile")
     restore = actions.add_parser("restore", help="restore a snapshot into a fresh development profile")

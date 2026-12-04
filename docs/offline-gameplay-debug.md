@@ -28,7 +28,17 @@ exclude the cheat hook and switch.
 ## Cold snapshots on a development checkout
 
 Run the following commands from the checkout. Stop the game and any other
-writer to the development memory stick before taking a snapshot.
+writer to the development memory stick before importing or taking a snapshot.
+To keep the progress from a finished offline session, copy the temporary
+memory stick path printed by the developer host and run:
+
+```sh
+python games/mhfu/tools/offline_profile.py import-session "<printed-memory-stick-path>"
+```
+
+The command verifies the copy and prints a fresh profile ID. Use that ID with
+`backup` below. The session directory stays intact. For an empty profile use
+`create` instead. The game still starts with a fresh memory stick on each launch.
 
 ```sh
 python games/mhfu/tools/offline_profile.py create

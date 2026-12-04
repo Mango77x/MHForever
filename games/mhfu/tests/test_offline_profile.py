@@ -12,6 +12,8 @@ class ColdProfileTest(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         checkout = Path(work.name)
+        self.temp = checkout / "temp"
+        self.temp.mkdir()
         source = Path(__file__).resolve().parents[1] / "tools" / "offline_profile.py"
         self.tool = checkout / "games" / "mhfu" / "tools" / source.name
         self.tool.parent.mkdir(parents=True)
@@ -22,7 +24,8 @@ class ColdProfileTest(unittest.TestCase):
         self.snapshots = self.stick.parent / "snapshots"
 
     def command(self, *args, success=True):
-        result = subprocess.run([sys.executable, self.tool, *args], capture_output=True, text=True)
+        env = dict(os.environ, TMPDIR=str(self.temp), TEMP=str(self.temp), TMP=str(self.temp))
+        result = subprocess.run([sys.executable, self.tool, *args], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout.strip()
 
@@ -49,6 +52,30 @@ class ColdProfileTest(unittest.TestCase):
         (self.snapshots / snapshot / "memstick" / "unexpected").touch()
         self.command("restore", self.profile, snapshot, "--confirm", success=False)
         self.command("backup", "../outside", success=False)
+        self.assertEqual(list(self.profiles.iterdir()), [self.stick.parent])
+
+    def test_import_stopped_session(self):
+        session = self.temp / "mhfu-offline-123"
+        slot = session / "PSP" / "SAVEDATA" / "slot"
+        slot.mkdir(parents=True)
+        (slot / "data").write_bytes(b"first")
+        (session / "empty").mkdir()
+        profile = self.command("import-session", session)
+        snapshot = self.command("backup", profile)
+        (slot / "data").write_bytes(b"later")
+        restored = self.command("restore", profile, snapshot, "--confirm")
+        recovered = self.profiles / restored / "memstick"
+        self.assertEqual((recovered / "PSP/SAVEDATA/slot/data").read_bytes(), b"first")
+        self.assertTrue((recovered / "empty").is_dir())
+        self.assertEqual((slot / "data").read_bytes(), b"later")
+
+    def test_invalid_import_publishes_no_profile(self):
+        for path in (self.temp / "memstick", self.temp.parent / "mhfu-offline-123"):
+            path.mkdir()
+            self.command("import-session", path, success=False)
+        session = self.temp / "mhfu-offline-456"
+        session.touch()
+        self.command("import-session", session, success=False)
         self.assertEqual(list(self.profiles.iterdir()), [self.stick.parent])
 
     def test_failed_backup_retains_previous_generation(self):
