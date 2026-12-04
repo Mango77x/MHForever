@@ -4,7 +4,12 @@ set -euo pipefail
 
 temp=$(mktemp -d)
 relay_pid=
+proxy_pid=
 cleanup() {
+    if [[ -n "$proxy_pid" ]]; then
+        kill "$proxy_pid" 2>/dev/null || true
+        wait "$proxy_pid" 2>/dev/null || true
+    fi
     if [[ -n "$relay_pid" ]]; then
         kill "$relay_pid" 2>/dev/null || true
         wait "$relay_pid" 2>/dev/null || true
@@ -28,4 +33,15 @@ if ! kill -0 "$relay_pid" 2>/dev/null; then
     exit 1
 fi
 MHF_ADHOC_TEST_STRICT=1 MHF_ADHOC_TEST_JITTER=1 MHF_ADHOC_TEST_SERVER=127.0.0.1:27312 \
+    ctest "$@" -V -R '^psp_adhocctl_server$' --timeout 120 --no-tests=error
+
+
+python3 scripts/adhoc_fault_proxy.py > "$temp/proxy.log" 2>&1 &
+proxy_pid=$!
+sleep 1
+if ! kill -0 "$proxy_pid" 2>/dev/null; then
+    cat "$temp/proxy.log" >&2
+    exit 1
+fi
+MHF_ADHOC_TEST_STRICT=1 MHF_ADHOC_TEST_JITTER=1 MHF_ADHOC_TEST_SERVER=127.0.0.1:27322 \
     ctest "$@" -V -R '^psp_adhocctl_server$' --timeout 120 --no-tests=error

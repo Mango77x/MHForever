@@ -361,6 +361,17 @@ int main() {
         MHF_CHECK(carol.library.connect(group(name.c_str())) == 0);
         for (Player *p : {&alice, &bob, &carol})
             MHF_CHECK(p->wait([&] { return p->library.state() == State::Connected && p->library.peers().size() == 2; }));
+        // Destroy the connected control session without a hall leave.
+    }
+    for (Player *p : {&alice, &bob})
+        MHF_CHECK(p->wait([&] { return p->library.peers().size() == 1; }));
+    {
+        // A fresh login with the same identity must be able to join again.
+        Player carol(server, "Carol", 4);
+        MHF_CHECK(carol.wait([&] { return carol.library.online(); }));
+        MHF_CHECK(carol.library.connect(group(name.c_str())) == 0);
+        for (Player *p : {&alice, &bob, &carol})
+            MHF_CHECK(p->wait([&] { return p->library.state() == State::Connected && p->library.peers().size() == 2; }));
         MHF_CHECK(carol.library.disconnect() == 0);
         for (Player *p : {&alice, &bob})
             MHF_CHECK(p->wait([&] { return p->library.peers().size() == 1; }));

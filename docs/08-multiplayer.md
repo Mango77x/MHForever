@@ -283,9 +283,26 @@ BSD-2/CC0) are all compatible with the repository's GPL-3.0-or-later.
 
 ### Synthetic network diagnostics and reliability tests
 
+Set `MHF_NET_DIAGNOSTICS=1` to enable local aggregate HLE socket-call
+diagnostics on stderr. The report covers completed PDP and PTP waits
+separately: success, would-block, timeout and other errors, and mean/maximum
+wait duration in microseconds. It emits on call completion after at least
+five seconds of accumulated window time. Those waits include scheduling and
+local execution, not network RTT; invalid calls rejected before waiting are
+not counted. Disabled by default, it performs no diagnostic clock reads,
+allocations, queue queries or logging. Unlike packet tracing it emits no
+addresses, names, room codes, identifiers or payload bytes. Nothing is sent
+remotely.
+
 The game-free reference-server fixture (`scripts/test_adhoc_local.sh`) runs
-three-client hall join, leave and explicit rejoin, plus PDP and PTP exchanges.
-It enables the bounded synthetic PDP probe experiment
+three-client hall join, leave, explicit rejoin and fresh control login after
+connection teardown, plus PDP and PTP exchanges. The standalone
+`psp_network_timeouts` tests run a synthetic guest against an unreachable
+loopback relay: absent PDP data and PTP connection requests return
+would-block for nonblocking calls and the PSP timeout status for blocking
+calls. They also check that the aggregate counters stay empty when disabled
+and distinguish these outcomes when enabled.
+The reference-server fixture enables the bounded synthetic PDP probe experiment
 (`MHF_ADHOC_TEST_JITTER=1`): 60 scheduled probes, alternating 0/12 ms
 application scheduling delays, and every fifth probe intentionally omitted.
 The report separates omissions, would-block, errors, accepted probes and
@@ -299,8 +316,14 @@ non-omitted probes to be accepted and observed.
 The PTP transfer uses small initial application writes, a delayed reader,
 bounded retries and byte-for-byte verification. Its report includes would-block
 counts, the sampled maximum pending local frame bytes (not OS buffer occupancy),
-and elapsed transfer time. These measurements and fault patterns run only in
-the test fixture; no probes, logging, network changes or overhead are added
-to the normal game loop. The output contains only synthetic counts and timings.
-Real server failures, WAN packet loss and in-game PSP/PPSSPP interoperability
+and elapsed transfer time. These probes and all fault patterns run only in
+the test fixture. The probe output contains only synthetic counts and timings.
+The fixture repeats the test through a test-only loopback TCP proxy. It
+limits forwarded writes to 7 bytes for control and 1024 for relay, with a
+1 ms scheduling delay per write and one 75 ms pause at 32 KiB per bulk
+direction. TCP may coalesce writes; this does not impose packet boundaries or
+drop TCP bytes. The proxy caps simultaneous connections and uses bounded
+stream buffers.
+
+WAN packet loss and in-game PSP/PPSSPP interoperability
 still need separate validation.
