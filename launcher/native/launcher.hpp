@@ -110,6 +110,7 @@ public:
         std::filesystem::path cwd;
         std::filesystem::path log;
         std::string error;
+        bool experimental_progress_candidate = false; // verified EU copy; not proof of guest layout
     };
     LaunchPlan plan_launch(const std::string &game_id);
     void record_session(std::int64_t seconds);

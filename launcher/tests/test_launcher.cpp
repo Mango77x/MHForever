@@ -50,6 +50,11 @@ int main(int argc, char **argv) {
         std::printf("child ran\n");
         return std::atoi(argv[2]);
     }
+    if (argc > 1 && std::string(argv[1]) == "--check-progress-env") {
+        const char *value = std::getenv("MHF_PROGRESS_LINK");
+        if (argc == 3) return value && std::string(value) == argv[2] ? 0 : 1;
+        return value == nullptr ? 0 : 1;
+    }
     if (argc > 1 && std::string(argv[1]) == "--print-env") {
         for (const char *name : {"LD_LIBRARY_PATH", "GIO_EXTRA_MODULES", "MHF_RESTORE_ENV", "MHF_SYSTEM_LD_LIBRARY_PATH",
                                  "MHF_TEST_KEPT"}) {
@@ -138,6 +143,18 @@ int main(int argc, char **argv) {
         std::string line;
         std::getline(in, line);
         CHECK(line == "child ran");
+        in.close();
+        // Child-only override, followed by removal; the launcher environment is unchanged.
+        const char *original = std::getenv("MHF_PROGRESS_LINK");
+        const std::optional<std::string> original_value = original ? std::optional<std::string>(original) : std::nullopt;
+        auto with_progress = platform::Process::start(program, {"--check-progress-env", "synthetic-token"}, base, log, error, std::string("synthetic-token"));
+        CHECK(with_progress.has_value());
+        if (with_progress) CHECK(with_progress->wait() == 0);
+        auto without_progress = platform::Process::start(program, {"--check-progress-env"}, base, log, error, std::string{});
+        CHECK(without_progress.has_value());
+        if (without_progress) CHECK(without_progress->wait() == 0);
+        const char *after = std::getenv("MHF_PROGRESS_LINK");
+        CHECK((after ? std::optional<std::string>(after) : std::nullopt) == original_value);
 
 #if !defined(_WIN32)
         // The environment the launcher's first program changed for the window (starter_linux.cpp) goes back to what it

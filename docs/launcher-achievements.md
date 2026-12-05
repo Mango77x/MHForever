@@ -125,3 +125,17 @@ exit and failure. Manual imports remain separate and may be shown again after li
 The production launcher still starts no progress listener and the game sends no snapshots.
 A new synthetic CTest `launcher_progress_session` exercises the real authenticated loopback
 connection, JSON conversion, slot switching, replay rejection, clear, disconnect and disc gating.
+
+## Opt-in launch wiring
+
+Set `MHF_EXPERIMENTAL_PROGRESS=1` in the GUI launcher's environment to exercise connection plumbing
+on a library copy marked verified EU 1.01. The launcher creates an ephemeral authenticated loopback
+listener and passes its address through the child-only `MHF_PROGRESS_LINK` environment entry, never
+via command-line arguments. Without the opt-in the game launch removes any inherited progress address.
+The launcher worker accepts at most one authenticated connection and forwards validated JSON events.
+It clears on disconnect or process exit. The CLI is unchanged. The game host currently connects before
+entering the game and sends only a clear; it does not read guest memory or emit actual hunter snapshots.
+The Publisher API is single-owner and may block, so real snapshot publishing still requires a bounded
+I/O worker and validated lifecycle hooks. Catalog verification is not proof of the exact loaded
+executable hash or live character identity; those must be established before enabling collection.
+New CTests cover synthetic publisher sequencing and child-only environment set/remove on both platforms.

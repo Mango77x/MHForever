@@ -19,6 +19,7 @@
 // (launcher/native/install/); developer builds can also point --exe at a file that matches region.toml's dev_executable.
 
 #include "gathering.hpp"
+#include "progress_publisher.hpp"
 #include "gathering_game_art.hpp"
 #include "texture_pack.hpp"
 #include "mhf/psp/abi.hpp"
@@ -1368,6 +1369,19 @@ int main(int argc, char **argv) {
         if (window) std::fprintf(stderr, "[mhfu] built without the SDL frontend; running headless\n");
         if (extra) runtime.kernel_host_poll(extra);
 #endif
+        // Experimental connection smoke path only. No snapshot or guest memory access occurs.
+        // Authentication runs before gameplay; future publishing must be handed to an I/O worker.
+        std::optional<mhf::mhfu::progress::Publisher> progress_publisher;
+        if (!kFucomplete && disc_product_code(options.disc_image) == "ULES01213") {
+            if (const char *address = std::getenv(mhf::mhfu::progress::progress_environment)) {
+                try {
+                    if (auto peer = mhf::link::connect(address)) {
+                        progress_publisher.emplace(std::move(peer));
+                        if (!progress_publisher->clear()) progress_publisher.reset();
+                    }
+                } catch (const std::exception &) { progress_publisher.reset(); }
+            }
+        }
         return runtime.run(*programs[0], "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN");
     } catch (const std::exception &e) {
         std::fprintf(stderr, "error: %s\n", e.what());

@@ -1770,6 +1770,8 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     const Json s = settings_for(data_, entry->disc_id);
     launched_disc_ = entry->disc_id;
+    plan.experimental_progress_candidate = std::string_view(entry->disc_id) == "ULES01213" &&
+        std::string_view(entry->version) == "1.01" && (*game)["verification"].as_string() == "verified";
     const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
     const fs::path stick = install::game_saves_dir(saves_dir_, entry->disc_id);
     import_legacy_saves(entry->disc_id);

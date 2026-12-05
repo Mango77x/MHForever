@@ -25,6 +25,13 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_mhfu_hunter_progress_wire)
     add_test(NAME mhfu_hunter_progress_wire COMMAND test_mhfu_hunter_progress_wire)
 
+    add_executable(test_mhfu_progress_publisher tests/test_progress_publisher.cpp
+        host/hunter_progress.cpp host/hunter_progress_wire.cpp host/progress_publisher.cpp)
+    target_include_directories(test_mhfu_progress_publisher PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mhfu_progress_publisher PRIVATE mhf_link)
+    mhf_target_warnings(test_mhfu_progress_publisher)
+    add_test(NAME mhfu_progress_publisher COMMAND test_mhfu_progress_publisher)
+
     # The runtime scenarios need region metadata, not a recompiled executable or an ISO.
     add_executable(mhfu_test_region_data tests/prepare_region_data.cpp)
     target_link_libraries(mhfu_test_region_data PRIVATE mhf_psp_recomp)
@@ -105,7 +112,7 @@ if(MHF_MHFU_GENERATED)
         target_compile_options(mhfu_generated PRIVATE -w -O1)
     endif()
     add_executable(mhfu host/main.cpp host/horn_songs.cpp host/gathering.cpp host/gathering_logic.cpp host/gathering_art.cpp
-        host/gathering_game_art.cpp)
+        host/gathering_game_art.cpp host/hunter_progress.cpp host/hunter_progress_wire.cpp host/progress_publisher.cpp)
     # One program per region; the launcher picks it by the disc (launcher.cpp, game_program_name).
     set(MHF_MHFU_PROGRAM_NAME "mhfu" CACHE STRING "File name of the Freedom Unite program: mhfu (EU), mhfu-us (NA), mhfu-jp (JP) or mhfu-fuc (FUComplete)")
     set_target_properties(mhfu PROPERTIES OUTPUT_NAME ${MHF_MHFU_PROGRAM_NAME})
@@ -113,7 +120,7 @@ if(MHF_MHFU_GENERATED)
     target_compile_definitions(mhfu PRIVATE MHF_MHFU_FUC=$<STREQUAL:${MHF_MHFU_PROGRAM_NAME},mhfu-fuc>)
     target_include_directories(mhfu PRIVATE ${MHF_MHFU_GENERATED})
     target_link_libraries(mhfu PRIVATE mhfu_generated mhf_psp_runtime mhf_psp_tools mhf_core mhf_mhfu_data
-        mhf_texture_pack mhf_texture_images)
+        mhf_texture_pack mhf_texture_images mhf_link)
     mhf_psp_copy_fonts(mhfu)
     if(WIN32)
         target_sources(mhfu PRIVATE ${MHF_WINDOWS_ICON_RC})
