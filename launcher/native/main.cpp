@@ -130,8 +130,8 @@ void on_add_game(const char *id, const Json &) {
         reply(id, r);
         return;
     }
-    const auto file = platform::open_file(native_window(), "Choose your copy of the game", "PSP disc images",
-                                          {"*.iso", "*.cso"});
+    const auto file = platform::open_file(native_window(), "Choose your copy of the game", "Disc and cartridge images",
+                                          {"*.iso", "*.cso", "*.cci", "*.3ds"});
     r["started"] = file.has_value();
     reply(id, r);
     if (!file) return;
@@ -314,8 +314,8 @@ void on_texture_pack(const char *id, const Json &args) {
 
 
 void on_pick_executable(const char *id, const Json &) {
-    if (const auto file = platform::open_file(native_window(), "Locate the decrypted executable (developer build)",
-                                              "Executables", {"*.BIN", "*.bin", "*.elf", "*.prx"})) {
+    if (const auto file = platform::open_file(native_window(), "Locate the decrypted executable or the recompiled code (developer build)",
+                                              "Executables and libraries", {"*.BIN", "*.bin", "*.elf", "*.prx", "*.dll", "*.so"})) {
         g_app.launcher->set_executable(*file);
     }
     reply(id, g_app.launcher->state());

@@ -182,6 +182,9 @@ shared engine library for Freedom, Freedom 2 and Freedom Unite, Freedom Unite's 
 Portable 3rd (PSP), reusing the runtime. Then PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable, and
 3DS (MH4U, Generations) once a base exists.
 
+Started 2026-11-03: Monster Hunter 4 Ultimate 1.0, native, on 3dsrecomp's generated code and our own 3DS runtime. The
+plan and its milestones are in `15-mh4u-plan.md`.
+
 ## Backlog / ideas
 
 - Local "download server" for event quests the player already owns (`05` §1, P3).

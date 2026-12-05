@@ -3,6 +3,8 @@
 
 #include "fuc_config.hpp"
 #include "hash.hpp"
+#include "host/keymap.hpp"
+#include "host/padmap.hpp"
 #include "install/installer.hpp"
 #include "json.hpp"
 #include "launcher.hpp"
@@ -1520,6 +1522,74 @@ int main(int argc, char **argv) {
                 std::printf("preparation: %s\n", r.error == install::InstallError::None ? "prepared" : r.message.c_str());
             }
         }
+    }
+
+    // A 3DS cartridge (synthetic: only the NCSD header): told by its title id, used in place, and started with the 3DS
+    // runtime, the title's recompiled code and its own saves folder.
+    {
+        const fs::path base = dir / "cartridge", data = base / "data";
+        fs::create_directories(data);
+        const auto cartridge = [&](const char *name, std::uint64_t title_id) {
+            std::string header(0x200, '\0');
+            header.replace(0x100, 4, "NCSD");
+            for (int i = 0; i < 8; ++i) header[static_cast<std::size_t>(0x108 + i)] = static_cast<char>((title_id >> (8 * i)) & 0xFF);
+            std::ofstream(base / name, std::ios::binary) << header;
+            return base / name;
+        };
+        Launcher l(base, data);
+        const auto unknown = l.add_game(cartridge("other.cci", 0x0004000000030000ull), {});
+        CHECK(!unknown.game && unknown.error.find("0004000000030000") != std::string::npos);
+        const auto usa = l.add_game(cartridge("usa.3ds", 0x0004000000126300ull), {});
+        CHECK(usa.game && (*usa.game)["discId"].as_string() == "CTR-P-BFGE" && !(*usa.game)["supported"].as_bool());
+        const fs::path image = cartridge("mh4u.cci", 0x0004000000126100ull);
+        const auto europe = l.add_game(image, {});
+        CHECK(europe.game && (*europe.game)["discId"].as_string() == "CTR-P-BFGP" && (*europe.game)["supported"].as_bool());
+        CHECK(europe.game && (*europe.game)["platform"].as_string() == "3ds" && (*europe.game)["verification"].as_string() == "unverified");
+        CHECK(l.disc_id_for("mh4u") == "CTR-P-BFGP");
+#if defined(_WIN32)
+        const std::string program = "mhf_3ds_play.exe", library = "0004000000126100.dll";
+#else
+        const std::string program = "mhf_3ds_play", library = "0004000000126100.so";
+#endif
+        std::ofstream(base / program) << "3ds runtime";
+        CHECK(l.plan_launch("mh4u").error.find(library) != std::string::npos); // no code yet
+        fs::create_directories(base / "elsewhere");
+        std::ofstream(base / "elsewhere" / library) << "code";
+        CHECK(!l.set_executable(base / "elsewhere" / "other.dll"));
+        CHECK(l.set_executable(base / "elsewhere" / library));
+        Json settings;
+        settings["scale"] = 3;
+        settings["widescreen"] = true;
+        settings["screenLayout"] = "sideways"; // not a layout: ignored
+        settings["cornerSize"] = 67;           // to the nearest step of 10
+        settings["fps"] = 120; // not for a 3DS game: it plays at its own 60
+        settings["volume"] = 64.4;
+        l.set_settings(settings);
+        const auto plan = l.plan_launch("mh4u");
+        CHECK(plan.error.empty());
+        CHECK(plan.program == base / program);
+        const std::vector<std::string> expected = {
+            fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "elsewhere" / library).string(), "--data",
+            (data / "saves" / "CTR-P-BFGP").string(), "--scale", "3", "--layout", "top-corner", "--corner-size", "70", "--widescreen",
+            "16:9", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
+            l.controls_file().string()};
+        CHECK(plan.args == expected);
+        if (plan.args != expected) {
+            for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());
+        }
+        CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
+        // The screens chosen in the game's menu come back through the controls file.
+        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\nvolume=35\n";
+        l.import_game_controls();
+        CHECK(l.state()["settings"]["volume"].as_number() == 35);
+        CHECK(l.state()["settings"]["screenLayout"].as_string() == "side");
+        CHECK(l.state()["settings"]["cornerSize"].as_number() == 120);
+        CHECK(!fs::exists(l.controls_file()));
+        // The state the UI gets marks the copy as a 3DS game.
+        bool listed = false;
+        const Json state = l.state(); // kept: a range over a temporary's member would dangle
+        for (const auto &g : state["games"].as_array()) listed |= g["discId"].as_string() == "CTR-P-BFGP" && g["platform"].as_string() == "3ds";
+        CHECK(listed);
     }
 
     fs::remove_all(dir);

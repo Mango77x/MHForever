@@ -22,6 +22,7 @@ export interface Game {
   isoPath: string;
   verification: Verification;
   supported: boolean;
+  platform?: string; // 'psp' (a disc image) or '3ds' (a cartridge image, started with the 3DS runtime)
 }
 
 export interface Settings {
@@ -34,6 +35,8 @@ export interface Settings {
   anisotropy?: number; // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
   widescreen?: boolean; // the 3D fills a window wider than the PSP's screen, 2D keeps its shape
   fps: number; // 30..180, a multiple of 30
+  screenLayout?: string; // 3DS: where the two screens go ('top-corner', 'top', 'stacked', 'side', 'bottom-corner')
+  cornerSize?: number; // 3DS: the small screen and the quest panels, in percent, 50..150 in steps of 10
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out
@@ -78,6 +81,7 @@ export interface Settings {
   showGameIcon?: boolean; // show the small ICON0 badge on Library cards; off hides it
   musicVolume: number; // 0..100
   sfxVolume: number; // 0..100
+  volume?: number; // 3DS: the whole sound, 0..100
   // Which physical key stands for which pad button: UI Events codes ("KeyK", "ArrowLeft"...), '' when unbound.
   keys: Record<string, string>;
   // Which controller button stands for which pad button: SDL gamepad names joined with '+', '' when unbound; `stick` is
@@ -314,7 +318,10 @@ function simulated(): Native {
         p += 0.07;
         if (p >= 1) {
           clearInterval(tick);
-          state.games = [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
+          // ?mock=3ds adds a 3DS cartridge instead, for working on what a 3DS copy shows.
+          state.games = new URLSearchParams(location.search).get('mock') === '3ds'
+            ? [{ id: 'mh4u', title: '4 Ultimate', region: 'Europe', discId: 'CTR-P-BFGP', version: '1.0', isoPath: 'C:\\Games\\mh4u.cci', verification: 'verified', supported: true, platform: '3ds' }]
+            : [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
           emit({ type: 'verified', game: state.games[0] });
           emit({ type: 'state', state: copy() });
         } else {

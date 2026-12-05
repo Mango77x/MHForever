@@ -70,14 +70,14 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
                 <span className="chip warn"><AlertIcon size={14} /> Unverified dump</span>
               )}
               <span className="chip">{game.region} · {game.discId} · v{game.version}</span>
-              <span className="chip">Native · {resolutions[state.settings.scale - 1]}</span>
+              <span className="chip">{game.platform === '3ds' ? 'Native · 3DS' : `Native · ${resolutions[state.settings.scale - 1]}`}</span>
             </div>
             <h1>{game.title}</h1>
             <p>Your own copy, running natively on PC. No emulator.</p>
             {!state.executable.found && (
               <div className="notice">
                 <AlertIcon color="#f2c14e" />
-                <span>Developer build: the game's decrypted executable was not found.</span>
+                <span>{game.platform === '3ds' ? "Developer build: the game's recompiled code was not found." : "Developer build: the game's decrypted executable was not found."}</span>
               </div>
             )}
             <div className="row-wrap" style={{ marginTop: 6 }}>
@@ -242,7 +242,12 @@ export function Home(props: Props) {
     <>
       <Hero {...props} />
       <motion.div className="cards" {...rise(0.16)}>
-        <RoomCard {...props} />
+        {selectedGame(state)?.platform === '3ds' ? (
+          <div className="glass lift card" style={{ gap: 14 }}>
+            <span className="eyebrow">Play with friends</span>
+            <span className="muted" style={{ fontSize: 13 }}>Online play is not available for this game yet.</span>
+          </div>
+        ) : <RoomCard {...props} />}
         <div className="glass lift card" style={{ gap: 14 }}>
           <span className="eyebrow">Activity</span>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 14 }}>

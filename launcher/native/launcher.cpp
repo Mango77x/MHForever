@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <ctime>
 #include <fstream>
 #include <iterator>
@@ -198,9 +199,22 @@ constexpr const char *kProgramSuffix = ".exe";
 constexpr const char *kProgramSuffix = "";
 #endif
 
+#if defined(_WIN32)
+constexpr const char *kLibrarySuffix = ".dll";
+#else
+constexpr const char *kLibrarySuffix = ".so";
+#endif
+
+bool is_3ds(const CatalogEntry &e) { return std::string_view(e.platform) == "3ds"; }
+
+// The file name of a 3DS title's recompiled code: its title id, as the code generator names it (0004000000126100.dll).
+std::string code_library_name(const CatalogEntry &e) { return std::string(e.program_id) + kLibrarySuffix; }
+
 // One program per region: the recompiled code is the game's own, so it differs between releases. The European one keeps
-// the plain name (mhfu), the others add the market (mhfu-us) or their edition (mhfu-fuc).
+// the plain name (mhfu), the others add the market (mhfu-us) or their edition (mhfu-fuc). The 3DS games share one
+// program, the 3DS runtime, which loads each title's code as a library.
 std::string game_program_name(const CatalogEntry &e) {
+    if (is_3ds(e)) return std::string("mhf_3ds_play") + kProgramSuffix;
     std::string name = e.game;
     if (*e.edition != '\0') {
         name += '-';
@@ -288,6 +302,8 @@ Json default_settings() {
     s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
+    s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
+    s["cornerSize"] = 100; // 3DS: the small screen and the quest HUD's panels, in percent, 50..150 in steps of 10
     s["widescreen"] = false; // the 3D fills a window wider than the PSP's screen (the in-game menu changes it too)
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
@@ -309,6 +325,7 @@ Json default_settings() {
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
+    s["volume"] = 100; // 3DS: the whole sound, music and effects together (the 3DS runtime mixes them as the console does)
     // The language the game speaks and reads: empty keeps the game's own language screen at every start, and one of
     // the languages of the disc makes the game start in it (the game's screen is answered, see `--language` in
     // docs/06-mhfu-module.md). The regional releases offer their own set, so anything else is ignored.
@@ -1142,6 +1159,23 @@ const CatalogEntry *identify(psp::IsoImage &image, const std::string &sfo_disc_i
 
 fs::path Launcher::find_executable(const CatalogEntry &entry) {
     std::vector<fs::path> candidates;
+    if (is_3ds(entry)) {
+        // The title's recompiled code: where the player located it, next to the launcher, or next to the cartridge.
+        const std::string configured = data_["codeLibraries"][entry.disc_id].as_string();
+        if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
+        const std::string name = code_library_name(entry);
+        candidates.push_back(base_ / name);
+        candidates.push_back(base_ / "code" / name);
+        candidates.push_back(install::game_dir(data_dir_, entry.disc_id) / name);
+        for (const auto &g : data_["games"].as_array()) {
+            if (g["discId"].as_string() == entry.disc_id) candidates.push_back(platform::from_utf8(g["isoPath"].as_string()).parent_path() / name);
+        }
+        for (const auto &c : candidates) {
+            std::error_code ec;
+            if (fs::is_regular_file(c, ec)) return fs::weakly_canonical(c, ec);
+        }
+        return {};
+    }
     const std::string configured = data_["executablePath"].as_string();
     if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
     candidates.push_back(install::executable_path(data_dir_, entry.disc_id)); // prepared by the installer
@@ -1213,6 +1247,7 @@ Json Launcher::state() {
                            fs::is_regular_file(art_file(data_dir_, disc, "banner", ".png"), art_ec);
         out["bannerVersion"] = g["bannerVersion"].as_number();
         out["supported"] = std::string(e->status) != "planned";
+        out["platform"] = e->platform;
         games.array().push_back(out);
     }
     s["games"] = games;
@@ -1230,7 +1265,7 @@ Json Launcher::state() {
 void Launcher::import_game_controls() {
     std::error_code ec;
     if (!fs::is_regular_file(controls_file(), ec)) return;
-    Json keys, pad, room, server, music, sfx, song_place, options;
+    Json keys, pad, room, server, music, sfx, volume, song_place, options;
     {
         std::ifstream in(controls_file());
         for (std::string line; std::getline(in, line);) {
@@ -1247,10 +1282,10 @@ void Launcher::import_game_controls() {
                 room = text;
             } else if (name == "server") { // and the server
                 server = text;
-            } else if (name == "music-volume" || name == "sfx-volume") { // the sliders of the game's Audio tab
+            } else if (name == "music-volume" || name == "sfx-volume" || name == "volume") { // the sliders of the game's Audio tab
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-                if (error == std::errc{} && end == text.data() + text.size()) (name == "music-volume" ? music : sfx) = value;
+                if (error == std::errc{} && end == text.data() + text.size()) (name == "music-volume" ? music : name == "sfx-volume" ? sfx : volume) = value;
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
@@ -1258,13 +1293,13 @@ void Launcher::import_game_controls() {
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
-                                                                    "shadowDarkness", "widescreen"};
+                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
                 if (text == "true" || text == "false") options[setting] = text == "true";
-                else if (setting == "textureFilter") options[setting] = text;
+                else if (setting == "textureFilter" || setting == "screenLayout") options[setting] = text;
                 else if (error == std::errc{} && end == text.data() + text.size()) options[setting] = value;
             } else if (name == "horn-songs-place") { // where the game's Video tab put the hunting horn's songs (or dragged them)
                 song_place = text;
@@ -1283,6 +1318,7 @@ void Launcher::import_game_controls() {
     if (server.is_string() && !server.as_string().empty()) partial["adhocServer"] = server; // the game never turns online play off
     if (music.is_number()) partial["musicVolume"] = music; // apply_settings keeps them within 0..100
     if (sfx.is_number()) partial["sfxVolume"] = sfx;
+    if (volume.is_number()) partial["volume"] = volume; // a 3DS game's
     if (song_place.is_string()) partial["hornSongsPlace"] = song_place; // apply_settings checks the name
     if (options.is_object()) {
         for (const auto &[setting, value] : options.as_object()) partial[setting] = value;
@@ -1401,10 +1437,20 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     num("musicVolume", 0, 100);
     num("sfxVolume", 0, 100);
+    num("volume", 0, 100);
     num("shadowQuality", 0, 2);
     num("shadowDarkness", 0, 100);
     if (partial["hudSize"].is_number()) { // the in-game menu's steps: 50, 60, ... 100
         s["hudSize"] = std::clamp(std::round(partial["hudSize"].as_number() / 10.0), 5.0, 10.0) * 10.0;
+    }
+    if (partial["cornerSize"].is_number()) { // 50, 60, ... 150
+        s["cornerSize"] = std::clamp(std::round(partial["cornerSize"].as_number() / 10.0), 5.0, 15.0) * 10.0;
+    }
+    if (partial["screenLayout"].is_string()) {
+        const std::string layout = partial["screenLayout"].as_string();
+        for (const char *known : {"stacked", "top-corner", "top", "bottom-corner", "side"}) {
+            if (layout == known) s["screenLayout"] = layout;
+        }
     }
     for (const char *key : {"analogCameraTurnSpeed", "analogCameraTiltSpeed"}) { // 50, 60, ... 200
         if (partial[key].is_number()) s[key] = std::clamp(std::round(partial[key].as_number() / 10.0), 5.0, 20.0) * 10.0;
@@ -1598,6 +1644,81 @@ void Launcher::set_pseudonym(const std::string &name) {
     save();
 }
 
+namespace {
+
+// The title id of a 3DS cartridge image (an NCSD image: .cci, .3ds), from its header, or nullopt when the file is not one.
+std::optional<std::uint64_t> cartridge_title_id(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    unsigned char header[0x110] = {};
+    if (!in.read(reinterpret_cast<char *>(header), sizeof header)) return std::nullopt;
+    if (std::memcmp(header + 0x100, "NCSD", 4) != 0) return std::nullopt;
+    std::uint64_t id = 0;
+    for (int i = 7; i >= 0; --i) id = (id << 8) | header[0x108 + i];
+    return id;
+}
+
+} // namespace
+
+Launcher::AddResult Launcher::add_cartridge(const fs::path &file, std::uint64_t title_id, std::uint64_t size, const Progress &progress) {
+    AddResult result;
+    char id_text[17];
+    std::snprintf(id_text, sizeof id_text, "%016llX", static_cast<unsigned long long>(title_id));
+    const CatalogEntry *entry = nullptr;
+    for (const auto &e : catalog()) {
+        std::string pid = e.program_id;
+        std::transform(pid.begin(), pid.end(), pid.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (is_3ds(e) && pid == id_text) entry = &e;
+    }
+    if (entry == nullptr) {
+        result.error = std::string("This cartridge (") + id_text + ") is not one MHForever can run.";
+        return result;
+    }
+    // A cartridge is checked against the known dumps when it has their size; a trimmed one is unverified but playable,
+    // as the runtime reads the files it needs from it in place (no installation step).
+    std::string verification = "unverified";
+    bool size_known = false;
+    for (const auto &d : entry->dumps) size_known |= d.size == size;
+    if (size_known) {
+        const auto sha1 = sha1_file(file, size, &progress);
+        if (!sha1) {
+            result.error = "The file could not be read.";
+            return result;
+        }
+        for (const auto &d : entry->dumps) {
+            if (*sha1 == d.sha1) verification = "verified";
+        }
+    } else if (progress.report) {
+        progress.report("hashing", 1);
+    }
+    std::error_code ec;
+    {
+        std::lock_guard lock(mutex_);
+        auto &games = data_["games"].array();
+        games.erase(std::remove_if(games.begin(), games.end(),
+                                   [&](const Json &g) { return g["discId"].as_string() == entry->disc_id; }),
+                    games.end());
+        Json g;
+        g["discId"] = entry->disc_id;
+        g["isoPath"] = platform::to_utf8(fs::weakly_canonical(file, ec));
+        g["verification"] = verification;
+        games.insert(games.begin(), g);
+        save();
+    }
+    Json out;
+    out["id"] = entry->game;
+    out["title"] = entry->title;
+    out["region"] = region_name(*entry);
+    out["market"] = entry->market;
+    out["discId"] = entry->disc_id;
+    out["version"] = entry->version;
+    out["isoPath"] = platform::to_utf8(file);
+    out["verification"] = verification;
+    out["supported"] = std::string(entry->status) != "planned";
+    out["platform"] = entry->platform;
+    result.game = out;
+    return result;
+}
+
 Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &progress) {
     AddResult result;
     std::error_code ec;
@@ -1605,6 +1726,10 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
     if (ec) {
         result.error = "The file could not be read.";
         return result;
+    }
+    if (const auto title_id = cartridge_title_id(iso)) {
+        if (progress.report) progress.report("reading", 0);
+        return add_cartridge(iso, *title_id, size, progress);
     }
     if (progress.report) progress.report("reading", 0);
     std::string disc_id, version;
@@ -1625,7 +1750,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
                                install::sha1_hex(image.read_file(*exe, 0, exe->size)) == entry->encrypted_executable_sha1;
         }
     } catch (const std::exception &) {
-        result.error = "This file is not a PSP disc image. Choose the .iso you made from your own UMD.";
+        result.error = "This file is not a disc image MHForever knows. Choose the .iso of your own UMD, or the .cci of your own 3DS cartridge.";
         return result;
     }
     if (entry == nullptr) {
@@ -1695,6 +1820,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
     out["isoPath"] = platform::to_utf8(stored_iso);
     out["verification"] = verification;
     out["supported"] = std::string(entry->status) != "planned";
+    out["platform"] = entry->platform;
     result.game = out;
     return result;
 }
@@ -1727,6 +1853,18 @@ bool Launcher::set_executable(const fs::path &path) {
     std::error_code ec;
     const std::uint64_t size = fs::file_size(path, ec);
     if (ec) return false;
+    // A 3DS title's recompiled code is built here, not prepared from the cartridge: its name says whose it is.
+    for (const auto &e : catalog()) {
+        if (!is_3ds(e)) continue;
+        std::string name = platform::to_utf8(path.filename());
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::string wanted = code_library_name(e);
+        std::transform(wanted.begin(), wanted.end(), wanted.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (name != wanted) continue;
+        data_["codeLibraries"][e.disc_id] = platform::to_utf8(fs::weakly_canonical(path, ec));
+        save();
+        return true;
+    }
     for (const auto &e : catalog()) {
         if (e.dev_executable_size == 0 || e.dev_executable_size != size) continue;
         const auto sha1 = sha1_file(path, size, nullptr);
@@ -1765,10 +1903,15 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     const fs::path exe = find_executable(*entry);
     if (exe.empty()) {
-        plan.error = "The decrypted executable was not found (developer build). Locate it in Settings.";
+        plan.error = is_3ds(*entry) ? "The game's recompiled code (" + code_library_name(*entry) + ") was not found. Locate it in Settings."
+                                    : std::string("The decrypted executable was not found (developer build). Locate it in Settings.");
         return plan;
     }
     const Json s = settings_for(data_, entry->disc_id);
+    if (is_3ds(*entry)) {
+        plan_3ds_launch(plan, *entry, iso, exe, s);
+        return plan;
+    }
     launched_disc_ = entry->disc_id;
     const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
     const fs::path stick = install::game_saves_dir(saves_dir_, entry->disc_id);
@@ -1939,6 +2082,41 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     fs::create_directories(stick, ec);
     return plan;
+}
+
+// A 3DS game: the runtime with the cartridge, the title's code and its own folder in the saves (save data, extra data,
+// texture packs under textures/<title id>). The PSP games' controls, audio and enhancement settings do not apply.
+void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const fs::path &image, const fs::path &code, const Json &s) {
+    launched_disc_ = entry.disc_id;
+    const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
+    const fs::path data = install::game_saves_dir(saves_dir_, entry.disc_id);
+    plan.args = {platform::to_utf8(image), "--code", platform::to_utf8(code), "--data", platform::to_utf8(data), "--scale", num("scale")};
+    const std::string layout = s["screenLayout"].is_string() ? s["screenLayout"].as_string() : "top-corner";
+    plan.args.push_back("--layout");
+    plan.args.push_back(layout);
+    if (s["cornerSize"].is_number() && s["cornerSize"].as_number() != 100) {
+        plan.args.push_back("--corner-size");
+        plan.args.push_back(num("cornerSize"));
+    }
+    if (s["widescreen"].as_bool()) {
+        plan.args.push_back("--widescreen");
+        plan.args.push_back("16:9");
+    }
+    if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
+    if (s["volume"].is_number() && s["volume"].as_number() < 100) {
+        plan.args.push_back("--volume");
+        plan.args.push_back(num("volume"));
+    }
+    // The same bindings as a PSP game's, by position (the runtime maps east to A, south to B, north to X, west to Y).
+    plan.args.push_back("--keymap");
+    plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
+    plan.args.push_back("--padmap");
+    plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
+    plan.args.push_back(platform::to_utf8(controls_file()));
+    std::error_code ec;
+    fs::create_directories(data, ec);
 }
 
 void Launcher::record_session(std::int64_t seconds) {

@@ -40,6 +40,11 @@ struct CatalogEntry {
     const char *marker_file = "";
     const char *edition = "";
     const char *edition_name = "";
+    // The console the game was made for (game.toml): "psp" (a disc image, an executable the installer prepares) or "3ds"
+    // (a cartridge image the runtime reads in place, and the title's recompiled code as a library). `program_id` is a
+    // 3DS title's id, as hex digits (region.toml).
+    const char *platform = "psp";
+    const char *program_id = "";
 };
 
 const std::vector<CatalogEntry> &catalog();
@@ -90,6 +95,7 @@ public:
         std::optional<Json> game;
         std::string error;
     };
+    // A 3DS cartridge image (.cci, .3ds) is told by its header and title id, and used where it is.
     AddResult add_game(const std::filesystem::path &iso, const Progress &progress);
     // `id` is a disc id (one copy) or a game id (every copy of that game); also deletes what the installer stored.
     void remove_game(const std::string &id);
@@ -100,7 +106,8 @@ public:
     // Replaces the executable decryption this launcher uses (tests; the default is install::builtin_decryptor()).
     void set_decryptor(install::Decryptor decryptor) { decryptor_ = std::move(decryptor); }
 
-    // Developer builds need the prepared executable. Returns false if `path` does not match.
+    // Developer builds need the prepared executable, or for a 3DS game the library of its recompiled code
+    // (<program id>.dll or .so). Returns false if `path` does not match.
     bool set_executable(const std::filesystem::path &path);
 
     // Everything needed to start the game, or why it can't start.
@@ -187,6 +194,9 @@ public:
 private:
     void load();
     void save();
+    AddResult add_cartridge(const std::filesystem::path &file, std::uint64_t title_id, std::uint64_t size, const Progress &progress);
+    void plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const std::filesystem::path &image,
+                         const std::filesystem::path &code, const Json &settings); // mutex_ held
     void apply_settings(const std::string &disc_id, const Json &partial); // mutex_ held; "" = no copy yet
     std::filesystem::path find_executable(const CatalogEntry &entry);
     const CatalogEntry *entry_for(const std::string &disc_id) const;
