@@ -9,6 +9,7 @@
 #include "adhoc_link_aemu.hpp"
 #include "adhoc_sockets.hpp"
 #include "adhocctl.hpp"
+#include "network_diagnostics.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -53,6 +54,7 @@ struct NetState {
         int sent = 0, send_blocked = 0, received = 0, receive_empty = 0;
         std::uint64_t sent_bytes = 0, received_bytes = 0;
     } traffic;
+    SocketDiagnostics socket_diagnostics;
     // Counts one datagram call and prints the summary when a second has passed.
     void note_datagram(char kind, std::uint32_t result, std::uint32_t bytes) {
         if (!net_tracing()) return;

@@ -144,6 +144,17 @@ void AemuLink::run() {
             }
             if (!open_session(session)) {
                 session = nullptr;
+                // Finish requests waiting on this failed login, just as on session loss.
+                // Otherwise a scan/join can stay busy indefinitely and be replayed on a later session.
+                {
+                    std::lock_guard lock(mutex_);
+                    if (!commands_.empty()) {
+                        commands_.clear();
+                        LinkEvent e;
+                        e.kind = LinkEvent::Kind::Error;
+                        events_.push_back(std::move(e));
+                    }
+                }
                 next_attempt = Clock::now() + kRetryInterval;
                 continue;
             }

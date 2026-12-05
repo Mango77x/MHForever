@@ -5,6 +5,7 @@
 #include "hle_net.hpp"
 
 #include <algorithm>
+#include <string_view>
 #include <vector>
 
 namespace mhf::psp::hle {
@@ -53,25 +54,57 @@ bool unavailable(NetState &s, std::uint32_t &error) {
     return false;
 }
 
+// Separate opt-in aggregate diagnostics: never enable packet traces here.
+bool socket_diagnostics_enabled() {
+    static const bool on = [] {
+        const char *value = std::getenv("MHF_NET_DIAGNOSTICS");
+        return value && std::string_view(value) == "1";
+    }();
+    return on;
+}
+
+void report_socket_calls(SocketDiagnostics &diagnostics) {
+    for (const auto protocol : {SocketProtocol::Pdp, SocketProtocol::Ptp}) {
+        const auto &c = diagnostics.counters(protocol);
+        if (!c.calls) continue;
+        std::fprintf(stderr,
+                     "[net diagnostics] %s calls=%llu ok=%llu would_block=%llu timeout=%llu errors=%llu mean_wait_us=%llu max_wait_us=%llu\n",
+                     protocol == SocketProtocol::Pdp ? "PDP" : "PTP",
+                     static_cast<unsigned long long>(c.calls), static_cast<unsigned long long>(c.ok),
+                     static_cast<unsigned long long>(c.would_block), static_cast<unsigned long long>(c.timeout),
+                     static_cast<unsigned long long>(c.errors), static_cast<unsigned long long>(c.elapsed_us / c.calls),
+                     static_cast<unsigned long long>(c.max_us));
+    }
+    diagnostics.reset();
+}
+
 // Tries `attempt` (which returns the call's result, kWouldBlock when it cannot yet) until it answers: at once for a
 // non-blocking call, after `timeout_us` (0: never) with a timeout error for a blocking one.
 // A blocking call that waits for a second is reported (every five seconds after that) with MHF_TRACE_ADHOC, because the
 // normal trace line comes only when the call returns, so a call that never returns would leave nothing in the log.
 template <typename Attempt>
-std::uint32_t wait_for(Runtime &rt, std::uint32_t timeout_us, bool nonblocking, Attempt &&attempt, const char *call = "?", int id = 0) {
+std::uint32_t wait_for(Runtime &rt, SocketProtocol protocol, std::uint32_t timeout_us, bool nonblocking, Attempt &&attempt, const char *call = "?", int id = 0) {
     const std::uint64_t start = rt.kernel().now_us();
+    const auto finish = [&](std::uint32_t result) {
+        if (socket_diagnostics_enabled()) {
+            auto &diagnostics = net_state(rt).socket_diagnostics;
+            if (diagnostics.note(protocol, result, start, rt.kernel().now_us()))
+                report_socket_calls(diagnostics);
+        }
+        return result;
+    };
     std::uint64_t next_report = start + 1000000u;
     for (;;) {
         const std::uint32_t result = attempt();
-        if (result != se::kWouldBlock || nonblocking) return result;
+        if (result != se::kWouldBlock || nonblocking) return finish(result);
         const std::uint64_t now = rt.kernel().now_us();
         if (now >= next_report) {
             if (net_tracing()) std::fprintf(stderr, "[adhoc] %s(%d) has been waiting for %llu ms (timeout %u us)\n", call, id, static_cast<unsigned long long>((now - start) / 1000u), timeout_us);
             next_report = now + 5000000u;
         }
-        if (timeout_us != 0 && now - start >= timeout_us) return se::kTimeout;
+        if (timeout_us != 0 && now - start >= timeout_us) return finish(se::kTimeout);
         rt.kernel().wait(Kernel::WaitType::Delay, 0, now + kPollStepUs);
-        if (rt.kernel().exiting()) return se::kTimeout;
+        if (rt.kernel().exiting()) return finish(se::kTimeout);
     }
 }
 
@@ -127,7 +160,7 @@ void PdpSend(Runtime &rt, Context &ctx) {
     }
     NET_TRACE("sceNetAdhocPdpSend(%d, %zu target(s), port %u, %d bytes)", id, targets.size(), port, length);
     for (const ad::Mac &target : targets) {
-        const std::uint32_t result = wait_for(rt, timeout, nonblocking, [&] {
+        const std::uint32_t result = wait_for(rt, SocketProtocol::Pdp, timeout, nonblocking, [&] {
             return s.sockets->pdp_send(id, target, port, data.data(), static_cast<std::uint32_t>(data.size()));
         }, "sceNetAdhocPdpSend", id);
         s.note_datagram('s', result, static_cast<std::uint32_t>(data.size()));
@@ -156,7 +189,7 @@ void PdpRecv(Runtime &rt, Context &ctx) {
     std::uint32_t length = static_cast<std::uint32_t>(buffer.size());
     ad::Mac source{};
     std::uint16_t port = 0;
-    const std::uint32_t result = wait_for(rt, timeout, nonblocking, [&] {
+    const std::uint32_t result = wait_for(rt, SocketProtocol::Pdp, timeout, nonblocking, [&] {
         length = static_cast<std::uint32_t>(buffer.size());
         return s.sockets->pdp_recv(id, source, port, buffer.data(), length);
     }, "sceNetAdhocPdpRecv", id);
@@ -218,7 +251,7 @@ void PtpConnect(Runtime &rt, Context &ctx) {
     const int id = sarg(ctx, 0);
     std::uint32_t error = 0;
     if (unavailable(s, error)) return ret(ctx, error);
-    const std::uint32_t result = wait_for(rt, arg(ctx, 1), arg(ctx, 2) != 0, [&] { return s.sockets->ptp_connect(id); }, "sceNetAdhocPtpConnect", id);
+    const std::uint32_t result = wait_for(rt, SocketProtocol::Ptp, arg(ctx, 1), arg(ctx, 2) != 0, [&] { return s.sockets->ptp_connect(id); }, "sceNetAdhocPtpConnect", id);
     NET_TRACE("sceNetAdhocPtpConnect(%d) = %08X", id, result);
     ret(ctx, result);
 }
@@ -232,7 +265,7 @@ void PtpAccept(Runtime &rt, Context &ctx) {
     ad::Mac peer{};
     std::uint16_t port = 0;
     std::int64_t accepted = 0;
-    const std::uint32_t result = wait_for(rt, arg(ctx, 3), arg(ctx, 4) != 0, [&] {
+    const std::uint32_t result = wait_for(rt, SocketProtocol::Ptp, arg(ctx, 3), arg(ctx, 4) != 0, [&] {
         accepted = s.sockets->ptp_accept(id, peer, port);
         return accepted > 0 ? 0u : static_cast<std::uint32_t>(accepted);
     }, "sceNetAdhocPtpAccept", id);
@@ -257,7 +290,7 @@ void PtpSend(Runtime &rt, Context &ctx) {
     rt.memory().copy_out(data_address, data);
     std::uint32_t length = static_cast<std::uint32_t>(data.size());
     NET_TRACE("sceNetAdhocPtpSend(%d, %d bytes) entered, timeout %u us, %s", id, wanted, arg(ctx, 3), arg(ctx, 4) != 0 ? "non-blocking" : "blocking");
-    const std::uint32_t result = wait_for(rt, arg(ctx, 3), arg(ctx, 4) != 0, [&] {
+    const std::uint32_t result = wait_for(rt, SocketProtocol::Ptp, arg(ctx, 3), arg(ctx, 4) != 0, [&] {
         length = static_cast<std::uint32_t>(data.size());
         return s.sockets->ptp_send(id, data.data(), length);
     }, "sceNetAdhocPtpSend", id);
@@ -278,7 +311,7 @@ void PtpRecv(Runtime &rt, Context &ctx) {
     if (room <= 0) return ret(ctx, se::kInvalidArg);
     std::vector<std::uint8_t> buffer(std::min<std::size_t>(static_cast<std::size_t>(room), 64 * 1024));
     std::uint32_t length = 0;
-    const std::uint32_t result = wait_for(rt, arg(ctx, 3), arg(ctx, 4) != 0, [&] {
+    const std::uint32_t result = wait_for(rt, SocketProtocol::Ptp, arg(ctx, 3), arg(ctx, 4) != 0, [&] {
         length = static_cast<std::uint32_t>(buffer.size());
         return s.sockets->ptp_recv(id, buffer.data(), length);
     }, "sceNetAdhocPtpRecv", id);
@@ -297,7 +330,7 @@ void PtpFlush(Runtime &rt, Context &ctx) {
     const int id = sarg(ctx, 0);
     std::uint32_t error = 0;
     if (unavailable(s, error)) return ret(ctx, error);
-    ret(ctx, wait_for(rt, arg(ctx, 1), arg(ctx, 2) != 0, [&] { return s.sockets->ptp_flush(id); }, "sceNetAdhocPtpFlush", id));
+    ret(ctx, wait_for(rt, SocketProtocol::Ptp, arg(ctx, 1), arg(ctx, 2) != 0, [&] { return s.sockets->ptp_flush(id); }, "sceNetAdhocPtpFlush", id));
 }
 
 // sceNetAdhocPtpClose(id, unknown)

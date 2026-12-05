@@ -132,7 +132,7 @@ private:
 
     std::vector<Slot> slots_;
     std::vector<std::int32_t> next_, older_slot_, older_next_;
-    std::vector<std::uint8_t> shared_, done_slot_;
+    std::vector<std::uint8_t> done_slot_;
     struct Candidate {
         float distance;
         std::int32_t older, newer;
