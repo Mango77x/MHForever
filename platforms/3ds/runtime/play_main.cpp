@@ -452,10 +452,12 @@ int main(int argc, char** argv) {
             if (quest_hud_on) {
                 const auto before = quest;
                 quest = quest_hud.update(process.memory());
-                if (quest_hud_trace && (before.show != quest.show || before.has_map != quest.has_map || before.map.x != quest.map.x ||
+                if (quest_hud_trace && (before.show != quest.show || before.hud_state != quest.hud_state || before.panel_state != quest.panel_state ||
+                                        (before.still < 4) != (quest.still < 4) || before.has_map != quest.has_map || before.map.x != quest.map.x ||
                                         before.map.y != quest.map.y || before.has_target != quest.has_target || before.target.y != quest.target.y)) {
-                    std::printf("frame %llu: quest HUD %s, map %s at %d,%d, target camera %s at %d,%d\n", static_cast<unsigned long long>(number),
+                    std::printf("frame %llu: quest HUD %s (hud %u, panels %u, %s), map %s at %d,%d, target camera %s at %d,%d\n", static_cast<unsigned long long>(number),
                                 quest.show == mhf::mh4u::QuestHud::Show::Panels ? "panels" : quest.show == mhf::mh4u::QuestHud::Show::Whole ? "whole" : "normal",
+                                quest.hud_state, quest.panel_state, quest.still < 4 ? "updating" : "still",
                                 quest.has_map ? "yes" : "no", quest.map.x, quest.map.y, quest.has_target ? "yes" : "no", quest.target.x, quest.target.y);
                 }
             }
@@ -599,6 +601,10 @@ int main(int argc, char** argv) {
         }
         // MH4U's camera with the mouse: held right button, the mouse's motion turns it as the C-stick does, full speed
         // at --mouse-camera pointer units a frame (12 unless set).
+        // The kick and the target camera are on keys the console does not have (the touch screen's panels give them):
+        // the first time a run shows the quest's panels, a notice says which for 8 s (--no-quest-hud, none).
+        bool hint_given = !quest_hud_on;
+        std::uint64_t hint_until = 0; // the frame the notice goes, 0 none shown
         bool mouse_looking = false;
         double mouse_last_x = 0;
         double mouse_last_y = 0;
@@ -895,6 +901,28 @@ int main(int argc, char** argv) {
                 if (menu.picture(shown_width, shown_height, pixels, width, height, place)) {
                     gl->set_overlay(std::move(pixels), width, height, place[0], place[1], place[2], place[3], 0.55f);
                 }
+            }
+            if (gl != nullptr && !menu.is_open()) {
+                if (!hint_given && quest.show == mhf::mh4u::QuestHud::Show::Panels) {
+                    hint_given = true;
+                    int shown_width = 0;
+                    int shown_height = 0;
+                    host.window_pixel_size(shown_width, shown_height);
+                    std::vector<std::uint32_t> pixels;
+                    int width = 0;
+                    int height = 0;
+                    float place[4] = {};
+                    if (menu.notice("Kick: F or L3", "Target camera: T or R3. Menu: Esc or the guide button.", shown_width, shown_height, pixels,
+                                    width, height, place)) {
+                        gl->set_overlay(std::move(pixels), width, height, place[0], place[1], place[2], place[3], 0.0f);
+                        hint_until = frame_number + 480;
+                    }
+                } else if (hint_until != 0 && frame_number >= hint_until) {
+                    gl->set_overlay({}, 0, 0, 0, 0, 0, 0, 0);
+                    hint_until = 0;
+                }
+            } else if (menu.is_open()) {
+                hint_until = 0; // the menu's picture took its place, and closing it takes everything down
             }
             if (fresh) {
                 if (gl != nullptr) {

@@ -462,4 +462,18 @@ bool PlayMenu::picture(int window_width, int window_height, std::vector<std::uin
     return true;
 }
 
+bool PlayMenu::notice(const std::string& title, const std::string& detail, int window_width, int window_height, std::vector<std::uint32_t>& pixels,
+                      int& width, int& height, float place[4]) {
+    if (window_width <= 0 || window_height <= 0) return false;
+    if (!renderer_) renderer_ = std::make_unique<overlay::MenuRenderer>(font_directory_);
+    width = std::min(window_width, static_cast<int>(std::lround(static_cast<float>(window_height) * 480.0f / 272.0f)));
+    height = static_cast<int>(std::lround(static_cast<float>(width) * 272.0f / 480.0f));
+    if (!renderer_->render_notice(title, detail, width, height, pixels)) return false;
+    place[0] = 1.0f - static_cast<float>(width) / static_cast<float>(window_width); // the card is in the canvas's top right
+    place[1] = 0.0f;
+    place[2] = 1.0f;
+    place[3] = static_cast<float>(height) / static_cast<float>(window_height);
+    return true;
+}
+
 } // namespace mhf::ctr

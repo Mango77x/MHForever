@@ -42,10 +42,22 @@ public:
         PanelRect map{};
         bool has_target{};
         PanelRect target{};
+        // What it was read from, for MHF_QUEST_HUD_TRACE: the HUD's and the panels' states, frames without a panel update.
+        std::uint8_t hud_state{}, panel_state{};
+        std::uint32_t still{};
     };
 
     // Reads the HUD once a frame. Never throws: memory the title has not set up yet reads as "not in a quest".
     State update(const ctr::GuestMemory& memory) {
+        State s = read(memory);
+        s.hud_state = raw_hud_;
+        s.panel_state = raw_panel_;
+        s.still = still_;
+        return s;
+    }
+
+private:
+    State read(const ctr::GuestMemory& memory) {
         State s;
         try {
             const std::uint8_t hud_state = memory.read8(kHud + 0x2a8);
@@ -59,6 +71,8 @@ public:
                 ++still_;
             }
             const bool alive = still_ < kStillFrames;
+            raw_hud_ = hud_state;
+            raw_panel_ = panel_state;
             if (!alive) {
                 // A change of area or a talk stops the panels for a moment; keep what was shown until it lasts.
                 s = still_ < kForgetFrames ? last_ : State{};
@@ -90,6 +104,7 @@ public:
         return s;
     }
 
+public:
     // Asks for a kick: the action bit no button gives, which the pad mixes in at its next update. Call it every frame
     // the key is held.
     static void kick(ctr::GuestMemory& memory) {
@@ -122,6 +137,7 @@ private:
     std::uint32_t last_counter_{};
     std::uint32_t still_{kForgetFrames};
     State last_{};
+    std::uint8_t raw_hud_{}, raw_panel_{};
 };
 
 // The renderer's settings word, which the game reads every frame (sLtRender's mDitherDisplay0/1, mULCDEnableEdit...;
