@@ -46,7 +46,7 @@ using Targets = std::vector<std::uint32_t>;
 
 template <typename Read>
 void scan(const std::string &module, std::uint32_t base, std::uint32_t size,
-          const Imports &imports, const Targets &targets, Read read) {
+          const Imports &imports, const Targets &targets, const Targets &calls, Read read) {
     if ((base & 3u) || static_cast<std::uint64_t>(base) + size > 0x100000000ull)
         throw std::runtime_error("invalid code range");
     for (std::uint64_t off = 0; off + 4u <= size; off += 4u) {
@@ -56,12 +56,20 @@ void scan(const std::string &module, std::uint32_t base, std::uint32_t size,
             if (const auto it = imports.find(*dest); it != imports.end())
                 std::printf("module=%s pc=%08X kind=%s target=%08X import=%s\n",
                     module.c_str(), pc, (word >> 26) == 3u ? "jal" : "j", *dest, it->second.c_str());
+            else if (std::find(calls.begin(), calls.end(), *dest) != calls.end())
+                std::printf("module=%s pc=%08X kind=%s target=%08X candidate-function\n",
+                    module.c_str(), pc, (word >> 26) == 3u ? "jal" : "j", *dest);
         }
         if (off + 8u <= size) {
-            const auto address = adjacent_address(word, read(static_cast<std::uint32_t>(off + 4u)));
+            const auto next = read(static_cast<std::uint32_t>(off + 4u));
+            const auto address = adjacent_address(word, next);
             if (address && std::find(targets.begin(), targets.end(), *address) != targets.end())
                 std::printf("module=%s pc=%08X kind=address-pair target=%08X\n",
                     module.c_str(), pc, *address);
+            const auto access = adjacent_memory_reference(word, next);
+            if (access && std::find(targets.begin(), targets.end(), access->address) != targets.end())
+                std::printf("module=%s pc=%08X kind=%s target=%08X lui_pc=%08X\n",
+                    module.c_str(), pc + 4u, access->store ? "absolute-store" : "absolute-load", access->address, pc);
         }
     }
 }
@@ -77,16 +85,21 @@ std::uint32_t read_le32(const std::vector<std::uint8_t> &bytes, std::uint32_t of
 
 int main(int argc, char **argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: mhfu_progress_xrefs <verified plain fixed ELF> [--overlays <local dir>] [--address <hex>]...\n");
+        std::fprintf(stderr, "usage: mhfu_progress_xrefs <verified plain fixed ELF> [--overlays <local dir>] [--address <hex>]... [--call-target <hex>]...\n");
         return 2;
     }
     try {
         fs::path overlay_dir;
-        Targets targets;
+        Targets targets, calls;
         for (int i = 2; i < argc; ++i) {
             const std::string_view arg(argv[i]);
             if (arg == "--overlays" && i + 1 < argc) overlay_dir = argv[++i];
             else if (arg == "--address" && i + 1 < argc) targets.push_back(number(argv[++i]));
+            else if (arg == "--call-target" && i + 1 < argc) {
+                const auto target = number(argv[++i]);
+                if (target & 3u) throw std::runtime_error("unaligned call target");
+                calls.push_back(target);
+            }
             else throw std::runtime_error("invalid argument");
         }
         const auto elf = psprecomp::Elf32Image::from_file(argv[1]);
@@ -109,7 +122,7 @@ int main(int argc, char **argv) {
             if (section.type != progbits || (section.flags & execute_flag) == 0 || !section.size) continue;
             const auto base = elf.section_runtime_address(section);
             if (!memory.contains(base, section.size)) throw std::runtime_error("ELF code section outside guest memory");
-            scan("executable", base, section.size, imports, targets,
+            scan("executable", base, section.size, imports, targets, calls,
                 [&](std::uint32_t off) { return memory.load32(base + off); });
         }
         if (!overlay_dir.empty()) {
@@ -131,7 +144,7 @@ int main(int argc, char **argv) {
                 const std::string label = "overlay-" + std::to_string(header->overlay_id);
                 const auto begin = static_cast<std::uint32_t>(header->kSize);
                 scan(label, header->load_address + begin, static_cast<std::uint32_t>(bytes.size() - begin),
-                    imports, targets, [&](std::uint32_t off) { return read_le32(bytes, begin + off); });
+                    imports, targets, calls, [&](std::uint32_t off) { return read_le32(bytes, begin + off); });
             }
         }
         return 0;

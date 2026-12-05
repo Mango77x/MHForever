@@ -225,3 +225,58 @@ Correlate the savedata trace and write-watch candidate PCs with local disassembl
 the actual load-complete, save-success, unload and award writer function boundaries. Only after
 that add region-scoped symbols and hook registration. This commit does not claim that these four
 game functions have been located or enable automatic collection.
+
+## EU award-function research (external static evidence)
+
+The [Blacksmith award notes, pinned revision](https://github.com/vallode/mhfu-blacksmith/blob/8a1b6bf3ad25c7e273e21c6b03ab1e64529f43e0/packages/mhfu-extract/docs/awards.md)
+describe EU executable and overlay functions. These are independently documented static candidates,
+not functions confirmed in a running MHForever build. The notes explicitly describe the limits of
+their fixture and dynamic testing. No game code, instruction words, award strings, or assets are copied.
+
+| Candidate (EU 1.01 only) | Module | Address |
+| --- | --- | --- |
+| award bit writer | executable | 0x088551F0 |
+| award bit test | executable | 0x08855278 |
+| general award condition sweep | executable | 0x0887BB48 |
+| title-related checks | executable | 0x088FD170 |
+| additional routine called after granting (semantics unconfirmed) | executable | 0x08858840 |
+| hunter rank (returns zero-based rank per external research) | executable | 0x0884FCB0 |
+| quest cleared test | executable | 0x0884FE80 |
+| capture counter | executable | 0x0884FF38 |
+| hunt counter including captures | executable | 0x0884FF4C |
+| group largest-size getter | executable | 0x0885028C |
+| group smallest nonzero-size getter | executable | 0x08850338 |
+| group hunt counter | executable | 0x08850520 |
+| award population count | game_sub | 0x09C27E38 |
+
+The [rank notes](https://github.com/vallode/mhfu-blacksmith/blob/8a1b6bf3ad25c7e273e21c6b03ab1e64529f43e0/apps/blacksmith/src/lib/hunter-rank.ts)
+also give JP rank candidate 0x0884FBF4. No US equivalent is established. Do not copy a regional delta.
+
+Crucially, the EU pointer slot 0x089CC438 cited by the award research matches the existing
+`mh_game_sys` symbol in MHForever's EU map. External savestate research reports an object at
+0x09999C60 and a persistent hunter block at object +0x4A0 (= 0x0999A100 in that sample).
+This is a better pointer-based lead than a fixed RAM block, but does not prove that the
+object exists, that the character is loaded or which save slot is active. The US and JP maps
+also have their own GameSys pointer symbols; their layout and lifecycle must be checked independently.
+
+The extended scanner accepts explicit `--call-target` parameters for direct J/JAL references
+to game routines. For `--address`, it additionally recognizes adjacent LUI plus integer
+load/store with signed displacement, to find direct accesses to pointer slots.
+Example, after verifying the local executable and overlays against the repository manifests:
+
+```sh
+mhfu_progress_xrefs <plain-EU-executable> --overlays user_data/overlays/ULES01213 \
+  --address 0x089CC438 --address 0x09A01500 \
+  --call-target 0x088551F0 --call-target 0x08855278 \
+  --call-target 0x0887BB48 --call-target 0x08858840 \
+  --call-target 0x088FD170 --call-target 0x0884FCB0 \
+  --call-target 0x0884FE80 --call-target 0x09C27E38
+```
+
+Overlay call targets can be ambiguous because code addresses are reused. The report identifies the
+caller image; it does not prove the target overlay is active. The tool does not trace register
+dataflow, dereference pointers, determine callers reached via JALR, or establish function entry
+boundaries. In particular, do not interpret the award writer as a hook for save success: awarding
+and committing a save are distinct events. Verify the setter's arguments, return convention and
+call sites locally before choosing an observation point after its original code executes. No new
+region symbols or game hooks are registered by this research step.
