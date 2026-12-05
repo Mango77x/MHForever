@@ -313,15 +313,16 @@ int main(int argc, char** argv) {
 
         mhf::host::HostOptions options;
         options.title = "MHForever - 3DS runtime";
-        const bool is_mh4u_eu = image.program_id() == 0x0004000000126100ull; // the only copy whose addresses games/mh4u has
-        if (!is_mh4u_eu) top_aspect = mhf::ctr::kTopAspect;
-        if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), process.pica(), top_aspect);
+        const mhf::mh4u::Addresses* mh4u_at = mhf::mh4u::addresses_for(image.program_id()); // the releases games/mh4u knows
+        const bool is_mh4u = mh4u_at != nullptr;
+        if (!is_mh4u) top_aspect = mhf::ctr::kTopAspect;
+        if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), process.pica(), top_aspect, *mh4u_at);
         mhf::mh4u::FrameRate frame_rate;
-        if (is_mh4u_eu && fps > 60) {
+        if (is_mh4u && fps > 60) {
             process.set_refresh_rate(fps);
             frame_rate.cap = static_cast<float>(fps);
         }
-        if (is_mh4u_eu && !filters_off.empty()) mhf::mh4u::ScreenFilters::without(filters_off).install(code);
+        if (is_mh4u && !filters_off.empty()) mhf::mh4u::ScreenFilters::without(filters_off).install(code, *mh4u_at);
         mhf::ctr::layout_size(layout, options.width, options.height, top_aspect);
         options.scale = scale;
         options.hidden = hidden;
@@ -433,7 +434,7 @@ int main(int argc, char** argv) {
         // Monster Hunter 4 Ultimate's quest HUD (European 1.0 only, whose addresses quest_hud.hpp holds): the map and the
         // target camera beside the top screen while hunting (--no-quest-hud keeps the whole touch screen), the kick and the
         // target camera on keys. MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
-        const bool quest_hud_on = is_mh4u_eu && !no_quest_hud;
+        const bool quest_hud_on = is_mh4u && !no_quest_hud;
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
         mhf::mh4u::QuestHud quest_hud;
         // MH4U's dither pattern and its second eye's picture, off unless --dither or --stereo.
@@ -444,7 +445,7 @@ int main(int argc, char** argv) {
         mhf::mh4u::QuestHud::State quest{};
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
-            if (is_mh4u_eu) {
+            if (is_mh4u) {
                 render_settings.apply(process.memory());
                 if (fps > 60) frame_rate.apply(process.memory());
             }
@@ -575,7 +576,7 @@ int main(int argc, char** argv) {
         // The in-game menu (the drawing on the graphics card only): its fonts are in fonts/ beside this program, as the
         // PSP games' are beside theirs.
         const char* base = SDL_GetBasePath();
-        mhf::ctr::PlayMenu menu(std::filesystem::path(base != nullptr ? base : "") / "fonts", is_mh4u_eu ? "Monster Hunter 4 Ultimate" : "3DS");
+        mhf::ctr::PlayMenu menu(std::filesystem::path(base != nullptr ? base : "") / "fonts", is_mh4u ? "Monster Hunter 4 Ultimate" : "3DS");
         menu.set_bindings(keymap, padmap);
         mhf::ctr::PlaySettings menu_settings;
         bool menu_changed_screens = false; // the menu changed the screens: they go to --controls-file at the end
@@ -664,7 +665,7 @@ int main(int argc, char** argv) {
             process.input.circle_y = -pad.left_y;
             process.input.c_stick_x = pad.right_x;
             process.input.c_stick_y = -pad.right_y;
-            if (is_mh4u_eu && !hidden && !menu.is_open()) {
+            if (is_mh4u && !hidden && !menu.is_open()) {
                 const bool right_held = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
                 if (right_held != mouse_looking) {
                     mouse_looking = right_held;
@@ -733,7 +734,7 @@ int main(int argc, char** argv) {
                 }
             }
             process.input.touching = touching;
-            if (is_mh4u_eu) {
+            if (is_mh4u) {
                 // The kick (F, or a click of the left stick) and the target camera (T, or the right stick), which only
                 // the touch screen's panels give on the console.
                 bool kick = keys != nullptr && keys[SDL_SCANCODE_F];

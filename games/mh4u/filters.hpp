@@ -4,9 +4,9 @@
 // pass is a unit whose virtual render(this, cDraw*) records its draws, and a render that returns at once leaves the
 // picture as the passes before it left it. CodeLibrary::replace puts such a render in place of the chosen ones.
 // Classes, what each pass looks like and where MH4U uses it: MH4UltimateDC's notes (GPL-3.0,
-// docs/research/screen-filters.md, USA 1.3.0); the European 1.0's renders were found through each class's table of
-// virtual functions (slot 12).
+// docs/research/screen-filters.md, USA 1.3.0); each release's renders are in addresses.hpp.
 
+#include "addresses.hpp"
 #include "code_library.hpp"
 #include "recomp_abi.hpp"
 
@@ -34,14 +34,16 @@ struct ScreenFilters {
         return f;
     }
 
-    void install(ctr::CodeLibrary& code) const {
-        if (!bloom) code.replace(0x002bc128, &skip);          // uBloomFilter::render (USA 1.3.0: 0x002bc238)
-        if (!depth_of_field) code.replace(0x001b0794, &skip); // uDOFFilter (0x001b0890)
-        if (!depth_of_field) code.replace(0x002bd42c, &skip); // uBokehFilter (0x002bd53c)
-        if (!motion_blur) code.replace(0x002d3058, &skip);    // uMultiBlurFilter (0x002d3168)
-        if (!motion_blur) code.replace(0x003b06f4, &skip);    // uMotionBlurFilter, unused by MH4U (0x003b0804)
-        if (!radial_blur) code.replace(0x003b2828, &skip);    // uRadialBlurFilter and uMhRadialBlurFilter (0x003b2938)
-        if (!haze) code.replace(0x0025642c, &skip);           // uHazeFilter and uMhHazeFilter (0x0025655c)
+    // USA 1.3.0's renders, from MH4UltimateDC: bloom 0x002bc238, DOF 0x001b0890, bokeh 0x002bd53c, multi blur 0x002d3168,
+    // motion blur 0x003b0804, radial blur 0x003b2938, haze 0x0025655c.
+    void install(ctr::CodeLibrary& code, const Addresses& at) const {
+        if (!bloom) code.replace(at.bloom, &skip);
+        if (!depth_of_field) code.replace(at.dof, &skip);
+        if (!depth_of_field) code.replace(at.bokeh, &skip);
+        if (!motion_blur) code.replace(at.multi_blur, &skip);
+        if (!motion_blur) code.replace(at.motion_blur, &skip);
+        if (!radial_blur) code.replace(at.radial_blur, &skip);
+        if (!haze) code.replace(at.haze, &skip);
     }
 
 private:
