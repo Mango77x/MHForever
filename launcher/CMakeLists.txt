@@ -8,6 +8,8 @@ include(GNUInstallDirs)
 set(MHF_LAUNCHER_UI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 set(_ui_html ${MHF_LAUNCHER_UI_DIR}/dist/index.html)
 file(GLOB_RECURSE _ui_sources CONFIGURE_DEPENDS ${MHF_LAUNCHER_UI_DIR}/src/*)
+# Game-specific plaintext progress reader imported by the launcher UI.
+list(APPEND _ui_sources ${CMAKE_CURRENT_SOURCE_DIR}/../games/mhfu/tools/plaintextProgress.ts)
 find_program(MHF_NPM NAMES npm npm.cmd)
 if(MHF_NPM)
     add_custom_command(
@@ -129,6 +131,15 @@ file(CONFIGURE OUTPUT ${_catalog} CONTENT "${_catalog_text}")
 # ------------------------------------------------------------------ executable
 add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/ppsspp_prx ${CMAKE_BINARY_DIR}/third_party/ppsspp_prx)
 
+# Prepared launcher-side adapter for authenticated game progress messages.
+# Kept independent of the GUI so synthetic loopback tests need no game data.
+add_library(mhf_launcher_progress STATIC native/progress_session.cpp
+    ${PROJECT_SOURCE_DIR}/games/mhfu/host/hunter_progress.cpp
+    ${PROJECT_SOURCE_DIR}/games/mhfu/host/hunter_progress_wire.cpp)
+target_include_directories(mhf_launcher_progress PUBLIC native ${PROJECT_SOURCE_DIR}/games/mhfu/host)
+target_link_libraries(mhf_launcher_progress PUBLIC mhf_link)
+mhf_target_warnings(mhf_launcher_progress)
+
 add_executable(mhf_launcher
     native/main.cpp
     native/cli.cpp
@@ -147,7 +158,7 @@ add_executable(mhf_launcher
     ${_icon_cpp}
 )
 target_include_directories(mhf_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_psp_tools mhf_webview mhf_prx mhf_texture_pack)
+target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_psp_tools mhf_webview mhf_prx mhf_texture_pack mhf_launcher_progress)
 target_compile_definitions(mhf_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
 if(UNIX AND NOT APPLE)
     # Linux: the window is MHForever-window, started by MHForever (native/starter_linux.cpp), which links no WebKitGTK and
@@ -251,6 +262,12 @@ endif()
 
 # ------------------------------------------------------------------ tests
 if(MHF_BUILD_TESTS)
+    add_executable(test_progress_session tests/test_progress_session.cpp native/json.cpp)
+    target_include_directories(test_progress_session PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_progress_session PRIVATE mhf_launcher_progress)
+    mhf_target_warnings(test_progress_session)
+    add_test(NAME launcher_progress_session COMMAND test_progress_session)
+
     add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/json.cpp native/hash.cpp
                                  native/platform.cpp native/updater.cpp native/install/data_dir.cpp
                                  native/install/executable_preparation.cpp native/install/installer.cpp

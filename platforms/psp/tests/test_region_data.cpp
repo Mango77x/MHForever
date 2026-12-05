@@ -162,5 +162,62 @@ int main() {
     call.kind = InstructionPatch::Kind::Call;
     MHF_CHECK(patch_mismatch(andi, call).empty() && patch_mismatch(lw, call).empty() && patch_mismatch(bne, call).empty());
 
+    // A post-JAL observer is tied to one call and its exact expected target.
+    using namespace mhf::psp::recomp;
+    write(patched, "[patches]\nobserve = \"executable 0x08000000 after-call 0x08000100\"\n");
+    const auto observers = region_patches(patched);
+    MHF_CHECK(observers.size() == 1);
+    if (observers.size() == 1) {
+        const auto &observer = observers[0].patch;
+        MHF_CHECK(observer.kind == InstructionPatch::Kind::AfterCall && observer.expected_target == 0x08000100u);
+        const auto jal = psprecomp::decode_allegrex(0x0e000040u);
+        MHF_CHECK(patch_mismatch(jal, observer, 0x08000000u).empty());
+        MHF_CHECK(!patch_mismatch(psprecomp::decode_allegrex(0x0e000044u), observer, 0x08000000u).empty());
+        MHF_CHECK(!patch_mismatch(jal, observer, 0x18000000u).empty());
+        MHF_CHECK(!patch_mismatch(andi, observer, 0x08000000u).empty());
+        psprecomp::GuestMemory memory;
+        constexpr std::uint32_t caller = 0x08000000u, callee = 0x08000100u;
+        memory.store32(caller, 0x0e000040u); // synthetic JAL
+        memory.store32(caller + 4u, 0x24840001u); // addiu a0, a0, 1 in delay slot
+        memory.store32(caller + 8u, 0x03e00008u);
+        memory.store32(caller + 12u, 0u);
+        memory.store32(callee, 0x03e00008u);
+        memory.store32(callee + 4u, 0u);
+        ProgramInput input;
+        input.memory = &memory;
+        input.code = {{caller, caller + 16u}, {callee, callee + 8u}};
+        input.extra_entries = {caller};
+        input.patches[caller] = observer;
+        EmitOptions options;
+        options.program_name = "observer_test";
+        options.entry = caller;
+        options.parts = 1;
+        options.code_start = caller;
+        options.code_end = callee + 8u;
+        emit_program(input, analyze(input), options, out);
+        const auto emitted = read(out / "observer_test_part0.cpp");
+        const auto call_at = emitted.find("f_08000100(rt, ctx);");
+        const auto check_at = emitted.find("if (ctx.gpr[31] != 0x08000008u) goto RETURN_MISMATCH;");
+        const auto observe_at = emitted.find("abi::find_hook(rt, \"observe\")");
+        const auto continuation_at = emitted.find("goto L_08000008;", observe_at);
+        MHF_CHECK(call_at != std::string::npos && check_at != std::string::npos &&
+                  observe_at != std::string::npos && continuation_at != std::string::npos);
+        MHF_CHECK(call_at < check_at && check_at < observe_at && observe_at < continuation_at);
+        // No interpreter pre-instruction hook entry for an AOT-only observer.
+        MHF_CHECK(!contains(read(out / "observer_test_table.cpp"), "\"observe\""));
+    }
+    for (const char *target : {"", "0x0", "0x08000102", "0x100000000", "0x08000100 extra", "0x08000100junk"}) {
+        write(patched, std::string("[patches]\nbad = \"executable 0x08000000 after-call ") + target + "\"\n");
+        bool rejected = false;
+        try { (void)region_patches(patched); } catch (const std::invalid_argument &) { rejected = true; }
+        MHF_CHECK(rejected);
+    }
+    for (const char *site : {"0x0", "0x08000002", "0x108000000", "0x08000000junk"}) {
+        write(patched, std::string("[patches]\nbad = \"executable ") + site + " after-call 0x08000100\"\n");
+        bool rejected = false;
+        try { (void)region_patches(patched); } catch (const std::invalid_argument &) { rejected = true; }
+        MHF_CHECK(rejected);
+    }
+
     return mhf::test::finish("region_data");
 }

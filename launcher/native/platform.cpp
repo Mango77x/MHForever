@@ -222,7 +222,34 @@ void show_error(const std::string &title, const std::string &message) {
 }
 
 std::optional<Process> Process::start(const fs::path &program, const std::vector<std::string> &args, const fs::path &cwd,
-                                      const fs::path &log_file, std::string &error) {
+                                      const fs::path &log_file, std::string &error, std::optional<std::string> progress_link) {
+    // Build a private Unicode environment block without changing the launcher's environment.
+    std::vector<wchar_t> child_env;
+    if (progress_link) {
+        constexpr wchar_t key[] = L"MHF_PROGRESS_LINK=";
+        constexpr int key_length = static_cast<int>(sizeof(key) / sizeof(key[0]) - 1);
+        wchar_t *block = GetEnvironmentStringsW();
+        if (!block) { error = "Could not read the process environment."; return std::nullopt; }
+        std::vector<std::wstring> entries;
+        for (const wchar_t *p = block; *p;) {
+            std::wstring entry(p);
+            p += entry.size() + 1;
+            if (entry.size() >= static_cast<std::size_t>(key_length) &&
+                CompareStringOrdinal(entry.data(), key_length, key, key_length, TRUE) == CSTR_EQUAL) continue;
+            entries.push_back(std::move(entry));
+        }
+        FreeEnvironmentStringsW(block);
+        if (!progress_link->empty()) entries.emplace_back(std::wstring(key) + widen(*progress_link));
+        std::sort(entries.begin(), entries.end(), [](const auto &a, const auto &b) {
+            return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+        });
+        for (const auto &entry : entries) {
+            child_env.insert(child_env.end(), entry.begin(), entry.end());
+            child_env.push_back(L'\0');
+        }
+        if (child_env.empty()) child_env.push_back(L'\0');
+        child_env.push_back(L'\0');
+    }
     std::wstring cmd = quote(program.wstring());
     for (const auto &a : args) cmd += L" " + quote(widen(a));
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
@@ -237,8 +264,9 @@ std::optional<Process> Process::start(const fs::path &program, const std::vector
         si.hStdError = log;
     }
     PROCESS_INFORMATION pi{};
-    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, log != INVALID_HANDLE_VALUE, CREATE_NO_WINDOW,
-                                   nullptr, cwd.wstring().c_str(), &si, &pi);
+    const DWORD flags = CREATE_NO_WINDOW | (progress_link ? CREATE_UNICODE_ENVIRONMENT : 0);
+    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, log != INVALID_HANDLE_VALUE, flags,
+                                   progress_link ? child_env.data() : nullptr, cwd.wstring().c_str(), &si, &pi);
     if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
     if (!ok) {
         error = "Windows could not start " + to_utf8(program.filename()) + " (error " + std::to_string(GetLastError()) + ").";
@@ -417,7 +445,7 @@ void show_error(const std::string &title, const std::string &message) {
 #endif
 
 std::optional<Process> Process::start(const fs::path &program, const std::vector<std::string> &args, const fs::path &cwd,
-                                      const fs::path &log_file, std::string &error) {
+                                      const fs::path &log_file, std::string &error, std::optional<std::string> progress_link) {
     // The child changes to `cwd` before it starts the program, so a relative program must be resolved here.
     std::error_code ec;
     const fs::path absolute = fs::absolute(program, ec);
@@ -453,6 +481,12 @@ std::optional<Process> Process::start(const fs::path &program, const std::vector
         } else {
             env_store.push_back(entry);
         }
+    }
+    if (progress_link) {
+        env_store.erase(std::remove_if(env_store.begin(), env_store.end(), [](const std::string &entry) {
+            return entry.starts_with("MHF_PROGRESS_LINK=");
+        }), env_store.end());
+        if (!progress_link->empty()) env_store.push_back("MHF_PROGRESS_LINK=" + *progress_link);
     }
     std::vector<char *> envp;
     for (auto &e : env_store) envp.push_back(e.data());

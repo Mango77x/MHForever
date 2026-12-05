@@ -6,6 +6,7 @@
 #include "launcher.hpp"
 #include "platform.hpp"
 #include "probe.hpp"
+#include "progress_session.hpp"
 #include "updater.hpp"
 
 #include "webview/webview.h"
@@ -20,6 +21,8 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <exception>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -531,11 +534,20 @@ void on_play(const char *id, const Json &args) {
             g_app.busy = false;
         };
         phase("checking");
-        auto plan = g_app.launcher->plan_launch(game);
+        const char *opt_in = std::getenv("MHF_EXPERIMENTAL_PROGRESS");
+        auto plan = g_app.launcher->plan_launch(game, opt_in && std::string_view(opt_in) == "1");
         if (!plan.error.empty()) return fail(plan.error);
         std::this_thread::sleep_for(std::chrono::milliseconds(350)); // let the step animate
         std::string error;
-        auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error);
+        // Opt-in plumbing only: no game memory collection is enabled. Never pass the token in argv.
+        std::unique_ptr<mhf::link::Server> progress_server;
+        if (plan.experimental_progress_candidate) {
+            try { progress_server = mhf::link::Server::start(); }
+            catch (const std::exception &) { /* optional progress must not prevent launch */ }
+        }
+        const std::string address = progress_server ? progress_server->address() : std::string{};
+        auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error, address);
+        std::unique_ptr<mhf::launcher::ProgressSession> progress_session;
         if (!process) return fail(error);
         phase("starting");
         const auto started = std::chrono::steady_clock::now();
@@ -546,6 +558,17 @@ void on_play(const char *id, const Json &args) {
             if (auto exited = process->poll()) {
                 code = *exited;
                 break;
+            }
+            if (progress_server) {
+                if (auto peer = progress_server->accept(0)) {
+                    progress_session = std::make_unique<mhf::launcher::ProgressSession>(std::move(peer),
+                        "ULES01213", mhf::mhfu::progress::Layout::Eu101Candidate);
+                    progress_server.reset(); // one authenticated connection per launch
+                }
+            }
+            if (progress_session) {
+                if (auto event = progress_session->poll()) g_app.emit(*event);
+                if (!progress_session->open()) progress_session.reset();
             }
             // What the player changes in the game's menu (the room, the server) reaches the UI while they play: friends
             // see where they are.
@@ -571,6 +594,8 @@ void on_play(const char *id, const Json &args) {
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
+        if (progress_session) g_app.emit(progress_session->close());
+        progress_server.reset();
         if (running) show_launcher(true);
         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
         if (code != 0 && seconds < 10) {

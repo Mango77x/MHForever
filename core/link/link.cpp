@@ -95,6 +95,17 @@ struct Connection::Impl {
 Connection::Connection(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Connection::~Connection() = default;
 
+bool Connection::set_send_timeout(int timeout_ms) {
+    if (!open_ || timeout_ms <= 0) return false;
+#if defined(_WIN32)
+    const DWORD value = static_cast<DWORD>(timeout_ms);
+#else
+    const timeval value{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
+#endif
+    return ::setsockopt(impl_->socket, SOL_SOCKET, SO_SNDTIMEO,
+                        reinterpret_cast<const char *>(&value), sizeof value) == 0;
+}
+
 bool Connection::send(const std::string &line) {
     if (!open_ || line.empty() || line.size() > kMaxLine || line.find('\n') != std::string::npos) return false;
     std::lock_guard lock(impl_->send_mutex);

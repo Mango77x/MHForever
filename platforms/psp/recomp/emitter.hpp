@@ -42,7 +42,7 @@ std::filesystem::path emit_region_data(const std::string &program_name, const Re
                                        const std::filesystem::path &out_dir);
 
 // One [patches] entry of a region map: `name = "<module> <address> immediate <value>"`, `"<module> <address> never"` or
-// `"<module> <address> call"`, where <module> is "executable" or an overlay's file name ("lobby_task.ovl"). Overlays
+// `"<module> <address> call"` or `"<module> <address> after-call <target>"` (AOT only), where <module> is "executable" or an overlay's file name ("lobby_task.ovl"). Overlays
 // share addresses, so the module says which one the address is in.
 struct RegionPatch {
     std::string module;
@@ -66,7 +66,9 @@ std::vector<RegionGuard> region_guards(const std::filesystem::path &symbols);
 // Empty when `patch` can be applied to `d`; otherwise why not. Immediate: an ALU instruction with an immediate operand
 // (addiu, slti, sltiu, andi, ori, xori). Never: a conditional branch that does not link and is not always taken. Call:
 // any instruction (the caller also refuses one in a delay slot, where the call would not run).
-std::string patch_mismatch(const psprecomp::DecodedInstruction &d, const InstructionPatch &patch);
+// AfterCall: a direct JAL to the exact expected guest destination; the caller checks delay slots and guards.
+std::string patch_mismatch(const psprecomp::DecodedInstruction &d, const InstructionPatch &patch,
+                           std::uint32_t pc = 0u);
 
 struct EmitResult {
     std::vector<std::filesystem::path> files;

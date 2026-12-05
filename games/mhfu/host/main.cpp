@@ -19,6 +19,7 @@
 // (launcher/native/install/); developer builds can also point --exe at a file that matches region.toml's dev_executable.
 
 #include "gathering.hpp"
+#include "progress_publisher.hpp"
 #include "gathering_game_art.hpp"
 #include "texture_pack.hpp"
 #include "mhf/psp/abi.hpp"
@@ -270,6 +271,12 @@ void skip_intro(Runtime &rt) {
         }
         memory.store32(first, memory.load32(title));
     }
+}
+
+// Opt-in local research observer: the AOT call edge has returned normally.
+// Do not infer success, character identity or arguments from the post-call context.
+void on_progress_award_return(Runtime &, Context &ctx) {
+    std::fprintf(stderr, "[award-return] ra=%08X\n", ctx.gpr[31]);
 }
 
 // Hook on mh_overlay_prepare(image, size): the overlay image (header included) is already in guest memory and its
@@ -1128,6 +1135,11 @@ int main(int argc, char **argv) {
             runtime.add_overlay(*programs[i]);
         }
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
+        if (const char *trace = std::getenv("MHF_TRACE_AWARD_RETURN");
+            trace && std::string_view(trace) == "1" && !kFucomplete &&
+            disc_product_code(options.disc_image) == "ULES01213") {
+            runtime.register_hook("mh_progress_award_return", &on_progress_award_return);
+        }
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
         g_fast_supply_box = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
@@ -1368,6 +1380,20 @@ int main(int argc, char **argv) {
         if (window) std::fprintf(stderr, "[mhfu] built without the SDL frontend; running headless\n");
         if (extra) runtime.kernel_host_poll(extra);
 #endif
+        // Experimental connection smoke path only. No snapshot or guest memory access occurs.
+        // Authentication runs before gameplay; subsequent sends use a bounded I/O worker.
+        std::optional<mhf::mhfu::progress::AsyncPublisher> progress_publisher;
+        if (const char *address = std::getenv(mhf::mhfu::progress::progress_environment);
+            address && !kFucomplete && disc_product_code(options.disc_image) == "ULES01213") {
+            {
+                try {
+                    if (auto peer = mhf::link::connect(address)) {
+                        progress_publisher.emplace(std::move(peer));
+                        if (!progress_publisher->clear()) progress_publisher.reset();
+                    }
+                } catch (const std::exception &) { progress_publisher.reset(); }
+            }
+        }
         return runtime.run(*programs[0], "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN");
     } catch (const std::exception &e) {
         std::fprintf(stderr, "error: %s\n", e.what());

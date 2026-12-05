@@ -13,8 +13,10 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mhf::psp::hle {
@@ -545,6 +547,26 @@ void save_action(Runtime &rt, Action a) {
     }
 }
 
+// Developer-only call-site evidence. Do not log request strings, buffers,
+// keys or contents. The return address is a guest value; RA-8 is only a
+// candidate call site (tail calls/indirect calls need local disassembly).
+void trace_savedata_call(Runtime &rt, const Context &ctx, const char *phase, bool result_ready) {
+    static const bool enabled = [] {
+        const char *value = std::getenv("MHF_TRACE_SAVEDATA_CALLS");
+        return value && std::string_view(value) == "1";
+    }();
+    if (!enabled) return;
+    const auto &mem = rt.memory();
+    const auto params = g_savedata.params;
+    if (!params || !mem.contains(params, 0x80u) || mem.load32(params) < 0x80u) return;
+    const auto ra = ctx.gpr[31];
+    const auto site = ra >= 8u && (ra & 3u) == 0 ? ra - 8u : 0u;
+    std::fprintf(stderr, "[savedata-call] phase=%s ra=%08X candidate=%08X mode=%u status=%u size=%u",
+        phase, ra, site, mem.load32(params + 0x30u), g_savedata.status, mem.load32(params + 0x7cu));
+    if (result_ready) std::fprintf(stderr, " result=%08X", mem.load32(params + kResultOffset));
+    std::fprintf(stderr, "\n");
+}
+
 void SavedataInitStart(Runtime &rt, Context &ctx) {
     if (g_savedata.status != kNone) {
         ret(ctx, kErrorBusy);
@@ -552,6 +574,7 @@ void SavedataInitStart(Runtime &rt, Context &ctx) {
     }
     g_savedata.params = arg(ctx, 0);
     g_savedata.status = kInit;
+    trace_savedata_call(rt, ctx, "init", false);
     g_save = {};
     SavedataPlan plan = interactive(rt) ? savedata_plan(rt, g_savedata.params) : SavedataPlan{};
     const bool missing = plan.ui == SavedataPlan::Ui::Confirm && plan.action != SavedataPlan::Action::Save &&
@@ -584,6 +607,7 @@ void SavedataInitStart(Runtime &rt, Context &ctx) {
 }
 
 void SavedataUpdate(Runtime &rt, Context &ctx) {
+    const auto before = g_savedata.status;
     if (g_savedata.status == kInit || g_savedata.status == kRunning) {
         if (g_save.step == SaveState::Step::Idle) {
             g_savedata.status = kFinished;
@@ -595,10 +619,13 @@ void SavedataUpdate(Runtime &rt, Context &ctx) {
             }
         }
     }
+    if (before != kFinished && g_savedata.status == kFinished)
+        trace_savedata_call(rt, ctx, "finished", true);
     ret(ctx, 0);
 }
 void SavedataGetStatus(Runtime &, Context &ctx) { ret(ctx, get_status(g_savedata)); }
-void SavedataShutdownStart(Runtime &, Context &ctx) {
+void SavedataShutdownStart(Runtime &rt, Context &ctx) {
+    trace_savedata_call(rt, ctx, "shutdown", g_savedata.status == kFinished);
     if (g_save.step != SaveState::Step::Idle) close_view();
     g_save.step = SaveState::Step::Idle;
     g_savedata.status = kShutdown;

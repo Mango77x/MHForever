@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -241,6 +242,15 @@ private:
             out_ << "    ctx.set_gpr(31, " << hex32(after) << "u);\n" << slot_code
                  << "    " << call_expression(target) << ";\n";
             return_check(31u, after);
+            // Observation belongs to this call edge, not to the continuation label:
+            // a branch into that label and a nonlocal return must not fire it.
+            if (const auto *patch = patch_at(pc);
+                patch && patch->kind == InstructionPatch::Kind::AfterCall) {
+                if (patch->expected_target != target)
+                    throw std::invalid_argument("after-call target mismatch");
+                out_ << "    { const HookFunction hook = abi::find_hook(rt, \"" << cpp_escape(patch->name)
+                     << "\");\n      if (hook != nullptr) hook(rt, ctx); }\n";
+            }
             goto_or_tail(after, "    ");
             return;
         }
@@ -537,8 +547,19 @@ std::vector<RegionPatch> region_patches(const std::filesystem::path &symbols) {
             p.patch.kind = InstructionPatch::Kind::Never;
         } else if (kind == "call" && immediate.empty()) {
             p.patch.kind = InstructionPatch::Kind::Call;
+        } else if (kind == "after-call" && immediate.rfind("0x", 0) == 0 && extra.empty()) {
+            const auto strict_address = [&](const std::string &text) {
+                std::uint32_t value{};
+                const auto [end, error] = std::from_chars(text.data() + 2, text.data() + text.size(), value, 16);
+                if (error != std::errc{} || end != text.data() + text.size() || value == 0u || (value & 3u))
+                    fail("after-call addresses must be aligned nonzero 32-bit hexadecimal values");
+                return value;
+            };
+            p.address = strict_address(address);
+            p.patch.kind = InstructionPatch::Kind::AfterCall;
+            p.patch.expected_target = strict_address(immediate);
         } else {
-            fail("the kind is \"immediate <value>\", \"never\" or \"call\"");
+            fail("the kind is \"immediate <value>\", \"never\", \"call\" or \"after-call <target>\"");
         }
         result.push_back(std::move(p));
     }
@@ -568,7 +589,7 @@ std::vector<RegionGuard> region_guards(const std::filesystem::path &symbols) {
     return result;
 }
 
-std::string patch_mismatch(const DecodedInstruction &d, const InstructionPatch &patch) {
+std::string patch_mismatch(const DecodedInstruction &d, const InstructionPatch &patch, std::uint32_t pc) {
     switch (patch.kind) {
     case InstructionPatch::Kind::Immediate:
         switch (d.kind) {
@@ -590,6 +611,11 @@ std::string patch_mismatch(const DecodedInstruction &d, const InstructionPatch &
         }
     case InstructionPatch::Kind::Call:
         return {}; // any instruction, but not in a delay slot (main.cpp checks the one before it)
+    case InstructionPatch::Kind::AfterCall:
+        if (d.kind != OpcodeKind::Jal) return "after-call requires a direct JAL";
+        if ((((pc + 4u) & 0xF0000000u) | (d.target << 2u)) != patch.expected_target)
+            return "after-call target does not match the declared destination";
+        return {};
     }
     return "unknown patch kind";
 }
