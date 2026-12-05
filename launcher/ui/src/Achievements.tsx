@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { selectedGame, type State } from './bridge';
 import { CheckIcon } from './icons';
 import { filterMilestones, launcherMilestones, milestoneSummary, type Milestone, type MilestoneFilter } from './achievementModel';
+import { NativeAwards } from './NativeAwards';
 import './achievements.css';
 
 export function TrophyIcon({ size = 22 }: { size?: number }) {
@@ -36,11 +37,7 @@ export function Achievements({ state }: { state: State }) {
         <h2>Achievements</h2>
         <p>Track local progress. No online account or external service is required.</p>
       </div>
-      <section className="achievement-panel" aria-labelledby="guild-awards-title">
-        <h3 id="guild-awards-title">In-game awards</h3>
-        <p>{game ? game.title + ' · ' + game.discId : 'No supported game selected.'}</p>
-        <p className="muted">Guild Card awards are not available yet. Game-specific save or runtime support is required before actual awards can be shown.</p>
-      </section>
+      <NativeAwards key={game ? game.discId + game.version : "none"} game={game} />
       <section className="achievement-panel" aria-labelledby="launcher-milestones-title">
         <h3 id="launcher-milestones-title">Launcher milestones</h3>
         <p className="muted">These milestones use local play-time and session totals across all games, not a character's in-game progress.</p>
