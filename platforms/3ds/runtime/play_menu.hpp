@@ -30,6 +30,15 @@ public:
     ~PlayMenu();
 
     [[nodiscard]] bool is_open() const { return open_; }
+    // The bindings the Controls section shows and changes (the host gets them at once).
+    void set_bindings(const host::KeyBindings& keys, const host::PadBindings& pad) {
+        keys_ = keys;
+        pad_bindings_ = pad;
+    }
+    [[nodiscard]] const host::KeyBindings& keys() const { return keys_; }
+    [[nodiscard]] const host::PadBindings& pad() const { return pad_bindings_; }
+    // Whether the player changed a binding in the Controls section since the game started.
+    [[nodiscard]] bool bindings_changed() const { return bindings_changed_; }
     // Puts the menu up showing `settings`. Buttons held now do nothing in it until let go.
     void open(const PlaySettings& settings);
 
@@ -45,9 +54,13 @@ public:
 private:
     void rebuild(const PlaySettings& settings);
     void handle(const overlay::Menu::Event& event, PlaySettings& settings, Outcome& outcome);
+    void handle_capture(host::SdlHost& host, const PlaySettings& settings);
+    void end_capture(host::SdlHost& host, const PlaySettings& settings);
 
     std::filesystem::path font_directory_;
     std::string game_;
+    host::KeyBindings keys_;
+    host::PadBindings pad_bindings_;
     overlay::Menu menu_;
     std::unique_ptr<overlay::MenuRenderer> renderer_;
     overlay::MenuLayout layout_;
@@ -56,6 +69,9 @@ private:
     int shown_width_ = 0, shown_height_ = 0;
     float place_[4] = {0, 0, 1, 1};
     bool open_ = false;
+    int capture_id_ = 0;          // a Controls row waiting for a key or a button, 0 none
+    bool start_capture_ = false;  // step() turns the host's capture on
+    bool bindings_changed_ = false;
     bool confirming_quit_ = false;
     bool pad_used_ = false;
     int dragging_ = -1;

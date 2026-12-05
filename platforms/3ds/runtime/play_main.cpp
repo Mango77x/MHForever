@@ -14,6 +14,8 @@
 // corner layouts and the quest HUD's panels (100 by default). --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
 // Esc or a controller's guide button opens the in-game menu over the paused game (play_menu.hpp); P pauses without it.
 // --controls-file <file> is where the screens chosen in that menu are written when it changed them, for the launcher.
+// --keymap and --padmap take the launcher's bindings (core/host/keymap.hpp, padmap.hpp), by position: east is A, south
+// B, north X, west Y, and the analog stick the Circle Pad. F, T, P, Esc and F9 to F11 stay where they are.
 // --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
 // and to compare pictures and sound: --wav keeps the sound in a file, --cushion sets how many milliseconds of sound wait
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
@@ -189,6 +191,8 @@ int main(int argc, char** argv) {
     int corner_size = 100;   // --corner-size: the small screen and the quest HUD's panels, in percent of their default size
     bool fullscreen = false; // --fullscreen: start in borderless fullscreen (F11 goes back)
     std::string controls_file; // --controls-file: where the in-game menu's choices go for the launcher
+    mhf::host::KeyBindings keymap;  // --keymap
+    mhf::host::PadBindings padmap;  // --padmap
     bool software = false;
     bool hidden = false;
     bool paced = true;
@@ -227,6 +231,10 @@ int main(int argc, char** argv) {
             fullscreen = true;
         } else if (arg == "--controls-file" && i + 1 < argc) {
             controls_file = argv[++i];
+        } else if (arg == "--keymap" && i + 1 < argc) {
+            keymap = mhf::host::parse_keymap(argv[++i]);
+        } else if (arg == "--padmap" && i + 1 < argc) {
+            padmap = mhf::host::parse_padmap(argv[++i]);
         } else if (arg == "--software") {
             software = true;
         } else if (arg == "--hidden") {
@@ -320,6 +328,8 @@ int main(int argc, char** argv) {
             return 1;
         }
         host.set_mouse_events(true);
+        host.set_keymap(keymap);
+        host.set_padmap(padmap);
         if (fullscreen && !hidden) host.toggle_fullscreen();
         // What is drawn, unless --render says: enough for the top screen to fill the display the window is on, so that
         // fullscreen is as sharp as the window (a smaller window shows the picture scaled down), never less than --scale.
@@ -562,6 +572,7 @@ int main(int argc, char** argv) {
         // PSP games' are beside theirs.
         const char* base = SDL_GetBasePath();
         mhf::ctr::PlayMenu menu(std::filesystem::path(base != nullptr ? base : "") / "fonts", is_mh4u_eu ? "Monster Hunter 4 Ultimate" : "3DS");
+        menu.set_bindings(keymap, padmap);
         mhf::ctr::PlaySettings menu_settings;
         bool menu_changed_screens = false; // the menu changed the screens: they go to --controls-file at the end
         bool guide_held = false;
@@ -889,10 +900,16 @@ int main(int argc, char** argv) {
             }
         }
         // What the in-game menu changed, for the launcher to keep (it reads the file when the game ends).
-        if (menu_changed_screens && !controls_file.empty()) {
+        if ((menu_changed_screens || menu.bindings_changed()) && !controls_file.empty()) {
             std::ofstream out(controls_file, std::ios::binary | std::ios::trunc);
-            out << "option.screenLayout=" << mhf::ctr::layout_name(layout) << "\n";
-            out << "option.cornerSize=" << corner_size << "\n";
+            if (menu_changed_screens) {
+                out << "option.screenLayout=" << mhf::ctr::layout_name(layout) << "\n";
+                out << "option.cornerSize=" << corner_size << "\n";
+            }
+            if (menu.bindings_changed()) {
+                out << "keymap=" << mhf::host::format_keymap(menu.keys()) << "\n";
+                out << "padmap=" << mhf::host::format_padmap(menu.pad()) << "\n";
+            }
         }
         if (!wav.empty()) {
             write_wav(wav, kept_sound);

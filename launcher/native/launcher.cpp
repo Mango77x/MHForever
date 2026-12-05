@@ -2100,6 +2100,11 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("16:9");
     }
     if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
+    // The same bindings as a PSP game's, by position (the runtime maps east to A, south to B, north to X, west to Y).
+    plan.args.push_back("--keymap");
+    plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
+    plan.args.push_back("--padmap");
+    plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
     // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
     plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
     plan.args.push_back(platform::to_utf8(controls_file()));

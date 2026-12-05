@@ -6,6 +6,8 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <iterator>
+#include <string_view>
 #include <utility>
 
 namespace mhf::ctr {
@@ -14,7 +16,53 @@ namespace {
 using Kind = overlay::MenuItem::Kind;
 using Key = overlay::Menu::Key;
 
-enum Id { kResume = 1, kQuit, kQuitYes, kQuitNo, kFullscreen, kScreens, kCornerSize };
+enum Id { kResume = 1, kQuit, kQuitYes, kQuitNo, kFullscreen, kScreens, kCornerSize, kPadStick, kRestoreKeys, kRestorePad };
+constexpr int kKeyBase = 100; // + an index into host::kKeyActions
+constexpr int kPadBase = 200; // + an index into host::kPadActions (its buttons, before the stick)
+constexpr std::size_t kPadButtons = 12;
+
+// host::kKeyActions under the 3DS's names: by position, east is A, south B, north X, west Y; the stick the Circle Pad.
+constexpr std::string_view kLabels[] = {"B", "A", "Y", "X", "L", "R", "Start", "Select", "D-pad Up", "D-pad Down", "D-pad Left",
+                                        "D-pad Right", "Circle Pad Up", "Circle Pad Down", "Circle Pad Left", "Circle Pad Right"};
+constexpr std::string_view kStickChoices[] = {"left", "right", ""};
+
+// Keys the runtime keeps for itself (play_main.cpp): a Controls row does not take them.
+bool reserved_key(const std::string& name) {
+    return name == "F9" || name == "F10" || name == "F11" || name == "KeyF" || name == "KeyT" || name == "KeyP";
+}
+
+// Gives `value` to `action`; an action that had it takes what this one had. A pad button may hold several sources
+// ("left_shoulder+left_trigger"): the new one is taken out of those lists (as the PSP games' menu does).
+template <typename Bindings, typename Lookup>
+void assign_binding(Bindings& bindings, Lookup binding_of, std::string_view action, const std::string& value, bool pad) {
+    std::string* slot = binding_of(bindings, action);
+    if (slot == nullptr) return;
+    const std::string previous = *slot;
+    if (!value.empty()) {
+        const std::size_t count = pad ? kPadButtons : host::kKeyActions.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            std::string* other = binding_of(bindings, pad ? host::kPadActions[i] : host::kKeyActions[i]);
+            if (other == nullptr || other == slot) continue;
+            if (!pad) {
+                if (*other == value) *other = previous;
+                continue;
+            }
+            std::string rest;
+            bool found = false;
+            std::size_t start = 0;
+            while (start <= other->size()) {
+                const std::size_t plus = other->find('+', start);
+                const std::string part = other->substr(start, plus == std::string::npos ? std::string::npos : plus - start);
+                if (part == value) found = true;
+                else if (!part.empty()) rest += (rest.empty() ? "" : "+") + part;
+                if (plus == std::string::npos) break;
+                start = plus + 1;
+            }
+            if (found) *other = rest.empty() ? previous : rest;
+        }
+    }
+    *slot = value;
+}
 
 // The screens' layouts in the order the launcher shows them (launcher/ui/src/format.ts, screenLayouts).
 constexpr std::array<std::pair<ScreenLayout, const char*>, 5> kLayouts = {{
@@ -34,11 +82,8 @@ overlay::MenuItem item(Kind kind, int id, std::string label, int value = 0) {
     return i;
 }
 
-overlay::MenuItem info(std::string label, std::string detail) {
-    overlay::MenuItem i = item(Kind::Info, 0, std::move(label));
-    i.detail = std::move(detail);
-    return i;
-}
+// A note (shown wrapped, never selected): what `label` names, then `detail`.
+overlay::MenuItem info(const std::string& label, const std::string& detail) { return item(Kind::Info, 0, label + ": " + detail); }
 
 std::uint64_t now_ms() {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -102,7 +147,8 @@ void PlayMenu::rebuild(const PlaySettings& settings) {
     overlay::MenuView v;
     v.title = "MHForever";
     v.subtitle = game_;
-    v.hint = pad_used_ ? "A choose  |  B back  |  LB RB sections" : "Arrows move  |  Enter choose  |  Q E sections  |  Esc back to the game";
+    if (capture_id_ != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
+    else v.hint = pad_used_ ? "A choose  |  B back  |  LB RB sections" : "Arrows move  |  Enter choose  |  Q E sections  |  Esc back to the game";
     if (confirming_quit_) {
         overlay::MenuItem yes = item(Kind::Button, kQuitYes, "Quit without saving");
         yes.danger = true;
@@ -133,14 +179,34 @@ void PlayMenu::rebuild(const PlaySettings& settings) {
     fullscreen.detail = "F11 also switches it.";
     overlay::MenuTab video{"Video", {screens, corner, fullscreen}, "Changes apply immediately."};
 
-    overlay::MenuTab controls{"Controls",
-                              {item(Kind::Heading, 0, "Keyboard"),
-                               info("Move and buttons", "WASD Circle Pad, arrows D-pad, L A, K B, I X, J Y, Q and E L and R, Enter Start."),
-                               info("Hunting", "F kicks, T works the target camera."),
-                               item(Kind::Heading, 0, "Mouse and controller"),
-                               info("Mouse", "Left click touches the touch screen; hold the right button to turn the camera."),
-                               info("Controller", "Works as on the 3DS. The guide button opens this menu.")},
-                              "The keys are fixed for now."};
+    // The 3DS's buttons: select one, then press the new key or button (as in the PSP games' menu).
+    overlay::MenuTab controls{"Controls", {item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
+    for (std::size_t i = 0; i < host::kKeyActions.size(); ++i) {
+        const int id = kKeyBase + static_cast<int>(i);
+        overlay::MenuItem row = item(Kind::Binding, id, std::string(kLabels[i]), capture_id_ == id ? 1 : 0);
+        row.text = host::key_label(*host::key_binding(keys_, host::kKeyActions[i]));
+        controls.items.push_back(row);
+    }
+    controls.items.push_back(item(Kind::Button, kRestoreKeys, "Restore keyboard defaults"));
+    controls.items.push_back(item(Kind::Heading, 0, "Controller"));
+    for (std::size_t i = 0; i < kPadButtons; ++i) {
+        const int id = kPadBase + static_cast<int>(i);
+        overlay::MenuItem row = item(Kind::Binding, id, std::string(kLabels[i]), capture_id_ == id ? 1 : 0);
+        row.text = host::pad_label(*host::pad_binding(pad_bindings_, host::kPadActions[i]));
+        controls.items.push_back(row);
+    }
+    overlay::MenuItem stick = item(Kind::Choice, kPadStick, "Circle Pad");
+    stick.options = {"Left stick", "Right stick", "None"};
+    for (std::size_t i = 0; i < std::size(kStickChoices); ++i) {
+        if (pad_bindings_.stick == kStickChoices[i]) stick.value = static_cast<int>(i);
+    }
+    stick.detail = "The right stick also turns the camera.";
+    controls.items.push_back(stick);
+    controls.items.push_back(item(Kind::Button, kRestorePad, "Restore controller defaults"));
+    controls.items.push_back(item(Kind::Heading, 0, "Also"));
+    controls.items.push_back(info("Hunting", "F kicks, T works the target camera (a click of the left or right stick)."));
+    controls.items.push_back(info("Mouse", "Left click touches the touch screen; hold the right button to turn the camera."));
+    controls.items.push_back(info("Menu and pause", "Esc or the guide button opens this menu; P pauses."));
     v.tabs = {game, video, controls};
     menu_.set(std::move(v));
 }
@@ -167,7 +233,24 @@ void PlayMenu::handle(const overlay::Menu::Event& e, PlaySettings& settings, Out
             rebuild(settings);
             break;
         case kQuitYes: outcome = Outcome::Quit; break;
-        default: break;
+        case kRestoreKeys:
+            keys_ = {};
+            bindings_changed_ = true;
+            rebuild(settings);
+            break;
+        case kRestorePad:
+            pad_bindings_ = {};
+            bindings_changed_ = true;
+            rebuild(settings);
+            break;
+        default:
+            if ((e.id >= kKeyBase && e.id < kKeyBase + static_cast<int>(host::kKeyActions.size())) ||
+                (e.id >= kPadBase && e.id < kPadBase + static_cast<int>(kPadButtons))) {
+                capture_id_ = e.id;
+                start_capture_ = true;
+                rebuild(settings);
+            }
+            break;
         }
         break;
     case overlay::Menu::Event::Kind::Changed:
@@ -177,6 +260,12 @@ void PlayMenu::handle(const overlay::Menu::Event& e, PlaySettings& settings, Out
             break;
         case kCornerSize: settings.corner_size = std::clamp(e.value, 50, 150); break;
         case kFullscreen: settings.fullscreen = e.value != 0; break;
+        case kPadStick:
+            if (e.value >= 0 && e.value < static_cast<int>(std::size(kStickChoices))) {
+                pad_bindings_.stick = kStickChoices[static_cast<std::size_t>(e.value)];
+                bindings_changed_ = true;
+            }
+            break;
         default: break;
         }
         rebuild(settings);
@@ -186,8 +275,57 @@ void PlayMenu::handle(const overlay::Menu::Event& e, PlaySettings& settings, Out
     }
 }
 
+void PlayMenu::end_capture(host::SdlHost& host, const PlaySettings& settings) {
+    capture_id_ = 0;
+    host.set_capture(false);
+    // What is held now (the button just assigned) must not act in the menu.
+    pad_.accept = pad_.back = pad_.prev = pad_.next = pad_.up = pad_.down = pad_.left = pad_.right = true;
+    rebuild(settings);
+}
+
+// What the player pressed while a Controls row waited for it: a keyboard row takes a key, a controller row a button.
+void PlayMenu::handle_capture(host::SdlHost& host, const PlaySettings& settings) {
+    const bool pad_row = capture_id_ >= kPadBase;
+    const auto index = static_cast<std::size_t>(capture_id_ - (pad_row ? kPadBase : kKeyBase));
+    for (const host::CapturedInput& c : host.take_captured()) {
+        if (!c.pad && c.name == "Escape") {
+            end_capture(host, settings);
+            return;
+        }
+        if (c.pad != pad_row) continue;
+        if (!c.pad && reserved_key(c.name)) continue;
+        if (c.pad && c.name == "guide") continue; // it opens this menu
+        std::string value = c.name;
+        if (!c.pad && (c.name == "Backspace" || c.name == "Delete")) value.clear();
+        if (pad_row) {
+            assign_binding(pad_bindings_, [](host::PadBindings& b, std::string_view a) { return host::pad_binding(b, a); }, host::kPadActions[index], value, true);
+        } else {
+            assign_binding(keys_, [](host::KeyBindings& b, std::string_view a) { return host::key_binding(b, a); }, host::kKeyActions[index], value, false);
+        }
+        bindings_changed_ = true;
+        host.set_keymap(keys_);
+        host.set_padmap(pad_bindings_);
+        end_capture(host, settings);
+        return;
+    }
+}
+
 PlayMenu::Outcome PlayMenu::step(host::SdlHost& host, const std::vector<host::KeyEvent>& key_events, PlaySettings& settings) {
     Outcome outcome = Outcome::Open;
+    if (start_capture_) {
+        start_capture_ = false;
+        (void)host.take_captured();
+        host.set_capture(true);
+    }
+    if (capture_id_ != 0) { // nothing else acts until a key or a button comes, or a click elsewhere gives up
+        handle_capture(host, settings);
+        for (const host::MouseEvent& m : host.take_mouse_events()) {
+            if (m.kind == host::MouseEvent::Kind::Down && capture_id_ != 0) end_capture(host, settings);
+        }
+        return outcome;
+    }
+    const host::PadBindings pad_before = pad_bindings_;
+    const host::KeyBindings keys_before = keys_;
     std::vector<Key> keys;
     for (const host::KeyEvent& k : key_events) {
         using K = host::KeyEvent::Kind;
@@ -296,6 +434,8 @@ PlayMenu::Outcome PlayMenu::step(host::SdlHost& host, const std::vector<host::Ke
         }
         layout_version_ = ~0ull; // the rows may have moved
     }
+    if (!(pad_bindings_ == pad_before)) host.set_padmap(pad_bindings_); // the stick's choice, or the defaults restored
+    if (!(keys_ == keys_before)) host.set_keymap(keys_);
     if (outcome != Outcome::Open) open_ = false;
     return outcome;
 }

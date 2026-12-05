@@ -3,6 +3,8 @@
 
 #include "fuc_config.hpp"
 #include "hash.hpp"
+#include "host/keymap.hpp"
+#include "host/padmap.hpp"
 #include "install/installer.hpp"
 #include "json.hpp"
 #include "launcher.hpp"
@@ -1568,7 +1570,8 @@ int main(int argc, char **argv) {
         const std::vector<std::string> expected = {
             fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "elsewhere" / library).string(), "--data",
             (data / "saves" / "CTR-P-BFGP").string(), "--scale", "3", "--layout", "top-corner", "--corner-size", "70", "--widescreen",
-            "16:9", "--controls-file", l.controls_file().string()};
+            "16:9", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
+            l.controls_file().string()};
         CHECK(plan.args == expected);
         if (plan.args != expected) {
             for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());

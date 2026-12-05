@@ -10,7 +10,7 @@ import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
 import { anisotropyLevels, frameRates, hudSizes, resolutions, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
 import { setNavigationPaused } from './gamepad';
-import { keyGroups, keyLabel, reservedKeys } from './keys';
+import { groupTitles3ds, keyGroups, keyLabel, labels3ds, reservedKeys, reservedKeys3ds } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 
 const rise = (delay: number) => ({
@@ -170,11 +170,13 @@ function ImportSaves({ gameId }: { gameId: string | undefined }) {
 
 // Keyboard bindings: click a key and press the one you want. Two buttons can never share a key (the other one takes
 // the key this one had), Backspace leaves a button without a key, Esc cancels (docs/07-launcher-ux.md section 5).
-function KeyboardControls({ keys, defaults, onChange }: {
+function KeyboardControls({ keys, defaults, onChange, is3ds = false }: {
   keys: Record<string, string>;
   defaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
+  is3ds?: boolean;
 }) {
+  const reserved = is3ds ? reservedKeys3ds : reservedKeys;
   const [capturing, setCapturing] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const latest = useRef({ keys, onChange });
@@ -192,8 +194,8 @@ function KeyboardControls({ keys, defaults, onChange }: {
         setCapturing(null);
         return;
       }
-      if (reservedKeys[e.code]) {
-        setNotice(`${keyLabel(e.code)} is kept by the game: ${reservedKeys[e.code]} Press another key, or Esc to cancel.`);
+      if (reserved[e.code]) {
+        setNotice(`${keyLabel(e.code)} is kept by the game: ${reserved[e.code]} Press another key, or Esc to cancel.`);
         return;
       }
       assign(action, e.code);
@@ -205,6 +207,10 @@ function KeyboardControls({ keys, defaults, onChange }: {
       if (!code) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (reserved[code]) {
+        setNotice(`${keyLabel(code)} is kept by the game: ${reserved[code]} Press another key, or Esc to cancel.`);
+        return;
+      }
       assign(capturing as string, code);
     };
     const swallow = (e: MouseEvent) => { e.preventDefault(); e.stopImmediatePropagation(); }; // no menu, no "back"
@@ -240,7 +246,7 @@ function KeyboardControls({ keys, defaults, onChange }: {
       window.removeEventListener('keydown', record, true);
       setNavigationPaused(false);
     };
-  }, [capturing]);
+  }, [capturing, reserved]);
 
   return (
     <>
@@ -258,7 +264,7 @@ function KeyboardControls({ keys, defaults, onChange }: {
       )}
       {keyGroups.map((group) => (
         <div className="srow" key={group.title}>
-          <div className="slabel"><b>{group.title}</b></div>
+          <div className="slabel"><b>{is3ds ? groupTitles3ds[group.title] ?? group.title : group.title}</b></div>
           <div className="row-wrap" style={{ gap: 8 }}>
             {group.actions.map((action) => {
               const code = keys[action.id] ?? '';
@@ -267,10 +273,10 @@ function KeyboardControls({ keys, defaults, onChange }: {
                 <button
                   key={action.id}
                   className={'keycap' + (listening ? ' listening' : '') + (code ? '' : ' unset')}
-                  aria-label={`${action.label}: ${listening ? 'press a key' : keyLabel(code)}`}
+                  aria-label={`${is3ds ? labels3ds[action.id] ?? action.label : action.label}: ${listening ? 'press a key' : keyLabel(code)}`}
                   onClick={() => { setNotice(''); setCapturing(listening ? null : action.id); }}
                 >
-                  <span className="keycap-name">{action.label}</span>
+                  <span className="keycap-name">{is3ds ? labels3ds[action.id] ?? action.label : action.label}</span>
                   <span className="keycap-key">{listening ? 'Press a key or click…' : keyLabel(code)}</span>
                 </button>
               );
@@ -285,10 +291,11 @@ function KeyboardControls({ keys, defaults, onChange }: {
 // Controller bindings: click a button and press the one you want on the controller. Two buttons never share a source (the
 // other one takes the source this one had), Backspace or Delete on the keyboard leaves a button empty, Esc cancels. The
 // controller's own navigation is paused while recording (docs/07-launcher-ux.md section 5).
-function PadControls({ pad, defaults, onChange }: {
+function PadControls({ pad, defaults, onChange, is3ds = false }: {
   pad: Record<string, string>;
   defaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
+  is3ds?: boolean;
 }) {
   const [capturing, setCapturing] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
@@ -363,7 +370,7 @@ function PadControls({ pad, defaults, onChange }: {
       </div>
       {padGroups.map((group) => (
         <div className="srow" key={group.title}>
-          <div className="slabel"><b>{group.title}</b></div>
+          <div className="slabel"><b>{is3ds ? groupTitles3ds[group.title] ?? group.title : group.title}</b></div>
           <div className="row-wrap" style={{ gap: 8 }}>
             {group.actions.map((action) => {
               const value = pad[action.id] ?? '';
@@ -372,10 +379,10 @@ function PadControls({ pad, defaults, onChange }: {
                 <button
                   key={action.id}
                   className={'keycap' + (listening ? ' listening' : '') + (value ? '' : ' unset')}
-                  aria-label={`${action.label}: ${listening ? 'press a button' : padLabel(value)}`}
+                  aria-label={`${is3ds ? labels3ds[action.id] ?? action.label : action.label}: ${listening ? 'press a button' : padLabel(value)}`}
                   onClick={() => setCapturing(listening ? null : action.id)}
                 >
-                  <span className="keycap-name">{action.label}</span>
+                  <span className="keycap-name">{is3ds ? labels3ds[action.id] ?? action.label : action.label}</span>
                   <span className="keycap-key">{listening ? 'Press a button…' : padLabel(value)}</span>
                 </button>
               );
@@ -384,7 +391,7 @@ function PadControls({ pad, defaults, onChange }: {
         </div>
       ))}
       <div className="srow">
-        <div className="slabel"><b>Analog stick</b><span>Stick used to move the character.</span></div>
+        <div className="slabel"><b>{is3ds ? 'Circle Pad' : 'Analog stick'}</b><span>{is3ds ? 'Stick used as the Circle Pad. The right stick also turns the camera.' : 'Stick used to move the character.'}</span></div>
         <div className="seg wide" role="radiogroup" aria-label="Analog stick" style={{ '--n': stickChoices.length } as CSSProperties}>
           <span className="pill" style={{ transform: `translateX(${stickIndex * 100}%)` }} />
           {stickChoices.map((choice) => (
@@ -397,12 +404,13 @@ function PadControls({ pad, defaults, onChange }: {
   );
 }
 
-function Controls({ keys, pad, keyDefaults, padDefaults, onChange }: {
+function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false }: {
   keys: Record<string, string>;
   pad: Record<string, string>;
   keyDefaults: Record<string, string>;
   padDefaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
+  is3ds?: boolean;
 }) {
   const [device, setDevice] = useState<'keyboard' | 'controller'>('keyboard');
   const options = [['keyboard', 'Keyboard'], ['controller', 'Controller']] as const;
@@ -418,8 +426,8 @@ function Controls({ keys, pad, keyDefaults, padDefaults, onChange }: {
         </div>
       </div>
       {device === 'keyboard'
-        ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} />
-        : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} />}
+        ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} is3ds={is3ds} />
+        : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} is3ds={is3ds} />}
     </>
   );
 }
@@ -855,15 +863,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
       </motion.div>}
       <motion.div className="glass section" {...rise(0.08)}>
         <h3>Controls</h3>
-        {is3ds && <>
-          <div className="srow">
-            <div className="slabel"><b>Keyboard</b><span>WASD Circle Pad, arrows D-pad, L A, K B, I X, J Y, Q and E L and R, Enter Start. F kicks, T works the target camera, Esc opens the menu.</span></div>
-          </div>
-          <div className="srow">
-            <div className="slabel"><b>Mouse and controller</b><span>Left click touches the touch screen; hold the right button to turn the camera. A controller works as on the 3DS.</span></div>
-          </div>
-        </>}
-        {!is3ds && <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} />}
+        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} is3ds={is3ds} />
+        {is3ds && <div className="srow">
+          <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
+        </div>}
       </motion.div>
       {!is3ds && <motion.div className="glass section" {...rise(0.12)}>
         <h3>Audio</h3>
