@@ -71,3 +71,15 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 mh4u_image = ''   # for example 'C:/Games/Monster Hunter 4 Ultimate (Europe).cci'
 # Free space (GB) the build stops below: the WSL disk lives on C: too.
 min_free_gb = 2
+
+[discord]
+# The announcements channel's webhook (Server Settings > Integrations > Webhooks > New Webhook > Copy Webhook URL).
+# It lets anyone who has it post there: it lives only in this file, which is never committed.
+webhook = ''
+
+# Who an @name in the Discord text pings (Developer Mode on, then right-click the role or the person > Copy ID).
+[discord.roles]
+# Announcements = '000000000000000000'
+
+[discord.users]
+# somebody = '000000000000000000'

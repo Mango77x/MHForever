@@ -117,7 +117,9 @@ with their generated code, and the machine's paths in `user_data/release/release
 | `build` | Builds every Windows build folder and runs the test suite. It then syncs the commit's sources to the WSL tree and builds every Linux folder. It writes both archives with their `.sha256`. Before each folder it checks that C: still has room. |
 | `smoke` | Checks both archives against their `.sha256`. Every program must start, the CLI must report the version, and 4 Ultimate must boot hidden to its menu (it uses the runtime's own dump, on a virtual display on Linux). Then the latest published release updates itself to these archives through a `file://` release, with scratch settings and saves. |
 | `pr` | Pushes the branch and opens "Bump version to <version>". It refuses if the archives were built from another commit or if smoke has not passed. |
+| `merge` | Merges that pull request with a merge commit, once every CI check has passed and its head is the commit that was built. |
 | `publish` | Run after that pull request is merged. It checks that `main` has exactly the tree the archives were built from, then tags `v<version>` on it and publishes the release with `RELEASE_NOTES.md` and both archives. It compares GitHub's checksums with its own, then updates the previous release through GitHub for real. |
+| `announce` | Posts the Discord text through the webhook in `release.toml`. Emoji shortcodes become emoji and `@names` become real mentions (ids in `[discord.roles]` and `[discord.users]`); `--dry-run` prints the message and sends nothing. |
 | `status` | Shows what is done. |
 
 Everything a release makes goes into `user_data/release/<version>/`: logs, archives, notes, the 4 Ultimate menu dumps,

@@ -8,8 +8,10 @@
   release.py smoke               both archives: every program starts, the CLI's version, 4 Ultimate boots hidden, and the
                                  update from the latest published release to this one (through a file:// release)
   release.py pr                  push the branch and open "Bump version to <version>"
-  release.py publish             once that pull request is merged: tag v<version> on main, the release with its notes and
-                                 both archives, GitHub's checksums compared, and the real update from the previous one
+  release.py merge               once CI passed on that pull request: merge it (a merge commit)
+  release.py publish             once it is merged: tag v<version> on main, the release with its notes and both
+                                 archives, GitHub's checksums compared, and the real update from the previous one
+  release.py announce            post the Discord text through the webhook in release.toml (--dry-run: print it)
   release.py status              what is done
 
 Why on this PC and not in GitHub Actions: the game programs are built from code generated from the maintainer's own
@@ -33,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import urllib.error
 import zipfile
 from pathlib import Path
 
@@ -619,7 +622,7 @@ def cmd_publish(args) -> None:
     finally:
         shutil.rmtree(work, ignore_errors=True)
     write_info(version, published=datetime.datetime.now().isoformat(timespec="seconds"), url=published["url"])
-    say(f"Done. The Discord text is in {out / 'RELEASE_TITLE_AND_DISCORD.md'}.")
+    say("Done. Next: `release.py announce` (the Discord text in RELEASE_TITLE_AND_DISCORD.md).")
 
 
 def previous_archive_before(version: str, suffix: str) -> tuple[str, Path]:
@@ -636,6 +639,135 @@ def previous_archive_before(version: str, suffix: str) -> tuple[str, Path]:
     return prev, path
 
 
+def cmd_merge(args) -> None:
+    """Merges the version pull request (a merge commit, as every pull request here) once all its checks passed."""
+    version = project_version()
+    info = read_info(version)
+    branch = f"release/{version}"
+    pr = json.loads(gh("pr", "view", branch, "--repo", REPO, "--json",
+                       "number,state,headRefOid,mergeable,statusCheckRollup,title,url"))
+    if pr["state"] == "MERGED":
+        say(f"{pr['url']} is already merged.")
+        return
+    if pr["state"] != "OPEN" or pr["title"] != f"Bump version to {version}":
+        fail(f"{pr['url']} is {pr['state'].lower()} and titled {pr['title']!r}")
+    if pr["headRefOid"] != info.get("commit"):
+        fail("the pull request's branch is not the commit the archives were built from: build and smoke-test it again")
+    checks = pr["statusCheckRollup"] or []
+    waiting = [c.get("name") or c.get("context") for c in checks
+               if (c.get("status") or "COMPLETED") != "COMPLETED" or c.get("state") == "PENDING"]
+    failed = [c.get("name") or c.get("context") for c in checks
+              if c.get("conclusion") not in (None, "SUCCESS", "SKIPPED", "NEUTRAL") or c.get("state") in ("FAILURE", "ERROR")]
+    if not checks:
+        fail("the pull request has no checks yet: wait for CI")
+    if waiting:
+        fail(f"CI is still running: {', '.join(waiting)}")
+    if failed:
+        fail(f"CI failed: {', '.join(failed)}")
+    if pr["mergeable"] != "MERGEABLE":
+        fail(f"GitHub says the pull request is {pr['mergeable'].lower()}")
+    run(["gh", "pr", "merge", str(pr["number"]), "--repo", REPO, "--merge", "--match-head-commit", pr["headRefOid"]])
+    write_info(version, merged=datetime.datetime.now().isoformat(timespec="seconds"))
+    say(f"Merged {pr['url']}. Next: `release.py publish`.")
+
+
+# Discord turns :shortcodes: into emoji only when a person types them; a webhook posts them as text.
+EMOJI = {
+    "tada": "\U0001F389", "arrow_down": "⬇️", "warning": "⚠️", "floppy_disk": "\U0001F4BE",
+    "globe_with_meridians": "\U0001F310", "speech_balloon": "\U0001F4AC", "raised_hands": "\U0001F64C",
+    "dragon": "\U0001F409", "dragon_face": "\U0001F432", "wrench": "\U0001F527", "hammer_and_wrench": "\U0001F6E0️",
+    "bug": "\U0001F41B", "sparkles": "✨", "rocket": "\U0001F680", "video_game": "\U0001F3AE",
+    "joystick": "\U0001F579️", "computer": "\U0001F4BB", "desktop": "\U0001F5A5️", "penguin": "\U0001F427",
+    "art": "\U0001F3A8", "frame_photo": "\U0001F5BC️", "camera": "\U0001F4F7", "mouse_three_button": "\U0001F5B1️",
+    "keyboard": "⌨️", "mag": "\U0001F50D", "gear": "⚙️", "zap": "⚡", "fire": "\U0001F525",
+    "star": "⭐", "star2": "\U0001F31F", "heart": "❤️", "white_check_mark": "✅",
+    "heavy_check_mark": "✔️", "x": "❌", "lock": "\U0001F512", "shield": "\U0001F6E1️",
+    "loud_sound": "\U0001F50A", "sound": "\U0001F509", "musical_note": "\U0001F3B5", "notes": "\U0001F3B6",
+    "trumpet": "\U0001F3BA", "crossed_swords": "⚔️", "dagger": "\U0001F5E1️", "bow_and_arrow": "\U0001F3F9",
+    "earth_africa": "\U0001F30D", "earth_americas": "\U0001F30E", "earth_asia": "\U0001F30F", "flag_jp": "\U0001F1EF\U0001F1F5",
+    "flag_us": "\U0001F1FA\U0001F1F8", "flag_eu": "\U0001F1EA\U0001F1FA", "package": "\U0001F4E6", "books": "\U0001F4DA",
+    "book": "\U0001F4D6", "memo": "\U0001F4DD", "pencil": "\U0001F4DD", "clipboard": "\U0001F4CB", "pushpin": "\U0001F4CC",
+    "link": "\U0001F517", "busts_in_silhouette": "\U0001F465", "handshake": "\U0001F91D", "pray": "\U0001F64F",
+    "clap": "\U0001F44F", "eyes": "\U0001F440", "point_right": "\U0001F449", "construction": "\U0001F6A7",
+    "test_tube": "\U0001F9EA", "new": "\U0001F195", "up": "\U0001F199", "chart_with_upwards_trend": "\U0001F4C8",
+    "hourglass": "⌛", "stopwatch": "⏱️", "brain": "\U0001F9E0", "mobile_phone": "\U0001F4F1",
+    "satellite": "\U0001F4E1", "signal_strength": "\U0001F4F6", "door": "\U0001F6AA", "house": "\U0001F3E0",
+    "trophy": "\U0001F3C6", "medal": "\U0001F3C5", "gift": "\U0001F381", "partying_face": "\U0001F973",
+    "smile": "\U0001F604", "wave": "\U0001F44B", "information_source": "ℹ️", "bulb": "\U0001F4A1",
+    "scroll": "\U0001F4DC", "map": "\U0001F5FA️", "mountain": "⛰️", "snowflake": "❄️",
+    "sunny": "☀️", "cloud": "☁️", "droplet": "\U0001F4A7", "meat_on_bone": "\U0001F356",
+    "fish": "\U0001F41F", "cat": "\U0001F431", "paw_prints": "\U0001F43E", "egg": "\U0001F95A", "dvd": "\U0001F4C0",
+    "cd": "\U0001F4BF", "file_folder": "\U0001F4C1", "open_file_folder": "\U0001F4C2", "broom": "\U0001F9F9",
+    "recycle": "♻️", "arrows_counterclockwise": "\U0001F504", "repeat": "\U0001F501",
+}
+
+
+def discord_message(version: str, cfg: dict) -> tuple[str, dict]:
+    """The announcement from RELEASE_TITLE_AND_DISCORD.md, as a webhook sends it: unicode emoji and real mentions."""
+    text = (out_dir(version) / "RELEASE_TITLE_AND_DISCORD.md").read_text(encoding="utf-8")
+    m = re.search(r"^# Discord announcement[ \t]*\r?\n(.*)\Z", text, re.MULTILINE | re.DOTALL)
+    if m is None:
+        fail("RELEASE_TITLE_AND_DISCORD.md has no '# Discord announcement' section")
+    body = m.group(1).strip().replace("\r\n", "\n")
+    if f"is out!" not in body or f"/releases/tag/v{version}" not in body:
+        fail(f"the Discord text does not look like {version}'s announcement (its heading or download link)")
+    unknown = sorted({c for c in re.findall(r":([a-z0-9_+-]+):", body) if c not in EMOJI})
+    if unknown:
+        fail(f"emoji release.py does not know (add them to EMOJI): {', '.join(unknown)}")
+    body = re.sub(r":([a-z0-9_+-]+):", lambda e: EMOJI[e.group(1)], body)
+    d = cfg.get("discord", {})
+    roles, users = d.get("roles", {}), d.get("users", {})
+    allowed = {"parse": [], "roles": [], "users": []}
+
+    def mention(e: re.Match) -> str:
+        name = e.group(1)
+        if name in roles:
+            allowed["roles"].append(str(roles[name]))
+            return f"<@&{roles[name]}>"
+        if name in users:
+            allowed["users"].append(str(users[name]))
+            return f"<@{users[name]}>"
+        return e.group(0)
+
+    body = re.sub(r"(?<![\w/])@([A-Za-z0-9_.]+)", mention, body)
+    unmatched = re.findall(r"(?<![\w/<&])@([A-Za-z0-9_.]+)", body)
+    if unmatched:
+        fail(f"no Discord id for @{', @'.join(unmatched)} in release.toml's [discord.roles] or [discord.users]")
+    if len(body) > 2000:
+        fail(f"the Discord text is {len(body)} characters; Discord takes 2000")
+    return body, allowed
+
+
+def cmd_announce(args) -> None:
+    """Posts the announcement through the Discord webhook in release.toml, once the release is published."""
+    import urllib.request
+    version = project_version()
+    cfg = config()
+    info = read_info(version)
+    body, allowed = discord_message(version, cfg)
+    if args.dry_run:
+        say(body)
+        say(f"\n(mentions allowed: {allowed}; nothing was sent)")
+        return
+    if "announced" in info:
+        fail(f"{version} was already announced ({info['announced']})")
+    if "published" not in info:
+        fail("publish the release first (`release.py publish`)")
+    url = cfg.get("discord", {}).get("webhook", "")
+    if not url.startswith("https://discord.com/api/webhooks/"):
+        fail("release.toml has no [discord] webhook (Server Settings > Integrations > Webhooks > Copy Webhook URL)")
+    data = json.dumps({"content": body, "allowed_mentions": allowed}).encode("utf-8")
+    request = urllib.request.Request(url + "?wait=true", data=data, method="POST",
+                                     headers={"Content-Type": "application/json", "User-Agent": "MHForever-release"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as r:
+            posted = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        fail(f"Discord refused the message (HTTP {e.code}): {e.read().decode('utf-8', 'replace')[:300]}")
+    write_info(version, announced=datetime.datetime.now().isoformat(timespec="seconds"), discord_message=posted.get("id"))
+    say(f"Announced on Discord (message {posted.get('id')}).")
+
+
 def cmd_status(args) -> None:
     version = project_version()
     out = out_dir(version)
@@ -644,7 +776,7 @@ def cmd_status(args) -> None:
     for name in (f"MHForever-{version}-windows-x64.zip", f"MHForever-{version}-linux-x64.tar.gz", "RELEASE_NOTES.md",
                  "RELEASE_TITLE_AND_DISCORD.md", "PRS.md"):
         say(f"  {'ok' if (out / name).is_file() else '--'} {name}")
-    for key in ("built", "smoke", "published"):
+    for key in ("built", "smoke", "merged", "published", "announced"):
         say(f"  {key}: {info.get(key, '-')}")
     if info.get("commit") and info["commit"] != git("rev-parse", "HEAD"):
         say("  the archives come from another commit: build again")
@@ -662,11 +794,14 @@ def main() -> int:
         p.add_argument("--windows-only", action="store_true")
         p.add_argument("--linux-only", action="store_true")
     sub.add_parser("pr")
+    sub.add_parser("merge")
     sub.add_parser("publish")
+    p = sub.add_parser("announce")
+    p.add_argument("--dry-run", action="store_true", help="print the message, send nothing")
     sub.add_parser("status")
     args = ap.parse_args()
-    {"prepare": cmd_prepare, "build": cmd_build, "smoke": cmd_smoke, "pr": cmd_pr, "publish": cmd_publish,
-     "status": cmd_status}[args.command](args)
+    {"prepare": cmd_prepare, "build": cmd_build, "smoke": cmd_smoke, "pr": cmd_pr, "merge": cmd_merge,
+     "publish": cmd_publish, "announce": cmd_announce, "status": cmd_status}[args.command](args)
     return 0
 
 
