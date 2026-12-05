@@ -29,9 +29,11 @@ copy of the game; no piracy talk) · Bugs: [issues](https://github.com/Mango77x/
 | **Monster Hunter Freedom** | Europe (`ULES00318`, v1.01), North America (`ULUS10084`, v1.00) | **Playable** |
 | Monster Hunter Portable | Japan (`ULJM05066`, v1.03) | **Playable** |
 | Monster Hunter Freedom + Freedom DX | Europe, North America and Japan (original or English), patched with Freedom DX v1.8.6 | **Playable** |
+| Monster Hunter 4 Ultimate (3DS) | Europe (`CTR-P-BFGP`, v1.0), a decrypted cartridge image (`.cci`) | In development, offline |
 | Other Monster Hunter games | PSP, later PS2 | Planned, see the [roadmap](docs/10-roadmap.md) |
 
-Single player can be played from start to finish. It is still early software: expect rough edges, and reports are
+On the PSP games, single player can be played from start to finish. 4 Ultimate plays from the launcher with the
+in-game menu, controls and volume; its progress is tracked in [the plan](docs/15-mh4u-plan.md). It is still early software: expect rough edges, and reports are
 welcome.
 
 ## Features
@@ -83,7 +85,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Runtime / HLE](docs/05-runtime-hle.md) | [Freedom Unite module](docs/06-mhfu-module.md) |
 | [Freedom module](docs/16-mhf1-module.md) | [Launcher, controllers, Steam Deck](docs/07-launcher-ux.md) |
 | [Multiplayer](docs/08-multiplayer.md) | [Private rooms and friends](docs/14-rooms-and-friends.md) |
-| [Roadmap](docs/10-roadmap.md) | |
+| [Roadmap](docs/10-roadmap.md) | [4 Ultimate (3DS)](docs/15-mh4u-plan.md) |
 
 ## Special thanks
 
@@ -113,6 +115,11 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **[TeamGDB's Yakumo](https://github.com/TeamGDB/Yakumo)** (MIT), whose frame interpolation MHForever's is ported from, and
   whose texture packs showed how to load them without holding the game up.
 - **[PSPRecomp](https://github.com/jessicanataliagta/PSPRecomp)**, the static recompiler framework this project is built on.
+- **[fearkov](https://github.com/fearkov)**, for [3dsrecomp](https://github.com/fearkov/3dsrecomp) (MIT), which generates
+  4 Ultimate's code, and [Zakuro](https://github.com/fearkov/zakuro) (MIT), its runtime, the reference for MHForever's own.
+- **[Azahar](https://github.com/azahar-emu/azahar)** and Citra before it, whose work against the hardware the 3DS runtime
+  follows for the GPU's lighting, procedural textures, the DSP's voices and the texture pack format; and
+  [3dbrew](https://www.3dbrew.org), which documented the console.
 - **[PPSSPP](https://github.com/hrydgard/ppsspp)**, for the executable decryption, the texture pack format, as the reference for how the PSP behaves, and for the
   ad hoc online play its players keep alive: MHForever plays on the same servers, and the launcher's list of servers comes
   from the one PPSSPP publishes.

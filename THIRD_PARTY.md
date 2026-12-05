@@ -52,5 +52,13 @@ the MHP3rd profile of the Yakumo project (private, used with its author's permis
 `platforms/psp/runtime/src/hle_mpeg.cpp` and `src/media/psmf_demuxer.cpp` are our own implementation, written against
 the player's own files and those references, and say so in their headers.
 
+Know-how sources for the 3DS runtime (no code copied besides CityHash, above): Zakuro (https://github.com/fearkov/zakuro,
+MIT), 3dsrecomp's high-level runtime, was the reference for the kernel and the services, and its GPU and DSP code showed
+how the console behaves; Citra and its successor Azahar (https://github.com/azahar-emu/azahar, GPL-2.0-or-later) worked
+out most of that against the hardware: the fragment lighting (`platforms/3ds/gpu/pica_lighting.cpp`), procedural textures
+(`pica_proctex.cpp`), the DSP's voices (`platforms/3ds/runtime/dsp_voices.cpp`), the Y2R colour conversion (`y2r.cpp`) and
+the texture pack format (`platforms/3ds/gpu/texture_pack.*`). 3dbrew (https://www.3dbrew.org) documented the registers,
+the services and the cartridge format. Those files are our own implementation and name the reference they follow.
+
 Never include: Sony PGF fonts, firmware, game assets. The executable preparation module (`launcher/native/install/`) is ours; its decryption comes from
 `third_party/ppsspp_prx/`. The installer decrypts the player's own disc at install time, so no decrypted game code is stored here.
