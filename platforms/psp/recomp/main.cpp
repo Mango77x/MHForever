@@ -295,11 +295,11 @@ int main(int argc, char **argv) {
                                              psprecomp::hex32(address));
                 }
                 const auto d = psprecomp::decode_allegrex(memory.load32(address));
-                if (const auto why = patch_mismatch(d, patch); !why.empty()) {
+                if (const auto why = patch_mismatch(d, patch, address); !why.empty()) {
                     throw std::runtime_error("patch " + patch.name + " at " + psprecomp::hex32(address) + ": " + why);
                 }
                 // A delay slot is emitted inside its branch, where a call patch would not run.
-                if (patch.kind == InstructionPatch::Kind::Call) {
+                if (patch.kind == InstructionPatch::Kind::Call || patch.kind == InstructionPatch::Kind::AfterCall) {
                     const auto before = psprecomp::decode_allegrex(memory.load32(address - 4u));
                     const bool after_transfer = before.has_delay_slot() || before.kind == psprecomp::OpcodeKind::Jr ||
                                                 before.kind == psprecomp::OpcodeKind::Jalr;
@@ -309,6 +309,17 @@ int main(int argc, char **argv) {
                     if (after_transfer && same_body) {
                         throw std::runtime_error("patch " + patch.name + " at " + psprecomp::hex32(address) +
                                                  ": in a delay slot");
+                    }
+                }
+                // The observer is only emitted by AOT code; refuse guarded caller bodies
+                // instead of silently missing observations through interpreter fallback.
+                if (patch.kind == InstructionPatch::Kind::AfterCall) {
+                    for (const auto &[entry, body] : analysis.functions) {
+                        (void)entry;
+                        if (!body.instructions.contains(address)) continue;
+                        for (const auto guard : module_input.guards)
+                            if (body.instructions.contains(guard & ~3u))
+                                throw std::runtime_error("after-call patch " + patch.name + ": guarded caller");
                     }
                 }
             }

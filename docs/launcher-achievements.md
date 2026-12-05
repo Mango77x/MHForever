@@ -280,3 +280,42 @@ boundaries. In particular, do not interpret the award writer as a hook for save 
 and committing a save are distinct events. Verify the setter's arguments, return convention and
 call sites locally before choosing an observation point after its original code executes. No new
 region symbols or game hooks are registered by this research step.
+
+## AOT-only post-call award observer
+
+Existing entry hooks and pre-instruction call patches cannot distinguish a completed
+call from an entry or a branch into its continuation. The new region patch kind
+`after-call <expected-target>` is deliberately limited to direct JAL instructions.
+The recompiler verifies the exact target and rejects delay slots and guarded caller
+bodies. The emitted observer runs after the original delay slot, original callee
+and return-link check, before continuing the caller. It is not entered in the
+interpreter's pre-instruction hook table. Host observers must leave guest state
+unchanged. This feature has no effect on maps without an after-call patch.
+
+For local research only, `prepare.py --award-call-site MODULE ADDRESS` accepts a
+single locally identified EU 1.01 JAL to the externally documented award setter
+candidate 0x088551F0. The optional path requires Python 3.11+, verifies the prepared
+ELF length and SHA-1 against region.toml and, for overlay callers, the selected
+overlay length and SHA-256 against the regional manifest. It generates a local
+copy of the symbol maps under user_data/progress_research and writes to a separate
+generated folder. No production region map is changed. Select the caller only
+after inspecting actual xrefs and verifying module identity. Example (replace
+MODULE and CALL_SITE with locally confirmed values):
+
+```sh
+python3 games/mhfu/tools/prepare.py --iso <own-iso> --exe <own-plain-elf> \
+  --tools <tools-build> --region ULES01213 --award-call-site MODULE CALL_SITE
+```
+
+Build the generated research program, then set `MHF_TRACE_AWARD_RETURN=1` for
+a local offline test. The host observer emits only the guest return address; it
+does not read character memory, report the award ID, modify guest registers, or
+send progress to the launcher. Trace only a disposable local character. The
+return address establishes a normal return of the chosen direct call, not that
+the award flag changed, or that a save was committed. Argument registers can be
+clobbered by the callee; do not read them as original arguments after return.
+The exact caller, argument convention, character identity, before/after award
+bit comparison and save/unload lifecycle still require local verification.
+Synthetic emitter tests verify parsing, destination checks, call/check/observer/
+continuation ordering and exclusion from the interpreter call table; no
+game-specific code is included.

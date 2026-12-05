@@ -273,6 +273,12 @@ void skip_intro(Runtime &rt) {
     }
 }
 
+// Opt-in local research observer: the AOT call edge has returned normally.
+// Do not infer success, character identity or arguments from the post-call context.
+void on_progress_award_return(Runtime &, Context &ctx) {
+    std::fprintf(stderr, "[award-return] ra=%08X\n", ctx.gpr[31]);
+}
+
 // Hook on mh_overlay_prepare(image, size): the overlay image (header included) is already in guest memory and its
 // static initializers are about to run, so its recompiled code must become the active one for its region now.
 void on_overlay_prepare(Runtime &rt, Context &ctx) {
@@ -1129,6 +1135,11 @@ int main(int argc, char **argv) {
             runtime.add_overlay(*programs[i]);
         }
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
+        if (const char *trace = std::getenv("MHF_TRACE_AWARD_RETURN");
+            trace && std::string_view(trace) == "1" && !kFucomplete &&
+            disc_product_code(options.disc_image) == "ULES01213") {
+            runtime.register_hook("mh_progress_award_return", &on_progress_award_return);
+        }
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
         g_fast_supply_box = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
