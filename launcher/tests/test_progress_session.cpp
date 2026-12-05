@@ -2,19 +2,20 @@
 #include "check.hpp"
 
 #include <string>
+#include <utility>
 
 using namespace mhf::launcher;
 namespace progress = mhf::mhfu::progress;
-namespace link = mhf::link;
+namespace local_link = mhf::link;
 
 int main() {
-    auto server = link::Server::start();
+    auto server = local_link::Server::start();
     MHF_CHECK(server != nullptr);
     if (!server) return mhf::test::finish("test_progress_session");
 
     // An unauthenticated peer is rejected by the real loopback transport.
-    auto wrong = link::connect(std::to_string(server->port()) + ":invalid");
-    auto game = link::connect(server->address());
+    auto wrong = local_link::connect(std::to_string(server->port()) + ":invalid");
+    auto game = local_link::connect(server->address());
     auto authenticated = server->accept(2000);
     MHF_CHECK(game != nullptr && authenticated != nullptr);
     if (!game || !authenticated) return mhf::test::finish("test_progress_session");
@@ -64,7 +65,7 @@ int main() {
     MHF_CHECK(session.close()["progress"].is_null());
 
     // A different disc cannot use the EU candidate receiver.
-    auto other_game = link::connect(server->address());
+    auto other_game = local_link::connect(server->address());
     auto other_peer = server->accept(2000);
     MHF_CHECK(other_game && other_peer);
     ProgressSession unsupported(std::move(other_peer), "ULJM05500", progress::Layout::Eu101Candidate);
