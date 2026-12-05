@@ -4,6 +4,7 @@
   package_release.py --launcher <MHForever[.exe]> --game <mhfu[.exe]> --fonts <fonts dir>
                      [--ffmpeg-dlls <dir>] [--platform windows|linux] [--version <version>] [--out <dir>]
                      [--launcher-window <MHForever-window> --webkit-bundle <dir>]   (Linux)
+                     [--runtime-3ds <mhf_3ds_play[.exe]> --code-3ds <title id>.dll|.so ...]
 
 The version defaults to the one in `project(MHForever VERSION ...)` (CMakeLists.txt), so archives, the launcher and the
 core program never drift apart; pass --version only to override it.
@@ -12,8 +13,11 @@ The archive contains our programs, the free fonts, the project and third-party l
 it also carries FFmpeg's DLLs (--ffmpeg-dlls, the folder CMake copies them to), because the game loads them from its own
 folder and a clean PC has none. On Linux, MHForever is a small program that starts the window, MHForever-window
 (--launcher-window), and the archive carries WebKitGTK for systems without it (--webkit-bundle, the folder
-scripts/bundle_webkit_linux.py wrote: lib/webkit and its licences). It never contains game data: the script refuses
-disc images, executables other than our programs, those DLLs and WebKit's helpers, and anything it does not know.
+scripts/bundle_webkit_linux.py wrote: lib/webkit and its licences). The 3DS games come as the 3DS runtime
+(--runtime-3ds) and each title's recompiled code (--code-3ds, into code/, where the launcher looks for it), named by its
+title id as 3dsrecomp builds it and checked against the catalog (games/*/regions/*/region.toml). It never contains game
+data: the script refuses disc images, executables other than our programs, those DLLs and WebKit's helpers, and anything
+it does not know.
 
 Windows produces MHForever-<version>-windows-x64.zip; Linux produces MHForever-<version>-linux-x64.tar.gz.
 """
@@ -83,6 +87,19 @@ def project_version() -> str:
     if match is None:
         raise SystemExit("error: cannot read project(MHForever VERSION ...) from CMakeLists.txt")
     return match.group(1)
+
+
+def catalog_program_ids() -> dict[str, str]:
+    """The 3DS titles the launcher knows and can play: program id -> region folder (games/*/regions/*/region.toml),
+    without the "planned" ones, which the launcher refuses to start."""
+    ids: dict[str, str] = {}
+    for region in sorted(ROOT.glob("games/*/regions/*/region.toml")):
+        text = region.read_text(encoding="utf-8")
+        program = re.search(r'^program_id\s*=\s*"([0-9A-Fa-f]{16})"', text, re.MULTILINE)
+        status = re.search(r'^status\s*=\s*"([^"]*)"', text, re.MULTILINE)
+        if program is not None and (status is None or status.group(1) != "planned"):
+            ids[program.group(1).upper()] = region.parent.relative_to(ROOT).as_posix()
+    return ids
 
 
 def check_inputs(args, launcher_name: str, game_name: str) -> dict[str, pathlib.Path] | None:
@@ -203,6 +220,11 @@ def main() -> int:
                     help="Freedom DX on the Japanese image, original Japanese (mhf1-fdx-jp[.exe])")
     ap.add_argument("--game-mhf1-fdx-en", type=pathlib.Path, default=None,
                     help="Freedom DX on the Japanese image, English translation (mhf1-fdx-en[.exe])")
+    ap.add_argument("--runtime-3ds", type=pathlib.Path, default=None,
+                    help="the 3DS runtime (mhf_3ds_play[.exe]), which plays the 3DS games with their code (--code-3ds)")
+    ap.add_argument("--code-3ds", type=pathlib.Path, action="append", default=[],
+                    help="a 3DS title's recompiled code, as 3dsrecomp builds it (<title id>.dll, .so on Linux), for "
+                         "code/; one per title, repeat the option")
     ap.add_argument("--launcher-cli", type=pathlib.Path, default=None,
                     help="the launcher without a window (MHForever-cli[.exe]): installs and starts the game where the "
                          "launcher's window cannot start (no WebKitGTK, as on the Steam Deck's SteamOS)")
@@ -248,6 +270,33 @@ def main() -> int:
             return 2
         files[name] = program
         programs.add(name)
+
+    if (args.runtime_3ds is None) != (not args.code_3ds):
+        print("error: --runtime-3ds and --code-3ds go together: the runtime plays nothing without a title's code",
+              file=sys.stderr)
+        return 2
+    if args.runtime_3ds is not None:
+        name = game_name.replace("mhfu", "mhf_3ds_play")
+        if not args.runtime_3ds.is_file():
+            print(f"error: missing {name}: {args.runtime_3ds}", file=sys.stderr)
+            return 2
+        files[name] = args.runtime_3ds
+        programs.add(name)
+        known = catalog_program_ids()
+        suffix_3ds = ".dll" if args.platform == "windows" else ".so"
+        for code in args.code_3ds:
+            if not re.fullmatch(r"[0-9A-Fa-f]{16}", code.stem) or code.suffix.lower() != suffix_3ds:
+                print(f"error: {code.name}: the code library is named by its title id, as 3dsrecomp builds it "
+                      f"(0004000000126100{suffix_3ds})", file=sys.stderr)
+                return 2
+            if code.stem.upper() not in known:
+                print(f"error: {code.name}: no playable 3DS title has that id in games/*/regions", file=sys.stderr)
+                return 2
+            if not code.is_file():
+                print(f"error: missing {code.name}: {code}", file=sys.stderr)
+                return 2
+            files[f"code/{code.stem.upper()}{suffix_3ds}"] = code
+        files["licenses/3dsrecomp-NOTICE.md"] = ROOT / "third_party/3dsrecomp/NOTICE.md"
 
     if args.launcher_cli is not None:
         name = launcher_name.replace("MHForever", "MHForever-cli", 1)

@@ -158,7 +158,12 @@ the cartridge, the title's code library (`<program id>.dll`, next to the launche
 `<saves>/CTR-P-BFGP` as its data folder. Game settings show the 3DS options (window size, 60/120 fps, screens, small
 screen size, fullscreen, widescreen) and hide the PSP ones. The runtime now draws at the display's resolution (6x on a
 1440p screen: 148 fps on average headless against 164 at 3x), and the corner screen and quest panels are a third smaller.
-Not done: packaging the code library in a release, the controls and volumes from the launcher, the USA region.
+*2026-12-05*: the in-game menu (Esc or the guide button: volume, screens, fullscreen, controls, quit), no fast-forward,
+60 fps only; the launcher's bindings and volume reach the game and the menu's changes go back to it. Packaging:
+`package_release.py --runtime-3ds <mhf_3ds_play.exe> --code-3ds <0004000000126100.dll>` puts the runtime next to the
+launcher and the code library in `code/`, where the launcher looks for it (with 3dsrecomp's MIT notice); the library
+adds about 115 MB to the archive (198.5 MB with Freedom Unite EU alone, tested: installed and booted from the unpacked
+archive). Not done: a Linux library (`.so`), the USA region.
 
 **M8 — Hunting together.** `nwm::UDS` (local wireless) over `core/net` rooms; private rooms and friends reused; gate G3.
 *Accept*: four players on different networks hunt together in the Gathering Hall.
