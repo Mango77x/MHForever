@@ -59,3 +59,31 @@ normalized numeric results through a bounded local channel. Never add keys or a 
 
 Synthetic tests: from launcher/ui run `node --experimental-strip-types --test ../../games/mhfu/tests/plaintextProgress.test.ts`.
 A full launcher build and real game validation are still required.
+
+## Runtime collection preparation
+
+The public [live-memory research](https://github.com/vallode/mhfu-blacksmith/blob/8a1b6bf3ad25c7e273e21c6b03ab1e64529f43e0/apps/blacksmith/src/lib/ppsspp-link.ts)
+reports a candidate EU character block at guest address 0x0999a100 and a JP candidate at 0x09995e40.
+The EU address was inferred by matching a save against RAM; the JP address was found by scanning.
+Neither has been validated against MHForever's exact recompiled executable and lifecycle. Do not copy these
+addresses into host code, assume that a nonzero header proves liveness, or scan guest RAM in production.
+
+The C++ reader in `games/mhfu/host/hunter_progress.*` is an isolated preparation step, not an active runtime
+hook. It requires an explicitly selected candidate layout and stable-loaded-character boundary, receives a
+read-only span of exactly 0x6b100 bytes, and outputs numeric records only. Its synthetic CTest checks parity
+with the TypeScript fixture, rejects unknown layout/boundary, empty or malformed headers and truncated blocks,
+ignores reserved flag bits and monster ID zero, and checks that the bytes remain unchanged.
+
+Before enabling collection:
+1. Use the player's own verified EU 1.01 executable matching region.toml. Establish the block symbol and
+   the load-complete/save-success hooks through local analysis; validate exact boundaries for returning to
+   the title, loading another character, failed save and cancellation. A header may remain valid after unload.
+2. Use the active region map, check the entire guest range, and capture only on the owning runtime thread
+   after the validated boundary. Do not add a periodic raw-memory scan or a second crypto layer.
+3. Associate snapshots with the correct launch, disc and character slot; do not infer a slot from the name.
+   Mark unsaved snapshots separately from committed ones. Invalidate previous live state on unload/failure.
+4. Send only bounded, versioned numeric snapshots over the existing local link or a dedicated per-launch
+   channel; reject stale, mismatched and malformed messages. No raw bytes, character names or credentials.
+   Keep transport I/O off the game thread. No automatic snapshot channel or hook is enabled by this commit.
+5. Compare saved and live results on a local game, then enable only the tested region. Run
+   `ctest --test-dir <build> -R mhfu_hunter_progress --output-on-failure` in a test-enabled build.

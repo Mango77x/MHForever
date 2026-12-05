@@ -14,6 +14,11 @@ add_library(mhf_game_mhfu INTERFACE)
 target_link_libraries(mhf_game_mhfu INTERFACE mhf_psp mhf_mhfu_data)
 
 if(MHF_BUILD_TESTS)
+    add_executable(test_mhfu_hunter_progress tests/test_hunter_progress.cpp host/hunter_progress.cpp)
+    target_include_directories(test_mhfu_hunter_progress PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_mhfu_hunter_progress)
+    add_test(NAME mhfu_hunter_progress COMMAND test_mhfu_hunter_progress)
+
     # The runtime scenarios need region metadata, not a recompiled executable or an ISO.
     add_executable(mhfu_test_region_data tests/prepare_region_data.cpp)
     target_link_libraries(mhfu_test_region_data PRIVATE mhf_psp_recomp)
