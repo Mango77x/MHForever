@@ -478,13 +478,16 @@ def smoke_windows(cfg: dict, version: str, zip_path: Path, work: Path) -> None:
     if reported != f"MHForever {version}":
         fail(f"the archive's CLI says {reported!r}")
     say(f"{reported}; beside the launcher: {' '.join(sorted(os.listdir(x)))}")
-    for exe in sorted(apps.glob("mh*.exe")):
+    # The game programs and the 3DS runtime (lowercase: Windows matches names without case, and MHForever.exe is the
+    # launcher's window, which would stay open).
+    games = sorted(p for p in apps.glob("*.exe") if p.name.startswith(("mhfu", "mhf1", "mhf_")))
+    for exe in games:
         r = run([str(exe)], env=env, check=False, capture=True, timeout=30)
         said = (r.stdout + r.stderr).strip().splitlines()
         # A missing DLL ends a Windows program before main with 0xC0000135 and says nothing.
         if r.returncode not in (0, 1, 2) or not said:
             fail(f"{exe.name} did not start (exit {r.returncode:#x})")
-    say(f"{len(list(apps.glob('mh*.exe')))} programs start")
+    say(f"{len(games)} programs start")
     image = cfg.get("smoke", {}).get("mh4u_image", "")
     if image and (apps / "mhf_3ds_play.exe").is_file():
         code = next((apps / "code").glob("*.dll"))
