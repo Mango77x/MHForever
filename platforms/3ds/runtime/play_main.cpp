@@ -12,6 +12,8 @@
 // by default as large as the display needs for the top screen to fill it (in a hidden run, the window's size).
 // --fullscreen starts in borderless fullscreen (F11 toggles it); --corner-size <percent> sizes the small screen of the
 // corner layouts and the quest HUD's panels (100 by default). --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
+// Esc or a controller's guide button opens the in-game menu over the paused game (play_menu.hpp); P pauses without it.
+// --controls-file <file> is where the screens chosen in that menu are written when it changed them, for the launcher.
 // --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
 // and to compare pictures and sound: --wav keeps the sound in a file, --cushion sets how many milliseconds of sound wait
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
@@ -38,6 +40,7 @@
 #include "frame_rate.hpp"
 #include "sampler.hpp"
 #include "screen_layout.hpp"
+#include "play_menu.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -185,6 +188,7 @@ int main(int argc, char** argv) {
     int render = 0;
     int corner_size = 100;   // --corner-size: the small screen and the quest HUD's panels, in percent of their default size
     bool fullscreen = false; // --fullscreen: start in borderless fullscreen (F11 goes back)
+    std::string controls_file; // --controls-file: where the in-game menu's choices go for the launcher
     bool software = false;
     bool hidden = false;
     bool paced = true;
@@ -221,6 +225,8 @@ int main(int argc, char** argv) {
             corner_size = std::clamp(std::atoi(argv[++i]), 50, 200);
         } else if (arg == "--fullscreen") {
             fullscreen = true;
+        } else if (arg == "--controls-file" && i + 1 < argc) {
+            controls_file = argv[++i];
         } else if (arg == "--software") {
             software = true;
         } else if (arg == "--hidden") {
@@ -552,19 +558,92 @@ int main(int argc, char** argv) {
         bool target_held = false;
         bool paused = false;
         bool p_held = false;
+        // The in-game menu (the drawing on the graphics card only): its fonts are in fonts/ beside this program, as the
+        // PSP games' are beside theirs.
+        const char* base = SDL_GetBasePath();
+        mhf::ctr::PlayMenu menu(std::filesystem::path(base != nullptr ? base : "") / "fonts", is_mh4u_eu ? "Monster Hunter 4 Ultimate" : "3DS");
+        mhf::ctr::PlaySettings menu_settings;
+        bool menu_changed_screens = false; // the menu changed the screens: they go to --controls-file at the end
+        bool guide_held = false;
+        bool input_latched = false; // the menu just closed: the game sees no buttons until those held are let go
+        // MHF_MENU_SHOT="<frame>,<file>[,<keys>]" opens the menu at that frame (a hidden run too), presses the keys (u d l r
+        // arrows, a Enter, b Esc, n and p the next and previous section), writes the window to the PPM file and ends, so that
+        // the menu can be checked without anyone at the window (developers).
+        std::uint64_t shot_frame = 0;
+        std::string shot_file;
+        std::string shot_keys;
+        int shot_stage = 0; // 0 waiting, 1 open, 2 keys pressed, 3 written
+        if (const char* m = std::getenv("MHF_MENU_SHOT")) {
+            std::stringstream parts(m);
+            std::string part;
+            if (std::getline(parts, part, ',')) shot_frame = std::strtoull(part.c_str(), nullptr, 10);
+            std::getline(parts, shot_file, ',');
+            std::getline(parts, shot_keys, ',');
+        }
         // MH4U's camera with the mouse: held right button, the mouse's motion turns it as the C-stick does, full speed
         // at --mouse-camera pointer units a frame (12 unless set).
         bool mouse_looking = false;
         double mouse_last_x = 0;
         double mouse_last_y = 0;
-        while (host.poll()) {
+        bool quit = false;
+        while (!quit && host.poll()) {
             const auto pad = host.input();
+            std::vector<mhf::host::KeyEvent> key_events = host.take_key_events();
+            if (shot_stage == 1 && menu.is_open()) {
+                for (const char c : shot_keys) {
+                    using K = mhf::host::KeyEvent::Kind;
+                    const K kind = c == 'u' ? K::Up : c == 'd' ? K::Down : c == 'l' ? K::Left : c == 'r' ? K::Right : c == 'a' ? K::Enter
+                                 : c == 'b' ? K::Escape : c == 'n' ? K::NextTab : K::PrevTab;
+                    key_events.push_back({kind, {}});
+                }
+                shot_stage = 2;
+            }
+            if (menu.is_open()) {
+                const mhf::ctr::PlaySettings before = menu_settings;
+                menu_settings.fullscreen = host.window_rect().fullscreen; // F11 works in the menu too
+                const auto outcome = menu.step(host, key_events, menu_settings);
+                if (menu_settings.fullscreen != host.window_rect().fullscreen) host.toggle_fullscreen();
+                if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size) {
+                    layout = menu_settings.layout;
+                    corner_size = menu_settings.corner_size;
+                    menu_changed_screens = true;
+                }
+                if (outcome == mhf::ctr::PlayMenu::Outcome::Quit) quit = true;
+                if (outcome != mhf::ctr::PlayMenu::Outcome::Open) {
+                    gl->set_overlay({}, 0, 0, 0, 0, 0, 0, 0);
+                    input_latched = true;
+                    guide_held = true; // the guide button that closed it must not open it again
+                }
+                fresh = true; // shown again with or without the menu, though the game stands still
+            } else if (gl != nullptr && (!hidden || (shot_stage == 0 && !shot_file.empty())) && !stopped) {
+                bool escape = false;
+                for (const auto& k : key_events) escape = escape || k.kind == mhf::host::KeyEvent::Kind::Escape;
+                const bool shot = shot_stage == 0 && !shot_file.empty() && frame_number >= shot_frame;
+                if (shot) shot_stage = 1;
+                if (escape || (pad.guide && !guide_held && !hidden) || shot) {
+                    menu_settings.layout = layout;
+                    menu_settings.corner_size = std::clamp(corner_size, 50, 150);
+                    menu_settings.fullscreen = host.window_rect().fullscreen;
+                    menu.open(menu_settings);
+                    if (mouse_looking) {
+                        mouse_looking = false;
+                        host.set_relative_mouse(false);
+                    }
+                    touching = false;
+                    fresh = true;
+                }
+            }
+            guide_held = pad.guide;
             process.input.buttons = buttons(pad);
+            if (input_latched) {
+                if (process.input.buttons == 0) input_latched = false;
+                else process.input.buttons = 0;
+            }
             process.input.circle_x = pad.left_x;
             process.input.circle_y = -pad.left_y;
             process.input.c_stick_x = pad.right_x;
             process.input.c_stick_y = -pad.right_y;
-            if (is_mh4u_eu && !hidden) {
+            if (is_mh4u_eu && !hidden && !menu.is_open()) {
                 const bool right_held = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
                 if (right_held != mouse_looking) {
                     mouse_looking = right_held;
@@ -620,7 +699,7 @@ int main(int argc, char** argv) {
                                                         mhf::ctr::kCornerShare * corner_scale);
                 }
             }
-            for (const auto& e : host.take_mouse_events()) {
+            for (const auto& e : menu.is_open() ? std::vector<mhf::host::MouseEvent>{} : host.take_mouse_events()) {
                 // The mouse touches the bottom screen wherever the layout shows it, or a part of it shown on its own.
                 int x = 0;
                 int y = 0;
@@ -692,22 +771,22 @@ int main(int argc, char** argv) {
             if (real - guest > 0.1) {
                 start += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(real - guest));
             }
-            // Tab held runs as fast as the PC can, without sound; P pauses and goes on. Either way the clock starts again
-            // from where the game is, so that nothing waits or rushes afterwards.
-            const bool fast = !hidden && keys != nullptr && keys[SDL_SCANCODE_TAB];
-            const bool p_key = !hidden && keys != nullptr && keys[SDL_SCANCODE_P];
+            // P pauses and goes on, and the in-game menu pauses while it is open. Either way the clock starts again from
+            // where the game is, so that nothing waits or rushes afterwards.
+            const bool p_key = !hidden && !menu.is_open() && keys != nullptr && keys[SDL_SCANCODE_P];
             if (p_key && !p_held) {
                 paused = !paused;
                 std::printf("%s\n", paused ? "paused" : "going on");
                 std::fflush(stdout);
             }
             p_held = p_key;
-            if (fast || paused) {
+            const bool halted = paused || menu.is_open();
+            if (halted) {
                 start = std::chrono::steady_clock::now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(guest));
             }
-            const bool ahead = paced && !fast && guest > real;
+            const bool ahead = paced && guest > real;
 
-            if (!stopped && !ahead && !paused) {
+            if (!stopped && !ahead && !halted) {
                 const mhf::ctr::Stop stop = process.run(50'000'000, true);
                 if (stop.kind != mhf::ctr::Stop::Kind::Budget) {
                     for (const std::string& line : recent) {
@@ -723,7 +802,6 @@ int main(int argc, char** argv) {
                 }
             }
             std::vector<std::int16_t> sound = process.take_audio();
-            if (fast) sound.clear();
             if (paced) {
                 // The device plays on whatever happens here, so it gets a cushion to live on through a late frame, filled
                 // again if it ever runs dry, and plays a little slower or faster to keep the cushion its size.
@@ -778,10 +856,27 @@ int main(int argc, char** argv) {
             if (!wav.empty()) {
                 kept_sound.insert(kept_sound.end(), sound.begin(), sound.end());
             }
+            if (menu.is_open() && gl != nullptr) {
+                int shown_width = 0;
+                int shown_height = 0;
+                host.window_pixel_size(shown_width, shown_height);
+                std::vector<std::uint32_t> pixels;
+                int width = 0;
+                int height = 0;
+                float place[4] = {};
+                if (menu.picture(shown_width, shown_height, pixels, width, height, place)) {
+                    gl->set_overlay(std::move(pixels), width, height, place[0], place[1], place[2], place[3], 0.55f);
+                }
+            }
             if (fresh) {
                 if (gl != nullptr) {
                     if (!window_dump.empty() && frames != 0 && frame_number + 1 >= frames) {
                         gl->dump_window(window_dump);
+                    }
+                    if (shot_stage == 2) {
+                        gl->dump_window(shot_file);
+                        shot_stage = 3;
+                        quit = true;
                     }
                     gl->present(screens[0], screens[1], placement);
                 } else {
@@ -789,9 +884,15 @@ int main(int argc, char** argv) {
                 }
                 fresh = false;
             }
-            if (stopped || ahead || paused) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(stopped || paused ? 16 : 1));
+            if (stopped || ahead || halted) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(stopped || halted ? 16 : 1));
             }
+        }
+        // What the in-game menu changed, for the launcher to keep (it reads the file when the game ends).
+        if (menu_changed_screens && !controls_file.empty()) {
+            std::ofstream out(controls_file, std::ios::binary | std::ios::trunc);
+            out << "option.screenLayout=" << mhf::ctr::layout_name(layout) << "\n";
+            out << "option.cornerSize=" << corner_size << "\n";
         }
         if (!wav.empty()) {
             write_wav(wav, kept_sound);

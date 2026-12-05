@@ -1560,7 +1560,7 @@ int main(int argc, char **argv) {
         settings["widescreen"] = true;
         settings["screenLayout"] = "sideways"; // not a layout: ignored
         settings["cornerSize"] = 67;           // to the nearest step of 10
-        settings["fps"] = 120;
+        settings["fps"] = 120; // not for a 3DS game: it plays at its own 60
         l.set_settings(settings);
         const auto plan = l.plan_launch("mh4u");
         CHECK(plan.error.empty());
@@ -1568,12 +1568,18 @@ int main(int argc, char **argv) {
         const std::vector<std::string> expected = {
             fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "elsewhere" / library).string(), "--data",
             (data / "saves" / "CTR-P-BFGP").string(), "--scale", "3", "--layout", "top-corner", "--corner-size", "70", "--widescreen",
-            "16:9", "--fps", "120"};
+            "16:9", "--controls-file", l.controls_file().string()};
         CHECK(plan.args == expected);
         if (plan.args != expected) {
             for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());
         }
         CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
+        // The screens chosen in the game's menu come back through the controls file.
+        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\n";
+        l.import_game_controls();
+        CHECK(l.state()["settings"]["screenLayout"].as_string() == "side");
+        CHECK(l.state()["settings"]["cornerSize"].as_number() == 120);
+        CHECK(!fs::exists(l.controls_file()));
         // The state the UI gets marks the copy as a 3DS game.
         bool listed = false;
         const Json state = l.state(); // kept: a range over a temporary's member would dangle

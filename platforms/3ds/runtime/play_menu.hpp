@@ -1,0 +1,71 @@
+#pragma once
+
+// The 3DS runtime's in-game menu: the PSP games' (core/overlay/menu.hpp, docs/07-launcher-ux.md section 3c) over a 3DS
+// game. Esc or a controller's guide button opens it over the paused game; it changes what the launcher's Game settings
+// set for the screens while playing, and goes back to the launcher. The keyboard, a controller and the mouse all drive it.
+
+#include "host/sdl_host.hpp"
+#include "overlay/menu.hpp"
+#include "screen_layout.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace mhf::ctr {
+
+// What the menu changes while playing.
+struct PlaySettings {
+    ScreenLayout layout = ScreenLayout::TopCorner;
+    int corner_size = 100; // percent, 50..150 in steps of 10
+    bool fullscreen = false;
+};
+
+class PlayMenu {
+public:
+    // `font_directory` holds the overlay's fonts (overlay/painter.hpp); `game` names the game under the sidebar's title.
+    PlayMenu(std::filesystem::path font_directory, std::string game);
+    ~PlayMenu();
+
+    [[nodiscard]] bool is_open() const { return open_; }
+    // Puts the menu up showing `settings`. Buttons held now do nothing in it until let go.
+    void open(const PlaySettings& settings);
+
+    enum class Outcome { Open, Closed, Quit };
+    // One poll with the menu open: the key events taken from the host this poll, the controllers and the mouse's events.
+    // Whatever the player changes goes into `settings` at once.
+    Outcome step(host::SdlHost& host, const std::vector<host::KeyEvent>& keys, PlaySettings& settings);
+
+    // The menu's picture for a window of `window_width` x `window_height` pixels, when it changed since the last call (or
+    // the window's size did): its pixels (premultiplied RGBA), size, and place in fractions of the window (x0, y0, x1, y1).
+    bool picture(int window_width, int window_height, std::vector<std::uint32_t>& pixels, int& width, int& height, float place[4]);
+
+private:
+    void rebuild(const PlaySettings& settings);
+    void handle(const overlay::Menu::Event& event, PlaySettings& settings, Outcome& outcome);
+
+    std::filesystem::path font_directory_;
+    std::string game_;
+    overlay::Menu menu_;
+    std::unique_ptr<overlay::MenuRenderer> renderer_;
+    overlay::MenuLayout layout_;
+    std::uint64_t layout_version_ = ~0ull;
+    std::uint64_t shown_version_ = ~0ull;
+    int shown_width_ = 0, shown_height_ = 0;
+    float place_[4] = {0, 0, 1, 1};
+    bool open_ = false;
+    bool confirming_quit_ = false;
+    bool pad_used_ = false;
+    int dragging_ = -1;
+    int pointer_row_ = -1;
+    // The controllers' buttons as last seen, so that a press acts once; held when the menu opens.
+    struct Pad {
+        bool up{}, down{}, left{}, right{}, accept{}, back{}, prev{}, next{};
+        std::uint64_t repeat_at_ms[4]{};
+    } pad_;
+    std::uint64_t opened_ms_ = 0;
+};
+
+} // namespace mhf::ctr

@@ -379,6 +379,10 @@ struct PicaGl::Impl {
         }
         std::printf("OpenGL: shader variants compiled %s\n", parallel_compile ? "in the background" : "on the drawing thread");
         present_program = link(gl_shaders::kPresentVertex, gl_shaders::kPresentFragment);
+        overlay_program = link(gl_shaders::kPresentVertex, gl_shaders::kOverlayFragment);
+        overlay_rect_location = gl.GetUniformLocation(overlay_program, "u_rect");
+        overlay_turned_location = gl.GetUniformLocation(overlay_program, "u_turned");
+        overlay_source_location = gl.GetUniformLocation(overlay_program, "u_source");
         gl.UseProgram(program);
         const char* samplers[5] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex"};
         for (int i = 0; i < 5; ++i) {
@@ -1629,6 +1633,14 @@ struct PicaGl::Impl {
 
     // A screen as it goes to the window: the texture of a picture kept here, or else its RGB bytes, and where it goes,
     // in OpenGL's -1 to 1 from the bottom left.
+    // The image over the screens (set_overlay), as present() hands it to the context's thread.
+    struct Overlay {
+        const void* pixels{}; // new pixels to upload, or null to keep the texture's
+        int width{}, height{};
+        float rect[4]{};      // left, bottom, right, top, from -1 to 1
+        float dim{};
+        bool shown{};
+    };
     struct Shot {
         GLuint texture{};
         const std::uint8_t* rgb{};
@@ -1652,6 +1664,36 @@ struct PicaGl::Impl {
         gl.Uniform4f(rect_location, shot.left, shot.bottom, shot.right, shot.top);
         gl.Uniform4f(source_location, shot.source[0], shot.source[1], shot.source[2], shot.source[3]);
         gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    // The image over the screens: everything else darkened by `dim` (the constant blend colour scales what is there), then
+    // the image blended over it.
+    void draw_overlay(const Overlay& over) {
+        if (over.pixels != nullptr) {
+            if (overlay_texture == 0) gl.GenTextures(1, &overlay_texture);
+            gl.BindTexture(GL_TEXTURE_2D, overlay_texture);
+            gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, over.width, over.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, over.pixels);
+            plain_filter(gl);
+        }
+        if (!over.shown || overlay_texture == 0) return;
+        gl.UseProgram(overlay_program);
+        gl.BindTexture(GL_TEXTURE_2D, overlay_texture);
+        gl.Uniform1i(overlay_turned_location, 0);
+        gl.Uniform4f(overlay_source_location, 0, 0, 1, 1);
+        gl.Enable(GL_BLEND);
+        gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+        if (over.dim > 0) {
+            const float keep = 1.0f - over.dim;
+            gl.BlendColor(keep, keep, keep, 1);
+            gl.BlendFuncSeparate(GL_ZERO, GL_CONSTANT_COLOR, GL_ZERO, GL_ONE);
+            gl.Uniform4f(overlay_rect_location, -1, -1, 1, 1);
+            gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        gl.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        gl.Uniform4f(overlay_rect_location, over.rect[0], over.rect[1], over.rect[2], over.rect[3]);
+        gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        gl.Disable(GL_BLEND);
+        gl.UseProgram(present_program);
     }
 
     // How long the graphics card took for each frame's work, measured by queries read a few frames later (developers).
@@ -1694,7 +1736,8 @@ struct PicaGl::Impl {
         // The views of parts of the touch screen need its picture too, when it is not kept here and not shown whole.
         ScreenRect bottom_needed = placement.bottom;
         if (placement.view_count > 0) bottom_needed.shown = true;
-        const std::size_t bytes = bytes_of(top, placement.top) + bytes_of(bottom, bottom_needed) + (window_dump.empty() ? 0 : window_dump.size() + 1);
+        const std::size_t overlay_bytes = overlay_changed ? overlay_pixels.size() * sizeof(std::uint32_t) : 0;
+        const std::size_t bytes = bytes_of(top, placement.top) + bytes_of(bottom, bottom_needed) + (window_dump.empty() ? 0 : window_dump.size() + 1) + overlay_bytes;
         auto* room = bytes != 0 ? static_cast<std::uint8_t*>(work->room(bytes)) : nullptr;
         const auto shot = [&](const PicaGl::Screen& screen, const ScreenRect& r) {
             Shot out;
@@ -1741,14 +1784,22 @@ struct PicaGl::Impl {
             out.source[3] = v.source.y1;
             shots[count++] = out;
         }
+        Overlay over = overlay_next;
+        over.pixels = nullptr;
+        if (overlay_bytes != 0) {
+            std::memcpy(room, overlay_pixels.data(), overlay_bytes);
+            over.pixels = room;
+            room += overlay_bytes;
+        }
+        overlay_changed = false;
         const char* dump = nullptr;
-        if (!window_dump.empty()) {
+        if (!window_dump.empty()) { // last in the room
             std::memcpy(room, window_dump.c_str(), window_dump.size() + 1);
             dump = reinterpret_cast<const char*>(room);
             window_dump.clear();
         }
         Impl* self = this;
-        work->post([self, shots, count, dump] { self->present_now(shots.data(), count, dump); });
+        work->post([self, shots, count, dump, over] { self->present_now(shots.data(), count, dump, over); });
         work->submit();
         // One picture at most waits to be shown beside the one being drawn, so the window stays close behind the game.
         ++presents_posted;
@@ -1800,7 +1851,7 @@ struct PicaGl::Impl {
     }
 
     // On the context's thread.
-    void present_now(const Shot* shots, int count, const char* dump) {
+    void present_now(const Shot* shots, int count, const char* dump, const Overlay& over) {
         if (timers_on) time_frame(true); // the scene's queries end, the present's begin
         gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
         int window_width = 0;
@@ -1820,6 +1871,7 @@ struct PicaGl::Impl {
         gl.UseProgram(present_program);
         bound_program = present_program;
         for (int i = 0; i < count; ++i) draw_screen(shots[i]);
+        draw_overlay(over);
         if (timers_on) time_frame(false); // the present's end, the next scene's begin
         if (dump != nullptr) {
             std::vector<std::uint8_t> pixels(static_cast<std::size_t>(window_width) * static_cast<std::size_t>(window_height) * 3);
@@ -1883,6 +1935,12 @@ struct PicaGl::Impl {
     GLuint program{}, present_program{}, vao{}, vertex_buffer{}, index_buffer{}, uniform_buffer{}, tables{}, proc_colors{}, blank{}, picture{};
     GLuint copy_from{}, copy_to{};
     GLint flip_location{}, rect_location{}, turned_location{}, source_location{};
+    // The image over the screens (set_overlay): the caller's side, and the context's thread's texture.
+    std::vector<std::uint32_t> overlay_pixels;
+    Overlay overlay_next{};
+    bool overlay_changed{};
+    GLuint overlay_program{}, overlay_texture{};
+    GLint overlay_rect_location{}, overlay_turned_location{}, overlay_source_location{};
     struct {
         unsigned draws, surface_uploads, readbacks, screen_reads, texture_uploads, framebuffer_switches, lists, replaced;
         std::size_t texture_pixels, hashed, present_wait_us;
@@ -1956,6 +2014,20 @@ bool PicaGl::shows(std::uint32_t physical) const { return impl_->shown.find(phys
 void PicaGl::present(const Screen& top, const Screen& bottom, const ScreenPlacement& placement) { impl_->present(top, bottom, placement); }
 
 void PicaGl::dump_window(const std::string& path) { impl_->window_dump = path; }
+
+void PicaGl::set_overlay(std::vector<std::uint32_t> pixels, int width, int height, float x0, float y0, float x1, float y1, float dim) {
+    Impl& d = *impl_;
+    d.overlay_next.shown = !pixels.empty() && width > 0 && height > 0;
+    d.overlay_next.width = width;
+    d.overlay_next.height = height;
+    d.overlay_next.rect[0] = x0 * 2 - 1;
+    d.overlay_next.rect[1] = 1 - y1 * 2;
+    d.overlay_next.rect[2] = x1 * 2 - 1;
+    d.overlay_next.rect[3] = 1 - y0 * 2;
+    d.overlay_next.dim = dim;
+    d.overlay_changed = d.overlay_next.shown;
+    d.overlay_pixels = std::move(pixels);
+}
 void PicaGl::set_texture_pack(TexturePack* pack) { impl_->pack = pack; }
 void PicaGl::set_texture_dump(TextureDump* dump) { impl_->texture_dump = dump; }
 

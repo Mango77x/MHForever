@@ -8,7 +8,7 @@ import { OnlineSettings } from './OnlineSettings';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
-import { anisotropyLevels, frameRates, frameRates3ds, hudSizes, resolutions, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
+import { anisotropyLevels, frameRates, hudSizes, resolutions, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
 import { setNavigationPaused } from './gamepad';
 import { keyGroups, keyLabel, reservedKeys } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
@@ -609,7 +609,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const enhanced = !game || game.id === 'mhfu';
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
-  const fps3ds = s.fps > 60 ? s.fps : 60;
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
@@ -627,15 +626,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <span className="pill" style={{ transform: `translateX(${Math.max(0, windowScales3ds.indexOf(s.scale)) * 100}%)` }} />
               {windowScales3ds.map((n) => (
                 <button key={n} className={s.scale === n ? 'on' : ''} role="radio" aria-checked={s.scale === n} onClick={() => onChange({ scale: n })}>{n}×</button>
-              ))}
-            </div>
-          </div>
-          <div className="srow">
-            <div className="slabel"><b>Frame rate</b><span>{fps3ds === 60 ? "The game's own 60 fps." : `${fps3ds} fps. Experimental.`}</span></div>
-            <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': frameRates3ds.length } as CSSProperties}>
-              <span className="pill" style={{ transform: `translateX(${Math.max(0, frameRates3ds.indexOf(fps3ds)) * 100}%)` }} />
-              {frameRates3ds.map((n) => (
-                <button key={n} className={fps3ds === n ? 'on' : ''} role="radio" aria-checked={fps3ds === n} onClick={() => onChange({ fps: n })}>{n}</button>
               ))}
             </div>
           </div>
@@ -867,7 +857,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         <h3>Controls</h3>
         {is3ds && <>
           <div className="srow">
-            <div className="slabel"><b>Keyboard</b><span>WASD Circle Pad, arrows D-pad, L A, K B, I X, J Y, Q and E L and R, Enter Start. F kicks, T works the target camera.</span></div>
+            <div className="slabel"><b>Keyboard</b><span>WASD Circle Pad, arrows D-pad, L A, K B, I X, J Y, Q and E L and R, Enter Start. F kicks, T works the target camera, Esc opens the menu.</span></div>
           </div>
           <div className="srow">
             <div className="slabel"><b>Mouse and controller</b><span>Left click touches the touch screen; hold the right button to turn the camera. A controller works as on the 3DS.</span></div>

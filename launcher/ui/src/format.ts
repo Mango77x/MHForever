@@ -32,9 +32,8 @@ export function lastPlayed(unix: number | null): string {
 }
 
 export const frameRates = [30, 60, 90, 120, 150, 180];
-// The 3DS runtime: its frame rates (the game's own 60, or more), window sizes (multiples of the 3DS's screens) and
-// screen layouts (platforms/3ds/runtime/screen_layout.hpp).
-export const frameRates3ds = [60, 120];
+// The 3DS runtime: its window sizes (multiples of the 3DS's screens) and screen layouts
+// (platforms/3ds/runtime/screen_layout.hpp). It plays at the game's own 60 fps.
 export const windowScales3ds = [1, 2, 3, 4, 5, 6];
 export const screenLayouts = [
   { id: 'top-corner', label: 'Corner' },

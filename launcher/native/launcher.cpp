@@ -1292,13 +1292,13 @@ void Launcher::import_game_controls() {
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
-                                                                    "shadowDarkness", "widescreen"};
+                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
                 if (text == "true" || text == "false") options[setting] = text == "true";
-                else if (setting == "textureFilter") options[setting] = text;
+                else if (setting == "textureFilter" || setting == "screenLayout") options[setting] = text;
                 else if (error == std::errc{} && end == text.data() + text.size()) options[setting] = value;
             } else if (name == "horn-songs-place") { // where the game's Video tab put the hunting horn's songs (or dragged them)
                 song_place = text;
@@ -2100,10 +2100,9 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("16:9");
     }
     if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
-    if (s["fps"].as_number() > 60) { // the game already shows 60 a second; above that the runtime refreshes faster
-        plan.args.push_back("--fps");
-        plan.args.push_back(num("fps"));
-    }
+    // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
+    plan.args.push_back(platform::to_utf8(controls_file()));
     std::error_code ec;
     fs::create_directories(data, ec);
 }

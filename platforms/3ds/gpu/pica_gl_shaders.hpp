@@ -485,4 +485,12 @@ uniform sampler2D u_picture;
 void main() { o_color = vec4(texture(u_picture, v_uv).rgb, 1.0); }
 )";
 
+// An image over the screens (the in-game menu), premultiplied, blended as it is.
+inline constexpr const char* kOverlayFragment = R"(#version 330 core
+in vec2 v_uv;
+out vec4 o_color;
+uniform sampler2D u_picture;
+void main() { o_color = texture(u_picture, v_uv); }
+)";
+
 } // namespace mhf::ctr::gl_shaders
