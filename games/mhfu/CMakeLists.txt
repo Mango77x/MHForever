@@ -11,10 +11,20 @@ add_executable(mhfu_extract_overlays tools/extract_overlays.cpp)
 target_link_libraries(mhfu_extract_overlays PRIVATE mhf_mhfu_data mhf_psp_tools psprecomp_core)
 mhf_target_warnings(mhfu_extract_overlays)
 
+# Local reverse-engineering metadata tool; does not embed executable or overlay data.
+add_executable(mhfu_progress_xrefs tools/progress_xrefs.cpp)
+target_link_libraries(mhfu_progress_xrefs PRIVATE mhf_mhfu_data psprecomp_core)
+mhf_target_warnings(mhfu_progress_xrefs)
+
 add_library(mhf_game_mhfu INTERFACE)
 target_link_libraries(mhf_game_mhfu INTERFACE mhf_psp mhf_mhfu_data)
 
 if(MHF_BUILD_TESTS)
+    add_executable(test_mhfu_progress_xrefs tests/test_progress_xrefs.cpp)
+    target_include_directories(test_mhfu_progress_xrefs PRIVATE tools ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_mhfu_progress_xrefs)
+    add_test(NAME mhfu_progress_xrefs COMMAND test_mhfu_progress_xrefs)
+
     add_executable(test_mhfu_hunter_progress tests/test_hunter_progress.cpp host/hunter_progress.cpp)
     target_include_directories(test_mhfu_hunter_progress PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
     mhf_target_warnings(test_mhfu_hunter_progress)

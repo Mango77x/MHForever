@@ -161,3 +161,67 @@ launcher display. Socket connection/authentication still happens before gameplay
 Synthetic tests cover async sequencing, latest-state coalescing, invalid input,
 clear, stop and peer disconnect, plus rejection of a same-sized wrong executable.
 No native snapshot collection is enabled.
+
+## Reverse-engineering anchors and local identification
+
+Public JP research at [tclamb/mhp2g-decomp, 05bb6df](https://github.com/tclamb/mhp2g-decomp/blob/05bb6defdbe5aedca0cc6e78a799db67bf5bbaed/config/eboot.symbol_addrs.txt)
+identifies the following **JP-only** symbols; these are not EU addresses or verified lifecycle hooks.
+
+| Symbol | JP address | Meaning / limitation |
+| --- | --- | --- |
+| sceUtilitySavedataInitStart | 0x0890C160 | PSP import stub, not game load completion |
+| sceUtilitySavedataGetStatus | 0x0890C178 | PSP import stub |
+| sceUtilitySavedataShutdownStart | 0x0890C190 | PSP import stub |
+| sceUtilitySavedataUpdate | 0x0890C1A8 | PSP import stub |
+| MemoryStick constructor | 0x0889B1D4 | Game class construction, not savedata success |
+| MemoryStick singleton pointer | 0x09A4099C | Object pointer slot |
+| GuildCard singleton pointer | 0x09A4E178 | Object pointer slot, not the loaded hunter block |
+
+The JP [MemoryStick declaration](https://github.com/tclamb/mhp2g-decomp/blob/05bb6defdbe5aedca0cc6e78a799db67bf5bbaed/include/memory_stick.hpp)
+also identifies a routine at 0x088C28C0 taking MemoryStick* and char*. Its purpose is not established.
+No decompiled source is copied into MHForever. Existing EU and US symbol maps contain no verified
+character load, save success, unload or award-validation functions. Do not extrapolate by subtracting
+a regional address delta.
+
+Build and run the local static metadata scanner (use one's own matching plain executable and locally
+extracted overlays; verify SHA-1 against the active region.toml and overlay hashes against its manifest first):
+
+```sh
+cmake --build --preset linux-clang --target mhfu_progress_xrefs
+# Use the actual tool path under the build directory.
+mhfu_progress_xrefs <plain-EU-executable> --overlays user_data/overlays/ULES01213 \
+  --address 0x0999a100 --address 0x0999e088 --address 0x09a01500
+```
+
+The three EU address candidates are the externally reported hunter block, that block plus quest
+bitmap offset, and that block plus award bitmap offset. They remain unverified. The tool discovers
+savedata import stubs by NID, then reports candidate direct J/JAL cross-references and adjacent
+LUI+ADDIU/ORI address pairs. It identifies overlay images by header ID, not DATA.BIN file ID.
+It scans executable ELF sections and the full overlay payload as the recompiler does, so overlay
+data can produce false positives. Indirect calls, nonadjacent pairs, GP-relative access, and address
+calculations through pointers are not detected. It does not infer a function entry. Keep results local.
+
+For dynamic research on a generated build set `MHF_TRACE_SAVEDATA_CALLS=1` before starting the game.
+The optional HLE trace emits init, finished and shutdown metadata, including guest RA, candidate RA-8,
+mode, status, data length and result when available. It records no key or buffer contents; ordinary
+existing HLE logs may contain other data and should not be shared. Never enable MHF_SAVEDATA_LOG,
+which logs key material. A successful PSP request does not prove that the game's own decoding or
+character selection is complete. Confirm the call instruction and enclosing game function locally.
+Do not treat RA-8 as a function entry (tail calls and indirect calls need separate analysis).
+
+For the EU award candidate, the existing `PSPRECOMP_WATCH_WRITE=0x09a01500` and
+`PSPRECOMP_WATCH_WRITE_SIZE=6` can help find writer dispatch PCs in a watch-enabled build.
+For the quest bitmap use 0x0999e088 and size 64. Use disposable characters, offline only.
+The existing watch logs contain old/new values and thread names: keep those logs under local
+research/; share only the relevant numeric code addresses and verified symbol names.
+The reported PC is the runtime's dispatch PC, not necessarily the exact store instruction.
+AOT builds compiled with PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH cannot be relied on for this test.
+Use the existing overlay activation log to distinguish overlapping modules; do not identify
+functions by address alone.
+
+Validation sequence: capture boot and load, cancel a load, change slots, complete a known quest
+that unlocks a previously locked award, save successfully, cancel a save, and return to title.
+Correlate the savedata trace and write-watch candidate PCs with local disassembly and confirm
+the actual load-complete, save-success, unload and award writer function boundaries. Only after
+that add region-scoped symbols and hook registration. This commit does not claim that these four
+game functions have been located or enable automatic collection.
