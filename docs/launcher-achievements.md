@@ -108,3 +108,20 @@ memory are transmitted. No persistent progress is implied by an unsaved update.
 Synthetic CTest `mhfu_hunter_progress_wire` covers round trips, the fully populated record, malformed
 messages, explicit invalidation and replay/connection isolation. The existing `npm run test:achievements`
 also includes both the launcher milestones and plaintext reader tests.
+
+## Authenticated loopback receiver and WebView event
+
+`launcher/native/progress_session.*` now adapts an already authenticated `core/link` connection into
+the launcher's JSON event format. It is intentionally not called by the normal launch path until
+the game-side producer, executable validation and per-launch environment handoff are implemented.
+The adapter accepts only the EU candidate, drains at most 16 complete messages per poll, rejects
+replay via the existing Receiver, coalesces updates and returns a clear event on disconnect.
+The caller must run it on a worker and forward returned events in order via App::emit; it must
+explicitly close the session before exit or disc changes. It never writes saves or persistent state.
+
+The UI recognizes `hunterProgress` events, displays live data only for the matching verified EU
+copy, distinguishes saved from unsaved snapshots, and clears live state at launch checking,
+exit and failure. Manual imports remain separate and may be shown again after live state clears.
+The production launcher still starts no progress listener and the game sends no snapshots.
+A new synthetic CTest `launcher_progress_session` exercises the real authenticated loopback
+connection, JSON conversion, slot switching, replay rejection, clear, disconnect and disc gating.

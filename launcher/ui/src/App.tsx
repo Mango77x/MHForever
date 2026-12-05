@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { api, onEvent, selectedGame, type Game, type LauncherEvent, type Settings, type State, type UpdateInfo } from './bridge';
+import { api, onEvent, selectedGame, type Game, type LauncherEvent, type LiveProgressEvent, type Settings, type State, type UpdateInfo } from './bridge';
 import { AlertIcon, CheckIcon, ChevronIcon, CopyIcon, FriendsIcon, HomeIcon, LibraryIcon, SlidersIcon } from './icons';
 import logoUrl from '../../../assets/branding/icon-128.png';
 import { FriendsDrawer, useFriends } from './Friends';
@@ -72,6 +72,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [verify, setVerify] = useState<Verify | null>(null);
   const [launch, setLaunch] = useState<Launch | null>(null);
+  const [liveProgress, setLiveProgress] = useState<LiveProgressEvent | null>(null);
   const [now, setNow] = useState(Date.now());
   const [padMode, setPadMode] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -96,8 +97,12 @@ export default function App() {
       case 'verify': setVerify({ phase: e.phase, progress: e.progress, file: e.file }); break;
       case 'verified': setVerify((v) => ({ phase: 'done', progress: 1, file: v?.file ?? '', game: e.game })); break;
       case 'verifyFailed': setVerify((v) => ({ phase: 'failed', progress: 0, file: v?.file ?? '', message: e.message })); break;
-      case 'launch': setLaunch((l) => ({ phase: e.phase, startedAt: e.phase === 'running' ? Date.now() : l?.startedAt ?? Date.now() })); break;
+      case 'hunterProgress': setLiveProgress(e.progress ? e : null); break;
+      case 'launch':
+        if (e.phase === 'checking') setLiveProgress(null);
+        setLaunch((l) => ({ phase: e.phase, startedAt: e.phase === 'running' ? Date.now() : l?.startedAt ?? Date.now() })); break;
       case 'exited':
+        setLiveProgress(null);
         setLaunch((l) => (l ? { ...l, phase: 'exited', seconds: e.seconds } : l));
         window.setTimeout(() => setLaunch(null), 2600);
         break;
@@ -105,7 +110,7 @@ export default function App() {
       case 'updateProgress': setUpdating({ phase: e.phase, progress: e.progress }); break;
       case 'updateReady': setUpdate(null); setUpdating({ phase: 'ready', progress: 1 }); break;
       case 'updateFailed': setUpdating({ phase: 'failed', progress: 0, message: e.message }); break;
-      case 'launchFailed': setLaunch((l) => ({ phase: 'failed', startedAt: l?.startedAt ?? Date.now(), message: e.message })); break;
+      case 'launchFailed': setLiveProgress(null); setLaunch((l) => ({ phase: 'failed', startedAt: l?.startedAt ?? Date.now(), message: e.message })); break;
     }
   }), []);
 
@@ -305,7 +310,7 @@ export default function App() {
                   onCopy={(text, label) => api.mhf_copyText(text).then((ok) => say(ok ? `${label} copied` : 'Clipboard unavailable'), () => say('Clipboard unavailable'))} />
               )}
               {screen === 'library' && <Library games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
-              {screen === 'achievements' && <Achievements state={state} />}
+              {screen === 'achievements' && <Achievements state={state} liveProgress={liveProgress} />}
               {screen === 'settings' && (
                 <SettingsPage
                   openOnline={openOnline}

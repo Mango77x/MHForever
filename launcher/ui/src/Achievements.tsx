@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { selectedGame, type State } from './bridge';
+import { selectedGame, type State, type LiveProgressEvent } from './bridge';
 import { CheckIcon } from './icons';
 import { filterMilestones, launcherMilestones, milestoneSummary, type Milestone, type MilestoneFilter } from './achievementModel';
 import { NativeAwards } from './NativeAwards';
@@ -24,7 +24,7 @@ function formatProgress(item: Milestone) {
   return hours + 'h ' + minutes + 'm / ' + item.target / 3600 + 'h';
 }
 
-export function Achievements({ state }: { state: State }) {
+export function Achievements({ state, liveProgress }: { state: State; liveProgress: LiveProgressEvent | null }) {
   const [filter, setFilter] = useState<MilestoneFilter>('all');
   const items = launcherMilestones(state.stats);
   const summary = milestoneSummary(items);
@@ -37,7 +37,7 @@ export function Achievements({ state }: { state: State }) {
         <h2>Achievements</h2>
         <p>Track local progress. No online account or external service is required.</p>
       </div>
-      <NativeAwards key={game ? game.discId + game.version : "none"} game={game} />
+      <NativeAwards key={game ? game.discId + game.version : "none"} game={game} live={game?.discId === liveProgress?.discId ? liveProgress?.progress ?? null : null} />
       <section className="achievement-panel" aria-labelledby="launcher-milestones-title">
         <h3 id="launcher-milestones-title">Launcher milestones</h3>
         <p className="muted">These milestones use local play-time and session totals across all games, not a character's in-game progress.</p>
