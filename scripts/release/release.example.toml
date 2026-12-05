@@ -1,0 +1,73 @@
+# This machine's settings for scripts/release/release.py: copy this file to user_data/release/release.toml (user_data/
+# is never committed) and adjust the paths. The build folders must already be configured with their generated code
+# (BUILDING.md): the script only reconfigures and builds them.
+
+[windows]
+# Visual Studio's environment script and the CMake and Ninja that come with it.
+vcvars = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
+cmake_bin = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin'
+ninja_bin = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
+# The build folder whose test suite runs before packaging (configured with MHF_BUILD_TESTS=ON).
+tests = 'build/tests'
+# The launcher's folder (MHForever.exe, MHForever-cli.exe, the fonts and FFmpeg's DLLs).
+launcher = 'build/release/launcher'
+# A 3DS title's recompiled code (docs/15-mh4u-plan.md); empty to leave the 3DS games out.
+code_3ds = 'research/mh4u-spike/eu2/0004000000126100.dll'
+
+# package_release.py's option for each program -> where its build folder puts it (from the repository). Every folder
+# named here (build/<name>) is built.
+[windows.programs]
+'--game' = 'build/release/games/mhfu/mhfu.exe'
+'--game-us' = 'build/na/games/mhfu/mhfu-us.exe'
+'--game-jp' = 'build/jp/games/mhfu/mhfu-jp.exe'
+'--game-fuc' = 'build/fuc/games/mhfu/mhfu-fuc.exe'
+'--game-mhf1' = 'build/mhf1/games/mhf1/mhf1.exe'
+'--game-mhf1-us' = 'build/mhf1-us/games/mhf1/mhf1-us.exe'
+'--game-mhf1-jp' = 'build/mhf1-jp/games/mhf1/mhf1-jp.exe'
+'--game-mhf1-fdx' = 'build/mhf1-fdx/games/mhf1/mhf1-fdx.exe'
+'--game-mhf1-fdx-us' = 'build/mhf1-fdx-us/games/mhf1/mhf1-fdx-us.exe'
+'--game-mhf1-fdx-jp' = 'build/mhf1-fdx-jp/games/mhf1/mhf1-fdx-jp.exe'
+'--game-mhf1-fdx-en' = 'build/mhf1-fdx-en/games/mhf1/mhf1-fdx-en.exe'
+'--runtime-3ds' = 'build/release/platforms/3ds/mhf_3ds_play.exe'
+
+[linux]
+# The WSL distribution's folder with src/ (synced from the release commit), the build folders and the generated code.
+tree = '/home/YOU/mhf'
+launcher = 'build_eu/launcher'
+code_3ds = '/home/YOU/3ds-code/0004000000126100/0004000000126100.so'
+# Extra configure options for every Linux build folder (npm-noop: the UI comes from the Windows build).
+cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
+
+[linux.programs]
+'--game' = 'build_eu/games/mhfu/mhfu'
+'--game-us' = 'build_us/games/mhfu/mhfu-us'
+'--game-jp' = 'build_jp/games/mhfu/mhfu-jp'
+'--game-fuc' = 'build_fuc/games/mhfu/mhfu-fuc'
+'--game-mhf1' = 'build_eu/games/mhf1/mhf1'
+'--game-mhf1-us' = 'build_mhf1-us/games/mhf1/mhf1-us'
+'--game-mhf1-jp' = 'build_mhf1-jp/games/mhf1/mhf1-jp'
+'--game-mhf1-fdx' = 'build_mhf1-fdx/games/mhf1/mhf1-fdx'
+'--game-mhf1-fdx-us' = 'build_mhf1-fdx-us/games/mhf1/mhf1-fdx-us'
+'--game-mhf1-fdx-jp' = 'build_mhf1-fdx-jp/games/mhf1/mhf1-fdx-jp'
+'--game-mhf1-fdx-en' = 'build_mhf1-fdx-en/games/mhf1/mhf1-fdx-en'
+'--runtime-3ds' = 'build_eu/platforms/3ds/mhf_3ds_play'
+
+# user_data/generated/<folder> -> the tree's folder its Linux build folders were configured with.
+[linux.generated]
+'ULES01213' = 'generated'
+'ULUS10391' = 'generated_na'
+'ULJM05500' = 'generated_jp'
+'ULJM05500-FUC' = 'generated_fuc'
+'mhf1/ULES00318' = 'generated_mhf1'
+'mhf1/ULUS10084' = 'generated_mhf1-us'
+'mhf1/ULJM05066' = 'generated_mhf1-jp'
+'mhf1/ULES00318-FDX' = 'generated_mhf1-fdx'
+'mhf1/ULUS10084-FDX' = 'generated_mhf1-fdx-us'
+'mhf1/ULJM05066-FDX' = 'generated_mhf1-fdx-jp'
+'mhf1/ULJM05066-FDX-EN' = 'generated_mhf1-fdx-en'
+
+[smoke]
+# The 4 Ultimate cartridge image the smoke test installs and boots hidden (empty: skip that part).
+mh4u_image = ''   # for example 'C:/Games/Monster Hunter 4 Ultimate (Europe).cci'
+# Free space (GB) the build stops below: the WSL disk lives on C: too.
+min_free_gb = 2
