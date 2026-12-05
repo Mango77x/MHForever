@@ -1370,10 +1370,11 @@ int main(int argc, char **argv) {
         if (extra) runtime.kernel_host_poll(extra);
 #endif
         // Experimental connection smoke path only. No snapshot or guest memory access occurs.
-        // Authentication runs before gameplay; future publishing must be handed to an I/O worker.
-        std::optional<mhf::mhfu::progress::Publisher> progress_publisher;
-        if (!kFucomplete && disc_product_code(options.disc_image) == "ULES01213") {
-            if (const char *address = std::getenv(mhf::mhfu::progress::progress_environment)) {
+        // Authentication runs before gameplay; subsequent sends use a bounded I/O worker.
+        std::optional<mhf::mhfu::progress::AsyncPublisher> progress_publisher;
+        if (const char *address = std::getenv(mhf::mhfu::progress::progress_environment);
+            address && !kFucomplete && disc_product_code(options.disc_image) == "ULES01213") {
+            {
                 try {
                     if (auto peer = mhf::link::connect(address)) {
                         progress_publisher.emplace(std::move(peer));

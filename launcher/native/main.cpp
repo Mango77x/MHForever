@@ -534,14 +534,14 @@ void on_play(const char *id, const Json &args) {
             g_app.busy = false;
         };
         phase("checking");
-        auto plan = g_app.launcher->plan_launch(game);
+        const char *opt_in = std::getenv("MHF_EXPERIMENTAL_PROGRESS");
+        auto plan = g_app.launcher->plan_launch(game, opt_in && std::string_view(opt_in) == "1");
         if (!plan.error.empty()) return fail(plan.error);
         std::this_thread::sleep_for(std::chrono::milliseconds(350)); // let the step animate
         std::string error;
         // Opt-in plumbing only: no game memory collection is enabled. Never pass the token in argv.
-        const char *opt_in = std::getenv("MHF_EXPERIMENTAL_PROGRESS");
         std::unique_ptr<mhf::link::Server> progress_server;
-        if (plan.experimental_progress_candidate && opt_in && std::string_view(opt_in) == "1") {
+        if (plan.experimental_progress_candidate) {
             try { progress_server = mhf::link::Server::start(); }
             catch (const std::exception &) { /* optional progress must not prevent launch */ }
         }

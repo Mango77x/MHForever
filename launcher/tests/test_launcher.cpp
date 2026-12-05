@@ -1209,6 +1209,19 @@ int main(int argc, char **argv) {
         CHECK(two.state()["selectedDisc"].as_string() == "ULES01213"); // nothing chosen yet: the first playable copy
         CHECK(two.disc_id_for("mhfu") == "ULES01213");
         CHECK(two.plan_launch("mhfu").error.find(us) == std::string::npos);
+        // Same-length synthetic executable, marked verified in library: it must
+        // still fail the opt-in progress hash gate without breaking ordinary launch.
+        const fs::path hash_data = dir / "progress_hash_data";
+        fs::create_directories(hash_data);
+        fs::create_directories(base / "exe");
+        std::ofstream(base / "exe" / "ULES01213_EBOOT.BIN", std::ios::binary) << std::string(1910384, '\0');
+        std::ofstream(hash_data / "launcher.json") << R"({"games":[{"discId":"ULES01213","verification":"verified","isoPath":")"
+                                                   << image.generic_string() << R"("}]})";
+        Launcher hash_gate(base, hash_data);
+        const auto rejected_progress = hash_gate.plan_launch("mhfu", true);
+        CHECK(rejected_progress.error.empty());
+        CHECK(!rejected_progress.experimental_progress_candidate);
+        CHECK(!hash_gate.plan_launch("mhfu").experimental_progress_candidate);
         CHECK(two.select_game("ULUS10391"));
         CHECK(!two.select_game("ULJM05500")); // not in the library
         CHECK(two.state()["selectedDisc"].as_string() == "ULUS10391");

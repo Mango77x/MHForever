@@ -269,6 +269,7 @@ std::optional<std::string> sha1_file(const fs::path &path, std::uint64_t size, c
         done += n;
         if (progress && progress->report && size > 0) progress->report("hashing", static_cast<double>(done) / static_cast<double>(size));
     }
+    if (in.bad() || done != size) return std::nullopt;
     const auto digest = sha.finish();
     return to_hex(digest.data(), digest.size());
 }
@@ -1739,7 +1740,7 @@ bool Launcher::set_executable(const fs::path &path) {
     return false;
 }
 
-Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
+Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id, bool request_progress) {
     std::lock_guard lock(mutex_);
     LaunchPlan plan;
     plan.cwd = base_;
@@ -1770,8 +1771,13 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     const Json s = settings_for(data_, entry->disc_id);
     launched_disc_ = entry->disc_id;
-    plan.experimental_progress_candidate = std::string_view(entry->disc_id) == "ULES01213" &&
-        std::string_view(entry->version) == "1.01" && (*game)["verification"].as_string() == "verified";
+    if (request_progress && std::string_view(entry->disc_id) == "ULES01213" &&
+        std::string_view(entry->version) == "1.01" && (*game)["verification"].as_string() == "verified" &&
+        entry->dev_executable_size != 0 && *entry->dev_executable_sha1 != '\0') {
+        // Unlike the ordinary path lookup, a matching length alone is insufficient.
+        const auto hash = sha1_file(exe, entry->dev_executable_size, nullptr);
+        plan.experimental_progress_candidate = hash && *hash == entry->dev_executable_sha1;
+    }
     const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
     const fs::path stick = install::game_saves_dir(saves_dir_, entry->disc_id);
     import_legacy_saves(entry->disc_id);

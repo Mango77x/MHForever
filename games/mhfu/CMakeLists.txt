@@ -1,4 +1,5 @@
 # Freedom Unite module (docs/06-mhfu-module.md).
+find_package(Threads REQUIRED)
 
 # Game file-system helpers for local assets and developer tools (DATA.BIN container, overlay headers).
 add_library(mhf_mhfu_data STATIC tools/data_bin.cpp)
@@ -28,7 +29,7 @@ if(MHF_BUILD_TESTS)
     add_executable(test_mhfu_progress_publisher tests/test_progress_publisher.cpp
         host/hunter_progress.cpp host/hunter_progress_wire.cpp host/progress_publisher.cpp)
     target_include_directories(test_mhfu_progress_publisher PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
-    target_link_libraries(test_mhfu_progress_publisher PRIVATE mhf_link)
+    target_link_libraries(test_mhfu_progress_publisher PRIVATE mhf_link Threads::Threads)
     mhf_target_warnings(test_mhfu_progress_publisher)
     add_test(NAME mhfu_progress_publisher COMMAND test_mhfu_progress_publisher)
 
@@ -120,7 +121,7 @@ if(MHF_MHFU_GENERATED)
     target_compile_definitions(mhfu PRIVATE MHF_MHFU_FUC=$<STREQUAL:${MHF_MHFU_PROGRAM_NAME},mhfu-fuc>)
     target_include_directories(mhfu PRIVATE ${MHF_MHFU_GENERATED})
     target_link_libraries(mhfu PRIVATE mhfu_generated mhf_psp_runtime mhf_psp_tools mhf_core mhf_mhfu_data
-        mhf_texture_pack mhf_texture_images mhf_link)
+        mhf_texture_pack mhf_texture_images mhf_link Threads::Threads)
     mhf_psp_copy_fonts(mhfu)
     if(WIN32)
         target_sources(mhfu PRIVATE ${MHF_WINDOWS_ICON_RC})

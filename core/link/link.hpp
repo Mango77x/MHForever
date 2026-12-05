@@ -25,6 +25,9 @@ public:
     // Sends one line (without the newline; it must not contain one). False when the other end is gone or the line is
     // empty or longer than kMaxLine.
     bool send(const std::string &line);
+    // Set a positive per-send socket timeout before handing an exclusively owned connection to a worker.
+    // False if the OS cannot apply it. Not a total message deadline.
+    bool set_send_timeout(int timeout_ms);
     // Waits up to `timeout_ms` (0 = just look) for a whole line. Nothing when none arrived in time; once the other end
     // is gone, nothing for good (see open()).
     std::optional<std::string> receive(int timeout_ms = 0);

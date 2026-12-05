@@ -139,3 +139,25 @@ The Publisher API is single-owner and may block, so real snapshot publishing sti
 I/O worker and validated lifecycle hooks. Catalog verification is not proof of the exact loaded
 executable hash or live character identity; those must be established before enabling collection.
 New CTests cover synthetic publisher sequencing and child-only environment set/remove on both platforms.
+
+## Hash gate and bounded asynchronous sender
+
+The GUI requests progress only when explicitly opted in. The launch plan now checks the
+candidate EU executable's exact size and SHA-1 against the catalog's prepared executable
+identity before opening the channel. The ordinary launch remains available on mismatch.
+This is a check of the selected file before launch, not of bytes later loaded by the
+runtime: it does not eliminate a file-replacement race or establish generated-code
+identity or a valid character lifecycle boundary. Those checks remain prerequisites
+for real memory collection.
+
+The runtime's initial clear is now queued to AsyncPublisher. It holds a maximum of
+one pending state plus one in flight; later updates supersede earlier unsent state.
+There is no persistent save history, so a saved notification may be coalesced with
+a newer unsaved state. The I/O thread exclusively owns the connection, and the
+mailbox lock is never held across network I/O. A 250 ms per-send socket timeout is
+required before the worker starts; this is not a strict end-to-end message deadline.
+Shutdown drops pending state and joins the sender; disconnect invalidates the
+launcher display. Socket connection/authentication still happens before gameplay.
+Synthetic tests cover async sequencing, latest-state coalescing, invalid input,
+clear, stop and peer disconnect, plus rejection of a same-sized wrong executable.
+No native snapshot collection is enabled.
