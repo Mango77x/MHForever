@@ -55,6 +55,11 @@ def fail(text: str) -> None:
 def run(args: list[str], *, cwd: Path = ROOT, env: dict | None = None, log: Path | None = None, check: bool = True,
         capture: bool = False, timeout: int | None = None) -> subprocess.CompletedProcess:
     """Runs a program; with `log`, its output goes there (and the end of it to the screen when it fails)."""
+    if env is not None and os.name == "nt":
+        # Windows looks the program up in this process's PATH, not in the one given to it.
+        found = shutil.which(str(args[0]), path=env.get("PATH"))
+        if found:
+            args = [found, *args[1:]]
     if log is not None:
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("w", encoding="utf-8", errors="replace") as out:
@@ -283,7 +288,7 @@ def msvc_env(cfg: dict) -> dict:
     for line in out.splitlines():
         if "=" in line:
             key, value = line.split("=", 1)
-            env[key] = value
+            env["PATH" if key.upper() == "PATH" else key] = value  # cmd prints it as "Path"
     if "VCToolsInstallDir" not in env:
         fail(f"vcvars did not set up Visual Studio: {w['vcvars']}")
     env["PATH"] = os.pathsep.join([w["cmake_bin"], w["ninja_bin"], env.get("PATH", "")])
