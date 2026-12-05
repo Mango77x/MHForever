@@ -23,6 +23,9 @@ What you need
   European (disc ID ULES01213) or North American (disc ID ULUS10391) release, or of Monster Hunter Portable 2nd G,
   the Japanese release (disc ID ULJM05500), version 1.01. A Japanese image patched with FUComplete's own tool
   (v1.4.0, https://fucomplete.github.io) works too, as its own copy.
+  Monster Hunter Freedom plays too: the European (ULES00318), North American (ULUS10084) and
+  Japanese (Monster Hunter Portable, ULJM05066) releases, and each of them patched with Freedom DX
+  (v1.8.6, https://github.com/SilverJolteon/FreedomDX) as its own copy.
   Monster Hunter 4 Ultimate (3DS, in development): a decrypted, untrimmed .cci (or .3ds) image of your own
   European cartridge (CTR-P-BFGP). Online play is not available for it yet.
   CSO/ZSO compressed images are not supported. You can add several: choose which one to play in the Library.
