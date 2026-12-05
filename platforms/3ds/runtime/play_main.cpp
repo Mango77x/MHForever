@@ -15,7 +15,8 @@
 // Esc or a controller's guide button opens the in-game menu over the paused game (play_menu.hpp); P pauses without it.
 // --controls-file <file> is where the screens chosen in that menu are written when it changed them, for the launcher.
 // --keymap and --padmap take the launcher's bindings (core/host/keymap.hpp, padmap.hpp), by position: east is A, south
-// B, north X, west Y, and the analog stick the Circle Pad. F, T, P, Esc and F9 to F11 stay where they are.
+// B, north X, west Y, and the analog stick the Circle Pad. F, T, P, Esc and F9 to F11 stay where they are. --volume
+// <percent> plays the sound that loud (100, the game's own, by default).
 // --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
 // and to compare pictures and sound: --wav keeps the sound in a file, --cushion sets how many milliseconds of sound wait
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
@@ -193,6 +194,7 @@ int main(int argc, char** argv) {
     std::string controls_file; // --controls-file: where the in-game menu's choices go for the launcher
     mhf::host::KeyBindings keymap;  // --keymap
     mhf::host::PadBindings padmap;  // --padmap
+    int volume = 100;               // --volume
     bool software = false;
     bool hidden = false;
     bool paced = true;
@@ -231,6 +233,8 @@ int main(int argc, char** argv) {
             fullscreen = true;
         } else if (arg == "--controls-file" && i + 1 < argc) {
             controls_file = argv[++i];
+        } else if (arg == "--volume" && i + 1 < argc) {
+            volume = std::clamp(std::atoi(argv[++i]), 0, 100);
         } else if (arg == "--keymap" && i + 1 < argc) {
             keymap = mhf::host::parse_keymap(argv[++i]);
         } else if (arg == "--padmap" && i + 1 < argc) {
@@ -575,6 +579,7 @@ int main(int argc, char** argv) {
         menu.set_bindings(keymap, padmap);
         mhf::ctr::PlaySettings menu_settings;
         bool menu_changed_screens = false; // the menu changed the screens: they go to --controls-file at the end
+        bool menu_changed_volume = false;  // and the volume
         bool guide_held = false;
         bool input_latched = false; // the menu just closed: the game sees no buttons until those held are let go
         // MHF_MENU_SHOT="<frame>,<file>[,<keys>]" opens the menu at that frame (a hidden run too), presses the keys (u d l r
@@ -614,6 +619,10 @@ int main(int argc, char** argv) {
                 menu_settings.fullscreen = host.window_rect().fullscreen; // F11 works in the menu too
                 const auto outcome = menu.step(host, key_events, menu_settings);
                 if (menu_settings.fullscreen != host.window_rect().fullscreen) host.toggle_fullscreen();
+                if (menu_settings.volume != before.volume) {
+                    volume = menu_settings.volume;
+                    menu_changed_volume = true;
+                }
                 if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size) {
                     layout = menu_settings.layout;
                     corner_size = menu_settings.corner_size;
@@ -634,6 +643,7 @@ int main(int argc, char** argv) {
                 if (escape || (pad.guide && !guide_held && !hidden) || shot) {
                     menu_settings.layout = layout;
                     menu_settings.corner_size = std::clamp(corner_size, 50, 150);
+                    menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
                     menu.open(menu_settings);
                     if (mouse_looking) {
@@ -816,7 +826,13 @@ int main(int argc, char** argv) {
             if (paced) {
                 // The device plays on whatever happens here, so it gets a cushion to live on through a late frame, filled
                 // again if it ever runs dry, and plays a little slower or faster to keep the cushion its size.
+                const std::size_t waiting = waiting_sound.size();
                 waiting_sound.insert(waiting_sound.end(), sound.begin(), sound.end());
+                if (volume < 100) { // the player's volume, on what the device plays only
+                    for (std::size_t i = waiting; i < waiting_sound.size(); ++i) {
+                        waiting_sound[i] = static_cast<std::int16_t>(waiting_sound[i] * volume / 100);
+                    }
+                }
                 sound_made += sound.size() / 2;
                 if (!sound.empty()) {
                     const auto now = std::chrono::steady_clock::now();
@@ -900,8 +916,9 @@ int main(int argc, char** argv) {
             }
         }
         // What the in-game menu changed, for the launcher to keep (it reads the file when the game ends).
-        if ((menu_changed_screens || menu.bindings_changed()) && !controls_file.empty()) {
+        if ((menu_changed_screens || menu_changed_volume || menu.bindings_changed()) && !controls_file.empty()) {
             std::ofstream out(controls_file, std::ios::binary | std::ios::trunc);
+            if (menu_changed_volume) out << "volume=" << volume << "\n";
             if (menu_changed_screens) {
                 out << "option.screenLayout=" << mhf::ctr::layout_name(layout) << "\n";
                 out << "option.cornerSize=" << corner_size << "\n";

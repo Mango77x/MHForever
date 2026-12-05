@@ -325,6 +325,7 @@ Json default_settings() {
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
+    s["volume"] = 100; // 3DS: the whole sound, music and effects together (the 3DS runtime mixes them as the console does)
     // The language the game speaks and reads: empty keeps the game's own language screen at every start, and one of
     // the languages of the disc makes the game start in it (the game's screen is answered, see `--language` in
     // docs/06-mhfu-module.md). The regional releases offer their own set, so anything else is ignored.
@@ -1264,7 +1265,7 @@ Json Launcher::state() {
 void Launcher::import_game_controls() {
     std::error_code ec;
     if (!fs::is_regular_file(controls_file(), ec)) return;
-    Json keys, pad, room, server, music, sfx, song_place, options;
+    Json keys, pad, room, server, music, sfx, volume, song_place, options;
     {
         std::ifstream in(controls_file());
         for (std::string line; std::getline(in, line);) {
@@ -1281,10 +1282,10 @@ void Launcher::import_game_controls() {
                 room = text;
             } else if (name == "server") { // and the server
                 server = text;
-            } else if (name == "music-volume" || name == "sfx-volume") { // the sliders of the game's Audio tab
+            } else if (name == "music-volume" || name == "sfx-volume" || name == "volume") { // the sliders of the game's Audio tab
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-                if (error == std::errc{} && end == text.data() + text.size()) (name == "music-volume" ? music : sfx) = value;
+                if (error == std::errc{} && end == text.data() + text.size()) (name == "music-volume" ? music : name == "sfx-volume" ? sfx : volume) = value;
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
@@ -1317,6 +1318,7 @@ void Launcher::import_game_controls() {
     if (server.is_string() && !server.as_string().empty()) partial["adhocServer"] = server; // the game never turns online play off
     if (music.is_number()) partial["musicVolume"] = music; // apply_settings keeps them within 0..100
     if (sfx.is_number()) partial["sfxVolume"] = sfx;
+    if (volume.is_number()) partial["volume"] = volume; // a 3DS game's
     if (song_place.is_string()) partial["hornSongsPlace"] = song_place; // apply_settings checks the name
     if (options.is_object()) {
         for (const auto &[setting, value] : options.as_object()) partial[setting] = value;
@@ -1435,6 +1437,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     num("musicVolume", 0, 100);
     num("sfxVolume", 0, 100);
+    num("volume", 0, 100);
     num("shadowQuality", 0, 2);
     num("shadowDarkness", 0, 100);
     if (partial["hudSize"].is_number()) { // the in-game menu's steps: 50, 60, ... 100
@@ -2100,6 +2103,10 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("16:9");
     }
     if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
+    if (s["volume"].is_number() && s["volume"].as_number() < 100) {
+        plan.args.push_back("--volume");
+        plan.args.push_back(num("volume"));
+    }
     // The same bindings as a PSP game's, by position (the runtime maps east to A, south to B, north to X, west to Y).
     plan.args.push_back("--keymap");
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));

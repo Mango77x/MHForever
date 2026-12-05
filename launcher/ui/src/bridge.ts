@@ -81,6 +81,7 @@ export interface Settings {
   showGameIcon?: boolean; // show the small ICON0 badge on Library cards; off hides it
   musicVolume: number; // 0..100
   sfxVolume: number; // 0..100
+  volume?: number; // 3DS: the whole sound, 0..100
   // Which physical key stands for which pad button: UI Events codes ("KeyK", "ArrowLeft"...), '' when unbound.
   keys: Record<string, string>;
   // Which controller button stands for which pad button: SDL gamepad names joined with '+', '' when unbound; `stick` is

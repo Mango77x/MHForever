@@ -21,6 +21,7 @@ struct PlaySettings {
     ScreenLayout layout = ScreenLayout::TopCorner;
     int corner_size = 100; // percent, 50..150 in steps of 10
     bool fullscreen = false;
+    int volume = 100;      // percent of the game's own loudness, 0..100
 };
 
 class PlayMenu {

@@ -16,7 +16,7 @@ namespace {
 using Kind = overlay::MenuItem::Kind;
 using Key = overlay::Menu::Key;
 
-enum Id { kResume = 1, kQuit, kQuitYes, kQuitNo, kFullscreen, kScreens, kCornerSize, kPadStick, kRestoreKeys, kRestorePad };
+enum Id { kResume = 1, kQuit, kQuitYes, kQuitNo, kFullscreen, kScreens, kCornerSize, kPadStick, kRestoreKeys, kRestorePad, kVolume };
 constexpr int kKeyBase = 100; // + an index into host::kKeyActions
 constexpr int kPadBase = 200; // + an index into host::kPadActions (its buttons, before the stick)
 constexpr std::size_t kPadButtons = 12;
@@ -207,7 +207,10 @@ void PlayMenu::rebuild(const PlaySettings& settings) {
     controls.items.push_back(info("Hunting", "F kicks, T works the target camera (a click of the left or right stick)."));
     controls.items.push_back(info("Mouse", "Left click touches the touch screen; hold the right button to turn the camera."));
     controls.items.push_back(info("Menu and pause", "Esc or the guide button opens this menu; P pauses."));
-    v.tabs = {game, video, controls};
+    overlay::MenuItem volume = item(Kind::Slider, kVolume, "Volume", settings.volume);
+    volume.detail = "Music and sound effects together.";
+    overlay::MenuTab audio{"Audio", {volume}, "Changes apply immediately."};
+    v.tabs = {game, audio, video, controls};
     menu_.set(std::move(v));
 }
 
@@ -259,6 +262,7 @@ void PlayMenu::handle(const overlay::Menu::Event& e, PlaySettings& settings, Out
             if (e.value >= 0 && e.value < static_cast<int>(kLayouts.size())) settings.layout = kLayouts[static_cast<std::size_t>(e.value)].first;
             break;
         case kCornerSize: settings.corner_size = std::clamp(e.value, 50, 150); break;
+        case kVolume: settings.volume = std::clamp(e.value, 0, 100); break;
         case kFullscreen: settings.fullscreen = e.value != 0; break;
         case kPadStick:
             if (e.value >= 0 && e.value < static_cast<int>(std::size(kStickChoices))) {
