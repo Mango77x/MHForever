@@ -143,6 +143,10 @@ The archives are assembled from programs built elsewhere; game data never goes i
        --launcher <MHForever> --launcher-window <MHForever-window> --launcher-cli <MHForever-cli> --webkit-bundle <dir> \
        --game <mhfu> --game-us <mhfu-us> --game-jp <mhfu-jp> --fonts <the fonts folder next to mhfu>
    ```
+   `--runtime-3ds <mhf_3ds_play> --code-3ds <0004000000126100.so>` add 4 Ultimate, as on Windows. The library is built
+   from the same C 3dsrecomp generated for the Windows one: `scripts/build_3ds_code_linux.sh <that folder>
+   0004000000126100` compiles it with 3dsrecomp's flags into `~/3ds-code/0004000000126100/` (about 50 minutes on 8 jobs;
+   it needs only libc).
    This writes `MHForever-<version>-linux-x64.tar.gz` and its `.sha256`; the execute permission of the programs is
    kept. FFmpeg is inside the programs (static), so the archive carries only its licence and source note
    (`third_party/ffmpeg/`). The text shown to players is `dist/PLAYER_README_LINUX.txt`. As on Windows, the version comes from
