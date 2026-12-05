@@ -91,7 +91,7 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
   the game's own screen at every start.
 - [ ] Launcher: signed updates.
 - [x] Windows zip with `scripts/package_release.py`; v0.1.0 published (2026-10-19), and a release every few days since
-      (v0.13.2 on 2026-11-29). What each one brought is in the GitHub Releases' notes.
+      (v0.14.0 on 2026-12-05). What each one brought is in the GitHub Releases' notes.
 - [x] Linux release (2026-10-22): portable `MHForever-<version>-linux-x64.tar.gz` from
       `scripts/package_release.py --platform linux` (programs, fonts, licenses, `dist/PLAYER_README_LINUX.txt`), embedded
       application icon, and a `cmake --install` layout with the desktop entry and the icon. CI builds and packages the layout
@@ -177,13 +177,14 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
 
 Freedom is playable as its own module (`games/mhf1`, `16-mhf1-module.md`): the European release since 0.11.0, the North
 American and Japanese releases and Freedom DX since 0.12.0, with frame interpolation up to 180 fps and the HUD scale.
-Its online play is not working yet (the game program did not take the launcher's online options). Next: the
+Its online play works since 0.13.1, in the hall and in quests, on every release. Next: the
 shared engine library for Freedom, Freedom 2 and Freedom Unite, Freedom Unite's enhancements in Freedom, then Freedom 2 and
 Portable 3rd (PSP), reusing the runtime. Then PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable, and
 3DS (MH4U, Generations) once a base exists.
 
 Started 2026-11-03: Monster Hunter 4 Ultimate 1.0, native, on 3dsrecomp's generated code and our own 3DS runtime. The
-plan and its milestones are in `15-mh4u-plan.md`.
+plan and its milestones are in `15-mh4u-plan.md`. 0.14.0 is the first release with it, as a preview: the European
+cartridge, version 1.0 only (not the 1.1 update), offline.
 
 ## Backlog / ideas
 
