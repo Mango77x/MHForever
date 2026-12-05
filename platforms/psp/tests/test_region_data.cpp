@@ -206,8 +206,14 @@ int main() {
         // No interpreter pre-instruction hook entry for an AOT-only observer.
         MHF_CHECK(!contains(read(out / "observer_test_table.cpp"), "\"observe\""));
     }
-    for (const char *target : {"", "0x0", "0x08000102", "0x100000000", "0x08000100 extra"}) {
+    for (const char *target : {"", "0x0", "0x08000102", "0x100000000", "0x08000100 extra", "0x08000100junk"}) {
         write(patched, std::string("[patches]\nbad = \"executable 0x08000000 after-call ") + target + "\"\n");
+        bool rejected = false;
+        try { (void)region_patches(patched); } catch (const std::invalid_argument &) { rejected = true; }
+        MHF_CHECK(rejected);
+    }
+    for (const char *site : {"0x0", "0x08000002", "0x108000000", "0x08000000junk"}) {
+        write(patched, std::string("[patches]\nbad = \"executable ") + site + " after-call 0x08000100\"\n");
         bool rejected = false;
         try { (void)region_patches(patched); } catch (const std::invalid_argument &) { rejected = true; }
         MHF_CHECK(rejected);

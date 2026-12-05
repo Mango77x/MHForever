@@ -286,8 +286,8 @@ region symbols or game hooks are registered by this research step.
 Existing entry hooks and pre-instruction call patches cannot distinguish a completed
 call from an entry or a branch into its continuation. The new region patch kind
 `after-call <expected-target>` is deliberately limited to direct JAL instructions.
-The recompiler verifies the exact target and rejects delay slots and guarded caller
-bodies. The emitted observer runs after the original delay slot, original callee
+The recompiler verifies the exact target and rejects malformed/unaligned addresses,
+conflicting patches, delay slots and guarded caller bodies. The emitted observer runs after the original delay slot, original callee
 and return-link check, before continuing the caller. It is not entered in the
 interpreter's pre-instruction hook table. Host observers must leave guest state
 unchanged. This feature has no effect on maps without an after-call patch.

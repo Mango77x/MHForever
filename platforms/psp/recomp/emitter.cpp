@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -547,10 +548,16 @@ std::vector<RegionPatch> region_patches(const std::filesystem::path &symbols) {
         } else if (kind == "call" && immediate.empty()) {
             p.patch.kind = InstructionPatch::Kind::Call;
         } else if (kind == "after-call" && immediate.rfind("0x", 0) == 0 && extra.empty()) {
-            const auto v = toml::to_integer(immediate);
-            if (v == 0u || v > 0xFFFFFFFFu || (v & 3u)) fail("expected an aligned nonzero 32-bit target");
+            const auto strict_address = [&](const std::string &text) {
+                std::uint32_t value{};
+                const auto [end, error] = std::from_chars(text.data() + 2, text.data() + text.size(), value, 16);
+                if (error != std::errc{} || end != text.data() + text.size() || value == 0u || (value & 3u))
+                    fail("after-call addresses must be aligned nonzero 32-bit hexadecimal values");
+                return value;
+            };
+            p.address = strict_address(address);
             p.patch.kind = InstructionPatch::Kind::AfterCall;
-            p.patch.expected_target = static_cast<std::uint32_t>(v);
+            p.patch.expected_target = strict_address(immediate);
         } else {
             fail("the kind is \"immediate <value>\", \"never\", \"call\" or \"after-call <target>\"");
         }

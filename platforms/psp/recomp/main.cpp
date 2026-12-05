@@ -260,9 +260,17 @@ int main(int argc, char **argv) {
         // Instruction patches (region map [patches], docs/04-recompiler.md §6), each in the module it names.
         const std::vector<RegionPatch> patches =
             symbols_path.empty() ? std::vector<RegionPatch>{} : region_patches(symbols_path);
+        const auto install_patch = [](ProgramInput &module, const RegionPatch &p) {
+            const auto previous = module.patches.find(p.address);
+            if (previous != module.patches.end() &&
+                (previous->second.kind == InstructionPatch::Kind::AfterCall ||
+                 p.patch.kind == InstructionPatch::Kind::AfterCall))
+                throw std::runtime_error("after-call patch conflicts with another patch at " + psprecomp::hex32(p.address));
+            module.patches[p.address] = p.patch;
+        };
         for (const auto &p : patches) {
             if (p.module == "executable") {
-                input.patches[p.address] = p.patch;
+                install_patch(input, p);
                 continue;
             }
             const auto o = std::find_if(overlays.begin(), overlays.end(),
@@ -270,7 +278,7 @@ int main(int argc, char **argv) {
             if (o == overlays.end()) {
                 throw std::runtime_error("patch " + p.patch.name + ": no module " + p.module);
             }
-            o->input.patches[p.address] = p.patch;
+            install_patch(o->input, p);
         }
         // Guarded words (region map [guards]), each in the module it names.
         const std::vector<RegionGuard> guards =

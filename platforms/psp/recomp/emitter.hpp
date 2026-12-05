@@ -66,6 +66,7 @@ std::vector<RegionGuard> region_guards(const std::filesystem::path &symbols);
 // Empty when `patch` can be applied to `d`; otherwise why not. Immediate: an ALU instruction with an immediate operand
 // (addiu, slti, sltiu, andi, ori, xori). Never: a conditional branch that does not link and is not always taken. Call:
 // any instruction (the caller also refuses one in a delay slot, where the call would not run).
+// AfterCall: a direct JAL to the exact expected guest destination; the caller checks delay slots and guards.
 std::string patch_mismatch(const psprecomp::DecodedInstruction &d, const InstructionPatch &patch,
                            std::uint32_t pc = 0u);
 
