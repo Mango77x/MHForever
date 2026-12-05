@@ -105,6 +105,25 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules every change must follow.
 
 The archives are assembled from programs built elsewhere; game data never goes into them.
 
+### All of it at once: `scripts/release/release.py`
+
+On the maintainer's Windows PC (with WSL for Linux), `scripts/release/release.py` runs the steps below in order, and
+stops at the first one that fails. It needs Python 3.11 or newer, `gh` signed in, the build folders already configured
+with their generated code, and the machine's paths in `user_data/release/release.toml` (copy
+`scripts/release/release.example.toml`).
+
+| Step | What it does |
+| --- | --- |
+| `prepare <version>` | Makes branch `release/<version>` from `origin/main` and bumps the version everywhere it is written (`CMakeLists.txt`, the UI's `package.json`, `package-lock.json` and `bridge.ts`, the dates in docs/00 and docs/10). It lists the pull requests merged since the last release (`PRS.md`), writes the templates for the notes, title and Discord text, and commits "Bump version to <version>". |
+| `build` | Builds every Windows build folder and runs the test suite. It then syncs the commit's sources to the WSL tree and builds every Linux folder. It writes both archives with their `.sha256`. Before each folder it checks that C: still has room. |
+| `smoke` | Checks both archives against their `.sha256`. Every program must start, the CLI must report the version, and 4 Ultimate must boot hidden to its menu (it uses the runtime's own dump, on a virtual display on Linux). Then the latest published release updates itself to these archives through a `file://` release, with scratch settings and saves. |
+| `pr` | Pushes the branch and opens "Bump version to <version>". It refuses if the archives were built from another commit or if smoke has not passed. |
+| `publish` | Run after that pull request is merged. It checks that `main` has exactly the tree the archives were built from, then tags `v<version>` on it and publishes the release with `RELEASE_NOTES.md` and both archives. It compares GitHub's checksums with its own, then updates the previous release through GitHub for real. |
+| `status` | Shows what is done. |
+
+Everything a release makes goes into `user_data/release/<version>/`: logs, archives, notes, the 4 Ultimate menu dumps,
+and `build-info.json`. The notes, title and Discord text are still written by hand, from `PRS.md`.
+
 ### Windows
 
 1. Build the launcher on Windows (`cmake --preset windows-msvc`, then `cmake --build --preset windows-msvc`). The C/C++
@@ -124,8 +143,8 @@ The archives are assembled from programs built elsewhere; game data never goes i
    launcher, it is self-contained) and the title's recompiled code, the library 3dsrecomp builds (docs/15-mh4u-plan.md,
    M1), which goes to `app/code/`. The script checks the library's name against the catalog. The code is large (about
    350 MB, 115 MB compressed), and every player downloads it with each update.
-   `--version` is optional: it defaults to `project(MHForever VERSION ...)` in `CMakeLists.txt`, which is the only place
-   the version is written, so the archive, the launcher and `mhf --version` always agree. Bump it there (and only there)
+   `--version` is optional: it defaults to `project(MHForever VERSION ...)` in `CMakeLists.txt`, where the programs
+   read the version from, so the archive, the launcher and `mhf --version` always agree. Bump it there (and only there)
    when preparing a release; pass `--version` only for a one-off archive.
 
 ### Linux
