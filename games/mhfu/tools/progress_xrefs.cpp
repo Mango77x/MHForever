@@ -92,7 +92,7 @@ int main(int argc, char **argv) {
         const auto elf = psprecomp::Elf32Image::from_file(argv[1]);
         if (elf.type() != 2u) throw std::runtime_error("only fixed-address EXEC ELFs supported");
         psprecomp::GuestMemory memory;
-        elf.load_and_relocate(memory);
+        (void)elf.load_and_relocate(memory);
         const auto module = elf.find_module_info(memory);
         if (!module) throw std::runtime_error("PSP module metadata not found");
         Imports imports;
