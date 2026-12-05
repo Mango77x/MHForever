@@ -5,7 +5,7 @@
 // touch screen, and the kick and the target camera, which only the touch screen has, on keys.
 //
 // Everything here reads or writes a few bytes of the title's memory between two frames; no code of the title is changed.
-// Addresses are the European 1.0's (CTR-P-BFGP). The structures were described by MH4UltimateDC (GPL-3.0, research
+// Addresses are the European 1.0's (CTR-P-BFGP), the same in the North American 1.0 (addresses.hpp). The structures were described by MH4UltimateDC (GPL-3.0, research
 // notes for USA 1.3.0, docs/research/second-screen.md), whose objects sit 8 bytes further on: read again and checked on
 // the European 1.0 in a run of the sandship's deck (the pad's touch block follows the mouse; the HUD's panel types
 // match the touch screen's picture).

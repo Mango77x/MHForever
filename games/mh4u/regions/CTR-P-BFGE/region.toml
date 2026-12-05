@@ -4,8 +4,8 @@ disc_id = "CTR-P-BFGE"
 disc_version = "1.0"
 market = "US"
 program_id = "0004000000126300"
-languages = ["en"]   # No-Intro names list no others for this dump [to check in game]
-status = "planned"
+languages = ["en"]   # the system keyboard offers English only
+status = "in-development" # playable from the launcher in developer builds, as the European 1.0
 
 # A decrypted, untrimmed cartridge image (.cci/.3ds). A trimmed dump has another size and hash; the executable below
 # identifies the game either way.

@@ -14,6 +14,7 @@
 // docs/research/widescreen.md, USA 1.3.0); the European 1.0's were found through each camera class's table of virtual
 // functions.
 
+#include "addresses.hpp"
 #include "code_library.hpp"
 #include "guest_memory.hpp"
 #include "pica.hpp"
@@ -32,19 +33,18 @@ public:
     static constexpr float kNative = 400.0f / 240.0f;
 
     // Widens the view to `aspect` (width over height); nothing when it is the 3DS's own.
-    static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, ctr::Pica& pica, float aspect) {
+    static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, ctr::Pica& pica, float aspect, const Addresses& at) {
         memory_ = &memory;
         pica.set_vertex_patch(&narrower_layouts);
         factor_ = kNative / aspect;
-        originals_[0] = code.replace(kCameras[0], &projection<0>);
-        originals_[1] = code.replace(kCameras[1], &projection<1>);
-        originals_[2] = code.replace(kCameras[2], &projection<2>);
+        originals_[0] = code.replace(at.cameras[0], &projection<0>);
+        originals_[1] = code.replace(at.cameras[1], &projection<1>);
+        originals_[2] = code.replace(at.cameras[2], &projection<2>);
     }
 
 private:
-    // uMhCamera (play), uFreeCamera and uMotionCamera (cutscenes): getProjMatrix (USA 1.3.0: 0x00c46380, 0x002535f8,
-    // 0x0032e338). It returns the matrix by value: the result's address in r0, the camera in r1.
-    static constexpr std::array<std::uint32_t, 3> kCameras = {0x00c45d38, 0x002534c8, 0x0032e224};
+    // The cameras' getProjMatrix (addresses.hpp; USA 1.3.0: 0x00c46380, 0x002535f8, 0x0032e338) returns the matrix by
+    // value: the result's address in r0, the camera in r1.
     static constexpr std::uint32_t kCameraSystem = 0x01057294; // sCamera's instance: 8 viewports of 0x1a8 bytes at +0x18
 
     // A draw of the top screen's layouts: their projection's 1/200 across and 1/120 down.

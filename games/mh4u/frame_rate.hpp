@@ -29,7 +29,7 @@ struct FrameRate {
         }
     }
 
-    static constexpr std::uint32_t kMainPointer = 0x0105718c; // sMhMain's instance (USA 1.3.0: 0x01057194)
+    static constexpr std::uint32_t kMainPointer = 0x0105718c; // sMhMain's instance, EU and USA 1.0 (USA 1.3.0: 0x01057194)
     static constexpr std::uint32_t kCap = 0x30;               // f32: the limiter's cap, in frames a second
 };
 
