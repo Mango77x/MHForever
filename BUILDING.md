@@ -23,9 +23,10 @@ FFmpeg.
 
 ## Running on Linux
 
-The release tarball is a portable folder: extract it and run `./MHForever`. That small program
+The release tarball is a portable folder: extract it and run `./MHForever` (beside it are only `MHForever-cli` and the
+README; the rest is in `app/`, docs/07-launcher-ux.md section 8). That small program
 (`launcher/native/starter_linux.cpp`) starts the launcher's window, `MHForever-window`, which needs GTK 3 and WebKitGTK 4.1.
-It uses the system's WebKitGTK when there is one; otherwise the copy the archive carries in `lib/webkit` (SteamOS on the
+It uses the system's WebKitGTK when there is one; otherwise the copy the archive carries in `app/lib/webkit` (SteamOS on the
 Steam Deck has none), and of that copy's libraries only those the system lacks. `MHF_WEBKIT=bundled` or
 `MHF_WEBKIT=system` forces either. A typical Debian/Ubuntu system needs:
 
@@ -121,7 +122,7 @@ The archives are assembled from programs built elsewhere; game data never goes i
    `--game-us <mhfu-us.exe>` and `--game-jp <mhfu-jp.exe>` add the North America and Japan programs to the same archive.
    `--runtime-3ds <mhf_3ds_play.exe> --code-3ds <0004000000126100.dll>` add 4 Ultimate: the 3DS runtime (built with the
    launcher, it is self-contained) and the title's recompiled code, the library 3dsrecomp builds (docs/15-mh4u-plan.md,
-   M1), which goes to `code/`. The script checks the library's name against the catalog. The code is large (about
+   M1), which goes to `app/code/`. The script checks the library's name against the catalog. The code is large (about
    350 MB, 115 MB compressed), and every player downloads it with each update.
    `--version` is optional: it defaults to `project(MHForever VERSION ...)` in `CMakeLists.txt`, which is the only place
    the version is written, so the archive, the launcher and `mhf --version` always agree. Bump it there (and only there)

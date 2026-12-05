@@ -123,6 +123,9 @@ public:
 
     Json identity_backup();
     [[nodiscard]] const std::filesystem::path &base_dir() const { return base_; }
+    // Where the game programs, the 3DS runtime and its code, and game.log are: the release's app/ folder, or the
+    // launcher's own folder in a development build (platform.hpp, kAppDir).
+    [[nodiscard]] std::filesystem::path programs_dir() const;
     [[nodiscard]] const std::filesystem::path &data_dir() const { return data_dir_; }
     // Where the saves live: the folder the player chose (Settings > Storage), else the default one given to the constructor.
     [[nodiscard]] const std::filesystem::path &saves_dir() const { return saves_dir_; }

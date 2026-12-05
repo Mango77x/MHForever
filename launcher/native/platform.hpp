@@ -13,6 +13,15 @@ namespace mhf::launcher::platform {
 
 std::filesystem::path executable_dir();
 
+// The release folder holds the launcher (MHForever, MHForever.exe) and its README; everything else is in its app/ folder:
+// the game programs and what they load, the fonts, the licences, and the launcher's window (Linux) and MHForever-cli
+// (Windows). A development build or `cmake --install` keeps all of it in one folder, without app/.
+inline constexpr const char *kAppDir = "app";
+// The release folder of a program in `program_dir`: the folder above when that is its app/ folder (the launcher is
+// there), else `program_dir` itself. install_dir() is this program's.
+std::filesystem::path install_dir_of(const std::filesystem::path &program_dir);
+std::filesystem::path install_dir();
+
 // Native file dialogs, modal to `parent` (a native window handle, may be null). `filter_name`/`patterns` like
 // "Disc images" / {"*.iso"}. Return nothing when cancelled.
 std::optional<std::filesystem::path> open_file(void *parent, const std::string &title, const std::string &filter_name,

@@ -354,6 +354,22 @@ times, so the monitor's scanout and the game's simulation rate are separate meas
 
 - Windows: `%APPDATA%/MHForever/`. Linux: `$XDG_DATA_HOME/MHForever/` (`~/.local/share/MHForever`).
 - Today the per-user folder holds `games/<DISC_ID>/executable.elf` (and `image.iso` when a copy is kept) and `launcher.json`
-  (settings, library, identity). `game.log` stays next to the launcher (§3b); the saves are in
+  (settings, library, identity). `game.log` is in the release's `app/` folder (§8); the saves are in
   `<Documents>/MHForever/saves/<DISC_ID>` on Windows and `$XDG_DATA_HOME/MHForever/saves/<DISC_ID>` on Linux.
 - Target: `saves/`, `logs/` and `config.toml` there too, and an option to move the folder.
+
+## 8. The release folder
+
+- Beside the launcher (`MHForever.exe`, `MHForever`) there is only its `README.txt`, and on Linux `MHForever-cli`
+  (Steam shortcuts start it there, §6). Everything else is in `app/`: the game programs, the 3DS runtime and
+  `code/`, FFmpeg's DLLs (Windows, the games load them from their own folder), `fonts/`, the licences, the launcher's
+  window and `lib/webkit` (Linux), `MHForever-cli.exe` (Windows), `game.log`, and the release's file list
+  (`.mhforever-release-files`, paths from the release folder). `scripts/package_release.py` places them.
+- The launcher finds the games in `app/` (`Launcher::programs_dir`), or beside itself when there is no `app/` (a
+  development build, `cmake --install`). A program inside `app/` takes the folder above as the release folder
+  (`platform::install_dir`), so updates, the restart after one and the old `memstick/` and `launcher.json` imports
+  keep using it.
+- Until 0.14 everything sat beside the launcher. An update copies the new files and deletes none, so the first start
+  after it (window or CLI) removes, by the file lists only, what moved into `app/` and what an earlier release
+  shipped and this one does not (`legacy_update_cleanup.hpp`, `tidy_layout`): never a file no release listed. A file
+  that cannot go yet (a game still running) is tried again at the next start.

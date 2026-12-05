@@ -1157,13 +1157,21 @@ const CatalogEntry *identify(psp::IsoImage &image, const std::string &sfo_disc_i
 
 } // namespace
 
+fs::path Launcher::programs_dir() const {
+    std::error_code ec;
+    const fs::path app = base_ / platform::kAppDir;
+    return fs::is_directory(app, ec) ? app : base_;
+}
+
 fs::path Launcher::find_executable(const CatalogEntry &entry) {
     std::vector<fs::path> candidates;
     if (is_3ds(entry)) {
-        // The title's recompiled code: where the player located it, next to the launcher, or next to the cartridge.
+        // The title's recompiled code: where the player located it, in the release's code/ folder, next to the launcher,
+        // or next to the cartridge.
         const std::string configured = data_["codeLibraries"][entry.disc_id].as_string();
         if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
         const std::string name = code_library_name(entry);
+        candidates.push_back(programs_dir() / "code" / name);
         candidates.push_back(base_ / name);
         candidates.push_back(base_ / "code" / name);
         candidates.push_back(install::game_dir(data_dir_, entry.disc_id) / name);
@@ -1880,8 +1888,9 @@ bool Launcher::set_executable(const fs::path &path) {
 Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     std::lock_guard lock(mutex_);
     LaunchPlan plan;
-    plan.cwd = base_;
-    plan.log = base_ / "game.log";
+    const fs::path programs = programs_dir();
+    plan.cwd = programs;
+    plan.log = programs / "game.log";
     std::error_code ec;
     const CatalogEntry *entry = nullptr;
     const Json *game = chosen_copy(data_, game_id, &entry);
@@ -1890,9 +1899,10 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         return plan;
     }
     const std::string program = game_program_name(*entry);
-    plan.program = base_ / program;
+    plan.program = programs / program;
     if (!fs::is_regular_file(plan.program, ec)) {
-        plan.error = "The game files are missing: " + program + " should be next to the launcher.";
+        const std::string where = programs == base_ ? "next to the launcher" : "in MHForever's app folder";
+        plan.error = "The game files are missing: " + program + " should be " + where + ".";
         return plan;
     }
     const fs::path iso = platform::from_utf8((*game)["isoPath"].as_string());
