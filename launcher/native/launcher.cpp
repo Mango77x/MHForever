@@ -1,5 +1,6 @@
 #include "launcher.hpp"
 
+#include "ctr_image.hpp"
 #include "fdx_config.hpp"
 #include "fuc_config.hpp"
 #include "hash.hpp"
@@ -1681,8 +1682,9 @@ Launcher::AddResult Launcher::add_cartridge(const fs::path &file, std::uint64_t 
         result.error = std::string("This cartridge (") + id_text + ") is not one MHForever can run.";
         return result;
     }
-    // A cartridge is checked against the known dumps when it has their size; a trimmed one is unverified but playable,
-    // as the runtime reads the files it needs from it in place (no installation step).
+    // A cartridge is checked against the known dumps when it has their size, then by its executable, which is what the
+    // recompiled code was generated from: a trimmed dump, or one another tool decrypted, has another file hash but the
+    // same executable. Either way the runtime reads the files it needs from it in place (no installation step).
     std::string verification = "unverified";
     bool size_known = false;
     for (const auto &d : entry->dumps) size_known |= d.size == size;
@@ -1697,6 +1699,23 @@ Launcher::AddResult Launcher::add_cartridge(const fs::path &file, std::uint64_t 
         }
     } else if (progress.report) {
         progress.report("hashing", 1);
+    }
+    if (verification != "verified" && entry->dev_executable_sha1 != nullptr && *entry->dev_executable_sha1 != '\0') {
+        try {
+            ctr::CtrImage image{file};
+            const auto code = image.code();
+            Sha1 h;
+            h.update(code.data(), code.size());
+            const auto digest = h.finish();
+            if (code.size() == entry->dev_executable_size && to_hex(digest.data(), digest.size()) == entry->dev_executable_sha1) {
+                verification = "verified";
+            }
+        } catch (const std::exception &e) {
+            if (std::string(e.what()).find("encrypted") != std::string::npos) {
+                result.error = "This cartridge image is encrypted: decrypt it first (GodMode9 on a 3DS: \"Decrypt file\").";
+                return result;
+            }
+        }
     }
     std::error_code ec;
     {
