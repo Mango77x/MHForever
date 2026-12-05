@@ -8,6 +8,8 @@ include(GNUInstallDirs)
 set(MHF_LAUNCHER_UI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/ui)
 set(_ui_html ${MHF_LAUNCHER_UI_DIR}/dist/index.html)
 file(GLOB_RECURSE _ui_sources CONFIGURE_DEPENDS ${MHF_LAUNCHER_UI_DIR}/src/*)
+# Game-specific plaintext progress reader imported by the launcher UI.
+list(APPEND _ui_sources ${CMAKE_CURRENT_SOURCE_DIR}/../games/mhfu/tools/plaintextProgress.ts)
 find_program(MHF_NPM NAMES npm npm.cmd)
 if(MHF_NPM)
     add_custom_command(
