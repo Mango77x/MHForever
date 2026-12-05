@@ -7,12 +7,13 @@ import logoUrl from '../../../assets/branding/icon-128.png';
 import { FriendsDrawer, useFriends } from './Friends';
 import { Home } from './Home';
 import { Library } from './Library';
+import { Achievements, TrophyIcon } from './Achievements';
 import { GameSettingsPage, SettingsPage } from './SettingsPage';
 import { clock, hours } from './format';
 import { startNavigation } from './gamepad';
 import { clearGameArt } from './gameArtCache';
 
-type Screen = 'home' | 'library' | 'settings' | 'game';
+type Screen = 'home' | 'library' | 'achievements' | 'settings' | 'game';
 type Verify = { phase: 'reading' | 'hashing' | 'preparing' | 'copying' | 'done' | 'failed'; progress: number; file: string; game?: Game; message?: string };
 
 function verifyLabel(phase: Verify['phase'], progress: number): string {
@@ -27,7 +28,7 @@ function verifyLabel(phase: Verify['phase'], progress: number): string {
 type Launch = { phase: 'checking' | 'starting' | 'running' | 'exited' | 'failed'; startedAt: number; seconds?: number; message?: string };
 
 const spring = { type: 'spring' as const, stiffness: 420, damping: 32 };
-const titles: Record<Screen, string> = { home: 'Home', library: 'Library', settings: 'Settings', game: 'Game settings' };
+const titles: Record<Screen, string> = { home: 'Home', library: 'Library', achievements: 'Achievements', settings: 'Settings', game: 'Game settings' };
 
 function Toast({ text }: { text: string | null }) {
   return (
@@ -186,6 +187,7 @@ export default function App() {
   const nav: { id: Screen | 'friends'; label: string; icon: React.ReactNode }[] = [
     { id: 'home', label: 'Home', icon: <HomeIcon /> },
     { id: 'library', label: 'Library', icon: <LibraryIcon /> },
+    { id: 'achievements', label: 'Achievements', icon: <TrophyIcon /> },
     { id: 'friends', label: 'Friends', icon: <FriendsIcon /> },
     { id: 'settings', label: 'Settings', icon: <SlidersIcon /> },
   ];
@@ -303,6 +305,7 @@ export default function App() {
                   onCopy={(text, label) => api.mhf_copyText(text).then((ok) => say(ok ? `${label} copied` : 'Clipboard unavailable'), () => say('Clipboard unavailable'))} />
               )}
               {screen === 'library' && <Library games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
+              {screen === 'achievements' && <Achievements state={state} />}
               {screen === 'settings' && (
                 <SettingsPage
                   openOnline={openOnline}
