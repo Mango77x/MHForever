@@ -19,6 +19,12 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_mhfu_hunter_progress)
     add_test(NAME mhfu_hunter_progress COMMAND test_mhfu_hunter_progress)
 
+    add_executable(test_mhfu_hunter_progress_wire tests/test_hunter_progress_wire.cpp
+        host/hunter_progress.cpp host/hunter_progress_wire.cpp)
+    target_include_directories(test_mhfu_hunter_progress_wire PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_mhfu_hunter_progress_wire)
+    add_test(NAME mhfu_hunter_progress_wire COMMAND test_mhfu_hunter_progress_wire)
+
     # The runtime scenarios need region metadata, not a recompiled executable or an ISO.
     add_executable(mhfu_test_region_data tests/prepare_region_data.cpp)
     target_link_libraries(mhfu_test_region_data PRIVATE mhf_psp_recomp)

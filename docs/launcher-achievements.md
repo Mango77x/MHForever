@@ -87,3 +87,24 @@ Before enabling collection:
    Keep transport I/O off the game thread. No automatic snapshot channel or hook is enabled by this commit.
 5. Compare saved and live results on a local game, then enable only the tested region. Run
    `ctest --test-dir <build> -R mhfu_hunter_progress --output-on-failure` in a test-enabled build.
+
+## Prepared local message format
+
+The game-specific `hunter_progress_wire.*` module prepares the data contract for the existing authenticated
+loopback link (`core/link`). It has no socket or runtime dependencies and is not wired to the launcher or
+the guest runtime yet. Each authenticated launch gets a fresh Receiver instance. The owner must close
+it at disconnect/exit or when the disc changes. The selected character slot and saved/unsaved flag
+must be supplied by a verified game lifecycle hook, never inferred from memory content.
+
+Version 1 uses a bounded (8192 byte maximum) single-line ASCII message:
+- `mhfu-progress 1 <sequence> clear`: invalidate current live progress.
+- `mhfu-progress 1 <sequence> snapshot <slot> <saved:0|1> <HR> <seconds> <award count> <award IDs...> <quest count> <quest IDs...> <monster count> <id kills captures min max...>`.
+
+Sequence numbers are nonzero and strictly increasing within a connection; reconnecting or starting a new
+launch requires a fresh authenticated context. Parsing rejects unknown versions, duplicate/out-of-order
+IDs, reserved quests, inconsistent HR, truncated/oversized payloads, and out-of-range values. A stale
+snapshot cannot replace a newer snapshot or revive a cleared one. No arbitrary strings, paths or raw
+memory are transmitted. No persistent progress is implied by an unsaved update.
+Synthetic CTest `mhfu_hunter_progress_wire` covers round trips, the fully populated record, malformed
+messages, explicit invalidation and replay/connection isolation. The existing `npm run test:achievements`
+also includes both the launcher milestones and plaintext reader tests.

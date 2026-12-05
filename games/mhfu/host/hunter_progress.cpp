@@ -17,15 +17,15 @@ constexpr std::array<QuestRun, 24> quest_runs{{
 constexpr std::array<unsigned, 8> urgent_ids{1104,1201,1218,2120,2201,3009,3103,3228};
 constexpr std::size_t quest_offset = 0x3f88;
 constexpr std::size_t award_offset = 0x67400;
-constexpr unsigned monster_slots = 90;
 
 constexpr bool valid_quest_table() {
-    unsigned bits = 0;
+    unsigned bits = 0, count = 0;
     for (const auto &run : quest_runs) {
         if (run.count > run.width) return false;
         bits += run.width;
+        count += run.count;
     }
-    return bits <= 64 * 8;
+    return bits <= 64 * 8 && count == quest_count;
 }
 static_assert(valid_quest_table());
 static_assert(award_offset + award_count / 8 <= character_size);
@@ -47,6 +47,21 @@ bool flag(std::span<const std::uint8_t> bytes, std::size_t at, unsigned bit) {
 
 } // namespace
 
+bool is_mapped_quest(unsigned id) {
+    return std::any_of(quest_runs.begin(), quest_runs.end(), [id](const QuestRun &run) {
+        return id >= run.first && id - run.first < run.count;
+    });
+}
+
+unsigned hunter_rank_for(std::span<const unsigned> quests) {
+    unsigned rank = 1;
+    for (std::size_t i = 0; i < urgent_ids.size(); ++i) {
+        if (std::find(quests.begin(), quests.end(), urgent_ids[i]) != quests.end())
+            rank = static_cast<unsigned>(i) + 2;
+    }
+    return rank;
+}
+
 std::optional<Snapshot> read_character(std::span<const std::uint8_t> bytes,
                                       Layout layout, Boundary boundary) {
     if (layout != Layout::Eu101Candidate || boundary != Boundary::StableLoadedCharacter ||
@@ -66,10 +81,7 @@ std::optional<Snapshot> read_character(std::span<const std::uint8_t> bytes,
         }
         bit += run.width;
     }
-    for (std::size_t i = 0; i < urgent_ids.size(); ++i) {
-        if (std::find(result.quests.begin(), result.quests.end(), urgent_ids[i]) != result.quests.end())
-            result.hunter_rank = static_cast<unsigned>(i) + 2;
-    }
+    result.hunter_rank = hunter_rank_for(result.quests);
     for (unsigned id = 1; id < monster_slots; ++id) {
         const auto displacement = static_cast<std::size_t>(id) * 2;
         MonsterRecord row{id, u16(bytes, 0x4248 + displacement), u16(bytes, 0x402c + displacement),

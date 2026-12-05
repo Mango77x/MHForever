@@ -10,6 +10,8 @@ namespace mhf::mhfu::progress {
 
 inline constexpr std::size_t character_size = 0x6b100;
 inline constexpr unsigned award_count = 48;
+inline constexpr unsigned quest_count = 450;
+inline constexpr unsigned monster_slots = 90;
 
 // Deliberately only the EU candidate layout for live collection. A caller must
 // establish the executable identity and a verified stable character lifecycle
@@ -31,6 +33,10 @@ struct Snapshot {
     std::vector<MonsterRecord> monsters;
     bool operator==(const Snapshot &) const = default;
 };
+
+// The same rules are used by the memory reader and the wire validator.
+[[nodiscard]] bool is_mapped_quest(unsigned id);
+[[nodiscard]] unsigned hunter_rank_for(std::span<const unsigned> quests);
 
 // Pure reader of a caller-owned plaintext character block. No names, raw
 // bytes, memory addresses, save files, or credentials are returned. This
