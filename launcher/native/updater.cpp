@@ -250,15 +250,20 @@ void remove_old(const fs::path &install) {
     const auto status = fs::symlink_status(backup, ec);
     if (status.type() == fs::file_type::not_found) {
         detail::remove_legacy_backups(install);
+        detail::tidy_layout(install);
         return;
     }
     if (ec || !fs::is_directory(status) ||
         !fs::is_directory(fs::symlink_status(complete, ec))) return;
     // Claim cleanup by removing the marker. A concurrent launcher must leave the directory alone.
     if (!fs::remove(complete, ec)) return;
+    // The replaced release's file list, kept with its files: what it shipped and this one no longer does goes too.
+    std::vector<fs::path> previous;
+    detail::read_manifest(backup / "files" / platform::kAppDir / detail::kReleaseFiles, previous);
     fs::remove_all(backup / "files", ec);
     if (!ec && fs::remove(backup, ec)) {
         detail::remove_legacy_backups(install);
+        detail::tidy_layout(install, previous);
         return;
     }
     // For example, a previous launcher may still have one of the Windows files open.

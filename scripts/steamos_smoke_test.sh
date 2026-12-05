@@ -5,7 +5,7 @@
 #   steamos_smoke_test.sh rootfs <dir>                      Valve's latest recovery image -> its system in <dir>
 #   steamos_smoke_test.sh run <rootfs> <release> <png>      the launcher of <release> (an unpacked Linux archive) in it
 #
-# `run` passes when the window starts on the bundled WebKitGTK (lib/webkit), WebKit's web and network processes run
+# `run` passes when the window starts on the bundled WebKitGTK (app/lib/webkit), WebKit's web and network processes run
 # from the folder the starter prepares, and the screen shows the launcher (it saves it to <png>). It needs Xvfb,
 # ImageMagick and xwd; STEAMOS_EXTRA_ENV adds VAR=value words to its environment. `rootfs` needs curl, lbzip2 (or
 # bzip2), btrfs-progs and python3.
@@ -102,10 +102,10 @@ run() {
     grep -v -E '^(libEGL|MESA|$)' "$log" | head -40 || true
     echo "== processes"
     ps -eo pid,ppid,args | grep -E 'MHForever|WebKit' | grep -v -E 'grep|steamos_smoke' || true
-    if [ -n "$window" ] && readlink "/proc/$window/exe" | grep -q 'MHForever/MHForever-window$'; then
+    if [ -n "$window" ] && readlink "/proc/$window/exe" | grep -q 'MHForever/app/MHForever-window$'; then
         echo "window: $(readlink "/proc/$window/exe")"
         echo "  its WebKit: $(grep -oE '/[^ ]*libwebkit2gtk-4\.1\.so[^ ]*' "/proc/$window/maps" | sort -u | tr '\n' ' ')"
-        grep -q 'home/deck/MHForever/lib/webkit/libwebkit2gtk-4.1.so.0' "/proc/$window/maps" \
+        grep -q 'home/deck/MHForever/app/lib/webkit/libwebkit2gtk-4.1.so.0' "/proc/$window/maps" \
             || { echo "FAIL: the window does not use the bundled WebKitGTK"; failed=1; }
     else
         echo "FAIL: no launcher window with a WebKit web process"

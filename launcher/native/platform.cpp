@@ -47,6 +47,21 @@ std::string to_utf8(const fs::path &p) {
     return std::string(reinterpret_cast<const char *>(u.data()), u.size());
 }
 
+fs::path install_dir_of(const fs::path &program_dir) {
+#if defined(_WIN32)
+    constexpr const char *kLauncher = "MHForever.exe";
+#else
+    constexpr const char *kLauncher = "MHForever";
+#endif
+    std::error_code ec;
+    if (program_dir.filename() == kAppDir && fs::is_regular_file(program_dir.parent_path() / kLauncher, ec)) {
+        return program_dir.parent_path();
+    }
+    return program_dir;
+}
+
+fs::path install_dir() { return install_dir_of(executable_dir()); }
+
 #if defined(_WIN32)
 
 namespace {

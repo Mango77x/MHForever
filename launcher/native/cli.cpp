@@ -74,7 +74,7 @@ int install(const std::vector<std::string> &args) {
         std::fprintf(stderr, "usage: MHForever --install <image.iso> [--in-place | --copy]\n");
         return 2;
     }
-    Launcher launcher(platform::executable_dir());
+    Launcher launcher(platform::install_dir());
     if (copy) {
         Json settings;
         settings["copyImage"] = *copy;
@@ -96,9 +96,9 @@ int install(const std::vector<std::string> &args) {
 
 // `--update`: the same update as the launcher's "Update now", without the window.
 int update() {
-    Launcher launcher(platform::executable_dir());
+    Launcher launcher(platform::install_dir());
     const fs::path work = launcher.data_dir() / "update";
-    update::remove_old(platform::executable_dir());
+    update::remove_old(platform::install_dir());
     std::string error;
     const auto release = update::check(work, MHF_VERSION_STRING, error);
     if (!release) {
@@ -110,7 +110,7 @@ int update() {
         return 0;
     }
     std::printf("Updating MHForever %s to %s (%s)\n", MHF_VERSION_STRING, release->version.c_str(), release->archive.c_str());
-    error = update::apply(*release, work, platform::executable_dir(), [](const char *phase, double fraction) {
+    error = update::apply(*release, work, platform::install_dir(), [](const char *phase, double fraction) {
         std::fprintf(stderr, "\r%-12s %3d%%", phase, static_cast<int>(fraction * 100));
         if (fraction >= 1.0) std::fputc('\n', stderr);
     });
@@ -154,7 +154,7 @@ void print_copies(Launcher &launcher) {
 
 // `--list`.
 int list() {
-    Launcher launcher(platform::executable_dir());
+    Launcher launcher(platform::install_dir());
     print_copies(launcher);
     return 0;
 }
@@ -209,7 +209,7 @@ int set(const std::vector<std::string> &args) {
         usage();
         return 2;
     }
-    Launcher launcher(platform::executable_dir());
+    Launcher launcher(platform::install_dir());
     if (launcher.state()["games"].as_array().empty()) {
         std::fprintf(stderr, "error: add your copy of the game first (--install <image.iso>)\n");
         return 1;
@@ -236,7 +236,7 @@ int font(const std::vector<std::string> &args) {
         std::fprintf(stderr, "usage: MHForever --font <font file> | default [--disc <disc id>]\n");
         return 2;
     }
-    Launcher launcher(platform::executable_dir());
+    Launcher launcher(platform::install_dir());
     if (!choose_copy(launcher, disc_id)) return 2;
     const std::string chosen = launcher.disc_id_for("");
     const std::string error = launcher.set_text_font(chosen, file == "default" ? fs::path() : platform::from_utf8(file));
@@ -267,7 +267,7 @@ int texture_pack(const std::vector<std::string> &args) {
         std::fprintf(stderr, "usage: MHForever-cli --texture-pack <folder> | on | off [--disc <disc id>]\n");
         return 2;
     }
-    Launcher launcher(platform::executable_dir());
+    Launcher launcher(platform::install_dir());
     if (!choose_copy(launcher, disc_id)) return 2;
     const std::string chosen = launcher.disc_id_for("");
     if (folder == "on" || folder == "off") {
@@ -306,7 +306,7 @@ int play(const std::vector<std::string> &args) {
             return 2;
         }
     }
-    Launcher launcher(platform::executable_dir());
+    Launcher launcher(platform::install_dir());
     if (!choose_copy(launcher, disc_id)) return 2;
     auto plan = launcher.plan_launch("");
     if (!plan.error.empty()) {
@@ -359,8 +359,11 @@ int run(const std::vector<std::string> &args) {
         return 2;
     }
     const std::string &mode = args[1];
-    if (mode == "--install") return install(args);
     if (mode == "--update") return update();
+    // What a finished update replaced or moved (updater.hpp, remove_old), as the window does at its start: a Steam Deck
+    // may only ever run `MHForever-cli --play`.
+    if (handles(mode) && mode != "--version" && mode != "--help" && mode != "-h") update::remove_old(platform::install_dir());
+    if (mode == "--install") return install(args);
     if (mode == "--list") return list();
     if (mode == "--set") return set(args);
     if (mode == "--font") return font(args);

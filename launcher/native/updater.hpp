@@ -40,7 +40,8 @@ std::string sha256_of(const std::filesystem::path &file);
 // backup directory. An install error triggers rollback, retaining backups if restoration fails.
 // Returns an error message, empty on success.
 std::string install(const std::filesystem::path &unpacked, const std::filesystem::path &install);
-// Deletes backups from a completed update after the launcher restarts.
+// Deletes backups from a completed update after the launcher restarts, and the files an earlier release left in the
+// release folder that this one moved into app/ or no longer ships (legacy_update_cleanup.hpp, tidy_layout).
 void remove_old(const std::filesystem::path &install);
 
 // Unpacks a .zip or .tar.gz into `into` with the system's tar. Blocks. Returns an error message, empty on success.

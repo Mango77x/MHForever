@@ -19,6 +19,11 @@ title id as 3dsrecomp builds it and checked against the catalog (games/*/regions
 data: the script refuses disc images, executables other than our programs, those DLLs and WebKit's helpers, and anything
 it does not know.
 
+The release folder holds only the launcher (MHForever.exe, MHForever) and the README, plus MHForever-cli on Linux
+(Steam shortcuts start it there); everything else goes into its app/ folder (APP_DIR), where the launcher looks for the
+games. The file list (.mhforever-release-files) is in app/ too and names the files from the release folder, so the
+launcher can tidy what an older release left beside it (launcher/native/legacy_update_cleanup.hpp).
+
 Windows produces MHForever-<version>-windows-x64.zip; Linux produces MHForever-<version>-linux-x64.tar.gz.
 """
 from __future__ import annotations
@@ -53,6 +58,21 @@ PLATFORMS = {
     "windows": ("MHForever.exe", "mhfu.exe", "dist/PLAYER_README.txt", "windows-x64"),
     "linux": ("MHForever", "mhfu", "dist/PLAYER_README_LINUX.txt", "linux-x64"),
 }
+
+
+# The folder the programs, the libraries, the fonts and the licences go into; only these stay beside it, per platform.
+APP_DIR = "app"
+RELEASE_ROOT = {
+    "windows": {"MHForever.exe", "README.txt"},
+    "linux": {"MHForever", "MHForever-cli", "README.txt"},
+}
+ENET_LICENSE = "licenses/enet-LICENSE.txt"
+MANIFEST = ".mhforever-release-files"
+
+
+def in_release(name: str, platform: str) -> str:
+    """Where a file of the archive goes in the release folder: beside the launcher (RELEASE_ROOT) or in app/."""
+    return name if name in RELEASE_ROOT[platform] else f"{APP_DIR}/{name}"
 
 
 # ENet keeps its MIT notice inside the vendored header only: the archive carries that comment as a text file.
@@ -140,17 +160,18 @@ def check_inputs(args, launcher_name: str, game_name: str) -> dict[str, pathlib.
     return files
 
 
-def release_file_manifest(files: dict[str, pathlib.Path]) -> bytes:
-    """List the shipped files so the launcher can migrate legacy update backups once."""
-    names = sorted(set(files) | {"README.txt", "licenses/enet-LICENSE.txt"})
+def release_file_manifest(files: dict[str, pathlib.Path], platform: str) -> bytes:
+    """List the shipped files, from the release folder, so the launcher can migrate legacy update backups once and
+    remove what an older release left where this one no longer has it. `files` are already placed (in_release)."""
+    names = sorted(set(files) | {"README.txt", in_release(ENET_LICENSE, platform)})
     return ("MHForever release files v1\n" + "\n".join(names) + "\n").encode("utf-8")
 
 
 def write_zip(path: pathlib.Path, folder: str, readme: str, files: dict[str, pathlib.Path]) -> None:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(f"{folder}/README.txt", readme.replace("\n", "\r\n"))
-        z.writestr(f"{folder}/licenses/enet-LICENSE.txt", enet_license().replace(b"\n", b"\r\n"))
-        z.writestr(f"{folder}/.mhforever-release-files", release_file_manifest(files))
+        z.writestr(f"{folder}/{in_release(ENET_LICENSE, 'windows')}", enet_license().replace(b"\n", b"\r\n"))
+        z.writestr(f"{folder}/{APP_DIR}/{MANIFEST}", release_file_manifest(files, "windows"))
         for name, source in files.items():
             z.write(source, f"{folder}/{name}")
 
@@ -166,13 +187,13 @@ def write_tarball(path: pathlib.Path, folder: str, readme: str, files: dict[str,
         info.mtime = int(time.time())
         t.addfile(info, io.BytesIO(readme_bytes))
         enet = enet_license()
-        info = tarfile.TarInfo(f"{folder}/licenses/enet-LICENSE.txt")
+        info = tarfile.TarInfo(f"{folder}/{in_release(ENET_LICENSE, 'linux')}")
         info.size = len(enet)
         info.mode = 0o644
         info.mtime = int(time.time())
         t.addfile(info, io.BytesIO(enet))
-        manifest = release_file_manifest(files)
-        info = tarfile.TarInfo(f"{folder}/.mhforever-release-files")
+        manifest = release_file_manifest(files, "linux")
+        info = tarfile.TarInfo(f"{folder}/{APP_DIR}/{MANIFEST}")
         info.size = len(manifest)
         info.mode = 0o644
         info.mtime = int(time.time())
@@ -333,6 +354,9 @@ def main() -> int:
         print("error: --launcher-window and --webkit-bundle are for the Linux archive", file=sys.stderr)
         return 2
 
+    # Everything but the launcher (and MHForever-cli on Linux) into app/.
+    files = {in_release(name, args.platform): source for name, source in files.items()}
+    programs = {in_release(name, args.platform) for name in programs}
     readme = (ROOT / readme_name).read_text(encoding="utf-8").replace("@VERSION@", args.version)
     folder = f"MHForever-{args.version}"
     args.out.mkdir(parents=True, exist_ok=True)
