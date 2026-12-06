@@ -52,6 +52,11 @@ public:
     // the window's size did): its pixels (premultiplied RGBA), size, and place in fractions of the window (x0, y0, x1, y1).
     bool picture(int window_width, int window_height, std::vector<std::uint32_t>& pixels, int& width, int& height, float place[4]);
 
+    // A notice over the game, menu closed: a card with a title and a line under it at the top of the window, in the
+    // middle (the corners have the quest's map and target camera), at the menu's scale. The same values as picture(); false when no font could be loaded.
+    bool notice(const std::string& title, const std::string& detail, int window_width, int window_height, std::vector<std::uint32_t>& pixels,
+                int& width, int& height, float place[4]);
+
 private:
     void rebuild(const PlaySettings& settings);
     void handle(const overlay::Menu::Event& event, PlaySettings& settings, Outcome& outcome);

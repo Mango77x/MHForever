@@ -233,6 +233,14 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   top screen (the mouse touches them as it would the touch screen); the quest menu and the big panels bring the whole
   touch screen back. The kick (F, left stick click) and the target camera (T, right stick click) are on keys, by the
   same bits the panels set. Checked on the sandship: the target camera panel and the kick. The map needs a quest.
+  Players' reports (December 2026): the HUD switched to the whole touch screen by itself, and nobody found the kick.
+  The panels stop updating while someone talks, and the HUD took 5 s of that for the end of the quest; now it keeps
+  them while the game's mode (`sGameControl+0x2b`, `[0x00fb6b7c]`) is 1, a quest. A cutscene, where the touch screen
+  is black, shows the top screen alone: it is told by the top viewport's camera (`[0x01057294]+0x1c`) not being the
+  hunt's (`+0xe0c`). Both checked on the sandship (talks keep the panels, the Dah'ren's cutscene shows the top
+  alone). The end of a quest (HUD states 9-12, the kick button reading *Skip*) shows the whole touch screen, so that
+  the mouse can tap *Skip*: not seen yet. A notice names the kick's and the target camera's keys the first time a run
+  shows the panels.
 - **Widescreen** (`09613e6`, `5f1ce74`): `--widescreen 16:9` (or 21:9, 32:9) widens the three cameras' projections
   through their virtual `getProjMatrix` and stretches the top screen; the layouts (HUD, menus, dialogs) are drawn
   narrower by the same factor in the copy of their vertex shader's uniforms (`Pica::set_vertex_patch`), so they keep
