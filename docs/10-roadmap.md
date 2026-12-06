@@ -184,7 +184,7 @@ Portable 3rd (PSP), reusing the runtime. Then PS2 (Monster Hunter 1/G/2 "Dos") o
 
 Started 2026-11-03: Monster Hunter 4 Ultimate 1.0, native, on 3dsrecomp's generated code and our own 3DS runtime. The
 plan and its milestones are in `15-mh4u-plan.md`. 0.14.0 is the first release with it, as a preview: the European
-cartridge, version 1.0 only (not the 1.1 update), offline.
+cartridge, version 1.0 only (not the 1.1 update), offline. 0.14.1 adds the North American 1.0.
 
 ## Backlog / ideas
 
