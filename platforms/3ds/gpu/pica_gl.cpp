@@ -35,6 +35,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <unordered_map>
 #include <vector>
@@ -55,7 +56,8 @@ namespace {
     X(SamplerParameterf) X(SamplerParameterfv) X(SamplerParameteri) X(ShaderSource) X(StencilFunc) X(StencilMask)           \
     X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform4f) X(UniformBlockBinding)           \
     X(UseProgram) X(VertexAttribPointer) X(Viewport) X(GenQueries) X(BeginQuery) X(EndQuery) X(GetQueryObjectui64v)       \
-    X(GetQueryObjectiv) X(QueryCounter) X(GenerateMipmap) X(CompressedTexImage2D)
+    X(GetQueryObjectiv) X(QueryCounter) X(GenerateMipmap) X(CompressedTexImage2D) X(MapBufferRange) X(FenceSync)            \
+    X(ClientWaitSync) X(DeleteSync)
 
 struct Gl {
 #define X(name) decltype(&::gl##name) name{};
@@ -79,12 +81,8 @@ struct Deferred {
     std::vector<GLuint> framebuffer_names;
 
 #define MHF_GL_VALUE_CALLS(X)                                                                                               \
-    X(ActiveTexture) X(BindBuffer) X(BindBufferRange) X(BindFramebuffer) X(BindSampler) X(BindTexture) X(BlendColor)        \
-    X(BlendEquationSeparate) X(BlendFuncSeparate) X(BlitFramebuffer) X(Clear) X(ClearDepth) X(ColorMask) X(CullFace)        \
-    X(DepthFunc) X(DepthMask)                                                                                               \
-    X(Disable) X(DrawElementsBaseVertex) X(Enable) X(FramebufferTexture2D) X(FrontFace) X(LogicOp) X(SamplerParameterf)     \
-    X(SamplerParameteri) X(StencilFunc) X(StencilMask) X(StencilOp) X(TexParameteri) X(Uniform1f) X(UseProgram) X(Viewport) \
-    X(QueryCounter) X(GenerateMipmap)
+    X(BindBuffer) X(BindBufferRange) X(BindFramebuffer) X(BlitFramebuffer) X(Clear) X(ClearDepth) X(DrawElementsBaseVertex) \
+    X(FramebufferTexture2D) X(TexParameteri) X(Uniform1f) X(UseProgram) X(QueryCounter) X(GenerateMipmap)
 #define X(name)                                                                                                             \
     template <class... A>                                                                                                   \
     void name(A... a) {                                                                                                     \
@@ -93,6 +91,116 @@ struct Deferred {
     }
     MHF_GL_VALUE_CALLS(X)
 #undef X
+
+    // State calls are sent only when they change something: a draw sets all of its state, most of it as the draw before
+    // left it, and the driver's own thread pays for every call (a village frame asked for some 25000). What was asked
+    // for is kept per call and per key (the capability, the texture unit, the sampler and its parameter); forget()
+    // clears it where the context's thread sets state of its own (present_now).
+    enum Call : std::uint64_t { kEnabled = 1, kActive, kTexture, kSampler, kSamplerValue, kBlendColor, kBlendEquation, kBlendFunc,
+                                kColorMask, kCullFace, kDepthFunc, kDepthMask, kFrontFace, kLogicOp, kStencilFunc, kStencilMask,
+                                kStencilOp, kViewport };
+    using Values = std::array<std::uint64_t, 4>;
+    std::unordered_map<std::uint64_t, Values> known;
+    GLenum active{}; // the texture unit last made active, 0 when not known
+
+    template <class T>
+    static std::uint64_t bits(T v) {
+        if constexpr (std::is_floating_point_v<T>) {
+            return std::bit_cast<std::uint32_t>(static_cast<float>(v));
+        } else {
+            return static_cast<std::uint64_t>(v);
+        }
+    }
+    template <class... A>
+    bool unchanged(Call call, std::uint64_t key, A... a) {
+        Values v{};
+        std::size_t i = 0;
+        ((v[i++] = bits(a)), ...);
+        const auto [it, added] = known.try_emplace(static_cast<std::uint64_t>(call) << 56 | key, v);
+        if (!added && it->second == v) return true;
+        it->second = v;
+        return false;
+    }
+    void forget() {
+        known.clear();
+        active = 0;
+    }
+
+#define MHF_GL_SEND(name, ...)                                                                                              \
+    do {                                                                                                                    \
+        const Gl* g = gl;                                                                                                   \
+        work->post([g, __VA_ARGS__] { g->name(__VA_ARGS__); });                                                             \
+    } while (false)
+    void Enable(GLenum cap) {
+        if (!unchanged(kEnabled, cap, 1)) MHF_GL_SEND(Enable, cap);
+    }
+    void Disable(GLenum cap) {
+        if (!unchanged(kEnabled, cap, 0)) MHF_GL_SEND(Disable, cap);
+    }
+    void ActiveTexture(GLenum unit) {
+        if (unit == active) return;
+        active = unit;
+        MHF_GL_SEND(ActiveTexture, unit);
+    }
+    void BindTexture(GLenum target, GLuint texture) {
+        if (active != 0 && unchanged(kTexture, static_cast<std::uint64_t>(active) << 16 | target, texture)) return;
+        MHF_GL_SEND(BindTexture, target, texture);
+    }
+    void BindSampler(GLuint unit, GLuint sampler) {
+        if (!unchanged(kSampler, unit, sampler)) MHF_GL_SEND(BindSampler, unit, sampler);
+    }
+    void SamplerParameteri(GLuint sampler, GLenum name, GLint value) {
+        if (!unchanged(kSamplerValue, static_cast<std::uint64_t>(sampler) << 16 | name, value)) MHF_GL_SEND(SamplerParameteri, sampler, name, value);
+    }
+    void SamplerParameterf(GLuint sampler, GLenum name, GLfloat value) {
+        if (!unchanged(kSamplerValue, static_cast<std::uint64_t>(sampler) << 16 | name, value)) MHF_GL_SEND(SamplerParameterf, sampler, name, value);
+    }
+    void SamplerParameterfv(GLuint sampler, GLenum name, const GLfloat* values) {
+        if (unchanged(kSamplerValue, static_cast<std::uint64_t>(sampler) << 16 | name, values[0], values[1], values[2], values[3])) return;
+        const Gl* g = gl;
+        const GLfloat* v = work->copy(values, 4);
+        work->post([g, sampler, name, v] { g->SamplerParameterfv(sampler, name, v); });
+    }
+    void BlendColor(GLfloat r, GLfloat gr, GLfloat b, GLfloat a) {
+        if (!unchanged(kBlendColor, 0, r, gr, b, a)) MHF_GL_SEND(BlendColor, r, gr, b, a);
+    }
+    void BlendEquationSeparate(GLenum rgb, GLenum alpha) {
+        if (!unchanged(kBlendEquation, 0, rgb, alpha)) MHF_GL_SEND(BlendEquationSeparate, rgb, alpha);
+    }
+    void BlendFuncSeparate(GLenum sr, GLenum dr, GLenum sa, GLenum da) {
+        if (!unchanged(kBlendFunc, 0, sr, dr, sa, da)) MHF_GL_SEND(BlendFuncSeparate, sr, dr, sa, da);
+    }
+    void ColorMask(GLboolean r, GLboolean gr, GLboolean b, GLboolean a) {
+        if (!unchanged(kColorMask, 0, r, gr, b, a)) MHF_GL_SEND(ColorMask, r, gr, b, a);
+    }
+    void CullFace(GLenum mode) {
+        if (!unchanged(kCullFace, 0, mode)) MHF_GL_SEND(CullFace, mode);
+    }
+    void DepthFunc(GLenum func) {
+        if (!unchanged(kDepthFunc, 0, func)) MHF_GL_SEND(DepthFunc, func);
+    }
+    void DepthMask(GLboolean on) {
+        if (!unchanged(kDepthMask, 0, on)) MHF_GL_SEND(DepthMask, on);
+    }
+    void FrontFace(GLenum mode) {
+        if (!unchanged(kFrontFace, 0, mode)) MHF_GL_SEND(FrontFace, mode);
+    }
+    void LogicOp(GLenum op) {
+        if (!unchanged(kLogicOp, 0, op)) MHF_GL_SEND(LogicOp, op);
+    }
+    void StencilFunc(GLenum func, GLint ref, GLuint mask) {
+        if (!unchanged(kStencilFunc, 0, func, ref, mask)) MHF_GL_SEND(StencilFunc, func, ref, mask);
+    }
+    void StencilMask(GLuint mask) {
+        if (!unchanged(kStencilMask, 0, mask)) MHF_GL_SEND(StencilMask, mask);
+    }
+    void StencilOp(GLenum fail, GLenum depth_fail, GLenum pass) {
+        if (!unchanged(kStencilOp, 0, fail, depth_fail, pass)) MHF_GL_SEND(StencilOp, fail, depth_fail, pass);
+    }
+    void Viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
+        if (!unchanged(kViewport, 0, x, y, w, h)) MHF_GL_SEND(Viewport, x, y, w, h);
+    }
+#undef MHF_GL_SEND
 
     void BufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
         const Gl* g = gl;
@@ -119,12 +227,10 @@ struct Deferred {
         const void* d = work->copy(static_cast<const std::byte*>(data), static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * pixel_bytes(format, type));
         work->post([g, target, level, x, y, w, h, format, type, d] { g->TexSubImage2D(target, level, x, y, w, h, format, type, d); });
     }
-    void SamplerParameterfv(GLuint sampler, GLenum name, const GLfloat* values) {
-        const Gl* g = gl;
-        const GLfloat* v = work->copy(values, 4);
-        work->post([g, sampler, name, v] { g->SamplerParameterfv(sampler, name, v); });
-    }
     void DeleteTextures(GLsizei n, const GLuint* names) {
+        std::erase_if(known, [&](const auto& entry) {
+            return entry.first >> 56 == kTexture && std::find(names, names + n, static_cast<GLuint>(entry.second[0])) != names + n;
+        });
         const Gl* g = gl;
         const GLuint* d = work->copy(names, static_cast<std::size_t>(n));
         work->post([g, n, d] { g->DeleteTextures(n, d); });
@@ -379,7 +485,15 @@ struct PicaGl::Impl {
             if (name != nullptr && (std::strcmp(name, "GL_KHR_parallel_shader_compile") == 0 || std::strcmp(name, "GL_ARB_parallel_shader_compile") == 0)) {
                 parallel_compile = true;
             }
+            if (name != nullptr && std::strcmp(name, "GL_ARB_buffer_storage") == 0) {
+                buffer_storage = true;
+            }
         }
+        GLint major = 0;
+        GLint minor = 0;
+        gl.GetIntegerv(GL_MAJOR_VERSION, &major);
+        gl.GetIntegerv(GL_MINOR_VERSION, &minor);
+        buffer_storage = buffer_storage || major > 4 || (major == 4 && minor >= 4);
         if (parallel_compile) {
             using Threads = void(APIENTRY*)(GLuint);
             auto threads = reinterpret_cast<Threads>(SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsKHR"));
@@ -410,12 +524,7 @@ struct PicaGl::Impl {
         gl.GenBuffers(1, &vertex_buffer);
         gl.GenBuffers(1, &index_buffer);
         gl.GenBuffers(1, &uniform_buffer);
-        gl.BindBuffer(GL_ARRAY_BUFFER, vertex_buffer);
-        gl.BufferData(GL_ARRAY_BUFFER, kVertexRing, nullptr, GL_STREAM_DRAW);
-        gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer);
-        gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, kIndexRing, nullptr, GL_STREAM_DRAW);
-        gl.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer);
-        gl.BufferData(GL_UNIFORM_BUFFER, kUniformRing, nullptr, GL_STREAM_DRAW);
+        map_rings(buffer_storage && std::getenv("MHF_GL_NO_STORAGE") == nullptr);
         GLint alignment = 256;
         gl.GetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
         uniform_stride = (sizeof(FragmentBlock) + static_cast<std::size_t>(alignment) - 1) / static_cast<std::size_t>(alignment) * static_cast<std::size_t>(alignment);
@@ -1403,6 +1512,82 @@ struct PicaGl::Impl {
         if (p.ring_end != 0) ring_taken_back.store(p.ring_end, std::memory_order_release);
     }
 
+    // The buffers the draws' values, vertices and triangles stream through. With buffer storage (OpenGL 4.4) each is
+    // mapped once and written in place, a quarter at a time: a quarter's fence, set when the writes move on from it, is
+    // waited for before they come back, so nothing the card may still read is written over, and a write never straddles
+    // two quarters. Writing with BufferSubData into a buffer the card is reading made the driver stage and order every
+    // write: a village frame of some 700 draws ran at 55 fps for that alone, 90 without the vertices' writes.
+    // Without it (or with MHF_GL_NO_STORAGE), BufferSubData and orphaning when a buffer is full.
+    struct Ring {
+        GLuint buffer{};
+        std::size_t size{};
+        std::byte* bytes{};
+        std::size_t at{};
+        std::size_t quarter{};
+        std::array<GLsync, 4> fences{};
+    };
+    Ring vertex_ring, index_ring, uniform_ring;
+    bool rings_mapped{};
+
+    void map_rings(bool storage) {
+        using Storage = void(APIENTRY*)(GLenum, GLsizeiptr, const void*, GLbitfield);
+        const auto buffer_storage_call = storage ? reinterpret_cast<Storage>(SDL_GL_GetProcAddress("glBufferStorage")) : nullptr;
+        const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+        const auto make = [&](Ring& ring, GLuint buffer, GLenum target, std::size_t size) {
+            ring = {};
+            ring.buffer = buffer;
+            ring.size = size;
+            gl.BindBuffer(target, buffer);
+            if (buffer_storage_call != nullptr) {
+                buffer_storage_call(target, static_cast<GLsizeiptr>(size), nullptr, flags);
+                ring.bytes = static_cast<std::byte*>(gl.MapBufferRange(target, 0, static_cast<GLsizeiptr>(size), flags));
+            }
+            return ring.bytes != nullptr;
+        };
+        rings_mapped = buffer_storage_call != nullptr && make(vertex_ring, vertex_buffer, GL_ARRAY_BUFFER, kVertexRing) &&
+                       make(index_ring, index_buffer, GL_ELEMENT_ARRAY_BUFFER, kIndexRing) &&
+                       make(uniform_ring, uniform_buffer, GL_UNIFORM_BUFFER, kUniformRing);
+        if (!rings_mapped && buffer_storage_call != nullptr) { // a buffer made with storage cannot be made again: new names
+            const GLuint old[3] = {vertex_buffer, index_buffer, uniform_buffer};
+            using Delete = void(APIENTRY*)(GLsizei, const GLuint*);
+            if (const auto delete_buffers = reinterpret_cast<Delete>(SDL_GL_GetProcAddress("glDeleteBuffers"))) delete_buffers(3, old);
+            gl.GenBuffers(1, &vertex_buffer);
+            gl.GenBuffers(1, &index_buffer);
+            gl.GenBuffers(1, &uniform_buffer);
+        }
+        if (!rings_mapped) {
+            gl.BindBuffer(GL_ARRAY_BUFFER, vertex_buffer);
+            gl.BufferData(GL_ARRAY_BUFFER, kVertexRing, nullptr, GL_STREAM_DRAW);
+            gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer);
+            gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, kIndexRing, nullptr, GL_STREAM_DRAW);
+            gl.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer);
+            gl.BufferData(GL_UNIFORM_BUFFER, kUniformRing, nullptr, GL_STREAM_DRAW);
+        }
+        std::printf("OpenGL: draws stream through %s\n", rings_mapped ? "mapped buffers" : "buffer updates");
+    }
+
+    // The most one write into a ring may take: a quarter, less room for its alignment.
+    static constexpr std::size_t ring_room(std::size_t size) { return size / 4 - 4096; }
+
+    // Where `length` bytes went in the ring, at a multiple of `align`.
+    std::size_t put(Ring& r, const void* data, std::size_t length, std::size_t align) {
+        const std::size_t part = r.size / 4;
+        std::size_t at = (r.at + align - 1) / align * align;
+        if (at + length > (r.quarter + 1) * part) { // on to the next quarter, from its start
+            r.fences[r.quarter] = gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            r.quarter = (r.quarter + 1) % 4;
+            if (GLsync& fence = r.fences[r.quarter]; fence != nullptr) {
+                gl.ClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, ~GLuint64{0});
+                gl.DeleteSync(fence);
+                fence = nullptr;
+            }
+            at = (r.quarter * part + align - 1) / align * align;
+        }
+        std::memcpy(r.bytes + at, data, length);
+        r.at = at + length;
+        return at;
+    }
+
     // On the context's thread: a draw's values, triangles and vertices into the rings, and the draw.
     void draw_now(const DrawPacket& p) {
         const auto [use, flip_at] = program_for(p.variant);
@@ -1411,15 +1596,21 @@ struct PicaGl::Impl {
             bound_program = use;
         }
         gl.Uniform1f(flip_at, p.flip);
-        if (uniform_at + uniform_stride > kUniformRing) {
+        std::size_t uniform_offset = 0;
+        if (rings_mapped) {
+            uniform_offset = put(uniform_ring, &p.block, sizeof p.block, uniform_stride);
+        } else {
+            if (uniform_at + uniform_stride > kUniformRing) {
+                gl.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer);
+                gl.BufferData(GL_UNIFORM_BUFFER, kUniformRing, nullptr, GL_STREAM_DRAW);
+                uniform_at = 0;
+            }
             gl.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer);
-            gl.BufferData(GL_UNIFORM_BUFFER, kUniformRing, nullptr, GL_STREAM_DRAW);
-            uniform_at = 0;
+            gl.BufferSubData(GL_UNIFORM_BUFFER, static_cast<GLintptr>(uniform_at), sizeof p.block, &p.block);
+            uniform_offset = uniform_at;
+            uniform_at += uniform_stride;
         }
-        gl.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer);
-        gl.BufferSubData(GL_UNIFORM_BUFFER, static_cast<GLintptr>(uniform_at), sizeof p.block, &p.block);
-        gl.BindBufferRange(GL_UNIFORM_BUFFER, 0, uniform_buffer, static_cast<GLintptr>(uniform_at), sizeof p.block);
-        uniform_at += uniform_stride;
+        gl.BindBufferRange(GL_UNIFORM_BUFFER, 0, uniform_buffer, static_cast<GLintptr>(uniform_offset), sizeof p.block);
 
         // The triangles, as a list: strips and fans do not survive the quaternions below.
         const std::uint32_t topology = p.topology;
@@ -1482,25 +1673,37 @@ struct PicaGl::Impl {
 
         const std::size_t vertex_bytes = vertex_count * sizeof(Pica::Vertex);
         const std::size_t index_bytes = indices.size() * sizeof(std::uint32_t);
-        if (indices.empty() || vertex_bytes > kVertexRing || index_bytes > kIndexRing) {
+        const std::size_t vertex_room = rings_mapped ? ring_room(kVertexRing) : kVertexRing;
+        const std::size_t index_room = rings_mapped ? ring_room(kIndexRing) : kIndexRing;
+        if (indices.empty() || vertex_bytes > vertex_room || index_bytes > index_room) {
             give_back(p);
             return;
         }
-        if (vertex_at + vertex_bytes > kVertexRing) {
-            gl.BufferData(GL_ARRAY_BUFFER, kVertexRing, nullptr, GL_STREAM_DRAW);
-            vertex_at = 0;
+        std::size_t vertex_offset = 0;
+        std::size_t index_offset = 0;
+        if (rings_mapped) {
+            vertex_offset = put(vertex_ring, vertices, vertex_bytes, sizeof(Pica::Vertex));
+            give_back(p);
+            index_offset = put(index_ring, indices.data(), index_bytes, sizeof(std::uint32_t));
+        } else {
+            if (vertex_at + vertex_bytes > kVertexRing) {
+                gl.BufferData(GL_ARRAY_BUFFER, kVertexRing, nullptr, GL_STREAM_DRAW);
+                vertex_at = 0;
+            }
+            if (index_at + index_bytes > kIndexRing) {
+                gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, kIndexRing, nullptr, GL_STREAM_DRAW);
+                index_at = 0;
+            }
+            gl.BufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(vertex_at), static_cast<GLsizeiptr>(vertex_bytes), vertices);
+            give_back(p);
+            gl.BufferSubData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLintptr>(index_at), static_cast<GLsizeiptr>(index_bytes), indices.data());
+            vertex_offset = vertex_at;
+            index_offset = index_at;
+            vertex_at += (vertex_bytes + sizeof(Pica::Vertex) - 1) / sizeof(Pica::Vertex) * sizeof(Pica::Vertex);
+            index_at += index_bytes;
         }
-        if (index_at + index_bytes > kIndexRing) {
-            gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, kIndexRing, nullptr, GL_STREAM_DRAW);
-            index_at = 0;
-        }
-        gl.BufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(vertex_at), static_cast<GLsizeiptr>(vertex_bytes), vertices);
-        give_back(p);
-        gl.BufferSubData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLintptr>(index_at), static_cast<GLsizeiptr>(index_bytes), indices.data());
-        gl.DrawElementsBaseVertex(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_INT, reinterpret_cast<const void*>(index_at),
-                                  static_cast<GLint>(vertex_at / sizeof(Pica::Vertex)));
-        vertex_at += (vertex_bytes + sizeof(Pica::Vertex) - 1) / sizeof(Pica::Vertex) * sizeof(Pica::Vertex);
-        index_at += index_bytes;
+        gl.DrawElementsBaseVertex(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_INT, reinterpret_cast<const void*>(index_offset),
+                                  static_cast<GLint>(vertex_offset / sizeof(Pica::Vertex)));
     }
 
     void draw(const Pica::DrawInput& input) {
@@ -1910,6 +2113,7 @@ struct PicaGl::Impl {
         }
         Impl* self = this;
         work->post([self, shots, count, dump, over] { self->present_now(shots.data(), count, dump, over); });
+        gx.forget(); // present_now sets state of its own
         work->submit();
         // One picture at most waits to be shown beside the one being drawn, so the window stays close behind the game.
         ++presents_posted;
@@ -2065,6 +2269,7 @@ struct PicaGl::Impl {
     std::unordered_map<std::uint64_t, int> variants; // a configuration's hash to its variant's number
     std::vector<Variant> programs;                   // the context's thread's, by number
     GLuint vertex_shader{};                          // every variant's
+    bool buffer_storage{};
     bool parallel_compile{};
     bool wait_for_shaders = std::getenv("MHF_SHADERS_WAIT") != nullptr;
     GLuint bound_program{};                          // the context's thread's: the program bound last

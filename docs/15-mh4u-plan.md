@@ -252,6 +252,14 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   should be, the village unchanged; the whole script at 2x within the noise of the old renderer (about 1% slower on
   average over six runs each, while one build varies 4% between runs). Jhen Mohran's shadow over the sand while it
   swims below is not checked yet: it needs a save at that quest.
+- **Draws through mapped buffers** (players' report of speed drops): Val Habar draws some 700 times a frame and ran at
+  51 fps headless at 2x on an RTX 4060, the card idle in gaps between draws while the driver's thread worked. Each draw
+  wrote its values, vertices and triangles with `BufferSubData` into buffers the card was still reading, which makes
+  the driver stage and order every write (55 -> 90 fps without the vertices' writes alone). With buffer storage
+  (OpenGL 4.4, or `GL_ARB_buffer_storage`) the three buffers are mapped once and written in place, a quarter at a time
+  behind fences; without it, or with `MHF_GL_NO_STORAGE=1`, the old way. State calls that change nothing are no
+  longer sent (some 25000 a village frame, most the same as the draw before). Val Habar 51 -> 94 fps (100 or more over
+  longer runs), the sandship script 91 -> 137, frames identical to the pixel.
 - **Widescreen** (`09613e6`, `5f1ce74`): `--widescreen 16:9` (or 21:9, 32:9) widens the three cameras' projections
   through their virtual `getProjMatrix` and stretches the top screen; the layouts (HUD, menus, dialogs) are drawn
   narrower by the same factor in the copy of their vertex shader's uniforms (`Pica::set_vertex_patch`), so they keep
