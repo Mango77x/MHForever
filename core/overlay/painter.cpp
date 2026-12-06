@@ -162,6 +162,7 @@ const Painter::Glyph &Painter::glyph(std::uint32_t cp, float pixel_size, float s
 }
 
 float Painter::advance(std::uint32_t cp, float pixel_size) const {
+    if (!font_ok_) return 0.0f; // no font loaded: nothing to measure (stb_truetype would read an empty font)
     const auto [font, gi, scale] = source(cp, pixel_size);
     int adv, lsb;
     stbtt_GetGlyphHMetrics(font, gi, &adv, &lsb);

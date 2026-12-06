@@ -241,6 +241,25 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   alone). The end of a quest (HUD states 9-12, the kick button reading *Skip*) shows the whole touch screen, so that
   the mouse can tap *Skip*: not seen yet. A notice names the kick's and the target camera's keys the first time a run
   shows the panels.
+- **Shadow maps**: the fragment stage's shadow mode (`0x100 & 3 == 3`) keeps the nearest depth of each pixel, and a
+  texture unit 0 of the Shadow2D type compares it with the light's distance (texcoord 0's w, less the bias in `0x08B`).
+  The renderer drew the casters as ordinary colors and read the map as a texture, so whatever read it came out dark:
+  the players' report of darker Aptonoths, and the Dah'ren's back on the sandship. Now a surface drawn in that mode
+  keeps its depths in a depth texture beside the color one, ordinary draws over it (the title clears its 128x128 map
+  each frame with a quad, not a memory fill) write the depth their color says, and receivers read it through a
+  comparing sampler with a linear filter, the hardware's four-texel mix. Only the shader variants for draws over a
+  map write the depth, so the others keep the early depth test. Checked on the sandship: the Dah'ren's back lit as it
+  should be, the village unchanged; the whole script at 2x within the noise of the old renderer (about 1% slower on
+  average over six runs each, while one build varies 4% between runs). Jhen Mohran's shadow over the sand while it
+  swims below is not checked yet: it needs a save at that quest.
+- **Draws through mapped buffers** (players' report of speed drops): Val Habar draws some 700 times a frame and ran at
+  51 fps headless at 2x on an RTX 4060, the card idle in gaps between draws while the driver's thread worked. Each draw
+  wrote its values, vertices and triangles with `BufferSubData` into buffers the card was still reading, which makes
+  the driver stage and order every write (55 -> 90 fps without the vertices' writes alone). With buffer storage
+  (OpenGL 4.4, or `GL_ARB_buffer_storage`) the three buffers are mapped once and written in place, a quarter at a time
+  behind fences; without it, or with `MHF_GL_NO_STORAGE=1`, the old way. State calls that change nothing are no
+  longer sent (some 25000 a village frame, most the same as the draw before). Val Habar 51 -> 94 fps (100 or more over
+  longer runs), the sandship script 91 -> 137, frames identical to the pixel.
 - **Widescreen** (`09613e6`, `5f1ce74`): `--widescreen 16:9` (or 21:9, 32:9) widens the three cameras' projections
   through their virtual `getProjMatrix` and stretches the top screen; the layouts (HUD, menus, dialogs) are drawn
   narrower by the same factor in the copy of their vertex shader's uniforms (`Pica::set_vertex_patch`), so they keep

@@ -45,6 +45,7 @@ uniform sampler2D u_texture1;
 uniform sampler2D u_texture2;
 uniform sampler2D u_tables;  // rows of (value, step), each table's contents once
 uniform sampler2D u_proctex; // the procedural colors, and their steps in the row above
+uniform sampler2DShadow u_shadow; // unit 0's shadow map, compared with the light's distance as it is read
 
 struct Light {
     vec4 specular0, specular1, diffuse, ambient, position, direction, spot, distance;
@@ -62,7 +63,7 @@ layout(std140) uniform Fragment {
     vec4 buffer_color;
     ivec4 test;              // alpha test on, its function, its reference, lit
     ivec4 modes;             // fog, fog flip, gas, procedural coordinate set or -1
-    ivec4 texturing;         // units on, unit 2 on set 1, projected, w buffer
+    ivec4 texturing;         // units on (| 8: drawn over a shadow map), unit 2 on set 1, unit 0's type (1 projected, 2 shadow map, 6 orthographic one), w buffer
     vec4 fog_color;
     vec4 depth;              // scale, offset
     ivec4 light_config;      // configuration, lights, bump mode, bump unit
@@ -74,6 +75,7 @@ layout(std140) uniform Fragment {
     vec4 proc_noise;         // frequency u, v, phase u, v
     vec4 proc_amplitude;     // amplitude u, v
     ivec4 table_rows[7];     // where each table is: 0-23 lighting, 24 fog, 25-27 procedural noise, color and alpha maps
+    vec4 shadow_map;         // a shadow map's lookup: bias, a map is there, the border's depth and intensity
 };
 
 // A variant made for one configuration (pica_gl.cpp) puts the block's settings here as constants, under the same names,
@@ -416,14 +418,24 @@ void tev_stage(int index, inout vec4 next_buffer) {
     }
 }
 
+// Unit 0 as a shadow map (the Shadow2D type): the light's distance is the coordinate's w, less the bias. Each of the
+// four texels around the point is 0 where something nearer to the light was drawn there and lit otherwise (outside
+// the map, against its border), and the results are mixed, as the hardware does: the sampler's comparison.
+vec4 shadow_lookup(vec2 uv, float w) {
+    if (shadow_map.y != 1.0) return vec4(1.0); // not drawn since the title cleared it: nothing casts a shadow
+    if ((texturing.z & 4) == 0) uv /= w;
+    float z = max(min(abs(w), 1.0) - shadow_map.x, 0.0);
+    return vec4(texture(u_shadow, vec3(uv, z)));
+}
+
 void main() {
     if (modes.z != 0) discard; // gas shading leaves the buffer as it was
     g_primary = clamp(v_color, 0.0, 1.0);
     vec2 uv[3] = vec2[3](v_uv01.xy, v_uv01.zw, v_uv2q.xy);
 
-    vec2 uv0 = texturing.z != 0 ? uv[0] / v_uv2q.z : uv[0];
+    vec2 uv0 = texturing.z == 1 ? uv[0] / v_uv2q.z : uv[0];
     vec2 uv2 = texturing.y != 0 ? uv[1] : uv[2];
-    vec4 t0 = texture(u_texture0, uv0);
+    vec4 t0 = (texturing.z & 2) != 0 ? shadow_lookup(uv[0], v_uv2q.z) : texture(u_texture0, uv0);
     vec4 t1 = texture(u_texture1, uv[1]);
     vec4 t2 = texture(u_texture2, uv2);
     g_samples[0] = (texturing.x & 1) != 0 ? t0 : vec4(0.0, 0.0, 0.0, 1.0);
@@ -462,6 +474,11 @@ void main() {
         result.rgb = floor(factor * result.rgb + (1.0 - factor) * fog_color.rgb);
     }
     o_color = result / 255.0;
+    // Drawn over a shadow map: the depth it holds is the color's red, green and blue, as the hardware reads it. Only
+    // in the variants made for such draws (and the shader for all), since writing the depth turns the early test off.
+#if !defined(VARIANT) || defined(WRITES_SHADOW_DEPTH)
+    if ((texturing.x & 8) != 0) gl_FragDepth = (result.r * 65536.0 + result.g * 256.0 + result.b) / 16777215.0;
+#endif
 }
 )";
 
