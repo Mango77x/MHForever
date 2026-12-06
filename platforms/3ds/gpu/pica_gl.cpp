@@ -46,7 +46,7 @@ namespace {
 #define MHF_GL_FUNCTIONS(X)                                                                                                 \
     X(ActiveTexture) X(AttachShader) X(BindBuffer) X(BindBufferRange) X(BindFramebuffer) X(BindSampler) X(BindTexture)      \
     X(BindVertexArray) X(BlendColor) X(BlendEquationSeparate) X(BlendFuncSeparate) X(BlitFramebuffer) X(BufferData)         \
-    X(BufferSubData) X(CheckFramebufferStatus) X(Clear) X(ClearColor) X(ColorMask) X(CompileShader) X(CreateProgram)        \
+    X(BufferSubData) X(CheckFramebufferStatus) X(Clear) X(ClearColor) X(ClearDepth) X(ColorMask) X(CompileShader) X(CreateProgram)        \
     X(CreateShader) X(CullFace) X(DeleteFramebuffers) X(DeleteProgram) X(DeleteShader) X(DeleteTextures) X(DepthFunc)       \
     X(DepthMask) X(Disable) X(DrawArrays) X(DrawElementsBaseVertex) X(Enable) X(EnableVertexAttribArray)                    \
     X(FramebufferTexture2D) X(FrontFace) X(GenBuffers) X(GenFramebuffers) X(GenSamplers) X(GenTextures) X(GenVertexArrays)  \
@@ -80,7 +80,8 @@ struct Deferred {
 
 #define MHF_GL_VALUE_CALLS(X)                                                                                               \
     X(ActiveTexture) X(BindBuffer) X(BindBufferRange) X(BindFramebuffer) X(BindSampler) X(BindTexture) X(BlendColor)        \
-    X(BlendEquationSeparate) X(BlendFuncSeparate) X(BlitFramebuffer) X(ColorMask) X(CullFace) X(DepthFunc) X(DepthMask)     \
+    X(BlendEquationSeparate) X(BlendFuncSeparate) X(BlitFramebuffer) X(Clear) X(ClearDepth) X(ColorMask) X(CullFace)        \
+    X(DepthFunc) X(DepthMask)                                                                                               \
     X(Disable) X(DrawElementsBaseVertex) X(Enable) X(FramebufferTexture2D) X(FrontFace) X(LogicOp) X(SamplerParameterf)     \
     X(SamplerParameteri) X(StencilFunc) X(StencilMask) X(StencilOp) X(TexParameteri) X(Uniform1f) X(UseProgram) X(Viewport) \
     X(QueryCounter) X(GenerateMipmap)
@@ -160,6 +161,7 @@ constexpr std::uint32_t kTevUpdateBuffer = 0x0E0;
 constexpr std::uint32_t kFogColor = 0x0E1;
 constexpr std::uint32_t kTevBufferColor = 0x0FD;
 constexpr std::uint32_t kColorOperation = 0x100;
+constexpr std::uint32_t kTextureShadow = 0x08B; // unit 0's shadow lookup: orthographic, bias
 constexpr std::uint32_t kBlendFunc = 0x101;
 constexpr std::uint32_t kLogicOp = 0x102;
 constexpr std::uint32_t kBlendColor = 0x103;
@@ -217,6 +219,7 @@ struct FragmentBlock {
     Float4 proc_noise;
     Float4 proc_amplitude;
     Int4 table_rows[7];
+    Float4 shadow; // a shadow map's lookup: bias, a map is there, the border's depth and intensity
 };
 
 Float4 unpack(std::uint32_t v) {
@@ -279,6 +282,12 @@ struct PicaGl::Impl {
         std::uint64_t written{};
         bool ahead{};
         bool behind{true};
+        // Drawn to as a shadow map (the fragment stage's shadow mode): the depth each pixel holds, in a depth texture
+        // beside the color one, and whether it still has to be cleared since memory gave the surface again. The
+        // hardware keeps it in the pixel's red, green and blue (the intensity in alpha): ordinary draws over it, the
+        // title's clear for one, write there what their color says.
+        GLuint shadow_depth{};
+        bool shadow_stale{true};
     };
     // A texture decoded from guest memory.
     struct Decoded {
@@ -384,8 +393,9 @@ struct PicaGl::Impl {
         overlay_turned_location = gl.GetUniformLocation(overlay_program, "u_turned");
         overlay_source_location = gl.GetUniformLocation(overlay_program, "u_source");
         gl.UseProgram(program);
-        const char* samplers[5] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex"};
-        for (int i = 0; i < 5; ++i) {
+        const char* samplers[7] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex", nullptr, "u_shadow"};
+        for (int i = 0; i < 7; ++i) {
+            if (samplers[i] == nullptr) continue;
             gl.Uniform1i(gl.GetUniformLocation(program, samplers[i]), i);
         }
         flip_location = gl.GetUniformLocation(program, "u_flip");
@@ -434,6 +444,21 @@ struct PicaGl::Impl {
         plain_filter(gl);
 
         gl.GenSamplers(3, samplers_gl.data());
+        // Shadow maps are read on unit 6 through a comparing sampler: the four texels around the point, each against the
+        // light's distance, mixed by the hardware's linear filter. A one-texel depth texture until a map is there.
+        gl.GenSamplers(1, &shadow_sampler);
+        gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_COMPARE_FUNC, GL_LESS);
+        gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+        gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+        gl.GenTextures(1, &blank_depth);
+        gl.ActiveTexture(GL_TEXTURE6);
+        gl.BindTexture(GL_TEXTURE_2D, blank_depth);
+        const float farthest = 1.0f;
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, 1, 1, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
+        gl.BindSampler(6, shadow_sampler);
         gl.GenTextures(1, &blank);
         gl.ActiveTexture(GL_TEXTURE0);
         gl.BindTexture(GL_TEXTURE_2D, blank);
@@ -563,6 +588,9 @@ struct PicaGl::Impl {
         rename("vec4 lookups[7];", "vec4 u_lookups[7];");
         rename("ivec4 proc_config;", "ivec4 u_proc_config;");
         std::string c = "#define VARIANT 1\n";
+        if ((k.texturing.v[0] & 8) != 0) {
+            c += "#define WRITES_SHADOW_DEPTH 1\n"; // only these write the depth: the others keep the early depth test
+        }
         if (const char* salt = std::getenv("MHF_SHADER_SALT")) { // a source the driver has not seen: its cache cannot help (developers)
             c += std::string("// ") + salt + "\n";
         }
@@ -592,8 +620,9 @@ struct PicaGl::Impl {
 
     GLint prepare_program(GLuint p) {
         gl.UseProgram(p);
-        const char* samplers[5] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex"};
-        for (int i = 0; i < 5; ++i) {
+        const char* samplers[7] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex", nullptr, "u_shadow"};
+        for (int i = 0; i < 7; ++i) {
+            if (samplers[i] == nullptr) continue;
             gl.Uniform1i(gl.GetUniformLocation(p, samplers[i]), i);
         }
         gl.UniformBlockBinding(p, gl.GetUniformBlockIndex(p, "Fragment"), 0);
@@ -756,9 +785,40 @@ struct PicaGl::Impl {
         gx.FramebufferTexture2D(target, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth ? texture : 0, 0);
     }
 
+    // The depth texture a surface drawn as a shadow map keeps its depths in, made the first time.
+    GLuint shadow_depth_of(Surface& s) {
+        if (s.shadow_depth == 0) {
+            gx.GenTextures(1, &s.shadow_depth);
+            gx.ActiveTexture(GL_TEXTURE5);
+            gx.BindTexture(GL_TEXTURE_2D, s.shadow_depth);
+            gx.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, static_cast<GLsizei>(s.width) * scale, static_cast<GLsizei>(s.height) * scale, 0,
+                          GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+            plain_filter(gx);
+            s.shadow_stale = true;
+        }
+        return s.shadow_depth;
+    }
+
+    // The shadow map texture unit 0 reads (its type Shadow2D), when it was drawn since the title last cleared it.
+    const Surface* shadow_map(const Pica::DrawInput& input) const {
+        const auto& regs = *input.regs;
+        const std::uint32_t base = kTextureUnits[0];
+        const std::uint32_t height = regs[base + 1] & 0x7FF;
+        const std::uint32_t width = regs[base + 1] >> 16 & 0x7FF;
+        const std::uint32_t address = (regs[base + 4] & 0x0FFFFFFF) << 3;
+        const Surface* found = nullptr;
+        for (const auto& [key, s] : surfaces) {
+            if (!s.depth && s.address == address && s.width == width && s.height == height && s.shadow_depth != 0 && (found == nullptr || s.written > found->written)) {
+                found = &s;
+            }
+        }
+        return found != nullptr && !found->behind && !found->shadow_stale ? found : nullptr;
+    }
+
     // Memory changed under a surface: its pixels come from there again.
     void load(Surface& s) {
         s.behind = false;
+        s.shadow_stale = true; // the title cleared it (a memory fill): no shadow in it yet
         const std::uint8_t* data = memory.span(to_virtual(s.address), s.bytes);
         if (data == nullptr) {
             return;
@@ -1250,7 +1310,10 @@ struct PicaGl::Impl {
         b.test = {{static_cast<std::int32_t>(alpha & 1), static_cast<std::int32_t>(alpha >> 4 & 7), static_cast<std::int32_t>(alpha >> 8 & 0xFF), lit ? 1 : 0}};
         const bool proc = (regs[kTextureConfig] >> 10 & 1) != 0;
         b.modes = {{(update & 7) == 5, (update >> 16 & 1) != 0, (update & 7) == 7, proc ? static_cast<std::int32_t>(std::min<std::uint32_t>(regs[kTextureConfig] >> 8 & 3, 2)) : -1}};
-        b.texturing = {{static_cast<std::int32_t>(units_on), (regs[kTextureConfig] >> 13 & 1) != 0, (regs[kTextureUnits[0] + 2] >> 28 & 7) == 3, (regs[kDepthMapEnable] & 1) == 0}};
+        // Unit 0's type: 1 projected, 2 a shadow map, 6 one made with an orthographic projection (no division by w).
+        const std::uint32_t type0 = regs[kTextureUnits[0] + 2] >> 28 & 7;
+        const std::int32_t unit0 = type0 == 3 ? 1 : type0 == 2 ? ((regs[kTextureShadow] & 1) != 0 ? 6 : 2) : 0;
+        b.texturing = {{static_cast<std::int32_t>(units_on), (regs[kTextureConfig] >> 13 & 1) != 0, unit0, (regs[kDepthMapEnable] & 1) == 0}};
         b.fog_color = {{static_cast<float>(regs[kFogColor] & 0xFF), static_cast<float>(regs[kFogColor] >> 8 & 0xFF), static_cast<float>(regs[kFogColor] >> 16 & 0xFF), 0}};
         b.depth = {{Pica::float24(regs[kDepthRange]), Pica::float24(regs[kDepthNear]), 0, 0}};
         if (lit) {
@@ -1477,8 +1540,11 @@ struct PicaGl::Impl {
         const std::uint32_t ops = regs[kStencilOp];
         const bool stencil_test = depth_format == 3 && (test & 1) != 0;
         const bool stencil = depth_format == 3 && (stencil_test || (writable && (test >> 8 & 0xFF) != 0 && (ops & 0x777) != 0));
+        // The shadow mode draws the nearest depth of each pixel into the color buffer instead of a color (here into the
+        // surface's depth texture), with no depth buffer of the title's.
+        const bool shadow_pass = (regs[kColorOperation] & 3) == 3;
         Surface* depth = nullptr;
-        if (depth_test || depth_writes || stencil) {
+        if (!shadow_pass && (depth_test || depth_writes || stencil)) {
             depth = &surface((regs[kDepthAddress] & 0x0FFFFFFF) << 3, buffer_width, buffer_height, depth_format, true);
         }
         if (color.behind) {
@@ -1490,7 +1556,26 @@ struct PicaGl::Impl {
 
         // Textures first: a copy of the target goes through framebuffers of its own.
         std::uint32_t units_on = 0;
+        const bool shadow_lookup = (regs[kTextureUnits[0] + 2] >> 28 & 7) == 2;
+        Float4 shadow{};
         for (std::uint32_t unit = 0; unit < 3; ++unit) {
+            if (unit == 0 && shadow_lookup && (regs[kTextureConfig] & 1) != 0) {
+                // A shadow map: its depths, compared in the shader with the light's distance (pica_gl_shaders.hpp).
+                const Surface* map = shadow_map(input);
+                gx.ActiveTexture(GL_TEXTURE0);
+                gx.BindTexture(GL_TEXTURE_2D, blank);
+                gx.BindSampler(0, 0);
+                gx.ActiveTexture(GL_TEXTURE6);
+                gx.BindTexture(GL_TEXTURE_2D, map != nullptr ? map->shadow_depth : blank_depth);
+                const std::uint32_t border = regs[kTextureUnits[0]];
+                const std::uint32_t border_depth = (border & 0xFF) << 16 | (border >> 8 & 0xFF) << 8 | (border >> 16 & 0xFF);
+                const Float4 border_color{{static_cast<float>(border_depth) / 16777215.0f, 0.0f, 0.0f, 0.0f}};
+                gx.SamplerParameterfv(shadow_sampler, GL_TEXTURE_BORDER_COLOR, border_color.v);
+                shadow = {{static_cast<float>(regs[kTextureShadow] & 0xFFFFFE) / 16777215.0f, map != nullptr ? 1.0f : 0.0f,
+                           static_cast<float>(border_depth) / 16777215.0f, static_cast<float>(border >> 24) / 255.0f}};
+                units_on |= 1;
+                continue;
+            }
             if ((regs[kTextureConfig] >> unit & 1) != 0 && bind_texture(input, unit, color)) {
                 units_on |= 1u << unit;
             } else {
@@ -1512,15 +1597,17 @@ struct PicaGl::Impl {
         const bool lit = reads_lighting && lighting.read(regs);
 
         // Where it is drawn.
-        const std::tuple<GLuint, GLuint> key{color.texture, depth != nullptr ? depth->texture : 0};
+        const bool shadow_write = !shadow_pass && depth == nullptr && color.shadow_depth != 0; // an ordinary draw over a shadow map
+        const GLuint depth_texture = shadow_pass || shadow_write ? shadow_depth_of(color) : depth != nullptr ? depth->texture : 0;
+        const std::tuple<GLuint, GLuint> key{color.texture, depth_texture};
         if (bound_key != key) {
             auto [it, fresh] = framebuffers.try_emplace(key);
             if (fresh) {
                 gx.GenFramebuffers(1, &it->second);
                 gx.BindFramebuffer(GL_FRAMEBUFFER, it->second);
                 gx.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color.texture, 0);
-                if (depth != nullptr) {
-                    gx.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth->texture, 0);
+                if (depth_texture != 0) {
+                    gx.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth_texture, 0);
                 }
             }
             gx.BindFramebuffer(GL_FRAMEBUFFER, it->second);
@@ -1541,14 +1628,33 @@ struct PicaGl::Impl {
         const bool color_on = regs[kColorWrite] != 0;
         const std::uint32_t color_mask = mask >> 8;
         gx.ColorMask(color_on && (color_mask & 1) != 0, color_on && (color_mask & 2) != 0, color_on && (color_mask & 4) != 0, color_on && (color_mask & 8) != 0);
-        if (depth != nullptr) {
+        if (shadow_pass) {
+            // The nearest depth wins, as the hardware keeps the smaller one. The casters' intensity (the combiner's
+            // green) is not kept: the shadow is whole wherever something is nearer, as with MH4U's casters, all 0.
+            gx.ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            gx.Enable(GL_DEPTH_TEST);
+            gx.DepthFunc(GL_LESS);
+            gx.DepthMask(GL_TRUE);
+        }
+        if (shadow_write) {
+            gx.Enable(GL_DEPTH_TEST);
+            gx.DepthFunc(GL_ALWAYS);
+            gx.DepthMask(GL_TRUE);
+        }
+        if (shadow_pass || shadow_write) {
+            if (color.shadow_stale) {
+                gx.ClearDepth(1.0);
+                gx.Clear(GL_DEPTH_BUFFER_BIT);
+                color.shadow_stale = false;
+            }
+        } else if (depth != nullptr) {
             gx.Enable(GL_DEPTH_TEST);
             gx.DepthFunc(depth_test ? compare_function(mask >> 4 & 7) : GL_ALWAYS);
             gx.DepthMask(depth_writes);
         } else {
             gx.Disable(GL_DEPTH_TEST);
         }
-        if (depth != nullptr && stencil) {
+        if (depth != nullptr && stencil && !shadow_pass) {
             gx.Enable(GL_STENCIL_TEST);
             gx.StencilFunc(stencil_test ? compare_function(test >> 4 & 7) : GL_ALWAYS, static_cast<GLint>(test >> 16 & 0xFF), test >> 24 & 0xFF);
             gx.StencilOp(stencil_op(ops), stencil_op(ops >> 4), stencil_op(ops >> 8));
@@ -1578,6 +1684,10 @@ struct PicaGl::Impl {
         // The shader's values.
         std::memset(&block, 0, sizeof block);
         fill_block(input, block, lit, lighting, units_on);
+        block.shadow = shadow;
+        if (shadow_write) {
+            block.texturing.v[0] |= 8; // the depth it writes is its color (pica_gl_shaders.hpp)
+        }
         const int variant = variant_for(block);
 
         // The values, the vertices and their order go to the context's thread in one piece, where the triangles are
@@ -1962,6 +2072,8 @@ struct PicaGl::Impl {
     int last_variant = -1;
     bool variants_off{};
     std::array<GLuint, 3> samplers_gl{};
+    GLuint shadow_sampler{};
+    GLuint blank_depth{};
     std::size_t uniform_stride{}, uniform_at{}, vertex_at{}, index_at{};
     std::map<SurfaceKey, Surface> surfaces;
     std::map<TextureKey, Decoded> textures;
