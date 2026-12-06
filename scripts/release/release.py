@@ -295,6 +295,13 @@ def msvc_env(cfg: dict) -> dict:
     return env
 
 
+def listed(value) -> list[str]:
+    """A setting that takes one path or a list of them (each 3DS title's code, each cartridge to smoke-test)."""
+    if not value:
+        return []
+    return [value] if isinstance(value, str) else [v for v in value if v]
+
+
 def build_folders(programs: dict, depth: int) -> list[str]:
     """The build folders the programs come from, in order: the first `depth` parts of each path."""
     seen: list[str] = []
@@ -311,12 +318,13 @@ def windows_package_args(cfg: dict, version: str, out: Path) -> list[str]:
     args = [sys.executable, str(ROOT / "scripts/package_release.py"), "--platform", "windows", "--version", version,
             "--launcher", str(launcher / "MHForever.exe"), "--launcher-cli", str(launcher / "MHForever-cli.exe"),
             "--fonts", str(launcher / "fonts"), "--ffmpeg-dlls", str(launcher), "--out", str(out)]
+    codes = listed(w.get("code_3ds"))
     for option, path in w["programs"].items():
-        if option == "--runtime-3ds" and not w.get("code_3ds"):
+        if option == "--runtime-3ds" and not codes:
             continue
         args += [option, str(ROOT / path)]
-    if w.get("code_3ds"):
-        args += ["--code-3ds", str(ROOT / w["code_3ds"])]
+    for code in codes:
+        args += ["--code-3ds", str(ROOT / code)]
     return args
 
 
@@ -349,12 +357,13 @@ def write_linux_env(cfg: dict, version: str, out: Path, extra: dict) -> Path:
     l = cfg["linux"]
     tree = l["tree"].rstrip("/")
     package = []
+    codes = listed(l.get("code_3ds"))
     for option, path in l["programs"].items():
-        if option == "--runtime-3ds" and not l.get("code_3ds"):
+        if option == "--runtime-3ds" and not codes:
             continue
         package += [option, f"{tree}/{path}"]
-    if l.get("code_3ds"):
-        package += ["--code-3ds", l["code_3ds"]]
+    for code in codes:
+        package += ["--code-3ds", code]
     values = {
         "V": version,
         "TREE": tree,
@@ -488,18 +497,21 @@ def smoke_windows(cfg: dict, version: str, zip_path: Path, work: Path) -> None:
         if r.returncode not in (0, 1, 2) or not said:
             fail(f"{exe.name} did not start (exit {r.returncode:#x})")
     say(f"{len(games)} programs start")
-    image = cfg.get("smoke", {}).get("mh4u_image", "")
-    if image and (apps / "mhf_3ds_play.exe").is_file():
-        code = next((apps / "code").glob("*.dll"))
-        shot = work / "menu-windows.ppm"
-        env3 = dict(env, MHF_MENU_SHOT=f"300,{shot},n")
-        run([str(apps / "mhf_3ds_play.exe"), image, "--code", str(code), "--data", str(work / "run3ds"), "--hidden",
-             "--frames", "400"], env=env3, log=work / "run3ds.log", timeout=600)
-        if not shot.is_file() or shot.stat().st_size < 100000:
-            fail("4 Ultimate did not reach its menu (no menu dump)")
-        say("4 Ultimate boots hidden and its in-game menu draws (menu-windows.ppm)")
-        keep = out_dir(version) / "smoke-menu-windows.ppm"
-        shutil.copy(shot, keep)
+    images = listed(cfg.get("smoke", {}).get("mh4u_image"))
+    if images and (apps / "mhf_3ds_play.exe").is_file():
+        codes = sorted((apps / "code").glob("*.dll"))
+        if len(codes) < len(images):
+            fail(f"the archive has {len(codes)} 3DS code libraries for {len(images)} cartridges to test")
+        # The cartridges in the order of the title ids in code/ (smoke.mh4u_image lists them the same way).
+        for n, (image, code) in enumerate(zip(images, codes)):
+            shot = work / f"menu-windows-{code.stem}.ppm"
+            env3 = dict(env, MHF_MENU_SHOT=f"300,{shot},n")
+            run([str(apps / "mhf_3ds_play.exe"), image, "--code", str(code), "--data", str(work / f"run3ds{n}"),
+                 "--hidden", "--frames", "400"], env=env3, log=work / f"run3ds{n}.log", timeout=600)
+            if not shot.is_file() or shot.stat().st_size < 100000:
+                fail(f"4 Ultimate ({code.stem}) did not reach its menu (no menu dump)")
+            say(f"4 Ultimate {code.stem} boots hidden and its in-game menu draws")
+            shutil.copy(shot, out_dir(version) / f"smoke-menu-windows-{code.stem}.ppm")
 
 
 def update_windows(version: str, zip_path: Path, work: Path) -> None:
@@ -538,10 +550,10 @@ def cmd_smoke(args) -> None:
         if not args.windows_only:
             say("== Linux archive and update (WSL)")
             prev, old_tar = previous_archive(version, "linux-x64.tar.gz")
-            image = cfg.get("smoke", {}).get("mh4u_image", "")
+            images = listed(cfg.get("smoke", {}).get("mh4u_image"))
             env_file = write_linux_env(cfg, version, out, {
                 "ARCHIVE": wsl_path(tar_path), "PREV": prev, "PREV_ARCHIVE": wsl_path(old_tar),
-                "MH4U_IMAGE": wsl_path(Path(image)) if image else "", "REAL_UPDATE": "0"})
+                "MH4U_IMAGES": "|".join(wsl_path(Path(i)) for i in images), "REAL_UPDATE": "0"})
             wsl("smoke_linux.sh", env_file, out / "logs" / "linux_smoke.log", timeout=3600)
             say("\n".join(l for l in (out / "logs" / "linux_smoke.log").read_text(errors="replace").splitlines() if l.strip()))
         write_info(version, smoke=datetime.datetime.now().isoformat(timespec="seconds"))

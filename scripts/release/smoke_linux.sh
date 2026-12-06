@@ -25,21 +25,28 @@ done
 [ $missing = 0 ] || exit 1
 echo "MHForever $V; every program finds its libraries"
 
-if [ -n "${MH4U_IMAGE:-}" ] && [ -f "$A/mhf_3ds_play" ]; then
+# MH4U_IMAGES: the cartridges to boot, separated by |, in the order of the title ids in code/.
+if [ -n "${MH4U_IMAGES:-}" ] && [ -f "$A/mhf_3ds_play" ]; then
+  IFS='|' read -r -a images <<< "$MH4U_IMAGES"
+  codes=($(ls "$A"/code/*.so | sort))
+  [ ${#codes[@]} -ge ${#images[@]} ] || { echo "FAIL: ${#codes[@]} 3DS code libraries for ${#images[@]} cartridges"; exit 1; }
   unset WAYLAND_DISPLAY
   Xvfb :97 -listen tcp -screen 0 1600x1200x24 > "$W/xvfb.log" 2>&1 &
   XV=$!
   sleep 2
-  set +e
-  DISPLAY=127.0.0.1:97 SDL_VIDEO_DRIVER=x11 SDL_AUDIO_DRIVER=dummy MHF_MENU_SHOT="300,$W/menu.ppm,n" timeout 600 \
-    "$A/mhf_3ds_play" "$MH4U_IMAGE" --code "$(ls "$A"/code/*.so | head -1)" --data "$W/run" --hidden --frames 400 > "$W/run.log" 2>&1
-  code=$?
-  set -e
+  for i in "${!images[@]}"; do
+    id=$(basename "${codes[$i]}" .so)
+    set +e
+    DISPLAY=127.0.0.1:97 SDL_VIDEO_DRIVER=x11 SDL_AUDIO_DRIVER=dummy MHF_MENU_SHOT="300,$W/menu-$id.ppm,n" timeout 600 \
+      "$A/mhf_3ds_play" "${images[$i]}" --code "${codes[$i]}" --data "$W/run$i" --hidden --frames 400 > "$W/run$i.log" 2>&1
+    code=$?
+    set -e
+    size=$(stat -c %s "$W/menu-$id.ppm" 2> /dev/null || echo 0)
+    [ $code = 0 ] && [ "$size" -gt 100000 ] || { kill $XV 2> /dev/null; echo "FAIL: 4 Ultimate $id did not reach its menu (exit $code)"; tail "$W/run$i.log"; exit 1; }
+    cp "$W/menu-$id.ppm" "$OUT/smoke-menu-linux-$id.ppm"
+    echo "4 Ultimate $id boots hidden and its in-game menu draws"
+  done
   kill $XV 2> /dev/null || true
-  size=$(stat -c %s "$W/menu.ppm" 2> /dev/null || echo 0)
-  [ $code = 0 ] && [ "$size" -gt 100000 ] || { echo "FAIL: 4 Ultimate did not reach its menu (exit $code)"; tail "$W/run.log"; exit 1; }
-  cp "$W/menu.ppm" "$OUT/smoke-menu-linux.ppm"
-  echo "4 Ultimate boots hidden and its in-game menu draws (smoke-menu-linux.ppm)"
 fi
 
 echo "== update $PREV -> $V"

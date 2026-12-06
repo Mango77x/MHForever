@@ -11,8 +11,8 @@ ninja_bin = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common
 tests = 'build/tests'
 # The launcher's folder (MHForever.exe, MHForever-cli.exe, the fonts and FFmpeg's DLLs).
 launcher = 'build/release/launcher'
-# A 3DS title's recompiled code (docs/15-mh4u-plan.md); empty to leave the 3DS games out.
-code_3ds = 'research/mh4u-spike/eu2/0004000000126100.dll'
+# Each 3DS title's recompiled code (docs/15-mh4u-plan.md), one path or a list; empty to leave the 3DS games out.
+code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike/us/0004000000126300.dll']
 
 # package_release.py's option for each program -> where its build folder puts it (from the repository). Every folder
 # named here (build/<name>) is built.
@@ -34,7 +34,7 @@ code_3ds = 'research/mh4u-spike/eu2/0004000000126100.dll'
 # The WSL distribution's folder with src/ (synced from the release commit), the build folders and the generated code.
 tree = '/home/YOU/mhf'
 launcher = 'build_eu/launcher'
-code_3ds = '/home/YOU/3ds-code/0004000000126100/0004000000126100.so'
+code_3ds = ['/home/YOU/3ds-code/0004000000126100/0004000000126100.so', '/home/YOU/3ds-code/0004000000126300/0004000000126300.so']
 # Extra configure options for every Linux build folder (npm-noop: the UI comes from the Windows build).
 cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 
@@ -67,7 +67,8 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 'mhf1/ULJM05066-FDX-EN' = 'generated_mhf1-fdx-en'
 
 [smoke]
-# The 4 Ultimate cartridge image the smoke test installs and boots hidden (empty: skip that part).
-mh4u_image = ''   # for example 'C:/Games/Monster Hunter 4 Ultimate (Europe).cci'
+# The 4 Ultimate cartridge images the smoke test boots hidden, one path or a list in the order of their title ids
+# (Europe 0004000000126100, then North America 0004000000126300); empty to skip that part.
+mh4u_image = []   # for example ['C:/Games/Monster Hunter 4 Ultimate (Europe).cci']
 # Free space (GB) the build stops below: the WSL disk lives on C: too.
 min_free_gb = 2
