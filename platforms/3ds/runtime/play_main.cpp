@@ -22,12 +22,12 @@
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
 // --press-a holds A for 10 frames every so many.
 //
-// Monster Hunter 4 Ultimate (European 1.0, games/mh4u): --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n>
+// Monster Hunter 4 Ultimate (European and North American 1.0, games/mh4u): --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n>
 // above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
 // motion_blur, radial_blur, haze); --dither and --stereo keep the dither pattern and the second eye's picture, which
 // are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
 // a frame, right button held, to turn the camera at full speed (12). F kicks, T works the target camera (the left and
-// right stick clicks on a controller).
+// right stick clicks on a controller); a notice says so the first time a run shows the quest's panels.
 //
 // --textures <folder> takes a texture pack in Azahar's format (texture_pack.hpp; by default <data>/textures/<title id>
 // when there is one), --dump-textures <folder> writes the title's textures as Azahar names them.
@@ -431,9 +431,9 @@ int main(int argc, char** argv) {
                 if (end == p && *p != 0) break;
             }
         }
-        // Monster Hunter 4 Ultimate's quest HUD (European 1.0 only, whose addresses quest_hud.hpp holds): the map and the
-        // target camera beside the top screen while hunting (--no-quest-hud keeps the whole touch screen), the kick and the
-        // target camera on keys. MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
+        // Monster Hunter 4 Ultimate's quest HUD (quest_hud.hpp): the map and the target camera beside the top screen while
+        // hunting, the top screen alone in a quest's cutscenes (--no-quest-hud keeps the whole touch screen), the kick and
+        // the target camera on keys. MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
         const bool quest_hud_on = is_mh4u && !no_quest_hud;
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
         mhf::mh4u::QuestHud quest_hud;
@@ -452,12 +452,13 @@ int main(int argc, char** argv) {
             if (quest_hud_on) {
                 const auto before = quest;
                 quest = quest_hud.update(process.memory());
-                if (quest_hud_trace && (before.show != quest.show || before.hud_state != quest.hud_state || before.panel_state != quest.panel_state ||
+                if (quest_hud_trace && (before.show != quest.show || before.hud_state != quest.hud_state || before.panel_state != quest.panel_state || before.game_mode != quest.game_mode || before.cutscene != quest.cutscene ||
                                         (before.still < 4) != (quest.still < 4) || before.has_map != quest.has_map || before.map.x != quest.map.x ||
                                         before.map.y != quest.map.y || before.has_target != quest.has_target || before.target.y != quest.target.y)) {
-                    std::printf("frame %llu: quest HUD %s (hud %u, panels %u, %s), map %s at %d,%d, target camera %s at %d,%d\n", static_cast<unsigned long long>(number),
-                                quest.show == mhf::mh4u::QuestHud::Show::Panels ? "panels" : quest.show == mhf::mh4u::QuestHud::Show::Whole ? "whole" : "normal",
-                                quest.hud_state, quest.panel_state, quest.still < 4 ? "updating" : "still",
+                    std::printf("frame %llu: quest HUD %s (hud %u, panels %u, mode %u%s, %s), map %s at %d,%d, target camera %s at %d,%d\n", static_cast<unsigned long long>(number),
+                                quest.show == mhf::mh4u::QuestHud::Show::Panels ? "panels" : quest.show == mhf::mh4u::QuestHud::Show::Whole ? "whole"
+                                : quest.show == mhf::mh4u::QuestHud::Show::None ? "none" : "normal",
+                                quest.hud_state, quest.panel_state, quest.game_mode, quest.cutscene ? ", cutscene" : "", quest.still < 4 ? "updating" : "still",
                                 quest.has_map ? "yes" : "no", quest.map.x, quest.map.y, quest.has_target ? "yes" : "no", quest.target.x, quest.target.y);
                 }
             }
@@ -722,6 +723,8 @@ int main(int argc, char** argv) {
                     placement.bottom.shown = false;
                     mhf::ctr::add_views(placement, parts, count, window_width, window_height, corner == mhf::ctr::ScreenCorner::BottomRight ? mhf::ctr::ScreenCorner::TopRight : corner,
                                           mhf::ctr::kViewShare * corner_scale);
+                } else if (quest.show == Show::None) {
+                    placement.bottom.shown = false; // a cutscene: the touch screen is black
                 } else if (quest.show == Show::Whole && layout == mhf::ctr::ScreenLayout::TopOnly) {
                     placement = mhf::ctr::place_screens(mhf::ctr::ScreenLayout::TopCorner, window_width, window_height, corner, top_aspect,
                                                         mhf::ctr::kCornerShare * corner_scale);

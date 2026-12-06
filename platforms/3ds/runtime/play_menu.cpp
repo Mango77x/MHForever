@@ -468,11 +468,33 @@ bool PlayMenu::notice(const std::string& title, const std::string& detail, int w
     if (!renderer_) renderer_ = std::make_unique<overlay::MenuRenderer>(font_directory_);
     width = std::min(window_width, static_cast<int>(std::lround(static_cast<float>(window_height) * 480.0f / 272.0f)));
     height = static_cast<int>(std::lround(static_cast<float>(width) * 272.0f / 480.0f));
-    if (!renderer_->render_notice(title, detail, width, height, pixels)) return false;
-    place[0] = 1.0f - static_cast<float>(width) / static_cast<float>(window_width); // the card is in the canvas's top right
-    place[1] = 0.0f;
-    place[2] = 1.0f;
-    place[3] = static_cast<float>(height) / static_cast<float>(window_height);
+    std::vector<std::uint32_t> canvas;
+    if (!renderer_->render_notice(title, detail, width, height, canvas)) return false;
+    // The renderer puts the card in the canvas's top right corner: cut it out (its shadow too) and centre it.
+    int left = width, right = -1, top = height, bottom = -1;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if ((canvas[static_cast<std::size_t>(y) * width + x] >> 24) == 0) continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            top = std::min(top, y);
+            bottom = std::max(bottom, y);
+        }
+    }
+    if (right < left || bottom < top) return false;
+    const int card_width = right - left + 1;
+    const int card_height = bottom - top + 1;
+    pixels.resize(static_cast<std::size_t>(card_width) * card_height);
+    for (int y = 0; y < card_height; ++y) {
+        std::copy_n(canvas.begin() + static_cast<std::ptrdiff_t>(top + y) * width + left, card_width, pixels.begin() + static_cast<std::ptrdiff_t>(y) * card_width);
+    }
+    const float x0 = static_cast<float>(window_width - card_width) * 0.5f;
+    place[0] = x0 / static_cast<float>(window_width);
+    place[1] = static_cast<float>(top) / static_cast<float>(window_height);
+    place[2] = (x0 + static_cast<float>(card_width)) / static_cast<float>(window_width);
+    place[3] = static_cast<float>(top + card_height) / static_cast<float>(window_height);
+    width = card_width;
+    height = card_height;
     return true;
 }
 
