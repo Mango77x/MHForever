@@ -57,6 +57,22 @@ export const reservedKeys: Record<string, string> = {
   F11: 'it switches fullscreen.',
 };
 
+// A 3DS game: the same buttons under the 3DS's names, by position as on a Nintendo pad (east A, south B, north X, west
+// Y), the analog stick as the Circle Pad, and the keys and mouse buttons the 3DS runtime keeps for itself
+// (platforms/3ds/runtime/play_main.cpp).
+export const labels3ds: Record<string, string> = { south: 'B', east: 'A', west: 'Y', north: 'X' };
+export const groupTitles3ds: Record<string, string> = { 'Analog stick': 'Circle Pad' };
+export const reservedKeys3ds: Record<string, string> = {
+  ...reservedKeys,
+  F9: 'it changes the screens.',
+  F10: 'it moves the small screen.',
+  KeyF: 'it kicks.',
+  KeyT: 'it works the target camera.',
+  KeyP: 'it pauses.',
+  Mouse1: 'it touches the touch screen.',
+  Mouse2: 'it turns the camera.',
+};
+
 const namedKeys: Record<string, string> = {
   ArrowUp: '↑',
   ArrowDown: '↓',

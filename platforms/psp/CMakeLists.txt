@@ -180,6 +180,20 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_adhocctl_backpressure)
     add_test(NAME psp_adhocctl_backpressure COMMAND test_adhocctl_backpressure)
 
+    add_executable(test_network_probe tests/test_network_probe.cpp)
+    target_include_directories(test_network_probe PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
+    mhf_target_warnings(test_network_probe)
+    add_test(NAME psp_network_probe COMMAND test_network_probe)
+
+    add_executable(test_network_timeouts tests/test_network_timeouts.cpp)
+    target_include_directories(test_network_timeouts PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
+    target_link_libraries(test_network_timeouts PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_network_timeouts)
+    add_test(NAME psp_network_timeouts COMMAND test_network_timeouts)
+    add_test(NAME psp_network_timeouts_diagnostics COMMAND test_network_timeouts)
+    set_tests_properties(psp_network_timeouts PROPERTIES ENVIRONMENT "MHF_NET_DIAGNOSTICS=0" TIMEOUT 15)
+    set_tests_properties(psp_network_timeouts_diagnostics PROPERTIES ENVIRONMENT "MHF_NET_DIAGNOSTICS=1" TIMEOUT 15)
+
     # Against a real ad hoc server; skipped unless MHF_ADHOC_TEST_SERVER names one.
     add_executable(test_adhocctl_server tests/test_adhocctl_server.cpp)
     target_include_directories(test_adhocctl_server PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)

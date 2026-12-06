@@ -23,6 +23,12 @@ What you need
   European (disc ID ULES01213) or North American (disc ID ULUS10391) release, or of Monster Hunter Portable 2nd G,
   the Japanese release (disc ID ULJM05500), version 1.01. A Japanese image patched with FUComplete's own tool
   (v1.4.0, https://fucomplete.github.io) works too, as its own copy.
+  Monster Hunter Freedom plays too: the European (ULES00318), North American (ULUS10084) and
+  Japanese (Monster Hunter Portable, ULJM05066) releases, and each of them patched with Freedom DX
+  (v1.8.6, https://github.com/SilverJolteon/FreedomDX) as its own copy.
+  Monster Hunter 4 Ultimate (3DS) is a preview: a decrypted, untrimmed .cci (or .3ds) image of your own
+  European cartridge (CTR-P-BFGP), version 1.0 only (not with the 1.1 update installed). Other releases and versions
+  are being worked on. It is offline only, and many things still need checking: reports are very welcome.
   CSO/ZSO compressed images are not supported. You can add several: choose which one to play in the Library.
 * A controller is optional. Gamepads work out of the box (tested with a PS5 DualSense).
   Keyboard: arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle,
@@ -36,7 +42,8 @@ How to play
 -----------
 1. Extract this folder anywhere you can write to, for example your home folder.
    The programs must keep their execute permission. If your file manager removed it:
-       chmod +x MHForever MHForever-window MHForever-cli mhfu* mhf1* lib/webkit/webkit2gtk-4.1/WebKit*
+       chmod +x MHForever MHForever-cli app/MHForever-window app/mhfu* app/mhf1* app/mhf_3ds_play \
+                app/lib/webkit/webkit2gtk-4.1/WebKit*
 2. Open MHForever.
 3. Add your .iso. The launcher checks your copy and prepares what it needs from it.
    In Settings you can choose to keep a copy of the image in MHForever's own folder.
@@ -82,10 +89,10 @@ running while the game does.
 
 If something does not start
 ---------------------------
-* "The launcher's window needs WebKitGTK 4.1": the lib/webkit folder is missing (extract the whole archive again), or
+* "The launcher's window needs WebKitGTK 4.1": the app/lib/webkit folder is missing (extract the whole archive again), or
   install the WebKitGTK 4.1 package listed above, or use MHForever-cli (see "Without the launcher's window").
 * "Cannot create the window" or a black window: update your graphics driver, or try the X11 session instead of Wayland.
-* The game closes right away: its log is in game.log next to MHForever; the launcher shows its last lines.
+* The game closes right away: its log is app/game.log; the launcher shows its last lines.
 * Missing system libraries: run the program in a terminal to see which one the dynamic loader reports.
 
 
@@ -119,6 +126,6 @@ Rooms and friends are new: tell us how they work for you on Discord, https://dis
 
 Source code and licenses
 ------------------------
-MHForever is free software, GPL-3.0-or-later: see LICENSE.
+MHForever is free software, GPL-3.0-or-later: see app/LICENSE.
 Source code of MHForever and bug reports: https://github.com/Mango77x/MHForever
-Third-party components and their licenses: THIRD_PARTY.md and the licenses folder.
+Third-party components and their licenses: THIRD_PARTY.md and the licenses folder, in the app folder.

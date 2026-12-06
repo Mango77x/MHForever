@@ -18,6 +18,9 @@ What you need
   Monster Hunter Freedom plays too: the European (ULES00318), North American (ULUS10084) and
   Japanese (Monster Hunter Portable, ULJM05066) releases, and each of them patched with Freedom DX
   (v1.8.6, https://github.com/SilverJolteon/FreedomDX) as its own copy.
+  Monster Hunter 4 Ultimate (3DS) is a preview: a decrypted, untrimmed .cci (or .3ds) image of your own
+  European cartridge (CTR-P-BFGP), version 1.0 only (not with the 1.1 update installed). Other releases and versions
+  are being worked on. It is offline only, and many things still need checking: reports are very welcome.
   CSO/ZSO compressed images are not supported. You can add several: choose which one to play in the Library.
 * A controller is optional. Gamepads work out of the box (tested with a PS5 DualSense).
   Keyboard: arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle,
@@ -30,7 +33,7 @@ What you need
 How to play
 -----------
 1. Unzip this folder anywhere you can write to (not "Program Files").
-2. Open MHForever.exe. (Keep the .dll files next to mhfu.exe: the game needs them.)
+2. Open MHForever.exe. (Keep the app folder next to it: the games and what they need are in there.)
 3. Add your .iso. The launcher checks your copy and prepares what it needs from it.
    In Settings you can choose to keep a copy of the image in MHForever's own folder.
 4. Press Play.
@@ -86,6 +89,7 @@ Rooms and friends are new: tell us how they work for you on Discord, https://dis
 
 Source code and licenses
 ------------------------
-MHForever is free software, GPL-3.0-or-later: see LICENSE.
+MHForever is free software, GPL-3.0-or-later: see app\LICENSE.
 Source code of MHForever and bug reports: https://github.com/Mango77x/MHForever
-Third-party components and their licenses: THIRD_PARTY.md and the licenses folder.
+Third-party components and their licenses: THIRD_PARTY.md and the licenses folder, in the app folder.
+If the game closes right away, its log is app\game.log (the launcher shows its last lines).

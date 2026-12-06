@@ -130,8 +130,8 @@ void on_add_game(const char *id, const Json &) {
         reply(id, r);
         return;
     }
-    const auto file = platform::open_file(native_window(), "Choose your copy of the game", "PSP disc images",
-                                          {"*.iso", "*.cso"});
+    const auto file = platform::open_file(native_window(), "Choose your copy of the game", "Disc and cartridge images",
+                                          {"*.iso", "*.cso", "*.cci", "*.3ds"});
     r["started"] = file.has_value();
     reply(id, r);
     if (!file) return;
@@ -314,8 +314,8 @@ void on_texture_pack(const char *id, const Json &args) {
 
 
 void on_pick_executable(const char *id, const Json &) {
-    if (const auto file = platform::open_file(native_window(), "Locate the decrypted executable (developer build)",
-                                              "Executables", {"*.BIN", "*.bin", "*.elf", "*.prx"})) {
+    if (const auto file = platform::open_file(native_window(), "Locate the decrypted executable or the recompiled code (developer build)",
+                                              "Executables and libraries", {"*.BIN", "*.bin", "*.elf", "*.prx", "*.dll", "*.so"})) {
         g_app.launcher->set_executable(*file);
     }
     reply(id, g_app.launcher->state());
@@ -426,11 +426,12 @@ Json update_info(const update::Release &release) {
     return e;
 }
 
+// The program a restart starts: on Linux the starter (MHForever) beside the app/ folder this window is in.
 fs::path launcher_program() {
 #if defined(_WIN32)
-    return platform::executable_dir() / "MHForever.exe";
+    return platform::install_dir() / "MHForever.exe";
 #else
-    return platform::executable_dir() / "MHForever";
+    return platform::install_dir() / "MHForever";
 #endif
 }
 
@@ -489,7 +490,7 @@ void on_install_update(const char *id, const Json &) {
             g_app.busy = false;
             g_app.emit(e);
         };
-        if (const std::string error = update::apply(release, work, platform::executable_dir(), phase); !error.empty()) {
+        if (const std::string error = update::apply(release, work, platform::install_dir(), phase); !error.empty()) {
             return fail(error);
         }
         Json e;
@@ -498,7 +499,7 @@ void on_install_update(const char *id, const Json &) {
         g_app.emit(e);
         std::this_thread::sleep_for(std::chrono::milliseconds(1500)); // the UI says it restarts
         std::string error;
-        if (!platform::Process::start(launcher_program(), {}, platform::executable_dir(), work / "restart.log", error)) {
+        if (!platform::Process::start(launcher_program(), {}, platform::install_dir(), work / "restart.log", error)) {
             return fail("The update is installed: start MHForever again. (" + error + ")");
         }
         webview_dispatch(g_app.view, [](webview_t w, void *) { webview_terminate(w); }, nullptr);
@@ -625,7 +626,7 @@ int main(int argc, char **argv) {
     const bool debug = std::getenv("MHF_LAUNCHER_DEBUG") != nullptr;
     if (argc > 1 && mhf::launcher::cli::handles(argv[1])) return mhf::launcher::cli::run(std::vector<std::string>(argv, argv + argc));
 #endif
-    g_app.launcher = std::make_unique<Launcher>(platform::executable_dir());
+    g_app.launcher = std::make_unique<Launcher>(platform::install_dir());
     g_app.view = webview_create(debug ? 1 : 0, nullptr);
     if (g_app.view == nullptr) {
 #if defined(_WIN32)
@@ -667,7 +668,7 @@ int main(int argc, char **argv) {
     bind("mhf_setGameFriends", on_set_game_friends);
     bind("mhf_probeServer", on_probe_server);
 
-    update::remove_old(platform::executable_dir()); // what the last update replaced, now that it is not running
+    update::remove_old(platform::install_dir()); // what the last update replaced, now that it is not running
     if (g_app.launcher->state()["settings"]["checkUpdates"].as_bool()) check_for_update();
     webview_set_html(g_app.view, std::string(reinterpret_cast<const char *>(kUiHtml), kUiHtmlSize).c_str());
     webview_run(g_app.view);

@@ -23,9 +23,10 @@ FFmpeg.
 
 ## Running on Linux
 
-The release tarball is a portable folder: extract it and run `./MHForever`. That small program
+The release tarball is a portable folder: extract it and run `./MHForever` (beside it are only `MHForever-cli` and the
+README; the rest is in `app/`, docs/07-launcher-ux.md section 8). That small program
 (`launcher/native/starter_linux.cpp`) starts the launcher's window, `MHForever-window`, which needs GTK 3 and WebKitGTK 4.1.
-It uses the system's WebKitGTK when there is one; otherwise the copy the archive carries in `lib/webkit` (SteamOS on the
+It uses the system's WebKitGTK when there is one; otherwise the copy the archive carries in `app/lib/webkit` (SteamOS on the
 Steam Deck has none), and of that copy's libraries only those the system lacks. `MHF_WEBKIT=bundled` or
 `MHF_WEBKIT=system` forces either. A typical Debian/Ubuntu system needs:
 
@@ -104,6 +105,25 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules every change must follow.
 
 The archives are assembled from programs built elsewhere; game data never goes into them.
 
+### All of it at once: `scripts/release/release.py`
+
+On the maintainer's Windows PC (with WSL for Linux), `scripts/release/release.py` runs the steps below in order, and
+stops at the first one that fails. It needs Python 3.11 or newer, `gh` signed in, the build folders already configured
+with their generated code, and the machine's paths in `user_data/release/release.toml` (copy
+`scripts/release/release.example.toml`).
+
+| Step | What it does |
+| --- | --- |
+| `prepare <version>` | Makes branch `release/<version>` from `origin/main` and bumps the version everywhere it is written (`CMakeLists.txt`, the UI's `package.json`, `package-lock.json` and `bridge.ts`, the dates in docs/00 and docs/10). It lists the pull requests merged since the last release (`PRS.md`), writes the templates for the notes, title and Discord text, and commits "Bump version to <version>". |
+| `build` | Builds every Windows build folder and runs the test suite. It then syncs the commit's sources to the WSL tree and builds every Linux folder. It writes both archives with their `.sha256`. Before each folder it checks that C: still has room. |
+| `smoke` | Checks both archives against their `.sha256`. Every program must start, the CLI must report the version, and 4 Ultimate must boot hidden to its menu (it uses the runtime's own dump, on a virtual display on Linux). Then the latest published release updates itself to these archives through a `file://` release, with scratch settings and saves. |
+| `pr` | Pushes the branch and opens "Bump version to <version>". It refuses if the archives were built from another commit or if smoke has not passed. |
+| `publish` | Run after that pull request is merged. It checks that `main` has exactly the tree the archives were built from, then tags `v<version>` on it and publishes the release with `RELEASE_NOTES.md` and both archives. It compares GitHub's checksums with its own, then updates the previous release through GitHub for real. |
+| `status` | Shows what is done. |
+
+Everything a release makes goes into `user_data/release/<version>/`: logs, archives, notes, the 4 Ultimate menu dumps,
+and `build-info.json`. The notes, title and Discord text are still written by hand, from `PRS.md`.
+
 ### Windows
 
 1. Build the launcher on Windows (`cmake --preset windows-msvc`, then `cmake --build --preset windows-msvc`). The C/C++
@@ -119,8 +139,12 @@ The archives are assembled from programs built elsewhere; game data never goes i
    the game loads them from its own folder and a clean Windows install has none. The script refuses to build the
    archive without them. The FFmpeg licence and source note (`third_party/ffmpeg/`) go into the archive as they are.
    `--game-us <mhfu-us.exe>` and `--game-jp <mhfu-jp.exe>` add the North America and Japan programs to the same archive.
-   `--version` is optional: it defaults to `project(MHForever VERSION ...)` in `CMakeLists.txt`, which is the only place
-   the version is written, so the archive, the launcher and `mhf --version` always agree. Bump it there (and only there)
+   `--runtime-3ds <mhf_3ds_play.exe> --code-3ds <0004000000126100.dll>` add 4 Ultimate: the 3DS runtime (built with the
+   launcher, it is self-contained) and the title's recompiled code, the library 3dsrecomp builds (docs/15-mh4u-plan.md,
+   M1), which goes to `app/code/`. The script checks the library's name against the catalog. The code is large (about
+   350 MB, 115 MB compressed), and every player downloads it with each update.
+   `--version` is optional: it defaults to `project(MHForever VERSION ...)` in `CMakeLists.txt`, where the programs
+   read the version from, so the archive, the launcher and `mhf --version` always agree. Bump it there (and only there)
    when preparing a release; pass `--version` only for a one-off archive.
 
 ### Linux
@@ -139,6 +163,10 @@ The archives are assembled from programs built elsewhere; game data never goes i
        --launcher <MHForever> --launcher-window <MHForever-window> --launcher-cli <MHForever-cli> --webkit-bundle <dir> \
        --game <mhfu> --game-us <mhfu-us> --game-jp <mhfu-jp> --fonts <the fonts folder next to mhfu>
    ```
+   `--runtime-3ds <mhf_3ds_play> --code-3ds <0004000000126100.so>` add 4 Ultimate, as on Windows. The library is built
+   from the same C 3dsrecomp generated for the Windows one: `scripts/build_3ds_code_linux.sh <that folder>
+   0004000000126100` compiles it with 3dsrecomp's flags into `~/3ds-code/0004000000126100/` (about 50 minutes on 8 jobs;
+   it needs only libc).
    This writes `MHForever-<version>-linux-x64.tar.gz` and its `.sha256`; the execute permission of the programs is
    kept. FFmpeg is inside the programs (static), so the archive carries only its licence and source note
    (`third_party/ffmpeg/`). The text shown to players is `dist/PLAYER_README_LINUX.txt`. As on Windows, the version comes from

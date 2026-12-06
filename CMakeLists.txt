@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(MHForever VERSION 0.13.2 LANGUAGES C CXX)
+project(MHForever VERSION 0.14.0 LANGUAGES C CXX)
 
 # Windows executables carry the MHForever icon (a resource file, compiled by the platform resource compiler).
 if(WIN32)
@@ -62,6 +62,7 @@ add_subdirectory(third_party/psprecomp)
 add_subdirectory(third_party/stb)
 add_subdirectory(third_party/basisu)
 add_subdirectory(third_party/xxhash)
+add_subdirectory(third_party/cityhash)
 add_subdirectory(third_party/smaa)
 add_subdirectory(third_party/pokke_save_crypto)
 # FFmpeg decodes the movies (H.264 + ATRAC3/ATRAC3+) and the game's music; by default it is built with the project
@@ -72,6 +73,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/fonts.cmake)
 add_subdirectory(third_party/aemu_postoffice)
 add_subdirectory(core)
 add_subdirectory(platforms/psp)
+add_subdirectory(platforms/3ds)
 foreach(game IN LISTS MHF_GAMES)
     add_subdirectory(games/${game})
 endforeach()

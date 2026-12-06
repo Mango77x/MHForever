@@ -3,6 +3,7 @@
 // a save that does not match the game's key is refused. The "game" here is synthetic (its key is made up).
 
 #include "hle.hpp"
+#include "savedata_write.hpp"
 
 #include "save_crypto/save_crypto.hpp"
 
@@ -16,6 +17,12 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -27,7 +34,34 @@ constexpr std::uint32_t kParams = 0x08A00000u, kBuffer = 0x08B00000u, kIcon = 0x
 // SceUtilitySavedataParam offsets (the same ones the HLE uses).
 constexpr std::uint32_t kMode = 0x30, kGameName = 0x3C, kSaveName = 0x4C, kFileName = 0x64, kDataBuf = 0x74, kDataBufSize = 0x78,
                         kDataSize = 0x7C, kSfoTitle = 0x80, kSfoSavedataTitle = 0x100, kResult = 0x1C, kKey = 0x5DC;
-enum : std::uint32_t { kAutoLoad = 0, kAutoSave = 1 };
+constexpr std::uint32_t kIcon0 = 0x584, kSaveAccess = 0x80110385u, kMcAccess = 0x80110325u;
+enum : std::uint32_t { kAutoLoad = 0, kAutoSave = 1, kWriteData = 18 };
+
+// Inject each failure independently, including a write that only fails on flush or close.
+enum class Failure { none, write, flush, close };
+struct TestStream {
+    Failure fail_at;
+    bool failed = false;
+    bool flushed = false;
+    bool closed = false;
+
+    void write(const char *, std::streamsize) { failed |= fail_at == Failure::write; }
+    void flush() {
+        flushed = true;
+        failed |= fail_at == Failure::flush;
+    }
+    void close() {
+        closed = true;
+        failed |= fail_at == Failure::close;
+    }
+    explicit operator bool() const { return !failed; }
+};
+
+bool has_staging_files(const fs::path &directory) {
+    return std::ranges::any_of(fs::directory_iterator(directory), [](const auto &entry) {
+        return entry.path().filename().string().starts_with(".mhf-write-");
+    });
+}
 
 std::vector<std::uint8_t> read_file(const fs::path &path) {
     std::ifstream in(path, std::ios::binary);
@@ -58,7 +92,7 @@ void prepare(Runtime &rt, std::uint32_t mode, const std::vector<std::uint8_t> &d
     m.store32(kParams + kDataBuf, kBuffer);
     m.store32(kParams + kDataBufSize, 0x20000);
     m.store32(kParams + kDataSize, static_cast<std::uint32_t>(data.size()));
-    if (mode == kAutoSave) m.copy_in(kBuffer, data);
+    if (mode == kAutoSave || mode == kWriteData) m.copy_in(kBuffer, data);
     if (key != nullptr) {
         for (std::uint32_t i = 0; i < 16; ++i) m.store8(kParams + kKey + i, (*key)[i]);
     }
@@ -74,6 +108,13 @@ std::vector<std::uint8_t> loaded(Runtime &rt) {
 } // namespace
 
 int main() {
+    const std::uint8_t sample[] = {1, 2, 3};
+    for (const auto failure : {Failure::none, Failure::write, Failure::flush, Failure::close}) {
+        TestStream stream{failure};
+        MHF_CHECK(mhf::psp::hle::savedata::write_and_close(stream, sample) == (failure == Failure::none));
+        MHF_CHECK(stream.flushed && stream.closed);
+    }
+
     const fs::path stick = fs::temp_directory_path() / "mhf_test_hle_savedata";
     fs::remove_all(stick);
     RuntimeOptions options;
@@ -133,6 +174,95 @@ int main() {
     MHF_CHECK(sc::params_flags(read_file(folder / "PARAM.SFO")) == 0x41);
     prepare(rt, kAutoLoad, {}, &key);
     MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0 && loaded(rt) == second);
+
+    const fs::path data_path = folder / "MHP2NDG.BIN", sfo_path = folder / "PARAM.SFO";
+    const auto existing_data = read_file(data_path), existing_sfo = read_file(sfo_path);
+
+    // A blocked SFO must leave the existing encrypted data untouched. The write-data path also reports its own error.
+    const auto held_sfo = folder / "held-sfo";
+    fs::rename(sfo_path, held_sfo);
+    fs::create_directory(sfo_path);
+    prepare(rt, kAutoSave, payload, &key);
+    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == kSaveAccess);
+    MHF_CHECK(rt.memory().load32(kParams + kResult) == kSaveAccess);
+    prepare(rt, kWriteData, payload, nullptr);
+    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == kMcAccess);
+    MHF_CHECK(rt.memory().load32(kParams + kResult) == kMcAccess);
+    MHF_CHECK(read_file(data_path) == existing_data && fs::is_directory(sfo_path));
+    MHF_CHECK(!has_staging_files(folder));
+    fs::remove(sfo_path);
+    fs::rename(held_sfo, sfo_path);
+
+#ifdef _WIN32
+    // Keep an existing file open for reading without delete sharing to force a real replacement failure.
+    for (const auto &locked_path : {sfo_path, data_path}) {
+        const HANDLE held = CreateFileW(locked_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        MHF_CHECK(held != INVALID_HANDLE_VALUE);
+        if (held == INVALID_HANDLE_VALUE) continue;
+        prepare(rt, kAutoSave, payload, nullptr);
+        const auto result = mhf::psp::hle::execute_savedata(rt, kParams);
+        MHF_CHECK(CloseHandle(held) != 0);
+        MHF_CHECK(result == kSaveAccess);
+        MHF_CHECK(read_file(sfo_path) == existing_sfo && read_file(data_path) == existing_data);
+        MHF_CHECK(!has_staging_files(folder));
+    }
+#endif
+
+    // A failed data rename restores the old SFO, even if the request would have turned off encryption.
+    const auto blocked_data = folder / "BLOCKED.BIN";
+    fs::create_directory(blocked_data);
+    for (const auto mode : {kAutoSave, kWriteData}) {
+        prepare(rt, mode, payload, nullptr);
+        put_text(rt, kParams + kFileName, "BLOCKED.BIN");
+        MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == (mode == kAutoSave ? kSaveAccess : kMcAccess));
+        MHF_CHECK(fs::is_directory(blocked_data));
+        MHF_CHECK(read_file(sfo_path) == existing_sfo && read_file(data_path) == existing_data);
+        MHF_CHECK(!has_staging_files(folder));
+    }
+    fs::remove(blocked_data);
+    prepare(rt, kAutoLoad, {}, &key);
+    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0 && loaded(rt) == second);
+
+    // A requested icon is saved on success. A blocked icon does not invalidate the data/SFO pair.
+    const auto icon_path = folder / "ICON0.PNG";
+    const std::vector<std::uint8_t> icon(std::begin(sample), std::end(sample));
+    for (const bool blocked : {false, true}) {
+        if (blocked) {
+            fs::remove(icon_path);
+            fs::create_directory(icon_path);
+        }
+        prepare(rt, kAutoSave, second, &key);
+        auto &m = rt.memory();
+        m.copy_in(kIcon, icon);
+        m.store32(kParams + kIcon0, kIcon);
+        m.store32(kParams + kIcon0 + 4, static_cast<std::uint32_t>(icon.size()));
+        m.store32(kParams + kIcon0 + 8, static_cast<std::uint32_t>(icon.size()));
+        MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0);
+        MHF_CHECK(blocked ? fs::is_directory(icon_path) : read_file(icon_path) == icon);
+        MHF_CHECK(!has_staging_files(folder));
+    }
+    fs::remove(icon_path);
+    prepare(rt, kAutoLoad, {}, &key);
+    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0 && loaded(rt) == second);
+
+    // Write-data still strips stale encryption metadata and keeps the remaining SFO fields.
+    prepare(rt, kWriteData, payload, nullptr);
+    put_text(rt, kParams + kSfoTitle, "Unchanged title");
+    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0);
+    MHF_CHECK(read_file(data_path) == payload);
+    MHF_CHECK(!sc::params_flags(read_file(sfo_path)).value_or(0));
+    prepare(rt, kAutoLoad, {}, &key);
+    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0 && loaded(rt) == payload);
+    MHF_CHECK(rt.memory().load8(kParams + kSfoTitle) == 'T'); // "Test Game" from the last full save.
+
+    // If the slot had no SFO to restore, remove the new one when the data cannot be published.
+    const auto fresh = folder.parent_path() / "ULES01213FRESH";
+    fs::create_directories(fresh / "MHP2NDG.BIN");
+    prepare(rt, kAutoSave, payload, &key);
+    put_text(rt, kParams + kSaveName, "FRESH");
+    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == kSaveAccess);
+    MHF_CHECK(!fs::exists(fresh / "PARAM.SFO") && !has_staging_files(fresh));
 
     // GETSIZE (mode 22) answers how much space is still missing beyond the free space: nothing for files that fit, the
     // difference for files that do not. Freedom Unite's data install (183 files, about 580 MB) stops at "not enough free

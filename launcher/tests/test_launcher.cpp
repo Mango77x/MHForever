@@ -3,6 +3,8 @@
 
 #include "fuc_config.hpp"
 #include "hash.hpp"
+#include "host/keymap.hpp"
+#include "host/padmap.hpp"
 #include "install/installer.hpp"
 #include "json.hpp"
 #include "launcher.hpp"
@@ -923,6 +925,82 @@ int main(int argc, char **argv) {
         up::remove_old(legacy);
         CHECK(text(legacy / "MHForever.exe.old") == "personal backup created after migration");
 
+        // From the old layout (every program beside the launcher) to app/: the first start after the update removes, by
+        // the file lists only, what moved, and never a file no release listed.
+        {
+            const auto write_list = [](const fs::path &file, std::initializer_list<const char *> names) {
+                std::ofstream out(file, std::ios::binary);
+                out << "MHForever release files v1\n";
+                for (const char *name : names) out << name << '\n';
+            };
+            const fs::path rel = root / "release";
+            for (const char *folder : {"fonts/hd-text", "code", "memstick/PSP", "app/fonts/hd-text", "app/code"}) {
+                fs::create_directories(rel / folder);
+            }
+            for (const char *f : {"MHForever.exe", "README.txt", "mhfu.exe", "avcodec-61.dll", "LICENSE", "fonts/a.ttf",
+                                  "fonts/hd-text/g.png", "code/t.dll"}) {
+                std::ofstream(rel / f) << "old";
+            }
+            std::ofstream(rel / "fonts" / "mine.ttf") << "player's font";
+            std::ofstream(rel / "memstick" / "PSP" / "save") << "save";
+            std::ofstream(rel / "launcher.json") << "{}";
+            std::ofstream(rel / "game.log") << "last game";
+            std::ofstream(rel / "dropped.dll") << "shipped by an older release only";
+            fs::create_directory(rel / ".mhforever-legacy-cleanup-complete");
+            for (const char *f : {"app/mhfu.exe", "app/avcodec-61.dll", "app/LICENSE", "app/fonts/a.ttf",
+                                  "app/fonts/hd-text/g.png", "app/code/t.dll"}) {
+                std::ofstream(rel / f) << "new";
+            }
+            write_list(rel / "app" / ".mhforever-release-files",
+                       {"MHForever.exe", "README.txt", "app/mhfu.exe", "app/avcodec-61.dll", "app/LICENSE", "app/fonts/a.ttf",
+                        "app/fonts/hd-text/g.png", "app/code/t.dll"});
+            // From 0.13 or older (no list beside the launcher): what moved goes.
+            up::remove_old(rel);
+            CHECK(!fs::exists(rel / "mhfu.exe") && !fs::exists(rel / "avcodec-61.dll") && !fs::exists(rel / "LICENSE"));
+            CHECK(!fs::exists(rel / "code") && !fs::exists(rel / "fonts" / "hd-text") && !fs::exists(rel / "fonts" / "a.ttf"));
+            CHECK(text(rel / "fonts" / "mine.ttf") == "player's font"); // never listed: it stays, and so does its folder
+            CHECK(text(rel / "MHForever.exe") == "old" && text(rel / "README.txt") == "old"); // still shipped there
+            CHECK(text(rel / "memstick" / "PSP" / "save") == "save" && fs::exists(rel / "launcher.json"));
+            CHECK(text(rel / "dropped.dll") == "shipped by an older release only"); // no list names it
+            CHECK(text(rel / "app" / "game.log") == "last game" && !fs::exists(rel / "game.log"));
+            CHECK(text(rel / "app" / "mhfu.exe") == "new" && text(rel / "app" / "code" / "t.dll") == "new");
+            CHECK(!fs::exists(rel / ".mhforever-legacy-cleanup-complete"));
+            // From 0.14: its list, left beside the launcher, also names what no release ships any more.
+            std::ofstream(rel / "mhfu.exe") << "old";
+            write_list(rel / ".mhforever-release-files", {"MHForever.exe", "README.txt", "mhfu.exe", "dropped.dll"});
+#if defined(_WIN32)
+            {
+                // A game still running from the old place: its program cannot go yet, and the list stays for next time.
+                std::ifstream running(rel / "mhfu.exe");
+                up::remove_old(rel);
+                CHECK(fs::exists(rel / "mhfu.exe") && fs::exists(rel / ".mhforever-release-files"));
+                CHECK(!fs::exists(rel / "dropped.dll"));
+            }
+#endif
+            up::remove_old(rel);
+            CHECK(!fs::exists(rel / "mhfu.exe") && !fs::exists(rel / "dropped.dll") && !fs::exists(rel / ".mhforever-release-files"));
+            CHECK(text(rel / "MHForever.exe") == "old" && text(rel / "app" / "game.log") == "last game");
+            // An update by this launcher: what the replaced release shipped and the new one does not goes too.
+            const fs::path newer = root / "newer";
+            fs::create_directories(newer / "app");
+            std::ofstream(newer / "MHForever.exe") << "newer";
+            std::ofstream(newer / "app" / "mhfu.exe") << "newer";
+            write_list(newer / "app" / ".mhforever-release-files", {"MHForever.exe", "app/mhfu.exe"});
+            CHECK(up::install(newer, rel).empty());
+            up::remove_old(rel);
+            CHECK(!fs::exists(rel / "app" / "avcodec-61.dll") && !fs::exists(rel / "app" / "code") && !fs::exists(rel / "README.txt"));
+            CHECK(text(rel / "app" / "mhfu.exe") == "newer" && text(rel / "MHForever.exe") == "newer");
+            CHECK(text(rel / "app" / "game.log") == "last game" && text(rel / "fonts" / "mine.ttf") == "player's font");
+            CHECK(!fs::exists(rel / ".mhforever-update-backup"));
+            // A development build (no app/ list) is never tidied.
+            const fs::path flat = root / "flat";
+            fs::create_directories(flat);
+            std::ofstream(flat / "mhfu.exe") << "dev";
+            write_list(flat / ".mhforever-release-files", {"mhfu.exe"});
+            up::remove_old(flat);
+            CHECK(text(flat / "mhfu.exe") == "dev");
+        }
+
         const fs::path hashed = root / "hashed.bin";
         std::ofstream(hashed, std::ios::binary) << "abc";
         CHECK(up::sha256_of(hashed) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -1160,6 +1238,41 @@ int main(int argc, char **argv) {
         Launcher after(blocked, blocked);
         CHECK(after.state()["nostrKey"].as_string() == blocked_code); // same identity, not a fresh one
         CHECK(after.state()["pseudonym"].as_string() == "Hunter");      // the previous file is intact
+    }
+
+    // The release keeps the game programs in its app/ folder (platform.hpp, kAppDir), a development build beside the
+    // launcher: the plan names the program, the folder it starts in and game.log there.
+    {
+        const fs::path base = dir / "app_base", data = dir / "app_data";
+        fs::remove_all(base);
+        fs::create_directories(base / "app");
+        fs::create_directories(data);
+        const fs::path image = base / "disc.iso";
+        std::ofstream(image) << "x";
+#if defined(_WIN32)
+        const char *program = "mhfu.exe", *launcher = "MHForever.exe";
+#else
+        const char *program = "mhfu", *launcher = "MHForever";
+#endif
+        std::ofstream(base / program) << "left by an older release";
+        std::ofstream(data / "launcher.json") << R"({"games": [{"discId": "ULES01213", "isoPath": ")" << image.generic_string()
+                                              << R"("}]})";
+        Launcher l(base, data);
+        CHECK(l.programs_dir() == base / "app");
+        CHECK(l.plan_launch("mhfu").error.find("app folder") != std::string::npos); // not the one beside the launcher
+        std::ofstream(base / "app" / program) << "eu program";
+        const auto plan = l.plan_launch("mhfu");
+        CHECK(plan.program == base / "app" / program);
+        CHECK(plan.cwd == base / "app" && plan.log == base / "app" / "game.log");
+        CHECK(plan.error.find("app folder") == std::string::npos); // what is still missing is the decrypted executable
+        CHECK(platform::install_dir_of(base / "app") == base / "app"); // no launcher above: not a release's app folder
+        std::ofstream(base / launcher) << "launcher";
+        CHECK(platform::install_dir_of(base / "app") == base);
+        CHECK(platform::install_dir_of(base) == base);
+        fs::remove_all(base / "app");
+        CHECK(l.programs_dir() == base); // a development build
+        fs::remove_all(base);
+        fs::remove_all(data);
     }
 
     // Each region has its own program: the European disc starts mhfu, the North American one mhfu-us.
@@ -1520,6 +1633,74 @@ int main(int argc, char **argv) {
                 std::printf("preparation: %s\n", r.error == install::InstallError::None ? "prepared" : r.message.c_str());
             }
         }
+    }
+
+    // A 3DS cartridge (synthetic: only the NCSD header): told by its title id, used in place, and started with the 3DS
+    // runtime, the title's recompiled code and its own saves folder.
+    {
+        const fs::path base = dir / "cartridge", data = base / "data";
+        fs::create_directories(data);
+        const auto cartridge = [&](const char *name, std::uint64_t title_id) {
+            std::string header(0x200, '\0');
+            header.replace(0x100, 4, "NCSD");
+            for (int i = 0; i < 8; ++i) header[static_cast<std::size_t>(0x108 + i)] = static_cast<char>((title_id >> (8 * i)) & 0xFF);
+            std::ofstream(base / name, std::ios::binary) << header;
+            return base / name;
+        };
+        Launcher l(base, data);
+        const auto unknown = l.add_game(cartridge("other.cci", 0x0004000000030000ull), {});
+        CHECK(!unknown.game && unknown.error.find("0004000000030000") != std::string::npos);
+        const auto usa = l.add_game(cartridge("usa.3ds", 0x0004000000126300ull), {});
+        CHECK(usa.game && (*usa.game)["discId"].as_string() == "CTR-P-BFGE" && (*usa.game)["supported"].as_bool());
+        const fs::path image = cartridge("mh4u.cci", 0x0004000000126100ull);
+        const auto europe = l.add_game(image, {});
+        CHECK(europe.game && (*europe.game)["discId"].as_string() == "CTR-P-BFGP" && (*europe.game)["supported"].as_bool());
+        CHECK(europe.game && (*europe.game)["platform"].as_string() == "3ds" && (*europe.game)["verification"].as_string() == "unverified");
+        CHECK(l.disc_id_for("mh4u") == "CTR-P-BFGP");
+#if defined(_WIN32)
+        const std::string program = "mhf_3ds_play.exe", library = "0004000000126100.dll";
+#else
+        const std::string program = "mhf_3ds_play", library = "0004000000126100.so";
+#endif
+        std::ofstream(base / program) << "3ds runtime";
+        CHECK(l.plan_launch("mh4u").error.find(library) != std::string::npos); // no code yet
+        fs::create_directories(base / "elsewhere");
+        std::ofstream(base / "elsewhere" / library) << "code";
+        CHECK(!l.set_executable(base / "elsewhere" / "other.dll"));
+        CHECK(l.set_executable(base / "elsewhere" / library));
+        Json settings;
+        settings["scale"] = 3;
+        settings["widescreen"] = true;
+        settings["screenLayout"] = "sideways"; // not a layout: ignored
+        settings["cornerSize"] = 67;           // to the nearest step of 10
+        settings["fps"] = 120; // not for a 3DS game: it plays at its own 60
+        settings["volume"] = 64.4;
+        l.set_settings(settings);
+        const auto plan = l.plan_launch("mh4u");
+        CHECK(plan.error.empty());
+        CHECK(plan.program == base / program);
+        const std::vector<std::string> expected = {
+            fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "elsewhere" / library).string(), "--data",
+            (data / "saves" / "CTR-P-BFGP").string(), "--scale", "3", "--layout", "top-corner", "--corner-size", "70", "--widescreen",
+            "16:9", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
+            l.controls_file().string()};
+        CHECK(plan.args == expected);
+        if (plan.args != expected) {
+            for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());
+        }
+        CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
+        // The screens chosen in the game's menu come back through the controls file.
+        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\nvolume=35\n";
+        l.import_game_controls();
+        CHECK(l.state()["settings"]["volume"].as_number() == 35);
+        CHECK(l.state()["settings"]["screenLayout"].as_string() == "side");
+        CHECK(l.state()["settings"]["cornerSize"].as_number() == 120);
+        CHECK(!fs::exists(l.controls_file()));
+        // The state the UI gets marks the copy as a 3DS game.
+        bool listed = false;
+        const Json state = l.state(); // kept: a range over a temporary's member would dangle
+        for (const auto &g : state["games"].as_array()) listed |= g["discId"].as_string() == "CTR-P-BFGP" && g["platform"].as_string() == "3ds";
+        CHECK(listed);
     }
 
     fs::remove_all(dir);

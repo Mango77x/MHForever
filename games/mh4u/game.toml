@@ -1,0 +1,7 @@
+# Game module metadata. See docs/02-architecture.md §6 and docs/15-mh4u-plan.md.
+# Not in MHF_GAMES: the launcher lists it (launcher/CMakeLists.txt) and starts the 3DS runtime for it.
+id = "mh4u"
+platform = "3ds"
+display_name = "4 Ultimate (3DS)"   # descriptive only, never used as the product name
+short_title = "4 Ultimate"          # shown in the launcher library (descriptive compatibility statement)
+regions = ["CTR-P-BFGP", "CTR-P-BFGE"]

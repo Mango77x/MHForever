@@ -1,0 +1,24 @@
+# North America, as the cartridge holds it. Identification data only (hashes identify a dump; they contain no game
+# content).
+disc_id = "CTR-P-BFGE"
+disc_version = "1.0"
+market = "US"
+program_id = "0004000000126300"
+languages = ["en"]   # the system keyboard offers English only
+status = "in-development" # playable from the launcher in developer builds, as the European 1.0
+
+# A decrypted, untrimmed cartridge image (.cci/.3ds). A trimmed dump has another size and hash; the executable below
+# identifies the game either way.
+[[accepted_dumps]]
+kind = "cci"
+size = 4294967296
+sha1 = "b9f86fc71c08ba7e50ae26728f3268f279d6135b"
+md5 = "8e4f820402bc13c659c4814a185edb82"
+
+# The executable (ExeFS .code), decompressed, that the recompiled code is generated from. Read with
+# `mhf_3ds_info <image> --code-out <file>`. Identification only: never shipped, never committed.
+[dev_executable]
+size = 16261120
+sha1 = "6fac6b17f64e453a1c70b5727787fd1618119917"
+entry = 0x00100000
+text_base = 0x00100000
