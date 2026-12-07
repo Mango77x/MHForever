@@ -160,6 +160,7 @@ def write_info(version: str, **values) -> None:
     path = out_dir(version) / "build-info.json"
     info = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     info.update(values)
+    info = {k: v for k, v in info.items() if v is not None}  # None removes a value
     path.write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
 
@@ -410,16 +411,19 @@ def cmd_build(args) -> None:
         wsl("build_linux.sh", env_file, out / "logs" / "linux_build.log")
         say("\n".join((out / "logs" / "linux_build.log").read_text(errors="replace").splitlines()[-6:]))
         src.unlink()
-    write_info(version, commit=head, tree=tree, built=datetime.datetime.now().isoformat(timespec="seconds"))
+    # New archives: earlier smoke runs no longer count.
+    write_info(version, commit=head, tree=tree, built=datetime.datetime.now().isoformat(timespec="seconds"),
+               smoke=None, smoke_windows=None, smoke_linux=None)
     say(f"Built {version} from {head[:10]}. Next: `release.py smoke`.")
 
 
 # ---------------------------------------------------------------- smoke
 
-def archives(version: str) -> tuple[Path, Path]:
+def archives(version: str, windows: bool = True, linux: bool = True) -> tuple[Path, Path]:
+    """Both archives' paths; the ones asked for must exist and match their .sha256."""
     out = out_dir(version)
     z, t = out / f"MHForever-{version}-windows-x64.zip", out / f"MHForever-{version}-linux-x64.tar.gz"
-    for a in (z, t):
+    for a in [a for a, wanted in ((z, windows), (t, linux)) if wanted]:
         if not a.is_file():
             fail(f"{a.name} is missing: run `release.py build`")
         recorded = (a.parent / f"{a.name}.sha256").read_text().split()[0]
@@ -540,7 +544,8 @@ def update_windows(version: str, zip_path: Path, work: Path) -> None:
 def cmd_smoke(args) -> None:
     cfg = config()
     version = project_version()
-    zip_path, tar_path = archives(version)
+    # One system's archive can be tested before the other is built.
+    zip_path, tar_path = archives(version, windows=not args.linux_only, linux=not args.windows_only)
     out = out_dir(version)
     work = Path(tempfile.mkdtemp(prefix="mhf-smoke-", dir=out))
     try:
@@ -556,8 +561,16 @@ def cmd_smoke(args) -> None:
                 "MH4U_IMAGES": "|".join(wsl_path(Path(i)) for i in images), "REAL_UPDATE": "0"})
             wsl("smoke_linux.sh", env_file, out / "logs" / "linux_smoke.log", timeout=3600)
             say("\n".join(l for l in (out / "logs" / "linux_smoke.log").read_text(errors="replace").splitlines() if l.strip()))
-        write_info(version, smoke=datetime.datetime.now().isoformat(timespec="seconds"))
-        say(f"Smoke tests passed. Next: `release.py pr`.")
+        # Each system's run is recorded; the release counts as smoke-tested once both have passed on this build.
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        done = {k: now for k, ran in (("smoke_windows", not args.linux_only), ("smoke_linux", not args.windows_only)) if ran}
+        write_info(version, **done)
+        info = read_info(version)
+        if "smoke_windows" in info and "smoke_linux" in info:
+            write_info(version, smoke=now)
+            say(f"Smoke tests passed. Next: `release.py pr`.")
+        else:
+            say("Smoke tests passed for this system; run the other one before `release.py pr`.")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
