@@ -649,6 +649,20 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
           <PercentSlider id="corner-size" label="Small screen size" help="The small screen and the map and target panels during quests." min={50} max={150} step={10}
             value={s.cornerSize ?? 100} onCommit={(v) => onChange({ cornerSize: v })} />
+          <div className="srow">
+            <div className="slabel"><b>Integer scaling</b><span>Shows the screens at whole multiples of the 3DS's size, so fullscreen is pixel for pixel.</span></div>
+            <Toggle on={!!s.integerScale} onToggle={() => onChange({ integerScale: !s.integerScale })} label="Integer scaling" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Screen filter</b><span>{(s.screenFilter ?? 'smooth') === 'sharp' ? 'Sharp pixels, without smoothing.' : 'Smooths the screens as they are fitted to the window.'}</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Screen filter" style={{ '--n': 2 } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${(s.screenFilter ?? 'smooth') === 'sharp' ? 100 : 0}%)` }} />
+              {(['smooth', 'sharp'] as const).map((f) => (
+                <button key={f} className={(s.screenFilter ?? 'smooth') === f ? 'on' : ''} role="radio" aria-checked={(s.screenFilter ?? 'smooth') === f}
+                  onClick={() => onChange({ screenFilter: f })}>{f === 'smooth' ? 'Smooth' : 'Sharp'}</button>
+              ))}
+            </div>
+          </div>
         </>}
         {!is3ds && <div className="srow">
           <div className="slabel"><b>Internal resolution</b><span>{resolutions[s.scale - 1]}{s.scale === 4 ? ' (recommended)' : ''}</span></div>

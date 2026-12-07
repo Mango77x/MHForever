@@ -16,7 +16,7 @@ namespace {
 using Kind = overlay::MenuItem::Kind;
 using Key = overlay::Menu::Key;
 
-enum Id { kResume = 1, kQuit, kQuitYes, kQuitNo, kFullscreen, kScreens, kCornerSize, kPadStick, kRestoreKeys, kRestorePad, kVolume };
+enum Id { kResume = 1, kQuit, kQuitYes, kQuitNo, kFullscreen, kScreens, kCornerSize, kPadStick, kRestoreKeys, kRestorePad, kVolume, kIntegerScale, kScreenFilter };
 constexpr int kKeyBase = 100; // + an index into host::kKeyActions
 constexpr int kPadBase = 200; // + an index into host::kPadActions (its buttons, before the stick)
 constexpr std::size_t kPadButtons = 12;
@@ -177,7 +177,12 @@ void PlayMenu::rebuild(const PlaySettings& settings) {
     corner.detail = "The small screen and the map and target panels during quests.";
     overlay::MenuItem fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings.fullscreen ? 1 : 0);
     fullscreen.detail = "F11 also switches it.";
-    overlay::MenuTab video{"Video", {screens, corner, fullscreen}, "Changes apply immediately."};
+    overlay::MenuItem integer = item(Kind::Toggle, kIntegerScale, "Integer scaling", settings.integer_scale ? 1 : 0);
+    integer.detail = "Screens at whole multiples of the 3DS's size. Fully sharp after a restart.";
+    overlay::MenuItem filter = item(Kind::Choice, kScreenFilter, "Screen filter", settings.sharp ? 1 : 0);
+    filter.options = {"Smooth", "Sharp"};
+    filter.detail = "How the screens are fitted to the window.";
+    overlay::MenuTab video{"Video", {screens, corner, fullscreen, integer, filter}, "Changes apply immediately."};
 
     // The 3DS's buttons: select one, then press the new key or button (as in the PSP games' menu).
     overlay::MenuTab controls{"Controls", {item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
@@ -264,6 +269,8 @@ void PlayMenu::handle(const overlay::Menu::Event& e, PlaySettings& settings, Out
         case kCornerSize: settings.corner_size = std::clamp(e.value, 50, 150); break;
         case kVolume: settings.volume = std::clamp(e.value, 0, 100); break;
         case kFullscreen: settings.fullscreen = e.value != 0; break;
+        case kIntegerScale: settings.integer_scale = e.value != 0; break;
+        case kScreenFilter: settings.sharp = e.value == 1; break;
         case kPadStick:
             if (e.value >= 0 && e.value < static_cast<int>(std::size(kStickChoices))) {
                 pad_bindings_.stick = kStickChoices[static_cast<std::size_t>(e.value)];

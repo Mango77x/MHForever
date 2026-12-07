@@ -188,6 +188,12 @@ walking on the sandship's deck:
 - **Screens**: `mhf_3ds_play --layout` (`screen_layout.hpp`) shows them stacked, side by side, one filling the window
   with the other in a corner (F10 picks the corner), or the top screen alone; F9 changes layout while playing, and the
   mouse touches the bottom screen wherever it is. Every feature of the touch screen stays reachable in one window.
+  Integer scaling (`--integer-scale`, launcher and in-game menu) puts each screen at a whole multiple of its size on
+  whole window pixels, and draws at the main screen's multiple on the display. At 1080p the top screen is then 1600 x 960 and
+  shown pixel for pixel. Without it, the picture is drawn at 5 times and fitted at 4.5, which softens it.
+  `--screen-filter sharp` samples the screens with the nearest pixel instead of linearly; at 1x drawing that gives
+  square pixels. Asked for on Discord (2026-12-07); checked in window dumps: the box is exact, and at 1x 96% of 4x4
+  blocks are one colour sharp against 3% smooth.
   Next: moving the quest HUD's touch panels (map, target camera) as MH4UltimateDC does, which needs the panel hooks.
 - **OpenGL on its own thread** (`a7cc00c`, `653c43b`): the backend records its calls into batches that a second
   thread, which owns the context, runs and swaps (`work_thread.hpp`); the title, the PICA and every read or write of

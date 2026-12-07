@@ -37,6 +37,8 @@ export interface Settings {
   fps: number; // 30..180, a multiple of 30
   screenLayout?: string; // 3DS: where the two screens go ('top-corner', 'top', 'stacked', 'side', 'bottom-corner')
   cornerSize?: number; // 3DS: the small screen and the quest panels, in percent, 50..150 in steps of 10
+  integerScale?: boolean; // 3DS: the screens at whole multiples of the console's size
+  screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out
