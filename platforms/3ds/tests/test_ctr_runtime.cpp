@@ -221,6 +221,59 @@ void test_layouts() {
     MHF_CHECK(near(stacked.top.y1, 0.5f) && near(stacked.bottom.y0, 0.5f) && near(stacked.bottom.x0, 0.1f) && near(stacked.bottom.x1, 0.9f));
 }
 
+// Whole-number scaling: every screen is a whole multiple of its console size, on whole pixels of the window, as large as
+// fits; the scale to draw at is the larger screen's multiple.
+void test_whole_layouts() {
+    using namespace mhf::ctr;
+    const auto px = [](float f, int size) { return f * static_cast<float>(size); };
+    const auto whole_px = [&](float f, int size) { return std::fabs(px(f, size) - std::round(px(f, size))) < 0.01f; };
+    const auto size_is = [&](const ScreenRect& r, int w, int h, float rw, float rh) {
+        return std::fabs(px(r.x1 - r.x0, w) - rw) < 0.01f && std::fabs(px(r.y1 - r.y0, h) - rh) < 0.01f;
+    };
+    // 1080p: the top screen 4 times 400 x 240, centred; the touch screen in the corner at its own size.
+    const ScreenPlacement corner = place_screens(ScreenLayout::TopCorner, 1920, 1080, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    MHF_CHECK(size_is(corner.top, 1920, 1080, 1600, 960));
+    MHF_CHECK(std::fabs(px(corner.top.x0, 1920) - 160) < 0.01f && std::fabs(px(corner.top.y0, 1080) - 60) < 0.01f);
+    MHF_CHECK(size_is(corner.bottom, 1920, 1080, 320, 240));
+    MHF_CHECK(std::fabs(corner.bottom.x1 - corner.top.x1) < 0.001f && std::fabs(corner.bottom.y1 - corner.top.y1) < 0.001f);
+    MHF_CHECK(shown_scale(corner, 1080) == 4);
+    // The small screen takes the nearest multiple: at 4K, 0.21 of 3600 is 756 (twice 320), and 150% of it 1134 (4 times).
+    const ScreenPlacement four_k = place_screens(ScreenLayout::TopCorner, 3840, 2160, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    MHF_CHECK(size_is(four_k.top, 3840, 2160, 3600, 2160) && size_is(four_k.bottom, 3840, 2160, 640, 480));
+    const ScreenPlacement big = place_screens(ScreenLayout::TopCorner, 3840, 2160, ScreenCorner::BottomRight, kTopAspect, kCornerShare * 1.5f, true);
+    MHF_CHECK(size_is(big.bottom, 3840, 2160, 1280, 960));
+    // Smaller than its own size, it keeps the size asked for, on whole pixels: 0.21 of 3 times 400 is 252.
+    const ScreenPlacement small = place_screens(ScreenLayout::TopCorner, 1366, 768, ScreenCorner::BottomRight, kTopAspect, kCornerShare * 0.5f, true);
+    MHF_CHECK(size_is(small.top, 1366, 768, 1200, 720) && size_is(small.bottom, 1366, 768, 126, 95));
+    MHF_CHECK(shown_scale(big, 2160) == 9);
+    for (const auto [w, h] : {std::pair{1920, 1080}, std::pair{1280, 800}, std::pair{2560, 1440}, std::pair{1366, 768}, std::pair{801, 961}}) {
+        for (int l = 0; l < kScreenLayouts; ++l) {
+            const ScreenPlacement p = place_screens(static_cast<ScreenLayout>(l), w, h, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+            for (const ScreenRect* r : {&p.top, &p.bottom}) {
+                if (!r->shown) continue;
+                MHF_CHECK(whole_px(r->x0, w) && whole_px(r->x1, w) && whole_px(r->y0, h) && whole_px(r->y1, h));
+                MHF_CHECK(r->x0 >= -0.001f && r->x1 <= 1.001f && r->y0 >= -0.001f && r->y1 <= 1.001f);
+                const float console_w = r == &p.top ? 400.0f : 320.0f;
+                const float times = px(r->x1 - r->x0, w) / console_w;
+                if (times < 1) continue; // a small screen asked smaller than its own size
+                MHF_CHECK(std::fabs(times - std::round(times)) < 0.001f && times >= 1);
+                MHF_CHECK(std::fabs(px(r->y1 - r->y0, h) - 240.0f * times) < 0.01f);
+            }
+        }
+    }
+    // Stacked on the console's own size times 2, and side by side, the screens touching.
+    const ScreenPlacement stacked = place_screens(ScreenLayout::Stacked, 900, 1000, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    MHF_CHECK(size_is(stacked.top, 900, 1000, 800, 480) && size_is(stacked.bottom, 900, 1000, 640, 480));
+    MHF_CHECK(std::fabs(stacked.top.y1 - stacked.bottom.y0) < 0.001f && std::fabs(px(stacked.bottom.x0 - stacked.top.x0, 900) - 80) < 0.01f);
+    const ScreenPlacement side = place_screens(ScreenLayout::SideBySide, 1920, 1080, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    MHF_CHECK(size_is(side.top, 1920, 1080, 800, 480) && size_is(side.bottom, 1920, 1080, 640, 480) && std::fabs(side.top.x1 - side.bottom.x0) < 0.001f);
+    // A window smaller than the console's size keeps the screens' shape as without it.
+    const ScreenPlacement tiny = place_screens(ScreenLayout::TopOnly, 300, 200, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    const ScreenPlacement plain = place_screens(ScreenLayout::TopOnly, 300, 200);
+    MHF_CHECK(std::fabs(tiny.top.x1 - plain.top.x1) < 0.001f && std::fabs(tiny.top.y1 - plain.top.y1) < 0.001f);
+    MHF_CHECK(shown_scale(tiny, 200) == 1);
+}
+
 // The work thread runs what was recorded in order, with the data copied as it was then, whether it fits a batch or not.
 void test_work_thread() {
     using mhf::ctr::WorkThread;
@@ -270,6 +323,7 @@ void test_work_thread() {
 int main() {
     test_memory();
     test_layouts();
+    test_whole_layouts();
     test_work_thread();
 
     const auto path = std::filesystem::temp_directory_path() / "mhf_test_ctr_runtime.cci";

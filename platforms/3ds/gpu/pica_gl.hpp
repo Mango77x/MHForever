@@ -48,6 +48,9 @@ public:
     // premultiplied RGBA values, R in the low byte, top row first, placed at `x0`,`y0` to `x1`,`y1` in fractions of the
     // window from its top left. `dim` (0..1) darkens everything else shown. Empty `pixels` take it down.
     void set_overlay(std::vector<std::uint32_t> pixels, int width, int height, float x0, float y0, float x1, float y1, float dim);
+    // How present() fits the screens' pictures to the window: smoothed (false, the default) or each pixel the nearest one
+    // drawn (sharp; with whole-number scaling, square pixels).
+    void set_screen_filter(bool nearest);
     // The next present() also writes the whole window, as it is shown, to a PPM file (developers).
     void dump_window(const std::string& path);
     // Textures from a pack in Azahar's format in place of the title's, and the title's written out as Azahar names them

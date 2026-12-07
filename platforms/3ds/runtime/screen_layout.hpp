@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 
 namespace mhf::ctr {
@@ -83,68 +84,97 @@ inline void layout_size(ScreenLayout layout, int& width, int& height, float top_
 // Where each screen goes in a window of `width` x `height` pixels.
 // `corner` is where the small screen of TopCorner and BottomMain goes.
 // `top_aspect` is the top screen's shape (width over height). `corner_share` is how much of the main screen's width the
-// small one takes.
+// small one takes. `whole` shows each screen at a whole multiple of the console's pixels, on whole pixels of the window,
+// so that none is stretched by a fraction; the screens are then as large as such a multiple allows (a window smaller
+// than the console's size shows them as before).
 inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height, ScreenCorner corner = ScreenCorner::BottomRight,
-                                     float top_aspect = kTopAspect, float corner_share = kCornerShare) {
+                                     float top_aspect = kTopAspect, float corner_share = kCornerShare, bool whole = false) {
     const float w = static_cast<float>(std::max(width, 1));
     const float h = static_cast<float>(std::max(height, 1));
-    // The largest rectangle of `aspect` (width over height, in pixels) centred in the window.
-    const auto fit = [&](float aspect) {
+    const auto rect = [&](float x, float y, float rw, float rh) { return ScreenRect{x / w, y / h, (x + rw) / w, (y + rh) / h, true}; };
+    // The largest rectangle `bw` x `bh` console pixels in shape centred in the window, and how many window pixels
+    // each console pixel takes (0 when that is not whole).
+    float times = 0;
+    const auto fit = [&](float bw, float bh) {
+        const float k = std::floor(std::min(w / bw, h / bh));
+        if (whole && k >= 1) {
+            times = k;
+            const float rw = std::round(bw * k);
+            const float rh = std::round(bh * k);
+            return rect(std::floor((w - rw) / 2), std::floor((h - rh) / 2), rw, rh);
+        }
+        times = 0;
         float rw = w;
-        float rh = w / aspect;
+        float rh = w * bh / bw;
         if (rh > h) {
             rh = h;
-            rw = h * aspect;
+            rw = h * bw / bh;
         }
-        const float x = (w - rw) / 2;
-        const float y = (h - rh) / 2;
-        return ScreenRect{x / w, y / h, (x + rw) / w, (y + rh) / h, true};
+        return rect((w - rw) / 2, (h - rh) / 2, rw, rh);
     };
-    // A screen of `aspect` in a corner of `main`, as wide as `corner_share` of it.
+    // A screen `bw` x `bh` console pixels in shape in a corner of `main`, as wide as `corner_share` of it (whole: the
+    // nearest whole multiple, unless that is none or wider than `main`; on whole pixels either way).
     const bool right = corner == ScreenCorner::TopRight || corner == ScreenCorner::BottomRight;
     const bool lower = corner == ScreenCorner::BottomRight || corner == ScreenCorner::BottomLeft;
-    const auto in_corner = [&](const ScreenRect& main, float aspect) {
+    const auto in_corner = [&](const ScreenRect& main, float bw, float bh) {
         const float main_w = (main.x1 - main.x0) * w;
-        const float cw = main_w * corner_share;
-        const float ch = cw / aspect;
+        float cw = main_w * corner_share;
+        float ch = cw * bh / bw;
+        if (const float k = std::round(cw / bw); whole && k >= 1 && bw * k <= main_w) {
+            cw = std::round(bw * k);
+            ch = std::round(bh * k);
+        } else if (whole) {
+            cw = std::round(cw);
+            ch = std::round(cw * bh / bw);
+        }
         const float x = right ? main.x1 * w - cw : main.x0 * w;
         const float y = lower ? main.y1 * h - ch : main.y0 * h;
-        return ScreenRect{x / w, y / h, (x + cw) / w, (y + ch) / h, true};
+        return rect(whole ? std::round(x) : x, whole ? std::round(y) : y, cw, ch);
     };
-    const float kTop = top_aspect;
     const float top_w = 240.0f * top_aspect; // the top screen's width, in the bottom screen's pixels
-    constexpr float kBottom = 320.0f / 240.0f;
     ScreenPlacement p;
     switch (layout) {
     case ScreenLayout::Stacked: {
-        const ScreenRect all = fit(top_w / 480.0f);
-        const float mid = (all.y0 + all.y1) / 2;
-        const float inset = (all.x1 - all.x0) * (top_w - 320.0f) / 2 / top_w;
-        p.top = {all.x0, all.y0, all.x1, mid, true};
-        p.bottom = {all.x0 + inset, mid, all.x1 - inset, all.y1, true};
+        const ScreenRect all = fit(top_w, 480.0f);
+        const float x0 = all.x0 * w, x1 = all.x1 * w, y0 = all.y0 * h, y1 = all.y1 * h;
+        const float mid = times > 0 ? y0 + 240.0f * times : (y0 + y1) / 2;
+        const float bottom_w = times > 0 ? 320.0f * times : (x1 - x0) * 320.0f / top_w;
+        const float inset = times > 0 ? std::round((x1 - x0 - bottom_w) / 2) : (x1 - x0 - bottom_w) / 2;
+        p.top = rect(x0, y0, x1 - x0, mid - y0);
+        p.bottom = rect(x0 + inset, mid, bottom_w, y1 - mid);
         break;
     }
     case ScreenLayout::TopCorner:
-        p.top = fit(kTop);
-        p.bottom = in_corner(p.top, kBottom);
+        p.top = fit(top_w, 240.0f);
+        p.bottom = in_corner(p.top, 320.0f, 240.0f);
         break;
     case ScreenLayout::TopOnly:
-        p.top = fit(kTop);
+        p.top = fit(top_w, 240.0f);
         break;
     case ScreenLayout::BottomMain:
-        p.bottom = fit(kBottom);
-        p.top = in_corner(p.bottom, kTop);
+        p.bottom = fit(320.0f, 240.0f);
+        p.top = in_corner(p.bottom, top_w, 240.0f);
         p.bottom_first = true;
         break;
     case ScreenLayout::SideBySide: {
-        const ScreenRect all = fit((top_w + 320.0f) / 240.0f);
-        const float split = all.x0 + (all.x1 - all.x0) * top_w / (top_w + 320.0f);
-        p.top = {all.x0, all.y0, split, all.y1, true};
-        p.bottom = {split, all.y0, all.x1, all.y1, true};
+        const ScreenRect all = fit(top_w + 320.0f, 240.0f);
+        const float x0 = all.x0 * w, x1 = all.x1 * w;
+        const float split = times > 0 ? x0 + std::round(top_w * times) : x0 + (x1 - x0) * top_w / (top_w + 320.0f);
+        p.top = rect(x0, all.y0 * h, split - x0, (all.y1 - all.y0) * h);
+        p.bottom = rect(split, all.y0 * h, x1 - split, (all.y1 - all.y0) * h);
         break;
     }
     }
     return p;
+}
+
+// How many times the console's size the larger screen of `p` is shown in a window of `width` x `height` pixels, to the
+// nearest whole number, at least 1: with `whole` placement, the scale to draw at so that it is shown pixel for pixel.
+inline int shown_scale(const ScreenPlacement& p, int height) {
+    const float h = static_cast<float>(std::max(height, 1));
+    const float top = p.top.shown ? (p.top.y1 - p.top.y0) * h / 240.0f : 0.0f;
+    const float bottom = p.bottom.shown ? (p.bottom.y1 - p.bottom.y0) * h / 240.0f : 0.0f;
+    return std::max(1, static_cast<int>(std::lround(std::max(top, bottom))));
 }
 
 // Parts of the touch screen, in its pixels (320 x 240), shown down the `corner` side of the top screen, the first

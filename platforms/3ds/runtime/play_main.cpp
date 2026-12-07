@@ -11,7 +11,9 @@
 // may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size; what is drawn is
 // by default as large as the display needs for the top screen to fill it (in a hidden run, the window's size).
 // --fullscreen starts in borderless fullscreen (F11 toggles it); --corner-size <percent> sizes the small screen of the
-// corner layouts and the quest HUD's panels (100 by default). --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
+// corner layouts and the quest HUD's panels (100 by default). --integer-scale shows the screens at whole multiples of
+// the 3DS's size and draws at the main screen's multiple on the display, so that fullscreen is pixel for pixel;
+// --screen-filter sharp fits the screens to the window with the nearest pixel instead of smoothing them. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
 // Esc or a controller's guide button opens the in-game menu over the paused game (play_menu.hpp); P pauses without it.
 // --controls-file <file> is where the screens chosen in that menu are written when it changed them, for the launcher.
 // --keymap and --padmap take the launcher's bindings (core/host/keymap.hpp, padmap.hpp), by position: east is A, south
@@ -191,6 +193,8 @@ int main(int argc, char** argv) {
     int render = 0;
     int corner_size = 100;   // --corner-size: the small screen and the quest HUD's panels, in percent of their default size
     bool fullscreen = false; // --fullscreen: start in borderless fullscreen (F11 goes back)
+    bool integer_scale = false; // --integer-scale
+    bool sharp = false;         // --screen-filter sharp
     std::string controls_file; // --controls-file: where the in-game menu's choices go for the launcher
     mhf::host::KeyBindings keymap;  // --keymap
     mhf::host::PadBindings padmap;  // --padmap
@@ -231,6 +235,15 @@ int main(int argc, char** argv) {
             corner_size = std::clamp(std::atoi(argv[++i]), 50, 200);
         } else if (arg == "--fullscreen") {
             fullscreen = true;
+        } else if (arg == "--integer-scale") {
+            integer_scale = true;
+        } else if (arg == "--screen-filter" && i + 1 < argc) {
+            const std::string filter = argv[++i];
+            if (filter != "sharp" && filter != "smooth") {
+                std::fprintf(stderr, "--screen-filter takes smooth or sharp\n");
+                return 2;
+            }
+            sharp = filter == "sharp";
         } else if (arg == "--controls-file" && i + 1 < argc) {
             controls_file = argv[++i];
         } else if (arg == "--volume" && i + 1 < argc) {
@@ -338,6 +351,8 @@ int main(int argc, char** argv) {
         if (fullscreen && !hidden) host.toggle_fullscreen();
         // What is drawn, unless --render says: enough for the top screen to fill the display the window is on, so that
         // fullscreen is as sharp as the window (a smaller window shows the picture scaled down), never less than --scale.
+        // With --integer-scale, the multiple the layout shows its main screen at on the display: fullscreen then shows
+        // what is drawn pixel for pixel.
         int render_scale = render != 0 ? render : scale;
         if (render == 0 && !hidden && !software) {
             if (const SDL_DisplayID display = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(host.window_handle())); display != 0) {
@@ -345,6 +360,13 @@ int main(int argc, char** argv) {
                     const float density = mode->pixel_density > 0 ? mode->pixel_density : 1.0f;
                     const float fill = std::min(static_cast<float>(mode->w) * density / (240.0f * top_aspect), static_cast<float>(mode->h) * density / 240.0f);
                     render_scale = std::clamp(static_cast<int>(std::ceil(fill - 0.05f)), scale, 8);
+                    if (integer_scale) {
+                        const int display_w = static_cast<int>(static_cast<float>(mode->w) * density);
+                        const int display_h = static_cast<int>(static_cast<float>(mode->h) * density);
+                        const mhf::ctr::ScreenPlacement on_display =
+                            mhf::ctr::place_screens(layout, display_w, display_h, mhf::ctr::ScreenCorner::BottomRight, top_aspect, mhf::ctr::kCornerShare, true);
+                        render_scale = std::clamp(mhf::ctr::shown_scale(on_display, display_h), 1, 8);
+                    }
                 }
             }
             std::printf("drawing at %dx the 3DS's size\n", render_scale);
@@ -355,6 +377,7 @@ int main(int argc, char** argv) {
             gl = std::make_unique<mhf::ctr::PicaGl>(host.window_handle(), process.memory(),
                                                     [&process](std::uint32_t physical) { return process.virtual_address(physical); }, render_scale);
             process.pica().set_backend(gl.get());
+            gl->set_screen_filter(sharp);
         }
         std::unique_ptr<mhf::ctr::TexturePack> texture_pack;
         std::unique_ptr<mhf::ctr::TextureDump> texture_dump;
@@ -631,9 +654,13 @@ int main(int argc, char** argv) {
                     volume = menu_settings.volume;
                     menu_changed_volume = true;
                 }
-                if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size) {
+                if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size ||
+                    menu_settings.integer_scale != before.integer_scale || menu_settings.sharp != before.sharp) {
                     layout = menu_settings.layout;
                     corner_size = menu_settings.corner_size;
+                    integer_scale = menu_settings.integer_scale;
+                    sharp = menu_settings.sharp;
+                    if (gl != nullptr) gl->set_screen_filter(sharp);
                     menu_changed_screens = true;
                 }
                 if (outcome == mhf::ctr::PlayMenu::Outcome::Quit) quit = true;
@@ -651,6 +678,8 @@ int main(int argc, char** argv) {
                 if (escape || (pad.guide && !guide_held && !hidden) || shot) {
                     menu_settings.layout = layout;
                     menu_settings.corner_size = std::clamp(corner_size, 50, 150);
+                    menu_settings.integer_scale = integer_scale;
+                    menu_settings.sharp = sharp;
                     menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
                     menu.open(menu_settings);
@@ -710,7 +739,7 @@ int main(int argc, char** argv) {
             int window_height = 0;
             host.window_pixel_size(window_width, window_height);
             const float corner_scale = static_cast<float>(corner_size) / 100.0f;
-            placement = mhf::ctr::place_screens(layout, window_width, window_height, corner, top_aspect, mhf::ctr::kCornerShare * corner_scale);
+            placement = mhf::ctr::place_screens(layout, window_width, window_height, corner, top_aspect, mhf::ctr::kCornerShare * corner_scale, integer_scale);
             // While hunting, the layouts that put the top screen first show the quest's map and target camera beside
             // it instead of the whole touch screen, and the whole touch screen for the quest menu and the big panels.
             if (quest_hud_on && (layout == mhf::ctr::ScreenLayout::TopOnly || layout == mhf::ctr::ScreenLayout::TopCorner)) {
@@ -727,7 +756,7 @@ int main(int argc, char** argv) {
                     placement.bottom.shown = false; // a cutscene: the touch screen is black
                 } else if (quest.show == Show::Whole && layout == mhf::ctr::ScreenLayout::TopOnly) {
                     placement = mhf::ctr::place_screens(mhf::ctr::ScreenLayout::TopCorner, window_width, window_height, corner, top_aspect,
-                                                        mhf::ctr::kCornerShare * corner_scale);
+                                                        mhf::ctr::kCornerShare * corner_scale, integer_scale);
                 }
             }
             for (const auto& e : menu.is_open() ? std::vector<mhf::host::MouseEvent>{} : host.take_mouse_events()) {
@@ -954,6 +983,8 @@ int main(int argc, char** argv) {
             if (menu_changed_screens) {
                 out << "option.screenLayout=" << mhf::ctr::layout_name(layout) << "\n";
                 out << "option.cornerSize=" << corner_size << "\n";
+                out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
+                out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }
             if (menu.bindings_changed()) {
                 out << "keymap=" << mhf::host::format_keymap(menu.keys()) << "\n";

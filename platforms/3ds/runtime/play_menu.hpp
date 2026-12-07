@@ -20,6 +20,8 @@ namespace mhf::ctr {
 struct PlaySettings {
     ScreenLayout layout = ScreenLayout::TopCorner;
     int corner_size = 100; // percent, 50..150 in steps of 10
+    bool integer_scale = false; // the screens at whole multiples of the 3DS's size
+    bool sharp = false;         // fitted to the window with the nearest pixel, not smoothed
     bool fullscreen = false;
     int volume = 100;      // percent of the game's own loudness, 0..100
 };

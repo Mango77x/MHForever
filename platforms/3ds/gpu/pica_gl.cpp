@@ -562,6 +562,12 @@ struct PicaGl::Impl {
         gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
         gl.SamplerParameteri(shadow_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+        // The screens shown with each pixel the nearest one drawn, when set_screen_filter asks (sharp, not smoothed).
+        gl.GenSamplers(1, &nearest_sampler);
+        gl.SamplerParameteri(nearest_sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        gl.SamplerParameteri(nearest_sampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl.SamplerParameteri(nearest_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl.SamplerParameteri(nearest_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         gl.GenTextures(1, &blank_depth);
         gl.ActiveTexture(GL_TEXTURE6);
         gl.BindTexture(GL_TEXTURE_2D, blank_depth);
@@ -1960,10 +1966,12 @@ struct PicaGl::Impl {
         int width{}, height{};
         float left{}, bottom{}, right{}, top{};
         float source[4]{0, 0, 1, 1}; // the part of the screen shown, from its top left
+        bool nearest{};              // shown with the nearest pixel, not smoothed (set_screen_filter)
     };
     static constexpr int kShots = 2 + kMaxViews;
 
     void draw_screen(const Shot& shot) {
+        gl.BindSampler(0, shot.nearest ? nearest_sampler : 0);
         if (shot.texture != 0) {
             gl.BindTexture(GL_TEXTURE_2D, shot.texture);
         } else if (shot.rgb != nullptr) {
@@ -2055,6 +2063,7 @@ struct PicaGl::Impl {
         const auto shot = [&](const PicaGl::Screen& screen, const ScreenRect& r) {
             Shot out;
             if (!r.shown) return out;
+            out.nearest = screen_nearest;
             if (const auto found = shown.find(screen.physical); found != shown.end()) {
                 out.texture = found->second.texture;
             } else if (screen.rgb != nullptr) {
@@ -2185,6 +2194,7 @@ struct PicaGl::Impl {
         gl.UseProgram(present_program);
         bound_program = present_program;
         for (int i = 0; i < count; ++i) draw_screen(shots[i]);
+        gl.BindSampler(0, 0);
         draw_overlay(over);
         if (timers_on) time_frame(false); // the present's end, the next scene's begin
         if (dump != nullptr) {
@@ -2278,6 +2288,8 @@ struct PicaGl::Impl {
     bool variants_off{};
     std::array<GLuint, 3> samplers_gl{};
     GLuint shadow_sampler{};
+    GLuint nearest_sampler{};
+    bool screen_nearest{}; // set_screen_filter: on the game's thread, copied into each Shot
     GLuint blank_depth{};
     std::size_t uniform_stride{}, uniform_at{}, vertex_at{}, index_at{};
     std::map<SurfaceKey, Surface> surfaces;
@@ -2331,6 +2343,8 @@ bool PicaGl::shows(std::uint32_t physical) const { return impl_->shown.find(phys
 void PicaGl::present(const Screen& top, const Screen& bottom, const ScreenPlacement& placement) { impl_->present(top, bottom, placement); }
 
 void PicaGl::dump_window(const std::string& path) { impl_->window_dump = path; }
+
+void PicaGl::set_screen_filter(bool nearest) { impl_->screen_nearest = nearest; }
 
 void PicaGl::set_overlay(std::vector<std::uint32_t> pixels, int width, int height, float x0, float y0, float x1, float y1, float dim) {
     Impl& d = *impl_;
