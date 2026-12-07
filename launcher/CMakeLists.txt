@@ -154,6 +154,7 @@ add_executable(mhf_launcher
     native/hash.cpp
     native/platform.cpp
     native/probe.cpp
+    native/steamgriddb.cpp
     native/updater.cpp
     native/install/data_dir.cpp
     native/install/executable_preparation.cpp
@@ -164,7 +165,7 @@ add_executable(mhf_launcher
     ${_icon_cpp}
 )
 target_include_directories(mhf_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack)
+target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
 target_compile_definitions(mhf_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
 if(UNIX AND NOT APPLE)
     # Linux: the window is MHForever-window, started by MHForever (native/starter_linux.cpp), which links no WebKitGTK and
@@ -198,6 +199,7 @@ add_executable(mhf_launcher_cli
     native/hash.cpp
     native/platform.cpp
     native/probe.cpp
+    native/steamgriddb.cpp
     native/updater.cpp
     native/install/data_dir.cpp
     native/install/executable_preparation.cpp
@@ -206,7 +208,7 @@ add_executable(mhf_launcher_cli
     native/install/prx_decryptor.cpp
 )
 target_include_directories(mhf_launcher_cli PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack ${CMAKE_DL_LIBS})
+target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image ${CMAKE_DL_LIBS})
 target_compile_definitions(mhf_launcher_cli PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
 set_target_properties(mhf_launcher_cli PROPERTIES OUTPUT_NAME MHForever-cli)
 if(WIN32)
@@ -278,16 +280,26 @@ endif()
 # ------------------------------------------------------------------ tests
 if(MHF_BUILD_TESTS)
     add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/json.cpp native/hash.cpp
-                                 native/platform.cpp native/updater.cpp native/install/data_dir.cpp
+                                 native/platform.cpp native/steamgriddb.cpp native/updater.cpp native/install/data_dir.cpp
                                  native/install/executable_preparation.cpp native/install/installer.cpp
                                  native/install/prx_decryptor.cpp native/fuc_config.cpp native/fdx_config.cpp ${_icon_cpp})
     target_include_directories(test_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack)
+    target_link_libraries(test_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
     if(WIN32)
         target_link_libraries(test_launcher PRIVATE comdlg32 dwmapi bcrypt shell32 ole32) # platform.cpp, data_dir.cpp
     endif()
     target_compile_definitions(test_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
     add_test(NAME launcher_core COMMAND test_launcher)
+
+    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/json.cpp native/platform.cpp)
+    target_include_directories(test_steamgriddb PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test_steamgriddb PRIVATE mhf_stb_image)
+    if(WIN32)
+        target_link_libraries(test_steamgriddb PRIVATE comdlg32 dwmapi bcrypt shell32 ole32)
+    endif()
+    target_compile_definitions(test_steamgriddb PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
+    mhf_target_warnings(test_steamgriddb)
+    add_test(NAME launcher_steamgriddb COMMAND test_steamgriddb)
 
     # The program without a window, on an empty data folder of its own (never the player's): it reports its version, lists
     # no copies, and keeps a setting within what the game accepts.
