@@ -1718,6 +1718,20 @@ int main(int argc, char **argv) {
         CHECK(listed);
     }
 
+    // SteamGridDB game IDs in the catalog: every supported game carries its verified numeric ID.
+    {
+        const auto sgdb_of = [](std::string_view disc_id) -> std::uint32_t {
+            for (const auto &e : catalog()) {
+                if (disc_id == e.disc_id) return e.steamgriddb_id;
+            }
+            return 0;
+        };
+        CHECK(sgdb_of("ULES00318") == 38802u);
+        CHECK(sgdb_of("ULES01213") == 21192u);
+        CHECK(sgdb_of("ULJM05500-FUC") == 21192u);
+        CHECK(sgdb_of("CTR-P-BFGP") == 5252764u);
+    }
+
     fs::remove_all(dir);
     if (failures == 0) std::printf("launcher tests passed\n");
     return failures == 0 ? 0 : 1;
