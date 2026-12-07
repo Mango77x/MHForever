@@ -612,7 +612,7 @@ def cmd_publish(args) -> None:
     files = [zip_path, Path(f"{zip_path}.sha256"), tar_path, Path(f"{tar_path}.sha256")]
     run(["gh", "release", "create", f"v{version}", "--repo", REPO, "--target", target, "--title", title, "--notes-file",
          str(notes), *map(str, files)])
-    published = json.loads(gh("release", "view", f"v{version}", "--repo", REPO, "--json", "assets,url,isLatest"))
+    published = json.loads(gh("release", "view", f"v{version}", "--repo", REPO, "--json", "assets,url"))
     digests = {a["name"]: a.get("digest", "").removeprefix("sha256:") for a in published["assets"]}
     for a in (zip_path, tar_path):
         if digests.get(a.name) != sha256(a):
