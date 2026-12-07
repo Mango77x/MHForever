@@ -396,11 +396,15 @@ struct Request {
     }
 
     // A save made by a PSP or by PPSSPP keeps its data file encrypted with the game's key (its PARAM.SFO says how). Nothing
-    // when the save is plain (ours); otherwise the data decrypted, or an empty value when the game's key does not prove
-    // itself against the hash the PARAM.SFO keeps, as a real system refuses a file that is not the game's own.
+    // when the save is plain (ours); otherwise the data decrypted, or an empty value when it is too short to decrypt.
+    // A file whose hash differs from the one the PARAM.SFO keeps is still decrypted, as PPSSPP does: save editors (the
+    // tools that add event quests, for one) write the data file again and leave the old hash. It is also what a damaged
+    // file or another game's save looks like, so the folder as it was is copied aside first (`unverified_copy`) and the
+    // game's own checks decide.
     std::optional<std::optional<std::vector<std::uint8_t>>> decrypt_if_encrypted(const std::vector<std::uint8_t> &sfo,
                                                                                 const std::vector<std::uint8_t> &data,
-                                                                                const std::string &file) const {
+                                                                                const std::string &file,
+                                                                                const fs::path &dir) const {
         namespace sc = pokke::save_crypto;
         const auto flags = sc::params_flags(sfo);
         if (!flags || *flags == 0) return std::nullopt;
@@ -410,8 +414,8 @@ struct Request {
             for (std::uint32_t i = 0; i < 16; ++i) key[i] = mem.load8(p + kKey + i);
         }
         if (sc::file_hash(data, key, mode) != sc::stored_file_hash(sfo, file)) {
-            std::fprintf(stderr, "[hle] savedata: %s is encrypted (mode %d) and does not match this game's key: another game's or region's save, or a damaged file\n", file.c_str(), mode);
-            return std::optional<std::vector<std::uint8_t>>{};
+            std::fprintf(stderr, "[hle] savedata: %s does not match the hash its PARAM.SFO keeps (a save editor's file, a damaged file or another game's save); loading it as PPSSPP does\n", file.c_str());
+            unverified_copy(dir, file);
         }
         auto plain = sc::decrypt(data, key, mode);
         if (!plain) return std::optional<std::vector<std::uint8_t>>{};
@@ -429,6 +433,18 @@ struct Request {
             any = any || key[i] != 0;
         }
         return any ? std::optional<pokke::save_crypto::Block>(key) : std::nullopt;
+    }
+
+    // A save loaded without its hash matching is copied as it is to <SAVEDATA>/.previous/<folder>.unverified/ (a name no
+    // game's list matches), once: later saves over it cannot lose the file the player brought.
+    void unverified_copy(const fs::path &dir, const std::string &file) const {
+        std::error_code ec;
+        const fs::path keep = root() / ".previous" / (dir.filename().string() + ".unverified");
+        if (fs::exists(keep / file, ec)) return;
+        fs::create_directories(keep, ec);
+        fs::copy_file(dir / file, keep / file, fs::copy_options::overwrite_existing, ec);
+        fs::copy_file(dir / "PARAM.SFO", keep / "PARAM.SFO", fs::copy_options::overwrite_existing, ec);
+        if (!ec) std::fprintf(stderr, "[hle] savedata: the save as it was is kept in %s\n", keep.string().c_str());
     }
 
     // Before a save replaces a folder's data file: one earlier generation is kept in <SAVEDATA>/.previous/<folder>/ (a
@@ -472,8 +488,8 @@ struct Request {
         auto data = read_host(dir / file);
         if (!data) return no_file;
         if (sfo) {
-            if (const auto plain = decrypt_if_encrypted(*sfo, *data, file)) {
-                if (!plain->has_value()) return kLoadBroken; // not this game's key, or a damaged file
+            if (const auto plain = decrypt_if_encrypted(*sfo, *data, file, dir)) {
+                if (!plain->has_value()) return kLoadBroken; // shorter than an encrypted file's header
                 data = std::move(**plain);
             }
         }
