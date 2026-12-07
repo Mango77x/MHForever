@@ -209,7 +209,8 @@ void PlayMenu::rebuild(const PlaySettings& settings) {
     controls.items.push_back(stick);
     controls.items.push_back(item(Kind::Button, kRestorePad, "Restore controller defaults"));
     controls.items.push_back(item(Kind::Heading, 0, "Also"));
-    controls.items.push_back(info("Hunting", "F kicks, T works the target camera (a click of the left or right stick)."));
+    controls.items.push_back(info("Kick", "F, or click the left stick."));
+    controls.items.push_back(info("Target camera", "T, or click the right stick."));
     controls.items.push_back(info("Mouse", "Left click touches the touch screen; hold the right button to turn the camera."));
     controls.items.push_back(info("Menu and pause", "Esc or the guide button opens this menu; P pauses."));
     overlay::MenuItem volume = item(Kind::Slider, kVolume, "Volume", settings.volume);

@@ -29,7 +29,8 @@
 // motion_blur, radial_blur, haze); --dither and --stereo keep the dither pattern and the second eye's picture, which
 // are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
 // a frame, right button held, to turn the camera at full speed (12). F kicks, T works the target camera (the left and
-// right stick clicks on a controller); a notice says so the first time a run shows the quest's panels.
+// right stick clicks on a controller); a notice says so the first time a run shows the quest's panels, unless
+// --controls-hint-seen says the player saw it before (the launcher passes it once the controls file said so).
 //
 // --textures <folder> takes a texture pack in Azahar's format (texture_pack.hpp; by default <data>/textures/<title id>
 // when there is one), --dump-textures <folder> writes the title's textures as Azahar names them.
@@ -219,6 +220,7 @@ int main(int argc, char** argv) {
     bool keep_dither = std::getenv("MHF_DITHER") != nullptr && std::string(std::getenv("MHF_DITHER")) == "1";
     bool keep_stereo = std::getenv("MHF_STEREO") != nullptr && std::string(std::getenv("MHF_STEREO")) == "1";
     bool no_quest_hud = std::getenv("MHF_QUEST_HUD") != nullptr && std::string(std::getenv("MHF_QUEST_HUD")) == "0";
+    bool hint_seen = false; // --controls-hint-seen: the kick notice was shown in an earlier session
     double mouse_full = std::getenv("MHF_MOUSE_CAMERA") != nullptr ? std::max(1.0, std::atof(std::getenv("MHF_MOUSE_CAMERA"))) : 12.0;
     std::string window_dump; // the window as shown at the end of a run with --frames, for developers
     for (int i = 1; i < argc; ++i) {
@@ -285,6 +287,8 @@ int main(int argc, char** argv) {
             keep_stereo = true;
         } else if (arg == "--no-quest-hud") {
             no_quest_hud = true;
+        } else if (arg == "--controls-hint-seen") {
+            hint_seen = true;
         } else if (arg == "--mouse-camera" && i + 1 < argc) {
             mouse_full = std::max(1.0, std::atof(argv[++i]));
         } else if (arg == "--fps" && i + 1 < argc) {
@@ -627,7 +631,8 @@ int main(int argc, char** argv) {
         // at --mouse-camera pointer units a frame (12 unless set).
         // The kick and the target camera are on keys the console does not have (the touch screen's panels give them):
         // the first time a run shows the quest's panels, a notice says which for 8 s (--no-quest-hud, none).
-        bool hint_given = !quest_hud_on;
+        bool hint_given = !quest_hud_on || hint_seen;
+        bool hint_shown_now = false; // shown in this session: the controls file says so, and the launcher never asks again
         std::uint64_t hint_until = 0; // the frame the notice goes, 0 none shown
         bool mouse_looking = false;
         double mouse_last_x = 0;
@@ -948,6 +953,7 @@ int main(int argc, char** argv) {
                                     width, height, place)) {
                         gl->set_overlay(std::move(pixels), width, height, place[0], place[1], place[2], place[3], 0.0f);
                         hint_until = frame_number + 480;
+                        hint_shown_now = true;
                     }
                 } else if (hint_until != 0 && frame_number >= hint_until) {
                     gl->set_overlay({}, 0, 0, 0, 0, 0, 0, 0);
@@ -977,8 +983,9 @@ int main(int argc, char** argv) {
             }
         }
         // What the in-game menu changed, for the launcher to keep (it reads the file when the game ends).
-        if ((menu_changed_screens || menu_changed_volume || menu.bindings_changed()) && !controls_file.empty()) {
+        if ((menu_changed_screens || menu_changed_volume || menu.bindings_changed() || hint_shown_now) && !controls_file.empty()) {
             std::ofstream out(controls_file, std::ios::binary | std::ios::trunc);
+            if (hint_shown_now) out << "option.controlsHintSeen=true\n";
             if (menu_changed_volume) out << "volume=" << volume << "\n";
             if (menu_changed_screens) {
                 out << "option.screenLayout=" << mhf::ctr::layout_name(layout) << "\n";
