@@ -301,7 +301,9 @@ if(MHF_BUILD_TESTS)
     if(WIN32)
         target_link_libraries(test_steamgriddb PRIVATE comdlg32 dwmapi bcrypt shell32 ole32)
     endif()
-    target_compile_definitions(test_steamgriddb PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
+    target_compile_definitions(test_steamgriddb PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK
+                                                        MHF_CLI_PATH="$<TARGET_FILE:mhf_launcher_cli>")
+    add_dependencies(test_steamgriddb mhf_launcher_cli)
     mhf_target_warnings(test_steamgriddb)
     add_test(NAME launcher_steamgriddb COMMAND test_steamgriddb)
 

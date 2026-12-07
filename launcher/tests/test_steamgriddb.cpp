@@ -23,7 +23,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace mhf::launcher;
@@ -450,6 +452,92 @@ int main() {
         clear_key["steamGridDbApiKey"] = "";
         l.set_settings(clear_key);
         CHECK(l.state()["settings"]["steamGridDbApiKey"].as_string().empty());
+
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+
+    // 7. CLI support: --set (launcher-wide before install), --list key masking, and --fetch-artwork.
+    {
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path root = fs::temp_directory_path() / ("mhf-sgdb-cli-" + std::to_string(stamp));
+        const fs::path data = root / "data";
+        const fs::path mock_api = root / "api";
+        fs::create_directories(data);
+        fs::create_directories(mock_api / "grids");
+        fs::create_directories(mock_api / "heroes");
+
+        const auto cover_bytes = make_png(120, 180, false);
+        const auto banner_bytes = make_jpeg(320, 120);
+        const fs::path cover_p = root / "cdn" / "c.png";
+        const fs::path banner_p = root / "cdn" / "b.jpg";
+        write_bytes(cover_p, cover_bytes);
+        write_bytes(banner_p, banner_bytes);
+        write_text(mock_api / "grids" / "21192.json",
+                   "{\"success\":true,\"data\":[{\"id\":1,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "heroes" / "21192.json",
+                   "{\"success\":true,\"data\":[{\"id\":2,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
+                       to_file_url(banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+
+        ScopedEnv data_env("MHF_DATA_DIR", platform::to_utf8(data));
+        ScopedEnv api_env("MHF_STEAMGRIDDB_URL", to_file_url(mock_api));
+
+        const fs::path cli_exe = platform::from_utf8(MHF_CLI_PATH);
+        const auto run_cli = [&](const std::vector<std::string> &args, std::string &output) -> int {
+            const fs::path log = root / "cli.log";
+            std::string err;
+            auto proc = platform::Process::start(cli_exe, args, root, log, err);
+            if (!proc) return -1;
+            std::optional<int> code;
+            while (!(code = proc->poll())) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            std::ifstream in(log, std::ios::binary);
+            output.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            return *code;
+        };
+
+        // Launcher-wide settings work even before any game is added.
+        std::string out;
+        CHECK(run_cli({"--set", "steamGridDbApiKey=secret_test_key_12345", "autoFetchArtwork=false"}, out) == 0);
+        CHECK(out.find("secret_test_key_12345") == std::string::npos);
+
+        // Invalid key characters exit 2.
+        CHECK(run_cli({"--set", "steamGridDbApiKey=bad\"key"}, out) == 2);
+
+        // Add a seeded copy to launcher.json and check --list masks the key.
+        {
+            const fs::path dummy_iso = root / "dummy.iso";
+            write_text(dummy_iso, "iso");
+            std::ifstream in(data / "launcher.json", std::ios::binary);
+            std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            auto parsed = Json::parse(text);
+            CHECK(parsed.has_value());
+            if (parsed) {
+                Json g;
+                g["discId"] = "ULES01213";
+                g["isoPath"] = platform::to_utf8(dummy_iso);
+                g["verification"] = "verified";
+                (*parsed)["games"].array().push_back(g);
+                write_text(data / "launcher.json", parsed->dump(true));
+            }
+        }
+        CHECK(run_cli({"--list"}, out) == 0);
+        CHECK(out.find("(set)") != std::string::npos);
+        CHECK(out.find("autoFetchArtwork") != std::string::npos);
+        CHECK(out.find("secret_test_key_12345") == std::string::npos);
+
+        // --fetch-artwork downloads cover and banner cleanly.
+        CHECK(run_cli({"--fetch-artwork"}, out) == 0);
+        CHECK(fs::is_regular_file(data / "art" / "ULES01213-cover.png"));
+        CHECK(fs::is_regular_file(data / "art" / "ULES01213-banner.jpg"));
+
+        // Clearing key makes --list show (not set) and --fetch-artwork exit 1.
+        CHECK(run_cli({"--set", "steamGridDbApiKey="}, out) == 0);
+        CHECK(run_cli({"--list"}, out) == 0);
+        CHECK(out.find("(not set)") != std::string::npos);
+        CHECK(run_cli({"--fetch-artwork"}, out) == 1);
 
         std::error_code ec;
         fs::remove_all(root, ec);
