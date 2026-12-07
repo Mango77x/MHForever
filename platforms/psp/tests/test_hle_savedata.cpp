@@ -1,6 +1,7 @@
 // The savedata HLE end to end on a Runtime without a program: a save goes out the way a PSP writes it (the data file
 // encrypted with the game's key, the hashes in PARAM.SFO) and loads back; saves made earlier in plain form still load;
-// a save that does not match the game's key is refused. The "game" here is synthetic (its key is made up).
+// a save whose hash does not match is loaded as PPSSPP loads it, with a copy kept aside. The "game" here is synthetic
+// (its key is made up).
 
 #include "hle.hpp"
 #include "savedata_write.hpp"
@@ -148,14 +149,35 @@ int main() {
     prepare(rt, kAutoLoad, {}, &key);
     MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0 && loaded(rt) == second);
 
-    // Another key (another game's or region's save, or a damaged file) is refused, not read as garbage.
+    // A save editor writes the data file again (with the game's key) and leaves the PARAM.SFO's old hash: it loads, as
+    // in PPSSPP, and the folder as it was is kept aside once.
+    const fs::path unverified = stick / "PSP" / "SAVEDATA" / ".previous" / "ULES01213.unverified";
+    {
+        const auto signed_sfo = read_file(folder / "PARAM.SFO");
+        auto edited = second;
+        edited[1] ^= 0x55;
+        const sc::Block seed{};
+        write_file(folder / "MHP2NDG.BIN", sc::encrypt(edited, key, 5, seed).bytes);
+        MHF_CHECK(read_file(folder / "PARAM.SFO") == signed_sfo);
+        prepare(rt, kAutoLoad, {}, &key);
+        MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0 && loaded(rt) == edited);
+        MHF_CHECK(read_file(unverified / "MHP2NDG.BIN") == read_file(folder / "MHP2NDG.BIN"));
+        MHF_CHECK(read_file(unverified / "PARAM.SFO") == signed_sfo);
+        // The copy is made once: a second load does not replace it with a later file.
+        auto later = read_file(folder / "MHP2NDG.BIN");
+        later[200] ^= 1;
+        write_file(folder / "MHP2NDG.BIN", later);
+        prepare(rt, kAutoLoad, {}, &key);
+        MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0);
+        MHF_CHECK(read_file(unverified / "MHP2NDG.BIN") != later);
+    }
+    // Another key (another game's or region's save) also loads, as in PPSSPP; what it holds is the game's to judge.
     sc::Block other = key;
     other[0] ^= 1;
     prepare(rt, kAutoLoad, {}, &other);
-    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0x80110306u);
-    auto damaged = read_file(folder / "MHP2NDG.BIN");
-    damaged[100] ^= 1;
-    write_file(folder / "MHP2NDG.BIN", damaged);
+    MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0 && loaded(rt) != second);
+    // A file too short to hold an encrypted file's header is still refused.
+    write_file(folder / "MHP2NDG.BIN", std::vector<std::uint8_t>(8, 0));
     prepare(rt, kAutoLoad, {}, &key);
     MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0x80110306u);
 
