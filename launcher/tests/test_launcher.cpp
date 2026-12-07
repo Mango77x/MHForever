@@ -1695,11 +1695,17 @@ int main(int argc, char **argv) {
         }
         CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
         // The screens chosen in the game's menu come back through the controls file.
-        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\noption.integerScale=false\noption.screenFilter=smooth\nvolume=35\n";
+        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\noption.integerScale=false\noption.screenFilter=smooth\n"
+                                            "option.controlsHintSeen=true\nvolume=35\n";
         l.import_game_controls();
         CHECK(l.state()["settings"]["volume"].as_number() == 35);
         CHECK(!l.state()["settings"]["integerScale"].as_bool());
         CHECK(l.state()["settings"]["screenFilter"].as_string() == "smooth");
+        // The kick notice, once shown, is not asked for again.
+        CHECK(l.state()["settings"]["controlsHintSeen"].as_bool());
+        const auto again = l.plan_launch("mh4u").args;
+        CHECK(std::find(again.begin(), again.end(), "--controls-hint-seen") != again.end());
+        CHECK(std::find(plan.args.begin(), plan.args.end(), "--controls-hint-seen") == plan.args.end());
         CHECK(l.state()["settings"]["screenLayout"].as_string() == "side");
         CHECK(l.state()["settings"]["cornerSize"].as_number() == 120);
         CHECK(!fs::exists(l.controls_file()));

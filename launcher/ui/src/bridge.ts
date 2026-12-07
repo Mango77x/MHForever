@@ -39,6 +39,7 @@ export interface Settings {
   cornerSize?: number; // 3DS: the small screen and the quest panels, in percent, 50..150 in steps of 10
   integerScale?: boolean; // 3DS: the screens at whole multiples of the console's size
   screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
+  controlsHintSeen?: boolean; // 4U: the kick and target camera notice was shown once
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out

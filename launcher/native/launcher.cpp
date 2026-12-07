@@ -307,6 +307,7 @@ Json default_settings() {
     s["cornerSize"] = 100; // 3DS: the small screen and the quest HUD's panels, in percent, 50..150 in steps of 10
     s["integerScale"] = false;    // 3DS: the screens at whole multiples of the console's size
     s["screenFilter"] = "smooth"; // 3DS: the screens fitted to the window smoothed, or "sharp" (the nearest pixel)
+    s["controlsHintSeen"] = false; // 4U: the kick and target camera notice was shown once; the game's Controls list them
     s["widescreen"] = false; // the 3D fills a window wider than the PSP's screen (the in-game menu changes it too)
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
@@ -1305,7 +1306,7 @@ void Launcher::import_game_controls() {
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
                                                                     "shadowDarkness", "widescreen", "screenLayout", "cornerSize",
-                                                                    "integerScale", "screenFilter"};
+                                                                    "integerScale", "screenFilter", "controlsHintSeen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
                 int value = 0;
@@ -1490,7 +1491,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "trueWeaponValues", "fastSupplyBox", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "smithyBrowse", "smithyLayout",
                             "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -2139,6 +2140,7 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     }
     if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
     if (s["integerScale"].as_bool()) plan.args.push_back("--integer-scale");
+    if (s["controlsHintSeen"].as_bool()) plan.args.push_back("--controls-hint-seen");
     if (s["screenFilter"].is_string() && s["screenFilter"].as_string() == "sharp") {
         plan.args.push_back("--screen-filter");
         plan.args.push_back("sharp");

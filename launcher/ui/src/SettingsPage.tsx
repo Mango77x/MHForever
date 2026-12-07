@@ -425,6 +425,11 @@ function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false
           ))}
         </div>
       </div>
+      {is3ds && <div className="srow">
+        <div className="slabel"><b>Quest controls</b><span>{device === 'keyboard'
+          ? 'Kick: F. Target camera: T.'
+          : 'Kick: click the left stick. Target camera: click the right stick.'}</span></div>
+      </div>}
       {device === 'keyboard'
         ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} is3ds={is3ds} />
         : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} is3ds={is3ds} />}
