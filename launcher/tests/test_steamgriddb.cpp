@@ -1,6 +1,7 @@
 // Offline tests for the native SteamGridDB artwork client (no network access, no game data).
 
 #include "json.hpp"
+#include "launcher.hpp"
 #include "platform.hpp"
 #include "steamgriddb.hpp"
 
@@ -284,6 +285,171 @@ int main() {
             ++leftover;
         }
         CHECK(leftover == 0);
+
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+
+    // 6. Launcher settings, should_auto_fetch_art, and fetch_game_art orchestration.
+    {
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path root = fs::temp_directory_path() / ("mhf-sgdb-launcher-" + std::to_string(stamp));
+        const fs::path base = root / "base";
+        const fs::path data = root / "data";
+        const fs::path mock_api = root / "api";
+        fs::create_directories(base);
+        fs::create_directories(data);
+        fs::create_directories(mock_api / "grids");
+        fs::create_directories(mock_api / "heroes");
+
+        // Seed launcher.json with 2 mhfu copies (same SteamGridDB id 21192) and 1 mhf1 copy (38802).
+        const fs::path dummy_iso = root / "dummy.iso";
+        write_text(dummy_iso, "iso");
+        Json seed;
+        Json games(Json::Array{});
+        for (const char *disc : {"ULES01213", "ULJM05500-FUC", "ULES00318"}) {
+            Json g;
+            g["discId"] = disc;
+            g["isoPath"] = platform::to_utf8(dummy_iso);
+            g["verification"] = "verified";
+            games.array().push_back(g);
+        }
+        seed["games"] = games;
+        write_text(data / "launcher.json", seed.dump(true));
+
+        const auto mhfu_cover = make_png(120, 180, false);
+        const auto mhfu_banner = make_jpeg(320, 120);
+        const auto mhf1_cover = make_png(120, 180, true);
+        const auto mhf1_banner = make_jpeg(320, 120);
+        const fs::path mhfu_cover_p = root / "cdn" / "mhfu-c.png";
+        const fs::path mhfu_banner_p = root / "cdn" / "mhfu-b.jpg";
+        const fs::path mhf1_cover_p = root / "cdn" / "mhf1-c.png";
+        const fs::path mhf1_banner_p = root / "cdn" / "mhf1-b.jpg";
+        write_bytes(mhfu_cover_p, mhfu_cover);
+        write_bytes(mhfu_banner_p, mhfu_banner);
+        write_bytes(mhf1_cover_p, mhf1_cover);
+        write_bytes(mhf1_banner_p, mhf1_banner);
+
+        write_text(mock_api / "grids" / "21192.json",
+                   "{\"success\":true,\"data\":[{\"id\":1,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(mhfu_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "heroes" / "21192.json",
+                   "{\"success\":true,\"data\":[{\"id\":2,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
+                       to_file_url(mhfu_banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "grids" / "38802.json",
+                   "{\"success\":true,\"data\":[{\"id\":3,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(mhf1_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "heroes" / "38802.json",
+                   "{\"success\":true,\"data\":[{\"id\":4,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
+                       to_file_url(mhf1_banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+
+        ScopedEnv env("MHF_STEAMGRIDDB_URL", to_file_url(mock_api));
+
+        Launcher l(base, data);
+        CHECK(l.state()["settings"]["steamGridDbApiKey"].as_string().empty());
+        CHECK(l.state()["settings"]["autoFetchArtwork"].as_bool());
+        CHECK(!l.should_auto_fetch_art("ULES01213")); // no API key yet
+
+        // Settings sanitization & persistence.
+        Json partial;
+        partial["steamGridDbApiKey"] = "  test_key_999 \n";
+        l.set_settings(partial);
+        CHECK(l.state()["settings"]["steamGridDbApiKey"].as_string() == "test_key_999");
+
+        Json bad_partial;
+        bad_partial["steamGridDbApiKey"] = "bad\"key";
+        l.set_settings(bad_partial);
+        CHECK(l.state()["settings"]["steamGridDbApiKey"].as_string() == "test_key_999"); // unchanged
+
+        Json disable_auto;
+        disable_auto["autoFetchArtwork"] = false;
+        l.set_settings(disable_auto);
+        CHECK(!l.should_auto_fetch_art("ULES01213"));
+        disable_auto["autoFetchArtwork"] = true;
+        l.set_settings(disable_auto);
+        CHECK(l.should_auto_fetch_art("ULES01213"));
+
+        // Batch fetch for all 3 copies (deduplicating mhfu 21192 across 2 copies).
+        int progress_calls = 0;
+        const auto batch = l.fetch_game_art("", false, [&](const std::string &, const std::string &, int, int, bool) {
+            ++progress_calls;
+        });
+        CHECK(batch.error_code == ErrorCode::None);
+        CHECK(batch.games_checked == 3);
+        CHECK(batch.covers_updated == 3);
+        CHECK(batch.banners_updated == 3);
+        CHECK(batch.skipped_existing == 0);
+        CHECK(progress_calls == 3);
+        CHECK(!l.should_auto_fetch_art("ULES01213")); // both cover & banner now exist
+
+        const Json st = l.state();
+        for (const auto &g : st["games"].as_array()) {
+            CHECK(g["hasCover"].as_bool());
+            CHECK(g["hasBanner"].as_bool());
+            CHECK(g["coverVersion"].as_number() >= 1);
+            CHECK(g["bannerVersion"].as_number() >= 1);
+        }
+        CHECK(l.game_art("ULES01213", "cover").rfind("data:image/png;base64,", 0) == 0);
+        CHECK(l.game_art("ULES01213", "banner").rfind("data:image/jpeg;base64,", 0) == 0);
+
+        // Second non-overwrite batch skips everything.
+        const auto second = l.fetch_game_art("", false);
+        CHECK(second.error_code == ErrorCode::None);
+        CHECK(second.covers_updated == 0);
+        CHECK(second.banners_updated == 0);
+        CHECK(second.skipped_existing == 3);
+
+        // Non-overwrite preserves manual cover while filling missing banner.
+        l.set_game_art("ULES01213", "banner", "");
+        const std::string manual_cover_url = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+        l.set_game_art("ULES01213", "cover", manual_cover_url);
+        const std::string saved_manual = l.game_art("ULES01213", "cover");
+        const auto partial_fetch = l.fetch_game_art("ULES01213", false);
+        CHECK(partial_fetch.error_code == ErrorCode::None);
+        CHECK(partial_fetch.covers_updated == 0);
+        CHECK(partial_fetch.banners_updated == 1);
+        CHECK(l.game_art("ULES01213", "cover") == saved_manual);
+
+        // Overwrite replaces both, and a failed overwrite never deletes existing artwork.
+        const auto overwrite_ok = l.fetch_game_art("ULES01213", true);
+        CHECK(overwrite_ok.error_code == ErrorCode::None);
+        CHECK(overwrite_ok.covers_updated == 1);
+        CHECK(overwrite_ok.banners_updated == 1);
+        CHECK(l.game_art("ULES01213", "cover") != saved_manual);
+        const std::string before_fail = l.game_art("ULES01213", "cover");
+        {
+            ScopedEnv broken("MHF_STEAMGRIDDB_URL", to_file_url(root / "missing-api"));
+            const auto fail_res = l.fetch_game_art("ULES01213", true);
+            CHECK(fail_res.error_code != ErrorCode::None);
+            CHECK(l.game_art("ULES01213", "cover") == before_fail);
+        }
+
+        // Concurrent removal & manual upload during an in-flight batch (Review Focus #4).
+        l.set_game_art("ULES01213", "cover", "");
+        l.set_game_art("ULES01213", "banner", "");
+        l.set_game_art("ULJM05500-FUC", "cover", "");
+        l.set_game_art("ULJM05500-FUC", "banner", "");
+        l.set_game_art("ULES00318", "cover", "");
+        l.set_game_art("ULES00318", "banner", "");
+        const auto race_res = l.fetch_game_art("", false, [&](const std::string &disc, const std::string &, int, int, bool) {
+            if (disc == "ULES01213") {
+                l.remove_game("ULJM05500-FUC");
+                l.set_game_art("ULES00318", "cover", manual_cover_url);
+            }
+        });
+        CHECK(race_res.error_code == ErrorCode::None);
+        // Removed game must not get resurrected art files.
+        CHECK(!fs::exists(data / "art" / "ULJM05500-FUC-cover.png"));
+        CHECK(!fs::exists(data / "art" / "ULJM05500-FUC-cover.jpg"));
+        // Manually uploaded cover on ULES00318 must stay intact while its missing banner is filled.
+        CHECK(l.game_art("ULES00318", "cover") == saved_manual);
+        CHECK(l.game_art("ULES00318", "banner").rfind("data:image/jpeg;base64,", 0) == 0);
+
+        // Clearing API key resets setting to empty.
+        Json clear_key;
+        clear_key["steamGridDbApiKey"] = "";
+        l.set_settings(clear_key);
+        CHECK(l.state()["settings"]["steamGridDbApiKey"].as_string().empty());
 
         std::error_code ec;
         fs::remove_all(root, ec);

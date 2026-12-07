@@ -24,6 +24,7 @@
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -156,23 +157,25 @@ fs::path art_file(const fs::path &data_dir, const std::string &disc_id, const st
     return data_dir / "art" / (disc_id + "-" + kind + extension);
 }
 
-// Writes the player's picture next to launcher.json, so the settings and the UI state stay small.
-bool write_art_file(const fs::path &data_dir, const std::string &disc_id, const std::string &kind,
-                    const std::string &data_url) {
-    const auto extension = image_extension(data_url);
-    if (!extension) return false;
-    const auto comma = data_url.find(',');
-    if (comma == std::string::npos) return false;
-    const auto bytes = base64_decode(std::string_view(data_url).substr(comma + 1));
-    if (!bytes || bytes->empty()) return false;
+bool has_art_file(const fs::path &data_dir, const std::string &disc_id, const std::string &kind) {
+    std::error_code ec;
+    return fs::is_regular_file(art_file(data_dir, disc_id, kind, ".jpg"), ec) ||
+           fs::is_regular_file(art_file(data_dir, disc_id, kind, ".png"), ec);
+}
+
+// Writes raw validated PNG/JPEG bytes next to launcher.json atomically and removes any old opposite-extension file.
+bool write_art_bytes(const fs::path &data_dir, const std::string &disc_id, const std::string &kind,
+                     const std::vector<std::uint8_t> &bytes, bool is_png) {
+    if (bytes.empty() || bytes.size() > steamgriddb::kMaxArtBytes) return false;
     std::error_code ec;
     fs::create_directories(data_dir / "art", ec);
     if (ec) return false;
-    const fs::path path = art_file(data_dir, disc_id, kind, *extension);
+    const std::string extension = is_png ? ".png" : ".jpg";
+    const fs::path path = art_file(data_dir, disc_id, kind, extension);
     const fs::path tmp = path.string() + ".tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char *>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
+        out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         out.close();
         if (!out) {
             fs::remove(tmp, ec);
@@ -184,8 +187,20 @@ bool write_art_file(const fs::path &data_dir, const std::string &disc_id, const 
     std::error_code remove_ec;
     fs::remove(tmp, remove_ec);
     if (copy_ec) return false;
-    fs::remove(art_file(data_dir, disc_id, kind, *extension == ".png" ? ".jpg" : ".png"), remove_ec);
+    fs::remove(art_file(data_dir, disc_id, kind, is_png ? ".jpg" : ".png"), remove_ec);
     return true;
+}
+
+// Writes the player's picture next to launcher.json, so the settings and the UI state stay small.
+bool write_art_file(const fs::path &data_dir, const std::string &disc_id, const std::string &kind,
+                    const std::string &data_url) {
+    const auto extension = image_extension(data_url);
+    if (!extension) return false;
+    const auto comma = data_url.find(',');
+    if (comma == std::string::npos) return false;
+    const auto bytes = base64_decode(std::string_view(data_url).substr(comma + 1));
+    if (!bytes || bytes->empty()) return false;
+    return write_art_bytes(data_dir, disc_id, kind, *bytes, *extension == ".png");
 }
 
 void remove_art_files(const fs::path &data_dir, const std::string &disc_id, const std::string &kind) {
@@ -255,7 +270,8 @@ const Json *chosen_copy(const Json &data, const std::string &game_id, const Cata
 
 // The launcher's own settings: everything else is kept per copy of a game.
 bool is_launcher_setting(const std::string &key) {
-    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" || key == "adhocServer" ||
+    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" ||
+           key == "steamGridDbApiKey" || key == "autoFetchArtwork" || key == "adhocServer" ||
            key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "friendRelays";
 }
 
@@ -325,6 +341,8 @@ Json default_settings() {
     s["copyImage"] = false; // keep a copy of the disc image in the data directory
     s["useCustomArt"] = true; // show the cover and banner the player uploaded for each game; off keeps the drawn scenery
     s["showGameIcon"] = true; // show the small ICON0 badge on Library cards; off hides it for a cleaner picture
+    s["steamGridDbApiKey"] = ""; // optional personal SteamGridDB API key, stored locally only
+    s["autoFetchArtwork"] = true; // download missing covers/banners from SteamGridDB when a copy is added (if key is set)
     s["shareFriendLocation"] = true; // existing players share their server and room through friend presence
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["musicVolume"] = 100;
@@ -1402,6 +1420,168 @@ std::string Launcher::game_art(const std::string &disc_id, const std::string &ki
     return {};
 }
 
+bool Launcher::store_game_art_bytes(const std::string &disc_id, const std::string &kind,
+                                    const std::vector<std::uint8_t> &bytes, bool is_png, bool overwrite) {
+    std::lock_guard lock(mutex_);
+    if (kind != "cover" && kind != "banner") return false;
+    for (auto &game : data_["games"].array()) {
+        if (!game.is_object() || game["discId"].as_string() != disc_id) continue;
+        if (!overwrite && has_art_file(data_dir_, disc_id, kind)) return false;
+        if (!write_art_bytes(data_dir_, disc_id, kind, bytes, is_png)) return false;
+        const char *has_key = kind == "cover" ? "hasCover" : "hasBanner";
+        const char *version_key = kind == "cover" ? "coverVersion" : "bannerVersion";
+        game[has_key] = true;
+        game[version_key] = game[version_key].as_number() + 1;
+        game.object().erase(kind == "cover" ? "coverUrl" : "bannerUrl");
+        save();
+        return true;
+    }
+    return false;
+}
+
+bool Launcher::should_auto_fetch_art(const std::string &disc_id) {
+    std::lock_guard lock(mutex_);
+    const Json &s = data_["settings"];
+    const bool enabled = s["autoFetchArtwork"].is_bool() ? s["autoFetchArtwork"].as_bool() : true;
+    if (!enabled || s["steamGridDbApiKey"].as_string().empty()) return false;
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr || entry->steamgriddb_id == 0) return false;
+    const auto &games = data_["games"].as_array();
+    const bool installed = std::any_of(games.begin(), games.end(), [&](const Json &g) {
+        return g.is_object() && g["discId"].as_string() == disc_id;
+    });
+    if (!installed) return false;
+    return !has_art_file(data_dir_, disc_id, "cover") || !has_art_file(data_dir_, disc_id, "banner");
+}
+
+Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_filter, bool overwrite,
+                                                   const ArtFetchProgress &progress) {
+    ArtFetchSummary summary;
+    struct Target {
+        std::string disc_id;
+        std::string title;
+        std::uint32_t sgdb_id = 0;
+        bool need_cover = false;
+        bool need_banner = false;
+    };
+    std::string api_key;
+    fs::path work_dir;
+    std::vector<Target> targets;
+    bool filter_matched = disc_id_filter.empty();
+    {
+        std::lock_guard lock(mutex_);
+        api_key = data_["settings"]["steamGridDbApiKey"].as_string();
+        work_dir = data_dir_ / "art" / ".tmp";
+        if (api_key.empty()) {
+            summary.error_code = steamgriddb::ErrorCode::MissingApiKey;
+            summary.error = "Add a SteamGridDB API key in Settings first.";
+            return summary;
+        }
+        for (const auto &g : data_["games"].as_array()) {
+            if (!g.is_object()) continue;
+            const std::string disc = g["discId"].as_string();
+            if (!disc_id_filter.empty() && disc != disc_id_filter) continue;
+            filter_matched = true;
+            const CatalogEntry *e = entry_for(disc);
+            if (e == nullptr || e->steamgriddb_id == 0) continue;
+            ++summary.games_checked;
+            const bool need_cover = overwrite || !has_art_file(data_dir_, disc, "cover");
+            const bool need_banner = overwrite || !has_art_file(data_dir_, disc, "banner");
+            if (!need_cover && !need_banner) {
+                ++summary.skipped_existing;
+                continue;
+            }
+            targets.push_back({disc, e->title, e->steamgriddb_id, need_cover, need_banner});
+        }
+    }
+    if (!filter_matched) {
+        summary.error_code = steamgriddb::ErrorCode::NotFound;
+        summary.error = "That copy is not in your library.";
+        return summary;
+    }
+    if (targets.empty()) return summary;
+
+    const auto is_fatal = [](steamgriddb::ErrorCode code) {
+        return code == steamgriddb::ErrorCode::MissingApiKey || code == steamgriddb::ErrorCode::MissingCurl ||
+               code == steamgriddb::ErrorCode::Unauthorized || code == steamgriddb::ErrorCode::RateLimited;
+    };
+    const auto still_needs = [&](const std::string &disc_id, const std::string &kind) {
+        std::lock_guard lock(mutex_);
+        const auto &games = data_["games"].as_array();
+        const bool present = std::any_of(games.begin(), games.end(), [&](const Json &g) {
+            return g.is_object() && g["discId"].as_string() == disc_id;
+        });
+        if (!present) return false;
+        return overwrite || !has_art_file(data_dir_, disc_id, kind);
+    };
+
+    std::map<std::pair<std::uint32_t, steamgriddb::Kind>, steamgriddb::FetchImageResult> cache;
+    const auto fetch_cached = [&](std::uint32_t sgdb_id, steamgriddb::Kind kind) -> const steamgriddb::FetchImageResult & {
+        const auto key = std::make_pair(sgdb_id, kind);
+        auto it = cache.find(key);
+        if (it == cache.end()) {
+            it = cache.emplace(key, steamgriddb::fetch_best(sgdb_id, kind, api_key, work_dir)).first;
+        }
+        return it->second;
+    };
+
+    steamgriddb::ErrorCode first_error_code = steamgriddb::ErrorCode::None;
+    std::string first_error;
+    const int total = static_cast<int>(targets.size());
+    int done = 0;
+    for (const auto &t : targets) {
+        ++done;
+        bool saved_art = false;
+        bool aborted = false;
+
+        if (t.need_cover && still_needs(t.disc_id, "cover")) {
+            const auto &res = fetch_cached(t.sgdb_id, steamgriddb::Kind::Cover);
+            if (res.error_code == steamgriddb::ErrorCode::None) {
+                if (store_game_art_bytes(t.disc_id, "cover", res.bytes, res.is_png, overwrite)) {
+                    ++summary.covers_updated;
+                    saved_art = true;
+                }
+            } else if (is_fatal(res.error_code)) {
+                summary.error_code = res.error_code;
+                summary.error = res.error;
+                aborted = true;
+            } else if (first_error_code == steamgriddb::ErrorCode::None) {
+                first_error_code = res.error_code;
+                first_error = res.error;
+            }
+        }
+
+        if (!aborted && t.need_banner && still_needs(t.disc_id, "banner")) {
+            const auto &res = fetch_cached(t.sgdb_id, steamgriddb::Kind::Banner);
+            if (res.error_code == steamgriddb::ErrorCode::None) {
+                if (store_game_art_bytes(t.disc_id, "banner", res.bytes, res.is_png, overwrite)) {
+                    ++summary.banners_updated;
+                    saved_art = true;
+                }
+            } else if (is_fatal(res.error_code)) {
+                summary.error_code = res.error_code;
+                summary.error = res.error;
+                aborted = true;
+            } else if (first_error_code == steamgriddb::ErrorCode::None) {
+                first_error_code = res.error_code;
+                first_error = res.error;
+            }
+        }
+
+        if (progress) progress(t.disc_id, t.title, done, total, saved_art);
+        if (aborted) break;
+    }
+
+    if (summary.error_code == steamgriddb::ErrorCode::None && summary.covers_updated == 0 &&
+        summary.banners_updated == 0 && first_error_code != steamgriddb::ErrorCode::None) {
+        summary.error_code = first_error_code;
+        summary.error = first_error;
+    }
+    std::error_code ec;
+    fs::remove(work_dir, ec); // removes only when empty
+    return summary;
+}
+
 // A room code as the game takes it: 8 characters of Crockford base32, "K7QF-29XM" -> "K7QF29XM" (O reads as 0, I and L
 // as 1). Empty when the text is not one. The same rule as the game's (platforms/psp/runtime/src/adhocctl.cpp).
 namespace {
@@ -1441,6 +1621,12 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     // A launcher-wide choice, not a per-copy one: both cards and Home follow it.
     if (partial["useCustomArt"].is_bool()) launcher_settings["useCustomArt"] = partial["useCustomArt"];
     if (partial["showGameIcon"].is_bool()) launcher_settings["showGameIcon"] = partial["showGameIcon"];
+    if (partial["autoFetchArtwork"].is_bool()) launcher_settings["autoFetchArtwork"] = partial["autoFetchArtwork"];
+    if (partial["steamGridDbApiKey"].is_string()) {
+        if (const auto clean = steamgriddb::sanitize_api_key(partial["steamGridDbApiKey"].as_string())) {
+            launcher_settings["steamGridDbApiKey"] = *clean;
+        }
+    }
     const auto num = [&](const char *key, double lo, double hi) {
         if (partial[key].is_number()) s[key] = std::clamp(std::round(partial[key].as_number()), lo, hi);
     };

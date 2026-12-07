@@ -291,9 +291,13 @@ if(MHF_BUILD_TESTS)
     target_compile_definitions(test_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
     add_test(NAME launcher_core COMMAND test_launcher)
 
-    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/json.cpp native/platform.cpp)
+    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp
+                                    native/json.cpp native/hash.cpp native/platform.cpp native/updater.cpp
+                                    native/install/data_dir.cpp native/install/executable_preparation.cpp
+                                    native/install/installer.cpp native/install/prx_decryptor.cpp
+                                    native/fuc_config.cpp native/fdx_config.cpp)
     target_include_directories(test_steamgriddb PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_steamgriddb PRIVATE mhf_stb_image)
+    target_link_libraries(test_steamgriddb PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image)
     if(WIN32)
         target_link_libraries(test_steamgriddb PRIVATE comdlg32 dwmapi bcrypt shell32 ole32)
     endif()
