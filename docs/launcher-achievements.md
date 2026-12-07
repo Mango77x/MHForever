@@ -196,7 +196,9 @@ mhfu_progress_xrefs <plain-EU-executable> --overlays user_data/overlays/ULES0121
 The three EU address candidates are the externally reported hunter block, that block plus quest
 bitmap offset, and that block plus award bitmap offset. They remain unverified. The tool discovers
 savedata import stubs by NID, then reports candidate direct J/JAL cross-references and adjacent
-LUI+ADDIU/ORI address pairs. It identifies overlay images by header ID, not DATA.BIN file ID.
+LUI+ADDIU/ORI address pairs. Overlay matches use `module=<exact .ovl filename>` (the same
+name as the regional manifest and `prepare.py --award-call-site MODULE ADDRESS`) and a separate
+`overlay_id=<header ID>` field, not the DATA.BIN file ID. Renamed or unsafe module names are rejected.
 It scans executable ELF sections and the full overlay payload as the recompiler does, so overlay
 data can produce false positives. Indirect calls, nonadjacent pairs, GP-relative access, and address
 calculations through pointers are not detected. It does not infer a function entry. Keep results local.

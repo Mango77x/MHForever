@@ -2,8 +2,20 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace mhf::mhfu::research {
+
+// The regional manifest and --award-call-site use the extracted filename,
+// not the numeric overlay header ID. Reject renamed or unsafe module tokens.
+inline bool valid_overlay_module_name(std::string_view filename, std::string_view header_name) {
+    if (filename != header_name || !filename.ends_with(".ovl") || filename.size() <= 4) return false;
+    for (const char c : filename.substr(0, filename.size() - 4)) {
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+    }
+    return true;
+}
 
 // Fixed-address Allegrex code only; these helpers identify syntactic references,
 // not function boundaries, execution, or the meaning of the target.

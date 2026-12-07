@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -46,7 +47,10 @@ using Targets = std::vector<std::uint32_t>;
 
 template <typename Read>
 void scan(const std::string &module, std::uint32_t base, std::uint32_t size,
-          const Imports &imports, const Targets &targets, const Targets &calls, Read read) {
+          const Imports &imports, const Targets &targets, const Targets &calls, Read read,
+          std::optional<std::uint32_t> overlay_id = std::nullopt) {
+    std::string prefix = "module=" + module;
+    if (overlay_id) prefix += " overlay_id=" + std::to_string(*overlay_id);
     if ((base & 3u) || static_cast<std::uint64_t>(base) + size > 0x100000000ull)
         throw std::runtime_error("invalid code range");
     for (std::uint64_t off = 0; off + 4u <= size; off += 4u) {
@@ -54,22 +58,22 @@ void scan(const std::string &module, std::uint32_t base, std::uint32_t size,
         const auto word = read(static_cast<std::uint32_t>(off));
         if (const auto dest = direct_jump_target(pc, word)) {
             if (const auto it = imports.find(*dest); it != imports.end())
-                std::printf("module=%s pc=%08X kind=%s target=%08X import=%s\n",
-                    module.c_str(), pc, (word >> 26) == 3u ? "jal" : "j", *dest, it->second.c_str());
+                std::printf("%s pc=%08X kind=%s target=%08X import=%s\n",
+                    prefix.c_str(), pc, (word >> 26) == 3u ? "jal" : "j", *dest, it->second.c_str());
             else if (std::find(calls.begin(), calls.end(), *dest) != calls.end())
-                std::printf("module=%s pc=%08X kind=%s target=%08X candidate-function\n",
-                    module.c_str(), pc, (word >> 26) == 3u ? "jal" : "j", *dest);
+                std::printf("%s pc=%08X kind=%s target=%08X candidate-function\n",
+                    prefix.c_str(), pc, (word >> 26) == 3u ? "jal" : "j", *dest);
         }
         if (off + 8u <= size) {
             const auto next = read(static_cast<std::uint32_t>(off + 4u));
             const auto address = adjacent_address(word, next);
             if (address && std::find(targets.begin(), targets.end(), *address) != targets.end())
-                std::printf("module=%s pc=%08X kind=address-pair target=%08X\n",
-                    module.c_str(), pc, *address);
+                std::printf("%s pc=%08X kind=address-pair target=%08X\n",
+                    prefix.c_str(), pc, *address);
             const auto access = adjacent_memory_reference(word, next);
             if (access && std::find(targets.begin(), targets.end(), access->address) != targets.end())
-                std::printf("module=%s pc=%08X kind=%s target=%08X lui_pc=%08X\n",
-                    module.c_str(), pc + 4u, access->store ? "absolute-store" : "absolute-load", access->address, pc);
+                std::printf("%s pc=%08X kind=%s target=%08X lui_pc=%08X\n",
+                    prefix.c_str(), pc + 4u, access->store ? "absolute-store" : "absolute-load", access->address, pc);
         }
     }
 }
@@ -141,10 +145,13 @@ int main(int argc, char **argv) {
                     throw std::runtime_error("malformed overlay");
                 // Same range as the recompiler: constructors may follow data.
                 // This includes data, so matches are candidates, not disassembly.
-                const std::string label = "overlay-" + std::to_string(header->overlay_id);
+                const std::string label = path.filename().string();
+                if (!valid_overlay_module_name(label, header->name))
+                    throw std::runtime_error("overlay filename does not match a valid header module name");
                 const auto begin = static_cast<std::uint32_t>(header->kSize);
                 scan(label, header->load_address + begin, static_cast<std::uint32_t>(bytes.size() - begin),
-                    imports, targets, calls, [&](std::uint32_t off) { return read_le32(bytes, begin + off); });
+                    imports, targets, calls, [&](std::uint32_t off) { return read_le32(bytes, begin + off); },
+                    header->overlay_id);
             }
         }
         return 0;
