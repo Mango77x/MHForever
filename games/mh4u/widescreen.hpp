@@ -35,6 +35,7 @@ public:
     // Widens the view to `aspect` (width over height); nothing when it is the 3DS's own.
     static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, ctr::Pica& pica, float aspect, const Addresses& at) {
         memory_ = &memory;
+        camera_system_ = at.camera;
         pica.set_vertex_patch(&narrower_layouts);
         factor_ = kNative / aspect;
         originals_[0] = code.replace(at.cameras[0], &projection<0>);
@@ -45,7 +46,6 @@ public:
 private:
     // The cameras' getProjMatrix (addresses.hpp; USA 1.3.0: 0x00c46380, 0x002535f8, 0x0032e338) returns the matrix by
     // value: the result's address in r0, the camera in r1.
-    static constexpr std::uint32_t kCameraSystem = 0x01057294; // sCamera's instance: 8 viewports of 0x1a8 bytes at +0x18
 
     // A draw of the top screen's layouts: their projection's 1/200 across and 1/120 down.
     static void narrower_layouts(std::array<ctr::Pica::Vec4, 96>& floats) {
@@ -79,7 +79,7 @@ private:
     // The touch screen has a camera of its own (viewport 7), which keeps its shape.
     static bool on_bottom_screen(std::uint32_t camera) {
         try {
-            const std::uint32_t system = memory_->read32(kCameraSystem);
+            const std::uint32_t system = memory_->read32(camera_system_); // sCamera: 8 viewports of 0x1a8 bytes at +0x18
             if (system == 0) return false;
             for (std::uint32_t i = 0; i < 8; ++i) {
                 const std::uint32_t viewport = system + 0x18 + i * 0x1a8;
@@ -91,6 +91,7 @@ private:
     }
 
     static inline ctr::GuestMemory* memory_{};
+    static inline std::uint32_t camera_system_{};
     static inline float factor_{1.0f};
     static inline std::array<ctr::recomp::Code, 3> originals_{};
 };

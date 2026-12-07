@@ -8,6 +8,7 @@
 // 1.3.0. Its notes also report a race when a quest starts above 60 fps, from Azahar's asynchronous file reads; it never
 // showed with reads done in place, as this runtime does them.
 
+#include "addresses.hpp"
 #include "guest_memory.hpp"
 
 #include <cstdint>
@@ -18,9 +19,9 @@ namespace mhf::mh4u {
 struct FrameRate {
     float cap = 60.0f;
 
-    void apply(ctr::GuestMemory& memory) const {
+    void apply(ctr::GuestMemory& memory, const Addresses& at) const {
         try {
-            const std::uint32_t main = memory.read32(kMainPointer);
+            const std::uint32_t main = memory.read32(at.main); // sMhMain's instance
             if (main == 0) return;
             std::uint32_t bits = 0;
             std::memcpy(&bits, &cap, 4);
@@ -29,7 +30,6 @@ struct FrameRate {
         }
     }
 
-    static constexpr std::uint32_t kMainPointer = 0x0105718c; // sMhMain's instance, EU and USA 1.0 (USA 1.3.0: 0x01057194)
     static constexpr std::uint32_t kCap = 0x30;               // f32: the limiter's cap, in frames a second
 };
 

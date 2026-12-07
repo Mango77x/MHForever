@@ -1652,6 +1652,8 @@ int main(int argc, char **argv) {
         CHECK(!unknown.game && unknown.error.find("0004000000030000") != std::string::npos);
         const auto usa = l.add_game(cartridge("usa.3ds", 0x0004000000126300ull), {});
         CHECK(usa.game && (*usa.game)["discId"].as_string() == "CTR-P-BFGE" && (*usa.game)["supported"].as_bool());
+        const auto japan = l.add_game(cartridge("4g.cci", 0x000400000011D700ull), {}); // Monster Hunter 4G
+        CHECK(japan.game && (*japan.game)["discId"].as_string() == "CTR-P-BFGJ" && (*japan.game)["supported"].as_bool());
         const fs::path image = cartridge("mh4u.cci", 0x0004000000126100ull);
         const auto europe = l.add_game(image, {});
         CHECK(europe.game && (*europe.game)["discId"].as_string() == "CTR-P-BFGP" && (*europe.game)["supported"].as_bool());

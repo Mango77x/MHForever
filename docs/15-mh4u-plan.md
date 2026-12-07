@@ -10,7 +10,8 @@ Tags: **[verified]** checked on this date; **[to check]** expected but not yet s
 ## 1. Scope
 
 - **Versions**: 1.0 of Europe (CTR-P-BFGP, 0004000000126100) first, then USA (CTR-P-BFGE, 0004000000126300). Both are
-  what a cartridge holds. The 1.1 update is a separate title; supporting it, as an option the player adds, comes after
+  what a cartridge holds. The Japanese Monster Hunter 4G (CTR-P-BFGJ, 000400000011D700) followed, from its Rev 1
+  cartridge (§8). The 1.1 update is a separate title; supporting it, as an option the player adds, comes after
   1.0 is complete (§8).
 - **Input**: a decrypted cartridge image (`.cci`/`.3ds`, NCSD), as Citra, Azahar and the other 3DS ports ask. The
   installer refuses encrypted images; we never ship or ask for keys.
@@ -52,7 +53,7 @@ platforms/3ds/
   runtime/    memory map, kernel (SVCs, threads, sync, memory, timers), service manager and the HLE services
   gpu/        PICA200 command lists, vertex shader translation, fragment combiners (TEV)
   frontend/   OpenGL 3.3 backend, the two screens' layouts, touch, dialogs
-games/mh4u/   regions (CTR-P-BFGP, CTR-P-BFGE), symbols, hooks, enhancements, tests
+games/mh4u/   regions (CTR-P-BFGP, CTR-P-BFGE, CTR-P-BFGJ), symbols, hooks, enhancements, tests
 ```
 
 From `core/` unchanged: the SDL3 host, key and pad bindings, the overlay menu, rooms (`core/net/room.hpp`), the
@@ -318,7 +319,21 @@ Done at M7, when there is a program to launch, and in this order:
 
 The 1.1 update as an option: the player adds their own update `.cia` in Game settings; it is recompiled as one more
 version (like a region), with its RomFS files layered over the cartridge's. Whether 1.0 and 1.1 can play together is
-[to check]; if not, rooms are kept apart by version. Then Japanese MH4G, and Generations.
+[to check]; if not, rooms are kept apart by version. Then Generations.
+
+**Monster Hunter 4G** (Japan, CTR-P-BFGJ, title 000400000011D700) *plays since 2026-12-07* in developer builds, from
+the second print of the cartridge (Rev 1: ExHeader remaster version 1; its executable is 16,072,704 bytes, 4 Ultimate's
+16,261,120). 3dsrecomp made its library as for the other two (42,659 functions, 0 differing from the executable; 19
+minutes with Clang). On a Japanese cartridge the runtime answers as a Japanese console (cfg's region, language and
+country, frd's region), and the game shows its Japanese keyboard at character creation. games/mh4u's enhancements
+need 4G's own addresses (`addresses.hpp`): its functions were found by class and slot in its tables of virtual
+functions (each class's record in the executable holds its name; getDTI is slot 5) and match the European ones
+instruction for instruction; its data through the virtual functions that load it, then checked in memory at run time
+against the European instances (`MHF_MEMDUMP`). 4G has fewer singletons than 4 Ultimate, so its pointers sit closer
+together, and the first guess that kept the European distances between them was wrong for three of them: the memory
+check is what settles them. Checked headless: character creation, widescreen (the 2D layouts keep their shape), the top
+screen drawn once (render settings word as in the European run; 131 -> 187 fps there). Not checked: the quest HUD
+(needs a quest), 120 fps, the filters in play, the release archives (one more library, about 115 MB, as for the USA).
 
 ## 9. Risks
 
