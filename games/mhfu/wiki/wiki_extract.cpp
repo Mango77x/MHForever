@@ -1065,7 +1065,8 @@ private:
         Note note{trim(header.substr(0, colon)), colon == std::string_view::npos ? "" : trim(header.substr(colon + colon_size)), {}};
         for (const char c : trim(s.substr(close + close_size))) {
             if (c == '\n') {
-                if (!note.text.empty() && note.text.back() != ' ') note.text += ' ';
+                // Japanese has no spaces between words: its lines are joined as they are.
+                if (!ja && !note.text.empty() && note.text.back() != ' ') note.text += ' ';
             } else if (c != ' ' || (!note.text.empty() && note.text.back() != ' ')) {
                 note.text += c;
             }

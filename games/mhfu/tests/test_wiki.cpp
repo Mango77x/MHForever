@@ -477,7 +477,8 @@ int main() {
                                                                   "\"notes\":[{\"en\":\"A pink wyvern.\"}]}") != std::string::npos);
     }
     // The Japanese text: no spaces (a full name starts with the first list's name), the note's header in full-width
-    // brackets and colon, "NO DATA" in full-width letters, and the ids that are not monsters named (and left out).
+    // brackets and colon and its lines joined without spaces, "NO DATA" in full-width letters, and the ids that are not
+    // monsters named (and left out).
     {
         const std::string lb = "\xE3\x80\x90", rb = "\xE3\x80\x91", colon = "\xEF\xBC\x9A";
         auto tables = text_tables("Potion");
@@ -485,7 +486,7 @@ int main() {
         tables[0][104] = "Rathian";
         tables[0][113] = "Elder"; // id 10: named, not a monster
         tables[0][194] = "RathianSub";
-        tables[0][700] = lb + "RathianSub" + colon + "Wyvern" + rb + "\nA wyvern.";
+        tables[0][700] = lb + "RathianSub" + colon + "Wyvern" + rb + "\nA wy\nvern."; // its lines joined as they are
         const auto named = make_text(tables);
         Input only_text = input;
         only_text.file = [&](std::uint32_t file) { return file == 15 ? named : std::vector<std::uint8_t>{}; };

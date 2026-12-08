@@ -198,8 +198,10 @@ is not in the table: a piece with it counts the chest's points once more. Each t
 
 The game has no armor sets: it lists each piece on its own. The launcher makes them: the pieces of one rarity with the
 same five resistances (the pieces of a set share them), and when that leaves several pieces for one part, the pieces
-whose names start alike, the n-th piece of each part (by number) making the n-th set. A set's name is the words most
-of its pieces' names have. A set's page adds up its pieces (defense, resistances, price, the first recipe of each) and
+whose names start alike (their first two characters in the Japanese text), the n-th piece of each part (by number)
+making the n-th set. A set's name is the words most of its pieces' names have; in the Japanese text, which has no
+spaces, the longest start most of them share, up to a bracket ("夜叉【御面】": "夜叉"), and the grade they end with
+("レウスヘルムＳ": "レウスＳ"). The game's text in boxes is joined in one line, without spaces in Japanese. A set's page adds up its pieces (defense, resistances, price, the first recipe of each) and
 its skill points, with the skills they give; a decoration's page shows its skill points and what the trees give.
 
 ## Quest pages
