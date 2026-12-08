@@ -4,6 +4,7 @@
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--scale N] [--fullscreen]
 //             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box]
+//             [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
 //             [--mouse-camera [--mouse-camera-speed 25-300]]
@@ -20,6 +21,9 @@
 
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
+#include "data_bin.hpp"
+#include "wiki_extract.hpp"
+#include "texture_images.hpp"
 #include "texture_pack.hpp"
 #include "mhf/psp/abi.hpp"
 #include "mhf/psp/frame_dump.hpp"
@@ -44,6 +48,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 
 #if defined(MHF_HAS_FRONTEND)
@@ -55,8 +60,10 @@
 #include <cstring>
 #include <exception>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -970,6 +977,132 @@ std::string window_title(const std::filesystem::path &disc_image) {
     return "MHForever - " + title;
 }
 
+// --extract-wiki: the game wiki's data from the player's own copy (games/mhfu/wiki, docs/17-wiki.md), written to `out`
+// for the launcher. Runs before anything else starts and exits: no window, no game.
+int extract_wiki(const std::filesystem::path &iso_path, const std::string &exe_path, const std::filesystem::path &out) {
+    namespace wiki = mhf::mhfu::wiki;
+    wiki::Layout layout;
+    layout.items = region::mh_wiki_items;
+    layout.blade_weapons = region::mh_wiki_blade_weapons;
+    layout.gun_weapons = region::mh_wiki_gun_weapons;
+    layout.weapon_model_classes = region::mh_wiki_weapon_model_classes;
+    layout.attack_multipliers = region::mh_wiki_attack_multipliers;
+    layout.sharpness_bars = region::mh_wiki_sharpness_bars;
+    layout.blade_descriptions = region::mh_wiki_blade_descriptions;
+    layout.gun_descriptions = region::mh_wiki_gun_descriptions;
+    layout.armor = region::mh_wiki_armor;
+    layout.armor_descriptions = region::mh_wiki_armor_descriptions;
+    layout.decorations = region::mh_wiki_decorations;
+    layout.skill_activations = region::mh_wiki_skill_activations;
+    layout.create_recipes = {region::mh_wiki_recipes_head,  region::mh_wiki_recipes_chest, region::mh_wiki_recipes_arms,
+                             region::mh_wiki_recipes_waist, region::mh_wiki_recipes_legs,  region::mh_wiki_recipes_blade,
+                             region::mh_wiki_recipes_gun};
+    layout.decoration_recipes = region::mh_wiki_decoration_recipes;
+    layout.weapon_upgrades = region::mh_wiki_weapon_upgrades;
+    layout.combo_list = region::mh_wiki_combo_list;
+    layout.combo_index = region::mh_wiki_combo_index;
+    layout.combo_records = region::mh_wiki_combo_records;
+    layout.combo_rates = region::mh_wiki_combo_rates;
+    layout.item_icon_colors = region::mh_wiki_item_icon_colors;
+    layout.sprites = region::mh_wiki_sprites;
+    layout.weapon_class_sprites = region::mh_wiki_weapon_class_sprites;
+    layout.item_icon_sprites = region::mh_wiki_item_icon_sprites;
+    layout.rarity_colors = region::mh_wiki_rarity_colors;
+    layout.rarity_palette = region::mh_wiki_rarity_palette;
+    if (region::mh_wiki_lobby_overlay_file && region::mh_wiki_lobby_overlay_address)
+        layout.lobby_overlay = wiki::Layout::Overlay{*region::mh_wiki_lobby_overlay_file, *region::mh_wiki_lobby_overlay_address};
+    if (region::mh_wiki_farm_overlay_file && region::mh_wiki_farm_overlay_address)
+        layout.farm_overlay = wiki::Layout::Overlay{*region::mh_wiki_farm_overlay_file, *region::mh_wiki_farm_overlay_address};
+    // Each shop's stages: the village store and the Pokke Points shop have 8, the guild store 9, Granny's 5 stocks.
+    for (const auto &[id, lists, count] : {std::tuple{"village", region::mh_wiki_shop_village, 8u},
+                                           {"guild", region::mh_wiki_shop_guild, 9u},
+                                           {"granny", region::mh_wiki_shop_granny, 5u},
+                                           {"pokke_points", region::mh_wiki_shop_pokke_points, 8u}})
+        if (lists) layout.shops.push_back({id, *lists, count});
+    for (const auto table : {region::mh_wiki_farm_mining_1, region::mh_wiki_farm_mining_2, region::mh_wiki_farm_mining_3,
+                             region::mh_wiki_farm_mining_4, region::mh_wiki_farm_mining_5, region::mh_wiki_farm_mining_6})
+        if (table) layout.farm_mining.push_back(*table);
+    for (const auto table : {region::mh_wiki_farm_bugs_1, region::mh_wiki_farm_bugs_2, region::mh_wiki_farm_bugs_3,
+                             region::mh_wiki_farm_bugs_4, region::mh_wiki_farm_bugs_5})
+        if (table) layout.farm_bugs.push_back(*table);
+    layout.farm_fishing = region::mh_wiki_farm_fishing;
+    layout.farm_field = region::mh_wiki_farm_field;
+    // The seeds' item ids: Red, Green and Yellow Seed.
+    for (const auto &[seed, table] : {std::pair{std::uint16_t{194}, region::mh_wiki_farm_seed_red},
+                                      {std::uint16_t{195}, region::mh_wiki_farm_seed_green},
+                                      {std::uint16_t{196}, region::mh_wiki_farm_seed_yellow}})
+        if (table) layout.farm_seeds.push_back({seed, *table});
+    layout.farm_trenya = region::mh_wiki_farm_trenya;
+    layout.drop_rows = region::mh_wiki_drop_rows;
+    layout.carve_lists = region::mh_wiki_carve_lists;
+    layout.carve_list_count = region::mh_wiki_carve_list_count.value_or(0);
+    layout.reward_lists = region::mh_wiki_reward_lists;
+    layout.reward_list_count = region::mh_wiki_reward_list_count.value_or(0);
+    layout.reward_descriptors = region::mh_wiki_reward_descriptors;
+    layout.capture_draws = region::mh_wiki_capture_draws;
+    layout.break_draws = region::mh_wiki_break_draws;
+    for (const auto &[language, file] : {std::pair{"en", region::mh_wiki_text_en}, {"fr", region::mh_wiki_text_fr},
+                                         {"de", region::mh_wiki_text_de}, {"it", region::mh_wiki_text_it},
+                                         {"es", region::mh_wiki_text_es}})
+        if (file) layout.texts.push_back({language, *file});
+    layout.quest_files_first = region::mh_wiki_quest_files_first;
+    layout.quest_files_last = region::mh_wiki_quest_files_last;
+    layout.quest_data_first = region::mh_wiki_quest_data_first;
+    layout.quest_data_last = region::mh_wiki_quest_data_last;
+    layout.quest_key = region::mh_wiki_quest_key;
+    layout.item_icon_file = region::mh_wiki_item_icon_file;
+    // A quest's text blocks: a Japanese slot (unused in the Western releases), then English, German, French, Spanish
+    // and Italian.
+    layout.quest_languages = {"", "en", "de", "fr", "es", "it"};
+    if (layout.texts.empty()) {
+        std::fprintf(stderr, "[mhfu] --extract-wiki: the wiki is not mapped for this release\n");
+        return 3;
+    }
+    try {
+        std::ifstream file(exe_path, std::ios::binary | std::ios::ate);
+        if (!file || file.tellg() <= 0 || file.tellg() > 64 * 1024 * 1024) throw std::runtime_error("cannot read the executable");
+        std::vector<std::uint8_t> exe(static_cast<std::size_t>(file.tellg()));
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char *>(exe.data()), static_cast<std::streamsize>(exe.size())))
+            throw std::runtime_error("cannot read the executable");
+        const auto tables = mhf::mhfu::find_substitution_table_candidates(exe);
+        const wiki::ElfImage image(std::move(exe));
+        mhf::psp::IsoImage iso(iso_path);
+        const auto entry = iso.find("/PSP_GAME/USRDIR/DATA.BIN");
+        if (!entry) throw std::runtime_error("DATA.BIN is not on the disc");
+        const auto data = mhf::mhfu::DataBin::open(
+            [&](std::uint64_t offset, std::size_t size) { return iso.read_file(*entry, offset, size); }, entry->size,
+            tables);
+        if (!data) throw std::runtime_error("DATA.BIN could not be opened");
+        wiki::Input input;
+        input.disc_id = disc_product_code(iso_path);
+        input.encode_png = [](std::uint32_t width, std::uint32_t height, std::span<const std::uint32_t> rgba) {
+            return mhf::psp::textures::encode_png(width, height, rgba.data());
+        };
+        input.read = [&](std::uint32_t address, std::span<std::uint8_t> bytes) { return image.read(address, bytes); };
+        input.file = [&](std::uint32_t id) {
+            if (id >= data->files().size() || data->files()[id].size > 16u * 1024 * 1024) return std::vector<std::uint8_t>{};
+            return data->read(id);
+        };
+        const auto result = wiki::extract(input, layout);
+        std::error_code ec;
+        std::filesystem::create_directories(out.parent_path(), ec);
+        auto partial = out;
+        partial += ".part";
+        {
+            std::ofstream o(partial, std::ios::binary | std::ios::trunc);
+            o.write(result.json.data(), static_cast<std::streamsize>(result.json.size()));
+            if (!o) throw std::runtime_error("cannot write " + partial.string());
+        }
+        std::filesystem::rename(partial, out); // all or nothing: the launcher never reads a half-written file
+        std::fprintf(stderr, "[mhfu] wiki: %s -> %s\n", result.summary.c_str(), out.string().c_str());
+        return 0;
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "[mhfu] --extract-wiki failed: %s\n", e.what());
+        return 1;
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1009,6 +1142,7 @@ int main(int argc, char **argv) {
     std::string friends_file, friend_actions_file; // --friends-file, --friend-actions-file: friends in the Online tab
     std::string adhoc_nick;            // --adhoc-nick: the name other players see online (default: --name)
     std::vector<ScriptedPress> script;
+    std::string wiki_out;       // --extract-wiki <file>
     bool language_pick = false; // --language was given: the game screen that confirms it is answered by one press
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -1089,6 +1223,7 @@ int main(int argc, char **argv) {
         else if (a == "--name" && i + 1 < argc) options.osk_default_text = argv[++i]; // text typed into keyboards
         else if (a == "--font" && i + 1 < argc) options.custom_font = argv[++i]; // a font file of the player's
         else if (a == "--auto-dialogs") auto_dialogs = true; // system dialogs answer at once even in a window
+        else if (a == "--extract-wiki" && i + 1 < argc) wiki_out = argv[++i]; // the wiki's data, then exit
         else {
             std::fprintf(stderr, "usage: %s --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]\n",
                          argv[0]);
@@ -1099,6 +1234,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "error: --iso and --exe are required\n");
         return 2;
     }
+    if (!wiki_out.empty()) return extract_wiki(options.disc_image, exe, mhf::psp::textures::from_utf8(wiki_out));
     if constexpr (!kTrueWeaponValuesMapped) {
         if (true_weapon_values) {
             std::fprintf(stderr, "[mhfu] --true-weapon-values: not mapped for this release, ignored\n");

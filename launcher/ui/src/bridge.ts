@@ -197,7 +197,92 @@ export type LauncherEvent =
   | { type: 'updateFailed'; message: string }
   | { type: 'texturePackProgress'; progress: number; file: string }
   | { type: 'texturePackDone' }
-  | { type: 'texturePackFailed'; message: string };
+  | { type: 'texturePackFailed'; message: string }
+  | { type: 'wiki'; game: string; status: 'ready' | 'failed' | 'unavailable'; message?: string };
+
+// The game wiki (docs/17-wiki.md): read from the player's copy by the game program, laid out as
+// games/mhfu/wiki/wiki_extract.cpp writes it. Texts are per language ({en: ..., fr: ...}).
+export type WikiText = Record<string, string>;
+export type WikiElement = { type: string; value: number; name: WikiText };
+export type WikiMaterial = { item: number; quantity: number };
+export type WikiSkillPoints = { tree: number; points: number };
+export interface WikiData {
+  schema: number;
+  game: string;
+  disc: string;
+  languages: string[];
+  // icon, iconColor: the game's; iconSprite: the item's square in itemIcons.sheet (none when the icons could not be read).
+  // type: 1 an item used in the field, 2 ammunition, 4 a coating, 0 the others.
+  items?: { id: number; name: WikiText; description: WikiText; rarity: number; maxCarry: number; type?: number; icon: number; iconColor: number; buy: number; sell: number; iconSprite?: number }[];
+  // The item icons as the game draws them: `count` squares of `size` pixels, `columns` a row, in one PNG (a data: URL).
+  itemIcons?: { size: number; columns: number; count: number; sheet: string };
+  // upgradeFrom, upgradeInto: weapon ids of the same kind (blade or gun), possibly of another class. iconSprite: the
+  // weapon's square in weaponIcons.sheet (its class's icon in its rarity's colour).
+  weapons?: {
+    uid: string; id: number; kind: 'blade' | 'gun'; class: number; className: WikiText; name: WikiText; description?: WikiText; rarity: number;
+    attack: number; affinity: number; defense?: number; slots: number; price: number; element: WikiElement | null; status: WikiElement | null;
+    upgradeFrom?: number[]; upgradeInto?: number[]; upgradeMaterials?: WikiMaterial[]; create?: WikiMaterial[][]; iconSprite?: number;
+  }[];
+  // The game's colour of each rarity ('#rrggbb', by rarity - 1), and the weapon icons in them: a row per class, a column
+  // per rarity.
+  rarityColors?: string[];
+  weaponIcons?: { size: number; columns: number; count: number; sheet: string };
+  // A piece's skills: points per skill tree. create: its recipes (lists of materials).
+  armor?: {
+    uid: string; id: number; slot: string; name: WikiText; description?: WikiText; male: boolean; female: boolean;
+    blademaster: boolean; gunner: boolean; rarity: number; defense: number; slots: number; price: number;
+    resistances: Record<string, number>; skills: WikiSkillPoints[]; create?: WikiMaterial[][];
+  }[];
+  // Schema 10: the skills a tree's total gives, from the most points to the fewest (+20 to -20).
+  skillTrees?: { id: number; name: WikiText; skills?: { points: number; skill: number }[] }[];
+  skills?: { id: number; name: WikiText }[];
+  decorations?: { item: number; slots: number; skills: WikiSkillPoints[]; materials?: WikiMaterial[] }[];
+  combinations?: { number: number; a: number; b: number; result?: number; rate?: number }[];
+  // Schema 4. Each shop's stock per stage of the player's progress (Granny's: one of five a day), item ids.
+  shops?: { id: 'village' | 'guild' | 'granny' | 'pokke_points' | string; stock: number[][] }[];
+  // The Pokke Farm: the Mining Point and the Insect Thicket per stage of progress, the fishing pier, the fields (any
+  // harvest, then per planted seed) and Trenya's boat (per destination, per kind of trip).
+  farm?: {
+    mining?: number[][];
+    bugs?: number[][];
+    fishing?: number[];
+    fields?: { any?: number[]; seeds: { seed: number; items: number[] }[] };
+    trenya?: number[][][];
+  };
+  // Monster drops: per monster, lists per quest column (null: none). Carves are [item, percent]; capture and part
+  // break rewards [item, percent, quantity]. A column is 0 the first Guild quests, 1 low rank, 2 high rank,
+  // 3 treasure, 4 training, 5 G rank (carves have a 7th, for some quests).
+  monsterDrops?: {
+    monster: number;
+    carve?: (number[][] | null)[];
+    tail?: (number[][] | null)[];
+    shiny?: (number[][] | null)[];
+    rewards?: { capture?: boolean; part?: number; lists: (number[][] | null)[] }[];
+  }[];
+  // A capture's and a part break's reward slots: each its chance out of 32, the draws stop at the first miss.
+  captureDraws?: number[];
+  breakDraws?: number[];
+  // Each quest's rewards ([item, percent, quantity]) and column.
+  questRewards?: { id: number; column: number; lists: { additional: boolean; items: number[][] }[] }[];
+  // Gathering in quests: per map and rank, what its gathering points can give.
+  gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g'; items: number[] }[];
+  // A monster's class and the game's notes on it (the gallery's), when it has some.
+  // The monster icons (36-pixel cells, `columns` a row; `unknown` is the question mark) and each monster's cell.
+  monsterIcons?: { size: number; columns: number; unknown: number; sheet: string };
+  monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number }[];
+  // A quest's text per language: its name, goal, failure conditions, description, main monsters (two lines) and client.
+  quests?: {
+    id: number; file: number; level: number; fee: number; reward: number; minutes: number; map: number; mapName?: WikiText;
+    target?: { kind: 'monster' | 'item'; id: number; count: number };
+    text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string }>;
+  }[];
+  // Each quest's large monsters.
+  questMonsters?: { id: number; monsters: number[] }[];
+}
+export type WikiReply =
+  | { status: 'ready'; wiki: WikiData }
+  | { status: 'building' }
+  | { status: 'unavailable' | 'failed'; message: string };
 
 // A newer release of MHForever on GitHub.
 export interface UpdateInfo {
@@ -237,6 +322,9 @@ type Native = {
   mhf_textFont(mode: 'choose' | 'default'): Promise<{ picked?: boolean; error?: string; state: State }>;
   // Freedom DX: asks for the FDXDAT folder of the player's download and copies it into the copy's saves.
   mhf_fdxData(): Promise<{ picked?: boolean; error?: string; state: State }>;
+  // The wiki of the chosen copy of a game: 'building' starts reading it from the copy (a 'wiki' event says when it is done).
+  mhf_getWiki(gameId: string): Promise<WikiReply>;
+  mhf_rebuildWiki(gameId: string): Promise<WikiReply>; // reads it again from the copy
 };
 
 const listeners = new Set<(e: LauncherEvent) => void>();
@@ -355,6 +443,8 @@ function simulated(): Native {
     async mhf_setGameFriends() { return true; },
     async mhf_scanSaves() { return { picked: true, found: [{ folder: 'ULES01213', title: 'Game Data', exists: true }], note: '' }; },
     async mhf_importSaves() { return { imported: 1, backup: 'C:\\Users\\Hunter\\Documents\\MHForever\\saves\\ULES01213\\backups\\20261022-170000', error: '' }; },
+    async mhf_getWiki() { return { status: 'unavailable', message: 'The wiki is read from your copy by the desktop launcher.' }; },
+    async mhf_rebuildWiki() { return { status: 'unavailable', message: 'The wiki is read from your copy by the desktop launcher.' }; },
     async mhf_probeServer(server) { await new Promise((r) => setTimeout(r, 300 + Math.random() * 700)); return server.includes('nowhere') ? null : 20 + Math.round(Math.random() * 250); },
     async mhf_updateInfo() { return { version: '0.7.0', page: 'https://github.com/Mango77x/MHForever/releases', size: 73_000_000 }; },
     async mhf_installUpdate() {

@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -123,6 +124,83 @@ void on_set_pseudonym(const char *id, const Json &args) {
     reply(id, g_app.launcher->state());
 }
 
+// The game wiki (docs/17-wiki.md). The game program reads it from the player's copy in the background, once per copy
+// (and again when a launcher reads a newer layout); the UI asks for it and hears when it is ready.
+std::atomic<bool> g_wiki_running{false};
+std::thread g_wiki_worker;
+
+void start_wiki(const std::string &game) {
+    if (g_wiki_running.exchange(true)) return;
+    if (g_wiki_worker.joinable()) g_wiki_worker.join();
+    g_wiki_worker = std::thread([game] {
+        const auto plan = g_app.launcher->plan_wiki(game);
+        Json e;
+        e["type"] = "wiki";
+        e["game"] = game;
+        if (!plan.launch.error.empty()) {
+            e["status"] = "unavailable";
+            e["message"] = plan.launch.error;
+        } else {
+            std::string error;
+            auto process = platform::Process::start(plan.launch.program, plan.launch.args, plan.launch.cwd,
+                                                    plan.launch.log, error);
+            const int code = process ? process->wait() : -1;
+            if (code == 0 && Launcher::wiki_current(plan.file)) {
+                e["status"] = "ready";
+            } else if (code == 3) {
+                e["status"] = "unavailable";
+                e["message"] = "The wiki is not available for this release yet.";
+            } else {
+                e["status"] = "failed";
+                e["message"] = process ? "The wiki could not be read from your copy (details in " +
+                                             platform::to_utf8(plan.launch.log) + ")."
+                                       : error;
+            }
+        }
+        g_wiki_running = false;
+        g_app.emit(e);
+    });
+}
+
+// mhf_getWiki(game): {status: "ready", wiki: {...}} when the file is there, else {status: "building"} and the work
+// starts; its end comes as a "wiki" event.
+void on_get_wiki(const char *id, const Json &args) {
+    const std::string game = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
+    const fs::path file = g_app.launcher->wiki_file(game);
+    Json r;
+    if (file.empty()) {
+        r["status"] = "unavailable";
+        r["message"] = "This game has no wiki yet.";
+        reply(id, r);
+        return;
+    }
+    if (!g_wiki_running && Launcher::wiki_current(file)) {
+        std::ifstream in(file, std::ios::binary);
+        std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        // The file is already JSON: it goes to the page as it is, without being parsed here.
+        webview_return(g_app.view, id, 0, ("{\"status\":\"ready\",\"wiki\":" + content + "}").c_str());
+        return;
+    }
+    start_wiki(game);
+    r["status"] = "building";
+    reply(id, r);
+}
+
+// mhf_rebuildWiki(game): reads it again from the copy.
+void on_rebuild_wiki(const char *id, const Json &args) {
+    const std::string game = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
+    Json r;
+    if (g_wiki_running) {
+        r["status"] = "building";
+    } else {
+        std::error_code ec;
+        if (const auto file = g_app.launcher->wiki_file(game); !file.empty()) fs::remove(file, ec);
+        start_wiki(game);
+        r["status"] = "building";
+    }
+    reply(id, r);
+}
+
 void on_add_game(const char *id, const Json &) {
     Json r;
     if (g_app.busy) {
@@ -156,6 +234,8 @@ void on_add_game(const char *id, const Json &) {
         if (result.game) {
             e["type"] = "verified";
             e["game"] = *result.game;
+            // The wiki is read from the copy now, so that it is there the first time the player opens it.
+            if ((*result.game)["supported"].as_bool()) start_wiki((*result.game)["id"].as_string());
         } else {
             e["type"] = "verifyFailed";
             e["message"] = result.error;
@@ -667,12 +747,15 @@ int main(int argc, char **argv) {
     bind("mhf_setFriends", on_set_friends);
     bind("mhf_setGameFriends", on_set_game_friends);
     bind("mhf_probeServer", on_probe_server);
+    bind("mhf_getWiki", on_get_wiki);
+    bind("mhf_rebuildWiki", on_rebuild_wiki);
 
     update::remove_old(platform::install_dir()); // what the last update replaced, now that it is not running
     if (g_app.launcher->state()["settings"]["checkUpdates"].as_bool()) check_for_update();
     webview_set_html(g_app.view, std::string(reinterpret_cast<const char *>(kUiHtml), kUiHtmlSize).c_str());
     webview_run(g_app.view);
     if (g_app.worker.joinable()) g_app.worker.detach(); // a running game keeps going after the launcher closes
+    if (g_wiki_worker.joinable()) g_wiki_worker.detach(); // an extraction under way finishes on its own
     webview_destroy(g_app.view);
     return 0;
 }
