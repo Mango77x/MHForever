@@ -26,9 +26,10 @@ What you need
   Monster Hunter Freedom plays too: the European (ULES00318), North American (ULUS10084) and
   Japanese (Monster Hunter Portable, ULJM05066) releases, and each of them patched with Freedom DX
   (v1.8.6, https://github.com/SilverJolteon/FreedomDX) as its own copy.
+  Monster Hunter Freedom 2 plays too: the European (ULES00851) and North American (ULUS10266) releases.
   Monster Hunter 4 Ultimate (3DS) is a preview: a decrypted, untrimmed .cci (or .3ds) image of your own
-  European cartridge (CTR-P-BFGP), version 1.0 only (not with the 1.1 update installed). Other releases and versions
-  are being worked on. It is offline only, and many things still need checking: reports are very welcome.
+  European (CTR-P-BFGP) or North American (CTR-P-BFGE) cartridge, version 1.0 only (not with the 1.1 update
+  installed). Other releases and versions are being worked on. It is offline only, and many things still need checking: reports are very welcome.
   CSO/ZSO compressed images are not supported. You can add several: choose which one to play in the Library.
 * A controller is optional. Gamepads work out of the box (tested with a PS5 DualSense).
   Keyboard: arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle,
@@ -42,7 +43,7 @@ How to play
 -----------
 1. Extract this folder anywhere you can write to, for example your home folder.
    The programs must keep their execute permission. If your file manager removed it:
-       chmod +x MHForever MHForever-cli app/MHForever-window app/mhfu* app/mhf1* app/mhf_3ds_play \
+       chmod +x MHForever MHForever-cli app/MHForever-window app/mhfu* app/mhf1* app/mhf2* app/mhf_3ds_play \
                 app/lib/webkit/webkit2gtk-4.1/WebKit*
 2. Open MHForever.
 3. Add your .iso. The launcher checks your copy and prepares what it needs from it.
