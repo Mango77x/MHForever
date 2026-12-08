@@ -466,6 +466,12 @@ def programs_folder(release: Path) -> Path:
     return release / "app" if (release / "app").is_dir() else release
 
 
+def windows_cli(release: Path) -> Path:
+    """An unzipped Windows release's CLI: in app/ since 0.14.1, beside the launcher before."""
+    apps = programs_folder(release)
+    return apps / "MHForever-cli.exe" if (apps / "MHForever-cli.exe").is_file() else release / "MHForever-cli.exe"
+
+
 def check_root(release: Path, allowed: set[str]) -> None:
     """With the app/ layout, only the launcher's files (and what the test put there itself) are beside app/."""
     if not (release / "app").is_dir():
@@ -486,7 +492,7 @@ def smoke_windows(cfg: dict, version: str, zip_path: Path, work: Path) -> None:
     x = unzip(zip_path, work / "fresh")
     env = scratch_env(work / "fresh")
     apps = programs_folder(x)
-    cli = apps / "MHForever-cli.exe" if (apps / "MHForever-cli.exe").is_file() else x / "MHForever-cli.exe"
+    cli = windows_cli(x)
     reported = run([str(cli), "--version"], env=env, capture=True).stdout.strip()
     if reported != f"MHForever {version}":
         fail(f"the archive's CLI says {reported!r}")
@@ -526,11 +532,11 @@ def update_windows(version: str, zip_path: Path, work: Path) -> None:
     (x / "memstick" / "PSP" / "SAVEDATA").mkdir(parents=True)
     (x / "memstick" / "PSP" / "SAVEDATA" / "test.bin").write_text("save")
     env["MHF_UPDATE_URL"] = "file:///" + release_json(work / "latest.json", version, zip_path).resolve().as_posix().lstrip("/")
-    r = run([str(x / "MHForever-cli.exe"), "--update"], env=env, capture=True, check=False, timeout=1800)
+    r = run([str(windows_cli(x)), "--update"], env=env, capture=True, check=False, timeout=1800)
     if r.returncode != 0 or f"{version} is installed" not in r.stdout:
         fail(f"the {prev} updater did not install {version}: {r.stdout.strip()} {r.stderr.strip()[-300:]}")
     apps = programs_folder(x)
-    cli = apps / "MHForever-cli.exe" if (apps / "MHForever-cli.exe").is_file() else x / "MHForever-cli.exe"
+    cli = windows_cli(x)
     run([str(cli), "--list"], env=env, capture=True)  # its first start tidies what the update left
     reported = run([str(cli), "--version"], env=env, capture=True).stdout.strip()
     if reported != f"MHForever {version}":
@@ -637,7 +643,7 @@ def cmd_publish(args) -> None:
         prev, old_zip = previous_archive_before(version, "windows-x64.zip")
         x = unzip(old_zip, work / "update")
         env = scratch_env(work / "update")
-        r = run([str(x / "MHForever-cli.exe"), "--update"], env=env, capture=True, check=False, timeout=1800)
+        r = run([str(windows_cli(x)), "--update"], env=env, capture=True, check=False, timeout=1800)
         say(f"{prev} -> GitHub: {r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip()}")
         if f"{version} is installed" not in r.stdout:
             fail("the published release did not install through the previous updater")
