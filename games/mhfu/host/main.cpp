@@ -4,7 +4,7 @@
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--scale N] [--fullscreen]
 //             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box]
-//             [--extract-wiki <file>]
+//             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
 //             [--mouse-camera [--mouse-camera-speed 25-300]]
@@ -53,6 +53,7 @@
 
 #if defined(MHF_HAS_FRONTEND)
 #include "horn_songs.hpp"
+#include "sharpness.hpp"
 #include "psp_frontend.hpp"
 #include "shadow_textures.hpp"
 #endif
@@ -298,6 +299,7 @@ constexpr std::uint8_t kFastSupplyBoxFrames = 2;          // what is left of it:
 
 // Hook on mh_supply_box_update(?, Player*), before the game counts the cooldown down.
 std::atomic<bool> g_fast_supply_box{false}; // the in-game menu turns it on and off while playing
+std::atomic<bool> g_sharpness_gauge{false}; // --sharpness-gauge; the in-game menu turns it on and off while playing
 
 // The game's wait for its draw-done flag (region map mh_draw_wait): it reads the flag in a loop until an interrupt (a
 // finished display list) sets it, which kept a core busy for as long as the drawing took and slowed busy scenes on
@@ -1132,6 +1134,7 @@ int main(int argc, char **argv) {
     bool smithy_layout = false; // --smithy-layout: with Info open, Info on the left and the list with materials on the right
     bool analog_camera = false; // --analog-camera: the right stick turns and tilts the camera by how far it is pushed
     bool horn_songs = false; // --horn-songs: the hunting horn's songs over the quest HUD (enhancement)
+    bool sharpness_gauge = false; // --sharpness-gauge: how much of the sharpness colour is left, on the blade (enhancement)
     std::string horn_songs_place = "next-to-sheet"; // --horn-songs-place: where (overlay/song_panel.hpp, parse_song_spot)
     mhf::host::KeyBindings keyboard; // --keymap: the launcher's keyboard bindings
     mhf::host::PadBindings controller; // --padmap: the launcher's controller bindings
@@ -1189,6 +1192,7 @@ int main(int argc, char **argv) {
         else if (a == "--gathering-indicators") g_gathering.indicators = true;
         else if (a == "--auto-gathering-tools") g_gathering.automatic_tools = true;
         else if (a == "--horn-songs") horn_songs = true; // enhancement
+        else if (a == "--sharpness-gauge") sharpness_gauge = true; // enhancement, off by default
         else if (a == "--horn-songs-place" && i + 1 < argc) horn_songs_place = argv[++i];
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--sfx-volume" && i + 1 < argc) options.sfx_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
@@ -1424,11 +1428,14 @@ int main(int argc, char **argv) {
             // in-game menu turns them on and off, so they are read even while off.
             g_gathering.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
             frontend.offer_songs(horn_songs, mhf::overlay::parse_song_spot(horn_songs_place).value_or(mhf::overlay::SongSpot{}));
+            // The sharpness gauge (sharpness.hpp), read with them; the Game tab turns it on and off.
+            g_sharpness_gauge = sharpness_gauge;
             extra = [&frontend, rt = &runtime, songs = mhf::mhfu::HornSongs{}, read_at = std::uint64_t{0},
                      previous = std::move(extra)]() mutable {
                 if (const std::uint64_t now = rt->now_us(); now - read_at >= 50'000) {
                     read_at = now;
                     frontend.set_song_panel(songs.read(*rt));
+                    frontend.set_sharpness(g_sharpness_gauge ? mhf::mhfu::SharpnessGaugeReader{}.read(*rt) : std::nullopt);
                     auto sprites = g_gathering.sprites(*rt);
                     auto text = sprites.empty() ? g_gathering.hint(*rt) : std::string{};
                     frontend.set_game_hint(std::move(text), std::move(sprites));
@@ -1451,6 +1458,11 @@ int main(int argc, char **argv) {
                                           "Displays attack and element without the game's display multipliers.", false,
                                           g_true_weapon_values ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_true_weapon_values = v != 0; }});
+            }
+            if (mhf::mhfu::SharpnessGaugeReader::mapped()) {
+                frontend.add_game_option({"sharpnessGauge", "Sharpness gauge",
+                                          "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
+                                          g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; }});
             }
             frontend.add_game_option({"fastSupplyBox", "Fast supply box",
                                       "Shortens the delay between items taken from the supply box.",
@@ -1501,6 +1513,7 @@ int main(int argc, char **argv) {
         (void)friend_actions_file;
         (void)horn_songs;
         (void)horn_songs_place;
+        (void)sharpness_gauge;
         if (window) std::fprintf(stderr, "[mhfu] built without the SDL frontend; running headless\n");
         if (extra) runtime.kernel_host_poll(extra);
 #endif

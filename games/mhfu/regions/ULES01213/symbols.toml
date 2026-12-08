@@ -74,6 +74,10 @@ mh_horn_songs           = 0x09C0BC38 # u8[47][4] in game_task.ovl: each song's n
 mh_resource_manager     = 0x09A0B540 # ResourceManager*: the loaded resources by id (the quest text is resource 4)
 mh_quest_message_texts  = 0x089B55A4 # u16 per quest message (the songs' effects first): its text id in the quest text
 mh_cockpit              = 0x089CBBEC # Cockpit*: the quest HUD and its menus (Cockpit_menu_chk: a game menu is open)
+# The sharpness gauge (games/mhfu/host/sharpness.cpp; found 2026-12-07 from the Equipment Details panel and the code
+# that wears the blade). Per weapon class, the class's sharpness bars: 7 s16 each, where each colour ends counted from
+# the bottom; a weapon's u8 at +8 in mh_blademaster_weapons picks its bar.
+mh_sharpness_bars       = 0x0897923C # u32[11]: a pointer per weapon class
 
 # Smithy Info panels (--smithy-browse): functions in lobby_task.ovl the game program calls, (List*): build the
 # Info panel for the item under the list's cursor.
