@@ -7,6 +7,7 @@
 #include "json.hpp"
 #include "steamgriddb.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -88,7 +89,8 @@ public:
     bool should_auto_fetch_art(const std::string &disc_id);
     // Downloads artwork for one copy (`disc_id_filter`) or all copies (""). Never overwrites existing files when `overwrite` is false.
     ArtFetchSummary fetch_game_art(const std::string &disc_id_filter, bool overwrite,
-                                   const ArtFetchProgress &progress = {});
+                                   const ArtFetchProgress &progress = {},
+                                   const std::atomic<bool> *cancel = nullptr);
     // The bindings the player changed in the game's own menu: the game writes them to controls_file() as it goes, and
     // this folds them into the settings (validated like any other change) and removes the file. Called when the launcher
     // starts, before a launch and when the game ends.

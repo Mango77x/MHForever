@@ -44,10 +44,12 @@ struct App {
     webview_t view{};
     std::unique_ptr<Launcher> launcher;
     std::atomic<bool> busy{false}; // a verification or a game session is running
+    std::atomic<bool> shutting_down{false};
     std::thread worker;
 
     // Runs `js` on the UI thread (safe from any thread).
     void eval(std::string js) {
+        if (shutting_down.load()) return;
         auto *payload = new std::string(std::move(js));
         webview_dispatch(
             view,
@@ -57,8 +59,12 @@ struct App {
             },
             payload);
     }
-    void emit(const Json &event) { eval("window.__mhfEvent(" + event.dump() + ")"); }
+    void emit(const Json &event) {
+        if (shutting_down.load()) return;
+        eval("window.__mhfEvent(" + event.dump() + ")");
+    }
     void emit_state() {
+        if (shutting_down.load()) return;
         Json e;
         e["type"] = "state";
         e["state"] = launcher->state();
@@ -120,36 +126,49 @@ void on_get_game_art(const char *id, const Json &args) {
 }
 
 // Background SteamGridDB artwork downloads (never hold g_app.busy, so Play and Settings stay responsive).
+// Joined cleanly on shutdown before webview_destroy() so the worker never touches freed state.
 std::atomic<bool> g_art_fetching{false};
+std::mutex g_art_thread_mutex;
+std::thread g_art_thread;
 
 bool start_art_fetch(const std::string &disc_id, bool overwrite, bool auto_fetch) {
-    if (g_art_fetching.exchange(true)) return false;
-    std::thread([disc_id, overwrite, auto_fetch] {
-        const auto summary = g_app.launcher->fetch_game_art(
-            disc_id, overwrite, [&](const std::string &d, const std::string &title, int done, int total, bool saved_art) {
-                Json p;
-                p["type"] = "artFetchProgress";
-                p["discId"] = d;
-                p["title"] = title;
-                p["done"] = done;
-                p["total"] = total;
-                g_app.emit(p);
-                if (saved_art) g_app.emit_state();
-            });
-        g_art_fetching = false;
-        g_app.emit_state();
-        Json done;
-        done["type"] = "artFetchDone";
-        done["covers"] = summary.covers_updated;
-        done["banners"] = summary.banners_updated;
-        done["skipped"] = summary.skipped_existing;
-        done["autoFetch"] = auto_fetch;
-        if (!summary.error.empty()) {
-            done["error"] = summary.error;
-            done["errorCode"] = mhf::launcher::steamgriddb::error_code_name(summary.error_code);
-        }
-        g_app.emit(done);
-    }).detach();
+    std::thread previous;
+    {
+        std::lock_guard lock(g_art_thread_mutex);
+        if (g_app.shutting_down.load() || g_art_fetching.exchange(true)) return false;
+        previous = std::move(g_art_thread);
+        g_art_thread = std::thread([disc_id, overwrite, auto_fetch] {
+            const auto summary = g_app.launcher->fetch_game_art(
+                disc_id, overwrite,
+                [&](const std::string &d, const std::string &title, int done, int total, bool saved_art) {
+                    if (g_app.shutting_down.load()) return;
+                    Json p;
+                    p["type"] = "artFetchProgress";
+                    p["discId"] = d;
+                    p["title"] = title;
+                    p["done"] = done;
+                    p["total"] = total;
+                    g_app.emit(p);
+                    if (saved_art) g_app.emit_state();
+                },
+                &g_app.shutting_down);
+            g_art_fetching = false;
+            if (g_app.shutting_down.load()) return;
+            g_app.emit_state();
+            Json done;
+            done["type"] = "artFetchDone";
+            done["covers"] = summary.covers_updated;
+            done["banners"] = summary.banners_updated;
+            done["skipped"] = summary.skipped_existing;
+            done["autoFetch"] = auto_fetch;
+            if (!summary.error.empty()) {
+                done["error"] = summary.error;
+                done["errorCode"] = mhf::launcher::steamgriddb::error_code_name(summary.error_code);
+            }
+            g_app.emit(done);
+        });
+    }
+    if (previous.joinable()) previous.join();
     return true;
 }
 
@@ -299,7 +318,7 @@ void on_add_game(const char *id, const Json &) {
         g_app.emit(e);
         g_app.emit_state();
         g_app.busy = false;
-        if (result.game) {
+        if (result.game && !g_app.shutting_down.load()) {
             const std::string added_disc = (*result.game)["discId"].as_string();
             if (g_app.launcher->should_auto_fetch_art(added_disc)) {
                 start_art_fetch(added_disc, false, true);
@@ -817,6 +836,15 @@ int main(int argc, char **argv) {
     if (g_app.launcher->state()["settings"]["checkUpdates"].as_bool()) check_for_update();
     webview_set_html(g_app.view, std::string(reinterpret_cast<const char *>(kUiHtml), kUiHtmlSize).c_str());
     webview_run(g_app.view);
+    g_app.shutting_down = true;
+    {
+        std::thread art;
+        {
+            std::lock_guard lock(g_art_thread_mutex);
+            art = std::move(g_art_thread);
+        }
+        if (art.joinable()) art.join();
+    }
     if (g_app.worker.joinable()) g_app.worker.detach(); // a running game keeps going after the launcher closes
     if (g_wiki_worker.joinable()) g_wiki_worker.detach(); // an extraction under way finishes on its own
     webview_destroy(g_app.view);

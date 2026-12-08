@@ -23,6 +23,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <thread>
 
@@ -209,19 +210,30 @@ void write_jpeg_cb(void *ctx, void *data, int size) {
 
 struct CurlRunResult {
     bool launched = false;
+    bool cancelled = false;
     int exit_code = -1;
     std::string log;
     std::string launch_error;
 };
 
-CurlRunResult run_curl(const fs::path &curl_exe, const std::vector<std::string> &args, const fs::path &work_dir) {
+CurlRunResult run_curl(const fs::path &curl_exe, const std::vector<std::string> &args, const fs::path &work_dir,
+                       const std::atomic<bool> *cancel) {
     CurlRunResult res;
+    if (cancel != nullptr && cancel->load()) {
+        res.cancelled = true;
+        return res;
+    }
     ScopedTempFile log_file{unique_temp_path(work_dir, "sgdb-curl", ".log")};
     auto proc = platform::Process::start(curl_exe, args, work_dir, log_file.path, res.launch_error);
     if (!proc) return res;
     res.launched = true;
     std::optional<int> code;
     while (!(code = proc->poll())) {
+        if (cancel != nullptr && cancel->load()) {
+            proc->terminate();
+            res.cancelled = true;
+            return res;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
     }
     res.exit_code = *code;
@@ -236,8 +248,14 @@ struct ApiQueryResult {
 };
 
 ApiQueryResult query_api_json(const fs::path &curl_exe, const std::string &url, const std::string &sanitized_key,
-                              bool allow_file_proto, bool is_file_url, const fs::path &work_dir) {
+                              bool allow_file_proto, bool is_file_url, const fs::path &work_dir,
+                              const std::atomic<bool> *cancel) {
     ApiQueryResult out;
+    if (cancel != nullptr && cancel->load()) {
+        out.error_code = ErrorCode::NetworkError;
+        out.error = "Artwork download cancelled.";
+        return out;
+    }
     ScopedTempFile cfg_file{unique_temp_path(work_dir, "sgdb-cfg", ".cfg")};
     ScopedTempFile body_file{unique_temp_path(work_dir, "sgdb-body", ".json")};
 
@@ -248,24 +266,15 @@ ApiQueryResult query_api_json(const fs::path &curl_exe, const std::string &url, 
         return out;
     }
 
-    const std::string user_agent = std::string("MHForever/") + MHF_VERSION_STRING;
-    const std::string proto = allow_file_proto ? "=https,file" : "=https";
-    const std::vector<std::string> args = {
-        "--silent",
-        "--show-error",
-        "--location",
-        "--proto", proto,
-        "--max-redirs", "5",
-        "--connect-timeout", "10",
-        "--max-time", "20",
-        "--user-agent", user_agent,
-        "-w", std::string("\n") + kStatusMarker + "%{http_code}\n",
-        "-o", platform::to_utf8(body_file.path),
-        "-K", platform::to_utf8(cfg_file.path),
-        url,
-    };
+    const std::vector<std::string> args =
+        build_api_curl_args(url, platform::to_utf8(body_file.path), platform::to_utf8(cfg_file.path), allow_file_proto);
 
-    const CurlRunResult run = run_curl(curl_exe, args, work_dir);
+    const CurlRunResult run = run_curl(curl_exe, args, work_dir, cancel);
+    if (run.cancelled) {
+        out.error_code = ErrorCode::NetworkError;
+        out.error = "Artwork download cancelled.";
+        return out;
+    }
     if (!run.launched) {
         out.error_code = ErrorCode::NetworkError;
         out.error = "Could not start curl to contact SteamGridDB.";
@@ -312,28 +321,41 @@ ApiQueryResult query_api_json(const fs::path &curl_exe, const std::string &url, 
 }
 
 std::optional<std::vector<std::uint8_t>> download_image(const fs::path &curl_exe, const std::string &url,
-                                                        bool allow_file_proto, const fs::path &work_dir) {
+                                                        bool allow_file_proto, const fs::path &work_dir,
+                                                        const std::atomic<bool> *cancel) {
+    if (cancel != nullptr && cancel->load()) return std::nullopt;
     ScopedTempFile img_file{unique_temp_path(work_dir, "sgdb-img", ".bin")};
-    const std::string user_agent = std::string("MHForever/") + MHF_VERSION_STRING;
-    const std::string proto = allow_file_proto ? "=https,file" : "=https";
-    // Never pass -K or Authorization to CDN image hosts.
-    const std::vector<std::string> args = {
-        "--silent",
-        "--show-error",
-        "--fail",
-        "--location",
-        "--proto", proto,
-        "--max-redirs", "5",
-        "--connect-timeout", "10",
-        "--max-time", "30",
-        "--max-filesize", std::to_string(kMaxDownloadBytes),
-        "--user-agent", user_agent,
-        "-o", platform::to_utf8(img_file.path),
-        url,
-    };
-    const CurlRunResult run = run_curl(curl_exe, args, work_dir);
-    if (!run.launched || run.exit_code != 0) return std::nullopt;
+    const std::vector<std::string> args = build_download_curl_args(url, platform::to_utf8(img_file.path), allow_file_proto);
+    const CurlRunResult run = run_curl(curl_exe, args, work_dir, cancel);
+    if (run.cancelled || !run.launched || run.exit_code != 0) return std::nullopt;
     return read_file_bytes(img_file.path, kMaxDownloadBytes);
+}
+
+std::optional<int> safe_positive_int(const Json &value) {
+    if (!value.is_number()) return std::nullopt;
+    const double n = value.as_number();
+    if (!std::isfinite(n) || n <= 0.0 || n > static_cast<double>(std::numeric_limits<int>::max())) return std::nullopt;
+    return static_cast<int>(n);
+}
+
+int safe_clamped_int(const Json &value) {
+    if (!value.is_number()) return 0;
+    const double n = value.as_number();
+    if (!std::isfinite(n)) return 0;
+    constexpr double kLo = static_cast<double>(std::numeric_limits<int>::min());
+    constexpr double kHi = static_cast<double>(std::numeric_limits<int>::max());
+    if (n <= kLo) return std::numeric_limits<int>::min();
+    if (n >= kHi) return std::numeric_limits<int>::max();
+    return static_cast<int>(n);
+}
+
+std::uint64_t safe_uint64(const Json &value) {
+    if (!value.is_number()) return 0;
+    const double n = value.as_number();
+    constexpr double kMaxExact = 9007199254740992.0; // 2^53
+    if (!std::isfinite(n) || n < 0.0) return 0;
+    if (n >= kMaxExact) return static_cast<std::uint64_t>(kMaxExact);
+    return static_cast<std::uint64_t>(n);
 }
 
 } // namespace
@@ -405,19 +427,25 @@ std::vector<Candidate> rank_candidates(const Json &api_response, Kind kind, bool
         const std::string url = item["url"].as_string();
         if (!valid_candidate_url(url, allow_file_urls)) continue;
 
-        const int width = static_cast<int>(item["width"].as_number());
-        const int height = static_cast<int>(item["height"].as_number());
-        if (width <= 0 || height <= 0) continue;
-        if (kind == Kind::Cover && height <= width) continue;
-        if (kind == Kind::Banner && width <= height) continue;
+        const auto width = safe_positive_int(item["width"]);
+        const auto height = safe_positive_int(item["height"]);
+        if (!width || !height) continue;
+        if (kind == Kind::Cover && *height <= *width) continue;
+        if (kind == Kind::Banner && *width <= *height) continue;
 
         Candidate c;
-        c.id = item["id"].is_number() && item["id"].as_number() >= 0 ? static_cast<std::uint64_t>(item["id"].as_number()) : 0;
-        c.upvotes = static_cast<int>(item["upvotes"].as_number());
-        c.downvotes = static_cast<int>(item["downvotes"].as_number());
-        c.score = item["score"].is_number() ? static_cast<int>(item["score"].as_number()) : (c.upvotes - c.downvotes);
-        c.width = width;
-        c.height = height;
+        c.id = safe_uint64(item["id"]);
+        c.upvotes = safe_clamped_int(item["upvotes"]);
+        c.downvotes = safe_clamped_int(item["downvotes"]);
+        if (item["score"].is_number()) {
+            c.score = safe_clamped_int(item["score"]);
+        } else {
+            const std::int64_t diff = static_cast<std::int64_t>(c.upvotes) - static_cast<std::int64_t>(c.downvotes);
+            c.score = static_cast<int>(std::clamp<std::int64_t>(diff, std::numeric_limits<int>::min(),
+                                                                std::numeric_limits<int>::max()));
+        }
+        c.width = *width;
+        c.height = *height;
         c.mime = mime;
         c.url = url;
         out.push_back(std::move(c));
@@ -489,9 +517,61 @@ std::optional<std::pair<std::vector<std::uint8_t>, bool>> prepare_image_bytes(
     return std::nullopt;
 }
 
+std::vector<std::string> build_api_curl_args(const std::string &url, const std::string &body_path,
+                                             const std::string &cfg_path, bool allow_file_proto) {
+    const std::string user_agent = std::string("MHForever/") + MHF_VERSION_STRING;
+    const std::string proto = allow_file_proto ? "=https,file" : "=https";
+    return {
+        "-q", // must be first: ignore ~/.curlrc and _curlrc so user config cannot log headers or alter output
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto", proto,
+        "--proto-redir", proto,
+        "--max-redirs", "5",
+        "--connect-timeout", "10",
+        "--max-time", "20",
+        "--user-agent", user_agent,
+        "-w", std::string("\n") + kStatusMarker + "%{http_code}\n",
+        "-o", body_path,
+        "-K", cfg_path,
+        "--",
+        url,
+    };
+}
+
+std::vector<std::string> build_download_curl_args(const std::string &url, const std::string &img_path,
+                                                  bool allow_file_proto) {
+    const std::string user_agent = std::string("MHForever/") + MHF_VERSION_STRING;
+    const std::string proto = allow_file_proto ? "=https,file" : "=https";
+    // Never pass -K or Authorization to CDN image hosts.
+    return {
+        "-q", // must be first: ignore ~/.curlrc and _curlrc
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--location",
+        "--proto", proto,
+        "--proto-redir", proto,
+        "--max-redirs", "5",
+        "--connect-timeout", "10",
+        "--max-time", "30",
+        "--max-filesize", std::to_string(kMaxDownloadBytes),
+        "--user-agent", user_agent,
+        "-o", img_path,
+        "--",
+        url,
+    };
+}
+
 FetchImageResult fetch_best(std::uint32_t steamgriddb_id, Kind kind, const std::string &api_key,
-                            const fs::path &work_dir) {
+                            const fs::path &work_dir, const std::atomic<bool> *cancel) {
     FetchImageResult result;
+    if (cancel != nullptr && cancel->load()) {
+        result.error_code = ErrorCode::NetworkError;
+        result.error = "Artwork download cancelled.";
+        return result;
+    }
     if (steamgriddb_id == 0) {
         result.error_code = ErrorCode::NotFound;
         result.error = "No SteamGridDB ID is configured for this game.";
@@ -519,10 +599,10 @@ FetchImageResult fetch_best(std::uint32_t steamgriddb_id, Kind kind, const std::
     }
 
     const std::string env_base = env_string("MHF_STEAMGRIDDB_URL");
-    const bool allow_file = !env_base.empty();
     std::string base = env_base.empty() ? std::string(kDefaultApiBase) : env_base;
     while (!base.empty() && base.back() == '/') base.pop_back();
     const bool is_file_base = base.rfind("file://", 0) == 0;
+    const bool allow_file = is_file_base;
 
     std::vector<std::string> urls;
     const std::string id_str = std::to_string(steamgriddb_id);
@@ -540,7 +620,7 @@ FetchImageResult fetch_best(std::uint32_t steamgriddb_id, Kind kind, const std::
 
     std::vector<Candidate> candidates;
     for (const std::string &url : urls) {
-        const ApiQueryResult query = query_api_json(*curl_exe, url, *key, allow_file, is_file_base, work_dir);
+        const ApiQueryResult query = query_api_json(*curl_exe, url, *key, allow_file, is_file_base, work_dir, cancel);
         if (query.error_code != ErrorCode::None) {
             result.error_code = query.error_code;
             result.error = query.error;
@@ -561,7 +641,12 @@ FetchImageResult fetch_best(std::uint32_t steamgriddb_id, Kind kind, const std::
 
     const std::size_t attempts = std::min(candidates.size(), kMaxCandidatesToTry);
     for (std::size_t i = 0; i < attempts; ++i) {
-        const auto raw = download_image(*curl_exe, candidates[i].url, allow_file, work_dir);
+        if (cancel != nullptr && cancel->load()) {
+            result.error_code = ErrorCode::NetworkError;
+            result.error = "Artwork download cancelled.";
+            return result;
+        }
+        const auto raw = download_image(*curl_exe, candidates[i].url, allow_file, work_dir, cancel);
         if (!raw) continue;
         auto prepared = prepare_image_bytes(*raw, kMaxArtBytes);
         if (!prepared) continue;

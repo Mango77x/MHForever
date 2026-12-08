@@ -273,8 +273,11 @@ int fetch_artwork(const std::vector<std::string> &args) {
         }
     }
     Launcher launcher(platform::install_dir());
-    if (!disc_id.empty() && !choose_copy(launcher, disc_id)) return 2;
     const auto summary = launcher.fetch_game_art(disc_id, force);
+    if (!disc_id.empty() && summary.error_code == steamgriddb::ErrorCode::NotFound && summary.games_checked == 0) {
+        std::fprintf(stderr, "error: %s is not in your library (see --list)\n", disc_id.c_str());
+        return 2;
+    }
     if (!summary.error.empty() && summary.covers_updated == 0 && summary.banners_updated == 0) {
         std::fprintf(stderr, "error: %s\n", summary.error.c_str());
         return 1;

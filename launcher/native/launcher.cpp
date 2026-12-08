@@ -1455,8 +1455,10 @@ bool Launcher::should_auto_fetch_art(const std::string &disc_id) {
 }
 
 Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_filter, bool overwrite,
-                                                   const ArtFetchProgress &progress) {
+                                                   const ArtFetchProgress &progress,
+                                                   const std::atomic<bool> *cancel) {
     ArtFetchSummary summary;
+    if (cancel != nullptr && cancel->load()) return summary;
     struct Target {
         std::string disc_id;
         std::string title;
@@ -1520,7 +1522,7 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
         const auto key = std::make_pair(sgdb_id, kind);
         auto it = cache.find(key);
         if (it == cache.end()) {
-            it = cache.emplace(key, steamgriddb::fetch_best(sgdb_id, kind, api_key, work_dir)).first;
+            it = cache.emplace(key, steamgriddb::fetch_best(sgdb_id, kind, api_key, work_dir, cancel)).first;
         }
         return it->second;
     };
@@ -1530,12 +1532,14 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
     const int total = static_cast<int>(targets.size());
     int done = 0;
     for (const auto &t : targets) {
+        if (cancel != nullptr && cancel->load()) break;
         ++done;
         bool saved_art = false;
         bool aborted = false;
 
         if (t.need_cover && still_needs(t.disc_id, "cover")) {
             const auto &res = fetch_cached(t.sgdb_id, steamgriddb::Kind::Cover);
+            if (cancel != nullptr && cancel->load()) break;
             if (res.error_code == steamgriddb::ErrorCode::None) {
                 if (store_game_art_bytes(t.disc_id, "cover", res.bytes, res.is_png, overwrite)) {
                     ++summary.covers_updated;
@@ -1551,8 +1555,9 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
             }
         }
 
-        if (!aborted && t.need_banner && still_needs(t.disc_id, "banner")) {
+        if (!aborted && !(cancel != nullptr && cancel->load()) && t.need_banner && still_needs(t.disc_id, "banner")) {
             const auto &res = fetch_cached(t.sgdb_id, steamgriddb::Kind::Banner);
+            if (cancel != nullptr && cancel->load()) break;
             if (res.error_code == steamgriddb::ErrorCode::None) {
                 if (store_game_art_bytes(t.disc_id, "banner", res.bytes, res.is_png, overwrite)) {
                     ++summary.banners_updated;
@@ -1568,6 +1573,7 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
             }
         }
 
+        if (cancel != nullptr && cancel->load()) break;
         if (progress) progress(t.disc_id, t.title, done, total, saved_art);
         if (aborted) break;
     }

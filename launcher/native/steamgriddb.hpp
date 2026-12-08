@@ -5,6 +5,7 @@
 
 #include "json.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -72,9 +73,17 @@ std::vector<Candidate> rank_candidates(const Json &api_response, Kind kind, bool
 std::optional<std::pair<std::vector<std::uint8_t>, bool>> prepare_image_bytes(
     const std::vector<std::uint8_t> &raw, std::size_t max_bytes = kMaxArtBytes);
 
+// Builds curl CLI arguments for SteamGridDB API queries (-q first, -K config, -- before URL).
+std::vector<std::string> build_api_curl_args(const std::string &url, const std::string &body_path,
+                                             const std::string &cfg_path, bool allow_file_proto);
+
+// Builds curl CLI arguments for CDN image downloads (-q first, never -K/Authorization, -- before URL).
+std::vector<std::string> build_download_curl_args(const std::string &url, const std::string &img_path,
+                                                  bool allow_file_proto);
+
 // Fetches the highest-rated usable cover or banner for `steamgriddb_id` using the user's API key.
 // Uses MHF_STEAMGRIDDB_URL (including file://) when set in the environment for offline tests.
 FetchImageResult fetch_best(std::uint32_t steamgriddb_id, Kind kind, const std::string &api_key,
-                            const std::filesystem::path &work_dir);
+                            const std::filesystem::path &work_dir, const std::atomic<bool> *cancel = nullptr);
 
 } // namespace mhf::launcher::steamgriddb

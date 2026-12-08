@@ -17,6 +17,7 @@
 #define STBI_WRITE_NO_STDIO
 #include "stb_image_write.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -199,6 +200,33 @@ int main() {
         // Banner picks landscape only.
         const auto banners = rank_candidates(*parsed, Kind::Banner, false);
         CHECK(banners.size() == 1 && banners[0].id == 24);
+
+        // Out-of-range JSON numbers must be handled safely without float-to-int UB.
+        const auto huge = Json::parse(R"({
+            "success": true,
+            "data": [
+                {"id": 1e30, "score": 1e20, "upvotes": 1e20, "downvotes": -1e20, "width": 600, "height": 900, "mime": "image/png", "url": "https://cdn.example/huge.png", "nsfw": false, "humor": false, "epilepsy": false},
+                {"id": 2, "score": 5, "upvotes": 5, "downvotes": 0, "width": 1e20, "height": 1e21, "mime": "image/png", "url": "https://cdn.example/huge-dim.png", "nsfw": false, "humor": false, "epilepsy": false},
+                {"id": 3, "score": 1, "upvotes": 1, "downvotes": 0, "width": 600, "height": 900, "mime": "image/png", "url": "https://cdn.example/normal.png", "nsfw": false, "humor": false, "epilepsy": false}
+            ]
+        })");
+        CHECK(huge.has_value());
+        const auto huge_ranked = rank_candidates(*huge, Kind::Cover, false);
+        CHECK(huge_ranked.size() == 2); // huge-dim (>INT_MAX) rejected; huge score clamped safely
+        CHECK(huge_ranked.back().id == 3);
+
+        // Curl argument builders: -q must be first, -- must precede url, -K only on API calls, --proto-redir locked.
+        const auto api_args = build_api_curl_args("https://www.steamgriddb.com/api/v2/grids/game/21192", "body.json", "cfg.cfg", false);
+        CHECK(!api_args.empty() && api_args.front() == "-q");
+        CHECK(api_args.size() >= 2 && api_args[api_args.size() - 2] == "--" && api_args.back() == "https://www.steamgriddb.com/api/v2/grids/game/21192");
+        CHECK(std::find(api_args.begin(), api_args.end(), "-K") != api_args.end());
+        CHECK(std::find(api_args.begin(), api_args.end(), "--proto-redir") != api_args.end());
+
+        const auto dl_args = build_download_curl_args("https://cdn2.steamgriddb.com/grid/abc.png", "img.bin", false);
+        CHECK(!dl_args.empty() && dl_args.front() == "-q");
+        CHECK(dl_args.size() >= 2 && dl_args[dl_args.size() - 2] == "--" && dl_args.back() == "https://cdn2.steamgriddb.com/grid/abc.png");
+        CHECK(std::find(dl_args.begin(), dl_args.end(), "-K") == dl_args.end());
+        CHECK(std::find(dl_args.begin(), dl_args.end(), "--proto-redir") != dl_args.end());
     }
 
     // 4. Image validation and >2 MiB RGBA PNG -> JPEG re-encode fallback.
@@ -269,6 +297,9 @@ int main() {
         CHECK(no_key.error_code == ErrorCode::MissingApiKey);
         const auto no_id = fetch_best(0, Kind::Cover, "testkey123", work);
         CHECK(no_id.error_code == ErrorCode::NotFound);
+        std::atomic<bool> already_cancelled{true};
+        const auto cancelled = fetch_best(21192, Kind::Cover, "testkey123", work, &already_cancelled);
+        CHECK(cancelled.error_code == ErrorCode::NetworkError);
 
         // Candidate #1 is corrupt HTML -> must fall back to candidate #2.
         const auto cover = fetch_best(21192, Kind::Cover, "testkey123", work);
@@ -448,6 +479,12 @@ int main() {
         CHECK(l.game_art("ULES00318", "banner").rfind("data:image/jpeg;base64,", 0) == 0);
 
         // Clearing API key resets setting to empty.
+        std::atomic<bool> cancel_batch{true};
+        l.set_game_art("ULES01213", "cover", "");
+        const auto cancelled_batch = l.fetch_game_art("ULES01213", false, {}, &cancel_batch);
+        CHECK(cancelled_batch.covers_updated == 0);
+        CHECK(!fs::exists(data / "art" / "ULES01213-cover.png"));
+
         Json clear_key;
         clear_key["steamGridDbApiKey"] = "";
         l.set_settings(clear_key);
@@ -506,7 +543,13 @@ int main() {
         // Invalid key characters exit 2.
         CHECK(run_cli({"--set", "steamGridDbApiKey=bad\"key"}, out) == 2);
 
-        // Add a seeded copy to launcher.json and check --list masks the key.
+        // Add two seeded copies (ULES01213 selected + ULES00318) and check --list masks the key.
+        write_text(mock_api / "grids" / "38802.json",
+                   "{\"success\":true,\"data\":[{\"id\":3,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "heroes" / "38802.json",
+                   "{\"success\":true,\"data\":[{\"id\":4,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
+                       to_file_url(banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
         {
             const fs::path dummy_iso = root / "dummy.iso";
             write_text(dummy_iso, "iso");
@@ -515,11 +558,14 @@ int main() {
             auto parsed = Json::parse(text);
             CHECK(parsed.has_value());
             if (parsed) {
-                Json g;
-                g["discId"] = "ULES01213";
-                g["isoPath"] = platform::to_utf8(dummy_iso);
-                g["verification"] = "verified";
-                (*parsed)["games"].array().push_back(g);
+                for (const char *disc : {"ULES01213", "ULES00318"}) {
+                    Json g;
+                    g["discId"] = disc;
+                    g["isoPath"] = platform::to_utf8(dummy_iso);
+                    g["verification"] = "verified";
+                    (*parsed)["games"].array().push_back(g);
+                }
+                (*parsed)["selectedDisc"] = "ULES01213";
                 write_text(data / "launcher.json", parsed->dump(true));
             }
         }
@@ -528,7 +574,17 @@ int main() {
         CHECK(out.find("autoFetchArtwork") != std::string::npos);
         CHECK(out.find("secret_test_key_12345") == std::string::npos);
 
-        // --fetch-artwork downloads cover and banner cleanly.
+        // --fetch-artwork <discId> fetches only that copy and must NOT mutate selectedDisc.
+        CHECK(run_cli({"--fetch-artwork", "ULES00318"}, out) == 0);
+        CHECK(fs::is_regular_file(data / "art" / "ULES00318-cover.png"));
+        CHECK(fs::is_regular_file(data / "art" / "ULES00318-banner.jpg"));
+        CHECK(!fs::exists(data / "art" / "ULES01213-cover.png"));
+        {
+            Launcher check_sel(root, data);
+            CHECK(check_sel.state()["selectedDisc"].as_string() == "ULES01213");
+        }
+
+        // --fetch-artwork downloads remaining missing artwork cleanly.
         CHECK(run_cli({"--fetch-artwork"}, out) == 0);
         CHECK(fs::is_regular_file(data / "art" / "ULES01213-cover.png"));
         CHECK(fs::is_regular_file(data / "art" / "ULES01213-banner.jpg"));
