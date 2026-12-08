@@ -170,7 +170,8 @@ Done too: the keyboard bindings are chosen in the launcher (Settings → Control
 controller's buttons and stick; both can also be changed from the in-game menu (Controls tab) and are kept (2026-10-23).
 Done too: a game wiki in the launcher (items, weapons and their trees, armor sets and skills, decorations,
 combinations, shops, the Pokke Farm, monsters, drops and quests), read by the game program from the player's own copy,
-nothing shipped (`--extract-wiki`; `17-wiki.md`). Freedom Unite EU (ULES01213) only so far.
+nothing shipped (`--extract-wiki`; `17-wiki.md`). Every Freedom Unite release: Europe, North America, Japan and
+FUComplete.
 Widescreen (2026-11-11) and the mouse camera are done too. Pending: per-controller profiles, per-controller icons, vsync, and in-between
 pictures made on a thread of their own:
 the GE runs the game's display lists (about 10 ms per frame in heavy scenes) on the same thread, which caps 180 fps at

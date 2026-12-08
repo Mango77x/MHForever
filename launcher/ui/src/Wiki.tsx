@@ -149,7 +149,7 @@ function rows(wiki: WikiData, category: Category, lang: string, open: OpenItem =
           .filter((q) => (!filter.questGroup || questGroup(q.id) === filter.questGroup) && (!filter.questLevel || q.level === filter.questLevel))
           .sort((a, b) => a.level - b.level || a.id - b.id)
           .map((q) => ({ key: `q${q.id}`, name: q.text[lang]?.name ?? q.text.en?.name ?? `#${q.id}`, quest: q.id,
-            cells: [`Lv ${q.level}`, (q.text[lang] ?? q.text.en)?.goal.replace(/\n/g, ' ') ?? '', t(q.mapName)] })),
+            cells: [`Lv ${q.level}`, joinLines((q.text[lang] ?? q.text.en)?.goal, lang), t(q.mapName)] })),
       };
     case 'combinations':
       return { head: ['Result', 'Combine', 'Rate'], rows: (wiki.combinations ?? []).map((c) => ({ key: `c${c.number}`, name: itemName(c.result), icon: item(c.result)?.iconSprite, item: c.result, cells: [<span key="ab" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{named(c.a)}+{named(c.b)}</span>, c.rate === undefined ? '' : `${c.rate}%`] })) };
@@ -581,9 +581,9 @@ function QuestPage({ wiki, lang, id, onOpen, onMonster, onBack, backLabel }: { w
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
       <div style={{ fontSize: 20, fontWeight: 600, marginTop: 16 }}>{text.name}</div>
       {text.client && <div className="muted" style={{ marginTop: 2 }}>Client: {text.client}</div>}
-      {text.description && <p style={{ maxWidth: 640, lineHeight: 1.5, margin: '12px 0 0' }}>{lines(text.description).join(' ')}</p>}
+      {text.description && <p style={{ maxWidth: 640, lineHeight: 1.5, margin: '12px 0 0' }}>{joinLines(text.description, lang)}</p>}
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 18px', margin: '16px 0 0' }}>
-        <dt className="muted">Goal</dt><dd style={{ margin: 0 }}>{lines(text.goal).join(' ')}</dd>
+        <dt className="muted">Goal</dt><dd style={{ margin: 0 }}>{joinLines(text.goal, lang)}</dd>
         {text.failure && <><dt className="muted">Failure</dt><dd style={{ margin: 0 }}>{lines(text.failure).join(' · ')}</dd></>}
         {facts.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
       </dl>
@@ -652,7 +652,9 @@ function armorSets(wiki: WikiData): ArmorSet[] {
     if (counts.every((c) => c === counts[0])) { split(list); continue; }
     const byName = new Map<string, number[]>();
     for (const n of list) {
-      const key = reference(armor[n]).toLowerCase().replace(/[^a-z]/g, '').slice(0, 5);
+      // The first letters; a name without Latin letters (the Japanese text) by its first two characters.
+      const name = reference(armor[n]);
+      const key = name.toLowerCase().replace(/[^a-z]/g, '').slice(0, 5) || name.replace(/\s/g, '').slice(0, 2);
       byName.set(key, [...(byName.get(key) ?? []), n]);
     }
     for (const part of byName.values()) split(part);
@@ -666,12 +668,31 @@ function armorSets(wiki: WikiData): ArmorSet[] {
   setCache.set(wiki, out);
   return out;
 }
+// The game's text broken in lines for its boxes, as one line: with spaces, or as it is in Japanese (no spaces between
+// words).
+function joinLines(text: string | undefined, lang: string, separator = ' '): string {
+  const lines = (text ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+  return lines.join(lang === 'ja' && separator === ' ' ? '' : separator);
+}
 // A set's name: the words of its first piece's name that most pieces' names have, else the first piece's name. The
 // game shortens long names ("RathalosSoulLeggings"), so a word counts when it is in a name with its spaces removed (a
 // one-letter word, a suffix such as "U", when that name ends with it).
 function setName(wiki: WikiData, set: ArmorSet, lang: string): string {
   const names = set.pieces.map((n) => { const a = wiki.armor![n]; return a.name[lang] ?? a.name.en ?? ''; });
   if (names.length < 2) return names[0] ?? '';
+  // Without spaces (the Japanese text), the longest start most of the pieces share, and the grade letter they end with
+  // ("レウスヘルムＳ", "レウスメイルＳ"...: "レウスＳ"), up to a bracket ("夜叉【御面】", "夜叉【御手】"...: "夜叉").
+  if (!names.some((n) => /\s/.test(n))) {
+    const need = Math.ceil(names.length * 0.6);
+    let start = '';
+    for (const base of names)
+      for (let n = base.length; n > start.length; --n)
+        if (names.filter((x) => x.startsWith(base.slice(0, n))).length >= need) { start = base.slice(0, n); break; }
+    start = start.replace(/[【（(].*$/, '').replace(/・+$/, '');
+    const grade = /[Ａ-Ｚａ-ｚ０-９A-Za-z0-9改真]+$/.exec(names[0])?.[0] ?? '';
+    const ending = grade && names.filter((x) => x.endsWith(grade)).length >= need && !start.endsWith(grade) ? grade : '';
+    return start ? start + ending : names[0];
+  }
   const has = (name: string, w: string) => {
     const flat = name.replace(/\s+/g, '').toLowerCase(), word = w.toLowerCase();
     return name.split(/\s+/).includes(w) || (word.length > 1 ? flat.includes(word) : flat.endsWith(word));
@@ -801,7 +822,7 @@ function ArmorPage({ wiki, lang, index, onOpen, onSet, onBack, backLabel }: { wi
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
       <div style={{ fontSize: 20, fontWeight: 600, marginTop: 16, color: colour }}>{t(a.name)}</div>
       {set && <div style={{ marginTop: 4 }}><span className="muted">Set: </span><button type="button" style={linkStyle} onClick={() => onSet(set.index)}>{setName(wiki, set, lang)}</button></div>}
-      {t(a.description) && <p style={{ margin: '12px 0 0', maxWidth: 640 }}>{t(a.description).replace(/\s*\n\s*/g, ' ')}</p>}
+      {t(a.description) && <p style={{ margin: '12px 0 0', maxWidth: 640 }}>{joinLines(t(a.description), lang)}</p>}
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 18px', margin: '16px 0 0' }}>
         {facts.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
       </dl>
@@ -955,7 +976,7 @@ function ItemPage({ wiki, lang, id, onOpen, onMonster, onQuest, onBack, backLabe
           </dl>
         </div>
       </div>
-      {t(i.description) && <p style={{ margin: '16px 0 0', maxWidth: 640 }}>{t(i.description).replace(/\s*\n\s*/g, ' ')}</p>}
+      {t(i.description) && <p style={{ margin: '16px 0 0', maxWidth: 640 }}>{joinLines(t(i.description), lang)}</p>}
       <DecorationInfo wiki={wiki} lang={lang} item={id} onOpen={onOpen} />
       <div className="muted" style={heading}>Sold by</div>
       {sold.length ? (
