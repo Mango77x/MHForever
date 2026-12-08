@@ -1463,6 +1463,8 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
         std::string disc_id;
         std::string title;
         std::uint32_t sgdb_id = 0;
+        std::uint32_t sgdb_fallback_id = 0;
+        std::string art_lang;
         bool need_cover = false;
         bool need_banner = false;
     };
@@ -1493,7 +1495,9 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
                 ++summary.skipped_existing;
                 continue;
             }
-            targets.push_back({disc, e->title, e->steamgriddb_id, need_cover, need_banner});
+            targets.push_back({disc, e->title, e->steamgriddb_id, e->steamgriddb_fallback_id,
+                               e->artwork_language != nullptr ? std::string(e->artwork_language) : std::string("en"),
+                               need_cover, need_banner});
         }
     }
     if (!filter_matched) {
@@ -1517,12 +1521,21 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
         return overwrite || !has_art_file(data_dir_, disc_id, kind);
     };
 
-    std::map<std::pair<std::uint32_t, steamgriddb::Kind>, steamgriddb::FetchImageResult> cache;
-    const auto fetch_cached = [&](std::uint32_t sgdb_id, steamgriddb::Kind kind) -> const steamgriddb::FetchImageResult & {
-        const auto key = std::make_pair(sgdb_id, kind);
+    struct CacheKey {
+        std::uint32_t sgdb_id = 0;
+        std::uint32_t fallback_id = 0;
+        std::string lang;
+        steamgriddb::Kind kind = steamgriddb::Kind::Cover;
+        auto operator<=>(const CacheKey &) const = default;
+    };
+    std::map<CacheKey, steamgriddb::FetchImageResult> cache;
+    const auto fetch_cached = [&](const Target &target, steamgriddb::Kind kind) -> const steamgriddb::FetchImageResult & {
+        const CacheKey key{target.sgdb_id, target.sgdb_fallback_id, target.art_lang, kind};
         auto it = cache.find(key);
         if (it == cache.end()) {
-            it = cache.emplace(key, steamgriddb::fetch_best(sgdb_id, kind, api_key, work_dir, cancel)).first;
+            it = cache.emplace(key, steamgriddb::fetch_best(target.sgdb_id, kind, api_key, work_dir, cancel,
+                                                            target.art_lang, target.sgdb_fallback_id))
+                     .first;
         }
         return it->second;
     };
@@ -1538,7 +1551,7 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
         bool aborted = false;
 
         if (t.need_cover && still_needs(t.disc_id, "cover")) {
-            const auto &res = fetch_cached(t.sgdb_id, steamgriddb::Kind::Cover);
+            const auto &res = fetch_cached(t, steamgriddb::Kind::Cover);
             if (cancel != nullptr && cancel->load()) break;
             if (res.error_code == steamgriddb::ErrorCode::None) {
                 if (store_game_art_bytes(t.disc_id, "cover", res.bytes, res.is_png, overwrite)) {
@@ -1556,7 +1569,7 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
         }
 
         if (!aborted && !(cancel != nullptr && cancel->load()) && t.need_banner && still_needs(t.disc_id, "banner")) {
-            const auto &res = fetch_cached(t.sgdb_id, steamgriddb::Kind::Banner);
+            const auto &res = fetch_cached(t, steamgriddb::Kind::Banner);
             if (cancel != nullptr && cancel->load()) break;
             if (res.error_code == steamgriddb::ErrorCode::None) {
                 if (store_game_art_bytes(t.disc_id, "banner", res.bytes, res.is_png, overwrite)) {

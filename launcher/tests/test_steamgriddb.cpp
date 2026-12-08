@@ -192,14 +192,41 @@ int main() {
         CHECK(ranked.size() == 5);
         if (ranked.size() == 5) {
             CHECK(ranked[0].id == 30); // score fallback 25 - 5 = 20
-            CHECK(ranked[1].id == 9);  // score 10, upvotes 15, smaller id 9 < 11
-            CHECK(ranked[2].id == 11); // score 10, upvotes 15, id 11
+            CHECK(ranked[1].id == 11); // score 10, upvotes 15, preserves API order (11 appeared before 9)
+            CHECK(ranked[2].id == 9);  // score 10, upvotes 15, appeared after 11
             CHECK(ranked[3].id == 12); // score 10, upvotes 12
             CHECK(ranked[4].id == 10); // score 5
         }
         // Banner picks landscape only.
         const auto banners = rank_candidates(*parsed, Kind::Banner, false);
         CHECK(banners.size() == 1 && banners[0].id == 24);
+
+        // Live API v2 returns score=0 / upvotes=0 in popularity order: preserve API order (higher id #113176 beats older #48251)
+        // and prefer the region's language ("en" vs "ja") with fallback when no preferred-language asset exists.
+        const auto regional = Json::parse(R"({
+            "success": true,
+            "data": [
+                {"id": 113176, "score": 0, "upvotes": 0, "downvotes": 0, "language": "en", "width": 600, "height": 900, "mime": "image/png", "url": "https://cdn.example/freedom.png", "nsfw": false, "humor": false, "epilepsy": false},
+                {"id": 48251,  "score": 0, "upvotes": 0, "downvotes": 0, "language": "en", "width": 600, "height": 900, "mime": "image/png", "url": "https://cdn.example/older.png", "nsfw": false, "humor": false, "epilepsy": false},
+                {"id": 99001,  "score": 0, "upvotes": 0, "downvotes": 0, "language": "ja", "width": 600, "height": 900, "mime": "image/png", "url": "https://cdn.example/portable-jp.png", "nsfw": false, "humor": false, "epilepsy": false}
+            ]
+        })");
+        CHECK(regional.has_value());
+        const auto en_ranked = rank_candidates(*regional, Kind::Cover, false, "en");
+        CHECK(en_ranked.size() == 3 && en_ranked[0].id == 113176 && en_ranked[1].id == 48251 && en_ranked[2].id == 99001);
+        const auto ja_ranked = rank_candidates(*regional, Kind::Cover, false, "ja");
+        CHECK(ja_ranked.size() == 3 && ja_ranked[0].id == 99001 && ja_ranked[1].id == 113176);
+
+        // When no "ja" hero exists, "ja" gracefully falls back to the top-ranked textless "en" hero.
+        const auto heroes_only_en = Json::parse(R"({
+            "success": true,
+            "data": [
+                {"id": 11873, "score": 0, "upvotes": 0, "downvotes": 0, "language": "en", "width": 1920, "height": 620, "mime": "image/png", "url": "https://cdn.example/hero1.png", "nsfw": false, "humor": false, "epilepsy": false}
+            ]
+        })");
+        CHECK(heroes_only_en.has_value());
+        const auto ja_heroes = rank_candidates(*heroes_only_en, Kind::Banner, false, "ja");
+        CHECK(ja_heroes.size() == 1 && ja_heroes[0].id == 11873);
 
         // Out-of-range JSON numbers must be handled safely without float-to-int UB.
         const auto huge = Json::parse(R"({
@@ -335,12 +362,12 @@ int main() {
         fs::create_directories(mock_api / "grids");
         fs::create_directories(mock_api / "heroes");
 
-        // Seed launcher.json with 2 mhfu copies (same SteamGridDB id 21192) and 1 mhf1 copy (38802).
+        // Seed launcher.json with EU Freedom (38802, en), JP Portable (38802, ja), EU MHFU (21192, en), and FUComplete (5496601 -> fallback 21192).
         const fs::path dummy_iso = root / "dummy.iso";
         write_text(dummy_iso, "iso");
         Json seed;
         Json games(Json::Array{});
-        for (const char *disc : {"ULES01213", "ULJM05500-FUC", "ULES00318"}) {
+        for (const char *disc : {"ULES01213", "ULJM05500-FUC", "ULES00318", "ULJM05066"}) {
             Json g;
             g["discId"] = disc;
             g["isoPath"] = platform::to_utf8(dummy_iso);
@@ -352,28 +379,43 @@ int main() {
 
         const auto mhfu_cover = make_png(120, 180, false);
         const auto mhfu_banner = make_jpeg(320, 120);
-        const auto mhf1_cover = make_png(120, 180, true);
+        const auto fuc_cover = make_png(120, 180, true);
+        const auto mhf1_en_cover = make_png(120, 180, false);
+        const auto mhf1_ja_cover = make_png(120, 180, true);
         const auto mhf1_banner = make_jpeg(320, 120);
         const fs::path mhfu_cover_p = root / "cdn" / "mhfu-c.png";
         const fs::path mhfu_banner_p = root / "cdn" / "mhfu-b.jpg";
-        const fs::path mhf1_cover_p = root / "cdn" / "mhf1-c.png";
+        const fs::path fuc_cover_p = root / "cdn" / "fuc-c.png";
+        const fs::path mhf1_en_cover_p = root / "cdn" / "mhf1-en-c.png";
+        const fs::path mhf1_ja_cover_p = root / "cdn" / "mhf1-ja-c.png";
         const fs::path mhf1_banner_p = root / "cdn" / "mhf1-b.jpg";
         write_bytes(mhfu_cover_p, mhfu_cover);
         write_bytes(mhfu_banner_p, mhfu_banner);
-        write_bytes(mhf1_cover_p, mhf1_cover);
+        write_bytes(fuc_cover_p, fuc_cover);
+        write_bytes(mhf1_en_cover_p, mhf1_en_cover);
+        write_bytes(mhf1_ja_cover_p, mhf1_ja_cover);
         write_bytes(mhf1_banner_p, mhf1_banner);
 
         write_text(mock_api / "grids" / "21192.json",
-                   "{\"success\":true,\"data\":[{\"id\":1,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                   "{\"success\":true,\"data\":[{\"id\":1,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
                        to_file_url(mhfu_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
         write_text(mock_api / "heroes" / "21192.json",
-                   "{\"success\":true,\"data\":[{\"id\":2,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
+                   "{\"success\":true,\"data\":[{\"id\":2,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
                        to_file_url(mhfu_banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        // FUComplete (5496601) has its own cover, but empty heroes -> must fall back to parent MHFU (21192) hero.
+        write_text(mock_api / "grids" / "5496601.json",
+                   "{\"success\":true,\"data\":[{\"id\":5,\"score\":0,\"upvotes\":0,\"downvotes\":0,\"language\":\"en\",\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(fuc_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "heroes" / "5496601.json", "{\"success\":true,\"data\":[]}");
         write_text(mock_api / "grids" / "38802.json",
-                   "{\"success\":true,\"data\":[{\"id\":3,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
-                       to_file_url(mhf1_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+                   "{\"success\":true,\"data\":["
+                   "{\"id\":300,\"score\":0,\"upvotes\":0,\"downvotes\":0,\"language\":\"en\",\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(mhf1_en_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false},"
+                   "{\"id\":301,\"score\":0,\"upvotes\":0,\"downvotes\":0,\"language\":\"ja\",\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(mhf1_ja_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}"
+                   "]}");
         write_text(mock_api / "heroes" / "38802.json",
-                   "{\"success\":true,\"data\":[{\"id\":4,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
+                   "{\"success\":true,\"data\":[{\"id\":4,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
                        to_file_url(mhf1_banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
 
         ScopedEnv env("MHF_STEAMGRIDDB_URL", to_file_url(mock_api));
@@ -402,17 +444,17 @@ int main() {
         l.set_settings(disable_auto);
         CHECK(l.should_auto_fetch_art("ULES01213"));
 
-        // Batch fetch for all 3 copies (deduplicating mhfu 21192 across 2 copies).
+        // Batch fetch for all 4 copies (verifying regional en vs ja differentiation and FUComplete 5496601 + fallback 21192).
         int progress_calls = 0;
         const auto batch = l.fetch_game_art("", false, [&](const std::string &, const std::string &, int, int, bool) {
             ++progress_calls;
         });
         CHECK(batch.error_code == ErrorCode::None);
-        CHECK(batch.games_checked == 3);
-        CHECK(batch.covers_updated == 3);
-        CHECK(batch.banners_updated == 3);
+        CHECK(batch.games_checked == 4);
+        CHECK(batch.covers_updated == 4);
+        CHECK(batch.banners_updated == 4);
         CHECK(batch.skipped_existing == 0);
-        CHECK(progress_calls == 3);
+        CHECK(progress_calls == 4);
         CHECK(!l.should_auto_fetch_art("ULES01213")); // both cover & banner now exist
 
         const Json st = l.state();
@@ -424,13 +466,18 @@ int main() {
         }
         CHECK(l.game_art("ULES01213", "cover").rfind("data:image/png;base64,", 0) == 0);
         CHECK(l.game_art("ULES01213", "banner").rfind("data:image/jpeg;base64,", 0) == 0);
+        // EU Freedom ("en") and JP Portable ("ja") share game ID 38802 but must receive different regional covers.
+        CHECK(l.game_art("ULES00318", "cover") != l.game_art("ULJM05066", "cover"));
+        // FUComplete (5496601) receives its own cover, distinct from standard MHFU (21192), and falls back to 21192's banner.
+        CHECK(l.game_art("ULJM05500-FUC", "cover") != l.game_art("ULES01213", "cover"));
+        CHECK(l.game_art("ULJM05500-FUC", "banner") == l.game_art("ULES01213", "banner"));
 
         // Second non-overwrite batch skips everything.
         const auto second = l.fetch_game_art("", false);
         CHECK(second.error_code == ErrorCode::None);
         CHECK(second.covers_updated == 0);
         CHECK(second.banners_updated == 0);
-        CHECK(second.skipped_existing == 3);
+        CHECK(second.skipped_existing == 4);
 
         // Non-overwrite preserves manual cover while filling missing banner.
         l.set_game_art("ULES01213", "banner", "");

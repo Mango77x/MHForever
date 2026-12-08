@@ -44,6 +44,7 @@ struct Candidate {
     int downvotes = 0;
     int width = 0;
     int height = 0;
+    std::string language;
     std::string mime;
     std::string url;
 };
@@ -65,7 +66,9 @@ std::optional<std::string> sanitize_api_key(std::string_view raw);
 std::optional<int> parse_http_status(std::string_view log_text);
 
 // Filters and deterministically ranks static SFW artwork candidates from a SteamGridDB API v2 JSON response.
-std::vector<Candidate> rank_candidates(const Json &api_response, Kind kind, bool allow_file_urls = false);
+// Prefers `preferred_language` (e.g. "en" or "ja") when present, then score/upvotes, preserving SteamGridDB's API order on ties.
+std::vector<Candidate> rank_candidates(const Json &api_response, Kind kind, bool allow_file_urls = false,
+                                       std::string_view preferred_language = {});
 
 // Validates downloaded PNG/JPEG bytes and, when larger than `max_bytes`, composites alpha over #0b0c10, downscales
 // proportionally if larger than 1920px, and re-encodes to JPEG to fit within `max_bytes`.
@@ -83,7 +86,9 @@ std::vector<std::string> build_download_curl_args(const std::string &url, const 
 
 // Fetches the highest-rated usable cover or banner for `steamgriddb_id` using the user's API key.
 // Uses MHF_STEAMGRIDDB_URL (including file://) when set in the environment for offline tests.
+// Falls back to `fallback_steamgriddb_id` when the primary game ID has no usable artwork for `kind`.
 FetchImageResult fetch_best(std::uint32_t steamgriddb_id, Kind kind, const std::string &api_key,
-                            const std::filesystem::path &work_dir, const std::atomic<bool> *cancel = nullptr);
+                            const std::filesystem::path &work_dir, const std::atomic<bool> *cancel = nullptr,
+                            std::string_view preferred_language = {}, std::uint32_t fallback_steamgriddb_id = 0);
 
 } // namespace mhf::launcher::steamgriddb

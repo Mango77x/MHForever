@@ -53,7 +53,21 @@ constexpr const char *kStatusMarker = "MHF_HTTP_STATUS:";
 constexpr int kMaxImageSide = 8192;
 constexpr int kReencodeMaxSide = 1920;
 constexpr std::size_t kMaxCandidatesToTry = 3;
-constexpr std::int64_t kCappedAreaPixels = 1920LL * 1080LL;
+
+std::string normalize_lang(std::string_view raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (const char c : raw) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    if (out == "jp") return "ja";
+    return out;
+}
+
+int language_rank(const std::string &candidate_lang, const std::string &preferred_lang) {
+    if (preferred_lang.empty()) return 0;
+    if (candidate_lang == preferred_lang) return 2;
+    if (candidate_lang.empty() || candidate_lang == "all") return 1;
+    return 0;
+}
 
 std::atomic<std::uint64_t> g_temp_seq{0};
 
@@ -409,13 +423,23 @@ std::optional<int> parse_http_status(std::string_view log_text) {
     return value;
 }
 
-std::vector<Candidate> rank_candidates(const Json &api_response, Kind kind, bool allow_file_urls) {
+std::vector<Candidate> rank_candidates(const Json &api_response, Kind kind, bool allow_file_urls,
+                                       std::string_view preferred_language) {
     std::vector<Candidate> out;
     if (!api_response.is_object() || !api_response["success"].is_bool() || !api_response["success"].as_bool()) return out;
     const Json &data = api_response["data"];
     if (!data.is_array()) return out;
 
+    struct RankedItem {
+        Candidate candidate;
+        std::size_t api_index = 0;
+    };
+    const std::string pref = normalize_lang(preferred_language);
+    std::vector<RankedItem> items;
+    std::size_t idx = 0;
+
     for (const Json &item : data.as_array()) {
+        const std::size_t current_idx = idx++;
         if (!item.is_object()) continue;
         if (item["nsfw"].is_bool() && item["nsfw"].as_bool()) continue;
         if (item["humor"].is_bool() && item["humor"].as_bool()) continue;
@@ -446,19 +470,24 @@ std::vector<Candidate> rank_candidates(const Json &api_response, Kind kind, bool
         }
         c.width = *width;
         c.height = *height;
+        if (item["language"].is_string()) c.language = normalize_lang(item["language"].as_string());
         c.mime = mime;
         c.url = url;
-        out.push_back(std::move(c));
+        items.push_back({std::move(c), current_idx});
     }
 
-    std::sort(out.begin(), out.end(), [](const Candidate &a, const Candidate &b) {
-        if (a.score != b.score) return a.score > b.score;
-        if (a.upvotes != b.upvotes) return a.upvotes > b.upvotes;
-        const std::int64_t area_a = std::min(static_cast<std::int64_t>(a.width) * a.height, kCappedAreaPixels);
-        const std::int64_t area_b = std::min(static_cast<std::int64_t>(b.width) * b.height, kCappedAreaPixels);
-        if (area_a != area_b) return area_a > area_b;
-        return a.id < b.id;
+    std::sort(items.begin(), items.end(), [&](const RankedItem &a, const RankedItem &b) {
+        const int lang_a = language_rank(a.candidate.language, pref);
+        const int lang_b = language_rank(b.candidate.language, pref);
+        if (lang_a != lang_b) return lang_a > lang_b;
+        if (a.candidate.score != b.candidate.score) return a.candidate.score > b.candidate.score;
+        if (a.candidate.upvotes != b.candidate.upvotes) return a.candidate.upvotes > b.candidate.upvotes;
+        // Preserve SteamGridDB's native popularity order on ties (API v2 commonly returns score=0 / upvotes=0).
+        return a.api_index < b.api_index;
     });
+
+    out.reserve(items.size());
+    for (auto &it : items) out.push_back(std::move(it.candidate));
     return out;
 }
 
@@ -565,7 +594,8 @@ std::vector<std::string> build_download_curl_args(const std::string &url, const 
 }
 
 FetchImageResult fetch_best(std::uint32_t steamgriddb_id, Kind kind, const std::string &api_key,
-                            const fs::path &work_dir, const std::atomic<bool> *cancel) {
+                            const fs::path &work_dir, const std::atomic<bool> *cancel,
+                            std::string_view preferred_language, std::uint32_t fallback_steamgriddb_id) {
     FetchImageResult result;
     if (cancel != nullptr && cancel->load()) {
         result.error_code = ErrorCode::NetworkError;
@@ -604,60 +634,73 @@ FetchImageResult fetch_best(std::uint32_t steamgriddb_id, Kind kind, const std::
     const bool is_file_base = base.rfind("file://", 0) == 0;
     const bool allow_file = is_file_base;
 
-    std::vector<std::string> urls;
-    const std::string id_str = std::to_string(steamgriddb_id);
-    if (is_file_base) {
-        urls.push_back(base + (kind == Kind::Cover ? "/grids/" : "/heroes/") + id_str + ".json");
-    } else if (kind == Kind::Cover) {
-        urls.push_back(base + "/grids/game/" + id_str +
-                       "?dimensions=600x900&types=static&nsfw=false&humor=false&mimes=image/jpeg,image/png");
-        urls.push_back(base + "/grids/game/" + id_str +
-                       "?types=static&nsfw=false&humor=false&mimes=image/jpeg,image/png");
-    } else {
-        urls.push_back(base + "/heroes/game/" + id_str +
-                       "?types=static&nsfw=false&humor=false&mimes=image/jpeg,image/png");
-    }
-
-    std::vector<Candidate> candidates;
-    for (const std::string &url : urls) {
-        const ApiQueryResult query = query_api_json(*curl_exe, url, *key, allow_file, is_file_base, work_dir, cancel);
-        if (query.error_code != ErrorCode::None) {
-            result.error_code = query.error_code;
-            result.error = query.error;
-            return result;
+    const auto fetch_for_id = [&](std::uint32_t target_id) -> FetchImageResult {
+        FetchImageResult out;
+        std::vector<std::string> urls;
+        const std::string id_str = std::to_string(target_id);
+        if (is_file_base) {
+            urls.push_back(base + (kind == Kind::Cover ? "/grids/" : "/heroes/") + id_str + ".json");
+        } else if (kind == Kind::Cover) {
+            urls.push_back(base + "/grids/game/" + id_str +
+                           "?dimensions=600x900&types=static&nsfw=false&humor=false&mimes=image/jpeg,image/png");
+            urls.push_back(base + "/grids/game/" + id_str +
+                           "?types=static&nsfw=false&humor=false&mimes=image/jpeg,image/png");
+        } else {
+            urls.push_back(base + "/heroes/game/" + id_str +
+                           "?types=static&nsfw=false&humor=false&mimes=image/jpeg,image/png");
         }
-        if (query.body) {
-            candidates = rank_candidates(*query.body, kind, allow_file);
-            if (!candidates.empty()) break;
+
+        std::vector<Candidate> candidates;
+        for (const std::string &url : urls) {
+            const ApiQueryResult query = query_api_json(*curl_exe, url, *key, allow_file, is_file_base, work_dir, cancel);
+            if (query.error_code != ErrorCode::None) {
+                out.error_code = query.error_code;
+                out.error = query.error;
+                return out;
+            }
+            if (query.body) {
+                candidates = rank_candidates(*query.body, kind, allow_file, preferred_language);
+                if (!candidates.empty()) break;
+            }
         }
-    }
 
-    if (candidates.empty()) {
-        result.error_code = ErrorCode::NoArtwork;
-        result.error = kind == Kind::Cover ? "No usable cover was found on SteamGridDB."
-                                           : "No usable banner was found on SteamGridDB.";
-        return result;
-    }
-
-    const std::size_t attempts = std::min(candidates.size(), kMaxCandidatesToTry);
-    for (std::size_t i = 0; i < attempts; ++i) {
-        if (cancel != nullptr && cancel->load()) {
-            result.error_code = ErrorCode::NetworkError;
-            result.error = "Artwork download cancelled.";
-            return result;
+        if (candidates.empty()) {
+            out.error_code = ErrorCode::NoArtwork;
+            out.error = kind == Kind::Cover ? "No usable cover was found on SteamGridDB."
+                                            : "No usable banner was found on SteamGridDB.";
+            return out;
         }
-        const auto raw = download_image(*curl_exe, candidates[i].url, allow_file, work_dir, cancel);
-        if (!raw) continue;
-        auto prepared = prepare_image_bytes(*raw, kMaxArtBytes);
-        if (!prepared) continue;
-        result.bytes = std::move(prepared->first);
-        result.is_png = prepared->second;
-        result.error_code = ErrorCode::None;
-        return result;
-    }
 
-    result.error_code = ErrorCode::InvalidImage;
-    result.error = "Could not download a usable image from SteamGridDB.";
+        const std::size_t attempts = std::min(candidates.size(), kMaxCandidatesToTry);
+        for (std::size_t i = 0; i < attempts; ++i) {
+            if (cancel != nullptr && cancel->load()) {
+                out.error_code = ErrorCode::NetworkError;
+                out.error = "Artwork download cancelled.";
+                return out;
+            }
+            const auto raw = download_image(*curl_exe, candidates[i].url, allow_file, work_dir, cancel);
+            if (!raw) continue;
+            auto prepared = prepare_image_bytes(*raw, kMaxArtBytes);
+            if (!prepared) continue;
+            out.bytes = std::move(prepared->first);
+            out.is_png = prepared->second;
+            out.error_code = ErrorCode::None;
+            return out;
+        }
+
+        out.error_code = ErrorCode::InvalidImage;
+        out.error = "Could not download a usable image from SteamGridDB.";
+        return out;
+    };
+
+    result = fetch_for_id(steamgriddb_id);
+    const bool can_fallback = fallback_steamgriddb_id != 0 && fallback_steamgriddb_id != steamgriddb_id &&
+                              !(cancel != nullptr && cancel->load()) &&
+                              (result.error_code == ErrorCode::NoArtwork || result.error_code == ErrorCode::NotFound ||
+                               result.error_code == ErrorCode::InvalidImage);
+    if (can_fallback) {
+        return fetch_for_id(fallback_steamgriddb_id);
+    }
     return result;
 }
 

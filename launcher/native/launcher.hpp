@@ -47,7 +47,9 @@ struct CatalogEntry {
     // 3DS title's id, as hex digits (region.toml).
     const char *platform = "psp";
     const char *program_id = "";
-    std::uint32_t steamgriddb_id = 0; // optional numeric SteamGridDB game id (game.toml)
+    std::uint32_t steamgriddb_id = 0;          // optional numeric SteamGridDB game id (region.toml override or game.toml)
+    std::uint32_t steamgriddb_fallback_id = 0; // parent game.toml SteamGridDB id when region.toml overrides steamgriddb_id
+    const char *artwork_language = "en";       // preferred SteamGridDB artwork language ("en", "ja", ...) from region.toml
 };
 
 const std::vector<CatalogEntry> &catalog();

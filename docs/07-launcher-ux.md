@@ -179,7 +179,10 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **SteamGridDB artwork (optional, BYOK)**: players who enter their own personal API key from `steamgriddb.com`
   (Preferences > API) under **Settings > Game artwork** can download the highest-rated static, SFW covers (600x900
   vertical grids) and banners (landscape heroes) automatically without bundling any artwork or shared keys. Each
-  `games/<id>/game.toml` declares its numeric `steamgriddb_id`. When **Auto-download artwork** (`autoFetchArtwork`,
+  `games/<id>/game.toml` declares its numeric `steamgriddb_id`, and individual `region.toml` files can override it
+  (for example FUComplete, falling back to the parent game ID when an asset is missing) while matching artwork
+  language per region (`en` for Western and English-patched copies, `ja` for Japanese copies) and preserving
+  SteamGridDB's popularity ranking. When **Auto-download artwork** (`autoFetchArtwork`,
   on by default once a key is saved) is enabled, adding a copy downloads any missing cover or banner in the background
   without overwriting artwork the player set manually. **Download artwork** fetches missing covers and banners across
   all installed copies, and each copy's **Download** button refreshes its cover and banner. Downloads run through the
