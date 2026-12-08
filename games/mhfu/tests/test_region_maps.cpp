@@ -3,7 +3,7 @@
 // entries never share an address (the game program writes only where the loaded language's format is), and every map
 // declares every language's names, so the game program builds for every release. Every map also lists the functions
 // games/mhfu/tools/prepare.py hooks (mhf_recomp stops when a hooked name is missing) and every instruction patch the
-// game program switches on, each one readable.
+// game program switches on, each one readable, and the wiki's tables.
 
 #include "emitter.hpp"
 #include "mini_toml.hpp"
@@ -58,6 +58,24 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
         MHF_CHECK(entries.contains(name));
         if (entries.contains(name)) MHF_CHECK(entries.at(name).has_value());
     }
+
+    // Every release has a wiki (docs/17-wiki.md): a menu text, the tables, the quests, and the item icons in the
+    // gathering's atlas.
+    std::size_t texts = 0;
+    for (const char *language : {"en", "fr", "de", "it", "es", "ja"}) {
+        const auto name = std::string("mh_wiki_text_") + language;
+        if (entries.contains(name) && entries.at(name)) ++texts;
+    }
+    MHF_CHECK(texts > 0);
+    for (const char *name : {"mh_wiki_items", "mh_wiki_blade_weapons", "mh_wiki_armor", "mh_wiki_skill_activations",
+                             "mh_wiki_lobby_overlay_file", "mh_wiki_farm_overlay_file", "mh_wiki_drop_rows",
+                             "mh_wiki_carve_lists", "mh_wiki_quest_files_first", "mh_wiki_quest_data_first",
+                             "mh_wiki_quest_key", "mh_wiki_item_icon_file"}) {
+        MHF_CHECK(entries.contains(name));
+        if (entries.contains(name)) MHF_CHECK(entries.at(name).has_value());
+    }
+    if (entries.contains("mh_wiki_item_icon_file") && entries.at("mh_wiki_item_icon_file"))
+        MHF_CHECK(entries.at("mh_wiki_item_icon_file") == entries.at("mh_gathering_items_file"));
 
     const fs::path map_path = fs::path(MHF_MHFU_REGIONS_DIR) / disc_id / "symbols.toml";
     const auto map = mhf::psp::recomp::toml::parse_file(map_path);

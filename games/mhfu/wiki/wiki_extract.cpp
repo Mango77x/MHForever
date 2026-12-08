@@ -43,7 +43,11 @@ constexpr std::size_t kTextMisc = 0, kTextItems = 1, kTextItemDescriptions = 2, 
 constexpr std::array<std::size_t, 5> kTextArmor{7, 9, 11, 13, 15}, kTextArmorDescriptions{8, 10, 12, 14, 16};
 constexpr std::size_t kMiscMonsterNames = 103, kMiscSkillTrees = 806, kMiscSkills = 906;
 constexpr std::size_t kMiscMonsterFullNames = 193, kMonsterFullNameCount = 86;
-// The gallery's notes: "[Name: Class]" then the text; the monsters' notes are among them (with the movies' and the maps').
+// Ids that are not monsters: the Veggie Elder, the cat cart, a rock, an unnamed one and Treshi. The Western menu texts
+// leave them unnamed (so they are dummies there); the Japanese one, and FUComplete's translation of it, names them.
+constexpr std::array<std::size_t, 5> kNotMonsters{10, 18, 29, 32, 74};
+// The gallery's notes: "[Name: Class]" (in the Japanese text, the same in full-width brackets and colon) then the text;
+// the monsters' notes are among them (with the movies' and the maps').
 constexpr std::size_t kMiscGalleryNotes = 682, kGalleryNoteCount = 61;
 // The monster icons: image 2 of the item icon file, 36-pixel cells, 7 a row (cell 36 is a question mark). The game's
 // table from a monster to its cell was not found; this one was made by comparing each cell with the monster icons of a
@@ -247,7 +251,9 @@ private:
     }
     bool dummy(std::size_t table, std::size_t index) const {
         const auto &name = text(0, table, index);
-        return name.empty() || name == "dummy" || name == "NO DATA";
+        // The Japanese text's "NO DATA" is in full-width letters (UTF-8).
+        constexpr std::string_view kNoDataJa = "\xEF\xBC\xAE\xEF\xBC\xAF\xE3\x80\x80\xEF\xBC\xA4\xEF\xBC\xA1\xEF\xBC\xB4\xEF\xBC\xA1";
+        return name.empty() || name == "dummy" || name == "NO DATA" || name == kNoDataJa;
     }
     // {"en": ..., "fr": ...} for one string of the menu text.
     void names(Json &j, std::string_view key, std::size_t table, std::size_t index) const {
@@ -1014,8 +1020,9 @@ private:
 
     // The menu text lists the monsters twice. The first list (by id) gives a subspecies its species' name; the second
     // names it ("Pink Rathian") but leaves out the dummies and one duplicate, so it is aligned with the first on the
-    // reference language: in order, by the names' last word. When the alignment does not use the whole second list,
-    // the names stay as they are.
+    // reference language: in order, by the names' last word or, in the Japanese text (no spaces; a subspecies is its
+    // species' name followed by "subspecies"), by a full name that starts with the first list's name. When the
+    // alignment does not use the whole second list, the names stay as they are.
     std::vector<std::optional<std::size_t>> monster_full_names() const {
         const auto last_word = [](std::string_view name) {
             const auto at = name.find_last_of(" .");
@@ -1026,30 +1033,37 @@ private:
         for (std::size_t i = 1; i < kMonsterCount; ++i) {
             if (dummy(kTextMisc, kMiscMonsterNames + i)) continue;
             while (k < kMonsterFullNameCount && dummy(kTextMisc, kMiscMonsterFullNames + k)) ++k;
-            if (k < kMonsterFullNameCount &&
-                last_word(text(0, kTextMisc, kMiscMonsterFullNames + k)) == last_word(text(0, kTextMisc, kMiscMonsterNames + i)))
-                out[i] = k++;
+            if (k == kMonsterFullNameCount) break;
+            const std::string_view full = text(0, kTextMisc, kMiscMonsterFullNames + k);
+            const std::string_view base = text(0, kTextMisc, kMiscMonsterNames + i);
+            if (last_word(full) == last_word(base) || full.starts_with(base)) out[i] = k++;
         }
         if (k != kMonsterFullNameCount) return std::vector<std::optional<std::size_t>>(kMonsterCount);
         return out;
     }
 
-    // A gallery note's header "[Name: Class]" and its text, the lines joined; std::nullopt when it has no header.
+    // A gallery note's header "[Name: Class]" (or the same in full-width brackets and colon) and its text, the lines
+    // joined; std::nullopt when it has no header.
     struct Note {
         std::string name, kind, text;
     };
     static std::optional<Note> gallery_note(std::string_view s) {
-        const auto open = s.find('['), close = s.find(']');
+        // The Japanese text's full-width brackets and colon, in UTF-8.
+        constexpr std::string_view kOpenJa = "\xE3\x80\x90", kCloseJa = "\xE3\x80\x91", kColonJa = "\xEF\xBC\x9A";
+        const bool ja = s.find(kOpenJa) != std::string_view::npos;
+        const auto open = ja ? s.find(kOpenJa) : s.find('['), close = ja ? s.find(kCloseJa) : s.find(']');
+        const std::size_t open_size = ja ? kOpenJa.size() : 1, close_size = ja ? kCloseJa.size() : 1;
         if (open == std::string_view::npos || close == std::string_view::npos || close < open) return std::nullopt;
         const auto trim = [](std::string_view v) {
             while (!v.empty() && (v.front() == ' ' || v.front() == '\n')) v.remove_prefix(1);
             while (!v.empty() && (v.back() == ' ' || v.back() == '\n')) v.remove_suffix(1);
             return std::string(v);
         };
-        const auto header = s.substr(open + 1, close - open - 1);
-        const auto colon = header.find(':');
-        Note note{trim(header.substr(0, colon)), colon == std::string_view::npos ? "" : trim(header.substr(colon + 1)), {}};
-        for (const char c : trim(s.substr(close + 1))) {
+        const auto header = s.substr(open + open_size, close - open - open_size);
+        const auto colon = ja ? header.find(kColonJa) : header.find(':');
+        const std::size_t colon_size = ja ? kColonJa.size() : 1;
+        Note note{trim(header.substr(0, colon)), colon == std::string_view::npos ? "" : trim(header.substr(colon + colon_size)), {}};
+        for (const char c : trim(s.substr(close + close_size))) {
             if (c == '\n') {
                 if (!note.text.empty() && note.text.back() != ' ') note.text += ' ';
             } else if (c != ' ' || (!note.text.empty() && note.text.back() != ' ')) {
@@ -1083,6 +1097,7 @@ private:
         j.begin_array("monsters");
         for (std::size_t i = 0; i < kMonsterCount; ++i) {
             if (dummy(kTextMisc, kMiscMonsterNames + i)) continue;
+            if (std::find(kNotMonsters.begin(), kNotMonsters.end(), i) != kNotMonsters.end()) continue;
             j.begin_object().value("id", static_cast<unsigned>(i));
             names(j, "name", kTextMisc, name_index(i));
             for (const auto &[monster, cell] : kMonsterIcons)

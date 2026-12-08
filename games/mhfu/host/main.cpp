@@ -1043,7 +1043,7 @@ int extract_wiki(const std::filesystem::path &iso_path, const std::string &exe_p
     layout.break_draws = region::mh_wiki_break_draws;
     for (const auto &[language, file] : {std::pair{"en", region::mh_wiki_text_en}, {"fr", region::mh_wiki_text_fr},
                                          {"de", region::mh_wiki_text_de}, {"it", region::mh_wiki_text_it},
-                                         {"es", region::mh_wiki_text_es}})
+                                         {"es", region::mh_wiki_text_es}, {"ja", region::mh_wiki_text_ja}})
         if (file) layout.texts.push_back({language, *file});
     layout.quest_files_first = region::mh_wiki_quest_files_first;
     layout.quest_files_last = region::mh_wiki_quest_files_last;
@@ -1052,8 +1052,10 @@ int extract_wiki(const std::filesystem::path &iso_path, const std::string &exe_p
     layout.quest_key = region::mh_wiki_quest_key;
     layout.item_icon_file = region::mh_wiki_item_icon_file;
     // A quest's text blocks: a Japanese slot (unused in the Western releases), then English, German, French, Spanish
-    // and Italian.
+    // and Italian. The Japanese release (and FUComplete, which translates it) has the first one alone, in the menu
+    // text's language.
     layout.quest_languages = {"", "en", "de", "fr", "es", "it"};
+    if (region::mh_wiki_quest_one_language && !layout.texts.empty()) layout.quest_languages = {layout.texts.front().language};
     if (layout.texts.empty()) {
         std::fprintf(stderr, "[mhfu] --extract-wiki: the wiki is not mapped for this release\n");
         return 3;

@@ -476,5 +476,26 @@ int main() {
         MHF_CHECK(extract(only_text, text_layout).json.find("{\"id\":1,\"name\":{\"en\":\"Pink Rathian\"},\"kind\":{\"en\":\"Wyvern\"},"
                                                                   "\"notes\":[{\"en\":\"A pink wyvern.\"}]}") != std::string::npos);
     }
+    // The Japanese text: no spaces (a full name starts with the first list's name), the note's header in full-width
+    // brackets and colon, "NO DATA" in full-width letters, and the ids that are not monsters named (and left out).
+    {
+        const std::string lb = "\xE3\x80\x90", rb = "\xE3\x80\x91", colon = "\xEF\xBC\x9A";
+        auto tables = text_tables("Potion");
+        tables[0][103] = "\xEF\xBC\xAE\xEF\xBC\xAF\xE3\x80\x80\xEF\xBC\xA4\xEF\xBC\xA1\xEF\xBC\xB4\xEF\xBC\xA1";
+        tables[0][104] = "Rathian";
+        tables[0][113] = "Elder"; // id 10: named, not a monster
+        tables[0][194] = "RathianSub";
+        tables[0][700] = lb + "RathianSub" + colon + "Wyvern" + rb + "\nA wyvern.";
+        const auto named = make_text(tables);
+        Input only_text = input;
+        only_text.file = [&](std::uint32_t file) { return file == 15 ? named : std::vector<std::uint8_t>{}; };
+        Layout text_layout;
+        text_layout.texts = {{"ja", 15}};
+        const auto ja = extract(only_text, text_layout).json;
+        MHF_CHECK(ja.find("{\"id\":1,\"name\":{\"ja\":\"RathianSub\"},\"kind\":{\"ja\":\"Wyvern\"},"
+                            "\"notes\":[{\"ja\":\"A wyvern.\"}]}") != std::string::npos);
+        MHF_CHECK(ja.find("\"monsters\":[{\"id\":1,") != std::string::npos);
+        MHF_CHECK(ja.find("\"Elder\"") == std::string::npos);
+    }
     return mhf::test::finish("test_wiki");
 }

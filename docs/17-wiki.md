@@ -28,6 +28,28 @@ page is opened, for copies added before).
 - Text indices (item names at table 1 of the menu text, and so on) are the same in every release so far and stay in
   the reader.
 
+## The releases
+
+Every Freedom Unite release has a wiki. The European one was mapped first; the others' tables were found by their
+contents (2026-12-08): runs of the European table's bytes near each address, searched in the other executable or
+overlay, each hit a vote for where the table is. The tables that are pointers alone (the carve lists) were placed by
+the tables around them and checked by following each pointer to the same records.
+
+| Release | Executable | Overlays | Menu text | Quests |
+|---|---|---|---|---|
+| Europe (ULES01213) | | | DATA.BIN 19 to 23: English, French, German, Italian, Spanish | 4791 to 5354 |
+| North America (ULUS10391) | 0x120 further | 0x100 further | the same files as Europe's | the same |
+| Japan (ULJM05500) | 0x2AB8 to 0x4E60 back | 0x4C80 to 0x52C8 back | DATA.BIN 15, Japanese | 4759 to 5322 |
+| FUComplete (ULJM05500-FUC) | as Japan | as Japan | DATA.BIN 15, English | as Japan |
+
+The Japanese menu text and its translation by FUComplete have one language, and a quest one text block, the first
+(`mh_wiki_quest_one_language`). The data match the European release's (items, weapons, armor, skills, drops, shops,
+the farm, gathering) but for the Japanese release's own: 21 more weapons and 39 more armor pieces (collaborations the
+Western releases name "dummy") and an additional reward list in 11 quests. The Japanese text writes a gallery note's
+header in full-width brackets and colon, has no spaces in a subspecies' name (its species' name, then "subspecies"),
+writes "NO DATA" in full-width letters and names five ids that are not monsters (the Veggie Elder, the cat cart, a
+rock, an unnamed one and Treshi), which the reader leaves out.
+
 ## Item icons
 
 Each item is shown with its icon as the game draws it. The game keeps one grey atlas of item icons (the first image of
