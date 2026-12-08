@@ -59,6 +59,8 @@ public:
     int wait();
     // Exit code if it has already ended.
     std::optional<int> poll();
+    // Stops a running child process (used to abort background curl requests on shutdown).
+    void terminate();
 
 private:
     Process() = default;

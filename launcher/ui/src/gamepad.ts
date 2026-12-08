@@ -97,7 +97,8 @@ export function startNavigation(onPadUsed: (used: boolean) => void) {
   window.addEventListener('keydown', (e) => {
     if (paused) return;
     const target = e.target as HTMLElement;
-    const typing = target instanceof HTMLInputElement && target.type === 'text';
+    const typing = target instanceof HTMLInputElement &&
+      (target.type === 'text' || target.type === 'password' || target.type === 'search' || target.type === 'email' || target.type === 'url');
     const map: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
     if (e.key === 'Escape') { back(); return; }
     if (typing || !(e.key in map)) return;

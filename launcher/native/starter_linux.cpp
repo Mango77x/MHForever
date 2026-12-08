@@ -353,8 +353,8 @@ std::string without_steam_runtime(const char *list) {
 
 // The commands of the launcher without a window (cli.cpp, handles()): they need no WebKitGTK.
 bool is_cli_command(const char *arg) {
-    for (const char *c : {"--install", "--update", "--list", "--set", "--font", "--texture-pack", "--play", "--version",
-                          "--help", "-h"}) {
+    for (const char *c : {"--install", "--update", "--list", "--set", "--font", "--texture-pack", "--fetch-artwork",
+                          "--play", "--version", "--help", "-h"}) {
         if (std::strcmp(arg, c) == 0) return true;
     }
     return false;

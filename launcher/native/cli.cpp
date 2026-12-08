@@ -2,6 +2,7 @@
 
 #include "launcher.hpp"
 #include "platform.hpp"
+#include "steamgriddb.hpp"
 #include "updater.hpp"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <iostream>
 #include <optional>
 #include <thread>
 
@@ -24,10 +26,14 @@ namespace {
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
 constexpr const char *kBoolSettings[] = {"fullscreen", "smoothTextures", "smaa", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge",
                                          "smithyBrowse", "smithyLayout", "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "skipIntro",
-                                         "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon"};
+                                         "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork"};
 constexpr const char *kNumberSettings[] = {"scale", "fps", "hudSize", "musicVolume", "sfxVolume",
                                            "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
                                            "shadowQuality", "shadowDarkness"};
+
+bool is_launcher_only_setting(const std::string &name) {
+    return name == "useCustomArt" || name == "showGameIcon" || name == "autoFetchArtwork" || name == "steamGridDbApiKey";
+}
 
 void usage() {
     std::fprintf(stderr,
@@ -35,7 +41,7 @@ void usage() {
                  "  --install <image.iso> [--in-place | --copy]   add your copy of the game (once)\n"
                  "  --list                                        your copies and their settings\n"
                  "  --set <name>=<value>... [--disc <disc id>]    change a copy's settings\n"
-                 "        fullscreen, smoothTextures, smaa, packMipmaps, trueWeaponValues, fastSupplyBox, sharpnessGauge,\n"
+                 "        fullscreen, smoothTextures, smaa, packMipmaps, trueWeaponValues, fastSupplyBox, sharpnessGauge, smithyBrowse,\n"
                  "        smithyBrowse, smithyLayout, projectedShadows, wholeMapShadows, widescreen, useCustomArt, showGameIcon: true or false\n"
                  "        textureFilter: auto, linear or nearest\n"
                  "        scale 1-10, fps 30-180, hudSize 50-100, musicVolume 0-100, sfxVolume 0-100,\n"
@@ -43,13 +49,15 @@ void usage() {
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"
                  "  --texture-pack <folder> | on | off [--disc <id>]\n"
                  "                                                a copy's texture pack (PPSSPP format), used where it is\n"
+                 "  --fetch-artwork [<disc id>] [--force]         download covers and banners from SteamGridDB\n"
                  "  --play [<disc id>]                            start the game and wait until it ends\n"
                  "  --update                                      update MHForever\n"
                  "  --version\n\n"
                  "The copy used is the one chosen in the launcher, else the first one that can be played; a disc id such as\n"
                  "ULES01213 (Europe), ULUS10391 (North America), ULJM05500 (Japan) or ULJM05500-FUC (FUComplete) for\n"
                  "Freedom Unite, or ULES00318 (Europe), ULUS10084 (North America), ULJM05066 (Japan) or ULES00318-FDX\n"
-                 "(Freedom DX) for Freedom, picks another.\n");
+                 "(Freedom DX) for Freedom, or ULES00851 (Europe) or ULUS10266 (North America) for Freedom 2, picks\n"
+                 "another.\n");
 }
 
 bool contains(const char *const *list, std::size_t count, const std::string &name) {
@@ -89,8 +97,17 @@ int install(const std::vector<std::string> &args) {
         std::fprintf(stderr, "error: %s\n", result.error.c_str());
         return 1;
     }
+    const std::string installed_disc = (*result.game)["discId"].as_string();
     std::printf("%s (%s) is ready. Image: %s\n", (*result.game)["title"].as_string().c_str(),
-                (*result.game)["discId"].as_string().c_str(), (*result.game)["isoPath"].as_string().c_str());
+                installed_disc.c_str(), (*result.game)["isoPath"].as_string().c_str());
+    if (launcher.should_auto_fetch_art(installed_disc)) {
+        const auto art = launcher.fetch_game_art(installed_disc, false);
+        if (art.covers_updated > 0 || art.banners_updated > 0) {
+            std::printf("Downloaded artwork (%d cover, %d banner).\n", art.covers_updated, art.banners_updated);
+        } else if (!art.error.empty()) {
+            std::fprintf(stderr, "note: could not download artwork (%s)\n", art.error.c_str());
+        }
+    }
     return 0;
 }
 
@@ -150,6 +167,8 @@ void print_copies(Launcher &launcher) {
     for (const char *name : kBoolSettings) {
         if (s[name].is_bool()) std::printf("  %-18s %s\n", name, s[name].as_bool() ? "true" : "false");
     }
+    const bool has_sgdb_key = s["steamGridDbApiKey"].is_string() && !s["steamGridDbApiKey"].as_string().empty();
+    std::printf("  %-18s %s\n", "steamGridDbApiKey", has_sgdb_key ? "(set)" : "(not set)");
 }
 
 // `--list`.
@@ -164,11 +183,13 @@ int set(const std::vector<std::string> &args) {
     Json partial;
     std::string disc_id;
     bool any = false;
+    bool needs_copy = false;
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string &a = args[i];
         if (a == "--set") continue;
         if (a == "--disc" && i + 1 < args.size()) {
             disc_id = args[++i];
+            needs_copy = true;
             continue;
         }
         const auto eq = a.find('=');
@@ -177,6 +198,7 @@ int set(const std::vector<std::string> &args) {
             return 2;
         }
         const std::string name = a.substr(0, eq), value = a.substr(eq + 1);
+        if (!is_launcher_only_setting(name)) needs_copy = true;
         if (contains(kBoolSettings, std::size(kBoolSettings), name)) {
             if (value == "true" || value == "on" || value == "yes" || value == "1") partial[name] = true;
             else if (value == "false" || value == "off" || value == "no" || value == "0") partial[name] = false;
@@ -184,6 +206,17 @@ int set(const std::vector<std::string> &args) {
                 std::fprintf(stderr, "error: %s is true or false\n", name.c_str());
                 return 2;
             }
+        } else if (name == "steamGridDbApiKey") {
+            std::string raw = value;
+            if (value == "-") {
+                if (!std::getline(std::cin, raw)) raw.clear();
+            }
+            const auto clean = steamgriddb::sanitize_api_key(raw);
+            if (!clean) {
+                std::fprintf(stderr, "error: steamGridDbApiKey contains invalid characters or is too long\n");
+                return 2;
+            }
+            partial[name] = *clean;
         } else if (name == "textureFilter") {
             if (value == "auto" || value == "linear" || value == "nearest") {
                 partial[name] = value;
@@ -210,14 +243,58 @@ int set(const std::vector<std::string> &args) {
         return 2;
     }
     Launcher launcher(platform::install_dir());
-    if (launcher.state()["games"].as_array().empty()) {
-        std::fprintf(stderr, "error: add your copy of the game first (--install <image.iso>)\n");
+    const bool has_games = !launcher.state()["games"].as_array().empty();
+    if (needs_copy) {
+        if (!has_games) {
+            std::fprintf(stderr, "error: add your copy of the game first (--install <image.iso>)\n");
+            return 1;
+        }
+        if (!choose_copy(launcher, disc_id)) return 2;
+    }
+    launcher.set_settings(partial); // clamps every value to what the game accepts
+    if (has_games) print_copies(launcher);
+    else std::printf("Settings saved.\n");
+    return 0;
+}
+
+// `--fetch-artwork [<disc id>] [--force]`: downloads covers and banners from SteamGridDB using the saved API key.
+int fetch_artwork(const std::vector<std::string> &args) {
+    std::string disc_id;
+    bool force = false;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        const std::string &a = args[i];
+        if (a == "--fetch-artwork") continue;
+        if (a == "--force") force = true;
+        else if (!a.empty() && a[0] != '-' && disc_id.empty()) disc_id = a;
+        else {
+            std::fprintf(stderr, "unknown option: %s\n", a.c_str());
+            return 2;
+        }
+    }
+    Launcher launcher(platform::install_dir());
+    const auto summary = launcher.fetch_game_art(disc_id, force);
+    if (!disc_id.empty() && summary.error_code == steamgriddb::ErrorCode::NotFound && summary.games_checked == 0) {
+        std::fprintf(stderr, "error: %s is not in your library (see --list)\n", disc_id.c_str());
+        return 2;
+    }
+    if (!summary.error.empty() && summary.covers_updated == 0 && summary.banners_updated == 0) {
+        std::fprintf(stderr, "error: %s\n", summary.error.c_str());
         return 1;
     }
-    if (!choose_copy(launcher, disc_id)) return 2;
-    launcher.set_settings(partial); // clamps every value to what the game accepts
-    print_copies(launcher);
-    return 0;
+    if (summary.covers_updated > 0 || summary.banners_updated > 0) {
+        std::printf("Downloaded %d cover(s) and %d banner(s).\n", summary.covers_updated, summary.banners_updated);
+        if (!summary.error.empty()) {
+            std::fprintf(stderr, "note: %s\n", summary.error.c_str());
+            return 1;
+        }
+        return 0;
+    }
+    if (summary.skipped_existing > 0) {
+        std::printf("All copies already have artwork (use --force to replace).\n");
+    } else {
+        std::printf("No copies in your library yet.\n");
+    }
+    return summary.error_code == steamgriddb::ErrorCode::None ? 0 : 1;
 }
 
 // `--font <font file> | default [--disc <disc id>]`: the copy's text font, as Game settings > Text font.
@@ -349,7 +426,8 @@ int play(const std::vector<std::string> &args) {
 
 bool handles(const std::string &first_argument) {
     return first_argument == "--install" || first_argument == "--update" || first_argument == "--list" ||
-           first_argument == "--set" || first_argument == "--font" || first_argument == "--texture-pack" || first_argument == "--play" || first_argument == "--version" ||
+           first_argument == "--set" || first_argument == "--font" || first_argument == "--texture-pack" ||
+           first_argument == "--fetch-artwork" || first_argument == "--play" || first_argument == "--version" ||
            first_argument == "--help" || first_argument == "-h";
 }
 
@@ -368,6 +446,7 @@ int run(const std::vector<std::string> &args) {
     if (mode == "--set") return set(args);
     if (mode == "--font") return font(args);
     if (mode == "--texture-pack") return texture_pack(args);
+    if (mode == "--fetch-artwork") return fetch_artwork(args);
     if (mode == "--play") return play(args);
     if (mode == "--version") {
         std::printf("MHForever %s\n", MHF_VERSION_STRING);

@@ -1718,6 +1718,35 @@ int main(int argc, char **argv) {
         CHECK(listed);
     }
 
+    // SteamGridDB game IDs and regional artwork languages in the catalog.
+    {
+        const auto entry_of = [](std::string_view disc_id) -> const CatalogEntry * {
+            for (const auto &e : catalog()) {
+                if (disc_id == e.disc_id) return &e;
+            }
+            return nullptr;
+        };
+        const auto *mhf1_eu = entry_of("ULES00318");
+        const auto *mhf1_us = entry_of("ULUS10084");
+        const auto *mhf1_jp = entry_of("ULJM05066");
+        const auto *mhf1_fdx_jp = entry_of("ULJM05066-FDX");
+        const auto *mhf1_fdx_en = entry_of("ULJM05066-FDX-EN");
+        const auto *mhfu_eu = entry_of("ULES01213");
+        const auto *mhfu_jp = entry_of("ULJM05500");
+        const auto *mhfu_fuc = entry_of("ULJM05500-FUC");
+        const auto *mh4u_eu = entry_of("CTR-P-BFGP");
+        CHECK(mhf1_eu && mhf1_eu->steamgriddb_id == 38802u && std::string_view(mhf1_eu->artwork_language) == "en");
+        CHECK(mhf1_us && mhf1_us->steamgriddb_id == 38802u && std::string_view(mhf1_us->artwork_language) == "en");
+        CHECK(mhf1_jp && mhf1_jp->steamgriddb_id == 38802u && std::string_view(mhf1_jp->artwork_language) == "ja");
+        CHECK(mhf1_fdx_jp && mhf1_fdx_jp->steamgriddb_id == 38802u && std::string_view(mhf1_fdx_jp->artwork_language) == "ja");
+        CHECK(mhf1_fdx_en && mhf1_fdx_en->steamgriddb_id == 38802u && std::string_view(mhf1_fdx_en->artwork_language) == "en");
+        CHECK(mhfu_eu && mhfu_eu->steamgriddb_id == 21192u && std::string_view(mhfu_eu->artwork_language) == "en");
+        CHECK(mhfu_jp && mhfu_jp->steamgriddb_id == 21192u && std::string_view(mhfu_jp->artwork_language) == "ja");
+        CHECK(mhfu_fuc && mhfu_fuc->steamgriddb_id == 5496601u && mhfu_fuc->steamgriddb_fallback_id == 21192u &&
+              std::string_view(mhfu_fuc->artwork_language) == "en");
+        CHECK(mh4u_eu && mh4u_eu->steamgriddb_id == 5252764u && std::string_view(mh4u_eu->artwork_language) == "en");
+    }
+
     fs::remove_all(dir);
     if (failures == 0) std::printf("launcher tests passed\n");
     return failures == 0 ? 0 : 1;

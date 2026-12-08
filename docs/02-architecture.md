@@ -50,7 +50,7 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 ```
 /
 ├─ CONTRIBUTING.md  README.md  BUILDING.md  THIRD_PARTY.md  LICENSE (GPL-3.0-or-later)
-├─ CMakeLists.txt            root; option -DMHF_GAMES="mhfu;mhf1"
+├─ CMakeLists.txt            root; option -DMHF_GAMES="mhfu;mhf1;mhf2"
 ├─ CMakePresets.json
 ├─ cmake/                    SDL3 and webview helpers
 ├─ core/                     app/, base/, host/ (SDL3 window, input, audio), net/ (rooms), link/ (game ↔ launcher),
@@ -71,6 +71,7 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 │  ├─ tools/                 DATA.BIN reader, overlay extractor, prepare.py
 │  └─ tests/
 ├─ games/mhf1/               the same shape for Freedom (regions ULES00318, ULUS10084, ULJM05066 and the -FDX copies)
+├─ games/mhf2/               the same shape for Freedom 2 (regions ULES00851, ULUS10266)
 ├─ games/mh4u/               game.toml and regions (CTR-P-BFGP, CTR-P-BFGE, CTR-P-BFGJ: 4G); not in MHF_GAMES until M7
 ├─ launcher/                 native/ (+ install/), ui/ (React), tests/
 ├─ homebrew/                 our own PSP programs (pspdev) used by tests

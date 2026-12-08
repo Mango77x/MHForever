@@ -81,8 +81,10 @@ export interface Settings {
   fdxFov?: number; // 0..255, 95 is the game's own
   fdxCamera?: number; // 1..5, 4 is the game's own
   copyImage: boolean; // keep a copy of the disc image in MHForever's own folder
-  useCustomArt?: boolean; // show the cover and banner the player uploaded; off keeps the drawn scenery
+  useCustomArt?: boolean; // show the cover and banner the player uploaded or downloaded; off keeps the drawn scenery
   showGameIcon?: boolean; // show the small ICON0 badge on Library cards; off hides it
+  steamGridDbApiKey?: string; // optional personal SteamGridDB API key, stored locally only
+  autoFetchArtwork?: boolean; // automatically download missing covers/banners from SteamGridDB when a game is added
   musicVolume: number; // 0..100
   sfxVolume: number; // 0..100
   volume?: number; // 3DS: the whole sound, 0..100
@@ -199,7 +201,9 @@ export type LauncherEvent =
   | { type: 'texturePackProgress'; progress: number; file: string }
   | { type: 'texturePackDone' }
   | { type: 'texturePackFailed'; message: string }
-  | { type: 'wiki'; game: string; status: 'ready' | 'failed' | 'unavailable'; message?: string };
+  | { type: 'wiki'; game: string; status: 'ready' | 'failed' | 'unavailable'; message?: string }
+  | { type: 'artFetchProgress'; discId: string; title: string; done: number; total: number }
+  | { type: 'artFetchDone'; covers: number; banners: number; skipped: number; autoFetch: boolean; error?: string; errorCode?: string };
 
 // The game wiki (docs/17-wiki.md): read from the player's copy by the game program, laid out as
 // games/mhfu/wiki/wiki_extract.cpp writes it. Texts are per language ({en: ..., fr: ...}).
@@ -297,6 +301,7 @@ type Native = {
   mhf_setSettings(settings: Partial<Settings>): Promise<State>;
   mhf_setGameArt(discId: string, kind: 'cover' | 'banner', dataUrl: string): Promise<State>;
   mhf_getGameArt(discId: string, kind: 'cover' | 'banner'): Promise<string>; // the image data URL, empty when there is none
+  mhf_fetchGameArt(discId: string, overwrite: boolean): Promise<{ started: boolean; error?: string }>;
   mhf_setPseudonym(name: string): Promise<State>;
   mhf_addGame(): Promise<{ started: boolean }>;
   mhf_removeGame(id: string): Promise<State>;
@@ -365,7 +370,7 @@ function simulated(): Native {
     settings: {
       scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
-      gatheringAssistance: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, musicVolume: 80, sfxVolume: 90,
+      gatheringAssistance: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],
     },
@@ -400,6 +405,29 @@ function simulated(): Native {
     },
     async mhf_getGameArt(discId, kind) {
       return mockArt.get(`${discId}:${kind}`) ?? '';
+    },
+    async mhf_fetchGameArt(discId, overwrite) {
+      if (!state.settings.steamGridDbApiKey) {
+        return { started: false, error: 'Add a SteamGridDB API key in Settings first.' };
+      }
+      const targets = state.games.filter((g) => !discId || g.discId === discId);
+      setTimeout(() => {
+        let covers = 0;
+        let banners = 0;
+        let skipped = 0;
+        targets.forEach((g, idx) => {
+          emit({ type: 'artFetchProgress', discId: g.discId, title: g.title, done: idx + 1, total: targets.length });
+          if (!overwrite && g.hasCover && g.hasBanner) {
+            skipped += 1;
+            return;
+          }
+          if (overwrite || !g.hasCover) { g.hasCover = true; g.coverVersion = (g.coverVersion ?? 0) + 1; covers += 1; }
+          if (overwrite || !g.hasBanner) { g.hasBanner = true; g.bannerVersion = (g.bannerVersion ?? 0) + 1; banners += 1; }
+        });
+        emit({ type: 'state', state: copy() });
+        emit({ type: 'artFetchDone', covers, banners, skipped, autoFetch: false });
+      }, 300);
+      return { started: true };
     },
     async mhf_setPseudonym(n) { state.pseudonym = n; return copy(); },
     async mhf_addGame() {

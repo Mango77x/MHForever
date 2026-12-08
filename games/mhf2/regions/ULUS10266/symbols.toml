@@ -1,0 +1,20 @@
+# Monster Hunter Freedom 2, North America (ULUS10266 v1.01). Canonical names, addresses in this release.
+#
+# Found 2026-12-08 by matching the European release's map (regions/ULES00851) against this executable: the
+# instructions around each address, with jump targets and address-like immediates masked, occur once here.
+
+[functions]
+mh_main             = 0x088AAF28 # entry point (the ELF's)
+mh_overlay_prepare  = 0x088E5D30 # (image, size): an overlay is in memory, its static initializers about to run
+mh_static_init_run  = 0x088E4290 # runs a module's static initializers
+mh_draw_wait        = 0x0884F178 # (): returns once mh_draw_done is set
+
+[data]
+mh_draw_done        = 0x089DD0E5 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
+
+[patches]
+# Call patches registered by the widescreen setting (found 2026-12-08, as Freedom Unite's): the two functions that set
+# up a camera store its aspect ratio (the PSP's 480:272, 0x3FE1E1E2, built with lui/ori into v0) at camera + 8. The
+# hook runs before that store and changes v0.
+mh_camera_aspect_made  = "executable 0x08816108 call" # a camera is made (s0 is the camera)
+mh_camera_aspect_reset = "executable 0x0881621C call" # a camera is set up again, as when a zone loads (a0 is the camera)

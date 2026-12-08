@@ -493,7 +493,7 @@ def smoke_windows(cfg: dict, version: str, zip_path: Path, work: Path) -> None:
     say(f"{reported}; beside the launcher: {' '.join(sorted(os.listdir(x)))}")
     # The game programs and the 3DS runtime (lowercase: Windows matches names without case, and MHForever.exe is the
     # launcher's window, which would stay open).
-    games = sorted(p for p in apps.glob("*.exe") if p.name.startswith(("mhfu", "mhf1", "mhf_")))
+    games = sorted(p for p in apps.glob("*.exe") if p.name.startswith(("mhfu", "mhf1", "mhf2", "mhf_")))
     for exe in games:
         r = run([str(exe)], env=env, check=False, capture=True, timeout=30)
         said = (r.stdout + r.stderr).strip().splitlines()

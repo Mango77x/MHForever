@@ -5,7 +5,9 @@
 
 #include "install/executable_preparation.hpp"
 #include "json.hpp"
+#include "steamgriddb.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -45,6 +47,9 @@ struct CatalogEntry {
     // 3DS title's id, as hex digits (region.toml).
     const char *platform = "psp";
     const char *program_id = "";
+    std::uint32_t steamgriddb_id = 0;          // optional numeric SteamGridDB game id (region.toml override or game.toml)
+    std::uint32_t steamgriddb_fallback_id = 0; // parent game.toml SteamGridDB id when region.toml overrides steamgriddb_id
+    const char *artwork_language = "en";       // preferred SteamGridDB artwork language ("en", "ja", ...) from region.toml
 };
 
 const std::vector<CatalogEntry> &catalog();
@@ -71,6 +76,23 @@ public:
     void set_game_art(const std::string &disc_id, const std::string &kind, const std::string &data_url);
     // The same picture as a data URL for the web UI, read from the data folder on demand.
     std::string game_art(const std::string &disc_id, const std::string &kind);
+    // Optional SteamGridDB artwork download (BYOK): downloads the highest-rated cover and banner for matching copies.
+    struct ArtFetchSummary {
+        int games_checked = 0;
+        int covers_updated = 0;
+        int banners_updated = 0;
+        int skipped_existing = 0;
+        steamgriddb::ErrorCode error_code = steamgriddb::ErrorCode::None;
+        std::string error;
+    };
+    using ArtFetchProgress = std::function<void(const std::string &disc_id, const std::string &title,
+                                                int done, int total, bool saved_art)>;
+    // True when auto-download is enabled, an API key is saved, the game has a SteamGridDB ID, and cover or banner is missing.
+    bool should_auto_fetch_art(const std::string &disc_id);
+    // Downloads artwork for one copy (`disc_id_filter`) or all copies (""). Never overwrites existing files when `overwrite` is false.
+    ArtFetchSummary fetch_game_art(const std::string &disc_id_filter, bool overwrite,
+                                   const ArtFetchProgress &progress = {},
+                                   const std::atomic<bool> *cancel = nullptr);
     // The bindings the player changed in the game's own menu: the game writes them to controls_file() as it goes, and
     // this folds them into the settings (validated like any other change) and removes the file. Called when the launcher
     // starts, before a launch and when the game ends.
@@ -215,6 +237,8 @@ private:
     void plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const std::filesystem::path &image,
                          const std::filesystem::path &code, const Json &settings); // mutex_ held
     void apply_settings(const std::string &disc_id, const Json &partial); // mutex_ held; "" = no copy yet
+    bool store_game_art_bytes(const std::string &disc_id, const std::string &kind,
+                              const std::vector<std::uint8_t> &bytes, bool is_png, bool overwrite);
     std::filesystem::path find_executable(const CatalogEntry &entry);
     const CatalogEntry *entry_for(const std::string &disc_id) const;
     std::string nostr_key() const;

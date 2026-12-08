@@ -172,7 +172,8 @@ Done too: the keyboard bindings are chosen in the launcher (Settings → Control
 controller's buttons and stick; both can also be changed from the in-game menu (Controls tab) and are kept (2026-10-23).
 Done too: a game wiki in the launcher (items, weapons and their trees, armor sets and skills, decorations,
 combinations, shops, the Pokke Farm, monsters, drops and quests), read by the game program from the player's own copy,
-nothing shipped (`--extract-wiki`; `17-wiki.md`). Freedom Unite EU (ULES01213) only so far.
+nothing shipped (`--extract-wiki`; `17-wiki.md`). Every Freedom Unite release: Europe, North America, Japan and
+FUComplete.
 Widescreen (2026-11-11) and the mouse camera are done too. Pending: per-controller profiles, per-controller icons, vsync, and in-between
 pictures made on a thread of their own:
 the GE runs the game's display lists (about 10 ms per frame in heavy scenes) on the same thread, which caps 180 fps at
@@ -184,7 +185,8 @@ Freedom is playable as its own module (`games/mhf1`, `16-mhf1-module.md`): the E
 American and Japanese releases and Freedom DX since 0.12.0, with frame interpolation up to 180 fps and the HUD scale.
 Its online play works since 0.13.1, in the hall and in quests, on every release. Next: the
 shared engine library for Freedom, Freedom 2 and Freedom Unite, Freedom Unite's enhancements in Freedom, then Freedom 2 and
-Portable 3rd (PSP), reusing the runtime. Then PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable, and
+Portable 3rd (PSP), reusing the runtime. Freedom 2 is playable as its own module since 2026-12-08 (`games/mhf2`,
+`18-mhf2-module.md`): the European and North American releases, with widescreen and frame interpolation. Then PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable, and
 3DS (MH4U, Generations) once a base exists.
 
 Started 2026-11-03: Monster Hunter 4 Ultimate 1.0, native, on 3dsrecomp's generated code and our own 3DS runtime. The
