@@ -1,0 +1,15 @@
+# Monster Hunter Freedom 2, Europe (ULES00851 v1.01). Canonical names, addresses in this release.
+#
+# Found 2026-12-08 by matching Freedom Unite's (games/mhfu/regions/ULES01213) and Freedom's (games/mhf1/regions/
+# ULES00318) mapped code against this executable: the instructions around each address, with jump targets and
+# address-like immediates masked, occur once here, and both games give the same address. Freedom Unite is Freedom 2's
+# expansion (docs/18-mhf2-module.md).
+
+[functions]
+mh_main             = 0x088AB8A0 # entry point (the ELF's)
+mh_overlay_prepare  = 0x088E6FBC # (image, size): an overlay is in memory, its static initializers about to run
+mh_static_init_run  = 0x088E551C # runs a module's static initializers
+mh_draw_wait        = 0x0884F470 # (): returns once mh_draw_done is set
+
+[data]
+mh_draw_done        = 0x089DE345 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)

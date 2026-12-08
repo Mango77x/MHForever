@@ -241,6 +241,10 @@ def main() -> int:
                     help="Freedom DX on the Japanese image, original Japanese (mhf1-fdx-jp[.exe])")
     ap.add_argument("--game-mhf1-fdx-en", type=pathlib.Path, default=None,
                     help="Freedom DX on the Japanese image, English translation (mhf1-fdx-en[.exe])")
+    ap.add_argument("--game-mhf2", type=pathlib.Path, default=None,
+                    help="the Freedom 2 program (mhf2[.exe]): another game, one program per region as for Freedom Unite")
+    ap.add_argument("--game-mhf2-us", type=pathlib.Path, default=None,
+                    help="Freedom 2's North America program (mhf2-us[.exe])")
     ap.add_argument("--runtime-3ds", type=pathlib.Path, default=None,
                     help="the 3DS runtime (mhf_3ds_play[.exe]), which plays the 3DS games with their code (--code-3ds)")
     ap.add_argument("--code-3ds", type=pathlib.Path, action="append", default=[],
@@ -282,7 +286,8 @@ def main() -> int:
             return 2
     for variant, program in (("mhf1", args.game_mhf1), ("mhf1-us", args.game_mhf1_us), ("mhf1-jp", args.game_mhf1_jp),
                              ("mhf1-fdx", args.game_mhf1_fdx), ("mhf1-fdx-us", args.game_mhf1_fdx_us),
-                             ("mhf1-fdx-jp", args.game_mhf1_fdx_jp), ("mhf1-fdx-en", args.game_mhf1_fdx_en)):
+                             ("mhf1-fdx-jp", args.game_mhf1_fdx_jp), ("mhf1-fdx-en", args.game_mhf1_fdx_en),
+                             ("mhf2", args.game_mhf2), ("mhf2-us", args.game_mhf2_us)):
         if program is None:
             continue
         name = game_name.replace("mhfu", variant)
