@@ -35,6 +35,7 @@ constexpr std::uint32_t kNotConnected = 0xC8809C0C; // a network service with no
 constexpr std::uint32_t kRegionJapan = 0;
 constexpr std::uint32_t kRegionUsa = 1;
 constexpr std::uint32_t kRegionEurope = 2;
+constexpr std::uint8_t kLanguageJapanese = 0;
 constexpr std::uint8_t kLanguageEnglish = 1;
 
 } // namespace
@@ -107,15 +108,15 @@ bool Process::handle_system(const std::string& service, std::uint16_t id) {
                     data[1] = 1;
                 }
                 break;
-            case 0x000A0002: // the system language
+            case 0x000A0002: // the system language: a Japanese console's for a Japanese title, else English
                 if (size >= 1) {
-                    data[0] = kLanguageEnglish;
+                    data[0] = region == kRegionJapan ? kLanguageJapanese : kLanguageEnglish;
                 }
                 break;
             case 0x000B0000: // country: the last byte is the country code
             case 0x000B0001:
                 if (size >= 4) {
-                    data[3] = region == kRegionUsa ? 49 : 110; // United States, United Kingdom
+                    data[3] = region == kRegionUsa ? 49 : region == kRegionJapan ? 1 : 110; // United States, Japan, United Kingdom
                 }
                 break;
             case 0x000D0000: // the EULA version accepted
@@ -202,7 +203,7 @@ bool Process::handle_system(const std::string& service, std::uint16_t id) {
             reply(id, {0, 0, 0});
             return true;
         case 0x0007: // GetMyProfile -> region, country, area, language, platform
-            reply(id, {image_region_ == 'E' ? 1u : 2u, 0, 0});
+            reply(id, {image_region_ == 'E' ? 1u : image_region_ == 'J' ? 0u : 2u, 0, 0});
             return true;
         case 0x0008:   // GetMyPresence, into the caller's buffer
         case 0x0009:   // GetMyScreenName

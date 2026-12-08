@@ -71,7 +71,7 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 │  ├─ tools/                 DATA.BIN reader, overlay extractor, prepare.py
 │  └─ tests/
 ├─ games/mhf1/               the same shape for Freedom (regions ULES00318, ULUS10084, ULJM05066 and the -FDX copies)
-├─ games/mh4u/               game.toml and regions (CTR-P-BFGP, CTR-P-BFGE); not in MHF_GAMES until M7
+├─ games/mh4u/               game.toml and regions (CTR-P-BFGP, CTR-P-BFGE, CTR-P-BFGJ: 4G); not in MHF_GAMES until M7
 ├─ launcher/                 native/ (+ install/), ui/ (React), tests/
 ├─ homebrew/                 our own PSP programs (pspdev) used by tests
 ├─ tests/                    repository-level tests; support/check.hpp

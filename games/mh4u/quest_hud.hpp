@@ -5,11 +5,12 @@
 // touch screen, and the kick and the target camera, which only the touch screen has, on keys.
 //
 // Everything here reads or writes a few bytes of the title's memory between two frames; no code of the title is changed.
-// Addresses are the European 1.0's (CTR-P-BFGP), the same in the North American 1.0 (addresses.hpp). The structures were described by MH4UltimateDC (GPL-3.0, research
+// Addresses are per release (addresses.hpp). The structures were described by MH4UltimateDC (GPL-3.0, research
 // notes for USA 1.3.0, docs/research/second-screen.md), whose objects sit 8 bytes further on: read again and checked on
 // the European 1.0 in a run of the sandship's deck (the pad's touch block follows the mouse; the HUD's panel types
 // match the touch screen's picture).
 
+#include "addresses.hpp"
 #include "guest_memory.hpp"
 
 #include <array>
@@ -50,6 +51,8 @@ public:
         std::uint32_t still{};
     };
 
+    explicit QuestHud(const Addresses& at) : at_(at) {}
+
     // Reads the HUD once a frame. Never throws: memory the title has not set up yet reads as "not in a quest".
     State update(const ctr::GuestMemory& memory) {
         State s;
@@ -58,9 +61,9 @@ public:
         std::uint8_t game_mode = 0;
         bool cutscene = false;
         try {
-            hud_state = memory.read8(kHud + 0x2a8);
-            panel_state = memory.read8(kHud + 0x2a9);
-            const std::uint32_t counter = memory.read32(kPanels + 0x58);
+            hud_state = memory.read8(at_.hud + 0x2a8);
+            panel_state = memory.read8(at_.hud + 0x2a9);
+            const std::uint32_t counter = memory.read32(at_.panels + 0x58);
             // The panels count their updates: still for a few frames means a change of area, someone talking, a
             // cutscene, or no quest.
             if (counter != last_counter_) {
@@ -69,10 +72,10 @@ public:
             } else if (still_ < 100000) {
                 ++still_;
             }
-            const std::uint32_t control = memory.read32(kGameControlPointer);
+            const std::uint32_t control = memory.read32(at_.game_control);
             game_mode = control != 0 ? memory.read8(control + 0x2b) : 0;
             // A cutscene films the top screen with a camera of its own instead of the hunt's.
-            const std::uint32_t camera = memory.read32(kCameraPointer);
+            const std::uint32_t camera = memory.read32(at_.camera);
             cutscene = camera != 0 && memory.read32(camera + kViewport0Camera) != memory.read32(camera + kPlayCamera);
             s = read(memory, hud_state, panel_state, game_mode == kQuestMode, cutscene);
         } catch (const ctr::GuestFault&) {
@@ -115,7 +118,7 @@ private:
         } else if (hud_state == 2 && panel_state <= 1) {
             s.show = Show::Panels;
             std::array<std::uint16_t, 6> types{};
-            for (int i = 0; i < 6; ++i) types[i] = memory.read16(kPanels + 0x7a + 2 * i);
+            for (int i = 0; i < 6; ++i) types[i] = memory.read16(at_.panels + 0x7a + 2 * i);
             for (int slot = 0; slot < 6; ++slot) {
                 if (types[slot] == kMapType && !s.has_map) {
                     s.has_map = true;
@@ -135,9 +138,9 @@ private:
 public:
     // Asks for a kick: the action bit no button gives, which the pad mixes in at its next update. Call it every frame
     // the key is held.
-    static void kick(ctr::GuestMemory& memory) {
+    static void kick(ctr::GuestMemory& memory, const Addresses& at) {
         try {
-            const std::uint32_t pad = memory.read32(kPadPointer);
+            const std::uint32_t pad = memory.read32(at.pad);
             if (pad == 0) return;
             memory.write32(pad + 0x3f0, memory.read32(pad + 0x3f0) | 1u);
         } catch (const ctr::GuestFault&) {
@@ -146,27 +149,25 @@ public:
 
     // Asks the target camera to change, as a tap on its panel does: on and off with one large monster, the first,
     // the second and off with two. Call it once per press. The HUD reads the request at its next update.
-    static void target(ctr::GuestMemory& memory) {
+    static void target(ctr::GuestMemory& memory, const Addresses& at) {
         try {
-            memory.write8(kHud + 0x27e, 1);
+            memory.write8(at.hud + 0x27e, 1);
         } catch (const ctr::GuestFault&) {
         }
     }
 
 private:
-    static constexpr std::uint32_t kGameControlPointer = 0x00fb6b7c; // sGameControl's instance (the same in USA 1.3.0)
-    static constexpr std::uint8_t kQuestMode = 1;                    // its mode (+0x2b) in a quest; 2 in the village
-    static constexpr std::uint32_t kCameraPointer = 0x01057294;      // sMhCamera's instance (USA 1.3.0: 0x0105729c)
+    // USA 1.3.0's (MH4UltimateDC): sGameControl 0x00fb6b7c, sMhCamera 0x0105729c, sMhPad 0x010572e0, the HUD
+    // 0x0108260c and its panels 0x01082cec (types per slot at +0x7a).
+    static constexpr std::uint8_t kQuestMode = 1;                    // sGameControl's mode (+0x2b) in a quest; 2 in the village
     static constexpr std::uint32_t kViewport0Camera = 0x18 + 0x04;   // the top screen's viewport's camera unit
     static constexpr std::uint32_t kPlayCamera = 0xe0c;              // the hunt's camera, which setupViewports puts there
-    static constexpr std::uint32_t kPadPointer = 0x010572d8; // sMhPad's instance (USA 1.3.0: 0x010572e0)
-    static constexpr std::uint32_t kHud = 0x01082604;        // the quest HUD (USA 1.3.0: 0x0108260c)
-    static constexpr std::uint32_t kPanels = 0x01082ce4;     // its panel block: types per slot at +0x7a (USA 1.3.0: 0x01082cec)
     static constexpr std::uint16_t kMapType = 6;
     static constexpr std::uint16_t kTargetType = 13;
     static constexpr std::uint32_t kStillFrames = 4;    // the panels missed this many updates: they are not running
     static constexpr std::uint32_t kForgetFrames = 300; // and after this many (5 s) outside a known quest, it is over
 
+    Addresses at_;
     std::uint32_t last_counter_{};
     std::uint32_t still_{kForgetFrames};
     State last_{};
@@ -181,11 +182,11 @@ struct RenderSettings {
     bool stereo = false;
     std::uint32_t also_clear = 0; // more bits to clear, for developers (MHF_RENDER_CLEAR)
 
-    void apply(ctr::GuestMemory& memory) const {
+    void apply(ctr::GuestMemory& memory, const Addresses& at) const {
         const std::uint32_t clear = (dither ? 0 : kDither) | (stereo ? 0 : kStereo) | also_clear;
         if (clear == 0) return;
         try {
-            const std::uint32_t render = memory.read32(kRenderPointer);
+            const std::uint32_t render = memory.read32(at.render); // sLtRender's instance (USA 1.3.0: 0x010572cc)
             if (render == 0) return;
             const std::uint32_t flags = memory.read32(render + kFlags);
             if ((flags & clear) != 0) memory.write32(render + kFlags, flags & ~clear);
@@ -193,7 +194,6 @@ struct RenderSettings {
         }
     }
 
-    static constexpr std::uint32_t kRenderPointer = 0x010572c4; // sLtRender's instance (USA 1.3.0: 0x010572cc)
     static constexpr std::uint32_t kFlags = 0x6ba8;
     static constexpr std::uint32_t kDither = 0x300000;
     static constexpr std::uint32_t kStereo = 0x40;

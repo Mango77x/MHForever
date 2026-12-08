@@ -24,7 +24,7 @@
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
 // --press-a holds A for 10 frames every so many.
 //
-// Monster Hunter 4 Ultimate (European and North American 1.0, games/mh4u): --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n>
+// Monster Hunter 4 Ultimate (European and North American 1.0) and 4G (Japan), games/mh4u: --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n>
 // above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
 // motion_blur, radial_blur, haze); --dither and --stereo keep the dither pattern and the second eye's picture, which
 // are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
@@ -463,7 +463,7 @@ int main(int argc, char** argv) {
         // the target camera on keys. MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
         const bool quest_hud_on = is_mh4u && !no_quest_hud;
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
-        mhf::mh4u::QuestHud quest_hud;
+        mhf::mh4u::QuestHud quest_hud(is_mh4u ? *mh4u_at : mhf::mh4u::kEurope10);
         // MH4U's dither pattern and its second eye's picture, off unless --dither or --stereo.
         mhf::mh4u::RenderSettings render_settings;
         render_settings.dither = keep_dither;
@@ -473,8 +473,8 @@ int main(int argc, char** argv) {
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
             if (is_mh4u) {
-                render_settings.apply(process.memory());
-                if (fps > 60) frame_rate.apply(process.memory());
+                render_settings.apply(process.memory(), *mh4u_at);
+                if (fps > 60) frame_rate.apply(process.memory(), *mh4u_at);
             }
             if (quest_hud_on) {
                 const auto before = quest;
@@ -797,8 +797,8 @@ int main(int argc, char** argv) {
                     }
                     SDL_free(pads);
                 }
-                if (kick) mhf::mh4u::QuestHud::kick(process.memory());
-                if (target && !target_held) mhf::mh4u::QuestHud::target(process.memory());
+                if (kick) mhf::mh4u::QuestHud::kick(process.memory(), *mh4u_at);
+                if (target && !target_held) mhf::mh4u::QuestHud::target(process.memory(), *mh4u_at);
                 target_held = target;
             }
             if (press_a != 0) {

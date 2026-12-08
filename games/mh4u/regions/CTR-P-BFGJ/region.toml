@@ -1,0 +1,24 @@
+# Japan: Monster Hunter 4G, as the cartridge holds it (the second print, Rev 1: its ExHeader's remaster version is 1).
+# Identification data only (hashes identify a dump; they contain no game content).
+disc_id = "CTR-P-BFGJ"
+disc_version = "Rev 1"
+market = "JP"
+program_id = "000400000011D700"
+languages = ["ja"]
+status = "in-development" # playable from the launcher in developer builds, as 4 Ultimate's 1.0
+
+# A decrypted, untrimmed cartridge image (.cci/.3ds). A trimmed dump has another size and hash; the executable below
+# identifies the game either way.
+[[accepted_dumps]]
+kind = "cci"
+size = 4294967296
+sha1 = "0cee533ed68e203ecb814aff1763e838103af381"
+md5 = "c78683c99cd406db58f8950bdd41bdf4"
+
+# The executable (ExeFS .code), decompressed, that the recompiled code is generated from. Read with
+# `mhf_3ds_info <image> --code-out <file>`. Identification only: never shipped, never committed.
+[dev_executable]
+size = 16072704
+sha1 = "9730afa14c1ebeb70d3321241d2f59454dc25eda"
+entry = 0x00100000
+text_base = 0x00100000
