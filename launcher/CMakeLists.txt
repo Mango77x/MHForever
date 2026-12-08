@@ -62,6 +62,11 @@ foreach(game IN LISTS _catalog_games)
     endif()
     file(STRINGS ${_game_dir}/game.toml _lines REGEX "^short_title")
     string(REGEX REPLACE "^short_title *= *\"([^\"]*)\".*" "\\1" _title "${_lines}")
+    file(STRINGS ${_game_dir}/game.toml _lines REGEX "^steamgriddb_id")
+    set(_sgdb_id "0")
+    if(_lines MATCHES "^steamgriddb_id *= *([0-9]+)")
+        set(_sgdb_id "${CMAKE_MATCH_1}")
+    endif()
     file(GLOB _regions LIST_DIRECTORIES true ${_game_dir}/regions/*)
     foreach(region_dir IN LISTS _regions)
         if(NOT EXISTS ${region_dir}/region.toml)
@@ -85,9 +90,13 @@ foreach(game IN LISTS _catalog_games)
         set(_edition "")
         set(_edition_name "")
         set(_program_id "")
+        set(_region_sgdb_id "")
+        set(_art_lang "")
         foreach(line IN LISTS _lines)
             if(line MATCHES "^\\[\\[?([a-z_]+)\\]")
                 set(_section "${CMAKE_MATCH_1}")
+            elseif(_section STREQUAL "" AND line MATCHES "^languages *= *\\[ *\"([a-zA-Z_-]+)\"")
+                set(_art_lang "${CMAKE_MATCH_1}")
             elseif(line MATCHES "^([a-z0-9_]+) *= *\"?([^\"#]*)\"?")
                 set(_key "${CMAKE_MATCH_1}")
                 string(STRIP "${CMAKE_MATCH_2}" _value)
@@ -110,6 +119,8 @@ foreach(game IN LISTS _catalog_games)
                         set(_edition_name "${_value}")
                     elseif(_key STREQUAL "program_id")
                         set(_program_id "${_value}")
+                    elseif(_key STREQUAL "steamgriddb_id")
+                        set(_region_sgdb_id "${_value}")
                     endif()
                 elseif(_section STREQUAL "accepted_dumps")
                     if(_key STREQUAL "size")
@@ -132,8 +143,21 @@ foreach(game IN LISTS _catalog_games)
                 endif()
             endif()
         endforeach()
+        if(_art_lang STREQUAL "")
+            if(_market STREQUAL "JP")
+                set(_art_lang "ja")
+            else()
+                set(_art_lang "en")
+            endif()
+        endif()
+        set(_effective_sgdb_id "${_sgdb_id}")
+        set(_fallback_sgdb_id "0")
+        if(NOT _region_sgdb_id STREQUAL "" AND NOT _region_sgdb_id STREQUAL "${_sgdb_id}")
+            set(_effective_sgdb_id "${_region_sgdb_id}")
+            set(_fallback_sgdb_id "${_sgdb_id}")
+        endif()
         string(APPEND _catalog_text
-            "{\"${game}\", \"${_title}\", \"${_disc}\", \"${_version}\", \"${_market}\", \"${_status}\", {${_dumps}}, ${_exe_size}ULL, \"${_exe_sha1}\", ${_enc_size}ULL, \"${_enc_sha1}\", \"${_sfo_disc}\", \"${_marker}\", \"${_edition}\", \"${_edition_name}\", \"${_platform}\", \"${_program_id}\"},\n")
+            "{\"${game}\", \"${_title}\", \"${_disc}\", \"${_version}\", \"${_market}\", \"${_status}\", {${_dumps}}, ${_exe_size}ULL, \"${_exe_sha1}\", ${_enc_size}ULL, \"${_enc_sha1}\", \"${_sfo_disc}\", \"${_marker}\", \"${_edition}\", \"${_edition_name}\", \"${_platform}\", \"${_program_id}\", ${_effective_sgdb_id}u, ${_fallback_sgdb_id}u, \"${_art_lang}\"},\n")
     endforeach()
 endforeach()
 file(CONFIGURE OUTPUT ${_catalog} CONTENT "${_catalog_text}")
@@ -149,6 +173,7 @@ add_executable(mhf_launcher
     native/hash.cpp
     native/platform.cpp
     native/probe.cpp
+    native/steamgriddb.cpp
     native/updater.cpp
     native/install/data_dir.cpp
     native/install/executable_preparation.cpp
@@ -159,7 +184,7 @@ add_executable(mhf_launcher
     ${_icon_cpp}
 )
 target_include_directories(mhf_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack)
+target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
 target_compile_definitions(mhf_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
 if(UNIX AND NOT APPLE)
     # Linux: the window is MHForever-window, started by MHForever (native/starter_linux.cpp), which links no WebKitGTK and
@@ -193,6 +218,7 @@ add_executable(mhf_launcher_cli
     native/hash.cpp
     native/platform.cpp
     native/probe.cpp
+    native/steamgriddb.cpp
     native/updater.cpp
     native/install/data_dir.cpp
     native/install/executable_preparation.cpp
@@ -201,7 +227,7 @@ add_executable(mhf_launcher_cli
     native/install/prx_decryptor.cpp
 )
 target_include_directories(mhf_launcher_cli PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack ${CMAKE_DL_LIBS})
+target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image ${CMAKE_DL_LIBS})
 target_compile_definitions(mhf_launcher_cli PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
 set_target_properties(mhf_launcher_cli PROPERTIES OUTPUT_NAME MHForever-cli)
 if(WIN32)
@@ -273,16 +299,32 @@ endif()
 # ------------------------------------------------------------------ tests
 if(MHF_BUILD_TESTS)
     add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/json.cpp native/hash.cpp
-                                 native/platform.cpp native/updater.cpp native/install/data_dir.cpp
+                                 native/platform.cpp native/steamgriddb.cpp native/updater.cpp native/install/data_dir.cpp
                                  native/install/executable_preparation.cpp native/install/installer.cpp
                                  native/install/prx_decryptor.cpp native/fuc_config.cpp native/fdx_config.cpp ${_icon_cpp})
     target_include_directories(test_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack)
+    target_link_libraries(test_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
     if(WIN32)
         target_link_libraries(test_launcher PRIVATE comdlg32 dwmapi bcrypt shell32 ole32) # platform.cpp, data_dir.cpp
     endif()
     target_compile_definitions(test_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
     add_test(NAME launcher_core COMMAND test_launcher)
+
+    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp
+                                    native/json.cpp native/hash.cpp native/platform.cpp native/updater.cpp
+                                    native/install/data_dir.cpp native/install/executable_preparation.cpp
+                                    native/install/installer.cpp native/install/prx_decryptor.cpp
+                                    native/fuc_config.cpp native/fdx_config.cpp)
+    target_include_directories(test_steamgriddb PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test_steamgriddb PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image)
+    if(WIN32)
+        target_link_libraries(test_steamgriddb PRIVATE comdlg32 dwmapi bcrypt shell32 ole32)
+    endif()
+    target_compile_definitions(test_steamgriddb PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK
+                                                        MHF_CLI_PATH="$<TARGET_FILE:mhf_launcher_cli>")
+    add_dependencies(test_steamgriddb mhf_launcher_cli)
+    mhf_target_warnings(test_steamgriddb)
+    add_test(NAME launcher_steamgriddb COMMAND test_steamgriddb)
 
     # The program without a window, on an empty data folder of its own (never the player's): it reports its version, lists
     # no copies, and keeps a setting within what the game accepts.

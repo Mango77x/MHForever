@@ -282,10 +282,17 @@ int Process::wait() {
 }
 
 std::optional<int> Process::poll() {
+    if (handle_ == nullptr) return -1;
     if (WaitForSingleObject(static_cast<HANDLE>(handle_), 0) != WAIT_OBJECT_0) return std::nullopt;
     DWORD code = 0;
     GetExitCodeProcess(static_cast<HANDLE>(handle_), &code);
     return static_cast<int>(code);
+}
+
+void Process::terminate() {
+    if (handle_ == nullptr) return;
+    TerminateProcess(static_cast<HANDLE>(handle_), 1);
+    WaitForSingleObject(static_cast<HANDLE>(handle_), 2000);
 }
 
 #else // POSIX (Linux, Steam Deck)
@@ -548,10 +555,19 @@ int Process::wait() {
 }
 
 std::optional<int> Process::poll() {
+    if (pid_ <= 0) return -1;
     int status = 0;
     const pid_t r = waitpid(pid_, &status, WNOHANG);
     if (r == 0) return std::nullopt;
+    pid_ = -1;
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+
+void Process::terminate() {
+    if (pid_ <= 0) return;
+    kill(pid_, SIGTERM);
+    wait();
+    pid_ = -1;
 }
 
 #endif

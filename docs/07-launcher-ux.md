@@ -176,6 +176,22 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   crop window also works with a controller: stick/D-pad moves, triggers or the right stick zoom, A saves, B cancels,
   X removes and Y picks a file; the pad hints appear only after controller input. The card edge follows the picture's
   own tone when there is one, otherwise the game's icon accent. Nothing is bundled in the repository.
+- **SteamGridDB artwork (optional, BYOK)**: players who enter their own personal API key from `steamgriddb.com`
+  (Preferences > API) under **Settings > Game artwork** can download the highest-rated static, SFW covers (600x900
+  vertical grids) and banners (landscape heroes) automatically without bundling any artwork or shared keys. Each
+  `games/<id>/game.toml` declares its numeric `steamgriddb_id`, and individual `region.toml` files can override it
+  (for example FUComplete, falling back to the parent game ID when an asset is missing) while matching artwork
+  language per region (`en` for Western and English-patched copies, `ja` for Japanese copies) and preserving
+  SteamGridDB's popularity ranking. When **Auto-download artwork** (`autoFetchArtwork`,
+  on by default once a key is saved) is enabled, adding a copy downloads any missing cover or banner in the background
+  without overwriting artwork the player set manually. **Download artwork** fetches missing covers and banners across
+  all installed copies, and each copy's **Download** button refreshes its cover and banner. Downloads run through the
+  system's `curl` (matching the updater); the key stays in local `launcher.json`, is passed to `curl` only via a
+  short-lived private `-K` config file on API requests (never on CDN image downloads, logs or `--list`), and images
+  larger than 2 MiB are re-encoded to JPEG locally. Headless CLI parity: `MHForever-cli --set steamGridDbApiKey=-`
+  (reads from stdin to stay out of shell history), `--set autoFetchArtwork=true|false`, and
+  `--fetch-artwork [<disc id>] [--force]`. `MHF_STEAMGRIDDB_URL` overrides the API base URL for offline tests
+  (`file://`).
 - Still to do: signed updates, an AppImage or Flatpak, moving the per-user folder (the saves folder can already be moved,
   Settings > Storage).
 
