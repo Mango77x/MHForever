@@ -580,14 +580,14 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
         <div className="srow">
           <div className="slabel">
             <b>Use my artwork</b>
-            <span>Shows custom and downloaded covers and banners. Off keeps MHForever's drawn scenery.</span>
+            <span className="prose">Shows custom and downloaded covers and banners. Off keeps MHForever's drawn scenery.</span>
           </div>
           <Toggle on={s.useCustomArt ?? true} onToggle={() => onChange({ useCustomArt: !(s.useCustomArt ?? true) })} label="Use my artwork" />
         </div>
         <div className="srow">
           <div className="slabel">
             <b>Show game icons</b>
-            <span>Shows the small icon from your own copy on the Library cards. Off hides it completely.</span>
+            <span className="prose">Shows the small icon from your own copy on the Library cards. Off hides it completely.</span>
           </div>
           <Toggle on={s.showGameIcon ?? true} onToggle={() => onChange({ showGameIcon: !(s.showGameIcon ?? true) })} label="Show game icons" />
         </div>
@@ -595,7 +595,7 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
           <div className="slabel">
             <label htmlFor="sgdb-api-key"><b>SteamGridDB API key</b></label>
             <span className="prose">Optional. Paste your personal key from steamgriddb.com (Preferences &gt; API) to download covers and banners automatically. Stored only on this system.</span>
-            {apiKeyError && <span className="art-error">{apiKeyError}</span>}
+            {apiKeyError && <span className="prose art-error">{apiKeyError}</span>}
           </div>
           <div className="key-controls">
             <input
@@ -617,14 +617,14 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
         <div className="srow">
           <div className="slabel">
             <b>Auto-download artwork</b>
-            <span>Automatically downloads missing covers and banners from SteamGridDB when you add a game. Never replaces artwork you already set.</span>
+            <span className="prose">Automatically downloads missing covers and banners from SteamGridDB when you add a game. Never replaces artwork you already set.</span>
           </div>
           <Toggle on={s.autoFetchArtwork ?? true} onToggle={() => onChange({ autoFetchArtwork: !(s.autoFetchArtwork ?? true) })} label="Auto-download artwork" />
         </div>
         <div className="srow" style={{ alignItems: 'flex-start' }}>
           <div className="slabel">
             <b>Your own covers and banners</b>
-            <span>Choose a picture for each game, or download the top-rated artwork from SteamGridDB. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this system.</span>
+            <span className="prose">Choose a picture for each game, or download the top-rated artwork from SteamGridDB. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this system.</span>
           </div>
           <button
             className="ghost mid"
