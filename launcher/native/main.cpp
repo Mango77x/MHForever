@@ -119,6 +119,62 @@ void on_get_game_art(const char *id, const Json &args) {
     reply(id, Json(url));
 }
 
+// Background SteamGridDB artwork downloads (never hold g_app.busy, so Play and Settings stay responsive).
+std::atomic<bool> g_art_fetching{false};
+
+bool start_art_fetch(const std::string &disc_id, bool overwrite, bool auto_fetch) {
+    if (g_art_fetching.exchange(true)) return false;
+    std::thread([disc_id, overwrite, auto_fetch] {
+        const auto summary = g_app.launcher->fetch_game_art(
+            disc_id, overwrite, [&](const std::string &d, const std::string &title, int done, int total, bool saved_art) {
+                Json p;
+                p["type"] = "artFetchProgress";
+                p["discId"] = d;
+                p["title"] = title;
+                p["done"] = done;
+                p["total"] = total;
+                g_app.emit(p);
+                if (saved_art) g_app.emit_state();
+            });
+        g_art_fetching = false;
+        g_app.emit_state();
+        Json done;
+        done["type"] = "artFetchDone";
+        done["covers"] = summary.covers_updated;
+        done["banners"] = summary.banners_updated;
+        done["skipped"] = summary.skipped_existing;
+        done["autoFetch"] = auto_fetch;
+        if (!summary.error.empty()) {
+            done["error"] = summary.error;
+            done["errorCode"] = mhf::launcher::steamgriddb::error_code_name(summary.error_code);
+        }
+        g_app.emit(done);
+    }).detach();
+    return true;
+}
+
+void on_fetch_game_art(const char *id, const Json &args) {
+    Json r;
+    const auto &a = args.as_array();
+    const std::string disc_id = a.empty() ? std::string() : a[0].as_string();
+    const bool overwrite = a.size() >= 2 && a[1].as_bool();
+    const std::string key = g_app.launcher->state()["settings"]["steamGridDbApiKey"].as_string();
+    if (key.empty()) {
+        r["started"] = false;
+        r["error"] = "Add a SteamGridDB API key in Settings first.";
+        reply(id, r);
+        return;
+    }
+    if (!start_art_fetch(disc_id, overwrite, false)) {
+        r["started"] = false;
+        r["error"] = "Artwork download is already in progress.";
+        reply(id, r);
+        return;
+    }
+    r["started"] = true;
+    reply(id, r);
+}
+
 void on_set_pseudonym(const char *id, const Json &args) {
     if (!args.as_array().empty()) g_app.launcher->set_pseudonym(args.as_array()[0].as_string());
     reply(id, g_app.launcher->state());
@@ -243,6 +299,12 @@ void on_add_game(const char *id, const Json &) {
         g_app.emit(e);
         g_app.emit_state();
         g_app.busy = false;
+        if (result.game) {
+            const std::string added_disc = (*result.game)["discId"].as_string();
+            if (g_app.launcher->should_auto_fetch_art(added_disc)) {
+                start_art_fetch(added_disc, false, true);
+            }
+        }
     });
 }
 
@@ -728,6 +790,7 @@ int main(int argc, char **argv) {
     bind("mhf_setSettings", on_set_settings);
     bind("mhf_setGameArt", on_set_game_art);
     bind("mhf_getGameArt", on_get_game_art);
+    bind("mhf_fetchGameArt", on_fetch_game_art);
     bind("mhf_setPseudonym", on_set_pseudonym);
     bind("mhf_addGame", on_add_game);
     bind("mhf_removeGame", on_remove_game);

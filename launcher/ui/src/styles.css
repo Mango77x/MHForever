@@ -314,6 +314,10 @@ button { -webkit-tap-highlight-color: transparent; }
   color: var(--ink); padding: 0 14px; font-size: 15px; user-select: text; transition: border-color 0.2s;
 }
 .text-input:focus { border-color: var(--accent); }
+.key-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.key-input { width: min(240px, 100%); font-family: monospace; font-size: 13px; }
+.art-status { margin: 12px 0 4px; }
+.slabel .art-error { color: var(--warn); }
 
 /* ------------------------------------------------------------------ artwork crop */
 

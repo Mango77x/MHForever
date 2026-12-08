@@ -437,12 +437,49 @@ function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false
   );
 }
 
-export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
+export interface ArtFetchStatus {
+  running: boolean;
+  targetDiscId: string;
+  title?: string;
+  done?: number;
+  total?: number;
+  error?: string;
+}
+
+export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch, onFetchArt, say, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
   openOnline: boolean;
+  artFetch: ArtFetchStatus;
+  onFetchArt: (discId: string, overwrite: boolean) => void;
+  say: (text: string) => void;
   friendCode: string;
   onSavesFolder: (backToDefault: boolean) => void;
 }) {
   const s = state.settings;
+  const savedApiKey = s.steamGridDbApiKey ?? '';
+  const [apiKeyDraft, setApiKeyDraft] = useState(savedApiKey);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
+  useEffect(() => {
+    setApiKeyDraft(savedApiKey);
+    setApiKeyError(null);
+  }, [savedApiKey]);
+  const saveApiKey = () => {
+    const trimmed = apiKeyDraft.trim();
+    if (trimmed.length > 128 || /[\s"\\\x00-\x1f\x7f-\uffff]/.test(trimmed)) {
+      setApiKeyError('Use only the characters from your SteamGridDB API key (no spaces or quotes).');
+      return;
+    }
+    setApiKeyError(null);
+    setApiKeyDraft(trimmed);
+    onChange({ steamGridDbApiKey: trimmed });
+    say(trimmed ? 'SteamGridDB API key saved' : 'SteamGridDB API key cleared');
+  };
+  const clearApiKey = () => {
+    setApiKeyDraft('');
+    setApiKeyError(null);
+    onChange({ steamGridDbApiKey: '' });
+    say('SteamGridDB API key cleared');
+  };
   const onlineHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (openOnline) {
@@ -461,7 +498,8 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
   };
   const openCrop = async (game: Game, kind: ArtKind, trigger: HTMLButtonElement) => {
     cropTrigger.current = trigger;
-    const initial = await getGameArt(game.discId, kind);
+    const version = kind === 'cover' ? game.coverVersion : game.bannerVersion;
+    const initial = await getGameArt(game.discId, kind, version);
     setCropInitial(initial);
     setCrop({ game, kind });
   };
@@ -542,7 +580,7 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
         <div className="srow">
           <div className="slabel">
             <b>Use my artwork</b>
-            <span>Shows the cover and banner you upload below. Off keeps MHForever's drawn scenery.</span>
+            <span>Shows custom and downloaded covers and banners. Off keeps MHForever's drawn scenery.</span>
           </div>
           <Toggle on={s.useCustomArt ?? true} onToggle={() => onChange({ useCustomArt: !(s.useCustomArt ?? true) })} label="Use my artwork" />
         </div>
@@ -553,12 +591,59 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
           </div>
           <Toggle on={s.showGameIcon ?? true} onToggle={() => onChange({ showGameIcon: !(s.showGameIcon ?? true) })} label="Show game icons" />
         </div>
+        <div className="srow">
+          <div className="slabel">
+            <label htmlFor="sgdb-api-key"><b>SteamGridDB API key</b></label>
+            <span className="prose">Optional. Paste your personal key from steamgriddb.com (Preferences &gt; API) to download covers and banners automatically. Stored only on this system.</span>
+            {apiKeyError && <span className="art-error">{apiKeyError}</span>}
+          </div>
+          <div className="key-controls">
+            <input
+              id="sgdb-api-key"
+              className="text-input key-input"
+              type={showApiKey ? 'text' : 'password'}
+              value={apiKeyDraft}
+              placeholder="Paste API key…"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => { setApiKeyDraft(e.target.value); if (apiKeyError) setApiKeyError(null); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') saveApiKey(); }}
+            />
+            <button className="ghost mid" type="button" onClick={() => setShowApiKey((v) => !v)}>{showApiKey ? 'Hide' : 'Show'}</button>
+            <button className="ghost mid" type="button" disabled={apiKeyDraft.trim() === savedApiKey} onClick={saveApiKey}>Save</button>
+            {savedApiKey && <button className="ghost mid" type="button" onClick={clearApiKey}>Clear</button>}
+          </div>
+        </div>
+        <div className="srow">
+          <div className="slabel">
+            <b>Auto-download artwork</b>
+            <span>Automatically downloads missing covers and banners from SteamGridDB when you add a game. Never replaces artwork you already set.</span>
+          </div>
+          <Toggle on={s.autoFetchArtwork ?? true} onToggle={() => onChange({ autoFetchArtwork: !(s.autoFetchArtwork ?? true) })} label="Auto-download artwork" />
+        </div>
         <div className="srow" style={{ alignItems: 'flex-start' }}>
           <div className="slabel">
             <b>Your own covers and banners</b>
-            <span>Choose a picture for each game. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this system.</span>
+            <span>Choose a picture for each game, or download the top-rated artwork from SteamGridDB. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this system.</span>
           </div>
+          <button
+            className="ghost mid"
+            type="button"
+            disabled={state.games.length === 0 || !savedApiKey || artFetch.running}
+            onClick={() => onFetchArt('', false)}
+          >
+            {artFetch.running && !artFetch.targetDiscId ? 'Downloading…' : 'Download artwork'}
+          </button>
         </div>
+        {(artFetch.running || artFetch.error) && (
+          <div className="notice art-status" role="status">
+            {artFetch.running
+              ? (artFetch.title
+                ? `Downloading artwork for ${artFetch.title}${artFetch.total && artFetch.total > 1 ? ` (${artFetch.done ?? 1}/${artFetch.total})` : ''}…`
+                : 'Downloading artwork from SteamGridDB…')
+              : artFetch.error}
+          </div>
+        )}
         {state.games.length === 0 ? (
           <div className="empty"><b>No copies yet</b><span>Add a copy in the Library first.</span></div>
         ) : (
@@ -570,6 +655,16 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
                   <div className="art-name"><b>{game.title}</b><span>{game.region} · {game.discId}</span></div>
                 </div>
                 <div className="art-actions">
+                  {savedApiKey && (
+                    <button
+                      className="ghost mid"
+                      type="button"
+                      disabled={artFetch.running}
+                      onClick={() => onFetchArt(game.discId, true)}
+                    >
+                      {artFetch.running && artFetch.targetDiscId === game.discId ? 'Downloading…' : 'Download'}
+                    </button>
+                  )}
                   <button className="ghost mid" onClick={(e) => { void openCrop(game, 'cover', e.currentTarget); }}>{game.hasCover ? 'Change cover…' : 'Cover…'}</button>
                   <button className="ghost mid" onClick={(e) => { void openCrop(game, 'banner', e.currentTarget); }}>{game.hasBanner ? 'Change banner…' : 'Banner…'}</button>
                 </div>

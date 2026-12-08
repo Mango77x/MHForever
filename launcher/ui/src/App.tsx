@@ -79,6 +79,10 @@ export default function App() {
   const [padMode, setPadMode] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updating, setUpdating] = useState<{ phase: string; progress: number; message?: string } | null>(null);
+  const [artFetch, setArtFetch] = useState<{ running: boolean; targetDiscId: string; title?: string; done?: number; total?: number; error?: string }>({
+    running: false,
+    targetDiscId: '',
+  });
   const toastTimer = useRef<number>(0);
 
   const say = useCallback((text: string) => {
@@ -110,8 +114,29 @@ export default function App() {
       case 'updateReady': setUpdate(null); setUpdating({ phase: 'ready', progress: 1 }); break;
       case 'updateFailed': setUpdating({ phase: 'failed', progress: 0, message: e.message }); break;
       case 'launchFailed': setLaunchAside(false); setLaunch((l) => ({ phase: 'failed', startedAt: l?.startedAt ?? Date.now(), message: e.message })); break;
+      case 'artFetchProgress':
+        setArtFetch((cur) => ({ ...cur, running: true, title: e.title, done: e.done, total: e.total, error: undefined }));
+        break;
+      case 'artFetchDone': {
+        setArtFetch({ running: false, targetDiscId: '', error: e.autoFetch ? undefined : e.error });
+        const totalArt = e.covers + e.banners;
+        if (e.autoFetch) {
+          if (totalArt > 0) say('Artwork downloaded');
+          else if (e.errorCode === 'unauthorized') say('SteamGridDB API key was rejected');
+        } else if (totalArt > 0) {
+          const parts: string[] = [];
+          if (e.covers > 0) parts.push(`${e.covers} ${e.covers === 1 ? 'cover' : 'covers'}`);
+          if (e.banners > 0) parts.push(`${e.banners} ${e.banners === 1 ? 'banner' : 'banners'}`);
+          say(`Downloaded ${parts.join(' and ')}`);
+        } else if (e.error) {
+          say(e.error);
+        } else if (e.skipped > 0) {
+          say('All copies already have artwork');
+        }
+        break;
+      }
     }
-  }), []);
+  }), [say]);
 
   useEffect(() => {
     if (launch?.phase !== 'running') return;
@@ -161,6 +186,21 @@ export default function App() {
       else if (!stored) say('Could not save the picture');
       else say(kind === 'cover' ? 'Cover saved' : 'Banner saved');
     });
+  };
+  const fetchArt = async (discId: string, overwrite: boolean) => {
+    setArtFetch({ running: true, targetDiscId: discId, error: undefined });
+    try {
+      const result = await api.mhf_fetchGameArt(discId, overwrite);
+      if (!result.started) {
+        const msg = result.error ?? 'Could not start artwork download.';
+        setArtFetch({ running: false, targetDiscId: '', error: msg });
+        say(msg);
+      }
+    } catch {
+      const msg = 'Could not start artwork download.';
+      setArtFetch({ running: false, targetDiscId: '', error: msg });
+      say(msg);
+    }
   };
   const addCopy = () => { setProfileOpen(false); api.mhf_addGame(); };
   const locateExe = () => api.mhf_pickExecutable().then((s) => { setState(s); if (s.executable.found) say('Executable found'); });
@@ -325,6 +365,9 @@ export default function App() {
                   state={state}
                   onChange={setSettings}
                   onGameArt={setGameArt}
+                  artFetch={artFetch}
+                  onFetchArt={fetchArt}
+                  say={say}
                   padMode={padMode}
                   onPseudonym={(n) => api.mhf_setPseudonym(n).then((s) => { setState(s); say('Name saved'); })}
                   onCopyCode={copyCode}
