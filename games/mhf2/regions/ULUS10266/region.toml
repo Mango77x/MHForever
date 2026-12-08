@@ -1,0 +1,25 @@
+# North America. Identification data only (hashes identify a dump; they contain no game content).
+disc_id = "ULUS10266"
+disc_version = "1.01"
+market = "US"
+languages = ["en"]
+status = "in-development"
+
+[[accepted_dumps]]
+kind = "iso"
+size = 837156864
+sha1 = "35192767ca9d0a0c8f800806ae18d6c793cc2df2"
+md5 = "077c39a46fb25c15805184e8a1199c19"
+
+# The encrypted executable on the disc (PSP_GAME/SYSDIR/EBOOT.BIN). The installer accepts only this file.
+[encrypted_executable]
+size = 1419664
+sha1 = "ae37c61eb11f13a640b10a14b143fe9bb35a3a75"
+
+# The prepared (plain) executable the recompiled code was generated from: the plain ELF followed by the signing
+# trailer, as the installer builds it. Identification only: never shipped, never committed.
+[dev_executable]
+size = 1419664
+sha1 = "5f0bf7a26de7ec4a540871fbe68868e5f8e9f12a"
+entry = 0x088AAF28
+text_base = 0x08804000

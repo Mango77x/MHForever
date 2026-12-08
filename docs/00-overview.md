@@ -14,7 +14,8 @@ provides their own copy.
   shared core (launcher, input, network, rendering).
 
 **Modules today:** Freedom Unite (PSP, `games/mhfu`: EU, US, JP/2nd G and FUComplete), the first, and Freedom (PSP,
-`games/mhf1`: EU, US, JP/Portable and Freedom DX), playable since 0.11.0 (`16-mhf1-module.md`).
+`games/mhf1`: EU, US, JP/Portable and Freedom DX), playable since 0.11.0 (`16-mhf1-module.md`). Freedom 2 (PSP,
+`games/mhf2`: EU, US) is playable, with widescreen and frame interpolation (`18-mhf2-module.md`).
 
 ## 2. What it is not
 

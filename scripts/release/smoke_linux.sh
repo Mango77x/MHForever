@@ -17,7 +17,7 @@ echo "beside the launcher: $(cd "$X" && ls -A | tr '\n' ' ')"
 [ "$("$X/MHForever-cli" --version)" = "MHForever $V" ] || { echo "FAIL: the archive's CLI is not $V"; exit 1; }
 [ "$("$X/MHForever" --version)" = "MHForever $V" ] || { echo "FAIL: the starter does not reach the CLI"; exit 1; }
 missing=0
-for p in "$A"/mhfu* "$A"/mhf1* "$A"/mhf_3ds_play "$A"/MHForever-window "$A"/code/*.so; do
+for p in "$A"/mhfu* "$A"/mhf1* "$A"/mhf2* "$A"/mhf_3ds_play "$A"/MHForever-window "$A"/code/*.so; do
   [ -f "$p" ] || continue
   n=$(ldd "$p" | grep -c 'not found' || true)
   [ "$n" = 0 ] || { echo "FAIL: $(basename "$p") misses $n libraries"; missing=1; }

@@ -183,7 +183,8 @@ Freedom is playable as its own module (`games/mhf1`, `16-mhf1-module.md`): the E
 American and Japanese releases and Freedom DX since 0.12.0, with frame interpolation up to 180 fps and the HUD scale.
 Its online play works since 0.13.1, in the hall and in quests, on every release. Next: the
 shared engine library for Freedom, Freedom 2 and Freedom Unite, Freedom Unite's enhancements in Freedom, then Freedom 2 and
-Portable 3rd (PSP), reusing the runtime. Then PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable, and
+Portable 3rd (PSP), reusing the runtime. Freedom 2 is playable as its own module since 2026-12-08 (`games/mhf2`,
+`18-mhf2-module.md`): the European and North American releases, with widescreen and frame interpolation. Then PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable, and
 3DS (MH4U, Generations) once a base exists.
 
 Started 2026-11-03: Monster Hunter 4 Ultimate 1.0, native, on 3dsrecomp's generated code and our own 3DS runtime. The
