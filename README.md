@@ -86,6 +86,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Freedom module](docs/16-mhf1-module.md) | [Launcher, controllers, Steam Deck](docs/07-launcher-ux.md) |
 | [Multiplayer](docs/08-multiplayer.md) | [Private rooms and friends](docs/14-rooms-and-friends.md) |
 | [Roadmap](docs/10-roadmap.md) | [4 Ultimate (3DS)](docs/15-mh4u-plan.md) |
+| [Game wiki](docs/17-wiki.md) | |
 
 ## Special thanks
 

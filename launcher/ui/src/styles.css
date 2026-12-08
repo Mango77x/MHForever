@@ -157,6 +157,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .keycap.listening { border-color: var(--accent); background: rgba(242, 165, 65, 0.12); }
 .keycap.listening .keycap-key { color: var(--accent); }
 .chip.warn { color: var(--warn); border-color: rgba(242, 193, 78, 0.35); }
+.chip.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .soon {
   display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px;
   background: rgba(255, 236, 210, 0.08); color: var(--mute); font-size: 11px; font-weight: 800;
@@ -387,6 +388,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .step.now .b { border-color: var(--accent); }
 .progress { width: min(420px, 80vw); height: 8px; border-radius: 999px; background: rgba(255, 236, 210, 0.1); overflow: hidden; }
 .progress > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), #ffd08a); transition: width 0.12s linear; }
+.running-badge {
+  position: fixed; right: 20px; bottom: 20px; z-index: 40; display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(242, 165, 65, 0.45);
+  background: rgba(18, 16, 14, 0.92); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.running-dot { width: 8px; height: 8px; border-radius: 50%; background: #5fd38d; box-shadow: 0 0 8px #5fd38d; }
 .timer { font-family: var(--display); font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .toast {
   position: fixed; left: 50%; bottom: 32px; z-index: 60;

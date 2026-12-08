@@ -1911,6 +1911,80 @@ bool Launcher::set_executable(const fs::path &path) {
     return false;
 }
 
+namespace {
+// Only Freedom Unite's programs extract a wiki so far (and say so when their release is not mapped: exit code 3).
+bool has_wiki(const CatalogEntry &e) { return !is_3ds(e) && std::string_view(e.game) == "mhfu"; }
+} // namespace
+
+fs::path Launcher::wiki_file(const std::string &game_id) {
+    std::lock_guard lock(mutex_);
+    const CatalogEntry *entry = nullptr;
+    if (chosen_copy(data_, game_id, &entry) == nullptr || entry == nullptr || !has_wiki(*entry)) return {};
+    return data_dir_ / "wiki" / (std::string(entry->disc_id) + ".json");
+}
+
+bool Launcher::wiki_current(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    char head[32] = {};
+    in.read(head, sizeof head - 1);
+    const std::string_view text(head, static_cast<std::size_t>(in.gcount()));
+    const std::string_view key = "{\"schema\":";
+    if (!text.starts_with(key)) return false;
+    int schema = 0;
+    for (std::size_t i = key.size(); i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i) schema = schema * 10 + (text[i] - '0');
+    return schema == kWikiSchema;
+}
+
+Launcher::WikiPlan Launcher::plan_wiki(const std::string &game_id) {
+    const fs::path file = wiki_file(game_id);
+    WikiPlan plan;
+    plan.launch = plan_launch_files(game_id);
+    if (!plan.launch.error.empty()) return plan;
+    if (file.empty()) {
+        plan.launch.error = "This game has no wiki yet.";
+        return plan;
+    }
+    plan.file = file;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    plan.launch.log = file.parent_path() / "extract.log";
+    plan.launch.args.push_back("--extract-wiki");
+    plan.launch.args.push_back(platform::to_utf8(file));
+    return plan;
+}
+
+// The program, the copy and its executable, as plan_launch() finds them; no options.
+Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
+    std::lock_guard lock(mutex_);
+    LaunchPlan plan;
+    const fs::path programs = programs_dir();
+    plan.cwd = programs;
+    std::error_code ec;
+    const CatalogEntry *entry = nullptr;
+    const Json *game = chosen_copy(data_, game_id, &entry);
+    if (game == nullptr || entry == nullptr) {
+        plan.error = "Add your copy of the game first.";
+        return plan;
+    }
+    plan.program = programs / game_program_name(*entry);
+    if (!fs::is_regular_file(plan.program, ec)) {
+        plan.error = "The game files are missing: " + game_program_name(*entry) + ".";
+        return plan;
+    }
+    const fs::path iso = platform::from_utf8((*game)["isoPath"].as_string());
+    if (!fs::is_regular_file(iso, ec)) {
+        plan.error = "Your copy is no longer where it was (" + platform::to_utf8(iso) + "). Add it again from the Library.";
+        return plan;
+    }
+    const fs::path exe = find_executable(*entry);
+    if (exe.empty()) {
+        plan.error = "The decrypted executable was not found. Locate it in Settings.";
+        return plan;
+    }
+    plan.args = {"--iso", platform::to_utf8(iso), "--exe", platform::to_utf8(exe)};
+    return plan;
+}
+
 Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     std::lock_guard lock(mutex_);
     LaunchPlan plan;

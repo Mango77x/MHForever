@@ -197,6 +197,19 @@ bool write_png(const fs::path &path, std::uint32_t width, std::uint32_t height, 
     return ok != 0 && static_cast<bool>(out);
 }
 
+std::vector<std::uint8_t> encode_png(std::uint32_t width, std::uint32_t height, const std::uint32_t *rgba) {
+    std::vector<std::uint8_t> out;
+    if (width == 0 || height == 0 || rgba == nullptr) return out;
+    const auto sink = [](void *context, void *data, int size) {
+        auto &bytes = *static_cast<std::vector<std::uint8_t> *>(context);
+        bytes.insert(bytes.end(), static_cast<const std::uint8_t *>(data), static_cast<const std::uint8_t *>(data) + size);
+    };
+    if (stbi_write_png_to_func(sink, &out, static_cast<int>(width), static_cast<int>(height), 4, rgba,
+                               static_cast<int>(width * 4u)) == 0)
+        out.clear();
+    return out;
+}
+
 Loader::Loader(unsigned threads, std::size_t ready_budget) : ready_budget_(ready_budget) {
     threads = std::max(1u, threads);
     for (unsigned i = 0; i < threads; ++i) threads_.emplace_back([this] { run(); });

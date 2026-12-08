@@ -119,6 +119,19 @@ public:
         std::string error;
     };
     LaunchPlan plan_launch(const std::string &game_id);
+    // The game wiki (docs/17-wiki.md): the game program reads it from the player's copy (--extract-wiki) into
+    // wiki_file(). `file` is where it goes; an error when the chosen copy of `game_id` has no wiki or cannot be read.
+    struct WikiPlan {
+        LaunchPlan launch;
+        std::filesystem::path file;
+    };
+    WikiPlan plan_wiki(const std::string &game_id);
+    // The wiki of the chosen copy of `game_id` (empty when there is none).
+    std::filesystem::path wiki_file(const std::string &game_id);
+    // The layout of the file this launcher reads (games/mhfu/wiki/wiki_extract.hpp, kSchemaVersion).
+    static constexpr int kWikiSchema = 10;
+    // True when `file` exists and has the layout this launcher reads.
+    static bool wiki_current(const std::filesystem::path &file);
     void record_session(std::int64_t seconds);
 
     Json identity_backup();
@@ -195,6 +208,7 @@ public:
     std::string disc_id_for(const std::string &game_id);
 
 private:
+    LaunchPlan plan_launch_files(const std::string &game_id); // plan_wiki(): the program, the copy, its executable
     void load();
     void save();
     AddResult add_cartridge(const std::filesystem::path &file, std::uint64_t title_id, std::uint64_t size, const Progress &progress);
