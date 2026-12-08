@@ -9,7 +9,8 @@
 
 **PSP Monster Hunter games on PC: an unofficial native port through static recompilation.**
 
-MHForever turns the PSP versions of *Monster Hunter Freedom Unite* and *Monster Hunter Freedom* into native PC programs:
+MHForever turns the PSP versions of *Monster Hunter Freedom Unite*, *Monster Hunter Freedom* and *Monster Hunter Freedom 2*
+into native PC programs:
 no emulator, any controller, and a launcher that sets everything up from your own disc image. Each game is a module of
 its own, and more games of the series are planned.
 
@@ -31,7 +32,7 @@ copy of the game; no piracy talk) · Bugs: [issues](https://github.com/Mango77x/
 | Monster Hunter Freedom + Freedom DX | Europe, North America and Japan (original or English), patched with Freedom DX v1.8.6 | **Playable** |
 | Monster Hunter 4 Ultimate (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 only (not the 1.1 update), a decrypted cartridge image (`.cci`) | **Preview** (0.14.0; North America since 0.14.1), offline |
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | In development (developer builds) |
-| Monster Hunter Freedom 2 | Europe (`ULES00851`, v1.01), North America (`ULUS10266`, v1.01) | In development (developer builds) |
+| **Monster Hunter Freedom 2** | Europe (`ULES00851`, v1.01), North America (`ULUS10266`, v1.01) | **Playable** |
 | Other Monster Hunter games | PSP, later PS2 | Planned, see the [roadmap](docs/10-roadmap.md) |
 
 On the PSP games, single player can be played from start to finish. 4 Ultimate plays from the launcher with the

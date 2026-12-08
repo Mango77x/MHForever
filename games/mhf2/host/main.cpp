@@ -5,7 +5,7 @@
 // headless for tests.
 //
 // Usage: mhf2 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--scale N]
-//             [--fps 30..180] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
+//             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
 
@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -76,6 +77,58 @@ void on_draw_wait([[maybe_unused]] Runtime &rt, Context &) {
         while (rt.memory().load8(*region::mh_draw_done) == 0) {
             mhf::psp::abi::wait_for_interrupt();
             mhf::psp::abi::service_interrupts(rt);
+        }
+    }
+}
+
+// --widescreen, as in Freedom Unite (games/mhfu/host/main.cpp): the game's 3D camera keeps its aspect ratio (width over
+// height) at camera + 8, which the projection reads for every picture. The two functions that set a camera up store the
+// PSP's 480:272 there (built with lui/ori in v0); their call patches (the region map's mh_camera_aspect_made and
+// mh_camera_aspect_reset) put the window's shape in v0 instead. Every camera set up is remembered, and at every host
+// poll each one that still holds 480:272 or a shape put there before gets the wanted shape, so a change of window or
+// setting applies at once. The camera's update builds its projection again only when camera + 12 differs from the copy
+// it keeps at camera + 16, so a shape written from outside also changes that copy. The GL backend stretches the picture
+// to the same shape.
+constexpr std::uint32_t kCameraAspect = 8;             // float
+constexpr std::uint32_t kCameraBuilt = 12;             // float, read by the projection
+constexpr std::uint32_t kCameraBuiltCopy = 16;         // float, kCameraBuilt as the projection was last built
+constexpr std::uint32_t kPspAspectBits = 0x3FE1E1E2u;  // 480 / 272, as the game builds it
+std::atomic<std::uint32_t> g_wanted_aspect{kPspAspectBits}; // from the frontend at every poll
+std::vector<std::uint32_t> g_cameras;                   // the cameras set up so far (the latest last)
+std::vector<std::uint32_t> g_aspects_put;               // the shapes put into them so far (wider than 480:272)
+
+void set_camera_aspect(Context &ctx, std::uint32_t camera) {
+    const std::uint32_t wanted = g_wanted_aspect.load();
+    ctx.gpr[2] = wanted; // v0: what the next instruction stores at camera + 8
+    std::erase(g_cameras, camera);
+    g_cameras.push_back(camera);
+    if (g_cameras.size() > 16) g_cameras.erase(g_cameras.begin()); // the oldest: long gone
+    if (wanted != kPspAspectBits && std::find(g_aspects_put.begin(), g_aspects_put.end(), wanted) == g_aspects_put.end()) {
+        if (g_aspects_put.empty()) {
+            std::fprintf(stderr, "[mhf2] widescreen: the camera at %08X draws at %.3f:1\n", camera, std::bit_cast<float>(wanted));
+        }
+        g_aspects_put.push_back(wanted);
+    }
+}
+void on_camera_aspect_made(Runtime &, Context &ctx) { set_camera_aspect(ctx, ctx.gpr[16]); }  // s0 is the camera
+void on_camera_aspect_reset(Runtime &, Context &ctx) { set_camera_aspect(ctx, ctx.gpr[4]); }  // a0 is the camera
+
+// At every host poll: the shape the frontend wants, into every remembered camera that holds 480:272 or a shape put there
+// before. A camera holding anything else is left alone (the game set it itself, or that memory is something else now).
+[[maybe_unused]] void keep_camera_aspect(Runtime &rt, float aspect) {
+    const std::uint32_t wanted = aspect > 0.0f ? std::bit_cast<std::uint32_t>(aspect) : kPspAspectBits;
+    g_wanted_aspect = wanted;
+    if (wanted != kPspAspectBits && std::find(g_aspects_put.begin(), g_aspects_put.end(), wanted) == g_aspects_put.end()) {
+        g_aspects_put.push_back(wanted);
+    }
+    auto &memory = rt.memory();
+    for (const std::uint32_t camera : g_cameras) {
+        if (!memory.contains(camera + kCameraAspect, kCameraBuiltCopy - kCameraAspect + 4)) continue;
+        const std::uint32_t now = memory.load32(camera + kCameraAspect);
+        if (now == wanted) continue;
+        if (now == kPspAspectBits || std::find(g_aspects_put.begin(), g_aspects_put.end(), now) != g_aspects_put.end()) {
+            memory.store32(camera + kCameraAspect, wanted);
+            memory.store32(camera + kCameraBuiltCopy, memory.load32(camera + kCameraBuilt) ^ 1u); // build it again
         }
     }
 }
@@ -163,6 +216,7 @@ int main(int argc, char **argv) {
     double dump_from = 0.0;
     double seconds = 0;
     bool window = false, auto_dialogs = false, fullscreen = false, smaa = false;
+    bool widescreen = false; // --widescreen: the 3D fills a window wider than the PSP's screen (enhancement)
     std::string texture_filter = "auto";
     int render_scale = 4, target_fps = 30;
     std::vector<ScriptedPress> script;
@@ -200,6 +254,7 @@ int main(int argc, char **argv) {
             else std::fprintf(stderr, "[mhf2] --texture-filter: unknown mode '%s' (auto, linear, nearest), ignored\n", mode.c_str());
         }
         else if (a == "--smaa") smaa = true;
+        else if (a == "--widescreen") widescreen = true; // enhancement, off by default
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--sfx-volume" && i + 1 < argc) options.sfx_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--language" && i + 1 < argc) {
@@ -264,6 +319,8 @@ int main(int argc, char **argv) {
         for (std::size_t i = 1; i < programs.size(); ++i) runtime.add_overlay(*programs[i]);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         runtime.register_hook("mh_draw_wait", &on_draw_wait);
+        runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // widescreen (region map call patches)
+        runtime.register_hook("mh_camera_aspect_reset", &on_camera_aspect_reset);
 
         // Unattended runs: a time limit, scripted input and dumps of the screen.
         std::function<void()> extra;
@@ -308,9 +365,15 @@ int main(int argc, char **argv) {
             frontend.set_controls_file(controls_file);
             frontend.set_friends_files(friends_file, friend_actions_file);
             frontend.set_smaa(smaa);
+            frontend.set_widescreen(widescreen);
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             }
+            // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
+            extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
+                keep_camera_aspect(*rt, fe->game_aspect());
+                if (previous) previous();
+            };
             frontend.attach(runtime, extra);
         } else if (window) {
             std::fprintf(stderr, "error: the game window could not be opened (see the messages above)\n");
@@ -324,6 +387,7 @@ int main(int argc, char **argv) {
         (void)target_fps;
         (void)texture_filter;
         (void)smaa;
+        (void)widescreen;
         (void)keyboard;
         (void)controller;
         (void)controls_file;

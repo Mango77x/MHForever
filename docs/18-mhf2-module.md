@@ -1,7 +1,8 @@
 # Freedom 2 module (`games/mhf2`)
 
 Monster Hunter Freedom 2 (PSP, 2007; Monster Hunter Portable 2nd in Japan) as a game module of its own on the PSP
-platform, laid out as Freedom's (`16-mhf1-module.md`). Status: in development; European and North American releases.
+platform, laid out as Freedom's (`16-mhf1-module.md`). Status: playable; European and North American releases, with
+widescreen and frame interpolation.
 
 ## 1. The game
 
@@ -26,7 +27,8 @@ differs, so the installer does not take it yet.
 The addresses in `regions/ULES00851/symbols.toml` were found by matching Freedom Unite's and Freedom's mapped code
 (the instructions around each address, jump targets and address immediates masked, occur once); both games give the
 same addresses. The North American map was found the same way from the European one. Mapped: the entry, the overlay
-hook (`mh_overlay_prepare`), the static initializers and the draw wait with its flag.
+hook (`mh_overlay_prepare`), the static initializers, the draw wait with its flag and the widescreen setting's two
+call patches (section 4).
 
 Coverage of the recompiler: 96.0 % of the executable's code and 79.9 % of the overlays' (Europe); 96.4 % and 80.3 %
 (North America).
@@ -44,10 +46,20 @@ Coverage of the recompiler: 96.0 % of the executable's code and 79.9 % of the ov
 MSVC 14.50 stops with an internal error (C1001) optimizing one generated file of the European release (bytes of a
 monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compiled unoptimized.
 
-## 4. Measured (2026-12-08)
+## 4. Enhancements
+
+- Frame interpolation (30 to 180 fps) is the frontend's and works unchanged: measured at 60 fps in the village, every
+  draw matched between frames with the camera moving, no cuts.
+- Widescreen (`--widescreen`), as in Freedom Unite: the two functions that set up a camera store the PSP's 480:272 at
+  camera + 8, built with lui/ori into v0, and the call patches `mh_camera_aspect_made` and `mh_camera_aspect_reset` put
+  the window's shape there instead (`06-mhfu-module.md`). Freedom Unite also remakes the camera's culling planes
+  (`mh_camera_aspect_culling`), whose function Freedom 2 does not have; at 2.4:1 nothing was missing at the edges in the
+  hunter's house (outdoors not checked yet). The launcher offers the setting for Freedom 2 copies.
+- Not available: Freedom Unite's other enhancements (HUD scale, the Game section's options).
+
+## 5. Measured (2026-12-08)
 
 Both releases, in a window at 30 fps: the boot (the European one's language screen), the title, a new game's
 character creation (the name from the on-screen keyboard; the game also looks for a Freedom save to transfer), the
 first save, and the village, where the hunter moves; a saved game loads. The launcher adds both copies (the installer
-prepares their executables) and starts the game. Not tried yet: quests, online play, Freedom Unite's enhancements
-(the launcher's options for them are ignored).
+prepares their executables) and starts the game. Not tried yet: quests and online play.
