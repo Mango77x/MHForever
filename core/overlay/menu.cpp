@@ -973,6 +973,25 @@ bool MenuRenderer::render_song_panel(const SongPanel &panel, float at_x, float a
             y += kSongRow;
         }
     }
+    if (const auto &g = panel.sharpness; g && g->x2 > g->x1 && g->y2 > g->y1) {
+        // The part worn away, darkened from the tip, and a light edge where what is left ends. The HUD's corner stays at
+        // the canvas's left edge over a widescreen picture, so the blade does too.
+        const float w = g->x2 - g->x1, h = g->y2 - g->y1;
+        const float worn = w * (1.0f - std::clamp(g->left, 0.0f, 1.0f));
+        if (worn > 0.0f) {
+            const float cut = g->tip_right ? g->x2 - worn : g->x1 + worn; // where what is left ends
+            const std::size_t rows = std::min(g->rows, overlay::SharpnessGauge::kMaxRows);
+            const float row_h = rows ? h / static_cast<float>(rows) : h;
+            for (std::size_t r = 0; r < std::max<std::size_t>(rows, 1); ++r) {
+                const float y = g->y1 + row_h * static_cast<float>(r);
+                const float end = rows ? g->row_ends[r] : (g->tip_right ? g->x2 : g->x1); // the row's tip side
+                const float a = g->tip_right ? cut : end, b = g->tip_right ? end : cut;
+                if (b <= a) continue;
+                d.rect(a, y, b - a, row_h, kBlack, 0.62f);
+                if (worn < w) d.rect(cut - 0.4f, y, 0.8f, row_h, kText, 0.85f);
+            }
+        }
+    }
     for (const auto &sprite : panel.hint_sprites) {
         if (sprite.source_size <= 0 || sprite.source_size > 1024 || !sprite.pixels ||
             sprite.pixels->size() != static_cast<std::size_t>(sprite.source_size) * sprite.source_size) continue;

@@ -327,6 +327,7 @@ Json default_settings() {
     s["widescreen"] = false; // the 3D fills a window wider than the PSP's screen (the in-game menu changes it too)
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
+    s["sharpnessGauge"] = false; // how much of the sharpness colour is left, shown on the blade
     s["smithyBrowse"] = false; // the smithy's lists scroll with the R (materials) or Info panel open
     s["smithyLayout"] = false; // and with Info open, Info on the left, the list and its materials on the right
     s["analogCamera"] = false; // the right stick turns and tilts the camera by how far it is pushed
@@ -1319,7 +1320,7 @@ void Launcher::import_game_controls() {
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
-                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "trueWeaponValues", "fastSupplyBox", "analogCamera",
+                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "analogCamera",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
@@ -1696,7 +1697,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -2299,6 +2300,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--true-weapon-values");
     }
     if (s["fastSupplyBox"].as_bool()) plan.args.push_back("--fast-supply-box");
+    if (s["sharpnessGauge"].as_bool()) plan.args.push_back("--sharpness-gauge");
     if (s["smithyBrowse"].as_bool()) {
         plan.args.push_back("--smithy-browse");
         if (s["smithyLayout"].as_bool()) plan.args.push_back("--smithy-layout");

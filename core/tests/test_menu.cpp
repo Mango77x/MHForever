@@ -442,6 +442,32 @@ int main() {
         MHF_CHECK(renderer.render_song_panel(icons, 0, 0, 0, 0, 960, 544, card));
         MHF_CHECK(card[180u * 960u + 470u] == 0u);
     }
+    // The sharpness gauge: the part of the blade worn away is darkened from the tip, the part left stays clear.
+    {
+        SongPanel gauge;
+        gauge.sharpness = SharpnessGauge{40.0f, 30.0f, 100.0f, 36.0f, true, 0.25f}; // pixels 80..200 x 60..72 at 960x544
+        std::vector<std::uint32_t> card;
+        MHF_CHECK(renderer.render_song_panel(gauge, 0, 0, 0, 0, 960, 544, card));
+        MHF_CHECK((card[66u * 960u + 150u] >> 24u) != 0); // worn: near the tip
+        MHF_CHECK(card[66u * 960u + 90u] == 0u);          // left: near the hilt
+        MHF_CHECK(card[80u * 960u + 150u] == 0u);         // under the blade
+        MHF_CHECK(card[500u * 960u + 30u] == 0u);         // no song card
+        gauge.sharpness->tip_right = false;
+        MHF_CHECK(renderer.render_song_panel(gauge, 0, 0, 0, 0, 960, 544, card));
+        MHF_CHECK((card[66u * 960u + 90u] >> 24u) != 0);
+        MHF_CHECK(card[66u * 960u + 190u] == 0u);
+        gauge.sharpness->left = 1.0f; // sharp: nothing drawn
+        MHF_CHECK(renderer.render_song_panel(gauge, 0, 0, 0, 0, 960, 544, card));
+        MHF_CHECK(std::all_of(card.begin(), card.end(), [](std::uint32_t p) { return p == 0u; }));
+        // A curved blade: each row stops at its own end, so the tip is covered and the picture around it is not.
+        gauge.sharpness = SharpnessGauge{40.0f, 30.0f, 100.0f, 36.0f, true, 0.75f, {110.0f, 90.0f}, 2}; // worn from x 85
+        MHF_CHECK(renderer.render_song_panel(gauge, 0, 0, 0, 0, 960, 544, card));
+        MHF_CHECK((card[62u * 960u + 210u] >> 24u) != 0); // top row: past x2, up to its end (pixel 220)
+        MHF_CHECK(card[62u * 960u + 225u] == 0u);
+        MHF_CHECK((card[70u * 960u + 176u] >> 24u) != 0); // bottom row: worn up to pixel 180
+        MHF_CHECK(card[70u * 960u + 190u] == 0u);         // under the tip
+        MHF_CHECK(card[62u * 960u + 140u] == 0u);         // left
+    }
     // Where the songs go, as the launcher and the controls file write it.
     MHF_CHECK(parse_song_spot("next-to-sheet") == SongSpot{SongPlace::next_to_sheet});
     MHF_CHECK(SongSpot{}.place == SongPlace::next_to_sheet); // the default

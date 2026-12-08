@@ -184,6 +184,7 @@ struct Frontend::Impl {
     bool game_hint_input_latched = false;
     std::string game_hint;
     std::vector<overlay::HintSprite> game_hint_sprites;
+    std::optional<overlay::SharpnessGauge> sharpness; // set_sharpness
     std::optional<overlay::SongPanel> songs;
     std::optional<overlay::SongPanel> songs_seen; // the last songs the host gave, for moving them from the menu
     // Moving the songs (the Game tab's "Move them anywhere"): where the card's top left corner is now, and the mouse's
@@ -240,7 +241,7 @@ struct Frontend::Impl {
                     continue;
                 }
                 if (songs_pending && !menu_pending && !dialog_pending) {
-                    const std::optional<SongsView> songs_view = std::move(*songs_pending);
+                    std::optional<SongsView> songs_view = std::move(*songs_pending);
                     songs_pending.reset();
                     lock.unlock();
                     if (overlay_owner != OverlayOwner::none && overlay_owner != OverlayOwner::songs) continue; // not its turn
@@ -253,6 +254,15 @@ struct Frontend::Impl {
                         const auto place = songs_view->spot.place;
                         if (songs_view->aspect > 0.0f && (place == overlay::SongPlace::top_middle || place == overlay::SongPlace::custom)) {
                             a.x += (272.0f * songs_view->aspect - 480.0f) * 0.5f;
+                        }
+                        // The sharpness gauge shrinks with the HUD, toward its top left corner (gl_backend.cpp, size_hud).
+                        if (auto &g = songs_view->panel.sharpness) {
+                            const float s = static_cast<float>(songs_view->hud_size) / 100.0f;
+                            g->x1 *= s;
+                            g->y1 *= s;
+                            g->x2 *= s;
+                            g->y2 *= s;
+                            for (auto &e : g->row_ends) e *= s;
                         }
                         menu_renderer->render_song_panel(songs_view->panel, a.x, a.y, a.ax, a.ay, songs_view->width, songs_view->height,
                                                          pixels, songs_view->placing);
@@ -429,6 +439,8 @@ void Frontend::set_game_hint(std::string hint, std::vector<overlay::HintSprite> 
     impl_->game_hint = std::move(hint);
     impl_->game_hint_sprites = std::move(sprites);
 }
+
+void Frontend::set_sharpness(std::optional<overlay::SharpnessGauge> gauge) { impl_->sharpness = gauge; }
 
 void Frontend::set_song_panel(std::optional<overlay::SongPanel> panel) {
     if (panel) impl_->songs_seen = panel;
@@ -610,6 +622,11 @@ void show_songs(Frontend::Impl &impl, Runtime &rt) {
         combined = panel ? *panel : overlay::SongPanel{};
         combined->hint = impl.game_hint;
         combined->hint_sprites = impl.game_hint_sprites;
+        panel = &*combined;
+    }
+    if (impl.sharpness && hud && impl.gpu_state == 1 && !impl.dialog_visible && !impl.notice_shown && !impl.song_placing) {
+        if (!combined) combined = panel ? *panel : overlay::SongPanel{};
+        combined->sharpness = impl.sharpness;
         panel = &*combined;
     }
     int width = 0, height = 0;
