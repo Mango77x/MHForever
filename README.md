@@ -31,7 +31,7 @@ copy of the game; no piracy talk) · Bugs: [issues](https://github.com/Mango77x/
 | Monster Hunter Portable | Japan (`ULJM05066`, v1.03) | **Playable** |
 | Monster Hunter Freedom + Freedom DX | Europe, North America and Japan (original or English), patched with Freedom DX v1.8.6 | **Playable** |
 | Monster Hunter 4 Ultimate (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 only (not the 1.1 update), a decrypted cartridge image (`.cci`) | **Preview** (0.14.0; North America since 0.14.1), offline |
-| Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | In development (developer builds) |
+| Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Preview** (0.15.0), offline |
 | **Monster Hunter Freedom 2** | Europe (`ULES00851`, v1.01), North America (`ULUS10266`, v1.01) | **Playable** (0.15.0) |
 | Other Monster Hunter games | PSP, later PS2 | Planned, see the [roadmap](docs/10-roadmap.md) |
 

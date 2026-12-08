@@ -29,7 +29,8 @@ What you need
   Monster Hunter Freedom 2 plays too: the European (ULES00851) and North American (ULUS10266) releases.
   Monster Hunter 4 Ultimate (3DS) is a preview: a decrypted, untrimmed .cci (or .3ds) image of your own
   European (CTR-P-BFGP) or North American (CTR-P-BFGE) cartridge, version 1.0 only (not with the 1.1 update
-  installed). Other releases and versions are being worked on. It is offline only, and many things still need checking: reports are very welcome.
+  installed). Monster Hunter 4G, the Japanese release, plays the same way from its second print (CTR-P-BFGJ, Rev 1).
+  Other releases and versions are being worked on. It is offline only, and many things still need checking: reports are very welcome.
   CSO/ZSO compressed images are not supported. You can add several: choose which one to play in the Library.
 * A controller is optional. Gamepads work out of the box (tested with a PS5 DualSense).
   Keyboard: arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle,
