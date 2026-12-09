@@ -24,6 +24,8 @@ struct SdlHost::Impl {
     std::vector<KeyEvent> keys;
     std::vector<MouseEvent> mouse;
     bool mouse_events = false;
+    SDL_FingerID finger{}; // the finger standing for the mouse in the menu, while finger_down
+    bool finger_down{};
     bool text_input{};
     bool initialized{};
     KeyScancodes bindings = resolve_keymap(KeyBindings{});
@@ -72,6 +74,13 @@ bool SdlHost::create_renderer(unsigned long long flags) {
 
 bool SdlHost::open(const HostOptions &options) {
     impl_->options = options;
+#if defined(__ANDROID__)
+    // Back opens the game's menu (SDLK_AC_BACK, as Escape) instead of closing the activity.
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
+    // Touch screens: the first finger works the menu (poll), the same on every platform, instead of the mouse events
+    // SDL may or may not make from it.
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "[host] SDL_Init failed: %s\n", SDL_GetError());
         return false;
@@ -82,9 +91,16 @@ bool SdlHost::open(const HostOptions &options) {
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0);
     if (options.opengl) {
         flags |= SDL_WINDOW_OPENGL;
+#if defined(MHF_GLES)
+        // OpenGL ES 3.0 (Android): the renderer's shaders are rewritten for it as they are compiled.
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
         // Debugging: MHF_WINDOW_SIZE=<width>x<height> opens the window at that size (a wide window, say, to see the
@@ -199,6 +215,11 @@ bool SdlHost::poll() {
         if (impl_->mouse.size() > 256) impl_->mouse.erase(impl_->mouse.begin());
         impl_->mouse.push_back({kind, x / static_cast<float>(w), y / static_cast<float>(h), wheel});
     };
+    const auto push_finger = [this](MouseEvent::Kind kind, float x, float y) { // x and y: fractions of the window
+        if (!impl_->mouse_events || impl_->window == nullptr) return;
+        if (impl_->mouse.size() > 256) impl_->mouse.erase(impl_->mouse.begin());
+        impl_->mouse.push_back({kind, x, y, 0, true});
+    };
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
         case SDL_EVENT_QUIT: keep_running = false; break;
@@ -215,6 +236,7 @@ bool SdlHost::poll() {
             case SDLK_RETURN:
             case SDLK_KP_ENTER: impl_->keys.push_back({KeyEvent::Kind::Enter, {}}); break;
             case SDLK_ESCAPE:
+            case SDLK_AC_BACK: // Android's Back
                 if (!e.key.repeat) impl_->keys.push_back({KeyEvent::Kind::Escape, {}});
                 break;
             case SDLK_BACKSPACE: impl_->keys.push_back({KeyEvent::Kind::Backspace, {}}); break;
@@ -252,6 +274,23 @@ bool SdlHost::poll() {
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             if (e.wheel.y != 0.0f) push_mouse(MouseEvent::Kind::Wheel, e.wheel.mouse_x, e.wheel.mouse_y, e.wheel.y > 0.0f ? 1 : -1);
+            break;
+        case SDL_EVENT_FINGER_DOWN:
+            if (!impl_->finger_down) {
+                impl_->finger_down = true;
+                impl_->finger = e.tfinger.fingerID;
+                push_finger(MouseEvent::Kind::Down, e.tfinger.x, e.tfinger.y);
+            }
+            break;
+        case SDL_EVENT_FINGER_MOTION:
+            if (impl_->finger_down && e.tfinger.fingerID == impl_->finger) push_finger(MouseEvent::Kind::Move, e.tfinger.x, e.tfinger.y);
+            break;
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED:
+            if (impl_->finger_down && e.tfinger.fingerID == impl_->finger) {
+                impl_->finger_down = false;
+                push_finger(MouseEvent::Kind::Up, e.tfinger.x, e.tfinger.y);
+            }
             break;
         case SDL_EVENT_TEXT_INPUT:
             if (impl_->text_input && e.text.text != nullptr) impl_->keys.push_back({KeyEvent::Kind::Text, e.text.text});

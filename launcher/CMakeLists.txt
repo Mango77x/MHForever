@@ -1,6 +1,7 @@
 # The launcher: the player-facing hub (docs/07-launcher-ux.md). A native host (native/) shows the web UI (ui/) in the
 # system web view and does the real work: identifying the player's copy, settings, launching the game, play time.
 
+if(NOT ANDROID) # Android's app shows the UI in its own WebView (platforms/android)
 include(${PROJECT_SOURCE_DIR}/cmake/webview.cmake)
 include(GNUInstallDirs)
 
@@ -43,6 +44,7 @@ if(UNIX)
         COMMENT "Embedding the application icon"
         VERBATIM)
 endif()
+endif() # NOT ANDROID
 
 # ------------------------------------------------------------------ game catalog (from games/*/game.toml and regions)
 # Identification data only (disc ids, dump sizes and SHA-1 hashes), which the legal rules allow (see CONTRIBUTING.md).
@@ -162,11 +164,49 @@ foreach(game IN LISTS _catalog_games)
 endforeach()
 file(CONFIGURE OUTPUT ${_catalog} CONTENT "${_catalog_text}")
 
-# ------------------------------------------------------------------ executable
 add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/ppsspp_prx ${CMAKE_BINARY_DIR}/third_party/ppsspp_prx)
+
+# ------------------------------------------------------------------ Android
+# The launcher is a library of the app (native/android_bridge.cpp): the app's WebView shows launcher/ui/dist and calls
+# the same functions as the desktop's window (native/app.cpp). The game programs are libraries of the app too.
+if(ANDROID)
+    add_library(mhforever SHARED
+        native/android_bridge.cpp
+        native/app.cpp
+        native/launcher.cpp
+        native/json.cpp
+        native/hash.cpp
+        native/platform.cpp
+        native/probe.cpp
+        native/steamgriddb.cpp
+        native/updater.cpp
+        native/install/data_dir.cpp
+        native/install/executable_preparation.cpp
+        native/install/installer.cpp
+        native/fuc_config.cpp native/fdx_config.cpp
+        native/install/prx_decryptor.cpp
+    )
+    target_include_directories(mhforever PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(mhforever PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image android log)
+    target_compile_definitions(mhforever PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
+    target_link_options(mhforever PRIVATE -Wl,-z,max-page-size=16384 -Wl,--no-undefined)
+    mhf_target_warnings(mhforever)
+    if(MHF_BUILD_TESTS)
+        # The installer on a synthetic disc image and a fake decryptor (runs on a device or the emulator).
+        add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
+                                    native/install/installer.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
+        target_include_directories(test_install PRIVATE native)
+        target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_prx)
+        mhf_target_warnings(test_install)
+    endif()
+    return()
+endif()
+
+# ------------------------------------------------------------------ executable
 
 add_executable(mhf_launcher
     native/main.cpp
+    native/app.cpp
     native/cli.cpp
     native/launcher.cpp
     native/json.cpp

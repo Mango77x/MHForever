@@ -14,12 +14,17 @@ add_library(mhf_game_mhfu INTERFACE)
 target_link_libraries(mhf_game_mhfu INTERFACE mhf_psp mhf_mhfu_data)
 
 if(MHF_BUILD_TESTS)
-    # The runtime scenarios need region metadata, not a recompiled executable or an ISO.
+    # The runtime scenarios need region metadata, not a recompiled executable or an ISO. It is made by a program that
+    # runs during the build, so not when building for another system (Android).
     add_executable(mhfu_test_region_data tests/prepare_region_data.cpp)
     target_link_libraries(mhfu_test_region_data PRIVATE mhf_psp_recomp)
     mhf_target_warnings(mhfu_test_region_data)
     file(GLOB gathering_region_maps CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/regions/*/symbols.toml)
-    foreach(disc ULES01213 ULUS10391 ULJM05500 ULJM05500-FUC unmapped)
+    set(gathering_test_discs ULES01213 ULUS10391 ULJM05500 ULJM05500-FUC unmapped)
+    if(CMAKE_CROSSCOMPILING)
+        set(gathering_test_discs "")
+    endif()
+    foreach(disc IN LISTS gathering_test_discs)
         set(test_region ${disc})
         if(disc STREQUAL "unmapped")
             set(test_region ULES01213)
@@ -102,7 +107,7 @@ if(MHF_MHFU_GENERATED)
     else()
         target_compile_options(mhfu_generated PRIVATE -w -O1)
     endif()
-    add_executable(mhfu host/main.cpp host/horn_songs.cpp host/gathering.cpp host/gathering_logic.cpp host/gathering_art.cpp
+    mhf_add_game_program(mhfu host/main.cpp host/horn_songs.cpp host/gathering.cpp host/gathering_logic.cpp host/gathering_art.cpp
         host/gathering_game_art.cpp host/sharpness.cpp host/sharpness_logic.cpp)
     # One program per region; the launcher picks it by the disc (launcher.cpp, game_program_name).
     set(MHF_MHFU_PROGRAM_NAME "mhfu" CACHE STRING "File name of the Freedom Unite program: mhfu (EU), mhfu-us (NA), mhfu-jp (JP) or mhfu-fuc (FUComplete)")

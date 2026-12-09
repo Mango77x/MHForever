@@ -79,7 +79,7 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
                   <span className="chip">{state.settings.fps} FPS target</span>
                 </>
               )}
-              <span className="chip">{state.settings.fullscreen ? 'Fullscreen' : 'Windowed'}</span>
+              {state.platform !== 'android' && <span className="chip">{state.settings.fullscreen ? 'Fullscreen' : 'Windowed'}</span>}
             </div>
             {!state.executable.found && (
               <div className="notice">
@@ -106,7 +106,9 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
           <>
             <span className="chip" style={{ alignSelf: 'flex-start' }}>Welcome</span>
             <h1>Bring your game.</h1>
-            <p>Add your own copy of Freedom or Freedom Unite and play it natively on PC. Nothing is downloaded and nothing leaves your computer.</p>
+            <p>{state.platform === 'android'
+              ? 'Add your own copy of Freedom or Freedom Unite and play it natively on Android. Nothing is downloaded and nothing leaves your device.'
+              : 'Add your own copy of Freedom or Freedom Unite and play it natively on PC. Nothing is downloaded and nothing leaves your computer.'}</p>
             <div className="row-wrap" style={{ marginTop: 6 }}>
               <button className="play" onClick={onAddCopy} data-nav-default>
                 <PlusIcon size={22} color="#1a1208" /> Add my copy

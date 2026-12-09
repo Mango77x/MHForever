@@ -134,6 +134,9 @@ cmake-build-*/
 .vscode/*
 !.vscode/settings.json
 *.user
+# Android (platforms/android): Gradle's caches and the SDK's location
+.gradle/
+local.properties
 
 # --- OS ---
 .DS_Store

@@ -812,7 +812,11 @@ struct MenuRenderer::Impl : Painter {
         const auto &resume = p.layout.resume;
         rrect(resume.x, resume.y, resume.w, resume.h, 4.5f, kAccent, 1.0f);
         centered(resume, v.resume, 5.6f, kInk, 1.0f, true);
+#if defined(__ANDROID__)
+        const std::string esc = "Back also closes this menu";
+#else
         const std::string esc = "Esc also closes this menu";
+#endif
         text(side.x + (side.w - measure(esc, 4.2f)) * 0.5f, side.y + side.h - 5.5f, esc, 4.2f, kDim, 0.9f);
 
         // ---- the panel: the section's title, its rows, the key hints

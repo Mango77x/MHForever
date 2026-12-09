@@ -215,6 +215,14 @@ constexpr const char *kProgramSuffix = ".exe";
 constexpr const char *kProgramSuffix = "";
 #endif
 
+#if defined(__ANDROID__)
+// Android gives the launcher a file the player picked only while it holds it open (/proc/self/fd/N), so the image is
+// always copied into the data folder.
+constexpr bool kAlwaysCopyImage = true;
+#else
+constexpr bool kAlwaysCopyImage = false;
+#endif
+
 #if defined(_WIN32)
 constexpr const char *kLibrarySuffix = ".dll";
 #else
@@ -239,7 +247,11 @@ std::string game_program_name(const CatalogEntry &e) {
         name += '-';
         for (const char c : std::string(e.market)) name += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
+#if defined(__ANDROID__)
+    return "lib" + name + ".so"; // a library of the app (mhfu_add_game_program), which the app starts
+#else
     return name + kProgramSuffix;
+#endif
 }
 
 constexpr const char *kAnyGame = ""; // chosen_copy: whichever game the chosen copy is of
@@ -1235,6 +1247,8 @@ Json Launcher::state() {
     s["version"] = MHF_VERSION_STRING;
 #if defined(_WIN32)
     s["platform"] = "windows";
+#elif defined(__ANDROID__)
+    s["platform"] = "android";
 #else
     s["platform"] = "linux";
 #endif
@@ -1962,14 +1976,34 @@ Launcher::AddResult Launcher::add_cartridge(const fs::path &file, std::uint64_t 
 Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &progress) {
     AddResult result;
     std::error_code ec;
+    // Android's picker hands the file over as a copy in the data folder's incoming/ (the app cannot read it where it
+    // is): an image is moved on from there into its game's folder, and whatever is left goes.
+    const fs::path relative = iso.lexically_normal().lexically_relative((data_dir_ / "incoming").lexically_normal());
+    const bool incoming = !relative.empty() && *relative.begin() != "..";
+    struct DropIncoming {
+        const fs::path &file;
+        bool on;
+        ~DropIncoming() {
+            std::error_code ignored;
+            if (!on) return;
+            fs::remove(file, ignored);
+            fs::remove(file.parent_path(), ignored); // the pick's own folder, once empty
+        }
+    } drop_incoming{iso, incoming};
     const std::uint64_t size = fs::file_size(iso, ec);
     if (ec) {
         result.error = "The file could not be read.";
         return result;
     }
     if (const auto title_id = cartridge_title_id(iso)) {
+#if defined(__ANDROID__)
+        (void)title_id;
+        result.error = "3DS games are not available on Android yet.";
+        return result;
+#else
         if (progress.report) progress.report("reading", 0);
         return add_cartridge(iso, *title_id, size, progress);
+#endif
     }
     if (progress.report) progress.report("reading", 0);
     std::string disc_id, version;
@@ -2021,11 +2055,12 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         {
             std::lock_guard lock(mutex_);
             have_executable = !find_executable(*entry).empty();
-            copy_image = data_["settings"]["copyImage"].as_bool();
+            copy_image = kAlwaysCopyImage || data_["settings"]["copyImage"].as_bool();
         }
         install::InstallOptions options;
         options.prepare_executable = !have_executable;
         options.copy_image = copy_image;
+        options.move_image = incoming;
         if (options.prepare_executable || options.copy_image) {
             auto installed = install::install_from_image(iso, *entry, data_dir_, options, decryptor_, progress);
             if (installed.error != install::InstallError::None) {
@@ -2035,7 +2070,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
             stored_iso = installed.image;
         }
     }
-    const auto art = disc_art(iso);
+    const auto art = disc_art(stored_iso); // the image may have been moved there
     {
         std::lock_guard lock(mutex_);
         auto &games = data_["games"].array();
@@ -2172,7 +2207,7 @@ Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
         plan.error = "Add your copy of the game first.";
         return plan;
     }
-    plan.program = programs / game_program_name(*entry);
+    plan.program = (library_dir_.empty() ? programs : library_dir_) / game_program_name(*entry);
     if (!fs::is_regular_file(plan.program, ec)) {
         plan.error = "The game files are missing: " + game_program_name(*entry) + ".";
         return plan;
@@ -2205,7 +2240,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         return plan;
     }
     const std::string program = game_program_name(*entry);
-    plan.program = programs / program;
+    plan.program = (library_dir_.empty() ? programs : library_dir_) / program;
     if (!fs::is_regular_file(plan.program, ec)) {
         const std::string where = programs == base_ ? "next to the launcher" : "in MHForever's app folder";
         plan.error = "The game files are missing: " + program + " should be " + where + ".";

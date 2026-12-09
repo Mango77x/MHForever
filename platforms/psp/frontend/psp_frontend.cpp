@@ -89,6 +89,12 @@ struct Frontend::Impl {
     overlay::MenuLayout menu_layout;
     std::uint64_t menu_layout_version{~0ull}, menu_shown_version{~0ull};
     int menu_dragging{-1}, menu_pointer_row{-1};
+    // A finger on the menu: it acts when lifted where it landed, and scrolls the rows when it moves up or down first.
+    struct MenuFinger {
+        bool down{}, scrolling{};
+        float y{}, anchor_y{}; // menu canvas units
+        overlay::MenuLayout::Hit hit;
+    } menu_finger;
     MenuPad menu_pad;
     std::vector<std::uint32_t> soft_menu; // software path: the menu's picture, 480x272
     int music_volume{100}, sfx_volume{100};
@@ -340,8 +346,27 @@ struct Frontend::Impl {
     Runtime *runtime{}; // 0 not started, 1 active, 2 unavailable (software presentation)
 };
 
-Frontend::Frontend() : impl_(std::make_unique<Impl>()) {}
+#if defined(__ANDROID__)
+namespace {
+std::atomic<Frontend::Impl *> g_android_frontend{nullptr};
+} // namespace
+
+// Android's touch controls (platforms/android/touch_pad.cpp) step aside while the menu is open: it takes touches itself.
+extern "C" __attribute__((visibility("default"))) bool mhf_android_menu_open() {
+    const Frontend::Impl *impl = g_android_frontend.load();
+    return impl != nullptr && impl->menu_open;
+}
+#endif
+
+Frontend::Frontend() : impl_(std::make_unique<Impl>()) {
+#if defined(__ANDROID__)
+    g_android_frontend = impl_.get();
+#endif
+}
 Frontend::~Frontend() {
+#if defined(__ANDROID__)
+    g_android_frontend = nullptr;
+#endif
     if (impl_->dialog_thread.joinable()) {
         {
             std::lock_guard lock(impl_->dialog_mutex);
@@ -965,7 +990,12 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     menu_heading(v, impl);
 
     overlay::MenuItem resume = menu_item(Kind::Button, kResume, "Back to the game");
-    resume.detail = impl.online ? "The game keeps running while this menu is open." : "Esc also resumes.";
+#if defined(__ANDROID__)
+    constexpr const char *kAlsoResumes = "Back also resumes.";
+#else
+    constexpr const char *kAlsoResumes = "Esc also resumes.";
+#endif
+    resume.detail = impl.online ? "The game keeps running while this menu is open." : kAlsoResumes;
     overlay::MenuItem quit = menu_item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
@@ -1731,6 +1761,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.menu_shown_version = ~0ull;
     impl.menu_dragging = -1;
     impl.menu_pointer_row = -1;
+    impl.menu_finger = {};
     impl.menu_pad = MenuPad{};
     impl.menu_pad.accept = impl.menu_pad.back = impl.menu_pad.prev = impl.menu_pad.next = true; // what is held now must not act in the menu
 }
@@ -1927,8 +1958,42 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
             float x = 0.0f, y = 0.0f;
             menu_point(window, m.x, m.y, x, y);
             using Hit = overlay::MenuLayout::Hit;
-            const Hit hit = layout.hit(x, y);
-            if (m.kind == host::MouseEvent::Kind::Move) {
+            Hit hit = layout.hit(x, y);
+            auto kind = m.kind;
+            auto &finger = impl.menu_finger;
+            if (m.touch && m.kind == host::MouseEvent::Kind::Down && !(hit.kind == Hit::Kind::Row && hit.on_bar)) {
+                finger = {}; // a slider's track takes the finger at once, as the mouse: it drags it
+                finger.down = true;
+                finger.y = y;
+                finger.hit = hit;
+                continue;
+            }
+            if (m.touch && finger.down && m.kind == host::MouseEvent::Kind::Move) {
+                // Up or down: the rows follow the finger, a wheel notch at a time, and lifting it no longer taps.
+                constexpr float kStart = 10.0f, kStep = 28.0f; // menu canvas units (272 high); kStep: Menu::scroll's notch
+                if (!finger.scrolling && std::fabs(y - finger.y) > kStart) {
+                    finger.scrolling = true;
+                    finger.anchor_y = y;
+                }
+                while (finger.scrolling && open && std::fabs(y - finger.anchor_y) >= kStep) {
+                    const int direction = y > finger.anchor_y ? 1 : -1; // the finger goes down: the rows above come down
+                    open = menu_handle(impl, rt, impl.menu.scroll(direction, -1, layout)) && open;
+                    layout = impl.menu_layouter->layout(impl.menu.view());
+                    impl.menu_layout_version = impl.menu.view().version;
+                    finger.anchor_y += static_cast<float>(direction) * kStep;
+                }
+                continue;
+            }
+            if (m.touch && finger.down && m.kind == host::MouseEvent::Kind::Up) {
+                const bool tap = !finger.scrolling;
+                const Hit landed = finger.hit;
+                finger = {};
+                if (!tap) continue;
+                hit = landed; // a tap clicks where it landed
+                kind = host::MouseEvent::Kind::Down;
+            }
+            if (m.touch && kind == host::MouseEvent::Kind::Move && impl.menu_dragging < 0) continue; // a finger does not hover
+            if (kind == host::MouseEvent::Kind::Move) {
                 impl.menu.set_pointer(true);
                 impl.menu_pointer_row = hit.kind == Hit::Kind::Row || hit.kind == Hit::Kind::Option || hit.kind == Hit::Kind::Action ? hit.index : -1;
                 if (hit.kind == Hit::Kind::Key) impl.menu.hover_key(hit.sub);
@@ -1940,7 +2005,7 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
                 } else if (hit.kind == Hit::Kind::Action) {
                     impl.menu.hover_row(hit.index, hit.sub);
                 }
-            } else if (m.kind == host::MouseEvent::Kind::Down) {
+            } else if (kind == host::MouseEvent::Kind::Down) {
                 impl.menu.set_pointer(true);
                 if (impl.capture_id != 0) { // a click elsewhere gives up the assignment
                     end_capture(impl);
@@ -1968,9 +2033,9 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
                     break;
                 case Hit::Kind::None: break;
                 }
-            } else if (m.kind == host::MouseEvent::Kind::Up) {
+            } else if (kind == host::MouseEvent::Kind::Up) {
                 impl.menu_dragging = -1;
-            } else if (m.kind == host::MouseEvent::Kind::Wheel) {
+            } else if (kind == host::MouseEvent::Kind::Wheel) {
                 open = menu_handle(impl, rt, impl.menu.scroll(m.wheel, impl.menu_pointer_row, layout)) && open;
                 layout = impl.menu_layouter->layout(impl.menu.view()); // the next notch scrolls from here
                 impl.menu_layout_version = impl.menu.view().version;

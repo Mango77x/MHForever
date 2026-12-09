@@ -35,6 +35,7 @@ struct MouseEvent {
     enum class Kind { Move, Down, Up, Wheel } kind = Kind::Move;
     float x{}, y{};
     int wheel{}; // Wheel: +1 up, -1 down
+    bool touch{}; // from a finger on a touch screen (it taps when lifted and drags to scroll)
 };
 
 // A key or controller button pressed while the host is capturing input to rebind it (set_capture): a UI Events code

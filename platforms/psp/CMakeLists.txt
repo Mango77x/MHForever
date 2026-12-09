@@ -101,6 +101,23 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_hle_io)
     add_test(NAME psp_hle_io COMMAND test_hle_io)
 
+    # The fibers, also with the hand-written switch Android uses where this machine can run it (Linux x86_64 or arm64).
+    set(_mhf_fiber_tests test_fiber)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|aarch64)$")
+        list(APPEND _mhf_fiber_tests test_fiber_asm)
+    endif()
+    foreach(_mhf_fiber_test IN LISTS _mhf_fiber_tests)
+        add_executable(${_mhf_fiber_test} tests/test_fiber.cpp runtime/src/fiber.cpp)
+        target_include_directories(${_mhf_fiber_test} PRIVATE ${PROJECT_SOURCE_DIR}/tests/support
+            ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
+        target_compile_definitions(${_mhf_fiber_test} PRIVATE MHF_FIBER_TEST_NAME="${_mhf_fiber_test}")
+        mhf_target_warnings(${_mhf_fiber_test})
+        add_test(NAME psp_${_mhf_fiber_test} COMMAND ${_mhf_fiber_test})
+    endforeach()
+    if(TARGET test_fiber_asm)
+        target_compile_definitions(test_fiber_asm PRIVATE MHF_FIBER_ASM)
+    endif()
+
     add_executable(test_frame_matching tests/test_frame_matching.cpp)
     target_include_directories(test_frame_matching PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_frame_matching PRIVATE mhf_psp_interpolation)
@@ -134,6 +151,13 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_smaa)
     add_test(NAME psp_smaa COMMAND test_smaa)
 
+    # Every shader of the renderer, also as OpenGL ES (Android) takes it.
+    add_executable(test_gl_shaders tests/test_gl_shaders.cpp)
+    target_include_directories(test_gl_shaders PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+    target_link_libraries(test_gl_shaders PRIVATE mhf_smaa_shaders)
+    mhf_target_warnings(test_gl_shaders)
+    add_test(NAME psp_gl_shaders COMMAND test_gl_shaders)
+
     if(MHF_WITH_SDL)
         add_executable(test_frame_pacing_gl tests/test_frame_pacing_gl.cpp)
         target_include_directories(test_frame_pacing_gl PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
@@ -151,6 +175,22 @@ if(MHF_BUILD_TESTS)
             set_tests_properties(psp_frame_pacing_gl psp_smaa_gl PROPERTIES
                 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
         endif()
+
+        # Every program of the renderer in a real context. On Android it is a program the app starts like a game, on
+        # the device's own OpenGL ES driver (cmake/game_program.cmake).
+        mhf_add_game_program(test_gl_shaders_gl tests/test_gl_shaders_gl.cpp)
+        target_include_directories(test_gl_shaders_gl PRIVATE ${PROJECT_SOURCE_DIR}/tests/support frontend)
+        target_link_libraries(test_gl_shaders_gl PRIVATE mhf_smaa_shaders)
+        if(NOT ANDROID)
+            target_link_libraries(test_gl_shaders_gl PRIVATE SDL3::SDL3-static)
+            add_test(NAME psp_gl_shaders_gl COMMAND test_gl_shaders_gl)
+            set_tests_properties(psp_gl_shaders_gl PROPERTIES SKIP_RETURN_CODE 77 LABELS opengl)
+            if(NOT WIN32)
+                set_tests_properties(psp_gl_shaders_gl PROPERTIES
+                    ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
+            endif()
+        endif()
+        mhf_target_warnings(test_gl_shaders_gl)
     endif()
 
     find_program(MHF_GLSLANG_VALIDATOR NAMES glslangValidator)
@@ -161,6 +201,12 @@ if(MHF_BUILD_TESTS)
                      -DGLSLANG=${MHF_GLSLANG_VALIDATOR}
                      -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/smaa_glslang_check
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_smaa_glslang.cmake)
+        add_test(NAME psp_gl_shaders_glslang
+                 COMMAND ${CMAKE_COMMAND}
+                     -DTEST_GL_SHADERS=$<TARGET_FILE:test_gl_shaders>
+                     -DGLSLANG=${MHF_GLSLANG_VALIDATOR}
+                     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gl_shaders_glslang_check
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_gl_shaders_glslang.cmake)
     endif()
 
     add_executable(test_adhocctl tests/test_adhocctl.cpp)

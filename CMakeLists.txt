@@ -19,6 +19,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(MHF_BUILD_TESTS "Build tests" ON)
 option(MHF_WITH_SDL "Build the SDL3 desktop host (window, input, audio)" ON)
+# On Android the launcher is the library libmhforever.so, and the app (platforms/android) shows its UI.
 option(MHF_BUILD_LAUNCHER "Build the launcher (needs Node.js to build its UI; WebKitGTK on Linux)" ON)
 option(MHF_WARNINGS_AS_ERRORS "Treat warnings in our own code as errors" OFF)
 option(MHF_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
@@ -29,6 +30,11 @@ if(MSVC)
     add_compile_options(/fp:precise /utf-8)
 else()
     add_compile_options(-ffp-contract=off -fno-fast-math)
+endif()
+
+# Android draws with OpenGL ES 3.0 (core/host/sdl_host.cpp, platforms/psp/frontend/gl_shaders.hpp).
+if(ANDROID)
+    add_compile_definitions(MHF_GLES)
 endif()
 
 if(MHF_SANITIZE)
@@ -70,6 +76,8 @@ add_subdirectory(third_party/pokke_save_crypto)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ffmpeg.cmake)
 # The Japanese font of sceLibFont, downloaded and checked (cmake/fonts.cmake).
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/fonts.cmake)
+# A game's program: an executable, or on Android the library the app loads (cmake/game_program.cmake).
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/game_program.cmake)
 add_subdirectory(third_party/aemu_postoffice)
 add_subdirectory(core)
 add_subdirectory(platforms/psp)

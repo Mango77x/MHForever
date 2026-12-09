@@ -454,6 +454,7 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
   friendCode: string;
   onSavesFolder: (backToDefault: boolean) => void;
 }) {
+  const android = state.platform === 'android'; // no updater, no SteamGridDB (curl), the image always kept
   const s = state.settings;
   const savedApiKey = s.steamGridDbApiKey ?? '';
   const [apiKeyDraft, setApiKeyDraft] = useState(savedApiKey);
@@ -554,10 +555,10 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
 
       <motion.div className="glass section" {...rise(0.1)}>
         <h3>Storage</h3>
-        <div className="srow">
+        {!android && <div className="srow">
           <div className="slabel"><b>Keep a copy of my disc image</b><span>Stores a copy of the disc image in MHForever's folder when a game is added. Requires about 1 GB.</span></div>
           <Toggle on={s.copyImage} onToggle={() => onChange({ copyImage: !s.copyImage })} label="Keep a copy of my disc image" />
-        </div>
+        </div>}
         <div className="srow">
           <div className="slabel">
             <b>Saves folder</b>
@@ -569,10 +570,10 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
             </span>
             <span className="path">{state.savesFolder}</span>
           </div>
-          <div className="row-actions">
+          {!android && <div className="row-actions">
             <button className="ghost mid" onClick={() => onSavesFolder(false)}>Change…</button>
             {state.savesFolderCustom && <button className="ghost mid" onClick={() => onSavesFolder(true)}>Use default</button>}
-          </div>
+          </div>}
         </div>
       </motion.div>
       <motion.div className="glass section" {...rise(0.25)}>
@@ -591,7 +592,7 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
           </div>
           <Toggle on={s.showGameIcon ?? true} onToggle={() => onChange({ showGameIcon: !(s.showGameIcon ?? true) })} label="Show game icons" />
         </div>
-        <div className="srow">
+        {!android && <div className="srow">
           <div className="slabel">
             <label htmlFor="sgdb-api-key"><b>SteamGridDB API key</b></label>
             <span className="prose">Optional. Paste your personal key from steamgriddb.com (Preferences &gt; API) to download covers and banners automatically. Stored only on this system.</span>
@@ -613,27 +614,29 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
             <button className="ghost mid" type="button" disabled={apiKeyDraft.trim() === savedApiKey} onClick={saveApiKey}>Save</button>
             {savedApiKey && <button className="ghost mid" type="button" onClick={clearApiKey}>Clear</button>}
           </div>
-        </div>
-        <div className="srow">
+        </div>}
+        {!android && <div className="srow">
           <div className="slabel">
             <b>Auto-download artwork</b>
             <span className="prose">Automatically downloads missing covers and banners from SteamGridDB when you add a game. Never replaces artwork you already set.</span>
           </div>
           <Toggle on={s.autoFetchArtwork ?? true} onToggle={() => onChange({ autoFetchArtwork: !(s.autoFetchArtwork ?? true) })} label="Auto-download artwork" />
-        </div>
+        </div>}
         <div className="srow" style={{ alignItems: 'flex-start' }}>
           <div className="slabel">
             <b>Your own covers and banners</b>
-            <span className="prose">Choose a picture for each game, or download the top-rated artwork from SteamGridDB. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this system.</span>
+            <span className="prose">{android
+              ? 'Choose a picture for each game. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this device.'
+              : 'Choose a picture for each game, or download the top-rated artwork from SteamGridDB. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this system.'}</span>
           </div>
-          <button
+          {!android && <button
             className="ghost mid"
             type="button"
             disabled={state.games.length === 0 || !savedApiKey || artFetch.running}
             onClick={() => onFetchArt('', false)}
           >
             {artFetch.running && !artFetch.targetDiscId ? 'Downloading…' : 'Download artwork'}
-          </button>
+          </button>}
         </div>
         {(artFetch.running || artFetch.error) && (
           <div className="notice art-status" role="status">
@@ -692,13 +695,13 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
             <span>Free software under GPL-3.0 or later. Contains no game data and requires your own copy of the game.</span>
           </div>
         </div>
-        <div className="srow">
+        {!android && <div className="srow">
           <div className="slabel">
             <b>Check for updates</b>
             <span className="prose">Checks GitHub for a new release at startup. No other data is sent.</span>
           </div>
           <Toggle on={s.checkUpdates ?? true} onToggle={() => onChange({ checkUpdates: !(s.checkUpdates ?? true) })} label="Check for updates" />
-        </div>
+        </div>}
       </motion.div>
     </section>
   );
@@ -783,10 +786,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
-        <div className="srow">
+        {state.platform !== 'android' && <div className="srow">
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
-        </div>
+        </div>}
         {(widescreen || is3ds) && <div className="srow">
           <div className="slabel"><b>Widescreen</b><span>{is3ds ? 'Widens the top screen to 16:9.' : 'Fills wide windows and screens with a wider view.'}</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />

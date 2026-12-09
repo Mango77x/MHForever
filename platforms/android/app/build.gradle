@@ -1,0 +1,73 @@
+// The Android app (docs/19-android.md): the launcher's UI in a WebView and each game on SDL's activity. Everything native
+// comes from the CMake builds (the android-* presets); platforms/android/stage.py gathers it into one folder:
+//   jniLibs/<abi>/  libmhforever.so (the launcher) and one library per game program
+//   assets/ui/      the launcher's UI (launcher/ui/dist)
+//   assets/app/     what the game programs read from their folder (fonts)
+//   sdl-java/       SDL's Java sources, from the same SDL as the libraries
+//   res/            the app's icon (assets/branding)
+// `-PmhfStage=<folder>` names it (default: build/stage next to this file's project).
+plugins {
+    id "com.android.application"
+}
+
+def stage = file(project.findProperty("mhfStage") ?: "${rootDir}/build/stage")
+// The project's version (the top CMakeLists.txt): 0.16.0 is versionCode 1600.
+def versionText = (file("${rootDir}/../../CMakeLists.txt").text =~ /project\(MHForever VERSION ([0-9]+\.[0-9]+\.[0-9]+)/)[0][1]
+def versionParts = versionText.tokenize(".")
+def versionNumber = versionParts[0].toInteger() * 10000 + versionParts[1].toInteger() * 100 + versionParts[2].toInteger()
+
+android {
+    namespace "io.github.mango77x.mhforever"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "io.github.mango77x.mhforever"
+        minSdk 26
+        targetSdk 35
+        versionCode versionNumber
+        versionName versionText
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += new File(stage, "sdl-java")
+            jniLibs.srcDirs = [new File(stage, "jniLibs")]
+            assets.srcDirs = [new File(stage, "assets")]
+            res.srcDirs += new File(stage, "res")
+        }
+    }
+
+    signingConfigs {
+        // The release key stays with the maintainer: -PmhfKeystore, -PmhfKeyAlias and the passwords in the environment
+        // (MHF_KEYSTORE_PASSWORD, MHF_KEY_PASSWORD). Without it the release is signed with the debug key.
+        if (project.hasProperty("mhfKeystore")) {
+            release {
+                storeFile file(project.property("mhfKeystore"))
+                storePassword System.getenv("MHF_KEYSTORE_PASSWORD")
+                keyAlias project.findProperty("mhfKeyAlias") ?: "mhforever"
+                keyPassword System.getenv("MHF_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig project.hasProperty("mhfKeystore") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            // The launcher checks that a game's library is there before it starts it (launcher.cpp, plan_launch).
+            useLegacyPackaging true
+            // stage.py strips them already.
+            keepDebugSymbols += ["**/*.so"]
+        }
+    }
+}

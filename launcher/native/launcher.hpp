@@ -128,6 +128,10 @@ public:
     // Replaces the executable decryption this launcher uses (tests; the default is install::builtin_decryptor()).
     void set_decryptor(install::Decryptor decryptor) { decryptor_ = std::move(decryptor); }
 
+    // Android: the game programs are libraries in the app's own folder (lib<name>.so), which the app starts; the
+    // launch plan names the library there.
+    void set_library_dir(std::filesystem::path dir) { library_dir_ = std::move(dir); }
+
     // Developer builds need the prepared executable, or for a 3DS game the library of its recompiled code
     // (<program id>.dll or .so). Returns false if `path` does not match.
     bool set_executable(const std::filesystem::path &path);
@@ -244,6 +248,7 @@ private:
     std::string nostr_key() const;
 
     std::filesystem::path base_;
+    std::filesystem::path library_dir_; // set_library_dir()
     std::filesystem::path file_;
     std::mutex mutex_;
     Json data_;

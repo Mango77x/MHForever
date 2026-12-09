@@ -8,9 +8,12 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <locale>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 
 #define XXH_INLINE_ALL
 #include "xxhash.h"
@@ -44,6 +47,13 @@ bool parse_hex(std::string_view s, std::uint64_t &out) {
     return r.ec == std::errc{} && r.ptr == s.data() + s.size();
 }
 
+// Android's libc++ has std::from_chars for integers only.
+#if defined(__cpp_lib_to_chars)
+constexpr bool kFloatFromChars = true;
+#else
+constexpr bool kFloatFromChars = false;
+#endif
+
 template <typename T> bool parse_number(std::string_view s, T &out) {
     s = trim(s);
     if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
@@ -52,8 +62,18 @@ template <typename T> bool parse_number(std::string_view s, T &out) {
         out = static_cast<T>(v);
         return true;
     }
-    const auto r = std::from_chars(s.data(), s.data() + s.size(), out);
-    return r.ec == std::errc{} && r.ptr == s.data() + s.size();
+    if constexpr (std::is_floating_point_v<T> && !kFloatFromChars) {
+        std::istringstream in{std::string(s)};
+        in.imbue(std::locale::classic());
+        T v{};
+        in >> v;
+        if (!in || in.peek() != std::char_traits<char>::eof()) return false;
+        out = v;
+        return true;
+    } else {
+        const auto r = std::from_chars(s.data(), s.data() + s.size(), out);
+        return r.ec == std::errc{} && r.ptr == s.data() + s.size();
+    }
 }
 
 bool parse_bool(std::string_view s) {
