@@ -6853,15 +6853,21 @@ void GlBackend::dump_window(int w, int h) {
         return v != nullptr ? std::strtoul(v, nullptr, 10) : 0ul;
     }();
     if (folder == nullptr || w <= 0 || h <= 0 || shown_ < from || shown_ % every != 0) return;
+    gl_.PixelStorei(GL_PACK_ALIGNMENT, 1);
+#if defined(MHF_GLES)
     // Read as RGBA, the one format OpenGL ES must give back, and written without the alpha.
     std::vector<std::uint8_t> rgb(static_cast<std::size_t>(w) * h * 4u);
-    gl_.PixelStorei(GL_PACK_ALIGNMENT, 1);
     gl_.ReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgb.data());
     for (std::size_t i = 0, n = static_cast<std::size_t>(w) * h; i < n; ++i) {
         rgb[i * 3u] = rgb[i * 4u];
         rgb[i * 3u + 1u] = rgb[i * 4u + 1u];
         rgb[i * 3u + 2u] = rgb[i * 4u + 2u];
     }
+#else
+    // As RGB directly: the interpolation test dumps every picture, and a conversion here slows it under sanitizers.
+    std::vector<std::uint8_t> rgb(static_cast<std::size_t>(w) * h * 3u);
+    gl_.ReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+#endif
     char path[1024];
     std::snprintf(path, sizeof path, "%s/gl_%06llu.ppm", folder, static_cast<unsigned long long>(shown_));
     if (std::FILE *f = std::fopen(path, "wb")) {
