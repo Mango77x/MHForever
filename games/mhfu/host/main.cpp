@@ -8,7 +8,7 @@
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
 //             [--mouse-camera [--mouse-camera-speed 25-300]]
-//             [--gathering-indicators] [--auto-gathering-tools]
+//             [--gathering-indicators] [--auto-gathering-tools] [--hold-to-gather]
 //             [--horn-songs [--horn-songs-place next-to-sheet|top-middle|under-names|bottom-left|custom:X,Y]]
 //             [--projected-shadows [--no-whole-map-shadows] [--shadow-quality 0-2] [--shadow-darkness 0-100]]
 //             [--music-volume 0-100] [--sfx-volume 0-100] [--font <font file>]
@@ -92,6 +92,7 @@ using mhf::psp::Runtime;
 namespace region = mhf::psp::generated::mhfu_region_data;
 mhf::mhfu::Gathering g_gathering;
 void on_gathering_update(Runtime &rt, Context &ctx) { g_gathering.update(rt, ctx); }
+void on_pad_updated(Runtime &rt, Context &) { g_gathering.pad_updated(rt); }
 
 bool g_log_overlays = true;
 
@@ -1193,6 +1194,7 @@ int main(int argc, char **argv) {
         else if (a == "--skip-intro") g_skip_intro = true; // enhancement, off by default
         else if (a == "--gathering-indicators") g_gathering.indicators = true;
         else if (a == "--auto-gathering-tools") g_gathering.automatic_tools = true;
+        else if (a == "--hold-to-gather") g_gathering.hold_to_gather = true; // enhancement, off by default
         else if (a == "--horn-songs") horn_songs = true; // enhancement
         else if (a == "--sharpness-gauge") sharpness_gauge = true; // enhancement, off by default
         else if (a == "--horn-songs-place" && i + 1 < argc) horn_songs_place = argv[++i];
@@ -1300,6 +1302,7 @@ int main(int argc, char **argv) {
         };
         if (g_gathering.indicators || g_gathering.automatic_tools) load_gathering_icons();
         runtime.register_hook("mh_gathering_prompt_update", &on_gathering_update);
+        runtime.register_hook("mh_pad_updated", &on_pad_updated); // --hold-to-gather gives the game its presses here
         runtime.register_hook("mh_draw_wait", &on_draw_wait); // sleeps through the game's wait for its drawing
         runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen); // --skip-intro's sound banks
         if (smithy_layout) smithy_browse = true; // the layout scrolls the list with Info open
@@ -1452,6 +1455,12 @@ int main(int argc, char **argv) {
                         if (v != 0) load_gathering_icons();
                         g_gathering.indicators = g_gathering.automatic_tools = v != 0;
                     }});
+            }
+            if (region::mh_gathering_probe && region::mh_gathering_interact && region::mh_pad_pressed) {
+                frontend.add_game_option({"holdToGather", "Hold to gather",
+                    "Holding Circle keeps gathering, carving or mining until the spot is used up.", false,
+                    g_gathering.hold_to_gather ? 1 : 0, 0, 1, 1, "",
+                    [](int v) { g_gathering.hold_to_gather = v != 0; }});
             }
             // The enhancements the in-game menu changes while playing; the launcher keeps what is chosen there.
             const auto percent = [](float speed) { return static_cast<int>(std::lround(speed * 100.0f)); };

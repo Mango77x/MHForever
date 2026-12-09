@@ -25,4 +25,66 @@ GatheringDecision decide_gathering(const GatheringInput &in) {
     out.available = !in.exhausted && out.tool_slot.has_value();
     return out;
 }
+
+bool GatheringRepeat::update(const GatheringHold &in) {
+    if (!in.held) {
+        state_ = State::idle;
+        return false;
+    }
+    if (in.pressed) {
+        // A real press: the action it starts (the first change of action) is the one to repeat.
+        state_ = in.available && in.allowed ? State::starting : State::idle;
+        before_ = in.action;
+        frames_ = 0;
+        return false;
+    }
+    switch (state_) {
+    case State::idle:
+        return false;
+    case State::starting:
+        if (in.action != before_) {
+            action_ = in.action;
+            state_ = State::acting;
+        } else if (++frames_ > kStartFrames) {
+            state_ = State::idle;
+        }
+        return false;
+    case State::acting:
+        if (in.action == action_) return false;
+        state_ = State::repeating;
+        frames_ = 0;
+        [[fallthrough]];
+    case State::repeating:
+        if (in.action == action_) {
+            state_ = State::acting; // the game started it again
+            return false;
+        }
+        if (!in.available || !in.allowed || ++frames_ > kRetryFrames) {
+            state_ = State::idle;
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+std::optional<bool> farm_spot_available(std::uint16_t type, std::uint16_t id, std::span<const std::uint8_t> farm) {
+    if (farm.size() < kFarmStateSize) return std::nullopt;
+    const auto first_item = [&](std::size_t offset) {
+        return offset + 1 < farm.size() && (farm[offset] | farm[offset + 1]) != 0;
+    };
+    switch (type) {
+    case 15: // one list per open spot, 8 bytes each; farm[2] is the last open spot
+        return farm[2] >= id && first_item(0x08 + 8u * id);
+    case 16: // likewise, farm[3]
+        return farm[3] >= id && first_item(0x30 + 8u * id);
+    case 17: // one list per level, 16 bytes each; farm[4] is the level (0: closed)
+        return farm[4] != 0 && first_item(0x48 + 16u * farm[4]);
+    case 18: // one list per level, 12 bytes each; farm[5] is the level
+        return farm[5] != 0 && first_item(0x7C + 12u * farm[5]);
+    case 20: // one list per open spot, 40 bytes each; farm[0] is the last open spot
+        return farm[0] >= id && first_item(0xB4 + 40u * id);
+    default:
+        return std::nullopt;
+    }
+}
 } // namespace mhf::mhfu

@@ -894,6 +894,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.gatheringAssistance ?? false} onToggle={() => onChange({ gatheringAssistance: !(s.gatheringAssistance ?? false) })} label="Gathering assistance" />
         </div>
         <div className="srow">
+          <div className="slabel"><b>Hold to gather</b><span>Holding Circle keeps gathering, carving or mining until the spot is used up, with the game's own animation.</span></div>
+          <Toggle on={s.holdToGather ?? false} onToggle={() => onChange({ holdToGather: !(s.holdToGather ?? false) })} label="Hold to gather" />
+        </div>
+        <div className="srow">
           <div className="slabel"><b>Show hunting horn songs</b><span>Displays the hunting horn's songs, the song being played and active effects during quests.</span></div>
           <Toggle on={s.hornSongs ?? false} onToggle={() => onChange({ hornSongs: !(s.hornSongs ?? false) })} label="Show hunting horn songs" />
         </div>

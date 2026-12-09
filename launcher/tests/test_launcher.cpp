@@ -1391,14 +1391,17 @@ int main(int argc, char **argv) {
             Json gathering;
             gathering["gatheringAssistance"] = enabled;
             gathering["skipIntro"] = enabled;
+            gathering["holdToGather"] = enabled;
             l.set_settings(gathering);
             const auto plan = l.plan_launch("mhfu");
             CHECK(plan.error.empty());
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--skip-intro") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--gathering-indicators") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--auto-gathering-tools") != plan.args.end()) == enabled);
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--hold-to-gather") != plan.args.end()) == enabled);
             Launcher again(base, data);
             CHECK(again.state()["settings"]["gatheringAssistance"].as_bool() == enabled);
+            CHECK(again.state()["settings"]["holdToGather"].as_bool() == enabled);
             CHECK(again.state()["settings"]["skipIntro"].as_bool() == enabled);
         }
         for (const char *mode : {"auto", "linear", "nearest"}) {
