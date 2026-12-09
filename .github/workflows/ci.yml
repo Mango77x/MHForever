@@ -156,6 +156,16 @@ jobs:
           "$tools/llvm-readelf" -lW "$lib" | awk '$1 == "LOAD" && $NF != "0x4000" { bad = 1 } END { exit bad }'
       # The app around them (platforms/android): its Java side compiles and the APK is put together, with the GL check
       # in place of a game. Signed with the debug key; releases are signed with the owner's key.
+      # Gradle's plugins and libraries, kept between runs: Maven Central refuses runners that ask too often (429).
+      - name: Gradle cache
+        if: matrix.preset == 'android-x86_64'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('platforms/android/**/*.gradle*', 'platforms/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
       - name: Build the app
         if: matrix.preset == 'android-x86_64'
         run: |
