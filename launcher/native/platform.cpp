@@ -6,7 +6,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <random>
+
+#if defined(__ANDROID__)
+#include <chrono>
+#include <dirent.h>
+#include <thread>
+#endif
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -295,6 +302,8 @@ void Process::terminate() {
     WaitForSingleObject(static_cast<HANDLE>(handle_), 2000);
 }
 
+bool finish_save(const fs::path &) { return true; } // the file was written where the player chose
+
 #else // POSIX (Linux, Steam Deck)
 
 fs::path executable_dir() {
@@ -303,7 +312,28 @@ fs::path executable_dir() {
     return ec ? fs::current_path() : self.parent_path();
 }
 
-#if !defined(MHF_NO_GTK)
+#if defined(__ANDROID__)
+AndroidHooks &android_hooks() {
+    static AndroidHooks hooks;
+    return hooks;
+}
+
+// The app's pickers: what the player picks is a copy, since the app cannot open the original by path (a file in the
+// data folder's incoming/, a folder in the app's cache), and a file to save is written first to a stand-in.
+std::optional<fs::path> open_file(void *, const std::string &title, const std::string &, const std::vector<std::string> &patterns) {
+    return android_hooks().open_file ? android_hooks().open_file(title, patterns) : std::nullopt;
+}
+std::optional<fs::path> open_folder(void *, const std::string &title) {
+    return android_hooks().open_folder ? android_hooks().open_folder(title) : std::nullopt;
+}
+std::optional<fs::path> save_file(void *, const std::string &title, const std::string &default_name) {
+    return android_hooks().save_file ? android_hooks().save_file(title, default_name) : std::nullopt;
+}
+bool finish_save(const fs::path &written) { return android_hooks().finish_save && android_hooks().finish_save(written); }
+bool copy_to_clipboard(void *, const std::string &utf8) {
+    return android_hooks().copy_text && android_hooks().copy_text(utf8);
+}
+#elif !defined(MHF_NO_GTK)
 std::optional<fs::path> open_file(void *parent, const std::string &title, const std::string &filter_name,
                                   const std::vector<std::string> &patterns) {
     GtkFileChooserNative *dialog = gtk_file_chooser_native_new(title.c_str(), parent ? GTK_WINDOW(parent) : nullptr,
@@ -379,6 +409,9 @@ std::optional<fs::path> open_folder(void *, const std::string &) { return std::n
 std::optional<fs::path> save_file(void *, const std::string &, const std::string &) { return std::nullopt; }
 bool copy_to_clipboard(void *, const std::string &) { return false; }
 #endif
+#if !defined(__ANDROID__)
+bool finish_save(const fs::path &) { return true; } // the file was written where the player chose
+#endif
 
 void random_bytes(std::uint8_t *out, std::size_t size) {
     std::ifstream urandom("/dev/urandom", std::ios::binary);
@@ -438,8 +471,93 @@ void show_error(const std::string &title, const std::string &message) {
 }
 #endif
 
+#if defined(__ANDROID__)
+namespace {
+
+std::int64_t now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+std::string read_file(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// The process of the app named `name` (this app's process name and ":game"), or -1.
+int find_process(const std::string &name) {
+    DIR *proc = opendir("/proc");
+    if (proc == nullptr) return -1;
+    int found = -1;
+    while (const dirent *e = readdir(proc)) {
+        const int pid = std::atoi(e->d_name);
+        if (pid <= 0) continue;
+        std::string cmdline = read_file(fs::path("/proc") / e->d_name / "cmdline");
+        cmdline = cmdline.substr(0, cmdline.find('\0'));
+        if (cmdline == name) {
+            found = pid;
+            break;
+        }
+    }
+    closedir(proc);
+    return found;
+}
+
+} // namespace
+
+int Process::android_pid() const { return process_.empty() ? -1 : find_process(process_); }
+
+std::optional<int> Process::android_poll() {
+    const auto exit_code = [this]() -> std::optional<int> {
+        std::error_code ec;
+        if (!fs::is_regular_file(status_, ec)) return std::nullopt;
+        const std::string text = read_file(status_);
+        if (text.empty()) return std::nullopt; // being written
+        fs::remove(status_, ec);
+        process_.clear();
+        return std::atoi(text.c_str());
+    };
+    if (process_.empty()) return -1;
+    if (auto code = exit_code()) return code;
+    if (android_pid() > 0) {
+        seen_ = true;
+        return std::nullopt;
+    }
+    if (auto code = exit_code()) return code; // it ended between the two looks
+    // Gone without an exit code: it crashed, or the system stopped it. One that never appeared did not start.
+    if (seen_ || now_ms() - started_ms_ > 20000) {
+        process_.clear();
+        return 128 + 6;
+    }
+    return std::nullopt;
+}
+#endif
+
 std::optional<Process> Process::start(const fs::path &program, const std::vector<std::string> &args, const fs::path &cwd,
                                       const fs::path &log_file, std::string &error) {
+#if defined(__ANDROID__)
+    if (program.extension() == ".so") {
+        if (!android_hooks().start_library) {
+            error = "The game cannot be started from here.";
+            return std::nullopt;
+        }
+        // The wiki is read without the game's window.
+        const bool windowless = std::find(args.begin(), args.end(), "--extract-wiki") != args.end();
+        Process p;
+        p.status_ = fs::path(log_file).concat(".status");
+        std::error_code ec;
+        fs::remove(p.status_, ec);
+        std::string self = read_file("/proc/self/cmdline");
+        self = self.substr(0, self.find('\0'));
+        p.process_ = self + (windowless ? ":tool" : ":game");
+        if (find_process(p.process_) > 0) {
+            error = windowless ? "The wiki is being read already." : "The game is running already.";
+            return std::nullopt;
+        }
+        p.started_ms_ = now_ms();
+        if (!android_hooks().start_library(program, args, cwd, log_file, p.status_, windowless, error)) return std::nullopt;
+        return p;
+    }
+#endif
     // The child changes to `cwd` before it starts the program, so a relative program must be resolved here.
     std::error_code ec;
     const fs::path absolute = fs::absolute(program, ec);
@@ -539,14 +657,37 @@ std::optional<Process> Process::start(const fs::path &program, const std::vector
     return p;
 }
 
-Process::Process(Process &&other) noexcept : pid_(other.pid_) { other.pid_ = -1; }
+Process::Process(Process &&other) noexcept : pid_(other.pid_) {
+    other.pid_ = -1;
+#if defined(__ANDROID__)
+    status_ = std::move(other.status_);
+    process_ = std::move(other.process_);
+    other.process_.clear();
+    started_ms_ = other.started_ms_;
+    seen_ = other.seen_;
+#endif
+}
 Process &Process::operator=(Process &&other) noexcept {
     std::swap(pid_, other.pid_);
+#if defined(__ANDROID__)
+    std::swap(status_, other.status_);
+    std::swap(process_, other.process_);
+    std::swap(started_ms_, other.started_ms_);
+    std::swap(seen_, other.seen_);
+#endif
     return *this;
 }
 Process::~Process() = default;
 
 int Process::wait() {
+#if defined(__ANDROID__)
+    if (!process_.empty()) {
+        while (true) {
+            if (const auto code = android_poll()) return *code;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }
+#endif
     int status = 0;
     while (waitpid(pid_, &status, 0) < 0) {
         if (errno != EINTR) return -1;
@@ -555,6 +696,9 @@ int Process::wait() {
 }
 
 std::optional<int> Process::poll() {
+#if defined(__ANDROID__)
+    if (!process_.empty()) return android_poll();
+#endif
     if (pid_ <= 0) return -1;
     int status = 0;
     const pid_t r = waitpid(pid_, &status, WNOHANG);
@@ -564,6 +708,13 @@ std::optional<int> Process::poll() {
 }
 
 void Process::terminate() {
+#if defined(__ANDROID__)
+    if (!process_.empty()) {
+        if (const int pid = android_pid(); pid > 0) kill(pid, SIGKILL);
+        process_.clear();
+        return;
+    }
+#endif
     if (pid_ <= 0) return;
     kill(pid_, SIGTERM);
     wait();

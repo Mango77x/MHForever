@@ -39,7 +39,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build clang pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
             libasound2-dev libgl1-mesa-dev libxkbcommon-dev libwayland-dev \
-            libavcodec-dev libavutil-dev glib-networking
+            libavcodec-dev libavutil-dev glib-networking glslang-tools
       - name: Install pspdev toolchain for our homebrew tests (Linux)
         if: runner.os == 'Linux'
         env:
@@ -96,6 +96,87 @@ jobs:
           name: linux-release
           path: /tmp/mhf-release/*.tar.gz
           retention-days: 3
+
+  # Android (docs/19-android.md): everything that builds without the player's game, for the phones' arm64-v8a and for
+  # the emulator's x86_64, so that a change that breaks Android shows in its own pull request. The shaders are checked
+  # as OpenGL ES in the build job (psp_gl_shaders_glslang).
+  android:
+    needs: content-guard
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [android-arm64, android-x86_64]
+    runs-on: ubuntu-24.04
+    env:
+      NDK_VERSION: r27d
+      NDK_SHA1: 22105e410cf29afcf163760cc95522b9fb981121
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+      - name: Android NDK
+        run: |
+          curl -sSfL --retry 5 --retry-delay 15 --retry-all-errors -o ndk.zip \
+            "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
+          echo "${NDK_SHA1}  ndk.zip" | sha1sum --check -
+          unzip -q ndk.zip -d "$RUNNER_TEMP"
+          rm ndk.zip
+          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: build-${{ matrix.preset }}
+          max-size: 1G
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Check the game library's shape
+        run: |
+          lib=build/${{ matrix.preset }}/platforms/psp/libtest_gl_shaders_gl.so
+          tools="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # What SDL's activity looks up, and no text relocations (Android refuses to load those).
+          "$tools/llvm-nm" -D --defined-only "$lib" | grep " SDL_main$" > /dev/null
+          "$tools/llvm-nm" -D --defined-only "$lib" | grep " JNI_OnLoad$" > /dev/null
+          ! "$tools/llvm-readelf" -d "$lib" | grep TEXTREL
+          # 16 KB pages (newer devices).
+          "$tools/llvm-readelf" -lW "$lib" | awk '$1 == "LOAD" && $NF != "0x4000" { bad = 1 } END { exit bad }'
+      - name: Check the launcher library's shape
+        run: |
+          lib=build/${{ matrix.preset }}/launcher/libmhforever.so
+          tools="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # What the app's Java side calls (NativeLauncher.java), and no text relocations.
+          for f in JNI_OnLoad Java_io_github_mango77x_mhforever_NativeLauncher_start \
+                   Java_io_github_mango77x_mhforever_NativeLauncher_functions Java_io_github_mango77x_mhforever_NativeLauncher_call; do
+            "$tools/llvm-nm" -D --defined-only "$lib" | grep " $f$" > /dev/null || { echo "missing: $f"; exit 1; }
+          done
+          ! "$tools/llvm-readelf" -d "$lib" | grep TEXTREL
+          "$tools/llvm-readelf" -lW "$lib" | awk '$1 == "LOAD" && $NF != "0x4000" { bad = 1 } END { exit bad }'
+      # The app around them (platforms/android): its Java side compiles and the APK is put together, with the GL check
+      # in place of a game. Signed with the debug key; releases are signed with the owner's key.
+      - name: Build the app
+        if: matrix.preset == 'android-x86_64'
+        run: |
+          (cd launcher/ui && npm ci && npm run build)
+          python3 platforms/android/stage.py --build build/${{ matrix.preset }} --tests --out platforms/android/build/stage
+          cd platforms/android
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew assembleRelease --no-daemon --console=plain
+          ls -la app/build/outputs/apk/release/
+      - name: Check that FFmpeg links into a game library
+        run: |
+          # The game libraries hold FFmpeg; none is built here (they need the player's game), so link it alone with
+          # their flags (cmake/game_program.cmake).
+          lib=build/${{ matrix.preset }}/_deps/ffmpeg/install/lib
+          case "${{ matrix.preset }}" in
+            android-arm64) target=aarch64-linux-android26 ;;
+            android-x86_64) target=x86_64-linux-android26 ;;
+          esac
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --target="$target" -shared \
+            -o "$RUNNER_TEMP/ffmpeg-check.so" \
+            -Wl,--whole-archive "$lib/libavcodec.a" "$lib/libavutil.a" -Wl,--no-whole-archive -lm \
+            -Wl,-z,text -Wl,--no-undefined -Wl,-Bsymbolic -Wl,-z,max-page-size=16384
 
   # The launcher's window on the Steam Deck's SteamOS, which has no WebKitGTK: the archive's own copy must start, in
   # the system of Valve's latest recovery image, as the deck user (scripts/steamos_smoke_test.sh).

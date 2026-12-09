@@ -1,6 +1,6 @@
 #pragma once
 
-// Minimal cooperative fibers: Windows fibers on Windows, ucontext elsewhere.
+// Minimal cooperative fibers: Windows fibers on Windows, a hand-written stack switch on Android, ucontext elsewhere.
 // Every PSP thread runs on one fiber; the scheduler runs on the host thread's own (converted) fiber.
 
 #include <cstddef>

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -27,6 +28,9 @@ std::filesystem::path install_dir();
 std::optional<std::filesystem::path> open_file(void *parent, const std::string &title, const std::string &filter_name,
                                                const std::vector<std::string> &patterns);
 std::optional<std::filesystem::path> save_file(void *parent, const std::string &title, const std::string &default_name);
+// Call once the file save_file named is written and closed: on Android it was a stand-in, which now goes to the
+// document the player chose. False when it could not.
+bool finish_save(const std::filesystem::path &written);
 // A folder chooser, modal to `parent`. Nothing when cancelled.
 std::optional<std::filesystem::path> open_folder(void *parent, const std::string &title);
 
@@ -43,9 +47,29 @@ void show_error(const std::string &title, const std::string &message);
 bool game_mode();
 void show_window(void *window, bool shown);
 
+#if defined(__ANDROID__)
+// Android: what the app does for the launcher, set by android_bridge.cpp. A game program is a library of the app
+// (lib<name>.so), which the app starts in a process of its own; `windowless` runs it without the game's window (the
+// wiki extraction). Its stdout and stderr go to `log`, its exit code to `status`.
+struct AndroidHooks {
+    std::function<std::optional<std::filesystem::path>(const std::string &title, const std::vector<std::string> &patterns)> open_file;
+    std::function<std::optional<std::filesystem::path>(const std::string &title)> open_folder;
+    std::function<std::optional<std::filesystem::path>(const std::string &title, const std::string &name)> save_file;
+    std::function<bool(const std::filesystem::path &written)> finish_save;
+    std::function<bool(const std::string &utf8)> copy_text;
+    std::function<bool(const std::filesystem::path &library, const std::vector<std::string> &args,
+                       const std::filesystem::path &cwd, const std::filesystem::path &log,
+                       const std::filesystem::path &status, bool windowless, std::string &error)>
+        start_library;
+};
+AndroidHooks &android_hooks();
+#endif
+
 class Process {
 public:
     // Starts `program` with `args` in `cwd`; stdout and stderr go to `log_file`. No console window on Windows.
+    // On Android a game program (a library of the app) is started by the app (android_hooks()).
+
     static std::optional<Process> start(const std::filesystem::path &program, const std::vector<std::string> &args,
                                         const std::filesystem::path &cwd, const std::filesystem::path &log_file,
                                         std::string &error);
@@ -68,6 +92,15 @@ private:
     void *handle_{};
 #else
     int pid_{-1};
+#endif
+#if defined(__ANDROID__)
+    // A library the app started: its exit code arrives in `status_`, and its process is the app's `process_`.
+    std::filesystem::path status_;
+    std::string process_;
+    std::int64_t started_ms_ = 0;
+    bool seen_ = false;
+    std::optional<int> android_poll();
+    int android_pid() const;
 #endif
 };
 
