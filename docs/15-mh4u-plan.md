@@ -321,7 +321,7 @@ The 1.1 update as an option: the player adds their own update `.cia` in Game set
 version (like a region), with its RomFS files layered over the cartridge's. Whether 1.0 and 1.1 can play together is
 [to check]; if not, rooms are kept apart by version. Then Generations.
 
-**Monster Hunter 4G** (Japan, CTR-P-BFGJ, title 000400000011D700) *plays since 2026-12-07* in developer builds, from
+**Monster Hunter 4G** (Japan, CTR-P-BFGJ, title 000400000011D700) *plays since 2026-12-07* (in the release archives since 0.15.0), from
 the second print of the cartridge (Rev 1: ExHeader remaster version 1; its executable is 16,072,704 bytes, 4 Ultimate's
 16,261,120). 3dsrecomp made its library as for the other two (42,659 functions, 0 differing from the executable; 19
 minutes with Clang). On a Japanese cartridge the runtime answers as a Japanese console (cfg's region, language and
@@ -333,7 +333,8 @@ against the European instances (`MHF_MEMDUMP`). 4G has fewer singletons than 4 U
 together, and the first guess that kept the European distances between them was wrong for three of them: the memory
 check is what settles them. Checked headless: character creation, widescreen (the 2D layouts keep their shape), the top
 screen drawn once (render settings word as in the European run; 131 -> 187 fps there). Not checked: the quest HUD
-(needs a quest), 120 fps, the filters in play, the release archives (one more library, about 115 MB, as for the USA).
+(needs a quest), 120 fps, the filters in play. The release archives carry its library (about 115 MB more, as for the
+USA).
 
 ## 9. Risks
 
