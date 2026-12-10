@@ -25,11 +25,23 @@ by touch — are the base of this one.
 - **Files.** The data and saves folders are in the app's external files folder (`Android/data/<app>/files`), which
   the player can reach over USB. The app cannot open what the system's picker returns by path, so a picked file is
   copied into `data/incoming/` and a disc image is moved on from there into its game's folder: on Android the launcher
-  always keeps the image.
+  always keeps the image. Uninstalling the app deletes that folder, so Game settings > Saves has **Back up saves**, which
+  copies a game's saves to a folder the player chooses; **Import saves** brings them back.
 - **Input.** The on-screen controls (`TouchControls.java`) are one more SDL gamepad (`platforms/android/touch_pad.cpp`),
   so the bindings and the menu treat them as a controller; they step aside when a real controller is used or the
-  game's menu is open, which takes the finger as the mouse. Back opens the game's menu. The back buttons of handhelds
-  such as the AYN Odin are the paddles.
+  game's menu or one of the PSP's dialogs (the keyboard, a save question) is open: those take the finger as the mouse,
+  and a click on a PC. Back opens the game's menu. The back buttons of handhelds such as the AYN Odin are the paddles.
+  The stick centres where the thumb lands, and a drag on the right half of the screen is the mouse of the game's mouse
+  camera, so the camera options call it "Touch camera" there; widescreen and that camera are on from the first start.
+  **Edit touch controls**, in the game's menu, moves and resizes each control (`TouchEditor.java`), with their opacity and
+  vibration; `TouchLayout.java` keeps them in the app's preferences as fractions of the screen.
+- **Few buffer uploads.** The renderer gathers a frame's batches and uploads their vertices together
+  (`GlBackend::submit()`), only splitting where a texture or a target they use is about to change: one upload per batch
+  took most of the time of a frame on Android. The desktop draws the same way.
+- **A still page.** The launcher's moving background and blurred panels redraw the whole page all the time, which costs a
+  phone its battery: `.android` in `styles.css` turns them off.
+- **Updates.** Android only lets the system install apps, so instead of the desktop's updater the page asks GitHub for
+  the latest release (`launcher/ui/src/androidUpdate.ts`) and offers its APK, which the browser downloads.
 - **OpenGL ES 3.0.** The renderer's shaders stay written for desktop GLSL 3.30 (`platforms/psp/frontend/gl_shaders.hpp`);
   under `MHF_GLES` each stage is compiled through `gles_shader()`, which swaps the first line for OpenGL ES's and adds
   default precisions. Depth clamping, which OpenGL ES lacks, is left off.
@@ -37,7 +49,7 @@ by touch — are the base of this one.
   (the Android emulator on a PC).
 - **FFmpeg** is built from the pinned source with the NDK's compiler, as the Linux bundled build (`cmake/ffmpeg.cmake`).
 
-Not on Android yet: the 3DS games, the updater and fetching artwork from SteamGridDB (they use curl).
+Not on Android yet: the 3DS games and fetching artwork from SteamGridDB (it uses curl).
 
 ## 2. What keeps it working
 
@@ -73,6 +85,22 @@ cd platforms/android && ./gradlew assembleRelease
 `-PmhfKeystore=<file>` and the passwords in `MHF_KEYSTORE_PASSWORD` and `MHF_KEY_PASSWORD`; without it the APK is
 signed with the debug key, for testing. The version comes from the top-level `CMakeLists.txt`.
 
+### The release's APK
+
+With an `[android]` section in `user_data/release/release.toml` (`scripts/release/release.example.toml`), `release.py build`
+also builds every game for arm64-v8a in WSL (`build_android.sh`), and the APK on Windows, signed with the release key;
+`smoke` checks its version, games and signature, and `publish` adds it to the release. `--android-only` runs just that
+part of `build` and `smoke`.
+
+Android updates an installed app only with an APK signed with the same key, so the key is made once and kept forever,
+with a copy somewhere safe. It stays outside the repository; `release.toml` names where:
+
+```
+keytool -genkeypair -alias mhforever -keyalg RSA -keysize 4096 -validity 10000 -dname CN=MHForever -keystore android.keystore
+```
+
+`keytool` (it comes with the JDK) asks for a password; a text file beside it holds it, for `release.py`.
+
 ## 4. Phases
 
 | Phase | What | State |
@@ -80,8 +108,8 @@ signed with the debug key, for testing. The version comes from the top-level `CM
 | 0 | Shared base: game programs as libraries, OpenGL ES, fibers, FFmpeg, CI | done |
 | 1 | The app: Gradle project, SDL activity per game, touch controls, paddles, Back as the game's menu | done |
 | 2 | The launcher in a WebView: the handlers out of `launcher/native/main.cpp`, a JNI bridge | done |
-| 3 | Releases: `release.py` builds and signs the APK, published with the other archives | next |
-| later | Monster Hunter 4 Ultimate (its renderer needs OpenGL ES 3.2 work), the updater, SteamGridDB | |
+| 3 | Releases: `release.py` builds and signs the APK, published with the other archives; the update notice | done |
+| later | Monster Hunter 4 Ultimate (its renderer needs OpenGL ES 3.2 work), SteamGridDB | |
 
 Without an Android device, phases are checked on the Android emulator (x86_64 images run the x86_64 build natively),
 with the renderer's own picture dumps. Speed and GPU drivers can only be judged on real devices, by players.
