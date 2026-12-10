@@ -63,13 +63,16 @@ This uses your own copy of the game and never produces anything that may be comm
    ```
    Every region has its own program, because the recompiled code is the release's own. The European one is `mhfu`; for
    North America generate from `ULUS10391` and configure with `-DMHF_MHFU_PROGRAM_NAME=mhfu-us`, for Japan from
-   `ULJM05500` with `-DMHF_MHFU_PROGRAM_NAME=mhfu-jp`, so the launcher finds it (it starts `mhfu`, `mhfu-us` or `mhfu-jp`
-   by the disc in the library).
+   `ULJM05500` with `-DMHF_MHFU_PROGRAM_NAME=mhfu-jp`, and for FUComplete from `ULJM05500-FUC` with `mhfu-fuc`, so the
+   launcher finds it (it starts the program of the copy chosen in the library).
 4. Run it: `build/game/games/mhfu/mhfu --iso <your.iso> --exe <decrypted EBOOT> --window`
    (`--dump-frames <dir>` saves PNGs of the screen, `--trace` logs every system call, `--seconds N` stops after N s).
 
+Freedom and Freedom 2 are built the same way: `docs/16-mhf1-module.md` section 3 and `docs/18-mhf2-module.md` section 3. For
+4 Ultimate see `docs/15-mh4u-plan.md`, and for the Android app `docs/19-android.md` section 3.
+
 Keyboard: arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle, Q/E = L/R, Enter = Start,
-Backspace = Select. The launcher's Settings → Controls changes them, and `--keymap "south=KeyK,east=KeyL,..."` does the
+Backspace = Select. The launcher's Game settings → Controls changes them, and `--keymap "south=KeyK,east=KeyL,..."` does the
 same from the command line (`--padmap` for the controller's buttons). Any controller SDL recognizes works (Xbox layout: A = cross, B = circle, X = square, Y = triangle).
 
 ### Trying online play (developers)

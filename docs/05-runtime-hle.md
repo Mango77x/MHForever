@@ -63,8 +63,8 @@ the fiber, so no generated code has to know about threads. Semantics:
 - new stacks are filled with `0xFF`, the top 0x100 bytes are reserved (`$k0`), start arguments are copied below it.
 
 Implemented objects: threads (create/start/exit/terminate/delete/wait-end/sleep/wakeup/priority/refer), semaphores, event
-flags (AND/OR, clear, multi-wait attribute), lightweight mutexes (work area in guest memory), minimal callbacks (created and
-notified; not yet dispatched at CB waits). Covered by `homebrew/threadtest`.
+flags (AND/OR, clear, multi-wait attribute), lightweight mutexes (work area in guest memory), callbacks (created, notified
+and run at CB waits). Covered by `homebrew/threadtest`.
 
 Option 1 (one OS thread per guest thread with a global token) was the earlier recommendation; fibers were chosen because they
 are deterministic, cheap and avoid OS scheduling jitter. The scheduler stays behind `Kernel` if this ever needs revisiting.
@@ -79,7 +79,7 @@ are deterministic, cheap and avoid OS scheduling jitter. The scheduler stays beh
 
 **Implemented so far**: `IoFileMgrForUser` and `StdioForUser` over host folders (`ms0:`, `disc0:`/`umd0:`, `host0:`), with
 path normalization that cannot escape the device root; asynchronous calls complete immediately and keep their result for
-`sceIoWaitAsync`/`sceIoPollAsync`. Serving `disc0:` straight from the ISO is next.
+`sceIoWaitAsync`/`sceIoPollAsync`; `disc0:` is served straight from the player's ISO.
 
 - `disc0:/PSP_GAME/...` → read directly from the player's ISO through the ISO9660 reader.
 - Sector reads (`umd0:` / LBA): use the LBA manifest built when indexing.

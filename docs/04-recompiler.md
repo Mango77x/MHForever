@@ -192,8 +192,8 @@ ways, which is the cheap form of the differential testing below.
 
 Recompiled code polls interrupts (`abi::poll_interrupts`) on every backward branch, so a guest loop that waits for something an interrupt
 handler, a callback or another thread does still sees it happen. The interpreter now does the same on backward jumps and taken backward
-branches. Before, a busy wait in interpreted code froze the whole program. It did not cure the freeze when starting a quest together
-(`10-roadmap.md`, Phase 5), which also ends in interpreted code (`[interp] interpreting 088B2AAC`): that function is the next thing to look at.
+branches. Before, a busy wait in interpreted code froze the whole program. The freeze when starting a quest together had
+other causes, fixed on 2026-10-27 (`10-roadmap.md`, Phase 5).
 
 ## 8. Verification
 
