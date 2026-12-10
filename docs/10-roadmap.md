@@ -78,7 +78,7 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
 ## Phase 4 — Launcher and packaging
 
 - [x] Gamepad-first launcher (`07` §3b, 2026-10-17): React/Motion UI in the system web view, add copy with SHA-1
-  verification, settings passed to the game, play time; friends/rooms UI waits for online play.
+  verification, settings passed to the game, play time.
 - [x] Installer scaffolding (`07` §3b, 2026-10-19): per-user data folder, image checks, optional image copy, `MHForever --install`,
   executable identity gate (size + SHA-1 in, SHA-1 out). Tests on a synthetic image, no game data.
 - [x] Executable preparation module: the decryption step behind `builtin_decryptor()` (PPSSPP's PRX decrypter, GPL), validated
@@ -104,7 +104,7 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
 ## Phase 5 — Multiplayer
 
 - How online play works, who plays with whom, and what is still open: `08-multiplayer.md`.
-- The network layer is shared by every future console (3DS, Switch, PS2, Wii, Wii U): `core/net` offers rooms
+- The network layer is shared by every other console (3DS, Switch, PS2, Wii, Wii U): `core/net` offers rooms
   (packets or inputs mode), each console adds an adapter (`08-multiplayer.md` §1.1).
 - [x] Harden HLE boundaries first (`08-multiplayer.md` §4.6): the Windows drive-letter path escape is fixed,
   `host0:` is closed by default, and the GE and HLE guest memory bounds were checked (2026-10-23). Fuzzing comes with the
@@ -183,19 +183,19 @@ pictures made on a thread of their own:
 the GE runs the game's display lists (about 10 ms per frame in heavy scenes) on the same thread, which caps 180 fps at
 about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` §9.
 
-## Phase 8 — Next game
+## Phase 8 — More games
 
-Freedom is playable as its own module (`games/mhf1`, `16-mhf1-module.md`): the European release since 0.11.0, the North
-American and Japanese releases and Freedom DX since 0.12.0, with frame interpolation up to 180 fps and the HUD scale.
-Its online play works since 0.13.1, in the hall and in quests, on every release. Next: the
-shared engine library for Freedom, Freedom 2 and Freedom Unite, Freedom Unite's enhancements in Freedom, then Freedom 2 and
-Portable 3rd (PSP), reusing the runtime. Freedom 2 is playable as its own module since 2026-12-08 (`games/mhf2`,
-`18-mhf2-module.md`): the European and North American releases, with widescreen and frame interpolation. Then PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable, and
-3DS (MH4U, Generations) once a base exists.
-
-Started 2026-11-03: Monster Hunter 4 Ultimate 1.0, native, on 3dsrecomp's generated code and our own 3DS runtime. The
-plan and its milestones are in `15-mh4u-plan.md`. 0.14.0 is the first release with it, as a preview: the European
-cartridge, version 1.0 only (not the 1.1 update), offline. 0.14.1 adds the North American 1.0, 0.15.0 the Japanese 4G (Rev 1).
+- [x] Freedom (`games/mhf1`, `16-mhf1-module.md`): the European release (0.11.0), the North American and Japanese ones and
+      Freedom DX (0.12.0), with frame interpolation up to 180 fps; online play in the hall and in quests, on every
+      release (0.13.1).
+- [x] Freedom 2 (`games/mhf2`, `18-mhf2-module.md`): the European and North American releases, with widescreen and frame
+      interpolation (0.15.0). Pending: the Japanese release, and checking quests and online play.
+- [ ] 4 Ultimate and 4G (3DS, `games/mh4u`): native, on 3dsrecomp's generated code and our own 3DS runtime; the plan and
+      its milestones are in `15-mh4u-plan.md`. A preview since 0.14.0, offline: the European 1.0 (0.14.0), the North
+      American 1.0 (0.14.1) and the Japanese 4G, Rev 1 (0.15.0). Pending: the 1.1 update, hunting together and Android.
+- [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
+- [ ] Portable 3rd (PSP), reusing the runtime.
+- [ ] Later: Generations (3DS), and PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable.
 
 ## Backlog / ideas
 

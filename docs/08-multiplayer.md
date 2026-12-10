@@ -12,8 +12,8 @@ The runtime side, call by call, is in `05-runtime-hle.md` §5i; the launcher's s
 
 ### 1.1 Every platform, one network layer
 
-Freedom Unite is the first game, not the only one: later titles may come from the 3DS, Switch, PS2, Wii or Wii U, each
-with its own kind of multiplayer. What can be shared is written once; each console adds an adapter, and nothing below
+Freedom Unite is the first game, not the only one: other titles come or may come from the 3DS, Switch, PS2, Wii or
+Wii U, each with its own kind of multiplayer (4 Ultimate, on the 3DS, is offline for now: `15-mh4u-plan.md`, M8). What can be shared is written once; each console adds an adapter, and nothing below
 `core/net` knows which console or game is running.
 
 ```

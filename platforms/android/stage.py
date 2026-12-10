@@ -17,6 +17,8 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from package_release import ENET_LICENSE, LICENSES, enet_license  # noqa: E402  (the notices every archive carries)
 
 
 def cache(build: pathlib.Path) -> dict:
@@ -37,6 +39,14 @@ def copy_library(source: pathlib.Path, target: pathlib.Path, strip: str) -> None
     print(f"  {target.parent.name}/{target.name}  {target.stat().st_size // 1024} KiB")
 
 
+def copy_licenses(folder: pathlib.Path) -> None:
+    """The licences and notices the PC archives carry, inside the app too."""
+    (folder / "licenses").mkdir(parents=True)
+    for name, source in LICENSES.items():
+        shutil.copy2(source, folder / name)
+    (folder / ENET_LICENSE).write_bytes(enet_license())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--build", action="append", required=True, type=pathlib.Path, help="an android-* CMake build")
@@ -53,6 +63,7 @@ def main() -> int:
         shutil.rmtree(out)
     (out / "assets/ui").mkdir(parents=True)
     shutil.copy2(args.ui, out / "assets/ui/index.html")
+    copy_licenses(out / "assets/legal")
 
     sdl_java = None
     games = set()

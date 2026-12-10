@@ -20,6 +20,9 @@
                                            ▼
                                  player's ISO (DATA.BIN, etc.)
 
+A 3DS game takes platforms/3ds instead of platforms/psp. On Android the launcher and the games are libraries of one app
+(19-android.md).
+
 Developer machine only (never CI):
   decrypted EBOOT + overlays extracted from own ISO
      → platforms/psp/tools (analyzer → recompiler) → user_data/generated/*.cpp → release binary
@@ -40,7 +43,10 @@ Layers, bottom-up:
    - `frontend/`: glue to the SDL3 host, the OpenGL 3.3 backend (frame interpolation, texture packs, projected shadows,
      widescreen) and the system dialogs drawn over the game.
    - `hle/`: the NID database (system function names, no Sony code).
-3. **games/<game>/** — one module per game, `mhfu` (Freedom Unite) and `mhf1` (Freedom): regions (hashes, symbol maps),
+   **platforms/3ds/** — the same role for the Nintendo 3DS (`15-mh4u-plan.md`); **platforms/android/** — the Android app
+   around the launcher and the games (`19-android.md`).
+3. **games/<game>/** — one module per game, `mhfu` (Freedom Unite), `mhf1` (Freedom), `mhf2` (Freedom 2) and `mh4u`
+   (4 Ultimate and 4G): regions (hashes, symbol maps),
    overlay table, the game program, game-specific enhancements, tests. A game module never includes another's code.
 
 Dependency rule: `games → platforms → core`. Never the other way. `core` and `platforms` contain no game addresses.
@@ -63,7 +69,9 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 │  ├─ frontend/              SDL3 glue, OpenGL 3.3 backend, system dialogs
 │  ├─ hle/                   NID database (system function names, no Sony code)
 │  └─ tests/
-├─ platforms/3ds/            Nintendo 3DS (15-mh4u-plan.md): tools/ (NCSD/NCCH/ExeFS/RomFS reader, mhf_3ds_info), tests/
+├─ platforms/3ds/            Nintendo 3DS (15-mh4u-plan.md): tools/ (NCSD/NCCH/ExeFS/RomFS reader, mhf_3ds_info),
+│                            runtime/ (kernel, services, audio, interpreter), gpu/ (PICA200), tests/
+├─ platforms/android/        the Android app (19-android.md): Gradle project, touch controls, stage.py
 ├─ games/mhfu/
 │  ├─ game.toml              module metadata
 │  ├─ regions/ULES01213/     region.toml, symbols.toml, overlays.toml (ULUS10391, ULJM05500, ULJM05500-FUC: the same)
@@ -72,11 +80,12 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 │  └─ tests/
 ├─ games/mhf1/               the same shape for Freedom (regions ULES00318, ULUS10084, ULJM05066 and the -FDX copies)
 ├─ games/mhf2/               the same shape for Freedom 2 (regions ULES00851, ULUS10266)
-├─ games/mh4u/               game.toml and regions (CTR-P-BFGP, CTR-P-BFGE, CTR-P-BFGJ: 4G); not in MHF_GAMES until M7
+├─ games/mh4u/               4 Ultimate and 4G: game.toml, regions (CTR-P-BFGP, CTR-P-BFGE, CTR-P-BFGJ) and enhancements;
+│                            not in MHF_GAMES, the launcher's build adds it to the catalog
 ├─ launcher/                 native/ (+ install/), ui/ (React), tests/
 ├─ homebrew/                 our own PSP programs (pspdev) used by tests
 ├─ tests/                    repository-level tests; support/check.hpp
-├─ scripts/                  content guard, NID extraction, release packaging
+├─ scripts/                  content guard, NID extraction, release packaging; release/ (release.py, the whole release)
 ├─ dist/                     text shipped with the release
 ├─ third_party/              psprecomp, ppsspp_prx, pokke_save_crypto, aemu_postoffice, ffmpeg, basisu, xxhash, stb, fonts
 ├─ docs/
@@ -89,7 +98,7 @@ Enhancements and patches live in each module's `host/` and in the region maps (i
 
 ## 3. Player pipeline
 
-1. **Import**: the player picks their ISO.
+1. **Import**: the player picks their ISO (or, for the 3DS, their decrypted cartridge image).
 2. **Identify**: hash (SHA-1) of the ISO → known region in `games/*/regions/*/region.toml`. Unknown hash: clear message, stop.
 3. **Prepare**: the launcher's installer reads the game's executable from the image, checks it against the region's
    identification values and prepares it in the per-user data folder (`07-launcher-ux.md` §3b). The image can optionally be

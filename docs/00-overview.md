@@ -2,7 +2,7 @@
 
 ## 1. What MHForever is
 
-A **single platform** (one launcher) from which players run classic games of the series **natively on PC**, with any
+A **single platform** (one launcher) from which players run classic games of the series **natively on PC and Android**, with any
 controller and with friends over the internet — in the spirit of PokeMMO: the program ships no game assets and every player
 provides their own copy.
 
@@ -10,16 +10,20 @@ provides their own copy.
   There is no MIPS interpreter or JIT on the hot path.
 - **Legal by design**: the source repository only contains our own code. Players provide their own ISO; all game data is read
   from it. See `CONTRIBUTING.md`.
-- **Modular**: each game is an independent module built on a per-console runtime (PSP first; later PS2/3DS/Wii) and a
+- **Modular**: each game is an independent module built on a per-console runtime (the PSP, and the 3DS in preview; later others) and a
   shared core (launcher, input, network, rendering).
 
 **Modules today:** Freedom Unite (PSP, `games/mhfu`: EU, US, JP/2nd G and FUComplete), the first, and Freedom (PSP,
 `games/mhf1`: EU, US, JP/Portable and Freedom DX), playable since 0.11.0 (`16-mhf1-module.md`). Freedom 2 (PSP,
-`games/mhf2`: EU, US) is playable, with widescreen and frame interpolation (`18-mhf2-module.md`).
+`games/mhf2`: EU, US) is playable since 0.15.0, with widescreen and frame interpolation (`18-mhf2-module.md`). 4 Ultimate
+(3DS, `games/mh4u`: EU, US, and 4G in Japan) is a preview (`15-mh4u-plan.md`).
+
+**Where it runs:** Windows and Linux (Steam Deck included), and Android as a preview since 0.16.0, with the PSP games
+(`19-android.md`).
 
 ## 2. What it is not
 
-- Not a general PSP emulator (it does not load arbitrary ISOs; only titles with a module).
+- Not a general emulator (it does not load arbitrary ISOs; only titles with a module).
 - Not a remake or clean-room reimplementation (a possible long-term evolution, see §5).
 - It does not include or download game assets.
 
@@ -55,10 +59,10 @@ Phases 0 to 7 are done for Freedom Unite (as of 0.16.0, 2026-12-10); the roadmap
 1. Minimal PSP runtime on our own homebrew (window, controller, audio, GE→OpenGL 3.3; Vulkan optional later). Done.
 2. Freedom Unite boots to the main menu (EU first). Done.
 3. Village and quests playable, saving works. Done: single player from start to finish (2026-10-21).
-4. Launcher and packaging. Done: Windows and Linux archives, self-updating launcher.
+4. Launcher and packaging. Done: Windows and Linux archives, self-updating launcher, and the Android app (preview, 0.16).
 5. Multiplayer (ad-hoc over the internet). Done in 0.6 (community servers), private rooms and friends in 0.8.
 6. US and JP regions. Done (0.5 and 0.7).
 7. Optional enhancements (widescreen, high resolution, 60 to 180 fps, analog camera and more). Done, more to come.
-8. Next game: Freedom is playable (0.11 and 0.12); next the shared engine library, then Freedom 2 and Portable 3rd,
-   reusing the PSP runtime. Long term: other consoles (PS2 when PS2Recomp matures, 3DS) and progressive reimplementation
-   of modules.
+8. More games: Freedom (0.11 and 0.12) and Freedom 2 (0.15) are playable, 4 Ultimate and 4G (3DS) are in preview (0.14 and
+   0.15). Next: 4 Ultimate out of preview, a shared engine library and Portable 3rd. Long term: other consoles (PS2 when
+   PS2Recomp matures) and progressive reimplementation of modules.

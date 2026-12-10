@@ -15,7 +15,7 @@ Tags: **[verified]** checked on this date; **[to check]** expected but not yet s
   1.0 is complete (§8).
 - **Input**: a decrypted cartridge image (`.cci`/`.3ds`, NCSD), as Citra, Azahar and the other 3DS ports ask. The
   installer refuses encrypted images; we never ship or ask for keys.
-- **Out of scope for 1.0**: the 1.1 update, Japanese MH4G, internet services (Nintendo Network closed in 2024), DLC,
+- **Out of scope for 1.0**: the 1.1 update, internet services (Nintendo Network closed in 2024), DLC,
   StreetPass, amiibo, camera, microphone, Download Play.
 
 ## 2. What we learned from the cartridges [verified]
@@ -149,6 +149,7 @@ dialogs.
 
 **M6 — USA region.** Symbols matched from EU; the USA executable recompiled.
 *Accept*: M5's tests on the USA copy.
+*In the releases since 0.14.1*, as a preview, and 4G since 0.15.0 (§8).
 
 **M7 — Launcher and first release.** The launcher refactor (§7), the CCI installer, packaging, the first public alpha.
 *Accept*: a player adds a `.cci` in the launcher and plays; Freedom Unite unchanged.
@@ -166,7 +167,7 @@ launcher and the code library in `code/`, where the launcher looks for it (with 
 adds about 115 MB to the archive (198.5 MB with Freedom Unite EU alone, tested: installed and booted from the unpacked
 archive). The Linux library is the same generated C built with clang 18 (`scripts/build_3ds_code_linux.sh`, 50 minutes
 on 8 jobs in WSL, 344 MB, needs only libc); with the Linux `mhf_3ds_play` it reaches character creation on a virtual
-display, and the Linux archive with it and Freedom Unite EU is 159.8 MB. Not done: the USA region.
+display, and the Linux archive with it and Freedom Unite EU is 159.8 MB. Released as a preview in 0.14.0.
 
 **M8 — Hunting together.** `nwm::UDS` (local wireless) over `core/net` rooms; private rooms and friends reused; gate G3.
 *Accept*: four players on different networks hunt together in the Gathering Hall.
@@ -290,7 +291,7 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
 | | This port | MH4UltimateDC | Azahar with cheats |
 |---|---|---|---|
 | Runs on | its own runtime, native | Azahar's core and app | emulator |
-| Version | EU 1.0 (USA next) | USA 1.3.0, EU 1.1 | any |
+| Version | EU and USA 1.0, 4G Rev 1 (JP) | USA 1.3.0, EU 1.1 | any |
 | 60 fps | yes, nothing to do | yes | cheat |
 | Above 60 | `--fps` (not tried on a quest) | 120 and more | no |
 | Widescreen | Hor+, HUD centred | true wide render, HUD at the edges | no |
@@ -346,9 +347,3 @@ USA).
   Pro, through `ir:USER`). In Zakuro the New 3DS mode crashed at boot.
 - **Size of the work**: about seven times Freedom Unite's executable (12.9 MB of code against its whole 1.9 MB executable).
 - **Legal**: everything stays "bring your own copy"; no downloaded dumps or updates are used in development.
-
-## 10. Questions for the owner
-
-1. Europe first, as above? (The decomp and the owner's copy are European; MH4UltimateDC started from the USA.)
-2. Contact the 3dsrecomp author about the LICENSE file, and MH4UltimateDC's author, to share findings?
-3. Name in the launcher library: "4 Ultimate"?
