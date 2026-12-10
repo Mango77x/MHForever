@@ -53,8 +53,13 @@ welcome.
   launcher or the in-game menu (Esc).
 - **Windows and Linux** (64-bit), Steam Deck included: the Linux archive carries WebKitGTK, so the launcher opens on
   SteamOS with nothing to install. It is tested on SteamOS's own system in CI, not on a Deck; reports are welcome.
+- **Android** (preview, 0.16.0): the PSP games on 64-bit ARM phones and tablets with Android 8 or newer, with touch
+  controls or a controller. It is tested on an emulator, not on a phone yet; reports are welcome.
 
 ## How to play
+
+On Android, download the `.apk` from the [Releases](../../releases) page on your phone, open it, and allow your browser to
+install apps when Android asks. Then add your own `.iso` in the app. On a PC:
 
 1. Download MHForever from the [Releases](../../releases) page and unzip it anywhere (on Linux, see
    [BUILDING.md](BUILDING.md#running-on-linux) for what the launcher needs).
@@ -62,7 +67,8 @@ welcome.
 3. The launcher checks your copy and prepares everything from it on your PC. Press **Play**.
 
 Your saves live in `Documents\MHForever\saves` on Windows and `~/.local/share/MHForever/saves` on Linux, outside the
-program folder, so updating never loses them. They use the PSP's format: import them from a PSP or PPSSPP in Game
+program folder, so updating never loses them. On Android they live inside the app, and uninstalling it deletes them: **Back
+up saves**, in Game settings, copies them out. They use the PSP's format: import them from a PSP or PPSSPP in Game
 settings, or copy MHForever's into PPSSPP (a save only works with its own release of the game).
 
 **Keyboard:** arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle, Q/E = L/R, Enter = Start,
@@ -90,6 +96,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Multiplayer](docs/08-multiplayer.md) | [Private rooms and friends](docs/14-rooms-and-friends.md) |
 | [Roadmap](docs/10-roadmap.md) | [4 Ultimate (3DS)](docs/15-mh4u-plan.md) |
 | [Game wiki](docs/17-wiki.md) | [Freedom 2 module](docs/18-mhf2-module.md) |
+| [Android](docs/19-android.md) | |
 
 ## Special thanks
 
