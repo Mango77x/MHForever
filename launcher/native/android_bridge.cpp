@@ -34,7 +34,8 @@ JavaVM *g_vm = nullptr;
 // The LauncherBridge, a global reference. A new MainActivity brings a new one; the one before is never deleted, as a
 // thread may still be using it (it then talks to a closed page, which does nothing).
 std::atomic<jobject> g_bridge{nullptr};
-jmethodID g_eval, g_pick_file, g_pick_folder, g_save_file, g_finish_save, g_copy_text, g_start_library, g_finish;
+jmethodID g_eval, g_pick_file, g_pick_folder, g_save_file, g_finish_save, g_copy_text, g_start_library, g_finish,
+    g_export_folder;
 
 // The JNI environment of the calling thread, attached for as long as the thread lives.
 JNIEnv *env() {
@@ -209,6 +210,23 @@ void install_hooks() {
         e->DeleteLocalRef(p);
         return ok;
     };
+    hooks.export_folder = [](const fs::path &folder, const std::string &name) -> std::optional<std::string> {
+        JNIEnv *e = env();
+        jstring f = jstr(e, platform::to_utf8(folder));
+        jstring n = jstr(e, name);
+        auto *result = static_cast<jstring>(e->CallObjectMethod(g_bridge, g_export_folder, f, n));
+        e->DeleteLocalRef(f);
+        e->DeleteLocalRef(n);
+        if (e->ExceptionCheck()) {
+            e->ExceptionDescribe();
+            e->ExceptionClear();
+            return "The saves could not be copied.";
+        }
+        if (result == nullptr) return std::nullopt;
+        std::string error = utf8(e, result);
+        e->DeleteLocalRef(result);
+        return error;
+    };
     hooks.copy_text = [](const std::string &text) {
         JNIEnv *e = env();
         jstring t = jstr(e, text);
@@ -276,6 +294,7 @@ JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_NativeLauncher_star
                                      "Ljava/lang/String;");
     g_finish = e->GetMethodID(c, "finish", "()V");
     g_finish_save = e->GetMethodID(c, "finishSave", "(Ljava/lang/String;)Z");
+    g_export_folder = e->GetMethodID(c, "exportFolder", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     if (e->ExceptionCheck()) {
         e->ExceptionDescribe();
         e->ExceptionClear();

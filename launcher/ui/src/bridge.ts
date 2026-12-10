@@ -315,6 +315,7 @@ type Native = {
   mhf_setGameFriends(entries: GameFriend[]): Promise<boolean>;
   mhf_scanSaves(gameId: string): Promise<SaveScan>; // asks for a folder, looks for the saves of that game in it
   mhf_importSaves(): Promise<SaveImportResult>; // imports what the last scan found
+  mhf_exportSaves(gameId: string): Promise<{ picked: boolean; error?: string }>; // Android: copies the saves into a folder the player chooses
   mhf_probeServer(server: string): Promise<number | null>; // milliseconds to connect to an ad hoc server, null when it cannot
   // Chooses a folder for the saves (copying them there), or goes back to the default one with 'default'.
   mhf_updateInfo(): Promise<UpdateInfo | null>; // the newer release the start-up check found, if any
@@ -472,6 +473,7 @@ function simulated(): Native {
     async mhf_setGameFriends() { return true; },
     async mhf_scanSaves() { return { picked: true, found: [{ folder: 'ULES01213', title: 'Game Data', exists: true }], note: '' }; },
     async mhf_importSaves() { return { imported: 1, backup: 'C:\\Users\\Hunter\\Documents\\MHForever\\saves\\ULES01213\\backups\\20261022-170000', error: '' }; },
+    async mhf_exportSaves() { return { picked: true, error: '' }; },
     async mhf_getWiki() { return { status: 'unavailable', message: 'The wiki is read from your copy by the desktop launcher.' }; },
     async mhf_rebuildWiki() { return { status: 'unavailable', message: 'The wiki is read from your copy by the desktop launcher.' }; },
     async mhf_probeServer(server) { await new Promise((r) => setTimeout(r, 300 + Math.random() * 700)); return server.includes('nowhere') ? null : 20 + Math.round(Math.random() * 250); },

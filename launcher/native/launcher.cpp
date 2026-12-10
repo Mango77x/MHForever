@@ -342,10 +342,16 @@ Json default_settings() {
     s["sharpnessGauge"] = false; // how much of the sharpness colour is left, shown on the blade
     s["smithyBrowse"] = false; // the smithy's lists scroll with the R (materials) or Info panel open
     s["smithyLayout"] = false; // and with Info open, Info on the left, the list and its materials on the right
+#if defined(__ANDROID__)
+    s["widescreen"] = true; // a phone's screen is wider than the PSP's
+    s["analogCamera"] = true; // and a drag on it turns the camera
+    s["mouseCamera"] = true;
+#else
     s["analogCamera"] = false; // the right stick turns and tilts the camera by how far it is pushed
+    s["mouseCamera"] = false;     // with the analog camera: the mouse turns and tilts it too
+#endif
     s["analogCameraTurnSpeed"] = 100; // and how fast, in percent of a full push: 50..200 in steps of 10
     s["analogCameraTiltSpeed"] = 100;
-    s["mouseCamera"] = false;     // with the analog camera: the mouse turns and tilts it too
     s["mouseCameraSpeed"] = 100;  // its sensitivity in percent: 25..300 in steps of 25
     s["gatheringAssistance"] = false; // nearby indicators and automatic pickaxe/bug-net selection
     s["skipIntro"] = false; // start at the title screen, without the start-up logos and the opening movie

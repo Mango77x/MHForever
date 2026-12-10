@@ -129,7 +129,7 @@ function ImportSaves({ gameId }: { gameId: string | undefined }) {
       <div className="srow">
         <div className="slabel">
           <b>Import saves</b>
-          <span>Imports saves from a PSP memory stick or from PPSSPP. Select the SAVEDATA folder or the memory stick folder. Only saves from the same version of the game are supported.</span>
+          <span className="prose">Imports saves from a PSP memory stick or from PPSSPP. Select the SAVEDATA folder or the memory stick folder. Only saves from the same version of the game are supported.</span>
         </div>
         <button className="ghost mid" onClick={choose} disabled={!gameId || busy}>Choose folder…</button>
       </div>
@@ -165,6 +165,32 @@ function ImportSaves({ gameId }: { gameId: string | undefined }) {
         </div>
       )}
     </>
+  );
+}
+
+// Android: uninstalling the app deletes its files, so the saves can be copied out (Import saves brings them back).
+function ExportSaves({ gameId }: { gameId: string | undefined }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const copyOut = async () => {
+    if (!gameId || busy) return;
+    setBusy(true);
+    setNote('');
+    try {
+      const r = await api.mhf_exportSaves(gameId);
+      setNote(r.error || (r.picked ? 'Saves copied.' : ''));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="srow">
+      <div className="slabel">
+        <b>Back up saves</b>
+        <span className="prose">{note || 'Copies your saves to a folder of your device. Uninstalling MHForever deletes its saves.'}</span>
+      </div>
+      <button className="ghost mid" onClick={copyOut} disabled={!gameId || busy}>Choose folder…</button>
+    </div>
   );
 }
 
@@ -454,7 +480,7 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
   friendCode: string;
   onSavesFolder: (backToDefault: boolean) => void;
 }) {
-  const android = state.platform === 'android'; // no updater, no SteamGridDB (curl), the image always kept
+  const android = state.platform === 'android'; // no SteamGridDB (curl), the image always kept
   const s = state.settings;
   const savedApiKey = s.steamGridDbApiKey ?? '';
   const [apiKeyDraft, setApiKeyDraft] = useState(savedApiKey);
@@ -695,13 +721,13 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
             <span>Free software under GPL-3.0 or later. Contains no game data and requires your own copy of the game.</span>
           </div>
         </div>
-        {!android && <div className="srow">
+        <div className="srow">
           <div className="slabel">
             <b>Check for updates</b>
             <span className="prose">Checks GitHub for a new release at startup. No other data is sent.</span>
           </div>
           <Toggle on={s.checkUpdates ?? true} onToggle={() => onChange({ checkUpdates: !(s.checkUpdates ?? true) })} label="Check for updates" />
-        </div>}
+        </div>
       </motion.div>
     </section>
   );
@@ -721,6 +747,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const widescreen = enhanced || game.id === 'mhf2'; // Freedom 2 has Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
+  const android = state.platform === 'android';
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
@@ -884,11 +911,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             <PercentSlider id="camera-turn-speed" label="Analog camera turn speed" help="Turn speed at full stick deflection. 100% matches the D-pad." min={50} max={200} step={10} value={s.analogCameraTurnSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTurnSpeed: v })} />
             <PercentSlider id="camera-tilt-speed" label="Analog camera tilt speed" help="Tilt speed at full stick deflection." min={50} max={200} step={10} value={s.analogCameraTiltSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTiltSpeed: v })} />
             <div className="srow">
-              <div className="slabel"><b>Mouse camera</b><span>The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.</span></div>
-              <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label="Mouse camera" />
+              <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android ? 'Drag on the right side of the screen to turn the camera and to aim the bow and bowguns.' : 'The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.'}</span></div>
+              <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
             </div>
             {s.mouseCamera && (
-              <PercentSlider id="mouse-camera-speed" label="Mouse sensitivity" help="Camera sensitivity to mouse movement." min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
+              <PercentSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
             )}
           </>
         )}
@@ -1010,6 +1037,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
         )}
         {!is3ds && <ImportSaves gameId={game?.supported ? game.id : undefined} />}
+        {android && <ExportSaves gameId={game?.supported ? game.id : undefined} />}
       </motion.div>
       <motion.div className="glass section" {...rise(0.24)}>
         <h3>Your copy</h3>
@@ -1020,13 +1048,13 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             {game && <button className="ghost mid danger" onClick={() => onRemoveCopy(game.discId)}>Remove</button>}
           </div>
         </div>
-        <div className="srow">
+        {!android && <div className="srow">
           <div className="slabel">
             <b>{is3ds ? 'Recompiled code (developer build)' : 'Decrypted executable (developer build)'}</b>
             <span>{state.executable.found ? state.executable.path : 'Not found'}</span>
           </div>
           <button className="ghost mid" onClick={onLocateExecutable}>Locate</button>
-        </div>
+        </div>}
       </motion.div>
     </section>
   );
