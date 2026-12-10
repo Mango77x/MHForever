@@ -84,7 +84,7 @@ python3 platforms/android/stage.py --build build/android-arm64 --build build/and
 cd platforms/android && ./gradlew assembleRelease
 ```
 
-`stage.py` gathers the libraries, the fonts, SDL's Java classes and the icons. A release is signed with
+`stage.py` gathers the libraries, the fonts, SDL's Java classes, the icons and the licences. A release is signed with
 `-PmhfKeystore=<file>` and the passwords in `MHF_KEYSTORE_PASSWORD` and `MHF_KEY_PASSWORD`; without it the APK is
 signed with the debug key, for testing. The version comes from the top-level `CMakeLists.txt`.
 
