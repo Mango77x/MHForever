@@ -420,6 +420,14 @@ button { -webkit-tap-highlight-color: transparent; }
   .profile-name { display: none; }
 }
 
+/* Android: nothing redraws the screen by itself and no blur behind the panels, for the battery and a smooth scroll. */
+.android .aurora { animation: none; filter: none; }
+.android .dot { animation: none; }
+.android .app * { backdrop-filter: none; }
+.android .overlay { background: rgba(8, 8, 10, 0.95); }
+/* A finger does not hover: a tapped button would keep its tip over the page. */
+.android .tip { display: none; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

@@ -848,7 +848,7 @@ private:
 
     void apply_state(const gpu::Ge &ge);
     void emit_state(const DrawSetup &setup, RenderTarget &rt);
-    void draw_vertices(const std::vector<GpuVertex> &vertices);
+    void submit();
     void show(GLuint texture, float uv_max_x, float uv_max_y, bool interpolated = false);
     void finish_flip();
     void copy_shown_to_vram(RenderTarget *shown);
@@ -959,6 +959,17 @@ private:
     bool overlay_visible_{};
     std::uint64_t overlay_shown_at_{}; // SDL ticks (ms) when it appeared, for the fade-in
     Gl gl_;
+    // Batches wait here and are sent to the GPU together (submit): one upload of vertices for many of them, where one for
+    // each took most of a phone's frame. What changes a texture or a target they draw with, or reads what they draw, sends
+    // them first.
+    struct PendingDraw {
+        DrawSetup setup;
+        std::uint32_t first{}, count{}; // of pending_vertices_
+        bool effect{};                  // drawn without writing the depth (shadow_effect)
+    };
+    static constexpr std::size_t kPendingVertices = 1u << 17u; // sent by then, for a game that draws and never flips
+    std::vector<PendingDraw> pending_;
+    std::vector<GpuVertex> pending_vertices_;
 
     GLuint draw_program_{}, present_program_{}, vao_{}, vbo_{}, empty_vao_{};
     struct {
@@ -1535,6 +1546,7 @@ void pack_pixel(const std::uint8_t *p, std::uint32_t format, std::uint8_t *out) 
 // ---------------------------------------------------------------- render targets
 
 void GlBackend::allocate(RenderTarget &rt, std::uint32_t height) {
+    submit();
     const GLsizei w = static_cast<GLsizei>(rt.width) * scale_, h = static_cast<GLsizei>(height) * scale_;
     GLuint color = 0, depth = 0, fbo = 0;
     gl_.GenTextures(1, &color);
@@ -1577,6 +1589,7 @@ GlBackend::RenderTarget &GlBackend::target_for(std::uint32_t address, std::uint3
     needed_height = std::clamp<std::uint32_t>(needed_height, 1u, 1024u);
     auto it = targets_.find(address);
     if (it != targets_.end() && (it->second.stride != stride || it->second.format != format)) {
+        submit();
         auto &old = it->second;
         gl_.DeleteFramebuffers(1, &old.fbo);
         gl_.DeleteTextures(1, &old.color);
@@ -1688,6 +1701,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
             uv_xform[3] = oy / static_cast<float>(rt->height);
             if (rt != current_) return rt->color;
             // Reading the target being drawn: sample a copy.
+            submit();
             const GLsizei w = static_cast<GLsizei>(rt->width) * scale_, h = static_cast<GLsizei>(rt->height) * scale_;
             gl_.BindTexture(GL_TEXTURE_2D, copy_texture_);
             if (copy_width_ != static_cast<std::uint32_t>(w) || copy_height_ != static_cast<std::uint32_t>(h)) {
@@ -1725,6 +1739,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
             hd_outdated = page != hd_pages_.end() && page->second.sheets_generation != sheets_generation_;
         }
         if (t.texture == 0 || hash != t.hash || rekey || hd_outdated) {
+            submit();
             t.hash = hash;
             t.holes = -1.0f; // the content changed: counted again below
             t.keyed_max_v = t.max_seen_v;
@@ -1775,6 +1790,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
         std::shared_ptr<const textures::Image> image;
         const auto state = pack_images_.count(t.pending) != 0 ? textures::Loader::State::Ready : loader_->get(t.pending, t.pending_files, image);
         if (state == textures::Loader::State::Ready) {
+            submit();
             if (image) upload_pack_image(t, t.pending, *image);
             else use_pack_image(t, t.pending); // another texture brought it to the GPU meanwhile
             loader_->forget(t.pending);
@@ -2269,6 +2285,7 @@ void GlBackend::dump_texture(const gpu::Ge &ge, const gpu::Ge::TextureInfo &info
 
 // Every cached texture uploaded again at its next use (the pack was turned on or off).
 void GlBackend::drop_textures() {
+    submit();
     for (auto &[key, t] : textures_) release_texture(t);
     textures_.clear();
     for (auto &[name, image] : pack_images_) {
@@ -2421,7 +2438,6 @@ void GlBackend::apply_state(const gpu::Ge &ge) {
             apply_smaa(rt);
         }
     }
-    emit_state(setup, rt);
 }
 
 void GlBackend::shadow_begin_draw(const gpu::DrawInfo &draw) {
@@ -2672,6 +2688,7 @@ void GlBackend::shadow_forget_scenery() {
 }
 
 void GlBackend::run_shadow(RenderTarget &rt) {
+    submit();
     // The size of the maps, when the menu changes it. The kept scenery's map changes too, and is drawn again.
     if (const int quality = live_->shadow_quality.load(std::memory_order_relaxed); quality != shadow_quality_used_ && shadow_ready_) {
         shadow_quality_used_ = quality;
@@ -4150,6 +4167,7 @@ bool GlBackend::ensure_smaa(GLsizei w, GLsizei h) {
 }
 
 void GlBackend::apply_smaa(RenderTarget &rt) {
+    submit();
     if (smaa_failed_) return;
     const std::uint32_t vis_w = std::min<std::uint32_t>(480u, rt.width);
     const std::uint32_t vis_h = std::min<std::uint32_t>(272u, rt.height);
@@ -4385,6 +4403,7 @@ void GlBackend::flush() {
 }
 
 void GlBackend::read_back() {
+    submit();
     std::vector<std::uint8_t> rgba;
     for (auto &[address, rt] : targets_) {
         if (rt.last_draw != frame_) continue;
@@ -4482,16 +4501,15 @@ void GlBackend::draw_batch() {
                 std::copy_n(shadow_scene_view_ + 8, 4, shadow_vp_);
                 shadow_done_frame_ = frame_;
                 run_shadow(it->second);
-                gl_.BindVertexArray(vao_);
-                gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
-                have_state_ = false;
-                emit_state(setup_, it->second);
             }
         }
         const bool effect = shadow_effect(setup_, batch_.data(), batch_.size());
-        if (effect) gl_.DepthMask(GL_FALSE);
-        draw_vertices(batch_);
-        if (effect) gl_.DepthMask(GL_TRUE);
+        // With the shadows on each batch is sent at once: their mask draws an effect's vertices again (shadow_mask_effect).
+        const bool at_once = live_->shadow.load(std::memory_order_relaxed);
+        if (at_once) submit();
+        pending_.push_back({setup_, static_cast<std::uint32_t>(pending_vertices_.size()), static_cast<std::uint32_t>(batch_.size()), effect});
+        pending_vertices_.insert(pending_vertices_.end(), batch_.begin(), batch_.end());
+        if (at_once || pending_vertices_.size() >= kPendingVertices) submit();
         // A see-through effect that keeps no depth (a splash, dust), drawn before the shadows of its scene: what it covers is
         // written down, for the shade of the ground behind it not to show through.
         if (setup_.target == shadow_scene_address_ && !haze) {
@@ -4506,7 +4524,7 @@ void GlBackend::draw_batch() {
         if (!haze && shadow_scene_frame_ == frame_ && shadow_done_frame_ != frame_ && setup_.target == shadow_scene_address_ &&
             live_->shadow.load(std::memory_order_relaxed) && shadow_mask_wanted(setup_, batch_.data(), batch_.size(), effect)) {
             if (const auto it = targets_.find(setup_.target); it != targets_.end()) {
-                shadow_mask_effect(it->second, 0, static_cast<GLsizei>(batch_.size())); // the vertices draw_vertices just sent
+                shadow_mask_effect(it->second, 0, static_cast<GLsizei>(batch_.size())); // the vertices submit just sent
             }
         }
     }
@@ -4821,7 +4839,6 @@ float GlBackend::tag_anchor(float x1, float y1, float x2, float y2) {
 
 // HUD size for the 2D batch about to be drawn: places it (see above), then sizes its vertices and its scissor.
 void GlBackend::size_hud() {
-    const bool was_sized = setup_.hud[0] != 1.0f || setup_.wide[0] != 1.0f; // the state of a previous batch with the same registers
     setup_.hud[0] = 1.0f;
     setup_.wide[0] = 1.0f;
     HudBox box{1e9f, 1e9f, -1e9f, -1e9f};
@@ -4961,7 +4978,6 @@ void GlBackend::size_hud() {
         setup_.wide[1] = toward;
         setup_.hud_clamp = inside;
     }
-    if (current_ != nullptr && (was_sized || setup_.hud[0] != 1.0f || setup_.wide[0] != 1.0f)) emit_state(setup_, *current_);
 }
 
 // At the flip: the next flip's 2D draws start the HUD's run again.
@@ -4989,11 +5005,21 @@ void GlBackend::finish_hud_flip() {
     hud_drawn_ = hud_3d_after_ = 0;
 }
 
-void GlBackend::draw_vertices(const std::vector<GpuVertex> &vertices) {
+void GlBackend::submit() {
+    if (pending_.empty()) return;
     gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
-    gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(GpuVertex)), vertices.data(),
+    gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(pending_vertices_.size() * sizeof(GpuVertex)), pending_vertices_.data(),
                    GL_STREAM_DRAW);
-    gl_.DrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+    for (const PendingDraw &d : pending_) {
+        const auto target = targets_.find(d.setup.target);
+        if (target == targets_.end()) continue;
+        emit_state(d.setup, target->second);
+        if (d.effect) gl_.DepthMask(GL_FALSE);
+        gl_.DrawArrays(GL_TRIANGLES, static_cast<GLint>(d.first), static_cast<GLsizei>(d.count));
+        if (d.effect) gl_.DepthMask(GL_TRUE);
+    }
+    pending_.clear();
+    pending_vertices_.clear();
 }
 
 // ---------------------------------------------------------------- transfers and presentation
@@ -5063,6 +5089,7 @@ void GlBackend::block_transfer(std::uint32_t src, std::uint32_t /*src_stride: th
                                std::uint32_t dst, std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy,
                                std::uint32_t width, std::uint32_t height, std::uint32_t bpp) {
     draw_batch();
+    submit();
     have_state_ = false; // GL state is changed below
     const bool src_vram = (src & 0x0F000000u) == 0x04000000u, dst_vram = (dst & 0x0F000000u) == 0x04000000u;
     RenderTarget *from = src_vram ? find_target(src & 0x001FFFFFu, true) : nullptr;
@@ -5117,6 +5144,7 @@ void GlBackend::block_transfer(std::uint32_t src, std::uint32_t /*src_stride: th
 
 void GlBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format) {
     draw_batch();
+    submit();
     have_state_ = false;
     flush_pictures(); // pictures of the previous flip that never got their turn
     apply_live_scale();
@@ -6371,6 +6399,7 @@ void GlBackend::show_between(float phase) {
 // Called by the GE worker when the next picture is due (and it has no display list to run). Draws the picture for
 // this moment, however late it is, and asks to be called again one step later; the flip's own picture closes it.
 void GlBackend::tick() {
+    submit();
     if (!pacing_.active) {
         redraw_only_ = true; // nothing new to show (the menu is up and no picture came): draw the last one again
         show(last_texture_, last_uv_[0], last_uv_[1]);

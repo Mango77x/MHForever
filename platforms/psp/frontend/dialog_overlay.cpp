@@ -27,6 +27,8 @@ using overlay::kWhite;
 struct DialogOverlay::Impl : overlay::Painter {
     explicit Impl(const std::filesystem::path &font_directory) : Painter(font_directory) {}
 
+    std::vector<DialogOverlay::Target> targets;
+
     // ------------------------------------------------------------ components
     void panel(float x, float y, float w, float h, bool error) {
         rrect(x, y + 3.0f, w, h, 12.0f, kBlack, 0.35f); // shadow
@@ -109,6 +111,7 @@ struct DialogOverlay::Impl : overlay::Painter {
         float bx = x + w - pad - total;
         for (std::size_t i = 0; i < v.buttons.size(); ++i) {
             button(bx, cy, bw, 24.0f, v.buttons[i], static_cast<int>(i) == v.selected);
+            targets.push_back({bx - gap * 0.5f, cy - 8.0f, bw + gap, 40.0f, static_cast<int>(i)});
             bx += bw + gap;
         }
         if (!v.hint.empty()) hint(240.0f, y + h + 14.0f, v.hint);
@@ -142,14 +145,16 @@ struct DialogOverlay::Impl : overlay::Painter {
             for (std::size_t c = 0; c < row.size(); ++c) {
                 const float kx = x + pad + static_cast<float>(c) * (kw + gap);
                 const bool sel = static_cast<int>(r) == v.grid_row && static_cast<int>(c) == v.grid_col;
+                targets.push_back({kx - gap * 0.5f, cy - gap * 0.5f, kw + gap, key_h + gap, kDialogKeyRow * static_cast<int>(r) + static_cast<int>(c)});
                 std::string label;
                 switch (row[c]) {
                 case '\x01': label = "Space"; break;
                 case '\x02': label = "Delete"; break;
                 case '\x03': label = "Done"; break;
+                case '\x04': label = "Cancel"; break;
                 default: label = std::string(1, row[c]);
                 }
-                const bool special = row[c] >= '\x01' && row[c] <= '\x03';
+                const bool special = row[c] >= '\x01' && row[c] <= '\x04';
                 if (sel) {
                     rrect(kx - 1.2f, cy - 1.2f, kw + 2.4f, key_h + 2.4f, 6.2f, kAccent, 0.3f);
                     rrect(kx, cy, kw, key_h, 5.0f, kAccent, 1.0f);
@@ -182,6 +187,7 @@ struct DialogOverlay::Impl : overlay::Painter {
         float cy = y + pad + 22.0f;
         for (int i = first; i < first + visible; ++i) {
             slot_card(x + pad, cy, w - pad * 2.0f, row_h, v.items[static_cast<std::size_t>(i)], i == v.selected);
+            targets.push_back({x + pad, cy - gap * 0.5f, w - pad * 2.0f, row_h + gap, i});
             cy += row_h + gap;
         }
         if (!v.hint.empty()) hint(240.0f, std::min(268.0f, y + h + 14.0f), v.hint);
@@ -221,6 +227,8 @@ DialogOverlay::DialogOverlay(const std::filesystem::path &font_directory)
 
 DialogOverlay::~DialogOverlay() = default;
 
+const std::vector<DialogOverlay::Target> &DialogOverlay::targets() const { return impl_->targets; }
+
 bool DialogOverlay::render(const DialogView &view, int scale, std::vector<std::uint32_t> &pixels) {
     return render(view, width(scale), height(scale), pixels);
 }
@@ -231,6 +239,7 @@ bool DialogOverlay::render(const DialogView &view, int width, int height, std::v
     constexpr std::uint32_t kBackdrop = 140u << 24; // 55% black, rounded to 8-bit alpha.
     const bool dimmed = view.kind != Kind::None && view.kind != Kind::Toast;
     d.begin(pixels, width, height, static_cast<float>(height) / 272.0f, dimmed ? kBackdrop : 0u);
+    d.targets.clear();
     switch (view.kind) {
     case Kind::Message: d.draw_message(view); break;
     case Kind::Keyboard: d.draw_keyboard(view); break;

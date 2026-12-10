@@ -25,6 +25,13 @@ public:
     // The same at `width` x `height` pixels (scaled by height / 272): the size it is shown at, so its text stays sharp.
     bool render(const DialogView &view, int width, int height, std::vector<std::uint32_t> &pixels);
 
+    // What can be clicked in the last picture, in the 480x272 screen: `choice` is dialog_pick's.
+    struct Target {
+        float x, y, w, h;
+        int choice;
+    };
+    [[nodiscard]] const std::vector<Target> &targets() const;
+
     [[nodiscard]] static int width(int scale) { return 480 * scale; }
     [[nodiscard]] static int height(int scale) { return 272 * scale; }
 

@@ -15,14 +15,18 @@
         android:label="MHForever"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
+        android:appCategory="game"
         android:hardwareAccelerated="true"
         android:theme="@style/MHForever">
 
-        <!-- The launcher: its UI in a WebView, its work in libmhforever.so. -->
+        <!-- The launcher: its UI in a WebView, its work in libmhforever.so. Opening the app again from its icon goes back to
+             whatever was on screen, a game included: singleTask, or Android's own clearing of a task left alone for half
+             an hour (alwaysRetainTaskState), would close the game with what was not saved. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
+            android:alwaysRetainTaskState="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode">
             <intent-filter>

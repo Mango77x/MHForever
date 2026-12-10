@@ -3,9 +3,9 @@
 
     python3 platforms/android/stage.py --build build/android-arm64 --build build/android-x86_64 --out <stage>
 
-Each --build is a CMake build with an android-* preset (one per ABI). Taken from it: the launcher (libmhforever.so),
-every game program that was built (games/*/lib*.so, built only where the game's generated code is configured), their
-fonts and SDL's Java sources. The launcher's UI comes from launcher/ui/dist (npm run build). --tests adds the GL check
+Each --build is a CMake build with an android-* preset (one per ABI, or several, each with other games). Taken from it:
+the launcher (libmhforever.so; one of an ABI's builds has it), every game program that was built (games/*/lib*.so, built
+only where the game's generated code is configured), their fonts and SDL's Java sources. The launcher's UI comes from launcher/ui/dist (npm run build). --tests adds the GL check
 (libtest_gl_shaders_gl.so). Libraries are stripped with the NDK's llvm-strip.
 """
 
@@ -56,6 +56,7 @@ def main() -> int:
 
     sdl_java = None
     games = set()
+    abis = set()
     for build in args.build:
         values = cache(build)
         abi = values.get("ANDROID_ABI")
@@ -65,11 +66,10 @@ def main() -> int:
         strip = values.get("CMAKE_STRIP", "")
         print(f"{abi} from {build}")
         launcher = build / "launcher/libmhforever.so"
-        if not launcher.is_file():
-            print(f"error: {launcher} is missing (build the mhforever target)", file=sys.stderr)
-            return 1
         libraries = out / "jniLibs" / abi
-        copy_library(launcher, libraries / launcher.name, strip)
+        abis.add(abi)
+        if launcher.is_file():
+            copy_library(launcher, libraries / launcher.name, strip)
         for game_dir in sorted((build / "games").glob("*")):
             for library in sorted(game_dir.glob("lib*.so")):
                 copy_library(library, libraries / library.name, strip)
@@ -85,6 +85,10 @@ def main() -> int:
         candidate = deps / "sdl3-src/android-project/app/src/main/java"
         if sdl_java is None and candidate.is_dir():
             sdl_java = candidate
+    for abi in sorted(abis):
+        if not (out / "jniLibs" / abi / "libmhforever.so").is_file():
+            print(f"error: no {abi} build has libmhforever.so (build the mhforever target)", file=sys.stderr)
+            return 1
     if sdl_java is None:
         print("error: SDL's Java sources were not found in the builds' _deps", file=sys.stderr)
         return 1

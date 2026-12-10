@@ -4,12 +4,14 @@
   release.py prepare <version>   branch release/<version> from origin/main, the version bumped everywhere it is written,
                                  the merged pull requests since the last release listed (PRS.md) and the notes'
                                  templates, committed as "Bump version to <version>"
-  release.py build               every Windows and Linux build folder, the test suite, both archives
+  release.py build               every Windows, Linux and Android build folder, the test suite, both archives and the APK
   release.py smoke               both archives: every program starts, the CLI's version, 4 Ultimate boots hidden, and the
-                                 update from the latest published release to this one (through a file:// release)
+                                 update from the latest published release to this one (through a file:// release); the
+                                 APK: its version, its games and the key it is signed with
   release.py pr                  push the branch and open "Bump version to <version>"
   release.py publish             once that pull request is merged: tag v<version> on main, the release with its notes and
-                                 both archives, GitHub's checksums compared, and the real update from the previous one
+                                 both archives and the APK, GitHub's checksums compared, and the real update from the
+                                 previous one
   release.py status              what is done
 
 Why on this PC and not in GitHub Actions: the game programs are built from code generated from the maintainer's own
@@ -31,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import zipfile
@@ -218,7 +221,7 @@ NOTES_TEMPLATE = """## New
 - **Windows**: `MHForever-{v}-windows-x64.zip`. Your settings and saves live outside the program folder, so unzipping a
   new version never touches them.
 - **Linux**: `MHForever-{v}-linux-x64.tar.gz`. Built on Ubuntu 24.04 (glibc 2.38 or newer).
-- **Updating from {prev}**: the launcher offers it ("Update now"), checks the download and restarts.
+{android}- **Updating from {prev}**: the launcher offers it ("Update now"), checks the download and restarts.
 - If something looks wrong, please send your `game.log` on Discord, https://discord.gg/6xrxY2buDf
 
 ## Download
@@ -229,7 +232,7 @@ digitally signed, so Windows SmartScreen may show "Windows protected your PC": c
 Linux: `MHForever-{v}-linux-x64.tar.gz`. Extract it and run `./MHForever` (if your file manager removed the execute
 permission, the README inside has the `chmod` line).
 
-You need your own copy of the game; the archives contain no game data, no texture pack, no FUComplete and no Freedom DX
+{android_install}You need your own copy of the game; the archives contain no game data, no texture pack, no FUComplete and no Freedom DX
 files. The code is on GitHub under GPL-3.0-or-later.
 """
 
@@ -244,6 +247,15 @@ TITLE_TEMPLATE = """# GitHub release
 # MHForever {v} is out!:tada:
 
 :arrow_down: Update from inside the launcher ("Update now") or download it here: https://github.com/{repo}/releases/tag/v{v}
+"""
+
+
+# Only in the notes of a release with an APK ([android] in release.toml).
+ANDROID_DOWNLOAD = """- **Android**: `MHForever-{v}-android-arm64.apk`. Android 8 or newer.
+"""
+ANDROID_INSTALL = """Android: `MHForever-{v}-android-arm64.apk`. Open it on your phone and allow your browser to install apps when Android
+asks. A new version installs over the one you have and keeps your games and saves.
+
 """
 
 
@@ -263,9 +275,12 @@ def cmd_prepare(args) -> None:
     out = out_dir(version)
     prev = latest_release()["tagName"].lstrip("v")
     (out / "PRS.md").write_text(merged_since_last_release(), encoding="utf-8")
+    apk = bool(config().get("android"))
+    android = {"android": ANDROID_DOWNLOAD.format(v=version) if apk else "",
+               "android_install": ANDROID_INSTALL.format(v=version) if apk else ""}
     for name, template in (("RELEASE_NOTES.md", NOTES_TEMPLATE), ("RELEASE_TITLE_AND_DISCORD.md", TITLE_TEMPLATE)):
         if not (out / name).exists():
-            (out / name).write_text(template.format(v=version, prev=prev, repo=REPO), encoding="utf-8")
+            (out / name).write_text(template.format(v=version, prev=prev, repo=REPO, **android), encoding="utf-8")
     run(["git", "add", "-u"])
     run(["git", "commit", "-q", "-m", f"Bump version to {version}"], env=hook_env())
     say(f"{branch}: version {version} committed ({git('rev-parse', '--short', 'HEAD')}).")
@@ -401,9 +416,12 @@ def cmd_build(args) -> None:
         fail("the working tree has changes: the archives must come from a commit")
     head, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
     guard_disk(cfg)
-    if not args.linux_only:
+    if cfg.get("android"):
+        android_key(cfg)  # before the hours of building
+    everything = not (args.windows_only or args.linux_only or args.android_only)
+    if everything or args.windows_only:
         build_windows(cfg, version, out)
-    if not args.windows_only:
+    if everything or args.linux_only:
         say("== Linux (WSL)")
         src = out / "src.tar"
         run(["git", "archive", "--format=tar", "-o", str(src), "HEAD"])
@@ -411,10 +429,97 @@ def cmd_build(args) -> None:
         wsl("build_linux.sh", env_file, out / "logs" / "linux_build.log")
         say("\n".join((out / "logs" / "linux_build.log").read_text(errors="replace").splitlines()[-6:]))
         src.unlink()
+    if everything or args.android_only:
+        build_android(cfg, version, out)
     # New archives: earlier smoke runs no longer count.
     write_info(version, commit=head, tree=tree, built=datetime.datetime.now().isoformat(timespec="seconds"),
-               smoke=None, smoke_windows=None, smoke_linux=None)
+               smoke=None, smoke_windows=None, smoke_linux=None, smoke_android=None)
     say(f"Built {version} from {head[:10]}. Next: `release.py smoke`.")
+
+
+# ---------------------------------------------------------------- Android
+
+def apk_path(version: str) -> Path:
+    return out_dir(version) / f"MHForever-{version}-android-arm64.apk"
+
+
+def android_key(cfg: dict) -> tuple[Path, dict]:
+    """The release key and the environment Gradle reads its password from. Android only updates an app with the key it was
+    installed with, so an APK signed with any other one (the debug key) must never be published."""
+    a = cfg["android"]
+    keystore, secret = ROOT / a["keystore"], ROOT / a["password_file"]
+    for f in (keystore, secret):
+        if not f.is_file():
+            fail(f"{f} is missing: the Android release key (docs/19-android.md, section 3)")
+    password = secret.read_text(encoding="utf-8").strip()
+    env = dict(os.environ)
+    env.update(MHF_KEYSTORE_PASSWORD=password, MHF_KEY_PASSWORD=password, JAVA_HOME=a["jdk"], ANDROID_HOME=a["sdk"])
+    return keystore, env
+
+
+def android_tool(cfg: dict, name: str) -> str:
+    tools = sorted((Path(cfg["android"]["sdk"]) / "build-tools").glob("*"))
+    found = next((str(p) for p in reversed([t / f"{name}{s}" for t in tools for s in (".exe", ".bat")]) if p.is_file()), None)
+    if found is None:
+        fail(f"{name} is not in the Android SDK's build-tools")
+    return found
+
+
+def build_android(cfg: dict, version: str, out: Path) -> None:
+    if not cfg.get("android"):
+        say("== Android: no [android] in release.toml, no APK in this release")
+        return
+    a = cfg["android"]
+    say("== Android (WSL)")
+    keystore, env = android_key(cfg)
+    src = out / "src.tar"
+    run(["git", "archive", "--format=tar", "-o", str(src), "HEAD"])
+    tree = a["tree"].rstrip("/")
+    values = {"TREE": tree, "WT": wsl_path(ROOT), "OUT": wsl_path(out), "SRC_TAR": wsl_path(src), "NDK": a["ndk"], "ABI": "arm64",
+              "MIN_FREE_MB": str(int(float(cfg.get("smoke", {}).get("min_free_gb", 2)) * 1000))}
+    lines = ["# Written by scripts/release/release.py for this release; sourced by scripts/release/build_android.sh."]
+    lines += [f"{k}={shlex_quote(v)}" for k, v in values.items()]
+    lines.append("GAMES=(" + " ".join(shlex_quote(f"{k}:{v}") for k, v in a["games"].items()) + ")")
+    env_file = out / "android.env"
+    env_file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    wsl("build_android.sh", env_file, out / "logs" / "android_build.log")
+    src.unlink()
+    say("== Android app")
+    stage = out / "android-stage"
+    shutil.rmtree(stage, ignore_errors=True)
+    archive = out / "android-stage.tar"
+    with tarfile.open(archive) as t:
+        t.extractall(stage, filter="data")
+    archive.unlink()
+    project = ROOT / "platforms/android"
+    gradle = project / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    run([str(gradle), "assembleRelease", "--no-daemon", "--console=plain", f"-PmhfStage={stage.as_posix()}",
+         f"-PmhfKeystore={keystore.as_posix()}"], cwd=project, env=env, log=out / "logs" / "android_gradle.log")
+    shutil.rmtree(stage, ignore_errors=True)
+    apk = apk_path(version)
+    shutil.copy(project / "app/build/outputs/apk/release/app-release.apk", apk)
+    Path(f"{apk}.sha256").write_text(f"{sha256(apk)}  {apk.name}\n", encoding="utf-8", newline="\n")
+    say(f"{apk.name}: {apk.stat().st_size / 1e6:.0f} MB")
+
+
+def smoke_android(cfg: dict, version: str) -> None:
+    """What can be checked without a phone: the version, the games inside, and that it is signed with the release key."""
+    say("== Android app")
+    apk = apk_path(version)
+    if not apk.is_file() or Path(f"{apk}.sha256").read_text().split()[0] != sha256(apk):
+        fail(f"{apk.name} is missing or does not match its .sha256: run `release.py build --android-only`")
+    _, env = android_key(cfg)
+    badging = run([android_tool(cfg, "aapt2"), "dump", "badging", str(apk)], capture=True).stdout
+    if f"versionName='{version}'" not in badging:
+        fail(f"the APK is not version {version}")
+    with zipfile.ZipFile(apk) as z:
+        games = sorted(re.findall(r"lib/arm64-v8a/lib(mhf(?:u|1|2)[a-z-]*)\.so", "\n".join(z.namelist())))
+    if len(games) != len(cfg["android"]["games"]):
+        fail(f"the APK has {len(games)} games ({', '.join(games)}), not {len(cfg['android']['games'])}")
+    signer = run([android_tool(cfg, "apksigner"), "verify", "--print-certs", str(apk)], env=env, capture=True).stdout
+    if "CN=Android Debug" in signer or "SHA-256" not in signer:
+        fail("the APK is not signed with the release key")
+    say(f"{version} with {', '.join(games)}; signed with the release key")
 
 
 # ---------------------------------------------------------------- smoke
@@ -551,14 +656,18 @@ def cmd_smoke(args) -> None:
     cfg = config()
     version = project_version()
     # One system's archive can be tested before the other is built.
-    zip_path, tar_path = archives(version, windows=not args.linux_only, linux=not args.windows_only)
+    everything = not (args.windows_only or args.linux_only or args.android_only)
+    systems = {"smoke_windows": everything or args.windows_only, "smoke_linux": everything or args.linux_only}
+    if cfg.get("android"):
+        systems["smoke_android"] = everything or args.android_only
+    zip_path, tar_path = archives(version, windows=systems["smoke_windows"], linux=systems["smoke_linux"])
     out = out_dir(version)
     work = Path(tempfile.mkdtemp(prefix="mhf-smoke-", dir=out))
     try:
-        if not args.linux_only:
+        if systems["smoke_windows"]:
             smoke_windows(cfg, version, zip_path, work)
             update_windows(version, zip_path, work)
-        if not args.windows_only:
+        if systems["smoke_linux"]:
             say("== Linux archive and update (WSL)")
             prev, old_tar = previous_archive(version, "linux-x64.tar.gz")
             images = listed(cfg.get("smoke", {}).get("mh4u_image"))
@@ -567,16 +676,17 @@ def cmd_smoke(args) -> None:
                 "MH4U_IMAGES": "|".join(wsl_path(Path(i)) for i in images), "REAL_UPDATE": "0"})
             wsl("smoke_linux.sh", env_file, out / "logs" / "linux_smoke.log", timeout=3600)
             say("\n".join(l for l in (out / "logs" / "linux_smoke.log").read_text(errors="replace").splitlines() if l.strip()))
-        # Each system's run is recorded; the release counts as smoke-tested once both have passed on this build.
+        if systems.get("smoke_android"):
+            smoke_android(cfg, version)
+        # Each system's run is recorded; the release counts as smoke-tested once all have passed on this build.
         now = datetime.datetime.now().isoformat(timespec="seconds")
-        done = {k: now for k, ran in (("smoke_windows", not args.linux_only), ("smoke_linux", not args.windows_only)) if ran}
-        write_info(version, **done)
+        write_info(version, **{k: now for k, ran in systems.items() if ran})
         info = read_info(version)
-        if "smoke_windows" in info and "smoke_linux" in info:
+        if all(k in info for k in systems):
             write_info(version, smoke=now)
             say(f"Smoke tests passed. Next: `release.py pr`.")
         else:
-            say("Smoke tests passed for this system; run the other one before `release.py pr`.")
+            say("Smoke tests passed for this system; run the others before `release.py pr`.")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -628,12 +738,17 @@ def cmd_publish(args) -> None:
         fail("RELEASE_NOTES.md still has empty items")
     title = release_title(version)
     target = git("rev-parse", "origin/main")
-    files = [zip_path, Path(f"{zip_path}.sha256"), tar_path, Path(f"{tar_path}.sha256")]
+    built = [zip_path, tar_path]
+    if config().get("android"):
+        built.append(apk_path(version))
+        if not built[-1].is_file():
+            fail(f"{built[-1].name} is missing: run `release.py build --android-only` and `release.py smoke --android-only`")
+    files = [f for a in built for f in (a, Path(f"{a}.sha256"))]
     run(["gh", "release", "create", f"v{version}", "--repo", REPO, "--target", target, "--title", title, "--notes-file",
          str(notes), *map(str, files)])
     published = json.loads(gh("release", "view", f"v{version}", "--repo", REPO, "--json", "assets,url"))
     digests = {a["name"]: a.get("digest", "").removeprefix("sha256:") for a in published["assets"]}
-    for a in (zip_path, tar_path):
+    for a in built:
         if digests.get(a.name) != sha256(a):
             fail(f"GitHub's checksum of {a.name} differs from the local archive")
     say(f"Published {published['url']} (checksums match).")
@@ -672,8 +787,8 @@ def cmd_status(args) -> None:
     out = out_dir(version)
     info = read_info(version)
     say(f"version {version} on {git('branch', '--show-current')} ({git('rev-parse', '--short', 'HEAD')})")
-    for name in (f"MHForever-{version}-windows-x64.zip", f"MHForever-{version}-linux-x64.tar.gz", "RELEASE_NOTES.md",
-                 "RELEASE_TITLE_AND_DISCORD.md", "PRS.md"):
+    for name in (f"MHForever-{version}-windows-x64.zip", f"MHForever-{version}-linux-x64.tar.gz", apk_path(version).name,
+                 "RELEASE_NOTES.md", "RELEASE_TITLE_AND_DISCORD.md", "PRS.md"):
         say(f"  {'ok' if (out / name).is_file() else '--'} {name}")
     for key in ("built", "smoke", "published"):
         say(f"  {key}: {info.get(key, '-')}")
@@ -692,6 +807,7 @@ def main() -> int:
         p = sub.add_parser(name)
         p.add_argument("--windows-only", action="store_true")
         p.add_argument("--linux-only", action="store_true")
+        p.add_argument("--android-only", action="store_true")
     sub.add_parser("pr")
     sub.add_parser("publish")
     sub.add_parser("status")

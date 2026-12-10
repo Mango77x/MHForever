@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { newerApk } from './androidUpdate';
 import { api, onEvent, selectedGame, type Game, type LauncherEvent, type Settings, type State, type UpdateInfo } from './bridge';
 import { AlertIcon, BookIcon, CheckIcon, ChevronIcon, CopyIcon, FriendsIcon, HomeIcon, LibraryIcon, SlidersIcon } from './icons';
 import logoUrl from '../../../assets/branding/icon-128.png';
@@ -95,6 +96,10 @@ export default function App() {
   useEffect(() => { api.mhf_getState().then(setState); }, []);
   const friends = useFriends(state, !!launch && (launch.phase === 'starting' || launch.phase === 'running'), say, setState);
   useEffect(() => { api.mhf_updateInfo().then((u) => { if (u) setUpdate(u); }); }, []);
+  const android = state?.platform === 'android';
+  const checkApk = android && (state?.settings.checkUpdates ?? true);
+  const version = state?.version ?? '';
+  useEffect(() => { if (checkApk) newerApk(version).then((u) => { if (u) setUpdate(u); }); }, [checkApk, version]);
   useEffect(() => startNavigation(setPadMode), []);
 
   useEffect(() => onEvent((e: LauncherEvent) => {
@@ -166,6 +171,7 @@ export default function App() {
     api.mhf_setSettings(s).then(setState);
   };
   const startUpdate = async () => {
+    if (android) { window.location.href = update?.page ?? ''; return; } // the app opens it in the browser (MainActivity)
     setUpdating({ phase: 'downloading', progress: 0 });
     try {
       const result = await api.mhf_installUpdate();
@@ -335,7 +341,7 @@ export default function App() {
           {update && !updating && (
             <motion.div className="update-bar" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
               <span><b>MHForever {update.version}</b> is available{update.size > 0 ? ` (${Math.round(update.size / 1048576)} MB)` : ''}.</span>
-              <button className="ghost mid" onClick={startUpdate}>Update now</button>
+              <button className="ghost mid" onClick={startUpdate}>{android ? 'Download' : 'Update now'}</button>
             </motion.div>
           )}
 
@@ -357,7 +363,7 @@ export default function App() {
                   onOnlineSettings={() => go('settings', true)} onRoom={(adhocRoom, adhocServer) => setSettings(adhocServer ? { adhocRoom, adhocServer } : { adhocRoom })}
                   onCopy={(text, label) => api.mhf_copyText(text).then((ok) => say(ok ? `${label} copied` : 'Clipboard unavailable'), () => say('Clipboard unavailable'))} />
               )}
-              {screen === 'library' && <Library games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
+              {screen === 'library' && <Library android={android} games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
               {screen === 'wiki' && <WikiPage games={state.games} selectedDisc={state.selectedDisc} />}
               {screen === 'settings' && (
                 <SettingsPage

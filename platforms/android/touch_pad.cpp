@@ -12,6 +12,10 @@
 // The game's menu is open (platforms/psp/frontend/psp_frontend.cpp): it takes touches itself, as the mouse. Weak, so a
 // program without that menu links too.
 extern "C" bool mhf_android_menu_open() __attribute__((weak));
+// The game's camera follows the mouse's motion now: a finger's drag goes to it as that (same file, weak as well).
+extern "C" bool mhf_android_mouse_look() __attribute__((weak));
+// The menu's "Edit touch controls" was chosen since the last call.
+extern "C" bool mhf_android_take_touch_edit() __attribute__((weak));
 
 namespace {
 
@@ -67,6 +71,25 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControl
 extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeAttach(JNIEnv *, jclass) {
     std::lock_guard lock(g_mutex);
     (void)pad();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeDragCamera(JNIEnv *, jclass) {
+    return mhf_android_mouse_look != nullptr && mhf_android_mouse_look() ? JNI_TRUE : JNI_FALSE;
+}
+
+// A drag that turns the camera, as the motion of the mouse the game holds (SdlHost::set_relative_mouse).
+extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeDrag(JNIEnv *, jclass, jfloat dx, jfloat dy) {
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) return;
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.xrel = dx;
+    e.motion.yrel = dy;
+    SDL_PushEvent(&e);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeTakeEdit(JNIEnv *, jclass) {
+    return mhf_android_take_touch_edit != nullptr && mhf_android_take_touch_edit() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeMenuShown(JNIEnv *, jclass) {

@@ -32,7 +32,7 @@ struct DialogView {
     std::string text;           // UTF-8, what the player typed so far
     std::size_t max_length = 0; // characters
     int grid_row = 0, grid_col = 0;
-    std::vector<std::string> grid; // rows of keys; "\x01" = space, "\x02" = delete, "\x03" = done
+    std::vector<std::string> grid; // rows of keys; "\x01" = space, "\x02" = delete, "\x03" = done, "\x04" = cancel
 
     // List.
     struct Item {
@@ -52,6 +52,10 @@ struct DialogView {
 enum class DialogKey { Enter, Escape, Backspace, Left, Right, Up, Down };
 void dialog_key(Runtime &rt, DialogKey key);
 void dialog_text(Runtime &rt, const std::string &utf8);
+// The player clicked or tapped one of the dialog's choices: a button or a slot by its place in the list, a key of the
+// on-screen keyboard as kDialogKeyRow * row + column.
+constexpr int kDialogKeyRow = 64;
+void dialog_pick(Runtime &rt, int choice);
 // Whether the frontend should collect typed text (the on-screen keyboard is open).
 [[nodiscard]] bool dialog_wants_text(Runtime &rt);
 

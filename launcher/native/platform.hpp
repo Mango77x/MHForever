@@ -56,6 +56,8 @@ struct AndroidHooks {
     std::function<std::optional<std::filesystem::path>(const std::string &title)> open_folder;
     std::function<std::optional<std::filesystem::path>(const std::string &title, const std::string &name)> save_file;
     std::function<bool(const std::filesystem::path &written)> finish_save;
+    // Copies a folder into one the player chooses, as `name`. Nothing when none was chosen, else what went wrong (empty).
+    std::function<std::optional<std::string>(const std::filesystem::path &folder, const std::string &name)> export_folder;
     std::function<bool(const std::string &utf8)> copy_text;
     std::function<bool(const std::filesystem::path &library, const std::vector<std::string> &args,
                        const std::filesystem::path &cwd, const std::filesystem::path &log,

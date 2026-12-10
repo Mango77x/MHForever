@@ -9,7 +9,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.DisplayCutout;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -41,6 +43,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!isTaskRoot()) {
+            finish(); // started over the running app (an installer's "Open" does): that one, or its game, stays
+            return;
+        }
         AppFiles.update(this);
         File external = getExternalFilesDir(null); // Android/data/<app>/files: the player can reach it over USB
         File root = external != null ? external : getFilesDir();
@@ -75,7 +81,8 @@ public class MainActivity extends Activity {
                 Uri url = request.getUrl();
                 if (HOST.equals(url.getHost())) return false;
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, url)); // links open in the browser, as on the desktop
+                    // Links open in the browser, in a task of its own: the app's icon still opens the app.
+                    startActivity(new Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (Exception e) {
                     Log.w(TAG, "no app opens " + url, e);
                 }
@@ -83,6 +90,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        keepOffCutout(web);
 
         bridge.setDataDir(data);
         if (!NativeLauncher.start(bridge, getFilesDir().getPath(), getApplicationInfo().nativeLibraryDir, data.getPath(),
@@ -170,9 +178,26 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        bridge.detach();
-        web.destroy();
+        if (bridge != null) bridge.detach();
+        if (web != null) web.destroy();
         super.onDestroy();
+    }
+
+    // Keeps a view off the screen's cutout (a notch, a camera), at one end of a phone held sideways. From Android 15 on,
+    // an app's window goes under it.
+    static void keepOffCutout(View view) {
+        if (Build.VERSION.SDK_INT < 28) return;
+        view.setOnApplyWindowInsetsListener((v, insets) -> {
+            DisplayCutout cutout = insets.getDisplayCutout();
+            int left = cutout != null ? cutout.getSafeInsetLeft() : 0;
+            int right = cutout != null ? cutout.getSafeInsetRight() : 0;
+            ViewGroup.MarginLayoutParams p = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+            if (p.leftMargin != left || p.rightMargin != right) {
+                p.setMargins(left, 0, right, 0);
+                v.setLayoutParams(p);
+            }
+            return v.onApplyWindowInsets(insets);
+        });
     }
 
     static void hideSystemBars(Window w) {

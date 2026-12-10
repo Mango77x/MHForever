@@ -188,6 +188,42 @@ final class LauncherBridge {
         }
     }
 
+    // Copies a folder of the app's (a game's saves) into one the player chooses, as `name`: uninstalling the app deletes
+    // the app's own. Null when nothing was chosen, empty when it was copied, else what went wrong.
+    String exportFolder(String folder, String name) {
+        Intent result = waitFor(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
+        MainActivity a = activity;
+        if (result == null || result.getData() == null || a == null) return null;
+        Uri tree = result.getData();
+        ContentResolver resolver = a.getContentResolver();
+        try {
+            copyOut(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)), new File(folder), name);
+            return "";
+        } catch (IOException | RuntimeException e) {
+            Log.e(TAG, "could not copy " + folder, e);
+            return "The saves could not be copied there. Choose another folder.";
+        }
+    }
+
+    private static void copyOut(ContentResolver resolver, Uri parent, File from, String name) throws IOException {
+        boolean folder = from.isDirectory();
+        Uri made = DocumentsContract.createDocument(resolver, parent,
+                folder ? DocumentsContract.Document.MIME_TYPE_DIR : "application/octet-stream", name);
+        if (made == null) throw new IOException("cannot create " + name);
+        if (folder) {
+            File[] files = from.listFiles();
+            if (files == null) throw new IOException("cannot read " + from);
+            for (File f : files) {
+                if (!f.getName().startsWith(".")) copyOut(resolver, made, f, f.getName());
+            }
+            return;
+        }
+        try (InputStream in = new java.io.FileInputStream(from); OutputStream out = resolver.openOutputStream(made)) {
+            if (out == null) throw new IOException("cannot write " + made);
+            copy(in, out);
+        }
+    }
+
     boolean copyText(String text) {
         MainActivity a = activity;
         if (a == null) return false;

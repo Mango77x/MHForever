@@ -72,6 +72,35 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 'mhf2/ULES00851' = 'generated_mhf2'
 'mhf2/ULUS10266' = 'generated_mhf2-us'
 
+# The Android app (docs/19-android.md). Leave this section out and the release has no APK.
+[android]
+# The WSL folder for the sources and the build folders, and the NDK there.
+tree = '/home/YOU/mhf-android-release'
+ndk = '/home/YOU/android/android-ndk-r27d'
+# On Windows: a JDK 17 or newer (Android Studio's) and the Android SDK.
+jdk = 'C:/Program Files/Android/Android Studio/jbr'
+sdk = 'C:/Users/YOU/AppData/Local/Android/Sdk'
+# The release key and a file with its password, outside the repository (docs/19-android.md, section 3). Keep copies
+# somewhere safe: without the key no installed app can ever be updated again.
+keystore = 'C:/Users/YOU/Documents/MHForever-key/android.keystore'
+password_file = 'C:/Users/YOU/Documents/MHForever-key/password.txt'
+
+# user_data/generated/<folder> -> the CMake option it goes in. Each is one game in the app.
+[android.games]
+'ULES01213' = 'MHF_MHFU_GENERATED'
+'ULUS10391' = 'MHF_MHFU_GENERATED'
+'ULJM05500' = 'MHF_MHFU_GENERATED'
+'ULJM05500-FUC' = 'MHF_MHFU_GENERATED'
+'mhf1/ULES00318' = 'MHF_MHF1_GENERATED'
+'mhf1/ULUS10084' = 'MHF_MHF1_GENERATED'
+'mhf1/ULJM05066' = 'MHF_MHF1_GENERATED'
+'mhf1/ULES00318-FDX' = 'MHF_MHF1_GENERATED'
+'mhf1/ULUS10084-FDX' = 'MHF_MHF1_GENERATED'
+'mhf1/ULJM05066-FDX' = 'MHF_MHF1_GENERATED'
+'mhf1/ULJM05066-FDX-EN' = 'MHF_MHF1_GENERATED'
+'mhf2/ULES00851' = 'MHF_MHF2_GENERATED'
+'mhf2/ULUS10266' = 'MHF_MHF2_GENERATED'
+
 [smoke]
 # The 4 Ultimate cartridge images the smoke test boots hidden, one path or a list in the order of their title ids
 # (Europe 0004000000126100, then North America 0004000000126300); empty to skip that part.

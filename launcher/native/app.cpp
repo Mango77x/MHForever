@@ -4,6 +4,7 @@
 
 #include "app.hpp"
 
+#include "install/data_dir.hpp"
 #include "platform.hpp"
 #include "probe.hpp"
 #include "updater.hpp"
@@ -28,6 +29,7 @@ namespace {
 using mhf::launcher::Json;
 using mhf::launcher::Launcher;
 namespace platform = mhf::launcher::platform;
+namespace install = mhf::launcher::install;
 namespace fs = std::filesystem;
 
 struct App {
@@ -347,6 +349,27 @@ void on_import_saves(const char *id, const Json &) {
     r["imported"] = result.imported;
     r["backup"] = result.backup.empty() ? std::string() : platform::to_utf8(result.backup);
     r["error"] = result.error;
+    reply(id, r);
+}
+
+// Android: copies a game's saves into a folder the player chooses, in the shape Import saves reads. On the desktop the
+// saves are already in the player's own folders.
+void on_export_saves(const char *id, const Json &args) {
+    Json r;
+    r["picked"] = false;
+#if defined(__ANDROID__)
+    const std::string disc = args.as_array().empty() ? std::string() : g_app.launcher->disc_id_for(args.as_array()[0].as_string());
+    const fs::path saves = install::game_saves_dir(g_app.launcher->saves_dir(), disc) / "PSP" / "SAVEDATA";
+    std::error_code ec;
+    if (disc.empty() || !fs::is_directory(saves, ec) || fs::is_empty(saves, ec)) {
+        r["error"] = "There are no saves yet.";
+    } else if (const auto error = platform::android_hooks().export_folder(saves, "MHForever saves " + disc)) {
+        r["picked"] = true;
+        r["error"] = *error;
+    }
+#else
+    (void)args;
+#endif
     reply(id, r);
 }
 
@@ -739,6 +762,7 @@ const std::vector<Binding> &bindings() {
         {"mhf_installUpdate", on_install_update},
         {"mhf_scanSaves", on_scan_saves},
         {"mhf_importSaves", on_import_saves},
+        {"mhf_exportSaves", on_export_saves},
         {"mhf_selectGame", on_select_game},
         {"mhf_play", on_play},
         {"mhf_copyText", on_copy_text},
