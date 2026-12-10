@@ -23,6 +23,7 @@ export interface Game {
   verification: Verification;
   supported: boolean;
   platform?: string; // 'psp' (a disc image) or '3ds' (a cartridge image, started with the 3DS runtime)
+  stats?: Stats; // this copy's own play time
 }
 
 export interface Settings {
@@ -147,7 +148,7 @@ export interface State {
   padDefaults: Record<string, string>;
   games: Game[];
   selectedDisc: string; // the copy Home, Settings and Play work on (chosen in the Library)
-  stats: Stats;
+  stats: Stats; // every game together; each copy's own is in its Game
   executable: { path: string; found: boolean };
   savesFolder: string; // where the saves are kept (Settings > Storage)
   savesFolderCustom: boolean; // the player chose it; false: the default one
@@ -460,9 +461,12 @@ function simulated(): Native {
       setTimeout(() => emit({ type: 'launch', phase: 'starting' }), 700);
       setTimeout(() => emit({ type: 'launch', phase: 'running' }), 1600);
       setTimeout(() => {
-        state.stats.sessions += 1;
-        state.stats.secondsPlayed += 3725;
-        state.stats.lastPlayed = Math.floor(Date.now() / 1000);
+        const played = selectedGame(state);
+        for (const stats of [state.stats, ...(played ? [played.stats ??= { secondsPlayed: 0, sessions: 0, lastPlayed: null }] : [])]) {
+          stats.sessions += 1;
+          stats.secondsPlayed += 3725;
+          stats.lastPlayed = Math.floor(Date.now() / 1000);
+        }
         emit({ type: 'exited', code: 0, seconds: 3725 });
         emit({ type: 'state', state: copy() });
       }, 6000);

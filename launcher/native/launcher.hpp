@@ -138,6 +138,7 @@ public:
 
     // Everything needed to start the game, or why it can't start.
     struct LaunchPlan {
+        std::string disc_id; // the copy it starts (plan_launch)
         std::filesystem::path program;
         std::vector<std::string> args;
         std::filesystem::path cwd;
@@ -158,7 +159,8 @@ public:
     static constexpr int kWikiSchema = 10;
     // True when `file` exists and has the layout this launcher reads.
     static bool wiki_current(const std::filesystem::path &file);
-    void record_session(std::int64_t seconds);
+    // Counts a session of that copy (Home's Activity), and in the total of every game.
+    void record_session(const std::string &disc_id, std::int64_t seconds);
 
     Json identity_backup();
     [[nodiscard]] const std::filesystem::path &base_dir() const { return base_; }

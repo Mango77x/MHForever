@@ -730,7 +730,7 @@ void on_play(const char *id, const Json &args) {
                         platform::to_utf8(plan.log) + ".\n\n" + tail_of_log(plan.log, 4));
         }
         g_app.launcher->import_game_controls();
-        if (seconds >= 5) g_app.launcher->record_session(seconds);
+        if (seconds >= 5) g_app.launcher->record_session(plan.disc_id, seconds);
         Json e;
         e["type"] = "exited";
         e["code"] = code;

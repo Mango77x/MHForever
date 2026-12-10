@@ -1331,6 +1331,56 @@ int main(int argc, char **argv) {
         CHECK(again.state()["games"].as_array().size() == 1 && again.state()["selectedDisc"].as_string() == "ULES01213");
     }
 
+    // Play time is each copy's own, next to the total of every game.
+    {
+        const fs::path base = dir / "stats_base", data = dir / "stats_data";
+        fs::create_directories(base);
+        fs::create_directories(data);
+        const std::string old_total = R"("stats": {"secondsPlayed": 7200, "sessions": 3, "lastPlayed": 1700000000})";
+        const auto library = [&](const std::string &games, const std::string &stats) {
+            std::ofstream(data / "launcher.json") << R"({"games": [)" << games << "], " << stats << "}";
+        };
+        const std::string unite = R"({"discId": "ULES01213", "isoPath": "a.iso"})", freedom = R"({"discId": "ULES00318", "isoPath": "b.iso"})";
+        const auto stats_of = [](Launcher &l, const std::string &disc_id) {
+            const Json state = l.state();
+            for (const auto &g : state["games"].as_array()) {
+                if (g["discId"].as_string() == disc_id) return g["stats"];
+            }
+            return Json();
+        };
+        // Several copies: what was played before cannot be told apart, so it stays in the total alone.
+        library(unite + ", " + freedom, old_total);
+        {
+            Launcher l(base, data);
+            CHECK(stats_of(l, "ULES01213")["sessions"].as_number() == 0 && stats_of(l, "ULES00318")["sessions"].as_number() == 0);
+            CHECK(stats_of(l, "ULES00318")["lastPlayed"].is_null());
+            CHECK(l.select_game("ULES00318")); // the copy a session counts for is the one it started, not the one shown
+            l.record_session("ULES01213", 100);
+            l.record_session("ULES01213", 50);
+            CHECK(stats_of(l, "ULES01213")["secondsPlayed"].as_number() == 150 && stats_of(l, "ULES01213")["sessions"].as_number() == 2);
+            CHECK(stats_of(l, "ULES01213")["lastPlayed"].as_number() > 1700000000);
+            CHECK(stats_of(l, "ULES00318")["sessions"].as_number() == 0);
+            CHECK(l.state()["stats"]["secondsPlayed"].as_number() == 7350 && l.state()["stats"]["sessions"].as_number() == 5);
+        }
+        Launcher again(base, data); // survives a restart, and is not handed out again
+        CHECK(stats_of(again, "ULES01213")["sessions"].as_number() == 2 && stats_of(again, "ULES00318")["sessions"].as_number() == 0);
+        again.remove_game("ULES01213"); // removing a copy keeps the total
+        CHECK(again.state()["stats"]["sessions"].as_number() == 5);
+        // One copy: everything played before was it.
+        library(unite, old_total);
+        {
+            Launcher l(base, data);
+            CHECK(stats_of(l, "ULES01213")["secondsPlayed"].as_number() == 7200 && stats_of(l, "ULES01213")["sessions"].as_number() == 3);
+            CHECK(stats_of(l, "ULES01213")["lastPlayed"].as_number() == 1700000000);
+        }
+        // Removed and added again: its own count is still there.
+        library(unite, old_total + R"(, "gameStats": {"ULES01213": {"secondsPlayed": 60, "sessions": 1, "lastPlayed": 1700000000}})");
+        Launcher back(base, data);
+        CHECK(stats_of(back, "ULES01213")["secondsPlayed"].as_number() == 60 && stats_of(back, "ULES01213")["sessions"].as_number() == 1);
+        // A launch says which copy it starts.
+        CHECK(back.plan_launch("").disc_id == "ULES01213");
+    }
+
     // The Japanese disc speaks only Japanese and has no language screen: a language chosen for its copy never reaches
     // the game.
     {

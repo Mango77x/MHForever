@@ -420,7 +420,7 @@ int play(const std::vector<std::string> &args) {
         return 1;
     }
     launcher.import_game_controls();
-    if (seconds >= 5) launcher.record_session(seconds);
+    if (seconds >= 5) launcher.record_session(plan.disc_id, seconds);
     return 0;
 }
 
