@@ -91,12 +91,14 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
   the game's own screen at every start.
 - [ ] Launcher: signed updates.
 - [x] Windows zip with `scripts/package_release.py`; v0.1.0 published (2026-10-19), and a release every few days since
-      (v0.15.0 on 2026-12-08). What each one brought is in the GitHub Releases' notes.
+      (v0.16.0 on 2026-12-10). What each one brought is in the GitHub Releases' notes.
 - [x] Linux release (2026-10-22): portable `MHForever-<version>-linux-x64.tar.gz` from
       `scripts/package_release.py --platform linux` (programs, fonts, licenses, `dist/PLAYER_README_LINUX.txt`), embedded
       application icon, and a `cmake --install` layout with the desktop entry and the icon. CI builds and packages the layout
       on Ubuntu.
 - [ ] Windows installer and AppImage (Linux). Steam Deck: the Linux archive carries WebKitGTK, so the launcher opens on SteamOS as it ships (tested on SteamOS's own system in CI); the maintainers have no Deck to test on.
+- [x] Android, as a preview (0.16.0, 2026-12-10): the launcher and every PSP game in one app, its APK built by `release.py`
+      (`19-android.md`). Tested on an emulator; real phones and the 3DS games are pending.
 **Acceptance**: a user with no development tools goes from "I have my ISO" to "I'm playing" using only the launcher.
 
 ## Phase 5 — Multiplayer
@@ -199,5 +201,5 @@ cartridge, version 1.0 only (not the 1.1 update), offline. 0.14.1 adds the North
 
 - Local "download server" for event quests the player already owns (`05` §1, P3).
 - Recording, voice chat.
-- macOS/ARM64 ports.
+- macOS port.
 - Clean, progressive reimplementation of modules (camera, UI, network) to depend less on translated code.

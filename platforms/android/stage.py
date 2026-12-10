@@ -72,6 +72,10 @@ def main() -> int:
             copy_library(launcher, libraries / launcher.name, strip)
         for game_dir in sorted((build / "games").glob("*")):
             for library in sorted(game_dir.glob("lib*.so")):
+                if (libraries / library.name).exists():
+                    print(f"error: {library} has the name of another game's program: each region needs its own "
+                          "MHF_<game>_PROGRAM_NAME", file=sys.stderr)
+                    return 1
                 copy_library(library, libraries / library.name, strip)
                 games.add(library.name)
             fonts = game_dir / "fonts"
