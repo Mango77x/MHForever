@@ -354,6 +354,7 @@ Json default_settings() {
     s["analogCameraTiltSpeed"] = 100;
     s["mouseCameraSpeed"] = 100;  // its sensitivity in percent: 25..300 in steps of 25
     s["gatheringAssistance"] = false; // nearby indicators and automatic pickaxe/bug-net selection
+    s["holdToGather"] = false; // holding Circle keeps gathering until the spot is used up
     s["skipIntro"] = false; // start at the title screen, without the start-up logos and the opening movie
     s["hornSongs"] = false; // the hunting horn's songs over the quest HUD
     s["hornSongsPlace"] = "next-to-sheet"; // and where: a place's name, or "custom:X,Y" (overlay/song_panel.hpp)
@@ -1340,7 +1341,7 @@ void Launcher::import_game_controls() {
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
-                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "analogCamera",
+                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "analogCamera",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
@@ -1718,7 +1719,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
     for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "smithyBrowse", "smithyLayout",
-                            "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
+                            "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
         if (partial[key].is_bool()) s[key] = partial[key];
@@ -2365,6 +2366,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--gathering-indicators");
         plan.args.push_back("--auto-gathering-tools");
     }
+    if (std::string_view(entry->game) == "mhfu" && s["holdToGather"].as_bool()) plan.args.push_back("--hold-to-gather");
     if (s["hornSongs"].as_bool()) plan.args.push_back("--horn-songs");
     if (s["hornSongsPlace"].is_string()) { // even with the songs off: the in-game menu can turn them on while playing
         plan.args.push_back("--horn-songs-place");

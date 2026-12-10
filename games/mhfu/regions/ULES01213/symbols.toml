@@ -92,6 +92,8 @@ mh_smithy_skill_info_hint = 0x09B04238 # 1 pair: where the Skill Info hint ends 
 mh_smithy_model_scissor  = 0x09B085D0 # first entry: the screen rectangle the weapon model is drawn in
 mh_smithy_panel_draw_entry = 0x09A83BD8 # mh_smithy_panel_draw, which the game program also calls (both panels at once)
 mh_pad_input             = 0x08A62C64 # Pad*: this frame's buttons and sticks as the game reads them (s8 stick x at +2, y at +4)
+mh_pad_pressed           = 0x08A62C6C # u32: the buttons pressed this frame (held, and not the frame before); the Player copies it
+mh_farm_control          = 0x09B22D70 # u32 in lobby_task's data: the village's control state (u32 mode at +0, s16 at +0x1A; Square uses a Pokke Farm spot only while both are 0)
 # The game wiki (games/mhfu/wiki, docs/17-wiki.md; found 2026-12-07 in the executable and DATA.BIN, checked against
 # values shown in the game). Read only by mhfu --extract-wiki, from the player's own files.
 mh_wiki_items              = 0x0899D198 # 24 bytes per item id
@@ -196,6 +198,9 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # Info is open (a branch on the Info level, never taken).
 [patches]
 mh_gathering_prompt_update = "executable 0x08845CE4 call"
+# Hold to gather (found 2026-12-07 with PPSSPP's debugger): the game has just read the pad and worked out mh_pad_pressed,
+# and nothing has read it yet this frame.
+mh_pad_updated = "executable 0x0888FD64 call"
 
 mh_smithy_create_requires_blocks_up_down     = "lobby_task.ovl 0x09AA2F3C immediate 0"
 mh_smithy_create_requires_blocks_paging      = "lobby_task.ovl 0x09AA3000 immediate 0"

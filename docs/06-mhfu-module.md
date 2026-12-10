@@ -254,6 +254,27 @@ Exhausted spots and missing tools show a red X; nothing appears away from target
 and the previous item is restored after the action unless the selection changed. The independent native flags remain
 `--gathering-indicators` and `--auto-gathering-tools`.
 
+The separate **Hold to gather** switch (`--hold-to-gather`, launcher setting, in-game Game tab; off by default) makes
+holding Circle keep gathering, carving, mining or catching bugs until the spot is used up, as in later games. The first
+press is the player's own; while Circle stays held, the game gets a new press each time the action that press started
+has ended, so every gather keeps the game's own animation (`GatheringRepeat` in `gathering_logic.cpp`, tested without
+game data). The press is added to the game's pressed buttons (`mh_pad_pressed`) at the `mh_pad_updated` call patch,
+right after the game reads the pad. It only repeats with the weapon sheathed (the game's own test before Circle uses a
+spot) and while the target can still be used, and gives up if the game does not take it within two seconds. A message
+on screen ("... obtained"), an action not yet over or a target the probe does not see for a moment pauses the hold
+instead of ending it, since the hunter passes through them between two carves or two strikes of the pickaxe. With
+automatic tools, the pickaxe or bug net is chosen for each repeat as for a press. Mapped for EU (ULES01213), checked in
+a quest with PPSSPP's debugger; other releases do not offer it until their maps name both symbols.
+At Pokke Farm the same switch works with Square, the farm's gathering button (`Gathering::farm_press`, at the same call
+patch, so the press goes into the frame it is decided in). The village overlay sets the spot the hunter stands at
+(Player+0x554, a 24-byte record: type u16 at +2, id u16 at +0x16); the farm's state in GameSys (+0x6A238) holds how many
+spots of each kind are open and the items each one still has, which `farm_spot_available` reads as the game does before
+it gathers (types 15, 16, 17, 18 and 20; exits, ladders, fishing and the Felyne are left alone). A press is only given
+while the village control state (`mh_farm_control`) is free, as the game requires. A gathering sets the hunter's action
+group (u8 at +0x298, 8) and step (u8 at +0x299: 0 mining, 1 bugs, 2 and 3 the level-based spots, 8 the field); mining's
+step is 0 like standing still, so the hold follows both bytes (`farm_action`). EU only (2026-12-07, a three-item
+field emptied in one hold in PPSSPP).
+
 Icons load when assistance is first enabled, directly from the selected texture pack with per-atlas fallback to the
 player's original ISO. No extraction or distributed artwork is needed. Text fallback supports Japanese, English, French,
 Spanish, German and Italian, following the configured language; stock JP defaults to Japanese, FUComplete to English,

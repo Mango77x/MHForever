@@ -25,7 +25,7 @@ namespace {
 
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
 constexpr const char *kBoolSettings[] = {"fullscreen", "smoothTextures", "smaa", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge",
-                                         "smithyBrowse", "smithyLayout", "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "skipIntro",
+                                         "smithyBrowse", "smithyLayout", "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork"};
 constexpr const char *kNumberSettings[] = {"scale", "fps", "hudSize", "musicVolume", "sfxVolume",
                                            "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
@@ -42,8 +42,8 @@ void usage() {
                  "  --list                                        your copies and their settings\n"
                  "  --set <name>=<value>... [--disc <disc id>]    change a copy's settings\n"
                  "        fullscreen, smoothTextures, smaa, packMipmaps, trueWeaponValues, fastSupplyBox, sharpnessGauge,\n"
-                 "        smithyBrowse, smithyLayout, projectedShadows, wholeMapShadows, widescreen, useCustomArt, showGameIcon,\n"
-                 "        autoFetchArtwork: true or false\n"
+                 "        smithyBrowse, smithyLayout, holdToGather, projectedShadows, wholeMapShadows, widescreen, useCustomArt,\n"
+                 "        showGameIcon, autoFetchArtwork: true or false\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
                  "        textureFilter: auto, linear or nearest\n"
                  "        scale 1-10, fps 30-180, hudSize 50-100, musicVolume 0-100, sfxVolume 0-100,\n"
