@@ -22,6 +22,7 @@ public class GameActivity extends SDLActivity {
         MainActivity.hideSystemBars(getWindow());
         touch = new TouchControls(this);
         addContentView(touch, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        MainActivity.keepOffCutout(touch);
     }
 
     private String extra(String name) {
