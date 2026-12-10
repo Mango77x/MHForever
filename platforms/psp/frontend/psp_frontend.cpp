@@ -148,6 +148,8 @@ struct Frontend::Impl {
     OverlayImage overlay;                    // GL path (GE thread reads it)
     std::mutex soft_mutex;
     std::vector<std::uint32_t> soft_overlay; // software path, 480x272
+    std::vector<DialogOverlay::Target> dialog_targets; // what can be clicked in the dialog shown (dialog_mutex)
+    std::atomic<bool> dialog_clicks{};                 // a dialog takes the mouse (read by Android's touch controls)
     std::uint64_t dialog_version{~0ull};
     bool dialog_visible{};
     std::thread dialog_thread;
@@ -327,6 +329,10 @@ struct Frontend::Impl {
                 }
                 std::vector<std::uint32_t> pixels;
                 if (visible) dialogs->render(view, width, height, pixels);
+                {
+                    std::lock_guard lock(dialog_mutex);
+                    dialog_targets = visible ? dialogs->targets() : std::vector<DialogOverlay::Target>{};
+                }
                 std::lock_guard lock(overlay.mutex);
                 overlay.pixels = std::move(pixels);
                 overlay.width = width;
@@ -349,13 +355,18 @@ struct Frontend::Impl {
 #if defined(__ANDROID__)
 namespace {
 std::atomic<Frontend::Impl *> g_android_frontend{nullptr};
+std::atomic<bool> g_android_mouse_look{false}; // the game holds the mouse: its camera follows it
+std::atomic<bool> g_android_touch_edit{false}; // the menu's "Edit touch controls", until the app takes it
 } // namespace
 
-// Android's touch controls (platforms/android/touch_pad.cpp) step aside while the menu is open: it takes touches itself.
+// Android's touch controls (platforms/android/touch_pad.cpp) step aside while the menu or a dialog is open: they take
+// touches themselves.
 extern "C" __attribute__((visibility("default"))) bool mhf_android_menu_open() {
     const Frontend::Impl *impl = g_android_frontend.load();
-    return impl != nullptr && impl->menu_open;
+    return impl != nullptr && (impl->menu_open || impl->dialog_clicks);
 }
+extern "C" __attribute__((visibility("default"))) bool mhf_android_mouse_look() { return g_android_mouse_look.load(); }
+extern "C" __attribute__((visibility("default"))) bool mhf_android_take_touch_edit() { return g_android_touch_edit.exchange(false); }
 #endif
 
 Frontend::Frontend() : impl_(std::make_unique<Impl>()) {
@@ -697,6 +708,8 @@ void show_songs(Frontend::Impl &impl, Runtime &rt) {
     impl.dialog_cv.notify_one();
 }
 
+void menu_point(const host::SdlHost::WindowRect &window, float nx, float ny, float &x, float &y);
+
 // Keys, text and the redraw of the system dialogs (mhf/psp/dialog.hpp).
 void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
     const bool open = current_dialog(rt).kind != DialogView::Kind::None;
@@ -719,7 +732,31 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
         case K::NextTab: break;
         }
     }
+    // A click or a tap on what the dialog offers.
+    const auto kind = current_dialog(rt).kind;
+    const bool clicks = kind == DialogView::Kind::Message || kind == DialogView::Kind::Keyboard || kind == DialogView::Kind::List;
+    if (clicks != impl.dialog_clicks) {
+        impl.dialog_clicks = clicks;
+        impl.host.set_mouse_events(clicks);
+        if (clicks) impl.host.show_cursor(true);
+    }
+    for (const auto &m : clicks ? impl.host.take_mouse_events() : std::vector<host::MouseEvent>{}) {
+        if (m.kind != host::MouseEvent::Kind::Down) continue;
+        float x = 0.0f, y = 0.0f;
+        menu_point(impl.host.window_rect(), m.x, m.y, x, y);
+        int choice = -1;
+        {
+            std::lock_guard lock(impl.dialog_mutex);
+            for (const auto &t : impl.dialog_targets) {
+                if (x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h) choice = t.choice;
+            }
+            if (kind != DialogView::Kind::Keyboard && choice >= 0) impl.dialog_targets.clear(); // answered: not twice
+        }
+        if (choice >= 0) dialog_pick(rt, choice);
+    }
+#if !defined(__ANDROID__) // there the keyboard on the screen would cover the dialog's own
     impl.host.set_text_input(dialog_wants_text(rt));
+#endif
     const DialogView &view = current_dialog(rt);
     if (view.version == impl.dialog_version) return;
     impl.dialog_version = view.version;
@@ -739,7 +776,7 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
 enum MenuId {
     kResume = 1, kQuit, kQuitYes, kQuitNo, kMusic, kSfx, kScale, kFps, kFullscreen, kTextureFilter, kSmaa, kTexturePack, kHudSize, kSongPlace, kSongMove, kPadStick, kRestoreKeys, kRestorePad,
     kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn, kPackMipmaps, kAnisotropy, kShadow, kShadowStrength, kShadowWholeMap, kShadowQuality, kWidescreen,
-    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv
+    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv, kTouchEdit
 };
 constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
@@ -999,7 +1036,13 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     overlay::MenuItem quit = menu_item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
+#if defined(__ANDROID__)
+    overlay::MenuItem touch = menu_item(Kind::Button, kTouchEdit, "Edit touch controls");
+    touch.detail = "Move and resize the on-screen buttons.";
+    overlay::MenuTab game{"Game", {resume, quit, touch}, v.subtitle};
+#else
     overlay::MenuTab game{"Game", {resume, quit}, v.subtitle};
+#endif
     // The game's options that change while playing (add_game_option); a row shown with a switch only while it is on.
     if (!impl.game_options.empty()) game.items.push_back(menu_item(Kind::Heading, 0, "Enhancements"));
     for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
@@ -1066,7 +1109,9 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     overlay::MenuItem smaa = menu_item(Kind::Toggle, kSmaa, "Anti-aliasing (SMAA)", impl.live.smaa ? 1 : 0);
     smaa.detail = "Smooths jagged 3D edges without blurring textures.";
     overlay::MenuTab video{"Video", {scale, fps,
+#if !defined(__ANDROID__) // always fullscreen there
                                       menu_item(Kind::Toggle, kFullscreen, "Fullscreen", impl.host.window_rect().fullscreen ? 1 : 0),
+#endif
                                       tex_filter, smaa},
                            "Changes apply immediately."};
     if (impl.gpu_state == 1 && impl.widescreen_offered) { // the GPU renderer stretches the picture; the software one draws the PSP's screen as it is
@@ -1468,6 +1513,11 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
             refresh_menu(impl);
             return true;
         }
+#if defined(__ANDROID__)
+        case kTouchEdit: // the menu closes, and the app shows its editor over the game (TouchEditor.java)
+            g_android_touch_edit = true;
+            return false;
+#endif
         case kSongMove: // the menu closes, and the songs are moved over the game
             impl.song_placing_requested = impl.songs_seen.has_value() && impl.gpu_state == 1;
             return false;
@@ -2148,8 +2198,12 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
             if (!pad.east) impl->game_hint_input_latched = false;
             // Mouse look holds the mouse only while the game has the input: a menu, a system dialog or moving the
             // songs lets it go (the in-game menu is used with the mouse).
-            impl->host.set_relative_mouse(!impl->menu_open && !impl->song_placing && impl->mouse_look && impl->mouse_look() &&
-                                          current_dialog(*runtime).kind == DialogView::Kind::None);
+            const bool look = !impl->menu_open && !impl->song_placing && impl->mouse_look && impl->mouse_look() &&
+                              current_dialog(*runtime).kind == DialogView::Kind::None;
+            impl->host.set_relative_mouse(look);
+#if defined(__ANDROID__)
+            g_android_mouse_look = look;
+#endif
             // No buttons, but the mouse's motion as it stands (it no longer moves while let go), so hooks that take
             // its difference see no jump when the game has the input again.
             ControllerState idle;
