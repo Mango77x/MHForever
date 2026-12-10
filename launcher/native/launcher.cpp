@@ -28,6 +28,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace mhf::launcher {
 
@@ -278,6 +279,14 @@ const Json *chosen_copy(const Json &data, const std::string &game_id, const Cata
     }
     *entry_out = first_entry;
     return first;
+}
+
+Json no_stats() {
+    Json stats;
+    stats["secondsPlayed"] = 0;
+    stats["sessions"] = 0;
+    stats["lastPlayed"] = nullptr;
+    return stats;
 }
 
 // The launcher's own settings: everything else is kept per copy of a game.
@@ -1103,12 +1112,15 @@ void Launcher::load() {
             changed = true;
         }
     }
-    if (!data_["stats"].is_object()) {
-        Json stats;
-        stats["secondsPlayed"] = 0;
-        stats["sessions"] = 0;
-        stats["lastPlayed"] = nullptr;
-        data_["stats"] = stats;
+    if (!data_["stats"].is_object()) data_["stats"] = no_stats();
+    if (!data_["gameStats"].is_object()) {
+        // Only the total of every game was kept before. With one copy in the library it is that copy's; with several it
+        // cannot be told apart, and stays as the total alone.
+        data_["gameStats"] = Json(Json::Object{});
+        const auto &games = data_["games"].as_array();
+        const std::string only = games.size() == 1 ? games[0]["discId"].as_string() : std::string();
+        if (!only.empty() && data_["stats"]["sessions"].as_number() > 0) data_["gameStats"][only] = data_["stats"];
+        changed = true;
     }
     if (changed) save();
 }
@@ -1300,6 +1312,8 @@ Json Launcher::state() {
         out["bannerVersion"] = g["bannerVersion"].as_number();
         out["supported"] = std::string(e->status) != "planned";
         out["platform"] = e->platform;
+        const Json &played = std::as_const(data_)["gameStats"][disc];
+        out["stats"] = played.is_object() ? played : no_stats();
         games.array().push_back(out);
     }
     s["games"] = games;
@@ -2246,6 +2260,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.error = "Add your copy of the game first.";
         return plan;
     }
+    plan.disc_id = entry->disc_id;
     const std::string program = game_program_name(*entry);
     plan.program = (library_dir_.empty() ? programs : library_dir_) / program;
     if (!fs::is_regular_file(plan.program, ec)) {
@@ -2485,13 +2500,19 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     fs::create_directories(data, ec);
 }
 
-void Launcher::record_session(std::int64_t seconds) {
+void Launcher::record_session(const std::string &disc_id, std::int64_t seconds) {
     std::lock_guard lock(mutex_);
-    Json &stats = data_["stats"];
-    stats["secondsPlayed"] = static_cast<std::int64_t>(stats["secondsPlayed"].as_number()) + seconds;
-    stats["sessions"] = static_cast<std::int64_t>(stats["sessions"].as_number()) + 1;
-    stats["lastPlayed"] = static_cast<std::int64_t>(
+    const auto now = static_cast<std::int64_t>(
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+    const auto add = [&](Json &stats) {
+        if (!stats.is_object()) stats = no_stats();
+        stats["secondsPlayed"] = static_cast<std::int64_t>(stats["secondsPlayed"].as_number()) + seconds;
+        stats["sessions"] = static_cast<std::int64_t>(stats["sessions"].as_number()) + 1;
+        stats["lastPlayed"] = now;
+    };
+    add(data_["stats"]);
+    // Kept apart from the library's entries, so a copy that is removed and added again keeps its own.
+    if (!disc_id.empty()) add(data_["gameStats"][disc_id]);
     save();
 }
 

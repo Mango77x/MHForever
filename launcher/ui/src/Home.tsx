@@ -246,7 +246,8 @@ function RoomCard({ state, onOnlineSettings, onRoom, onCopy, onSelectCopy, onAdd
 
 export function Home(props: Props) {
   const { state } = props;
-  const s = state.stats;
+  const s = selectedGame(state)?.stats ?? { secondsPlayed: 0, sessions: 0, lastPlayed: null };
+  const total = state.stats;
   return (
     <>
       <Hero {...props} />
@@ -269,7 +270,13 @@ export function Home(props: Props) {
               <span className="muted" style={{ fontSize: 13 }}>{s.sessions === 1 ? 'session' : 'sessions'}</span>
             </div>
           </div>
-          <span className="muted" style={{ fontSize: 13 }}>Last played: {lastPlayed(s.lastPlayed)}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="muted" style={{ fontSize: 13 }}>Last played: {lastPlayed(s.lastPlayed)}</span>
+            {/* The other games', and older play time no game was noted for. */}
+            {total.sessions > s.sessions && (
+              <span className="muted" style={{ fontSize: 13 }}>All games: {hours(total.secondsPlayed)}, {total.sessions} {total.sessions === 1 ? 'session' : 'sessions'}</span>
+            )}
+          </div>
         </div>
       </motion.div>
     </>
