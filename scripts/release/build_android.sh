@@ -20,13 +20,14 @@ launcher=ON # in the first folder; the rest have only their game
 stage=()
 for pair in "${GAMES[@]}"; do
   name=${pair%%:*}
-  option=${pair##*:}
+  program=${pair##*:} # mhfu-us: the game mhfu, in lib<program>.so (two games of one name would replace each other)
+  game=${program%%-*}
   build=$TREE/release-$ABI/${name//\//-}
   echo "== $name"
   mkdir -p "$TREE/generated/$name" "$build"
   rsync -r --checksum --delete "$WT/user_data/generated/$name/" "$TREE/generated/$name/"
   (cd "$TREE/src" && nice -n 19 cmake --preset "android-$ABI" -B "$build" -DMHF_BUILD_TESTS=OFF -DMHF_BUILD_LAUNCHER=$launcher \
-    "-D$option=$TREE/generated/$name") > "$build.cfg.log" 2>&1 || { tail "$build.cfg.log"; exit 1; }
+    "-DMHF_${game^^}_GENERATED=$TREE/generated/$name" "-DMHF_${game^^}_PROGRAM_NAME=$program") > "$build.cfg.log" 2>&1 || { tail "$build.cfg.log"; exit 1; }
   nice -n 19 cmake --build "$build" -j4 > "$build.build.log" 2>&1 || { grep -E "error|FAILED" "$build.build.log" | head; exit 1; }
   tail -1 "$build.build.log"
   stage+=(--build "$build")

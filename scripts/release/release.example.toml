@@ -85,21 +85,21 @@ sdk = 'C:/Users/YOU/AppData/Local/Android/Sdk'
 keystore = 'C:/Users/YOU/Documents/MHForever-key/android.keystore'
 password_file = 'C:/Users/YOU/Documents/MHForever-key/password.txt'
 
-# user_data/generated/<folder> -> the CMake option it goes in. Each is one game in the app.
+# user_data/generated/<folder> -> the game's program, the name the launcher looks for (game_program_name, launcher.cpp).
 [android.games]
-'ULES01213' = 'MHF_MHFU_GENERATED'
-'ULUS10391' = 'MHF_MHFU_GENERATED'
-'ULJM05500' = 'MHF_MHFU_GENERATED'
-'ULJM05500-FUC' = 'MHF_MHFU_GENERATED'
-'mhf1/ULES00318' = 'MHF_MHF1_GENERATED'
-'mhf1/ULUS10084' = 'MHF_MHF1_GENERATED'
-'mhf1/ULJM05066' = 'MHF_MHF1_GENERATED'
-'mhf1/ULES00318-FDX' = 'MHF_MHF1_GENERATED'
-'mhf1/ULUS10084-FDX' = 'MHF_MHF1_GENERATED'
-'mhf1/ULJM05066-FDX' = 'MHF_MHF1_GENERATED'
-'mhf1/ULJM05066-FDX-EN' = 'MHF_MHF1_GENERATED'
-'mhf2/ULES00851' = 'MHF_MHF2_GENERATED'
-'mhf2/ULUS10266' = 'MHF_MHF2_GENERATED'
+'ULES01213' = 'mhfu'
+'ULUS10391' = 'mhfu-us'
+'ULJM05500' = 'mhfu-jp'
+'ULJM05500-FUC' = 'mhfu-fuc'
+'mhf1/ULES00318' = 'mhf1'
+'mhf1/ULUS10084' = 'mhf1-us'
+'mhf1/ULJM05066' = 'mhf1-jp'
+'mhf1/ULES00318-FDX' = 'mhf1-fdx'
+'mhf1/ULUS10084-FDX' = 'mhf1-fdx-us'
+'mhf1/ULJM05066-FDX' = 'mhf1-fdx-jp'
+'mhf1/ULJM05066-FDX-EN' = 'mhf1-fdx-en'
+'mhf2/ULES00851' = 'mhf2'
+'mhf2/ULUS10266' = 'mhf2-us'
 
 [smoke]
 # The 4 Ultimate cartridge images the smoke test boots hidden, one path or a list in the order of their title ids

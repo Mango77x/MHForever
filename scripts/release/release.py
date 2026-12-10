@@ -514,8 +514,9 @@ def smoke_android(cfg: dict, version: str) -> None:
         fail(f"the APK is not version {version}")
     with zipfile.ZipFile(apk) as z:
         games = sorted(re.findall(r"lib/arm64-v8a/lib(mhf(?:u|1|2)[a-z-]*)\.so", "\n".join(z.namelist())))
-    if len(games) != len(cfg["android"]["games"]):
-        fail(f"the APK has {len(games)} games ({', '.join(games)}), not {len(cfg['android']['games'])}")
+    wanted = sorted(cfg["android"]["games"].values())
+    if games != wanted:
+        fail(f"the APK has {', '.join(games)}, not {', '.join(wanted)}")
     signer = run([android_tool(cfg, "apksigner"), "verify", "--print-certs", str(apk)], env=env, capture=True).stdout
     if "CN=Android Debug" in signer or "SHA-256" not in signer:
         fail("the APK is not signed with the release key")

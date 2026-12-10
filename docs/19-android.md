@@ -73,6 +73,9 @@ cmake --preset android-x86_64 -DMHF_MHFU_GENERATED=...     # the emulator
 cmake --build --preset android-x86_64
 ```
 
+Each region of a game is a program of its own, named as on the desktop: the European one keeps the game's name and the
+others add theirs (`-DMHF_MHFU_PROGRAM_NAME=mhfu-us`, BUILDING.md), each in its own build folder (`-B`).
+
 Then the app, with JDK 17 and the Android SDK (platform 35):
 
 ```
