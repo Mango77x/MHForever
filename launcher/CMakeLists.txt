@@ -348,9 +348,12 @@ endif()
 
 # ------------------------------------------------------------------ tests
 if(MHF_BUILD_TESTS)
-    # The synthetic UI tests require only Node/npm, not game data or a web view.
-    if(MHF_NPM)
-        add_test(NAME launcher_achievements COMMAND ${MHF_NPM} run test:achievements)
+    # CTest can invoke Node directly on Windows (npm.cmd is a shell script, not an executable).
+    # Keep the same synthetic suites as package.json; no game data or web view is needed.
+    find_program(MHF_NODE NAMES node node.exe)
+    if(MHF_NODE)
+        add_test(NAME launcher_achievements COMMAND ${MHF_NODE} --experimental-strip-types --test
+            tools/achievements.test.ts ../../games/mhfu/tests/plaintextProgress.test.ts)
         set_tests_properties(launcher_achievements PROPERTIES WORKING_DIRECTORY ${MHF_LAUNCHER_UI_DIR})
     endif()
 
