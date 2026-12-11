@@ -101,6 +101,20 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_hle_io)
     add_test(NAME psp_hle_io COMMAND test_hle_io)
 
+    # Which overlay answers at an address, when overlays share memory.
+    add_executable(test_overlays tests/test_overlays.cpp)
+    target_include_directories(test_overlays PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_overlays PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_overlays)
+    add_test(NAME psp_overlays COMMAND test_overlays)
+
+    # A non-local return into a long recompiled function.
+    add_executable(test_resume tests/test_resume.cpp)
+    target_include_directories(test_resume PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_resume PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_resume)
+    add_test(NAME psp_resume COMMAND test_resume)
+
     # The fibers, also with the hand-written switch Android uses where this machine can run it (Linux x86_64 or arm64).
     set(_mhf_fiber_tests test_fiber)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|aarch64)$")

@@ -1,4 +1,4 @@
-// ThreadManForUser and Kernel_Library: threads, time, semaphores, event flags, lightweight mutexes, callbacks.
+// ThreadManForUser and Kernel_Library: threads, time, semaphores, event flags, mutexes, lightweight mutexes, callbacks.
 
 #include "hle.hpp"
 #include "kernel.hpp"
@@ -525,6 +525,118 @@ void ReferEventFlagStatus(Runtime &rt, Context &ctx) {
     ret(ctx, 0);
 }
 
+// ---------------------------------------------------------------- mutexes
+
+constexpr std::uint32_t kMutexRecursive = 0x200u;
+
+// sceKernelCreateMutex(name, attr, count, options)
+void CreateMutex(Runtime &rt, Context &ctx) {
+    const std::uint32_t attr = arg(ctx, 1);
+    const int count = sarg(ctx, 2);
+    if (count < 0 || (count > 1 && (attr & kMutexRecursive) == 0)) {
+        ret(ctx, error::kIllegalCount);
+        return;
+    }
+    Kernel::Mutex m;
+    m.uid = k(rt).next_uid();
+    m.name = read_string(rt, arg(ctx, 0), 32);
+    m.attr = attr;
+    m.count = count;
+    m.owner = count > 0 ? k(rt).current()->uid : 0;
+    const int uid = m.uid;
+    k(rt).mutexes.emplace(uid, std::move(m));
+    ret(ctx, static_cast<std::uint32_t>(uid));
+}
+
+void DeleteMutex(Runtime &rt, Context &ctx) {
+    auto it = k(rt).mutexes.find(sarg(ctx, 0));
+    if (it == k(rt).mutexes.end()) {
+        ret(ctx, error::kMutexNotFound);
+        return;
+    }
+    auto waiters = std::move(it->second.waiters);
+    k(rt).mutexes.erase(it);
+    k(rt).cancel_waiters(waiters, error::kWaitDelete);
+    ret(ctx, 0);
+    k(rt).preempt_if_needed();
+}
+
+// sceKernelLockMutex(uid, count, timeout)
+void lock_mutex(Runtime &rt, Context &ctx) {
+    const int uid = sarg(ctx, 0);
+    const int count = sarg(ctx, 1);
+    auto it = k(rt).mutexes.find(uid);
+    if (it == k(rt).mutexes.end()) {
+        ret(ctx, error::kMutexNotFound);
+        return;
+    }
+    auto &m = it->second;
+    if (count <= 0 || (count > 1 && (m.attr & kMutexRecursive) == 0)) {
+        ret(ctx, error::kIllegalCount);
+        return;
+    }
+    auto *t = k(rt).current();
+    if (m.count == 0) {
+        m.count = count;
+        m.owner = t->uid;
+        ret(ctx, 0);
+        return;
+    }
+    if (m.owner == t->uid) {
+        if ((m.attr & kMutexRecursive) == 0) {
+            ret(ctx, error::kMutexRecursiveNotAllowed);
+            return;
+        }
+        m.count += count;
+        ret(ctx, 0);
+        return;
+    }
+    t->wait_value[0] = static_cast<std::uint32_t>(count);
+    m.waiters.push_back(t->uid);
+    const std::uint32_t timeout = arg(ctx, 2);
+    ret(ctx, k(rt).wait(WaitType::Mutex, uid, k(rt).deadline_from_timeout(timeout), timeout));
+}
+
+// sceKernelUnlockMutex(uid, count)
+void UnlockMutex(Runtime &rt, Context &ctx) {
+    const int count = sarg(ctx, 1);
+    auto it = k(rt).mutexes.find(sarg(ctx, 0));
+    if (it == k(rt).mutexes.end()) {
+        ret(ctx, error::kMutexNotFound);
+        return;
+    }
+    auto &m = it->second;
+    if (count <= 0 || (count > 1 && (m.attr & kMutexRecursive) == 0)) {
+        ret(ctx, error::kIllegalCount);
+        return;
+    }
+    if (m.count == 0 || m.owner != k(rt).current()->uid) {
+        ret(ctx, error::kMutexUnlocked);
+        return;
+    }
+    if (m.count < count) {
+        ret(ctx, error::kMutexUnlockUnderflow);
+        return;
+    }
+    m.count -= count;
+    if (m.count == 0) {
+        m.owner = 0;
+        k(rt).signal_mutex_waiters(m);
+    }
+    ret(ctx, 0);
+    k(rt).preempt_if_needed();
+}
+
+// sceKernelMemset(address, value, size) -> address
+void Memset(Runtime &rt, Context &ctx) {
+    const std::uint32_t address = arg(ctx, 0);
+    const std::uint32_t size = arg(ctx, 2);
+    if (size != 0 && rt.memory().contains(address, size)) {
+        std::memset(rt.memory().raw_pointer(address, size), static_cast<int>(arg(ctx, 1) & 0xFFu), size);
+    }
+    ret(ctx, address);
+}
+
 // ---------------------------------------------------------------- lightweight mutexes
 // Work area (guest memory): +0 lock count, +4 owner uid, +8 attr, +12 waiting threads, +16 uid.
 
@@ -784,6 +896,13 @@ const HleFunction kFunctions[] = {
     {"ThreadManForUser", 0x328C546Au, "sceKernelWaitEventFlagCB", &with_callbacks<&wait_event_flag>},
     {"ThreadManForUser", 0x30FD48F0u, "sceKernelPollEventFlag", &PollEventFlag},
     {"ThreadManForUser", 0xA66B0120u, "sceKernelReferEventFlagStatus", &ReferEventFlagStatus},
+    {"ThreadManForUser", 0xB7D098C6u, "sceKernelCreateMutex", &CreateMutex},
+    {"ThreadManForUser", 0xF8170FBEu, "sceKernelDeleteMutex", &DeleteMutex},
+    {"ThreadManForUser", 0xB011B11Fu, "sceKernelLockMutex", &lock_mutex},
+    {"ThreadManForUser", 0x5BF4DD27u, "sceKernelLockMutexCB", &with_callbacks<&lock_mutex>},
+    {"ThreadManForUser", 0x6B30100Fu, "sceKernelUnlockMutex", &UnlockMutex},
+    {"Kernel_Library", 0x293B45B8u, "sceKernelGetThreadId", &GetThreadId},
+    {"Kernel_Library", 0xA089ECA4u, "sceKernelMemset", &Memset},
     {"ThreadManForUser", 0x19CFF145u, "sceKernelCreateLwMutex", &CreateLwMutex},
     {"ThreadManForUser", 0x60107536u, "sceKernelDeleteLwMutex", &DeleteLwMutex},
     {"Kernel_Library", 0xBEA46419u, "sceKernelLockLwMutex", &lock_lw_mutex},

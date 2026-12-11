@@ -1,4 +1,5 @@
-# PSP PRX decryption taken from PPSSPP (see NOTICE.md). Used only by the launcher's executable preparation.
+# PSP PRX decryption taken from PPSSPP (see NOTICE.md). Used by the launcher's executable preparation and
+# the runtime's scePauth, and by nothing else (CONTRIBUTING.md, content rule 3).
 cmake_minimum_required(VERSION 3.20)
 include_guard(GLOBAL)
 enable_language(C)

@@ -7,8 +7,10 @@
 // pictures and the sound. See THIRD_PARTY.md.
 //
 // sceMpegAvcDecode gives the game finished pixels, not YCbCr: with the default decode mode the PSP library converts the
-// picture itself, and this game imports neither sceMpegAvcDecodeMode nor sceJpegCsc, so the frames it reads are 32-bit
-// RGBA (memory order R, G, B, A) with the row stride it asks for.
+// picture itself, and Freedom Unite imports neither sceMpegAvcDecodeMode nor sceJpegCsc, so the frames it reads are
+// 32-bit RGBA (memory order R, G, B, A) with the row stride it asks for. Portable 3rd takes the long way: it decodes to
+// the library's own YCbCr (sceMpegAvcDecodeYCbCr), has that written out as plain planes (sceMpegAvcConvertToYuv420) and
+// converts those to pixels with the JPEG library's converter (sceJpegCsc).
 //
 // The shape of this HLE (the ring buffer fields, the access unit layout, the order of the calls and the pixel layout)
 // was cross-checked against PPSSPP's sceMpeg and MediaEngine (GPL-2.0-or-later) and against Yakumo's MHP3rd profile;
@@ -108,6 +110,7 @@ struct MpegState {
 struct MpegModule {
     std::map<std::uint32_t, std::unique_ptr<MpegState>> instances;
     std::uint32_t pending_stream_packs{}; // from the last header the game queried
+    bool full_range{};                    // the range of the last picture written out as planes, for sceJpegCsc
 };
 
 std::map<const Runtime *, MpegModule> g_modules;
@@ -504,6 +507,95 @@ void MpegAvcDecodeStop(Runtime &rt, Context &ctx) {
     ret(ctx, 0);
 }
 
+// sceMpegAvcDecodeYCbCr(mpeg, au, outBufferPointer, outInit): the picture stays with the decoder here; the buffer is the
+// library's own YCbCr, whose layout only the library reads (sceMpegAvcConvertToYuv420).
+void MpegAvcDecodeYCbCr(Runtime &rt, Context &ctx) {
+    MpegState *state = find_mpeg(rt, arg(ctx, 0));
+    if (state == nullptr) {
+        ret(ctx, kErrorInvalidValue);
+        return;
+    }
+    const bool produced = decode_next_picture(rt, *state);
+    if (produced) ++state->pictures;
+    if (arg(ctx, 3) != 0u) rt.memory().store32(arg(ctx, 3), produced ? 1u : 0u);
+    ret(ctx, 0);
+}
+
+// sceMpegAvcDecodeStopYCbCr(mpeg, outBufferPointer, outStatus): the pictures the decoder still holds.
+void MpegAvcDecodeStopYCbCr(Runtime &rt, Context &ctx) {
+    MpegState *state = find_mpeg(rt, arg(ctx, 0));
+    const bool produced = state != nullptr && state->video.drain(state->picture);
+    if (arg(ctx, 2) != 0u) rt.memory().store32(arg(ctx, 2), produced ? 1u : 0u);
+    ret(ctx, 0);
+}
+
+// sceMpegAvcQueryYCbCrSize(mpeg, mode, width, height, outSize)
+void MpegAvcQueryYCbCrSize(Runtime &rt, Context &ctx) {
+    const std::uint32_t width = arg(ctx, 2), height = arg(ctx, 3);
+    rt.memory().store32(arg(ctx, 4), (width / 2u) * (height / 2u) * 6u + 128u);
+    ret(ctx, 0);
+}
+
+// sceMpegAvcDecodeDetail(mpeg, detail): the last picture's size, in {result, frame count, width, height, the four
+// edges of its crop, status}.
+void MpegAvcDecodeDetail(Runtime &rt, Context &ctx) {
+    MpegState *state = find_mpeg(rt, arg(ctx, 0));
+    if (state == nullptr) {
+        ret(ctx, kErrorInvalidValue);
+        return;
+    }
+    const std::uint32_t values[9] = {0u, static_cast<std::uint32_t>(state->pictures), state->picture.width, state->picture.height,
+                                     0u, 0u, 0u, 0u, state->pictures != 0u ? 1u : 0u};
+    for (std::uint32_t i = 0; i < 9u; ++i) rt.memory().store32(arg(ctx, 1) + i * 4u, values[i]);
+    ret(ctx, 0);
+}
+
+// sceMpegAvcConvertToYuv420(mpeg, outPlanes, YCbCr buffer, 0): the last picture as Y, Cb and Cr planes, one after another.
+void MpegAvcConvertToYuv420(Runtime &rt, Context &ctx) {
+    MpegState *state = find_mpeg(rt, arg(ctx, 0));
+    if (state == nullptr) {
+        ret(ctx, kErrorInvalidValue);
+        return;
+    }
+    const Picture &picture = state->picture;
+    if (arg(ctx, 1) != 0u && picture.width != 0u && picture.height != 0u) {
+        std::uint32_t at = arg(ctx, 1);
+        for (const auto *plane : {&picture.y, &picture.cb, &picture.cr}) {
+            rt.memory().copy_in(at, std::span(plane->data(), plane->size()));
+            at += static_cast<std::uint32_t>(plane->size());
+        }
+        module(rt).full_range = picture.full_range;
+    }
+    ret(ctx, 0);
+}
+
+// sceJpegCsc(outPixels, planes, width << 16 | height, frameWidth, sampling): planes to 32-bit RGBA. The sampling is
+// 4:2:0 (0x020202) wherever a game converts a movie.
+void JpegCsc(Runtime &rt, Context &ctx) {
+    constexpr std::uint32_t kSampling420 = 0x020202u;
+    Picture picture;
+    picture.width = arg(ctx, 2) >> 16u;
+    picture.height = arg(ctx, 2) & 0xFFFFu;
+    picture.full_range = module(rt).full_range;
+    if (arg(ctx, 4) != kSampling420) note_once("sceJpegCsc with another sampling than 4:2:0");
+    if (picture.width == 0u || picture.height == 0u || picture.width > 1024u || picture.height > 1024u) {
+        ret(ctx, 0);
+        return;
+    }
+    const std::uint32_t luma = picture.width * picture.height;
+    const std::uint32_t chroma = ((picture.width + 1u) / 2u) * ((picture.height + 1u) / 2u);
+    auto &mem = rt.memory();
+    const std::uint32_t planes = arg(ctx, 1);
+    if (mem.contains(planes, luma + 2u * chroma)) {
+        const auto *bytes = reinterpret_cast<const std::uint8_t *>(mem.raw_pointer(planes, luma + 2u * chroma));
+        picture.y.assign(bytes, bytes + luma);
+        picture.cb.assign(bytes + luma, bytes + luma + chroma);
+        picture.cr.assign(bytes + luma + chroma, bytes + luma + 2u * chroma);
+        write_pixels(rt, arg(ctx, 0), arg(ctx, 3), picture);
+    }
+    ret(ctx, 0);
+}
+
 // sceMpegAtracDecode(mpeg, au, outBuffer, outInit): one ATRAC3+ frame as interleaved 16-bit samples.
 void MpegAtracDecode(Runtime &rt, Context &ctx) {
     MpegState *state = find_mpeg(rt, arg(ctx, 0));
@@ -557,6 +649,13 @@ const HleFunction kFunctions[] = {
     {"sceMpeg", 0x0E3C2E9Du, "sceMpegAvcDecode", &MpegAvcDecode},
     {"sceMpeg", 0x740FCCD1u, "sceMpegAvcDecodeStop", &MpegAvcDecodeStop},
     {"sceMpeg", 0x800C44DFu, "sceMpegAtracDecode", &MpegAtracDecode},
+    {"sceMpeg", 0xF0EB1125u, "sceMpegAvcDecodeYCbCr", &MpegAvcDecodeYCbCr},
+    {"sceMpeg", 0xF2930C9Cu, "sceMpegAvcDecodeStopYCbCr", &MpegAvcDecodeStopYCbCr},
+    {"sceMpeg", 0x211A057Cu, "sceMpegAvcQueryYCbCrSize", &MpegAvcQueryYCbCrSize},
+    {"sceMpeg", 0x67179B1Bu, "sceMpegAvcInitYCbCr", &MpegZero},
+    {"sceMpeg", 0x0F6C18D7u, "sceMpegAvcDecodeDetail", &MpegAvcDecodeDetail},
+    {"sceMpeg", 0xF5E7EA31u, "sceMpegAvcConvertToYuv420", &MpegAvcConvertToYuv420},
+    {"sceJpeg", 0x67F0ED84u, "sceJpegCsc", &JpegCsc},
 };
 
 } // namespace

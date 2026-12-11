@@ -12,6 +12,7 @@
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 namespace mhf::psp::recomp {
 
@@ -68,7 +69,8 @@ public:
         out_ << "void " << fn_name(function_.entry) << "(Runtime &rt, Context &ctx) {\n"
              << "    psprecomp::GuestMemory &mem = abi::memory(rt);\n"
              << "    std::uint32_t jump_target = 0u;\n"
-             << "    (void)mem; (void)jump_target;\n";
+             << "    (void)mem; (void)jump_target;\n"
+             << "@FRAME@";
         if (const auto hook = input_.hooks.find(function_.entry); hook != input_.hooks.end()) {
             out_ << "    { static const HookFunction hook = abi::find_hook(rt, \"" << cpp_escape(hook->second) << "\");\n"
                  << "      if (hook != nullptr) hook(rt, ctx); }\n";
@@ -98,8 +100,17 @@ public:
                 write_block(l);
             }
         }
+        if (unknown_jumps_) {
+            out_ << "UNKNOWN_JUMP:\n";
+            write_jump_switch(function_.labels);
+        }
         out_ << "RETURN_MISMATCH:\n";
-        if (!continuations_.empty()) {
+        const bool many_calls = continuations_.size() > kMostContinuations;
+        if (many_calls) {
+            out_ << "    static constexpr std::uint32_t kContinuations[] = {";
+            for (const auto c : continuations_) out_ << hex32(c) << "u, ";
+            out_ << "};\n    abi::resume(rt, ctx, kContinuations, caller, caller_sp);\n";
+        } else if (!continuations_.empty()) {
             out_ << "    switch (ctx.gpr[31]) {\n";
             for (const auto c : continuations_) {
                 out_ << "    case " << hex32(c) << "u: goto " << label(c) << ";\n";
@@ -107,10 +118,29 @@ public:
             out_ << "    default: break;\n    }\n";
         }
         out_ << "    return;\n}\n\n";
-        return out_.str();
+        // Data that something points at like code decodes into a "function" full of words that are no instruction, often a
+        // huge one (a monster's tables in Portable 3rd: tens of thousands of lines that compile for many minutes and never
+        // run). The interpreter runs it, if anything ever does.
+        std::string text = out_.str();
+        constexpr std::string_view kFrame = "@FRAME@";
+        text.replace(text.find(kFrame), kFrame.size(),
+                     many_calls ? "    const std::uint32_t caller = ctx.gpr[31], caller_sp = ctx.gpr[29];\n" : "");
+        std::size_t undecodable = 0;
+        constexpr std::string_view kUndecodable = "    abi::unsupported(";
+        for (auto at = text.find(kUndecodable); at != std::string::npos; at = text.find(kUndecodable, at + 1)) ++undecodable;
+        if (undecodable >= kDataWords) {
+            text = "void " + fn_name(function_.entry) + "(Runtime &rt, Context &ctx) { abi::interpret(rt, ctx, " +
+                   hex32(function_.entry) + "u); } // data read as code\n\n";
+        }
+        return text;
     }
 
 private:
+    static constexpr std::size_t kDataWords = 32; // this many undecodable words make a function data
+    // Past this many calls, a non-local return is resumed by the interpreter instead of by jumping to the call: the jumps
+    // from every call to every other one are what MSVC spends most of its time on in a long function (minutes each).
+    static constexpr std::size_t kMostContinuations = 48;
+
     [[nodiscard]] DecodedInstruction decode(std::uint32_t pc) const {
         return psprecomp::decode_allegrex(input_.memory->load32(pc));
     }
@@ -154,6 +184,16 @@ private:
         const auto patched = psprecomp::decode_allegrex((d.word & 0xFFFF0000u) | patch->immediate);
         return "    { " + patch_switch(*patch) + "\n    if (patch_on) {\n" + emit_instruction(patched, pc) +
                "    } else {\n" + emit_instruction(d, pc) + "    } }\n";
+    }
+
+    // Goes to the block at jump_target when it is one of `cases`, else leaves the function for that address.
+    void write_jump_switch(const std::set<std::uint32_t> &cases) {
+        out_ << "    switch (jump_target) {\n";
+        for (const auto c : cases) {
+            out_ << "    case " << hex32(c) << "u: goto " << label(c) << ";\n";
+        }
+        out_ << "    default: break;\n    }\n"
+             << "    abi::jump(rt, ctx, jump_target); return;\n";
     }
 
     // Continue at `target` inside this function if it is a block of ours, otherwise tail-call it.
@@ -258,19 +298,24 @@ private:
                 out_ << slot_code << "    return;\n";
                 return;
             }
+            if (d.rs == 0u) { // data read as code (analysis.cpp)
+                out_ << "    abi::unsupported(rt, " << hex32(pc) << "u, " << hex32(d.word) << "u, \"jump to address 0\"); return;\n";
+                return;
+            }
             out_ << "    jump_target = " << reg(d.rs) << ";\n" << slot_code;
-            std::set<std::uint32_t> cases;
-            if (const auto it = function_.jump_tables.find(pc); it != function_.jump_tables.end()) {
-                cases.insert(it->second.targets.begin(), it->second.targets.end());
-            } else {
-                cases = function_.labels; // unknown computed jump: any block of ours, else leave
+            if (function_.tail_jumps.contains(pc)) {
+                out_ << "    abi::jump(rt, ctx, jump_target); return;\n";
+                return;
             }
-            out_ << "    switch (jump_target) {\n";
-            for (const auto c : cases) {
-                out_ << "    case " << hex32(c) << "u: goto " << label(c) << ";\n";
+            const auto it = function_.jump_tables.find(pc);
+            if (it == function_.jump_tables.end()) {
+                // Unknown computed jump: any block of ours, else leave. One switch per function: they are as long as the
+                // function, and some functions have over a hundred of these jumps.
+                unknown_jumps_ = true;
+                out_ << "    goto UNKNOWN_JUMP;\n";
+                return;
             }
-            out_ << "    default: break;\n    }\n"
-                 << "    abi::jump(rt, ctx, jump_target); return;\n";
+            write_jump_switch(std::set<std::uint32_t>(it->second.targets.begin(), it->second.targets.end()));
             return;
         }
         default:
@@ -312,6 +357,7 @@ private:
     const Function &function_;
     std::ostringstream out_;
     std::set<std::uint32_t> continuations_;
+    bool unknown_jumps_{}; // the function has a computed jump whose targets are not known
     std::uint32_t transfer_pc_{}; // address of the branch being emitted
 };
 
@@ -367,9 +413,6 @@ EmitResult emit_program(const ProgramInput &input, const Analysis &analysis, con
     auto it = analysis.functions.begin();
     for (std::size_t part = 0; part < options.parts; ++part) {
         std::ostringstream src;
-        src << "// Generated by mhf_recomp. Do not edit and never commit (see CONTRIBUTING.md).\n"
-            << "#include \"" << header_name << "\"\n\n"
-            << "namespace " << ns << " {\n\n";
         std::size_t in_part = 0;
         while (it != analysis.functions.end() && (in_part < per_part || part + 1 == options.parts)) {
             FunctionWriter writer{input, analysis, it->second};
@@ -379,9 +422,15 @@ EmitResult emit_program(const ProgramInput &input, const Analysis &analysis, con
             ++result.functions;
             ++it;
         }
-        src << "} // namespace " << ns << "\n";
+        const std::string code = src.str();
+        std::ostringstream file;
+        file << "// Generated by mhf_recomp. Do not edit and never commit (see CONTRIBUTING.md).\n"
+             << "#include \"" << header_name << "\"\n"
+             << (code.find("abi::resume(") != std::string::npos ? "#include \"mhf/psp/resume.hpp\"\n" : "") << "\n"
+             << "namespace " << ns << " {\n\n"
+             << code << "} // namespace " << ns << "\n";
         const auto path = out_dir / (options.program_name + "_part" + std::to_string(part) + ".cpp");
-        write_if_changed(path, src.str());
+        write_if_changed(path, file.str());
         result.files.push_back(path);
     }
 

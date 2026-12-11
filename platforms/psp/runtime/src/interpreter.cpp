@@ -8,10 +8,12 @@
 #include "kernel.hpp"
 
 #include "mhf/psp/abi.hpp"
+#include "mhf/psp/resume.hpp"
 
 #include "psprecomp/common.hpp"
 #include "psprecomp/decoder.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cmath>
@@ -264,10 +266,8 @@ struct Interpreter {
         return false;
     }
 
-    void run(std::uint32_t entry) {
-        const std::uint32_t return_address = ctx.gpr[31];
-        const std::uint32_t entry_sp = ctx.gpr[29];
-        std::uint32_t pc = entry;
+    // Runs from `pc` until the function returns to `return_address` with its stack released (`entry_sp`).
+    void run(std::uint32_t pc, std::uint32_t return_address, std::uint32_t entry_sp) {
         for (;;) {
             // A region map's call patch runs its hook before the instruction, as in recompiled code (a function the
             // game rewrote runs here, region map [guards]; FUComplete's camera function, for the analog camera).
@@ -352,7 +352,14 @@ void interpret_call(Runtime &rt, Context &ctx, std::uint32_t address) {
         std::fprintf(stderr, "[interp] interpreting %08X (called from $ra=%08X): not reached by the static analysis\n",
                      address, ctx.gpr[31]);
     }
-    Interpreter{rt, ctx, rt.memory()}.run(address & 0x3FFFFFFFu);
+    Interpreter{rt, ctx, rt.memory()}.run(address & 0x3FFFFFFFu, ctx.gpr[31], ctx.gpr[29]);
+}
+
+void abi::resume(Runtime &rt, Context &ctx, std::span<const std::uint32_t> continuations, std::uint32_t caller,
+                 std::uint32_t caller_sp) {
+    const std::uint32_t pc = ctx.gpr[31];
+    if (!std::binary_search(continuations.begin(), continuations.end(), pc)) return;
+    Interpreter{rt, ctx, rt.memory()}.run(pc, caller, caller_sp);
 }
 
 } // namespace mhf::psp

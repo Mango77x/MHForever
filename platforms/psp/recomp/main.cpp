@@ -107,7 +107,9 @@ std::vector<OverlayModule> load_overlays(const fs::path &manifest, const std::st
 
 // In a region shared by several overlays, an address taken from elsewhere only makes sense in the overlay where it
 // starts a function: a stack-frame prologue, or the instruction right after a return and its delay slot.
-bool plausible_function_start(const OverlayModule &o, std::uint32_t address) {
+// `after_jump` also takes what follows a jump, where a function that ends by calling another one stops; a word of data may
+// as well be a case of some switch there, so only an address that code uses gets that.
+bool plausible_function_start(const OverlayModule &o, std::uint32_t address, bool after_jump = false) {
     auto word = [&](std::uint32_t a) -> std::uint32_t {
         if (a < o.load_address + 64u || a + 4u > o.load_address + o.bytes.size()) return 0xFFFFFFFFu;
         std::uint32_t w = 0;
@@ -116,7 +118,9 @@ bool plausible_function_start(const OverlayModule &o, std::uint32_t address) {
     };
     const std::uint32_t first = word(address);
     if ((first & 0xFFFF8000u) == 0x27BD8000u) return true;   // addiu $sp, $sp, -N
-    if (word(address - 8u) == 0x03E00008u) return true;        // jr $ra; <delay slot>; here
+    const std::uint32_t before = word(address - 8u);
+    if (before == 0x03E00008u) return true;                    // jr $ra; <delay slot>; here
+    if (after_jump && before != 0xFFFFFFFFu && before >> 26u == 2u) return true; // j <somewhere>; <delay slot>; here
     return false;
 }
 
@@ -319,9 +323,28 @@ int main(int argc, char **argv) {
                 return;
             }
             for (auto &o : overlays) {
-                if (in_ranges(o.input.code, target) && plausible_function_start(o, target)) {
+                if (in_ranges(o.input.code, target) && plausible_function_start(o, target, true)) {
                     o.input.weak_entries.push_back(target);
                 }
+            }
+        };
+        // A function's address that one module's code builds and that lies in another (a task the executable starts in
+        // an overlay): a seed only where a function can start.
+        OverlayModule main_module; // the executable, as plausible_function_start wants a module
+        main_module.load_address = (input.code.empty() ? 0u : input.code.front().start) - 64u;
+        for (const auto &range : input.code) {
+            main_module.bytes.resize(range.end - main_module.load_address);
+            std::vector<std::uint8_t> bytes(range.end - range.start);
+            memory.copy_out(range.start, bytes);
+            std::copy(bytes.begin(), bytes.end(), main_module.bytes.begin() + (range.start - main_module.load_address));
+        }
+        auto route_pointer = [&](std::uint32_t target) {
+            if (in_ranges(input.code, target)) {
+                if (plausible_function_start(main_module, target, true)) input.weak_entries.push_back(target);
+                return;
+            }
+            for (auto &o : overlays) {
+                if (in_ranges(o.input.code, target) && plausible_function_start(o, target, true)) o.input.weak_entries.push_back(target);
             }
         };
         // Function pointers stored in one module's data that point into another module (task tables in the
@@ -346,13 +369,23 @@ int main(int argc, char **argv) {
         if (!overlays.empty()) {
             route_data_pointers(input.data, input.code);
         }
-        for (auto &o : overlays) { // round 1
+        for (auto &o : overlays) {
             memory.copy_in(o.load_address, o.bytes);
             route_data_pointers(o.input.data, o.input.code);
-            for (const auto t : analyze(o.input).external_calls) route(t, false);
         }
-        const auto analysis = analyze(input);
-        for (const auto t : analysis.external_calls) route(t, true);
+        // Round 1, twice: what the first pass finds in one module is called from another, which calls more.
+        Analysis analysis;
+        for (int pass = 0; pass < (overlays.empty() ? 1 : 2); ++pass) {
+            for (auto &o : overlays) {
+                memory.copy_in(o.load_address, o.bytes);
+                const auto overlay_analysis = analyze(o.input);
+                for (const auto t : overlay_analysis.external_calls) route(t, false);
+                for (const auto t : overlay_analysis.external_pointers) route_pointer(t);
+            }
+            analysis = analyze(input);
+            for (const auto t : analysis.external_calls) route(t, true);
+            for (const auto t : analysis.external_pointers) route_pointer(t);
+        }
         check_patches(input, analysis);
 
         EmitOptions options;

@@ -40,7 +40,8 @@ struct Function {
     std::set<std::uint32_t> instructions; // addresses of every instruction in the body (delay slots included)
     std::set<std::uint32_t> labels;       // block starts: entry, branch targets, call continuations, table targets
     std::map<std::uint32_t, JumpTable> jump_tables;
-    bool has_unresolved_jump{};           // a `jr` that is neither a return nor a recognized table
+    std::set<std::uint32_t> tail_jumps;   // `jr`s that leave for another function (a virtual call at the end)
+    bool has_unresolved_jump{};           // a `jr` that is none of a return, a recognized table and a tail jump
 };
 
 // An instruction the generated code can change while the program runs (region map [patches], docs/04-recompiler.md
@@ -79,6 +80,7 @@ struct Analysis {
     std::map<std::uint32_t, Function> functions; // by entry
     std::map<std::uint32_t, std::size_t> import_by_stub;
     std::set<std::uint32_t> external_calls; // call or tail-call targets outside this module's code
+    std::set<std::uint32_t> external_pointers; // addresses outside this module's code that its code builds (lui + addiu)
     std::size_t data_pointer_seeds{};
     std::size_t constant_pointer_seeds{};
     std::size_t jump_tables{};

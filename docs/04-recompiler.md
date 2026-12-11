@@ -110,7 +110,8 @@ overlay technique. PSPRecomp's code is vendored into `third_party/` or forked in
   combination table to maintain: any mix of active overlays is valid.
 - **Implemented (2026-10-16)**: `mhf_recomp --overlays overlays.toml` analyzes the executable and every overlay together
   (two rounds: calls from overlays seed the executable and vice versa; calls into a shared region become weak seeds of each
-  overlay that covers the address). Each overlay's whole image after the header is treated as code and data (static
+  overlay that covers the address; so do addresses that one module's code builds and that lie in another, where a function can
+  start). Each overlay's whole image after the header is treated as code and data (static
   constructors follow the data section) and its static-initializer table seeds entries. Each overlay is emitted in its own
   namespace with its address range and id; `<name>_programs()` lists all modules. Measured on EU: executable 3,306
   functions (96.9% of `.text` reached); overlays 16,177 functions.
@@ -124,11 +125,18 @@ overlay technique. PSPRecomp's code is vendored into `third_party/` or forked in
 **Implemented (2026-10-16)**: `platforms/psp/recomp` (`mhf_recomp`). Function discovery (`analysis.cpp`): seeds from the entry
 point, `jal` targets, `lui`+`addiu/ori` constants that point into code (scanned in address order, delay slots included) and
 data words that point into code. Code pointers that land inside a known body are labels, not functions. `j` to another
-function is a tail call. Jump tables are decoded from the `lui/addiu/addu/lw/jr` pattern bounded by `sltiu`; for computed
-jumps it cannot decode, runs of three or more data words pointing into the function's address range are taken as its tables.
-The fallback for any remaining computed jump is a `switch` over every block of the function, then an indirect transfer.
+function is a tail call, and so is one to a stack-frame prologue (`addiu $sp, $sp, -N`), which makes its target a function.
+A `jr` that follows the release of the stack frame, or whose target was loaded from a table that was itself loaded from
+memory, is a virtual call at the end of a function, not a switch (newer compilers, Portable 3rd). Jump tables are decoded from the `lui/addiu/addu/lw/jr` pattern bounded by `sltiu`; for computed
+jumps it cannot decode, runs of three or more data words pointing into the function's address range are taken as its tables,
+unless one points at a prologue (then it is a table of functions).
+The fallback for any remaining computed jump is a `switch` over every block of the function, one for all of its computed
+jumps, then an indirect transfer. (A `jr $zero` is data read as code: it gets no switch.)
 Non-local returns (`longjmp`) are handled at each call site: if the link register after the call is not the address after
-the call, the frame resumes at the matching call continuation or returns to its own caller (`homebrew/cputest`).
+the call, the frame resumes at the matching call continuation or returns to its own caller (`homebrew/cputest`). In a
+function with more than 48 calls the interpreter runs the resumed part (`mhf/psp/resume.hpp`): the jumps from every call to
+every other one made MSVC take over ten minutes on some of Portable 3rd's functions. A "function" with 32 or more words
+that are no instruction is data read as code, and is left to the interpreter too.
 Instruction semantics come from PSPRecomp's emitter plus our additions (`madd/maddu/msub/msubu`, `vsgn`, `vsocp`, `break`).
 
 Original design notes:

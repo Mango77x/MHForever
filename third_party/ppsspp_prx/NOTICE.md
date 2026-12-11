@@ -13,5 +13,5 @@ MH-Forever is GPL-3.0-or-later; every file here can be combined under that licen
 | `ext/libkirk/SHA1.c/.h`, `kirk_common.h` | `ext/libkirk/` | permissive (David Ireland's SHA-1; see header) |
 | `shim/Common/*.h` | written for MH-Forever to replace PPSSPP's `Common/` headers (types, little-endian aliases, no-op logging) | GPL-3.0-or-later |
 
-Not copied: `ext/libkirk/amctrl.c` (no license header; only the DNAS/PGD/DRM-BB functions, which the installer does not need).
+Not copied: `ext/libkirk/amctrl.c` (no license header; only the DNAS/PGD/DRM-BB functions, which nothing here needs).
 Little-endian hosts only (the shim refuses big-endian at compile time).

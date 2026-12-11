@@ -5,6 +5,10 @@
 
 #include "psprecomp/common.hpp"
 
+#include "Core/ELF/PrxDecrypter.h"
+
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <vector>
 
@@ -262,6 +266,34 @@ void GetOpenPSID(Runtime &rt, Context &ctx) {
     ret(ctx, 0);
 }
 
+// scePauth: the game opens a protected block of its own data, in place, with a key of its own (Portable 3rd, at its start).
+// (data, size, where to write the size of the result, 16-byte key). The result stays in the game's memory: an exception to
+// CONTRIBUTING.md's content rule 3, which names it.
+void PauthOpen(Runtime &rt, Context &ctx) {
+    constexpr std::uint32_t kLargest = 16u << 20u, kFailed = 0x80000108u;
+    auto &mem = rt.memory();
+    const std::uint32_t size = arg(ctx, 1);
+    if (size == 0 || size > kLargest) {
+        mem.store32(arg(ctx, 2), 0u);
+        ret(ctx, kFailed);
+        return;
+    }
+    std::vector<std::uint8_t> in(size), out(size + 16u);
+    std::array<std::uint8_t, 16> key{};
+    mem.copy_out(arg(ctx, 0), in);
+    mem.copy_out(arg(ctx, 3), key);
+    const int length = pspDecryptPRX(in.data(), out.data(), size, key.data());
+    if (length <= 0 || static_cast<std::uint32_t>(length) > size) {
+        std::fprintf(stderr, "[hle] scePauth: %u bytes at %08X could not be opened\n", size, arg(ctx, 0));
+        mem.store32(arg(ctx, 2), 0u);
+        ret(ctx, kFailed);
+        return;
+    }
+    mem.copy_in(arg(ctx, 0), std::span<const std::uint8_t>(out).first(static_cast<std::size_t>(length)));
+    mem.store32(arg(ctx, 2), static_cast<std::uint32_t>(length));
+    ret(ctx, 0);
+}
+
 const HleFunction kFunctions[] = {
     {"InterruptManager", 0xCA04A2B9u, "sceKernelRegisterSubIntrHandler", &RegisterSubIntrHandler},
     {"InterruptManager", 0xD61E6961u, "sceKernelReleaseSubIntrHandler", &ReleaseSubIntrHandler},
@@ -306,6 +338,8 @@ const HleFunction kFunctions[] = {
     {"sceImpose", 0x36AA6E91u, "sceImposeSetLanguageMode", &ImposeSetLanguageMode},
     {"sceImpose", 0x24FD7BCFu, "sceImposeGetLanguageMode", &ImposeGetLanguageMode},
     {"sceDmac", 0x617F3FE6u, "sceDmacMemcpy", &DmacMemcpy},
+    {"scePauth", 0xF7AA47F6u, "scePauth_F7AA47F6", &PauthOpen},
+    {"scePauth", 0x98B83B5Du, "scePauth_98B83B5D", &PauthOpen},
     {"sceOpenPSID", 0xC69BEBCEu, "sceOpenPSIDGetOpenPSID", &GetOpenPSID},
 };
 

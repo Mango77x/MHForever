@@ -50,6 +50,10 @@ inline constexpr std::uint32_t kEventFlagNoMultiPermission = 0x800201B0u;
 inline constexpr std::uint32_t kEventFlagIllegalWaitPattern = 0x800201B1u;
 inline constexpr std::uint32_t kIllegalMode = 0x80020185u;
 inline constexpr std::uint32_t kIllegalCount = 0x800201BDu;
+inline constexpr std::uint32_t kMutexNotFound = 0x800201C3u;
+inline constexpr std::uint32_t kMutexUnlocked = 0x800201C5u;
+inline constexpr std::uint32_t kMutexUnlockUnderflow = 0x800201C7u;
+inline constexpr std::uint32_t kMutexRecursiveNotAllowed = 0x800201C8u;
 inline constexpr std::uint32_t kLwMutexNotFound = 0x800201CAu;
 inline constexpr std::uint32_t kLwMutexLocked = 0x800201CBu;
 inline constexpr std::uint32_t kLwMutexUnlocked = 0x800201CCu;
@@ -226,12 +230,8 @@ private:
     std::vector<FunctionEntry> functions_; // sorted by address (main modules)
     std::vector<std::uint32_t> import_stubs_; // sorted; always native even when interpreting everything
     bool interpret_only_{};                   // MHF_INTERPRET_ONLY=1: run guest code with the interpreter (tests)
-    struct OverlayRegion {
-        std::uint32_t start{};
-        std::uint32_t end{};
-        const Program *active{};
-    };
-    std::vector<OverlayRegion> overlay_regions_;
+    std::vector<const Program *> active_overlays_;  // the overlays in memory now; none overlaps another
+    std::uint32_t lowest_overlay_ = 0xFFFFFFFFu;   // the lowest address any overlay's code starts at
     std::unordered_map<std::int32_t, const Program *> overlays_;
     std::unordered_map<std::string, HookFunction> hooks_;
     const Program *main_program_ = nullptr; // the executable (add_program), for its call patches

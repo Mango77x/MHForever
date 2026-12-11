@@ -113,6 +113,11 @@ public:
 
     void set_imports(const std::map<std::uint32_t, std::size_t> &imports) { imports_ = imports; }
 
+    // Takes a stack frame (addiu $sp, $sp, -N): the start of a function, never a place inside one.
+    [[nodiscard]] bool is_prologue(std::uint32_t address) const {
+        return is_code(address) && (input_.memory->load32(address) & 0xFFFF8000u) == 0x27BD8000u;
+    }
+
     // A plausible function start: the first word is not zero and the first instructions decode.
     [[nodiscard]] bool looks_like_code(std::uint32_t address) const {
         if (!is_code(address) || input_.memory->load32(address) == 0) {
@@ -215,6 +220,31 @@ public:
         return table;
     }
 
+    // Whether the computed jump at `jump_pc` leaves the function, as a call through a pointer does at the end of one:
+    // the straight run before it gives the function's stack back, or the target is a word of a table that was itself
+    // loaded from memory (an object's virtual functions). A switch does neither.
+    [[nodiscard]] bool is_tail_jump(std::uint32_t jump_pc) const {
+        const auto releases_stack = [](const DecodedInstruction &d) {
+            return d.kind == OpcodeKind::Addiu && d.rs == 29u && d.rt == 29u && d.immediate > 0;
+        };
+        std::uint32_t wanted = decode(jump_pc).rs; // the register whose last write is looked for
+        int loads = 0;                             // how many loads from memory the target has come through so far
+        if (is_code(jump_pc + 4u) && releases_stack(decode(jump_pc + 4u))) return true;
+        for (std::uint32_t i = 1; i <= kJumpTableWindow * 2u; ++i) {
+            const std::uint32_t pc = jump_pc - i * 4u;
+            // Past a branch or a jump (and its delay slot) is another run.
+            if (!is_code(pc) || !is_code(pc - 4u) || decode(pc).has_delay_slot() || decode(pc - 4u).has_delay_slot()) return false;
+            const auto d = decode(pc);
+            if (releases_stack(d)) return true;
+            if (wanted != 0u && written_gpr(d) == wanted) {
+                if (d.kind != OpcodeKind::Lw) wanted = 0u; // not a chain of loads: only the stack can tell now
+                else if (++loads == 2) return true;
+                else wanted = d.rs;
+            }
+        }
+        return false;
+    }
+
     // Walks the body reachable from `entry`. `seeds` decides whether a `j` leaves the function (tail call).
     // Collects call targets and code-pointer constants into `discovered`.
     Function explore(std::uint32_t entry, const std::set<std::uint32_t> &roots, const std::set<std::uint32_t> &seeds,
@@ -268,8 +298,8 @@ public:
                     add_label(pc + 8u);
                 } else if (d.kind == OpcodeKind::J) {
                     const std::uint32_t target = jump_target(d, pc);
-                    if (!is_code(target)) {
-                        add_call(target); // tail call into another module
+                    if (!is_code(target) || (target != entry && is_prologue(target))) {
+                        add_call(target); // tail call, into another module or another function of this one
                     } else if (!seeds.contains(target) || target == entry) {
                         add_label(target);
                     }
@@ -278,12 +308,16 @@ public:
                     add_label(pc + 8u);
                 } else if (d.kind == OpcodeKind::Jalr) {
                     add_label(pc + 8u);
+                } else if (d.kind == OpcodeKind::Jr && d.rs == 0u) {
+                    // Data read as code (the word 8): no real function jumps to address 0.
                 } else if (d.kind == OpcodeKind::Jr && d.rs != 31u) {
                     if (auto table = find_jump_table(pc, entry)) {
                         for (const auto t : table->targets) {
                             add_label(t);
                         }
                         function.jump_tables.emplace(pc, std::move(*table));
+                    } else if (is_tail_jump(pc)) {
+                        function.tail_jumps.insert(pc);
                     } else {
                         function.has_unresolved_jump = true;
                     }
@@ -308,7 +342,7 @@ public:
                 const std::uint32_t value = d.kind == OpcodeKind::Addiu
                     ? *lui[d.rs] + static_cast<std::uint32_t>(static_cast<std::int32_t>(d.immediate))
                     : *lui[d.rs] | static_cast<std::uint16_t>(d.immediate);
-                if (is_code(value) && !is_import(value)) {
+                if ((value & 3u) == 0u && !is_import(value)) {
                     pointers.insert(value);
                 }
             }
@@ -381,7 +415,9 @@ Analysis analyze(const ProgramInput &input) {
                 result.external_calls.insert(c);
             }
         }
-        constant_pointers.insert(pointers.begin(), pointers.end());
+        for (const auto p : pointers) {
+            (explorer.is_code(p) ? constant_pointers : result.external_pointers).insert(p);
+        }
         bodies[entry] = std::move(f);
     };
     auto explore_pending = [&]() {
@@ -401,7 +437,9 @@ Analysis analyze(const ProgramInput &input) {
         }
         return end;
     };
-    // Finds runs of >= 3 consecutive data pointers into [entry, end) not already known as table words.
+    // Finds runs of >= 3 consecutive data pointers into [entry, end) not already known as table words. A run with a
+    // pointer to a stack-frame prologue is a table of functions (a C++ vtable), not a jump table: no case of a switch
+    // starts with one.
     auto guess_tables = [&](std::uint32_t entry) {
         const std::uint32_t end = extent_end(entry);
         std::set<std::uint32_t> targets;
@@ -413,7 +451,11 @@ Analysis analyze(const ProgramInput &input) {
                 ++run_end;
                 ++run;
             }
-            if (run >= 3) {
+            const bool functions =
+                std::any_of(it, run_end, [&](const auto &pointer) { return explorer.is_prologue(pointer.second); });
+            if (run >= 3 && functions) {
+                it = run_end;
+            } else if (run >= 3) {
                 for (auto w = it; w != run_end; ++w) {
                     table_words.insert(w->first);
                     targets.insert(w->second);
