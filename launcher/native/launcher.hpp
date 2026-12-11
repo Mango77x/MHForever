@@ -44,15 +44,25 @@ struct CatalogEntry {
     const char *edition_name = "";
     // The console the game was made for (game.toml): "psp" (a disc image, an executable the installer prepares) or "3ds"
     // (a cartridge image the runtime reads in place, and the title's recompiled code as a library). `program_id` is a
-    // 3DS title's id, as hex digits (region.toml).
+    // 3DS title's id, as hex digits (region.toml), or the program a PSP edition shares with another one (mhp3-jp).
     const char *platform = "psp";
     const char *program_id = "";
     std::uint32_t steamgriddb_id = 0;          // optional numeric SteamGridDB game id (region.toml override or game.toml)
     std::uint32_t steamgriddb_fallback_id = 0; // parent game.toml SteamGridDB id when region.toml overrides steamgriddb_id
     const char *artwork_language = "en";       // preferred SteamGridDB artwork language ("en", "ja", ...) from region.toml
+    // A fan translation that changes only the disc's data (Portable 3rd's): the image is this edition when the
+    // `release_bytes_size` bytes of `marker_file` at `release_bytes_offset` are not the release's, whose SHA-1 is
+    // `release_bytes_sha1`. Any version of any translation changes them.
+    std::uint64_t release_bytes_offset = 0;
+    std::uint64_t release_bytes_size = 0;
+    const char *release_bytes_sha1 = "";
+    const char *saves_disc_id = ""; // the copy whose saves this edition uses, as the PSP does; "": its own
 };
 
 const std::vector<CatalogEntry> &catalog();
+
+// The name of the folder a copy keeps its saves in: its disc id, or the release's for a translation of it.
+std::string saves_id(const std::string &disc_id);
 
 struct Progress {
     std::function<void(const char *phase, double fraction)> report;

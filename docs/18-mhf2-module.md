@@ -54,7 +54,7 @@ monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compi
   camera + 8, built with lui/ori into v0, and the call patches `mh_camera_aspect_made` and `mh_camera_aspect_reset` put
   the window's shape there instead (`06-mhfu-module.md`). Freedom Unite also remakes the camera's culling planes
   (`mh_camera_aspect_culling`), whose function Freedom 2 does not have; at 2.4:1 nothing was missing at the edges in the
-  hunter's house (outdoors not checked yet). The launcher offers the setting for Freedom 2 copies.
+  hunter's house. The launcher offers the setting for Freedom 2 copies.
 - Not available: Freedom Unite's other enhancements (HUD scale, the Game section's options).
 
 ## 5. Measured (2026-12-08)
@@ -62,4 +62,5 @@ monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compi
 Both releases, in a window at 30 fps: the boot (the European one's language screen), the title, a new game's
 character creation (the name from the on-screen keyboard; the game also looks for a Freedom save to transfer), the
 first save, and the village, where the hunter moves; a saved game loads. The launcher adds both copies (the installer
-prepares their executables) and starts the game. Not tried yet: quests and online play.
+prepares their executables) and starts the game. The maintainer has played it since, with
+nothing to report.

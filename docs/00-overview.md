@@ -15,7 +15,8 @@ provides their own copy.
 
 **Modules today:** Freedom Unite (PSP, `games/mhfu`: EU, US, JP/2nd G and FUComplete), the first, and Freedom (PSP,
 `games/mhf1`: EU, US, JP/Portable and Freedom DX), playable since 0.11.0 (`16-mhf1-module.md`). Freedom 2 (PSP,
-`games/mhf2`: EU, US) is playable since 0.15.0, with widescreen and frame interpolation (`18-mhf2-module.md`). 4 Ultimate
+`games/mhf2`: EU, US) is playable since 0.15.0, with widescreen and frame interpolation (`18-mhf2-module.md`). Portable
+3rd (PSP, `games/mhp3`: Japan and Asia, also with the English patch) is playable (`20-mhp3-module.md`). 4 Ultimate
 (3DS, `games/mh4u`: EU, US, and 4G in Japan) is a preview (`15-mh4u-plan.md`).
 
 **Where it runs:** Windows and Linux (Steam Deck included), and Android as a preview since 0.16.0, with the PSP games
@@ -63,6 +64,6 @@ Phases 0 to 7 are done for Freedom Unite (as of 0.16.0, 2026-12-10); the roadmap
 5. Multiplayer (ad-hoc over the internet). Done in 0.6 (community servers), private rooms and friends in 0.8.
 6. US and JP regions. Done (0.5 and 0.7).
 7. Optional enhancements (widescreen, high resolution, 60 to 180 fps, analog camera and more). Done, more to come.
-8. More games: Freedom (0.11 and 0.12) and Freedom 2 (0.15) are playable, 4 Ultimate and 4G (3DS) are in preview (0.14 and
-   0.15). Next: 4 Ultimate out of preview, a shared engine library and Portable 3rd. Long term: other consoles (PS2 when
+8. More games: Freedom (0.11 and 0.12), Freedom 2 (0.15) and Portable 3rd are playable, 4 Ultimate and 4G (3DS) are in preview (0.14 and
+   0.15). Next: 4 Ultimate out of preview and a shared engine library. Long term: other consoles (PS2 when
    PS2Recomp matures) and progressive reimplementation of modules.

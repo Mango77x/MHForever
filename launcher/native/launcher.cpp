@@ -41,6 +41,13 @@ const std::vector<CatalogEntry> &catalog() {
     return entries;
 }
 
+std::string saves_id(const std::string &disc_id) {
+    for (const auto &e : catalog()) {
+        if (disc_id == e.disc_id && *e.saves_disc_id != '\0') return e.saves_disc_id;
+    }
+    return disc_id;
+}
+
 namespace {
 
 // Where the copy comes from, as the Library shows it; a patched edition shows its own name instead (FUComplete).
@@ -241,7 +248,9 @@ std::string code_library_name(const CatalogEntry &e) { return std::string(e.prog
 std::string game_program_name(const CatalogEntry &e) {
     if (is_3ds(e)) return std::string("mhf_3ds_play") + kProgramSuffix;
     std::string name = e.game;
-    if (*e.edition != '\0') {
+    if (*e.program_id != '\0') {
+        name = e.program_id;
+    } else if (*e.edition != '\0') {
         name += '-';
         name += e.edition;
     } else if (std::string(e.market) != "EU") {
@@ -675,7 +684,7 @@ bool looks_like_font(const fs::path &file) {
 
 bool Launcher::has_fdx_data(const std::string &disc_id) const {
     std::error_code ec;
-    const fs::path folder = install::game_saves_dir(saves_dir_, disc_id) / "PSP" / "SAVEDATA" / "FDXDAT";
+    const fs::path folder = install::game_saves_dir(saves_dir_, saves_id(disc_id)) / "PSP" / "SAVEDATA" / "FDXDAT";
     return fs::is_regular_file(folder / "EVENT.BIN", ec); // the launcher makes CONFIG.BIN itself; the event quests are the player's
 }
 
@@ -691,7 +700,7 @@ std::string Launcher::set_fdx_data(const std::string &disc_id, const fs::path &f
         }
     }
     if (source.empty()) return "No FDXDAT folder there. Choose the FDXDAT folder from your Freedom DX download.";
-    const fs::path savedata = install::game_saves_dir(saves_dir_, disc_id) / "PSP" / "SAVEDATA";
+    const fs::path savedata = install::game_saves_dir(saves_dir_, saves_id(disc_id)) / "PSP" / "SAVEDATA";
     const fs::path target = savedata / "FDXDAT";
     const fs::path staged = savedata / ".FDXDAT-incoming";
     fs::remove_all(staged, ec);
@@ -832,7 +841,7 @@ void Launcher::import_legacy_saves(const std::string &disc_id) {
     std::error_code ec;
     const fs::path old = base_ / "memstick";
     if (!fs::is_directory(old / "PSP" / "SAVEDATA", ec)) return;
-    const fs::path stick = install::game_saves_dir(saves_dir_, disc_id);
+    const fs::path stick = install::game_saves_dir(saves_dir_, saves_id(disc_id));
     if (fs::exists(stick, ec) && fs::equivalent(old, stick, ec)) return;
     const std::string source = platform::to_utf8(fs::weakly_canonical(old, ec));
     const fs::path marker = stick / ".imported";
@@ -880,7 +889,7 @@ std::optional<psp::ParamSfo> read_save_sfo(const fs::path &dir) {
 Launcher::SaveScan Launcher::scan_saves(const std::string &disc_id, const fs::path &source) {
     SaveScan scan;
     std::error_code ec;
-    const fs::path mine = install::game_saves_dir(saves_dir_, disc_id) / "PSP" / "SAVEDATA";
+    const fs::path mine = install::game_saves_dir(saves_dir_, saves_id(disc_id)) / "PSP" / "SAVEDATA";
     // The saves a copy reads are named after its game id; FUComplete reads the saves of the release its Saves setting
     // picks (its folders carry that release's id), and decrypts them with that release's key.
     std::string wanted = upper_ascii(disc_id);
@@ -943,7 +952,7 @@ Launcher::SaveScan Launcher::scan_saves(const std::string &disc_id, const fs::pa
 Launcher::SaveImport Launcher::import_saves(const std::string &disc_id, const std::vector<SaveCandidate> &chosen) {
     SaveImport result;
     std::error_code ec;
-    const fs::path game_dir = install::game_saves_dir(saves_dir_, disc_id);
+    const fs::path game_dir = install::game_saves_dir(saves_dir_, saves_id(disc_id));
     const fs::path stick = game_dir / "PSP" / "SAVEDATA";
     const fs::path staging = game_dir / ".import";
     fs::create_directories(stick, ec);
@@ -1203,6 +1212,12 @@ const CatalogEntry *identify(psp::IsoImage &image, const std::string &sfo_disc_i
                 // English-translated patches): the hash tells them apart.
                 if (install::sha1_hex(image.read_file(*marker, 0, marker->size)) != e.encrypted_executable_sha1) continue;
             }
+            // A translation that changes only the game's data: the release's own text is not there.
+            if (e.release_bytes_size != 0) {
+                if (marker->size < e.release_bytes_offset + e.release_bytes_size) continue;
+                const auto bytes = image.read_file(*marker, e.release_bytes_offset, static_cast<std::size_t>(e.release_bytes_size));
+                if (install::sha1_hex(bytes) == e.release_bytes_sha1) continue;
+            }
             return &e;
         }
     }
@@ -1297,6 +1312,7 @@ Json Launcher::state() {
         out["title"] = e->title;
         out["region"] = region_name(*e);
         out["market"] = e->market;
+        out["savesId"] = saves_id(e->disc_id); // the folder of its saves
         out["discId"] = e->disc_id;
         out["version"] = e->version;
         out["isoPath"] = g["isoPath"];
@@ -2287,7 +2303,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     launched_disc_ = entry->disc_id;
     const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
-    const fs::path stick = install::game_saves_dir(saves_dir_, entry->disc_id);
+    const fs::path stick = install::game_saves_dir(saves_dir_, saves_id(entry->disc_id));
     import_legacy_saves(entry->disc_id);
     plan.args = {"--iso", platform::to_utf8(iso), "--exe", platform::to_utf8(exe), "--memstick",
                  platform::to_utf8(stick), "--window", "--scale", num("scale"), "--name",
@@ -2464,7 +2480,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
 void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const fs::path &image, const fs::path &code, const Json &s) {
     launched_disc_ = entry.disc_id;
     const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
-    const fs::path data = install::game_saves_dir(saves_dir_, entry.disc_id);
+    const fs::path data = install::game_saves_dir(saves_dir_, saves_id(entry.disc_id));
     plan.args = {platform::to_utf8(image), "--code", platform::to_utf8(code), "--data", platform::to_utf8(data), "--scale", num("scale")};
     const std::string layout = s["screenLayout"].is_string() ? s["screenLayout"].as_string() : "top-corner";
     plan.args.push_back("--layout");

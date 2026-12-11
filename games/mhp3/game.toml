@@ -1,0 +1,6 @@
+# Game module metadata. See docs/02-architecture.md §6.
+id = "mhp3"
+platform = "psp"
+display_name = "Portable 3rd (PSP)" # descriptive only, never used as the product name
+short_title = "Portable 3rd"        # shown in the launcher library (descriptive compatibility statement)
+regions = ["ULJM05800"]

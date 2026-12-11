@@ -1,0 +1,25 @@
+# Japan and Asia. Identification data only (hashes identify a dump; they contain no game content).
+disc_id = "ULJM05800"
+disc_version = "1.02"
+market = "JP"
+languages = ["ja"]
+status = "in-development"
+
+[[accepted_dumps]]
+kind = "iso"
+size = 1207140352
+sha1 = "0680394e5bd35f428711d55cf674f42e780d00b6"
+md5 = "8e19a966356a83b8b395957671494bd8"
+
+# The encrypted executable on the disc (PSP_GAME/SYSDIR/EBOOT.BIN). The installer accepts only this file.
+[encrypted_executable]
+size = 2247664
+sha1 = "ea49dc54ec8caf36b3e345451a079f6ddd2e104f"
+
+# The prepared (plain) executable the recompiled code was generated from: the plain ELF followed by the signing
+# trailer, as the installer builds it. Identification only: never shipped, never committed.
+[dev_executable]
+size = 2247664
+sha1 = "8f17ef52dc421c30dfd2bb1acdd38c755b8f5d36"
+entry = 0x088214C8
+text_base = 0x08804000
