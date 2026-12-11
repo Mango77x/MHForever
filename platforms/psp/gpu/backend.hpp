@@ -63,9 +63,13 @@ public:
     virtual void present(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format) = 0;
 
     // For backends that show more than one picture per flip (frame interpolation): when `tick` should be called next
-    // (on the steady clock), or nothing. Called on the thread that owns the backend, between display lists.
+    // (on the steady clock), or nothing. Called on the thread that owns the backend, between display lists. `waited`: how
+    // long that thread has just had nothing to do. `tick_time`: how long the pictures drawn on the backend's own account
+    // inside a display list have taken, in total.
     [[nodiscard]] virtual std::optional<std::chrono::steady_clock::time_point> next_wakeup() const { return std::nullopt; }
     virtual void tick() {}
+    virtual void waited(std::chrono::steady_clock::duration time) { (void)time; }
+    [[nodiscard]] virtual std::chrono::steady_clock::duration tick_time() const { return {}; }
 };
 
 } // namespace mhf::psp::gpu

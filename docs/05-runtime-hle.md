@@ -373,20 +373,23 @@ one ubershader (texture functions, fog, alpha test, depth range) and fixed-funct
   and deleted four flips later). Not interpolated, and shown as before: points behind the near plane, a camera that
   turned too much (cuts), batches without a partner, flips whose render target was copied into or sampled while
   being drawn, flips at an already fast pace (< 22 ms) or after a stall (> 150 ms), and the first flip after any of
-  those. The in-between pictures are made only while the GE has no display list to run (`Backend::next_wakeup`/`tick`,
-  honoured by the GE worker), so a heavy scene shows fewer of them instead of slowing the game down. A picture goes out at
+  those. The in-between pictures are made while the GE has no display list to run (`Backend::next_wakeup`/`tick`, honoured by
+  the GE worker) and, when there is time to spare, in the middle of one (below), so a heavy scene shows fewer of them
+  instead of slowing the game down. A picture goes out at
   the next slot of 1/k of the flip interval or, if the GE was busy, as soon as it is free, and it always sits exactly
   on the slot nearest to that moment, so steady motion moves in whole shares of a flip's move; a late picture is shown
-  rather than dropped. The GE runs the game's next display list right after each flip (about 10 ms in heavy scenes)
-  and cannot make pictures meanwhile, which caps 180 fps at about 150 there; making the pictures on a thread of their
-  own is the planned fix (pausing the game's list for them made textures flicker). A flip appears (k-1)/k of a frame late:
+  rather than dropped. The GE runs the game's next display list right after each flip (10 to 20 ms in heavy scenes),
+  the time of two or three pictures at 180 fps, so some go out in the middle of it (`tick_mid_list`): between two batches,
+  without cutting the list or a batch (the first attempt, in October 2026, did, and textures flickered), and not once the
+  list draws again a render target the picture reads. `pace_mid_list` allows as many per flip as leave the drawing thread
+  idle for a moment, and fewer as soon as flips come late. The vertices are placed by up to four threads (`Crew`). A flip appears (k-1)/k of a frame late:
   17 ms at 60 fps, up to 28 ms at 180. `MHF_FPS=<n>` overrides the option, `MHF_INTERP_LOG=1` prints how often each
   case happens, the pictures put on screen per second and what a picture costs; `MHF_PROFILE=1` (Windows) samples
   where the game's thread and the drawing thread spend their time.
   `homebrew_motiontest_interpolation` checks 60, 90, 120 and 180 fps: about k pictures per flip, equal steps for shapes
   moving a fixed step per frame, and a static shape that stays put (needs pspdev; not run in the last change).
   Limits: the cost of an in-between picture grows with the geometry of the scene, so 180 fps is not sustained in the
-  heaviest areas; the output has no vsync yet, so a monitor whose refresh differs from the target may show uneven
+  heaviest areas (or with projected shadows on); the output has no vsync yet, so a monitor whose refresh differs from the target may show uneven
   pacing or tearing.
 - *Widescreen* (enhancement, off by default; `--widescreen`, the Video tab changes it while playing; 2026-11-11): in a window wider than 480:272 the game draws its 3D at the window's shape (up to 32:9; the camera hooks in `06-mhfu-module.md` §9) and a picture with 3D in it is stretched to the window. 2D drawn over such a picture is narrowed by as much, so it keeps its shape: the quest HUD toward the edge it sits at (the clock's layer to the left, the minimap and the item panel to the right, as `size_hud` places them), everything else toward the middle; what covers the whole screen (fades, backgrounds) is stretched with the picture. A narrowed draw is filtered and its texture coordinates pulled in by half a texel, as a sized HUD piece. A screen without 3D (menus, movies, loading) is shown at 480:272. The hunting horn's songs are drawn over the stretched picture, by the HUD at the left edge (top middle and the player's own spot stay around the middle). The in-game menu and the system dialogs keep 480:272. A window no wider than 480:272 and the software renderer change nothing. Name tags over hunters are 2D the game places where the head is (a weapon icon and a draw per letter): a small piece whose bottom sits on the top of a skinned 3D draw (a head or hood) is narrowed toward that draw's middle instead, and the other pieces of the same tag take the same anchor, so the tag stays over the head wherever the hunter is on screen. Debugging: `MHF_WINDOW_SIZE=2560x1080` opens the window at that size and `MHF_WINDOW_HIDDEN=1` keeps it hidden (with `MHF_GL_DUMP`, wide pictures can be checked without a wide screen).
 - *Projected shadows* (enhancement, off by default; `--projected-shadows` or `MHF_SHADOW=1` turns them on): the hunter,
