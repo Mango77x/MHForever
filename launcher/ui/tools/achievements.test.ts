@@ -39,3 +39,12 @@ test('empty summaries and filters are safe, and evaluation is repeatable', () =>
   assert.deepEqual(filterMilestones(items, 'all'), items);
   assert.deepEqual(stats, { sessions: 1, secondsPlayed: 2 });
 });
+
+test('every milestone unlocks exactly at its own threshold', () => {
+  for (const item of launcherMilestones({ sessions: 0, secondsPlayed: 0 })) {
+    const before = launcherMilestones({ [item.unit]: item.target - 1 });
+    const exact = launcherMilestones({ [item.unit]: item.target });
+    assert.equal(before.find(m => m.id === item.id)?.status, 'locked');
+    assert.equal(exact.find(m => m.id === item.id)?.status, 'unlocked');
+  }
+});

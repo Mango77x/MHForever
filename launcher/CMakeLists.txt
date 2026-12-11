@@ -262,6 +262,12 @@ endif()
 
 # ------------------------------------------------------------------ tests
 if(MHF_BUILD_TESTS)
+    # The synthetic UI tests require only Node/npm, not game data or a web view.
+    if(MHF_NPM)
+        add_test(NAME launcher_achievements COMMAND ${MHF_NPM} run test:achievements)
+        set_tests_properties(launcher_achievements PROPERTIES WORKING_DIRECTORY ${MHF_LAUNCHER_UI_DIR})
+    endif()
+
     add_executable(test_progress_session tests/test_progress_session.cpp native/json.cpp)
     target_include_directories(test_progress_session PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_progress_session PRIVATE mhf_launcher_progress)

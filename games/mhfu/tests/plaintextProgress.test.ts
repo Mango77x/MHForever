@@ -64,3 +64,27 @@ test('reject encrypted lengths, malformed character headers and unsupported copi
   assert.equal(supportsPlaintextImport({ ...game, version: '1.00' }), false);
   assert.equal(supportsPlaintextImport({ ...game, verification: 'unverified' }), false);
 });
+
+test('full bitmaps include only mapped flags and preserve all three slot boundaries', () => {
+  const bases = [0x1000, 0x6c100, 0xd7200];
+  const { buffer, v } = fixture(...bases);
+  for (const [index, base] of bases.entries()) {
+    for (let i = 0; i < 64; i++) v.setUint8(base + 0x3f88 + i, 0xff);
+    for (let i = 0; i < 6; i++) v.setUint8(base + 0x67400 + i, 0xff);
+    v.setUint16(base + 0x4248, 0xffff, true); // reserved monster ID 0
+    v.setUint16(base + 0x4248 + 89 * 2, 0xffff - index, true);
+    v.setUint32(base + 0x3fc8, 0xffffffff - index, true);
+  }
+  const rows = readPlaintextProgress(buffer);
+  assert.deepEqual(rows.map(h => h.slot), [1, 2, 3]);
+  for (const [index, row] of rows.entries()) {
+    assert.equal(row.awards.length, 48);
+    assert.equal(row.quests.length, 450);
+    assert.equal(new Set(row.quests).size, row.quests.length);
+    assert.equal(row.quests[0], 1);
+    assert.equal(row.quests.at(-1), 22006);
+    assert.equal(row.hunterRank, 9);
+    assert.deepEqual(row.monsters, [{ id: 89, kills: 0xffff - index, captures: 0, minSize: 0, maxSize: 0 }]);
+    assert.equal(row.playSeconds, 0xffffffff - index);
+  }
+});
