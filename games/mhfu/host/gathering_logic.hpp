@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -21,4 +22,42 @@ struct GatheringDecision {
     bool available = false;
 };
 GatheringDecision decide_gathering(const GatheringInput &input);
+
+// Hold to gather: while Circle stays held after a press that started gathering, carving, mining or catching bugs, the
+// game is given a new press each time that action ends, until the spot is used up or Circle is let go. The game starts
+// the action as it does for a press, with its own animation.
+struct GatheringHold {
+    bool held = false;      // Circle is held
+    bool pressed = false;   // a real press this frame (not one the hold gave)
+    bool available = false; // a target in reach that can be used now
+    bool allowed = false;   // the game takes Circle as using it, not as an attack: the weapon is sheathed
+    std::uint16_t action{}; // the hunter's action (at Pokke Farm, the action group and its step: farm_action)
+};
+// Pokke Farm starts a gathering by setting the hunter's action group (u8 at +0x298, 8 for the farm) and its step (u8 at
+// +0x299). Mining's step is 0, as standing still is, so the hold follows both.
+constexpr std::uint16_t farm_action(std::uint8_t group, std::uint8_t step) {
+    return static_cast<std::uint16_t>(group | step << 8);
+}
+class GatheringRepeat {
+public:
+    // How long the press may take to start the action, and how long the hold keeps pressing once it has ended.
+    static constexpr int kStartFrames = 30, kRetryFrames = 60;
+    // Once a frame; true when the game should see a Circle press next frame.
+    bool update(const GatheringHold &in);
+    void reset() { state_ = State::idle; }
+
+private:
+    enum class State { idle, starting, acting, repeating };
+    State state_ = State::idle;
+    std::uint16_t before_{}, action_{};
+    int frames_ = 0;
+};
+
+// Pokke Farm (the village overlay). A spot the hunter stands at is a 24-byte record with its type (u16 at +2) and its
+// id among that type (u16 at +0x16); Square uses it. The farm's state in GameSys (kFarmStateSize bytes) holds how many
+// spots of each kind are open and, for each spot, the items still to be gathered there (0 ends a list). Returns
+// std::nullopt for a type Square does not gather from (exits, ladders, fishing, the Felyne), otherwise whether the
+// spot has an item left: the game's own test before it starts gathering.
+inline constexpr std::size_t kFarmStateSize = 0x180;
+std::optional<bool> farm_spot_available(std::uint16_t type, std::uint16_t id, std::span<const std::uint8_t> farm);
 } // namespace mhf::mhfu

@@ -9,6 +9,7 @@ edition_name = "FUComplete"
 disc_version = "1.01"
 market = "JP"
 languages = ["en"]
+steamgriddb_id = 5496601
 status = "in-development"
 
 # No accepted dumps: the patched image depends on the Japanese edition it came from and on the patcher's options. The

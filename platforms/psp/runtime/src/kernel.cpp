@@ -47,7 +47,11 @@ void precise_sleep(std::uint64_t us) {
         }
     }
 #else
+#if defined(__ANDROID__)
+    constexpr std::uint64_t spin_us = 0; // a phone's battery is worth more than the tens of microseconds it wakes late
+#else
     constexpr std::uint64_t spin_us = 300; // nanosleep wakes within tens of microseconds
+#endif
     if (us > spin_us) std::this_thread::sleep_for(std::chrono::microseconds(us - spin_us));
 #endif
     while (std::chrono::steady_clock::now() < deadline) std::this_thread::yield();

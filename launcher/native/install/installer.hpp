@@ -15,6 +15,7 @@ namespace mhf::launcher::install {
 struct InstallOptions {
     bool prepare_executable = true; // false when a usable executable is already known (developer builds)
     bool copy_image = false;        // keep a copy of the image in the data directory instead of using it in place
+    bool move_image = false;        // with copy_image: the image is a copy already (Android's picker), moved instead
 };
 
 enum class InstallError {

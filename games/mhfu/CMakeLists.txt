@@ -2,8 +2,8 @@
 find_package(Threads REQUIRED)
 
 # Game file-system helpers for local assets and developer tools (DATA.BIN container, overlay headers).
-add_library(mhf_mhfu_data STATIC tools/data_bin.cpp)
-target_include_directories(mhf_mhfu_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+add_library(mhf_mhfu_data STATIC tools/data_bin.cpp wiki/wiki_extract.cpp)
+target_include_directories(mhf_mhfu_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools ${CMAKE_CURRENT_SOURCE_DIR}/wiki)
 mhf_target_warnings(mhf_mhfu_data)
 
 # Developer-only: extracts code overlays from the developer's own ISO (docs/04-recompiler.md §4).
@@ -43,12 +43,17 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_mhfu_progress_publisher)
     add_test(NAME mhfu_progress_publisher COMMAND test_mhfu_progress_publisher)
 
-    # The runtime scenarios need region metadata, not a recompiled executable or an ISO.
+    # The runtime scenarios need region metadata, not a recompiled executable or an ISO. It is made by a program that
+    # runs during the build, so not when building for another system (Android).
     add_executable(mhfu_test_region_data tests/prepare_region_data.cpp)
     target_link_libraries(mhfu_test_region_data PRIVATE mhf_psp_recomp)
     mhf_target_warnings(mhfu_test_region_data)
     file(GLOB gathering_region_maps CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/regions/*/symbols.toml)
-    foreach(disc ULES01213 ULUS10391 ULJM05500 ULJM05500-FUC unmapped)
+    set(gathering_test_discs ULES01213 ULUS10391 ULJM05500 ULJM05500-FUC unmapped)
+    if(CMAKE_CROSSCOMPILING)
+        set(gathering_test_discs "")
+    endif()
+    foreach(disc IN LISTS gathering_test_discs)
         set(test_region ${disc})
         if(disc STREQUAL "unmapped")
             set(test_region ULES01213)
@@ -80,6 +85,15 @@ if(MHF_BUILD_TESTS)
     target_include_directories(test_mhfu_gathering PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
     mhf_target_warnings(test_mhfu_gathering)
     add_test(NAME mhfu_gathering COMMAND test_mhfu_gathering)
+    add_executable(test_mhfu_sharpness tests/test_sharpness.cpp host/sharpness_logic.cpp)
+    target_include_directories(test_mhfu_sharpness PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_mhfu_sharpness)
+    add_test(NAME mhfu_sharpness COMMAND test_mhfu_sharpness)
+    add_executable(test_mhfu_wiki tests/test_wiki.cpp)
+    target_include_directories(test_mhfu_wiki PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mhfu_wiki PRIVATE mhf_mhfu_data)
+    mhf_target_warnings(test_mhfu_wiki)
+    add_test(NAME mhfu_wiki COMMAND test_mhfu_wiki)
     add_executable(test_mhfu_data_bin tests/test_data_bin.cpp)
     target_include_directories(test_mhfu_data_bin PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_mhfu_data_bin PRIVATE mhf_mhfu_data)
@@ -122,8 +136,8 @@ if(MHF_MHFU_GENERATED)
     else()
         target_compile_options(mhfu_generated PRIVATE -w -O1)
     endif()
-    add_executable(mhfu host/main.cpp host/horn_songs.cpp host/gathering.cpp host/gathering_logic.cpp host/gathering_art.cpp
-        host/gathering_game_art.cpp host/hunter_progress.cpp host/hunter_progress_wire.cpp host/progress_publisher.cpp)
+    mhf_add_game_program(mhfu host/main.cpp host/horn_songs.cpp host/gathering.cpp host/gathering_logic.cpp host/gathering_art.cpp
+        host/gathering_game_art.cpp host/sharpness.cpp host/sharpness_logic.cpp host/hunter_progress.cpp host/hunter_progress_wire.cpp host/progress_publisher.cpp)
     # One program per region; the launcher picks it by the disc (launcher.cpp, game_program_name).
     set(MHF_MHFU_PROGRAM_NAME "mhfu" CACHE STRING "File name of the Freedom Unite program: mhfu (EU), mhfu-us (NA), mhfu-jp (JP) or mhfu-fuc (FUComplete)")
     set_target_properties(mhfu PROPERTIES OUTPUT_NAME ${MHF_MHFU_PROGRAM_NAME})

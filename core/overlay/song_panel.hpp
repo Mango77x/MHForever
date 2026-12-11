@@ -59,6 +59,21 @@ struct HintSprite {
     bool operator==(const HintSprite &) const = default;
 };
 
+// How much of the weapon's current sharpness colour is left, drawn over the game's own sharpness gauge: the part of the
+// blade worn away is darkened, from the tip. The blade's rectangle is where the game draws it with the HUD at full size,
+// in units of the 480x272 canvas (the frontend follows the HUD's size).
+struct SharpnessGauge {
+    float x1{}, y1{}, x2{}, y2{};
+    bool tip_right = true; // the blade's tip is at x2 (else at x1)
+    float left = 1.0f;     // 0..1
+    // A curved blade: where each of `rows` equal rows from y1 to y2 ends on the tip's side, so that the darkening follows
+    // its outline instead of the rectangle (0 rows: the rectangle). What is worn is still measured along x1..x2.
+    static constexpr std::size_t kMaxRows = 8;
+    std::array<float, kMaxRows> row_ends{};
+    std::size_t rows = 0;
+    bool operator==(const SharpnessGauge &) const = default;
+};
+
 struct SongPanel {
     struct Note {
         float r = 1.0f, g = 1.0f, b = 1.0f;
@@ -75,6 +90,7 @@ struct SongPanel {
     std::vector<HintSprite> hint_sprites;
     std::string hint; // optional game-provided action prompt, independent of the songs
     std::vector<Song> songs;
+    std::optional<SharpnessGauge> sharpness; // independent of the songs too
     bool operator==(const SongPanel &) const = default;
 };
 

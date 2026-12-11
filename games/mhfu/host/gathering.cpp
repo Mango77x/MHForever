@@ -16,10 +16,17 @@ constexpr std::uint32_t kGameSysPlayerSlot = 0x28, kGameSysMenu = 0x10;
 constexpr std::uint32_t kPlayerManagerPlayers = 0x0C, kPlayerSlots = 6;
 constexpr std::uint32_t kCockpitMenu = 0x604, kCockpitWindow = 0x52F;
 constexpr std::uint32_t kPlayerPosition = 0x200, kPlayerArea = 0x29A, kPlayerReady = 0x325;
-constexpr std::uint32_t kPlayerAction = 0x299, kPlayerSelectedItem = 0x648;
+constexpr std::uint32_t kPlayerActionGroup = 0x298, kPlayerAction = 0x299, kPlayerSelectedItem = 0x648;
+constexpr std::uint32_t kPlayerStance = 0x410; // u8: kWeaponDrawn while the weapon is out (the game's own test before Circle uses a spot)
+constexpr std::uint8_t kWeaponDrawn = 0x08;
 constexpr std::uint32_t kNodeId = 16, kNodeRemaining = 18, kNodeType = 20;
 constexpr std::uint32_t kDynamicNodes = 20, kDynamicNodeSize = 32, kStaticNodeSize = 24;
-constexpr std::uint32_t kInventorySlots = 25, kCircle = 0x2000;
+constexpr std::uint32_t kInventorySlots = 25, kCircle = 0x2000, kSquare = 0x8000;
+// Pokke Farm (found 2026-12-07 with PPSSPP's debugger, at the farm).
+constexpr std::uint32_t kGameSysFarm = 0x6A238;  // the farm's state (farm_spot_available)
+constexpr std::uint32_t kPlayerFarmSpot = 0x554; // the farm spot (or exit) the hunter stands at, 0 none
+constexpr std::uint32_t kFarmSpotSize = 24, kFarmSpotType = 2, kFarmSpotId = 0x16;
+constexpr std::uint32_t kFarmControlMode = 0, kFarmControlBusy = 0x1A; // both 0 while Square is taken
 constexpr std::uint8_t kMiningAction = 0x51, kBugAction = 0x52;
 constexpr std::uint64_t kHintLifetimeUs = 150'000;
 
@@ -119,6 +126,15 @@ void Gathering::update(psp::Runtime &rt, psp::Context &ctx) {
     const bool circle = (psp::controller_state(rt).buttons & kCircle) != 0;
     const bool pressed = circle && !held_;
     held_ = circle;
+    give_press_ = false;
+    // The hold follows every frame the target is looked at; any other frame (a menu, a scene, away from a quest) ends it.
+    struct HoldEnd {
+        GatheringRepeat &repeat;
+        bool fed = false;
+        ~HoldEnd() {
+            if (!fed) repeat.reset();
+        }
+    } hold_end{repeat_};
     hint_.clear();
     updated_ = rt.now_us();
     if constexpr (region::mh_gathering_probe && region::mh_gathering_interact && region::mh_inventory_slot &&
@@ -156,12 +172,15 @@ void Gathering::update(psp::Runtime &rt, psp::Context &ctx) {
                 selection_.reset();
             }
         }
-        if (!indicators && !automatic_tools) return;
+        if (!indicators && !automatic_tools && !hold_to_gather) return;
         if ((input_blocked && input_blocked()) || psp::current_dialog(rt).kind != psp::DialogView::Kind::None) return;
         const auto cockpit = m.load32(*region::mh_cockpit);
-        if (!m.contains(cockpit, 0x605) || m.load8(sys + kGameSysMenu) != 0 || m.load8(cockpit + kCockpitMenu) != 0 ||
-            m.load8(cockpit + kCockpitWindow) != 0)
+        if (!m.contains(cockpit, 0x605) || m.load8(sys + kGameSysMenu) != 0 || m.load8(cockpit + kCockpitMenu) != 0)
             return;
+        // A message ("... obtained") or an action that is not over pauses the hold rather than ending it: between two
+        // carves or two strikes of the pickaxe the hunter passes through both, for longer or shorter.
+        hold_end.fed = true;
+        if (m.load8(cockpit + kCockpitWindow) != 0) return;
         if (m.load8(player + kPlayerReady) > 1) return;
         if (!scratch_) {
             const auto block = rt.allocate_kernel_block("gathering-query", 16);
@@ -188,6 +207,14 @@ void Gathering::update(psp::Runtime &rt, psp::Context &ctx) {
         for (std::uint32_t i = 0; i < kInventorySlots; ++i)
             items[i] = {m.load16(bag + 4u * i), m.load16(bag + 4u * i + 2)};
         const auto decision = decide_gathering({index, type, items, remaining == 0, carving});
+        // Holding Circle: a new press each time the action the last one started has ended. With automatic tools the
+        // pickaxe or bug net is chosen for it as for a real press (below); anything else is a press for the game.
+        bool repeat = false;
+        if (hold_to_gather) {
+            const bool sheathed = (m.load8(player + kPlayerStance) & kWeaponDrawn) == 0;
+            repeat = repeat_.update({circle, pressed, decision.available, sheathed, m.load8(player + kPlayerAction)});
+            give_press_ = repeat && !(automatic_tools && decision.tool_slot);
+        }
         visual_active_ = decision.kind != GatheringKind::none;
         kind_ = decision.kind;
         unavailable_ = !decision.available;
@@ -214,7 +241,7 @@ void Gathering::update(psp::Runtime &rt, psp::Context &ctx) {
             } else if (!hint_.empty())
                 hint_ = "○  " + hint_;
         }
-        if (!automatic_tools || !pressed || !decision.tool_slot || !decision.available) return;
+        if (!automatic_tools || !(pressed || repeat) || !decision.tool_slot || !decision.available) return;
         const auto action = m.load8(player + kPlayerAction);
         if (action == kMiningAction || action == kBugAction) return;
         const auto previous_slot = m.load16(player + kPlayerSelectedItem);
@@ -235,6 +262,65 @@ void Gathering::update(psp::Runtime &rt, psp::Context &ctx) {
             selection_ = Selection{player, previous_slot, *decision.tool_slot, expected_action};
     }
 }
+void Gathering::pad_updated(psp::Runtime &rt) {
+    std::uint32_t press = give_press_ ? kCircle : 0;
+    give_press_ = false; // one press for one frame; update() asks again while the hold needs it
+    press |= farm_press(rt);
+    if (!press) return;
+    if constexpr (region::mh_pad_pressed) {
+        auto &m = rt.memory();
+        if (m.contains(*region::mh_pad_pressed, 4))
+            m.store32(*region::mh_pad_pressed, m.load32(*region::mh_pad_pressed) | press);
+    }
+}
+
+// Pokke Farm: Square at a spot gathers one item; holding Square presses it again each time the hunter is done, until
+// the spot has nothing left. Runs right after the game has read the pad, so a press goes into this very frame.
+std::uint32_t Gathering::farm_press(psp::Runtime &rt) {
+    struct HoldEnd {
+        GatheringRepeat &repeat;
+        bool fed = false;
+        ~HoldEnd() {
+            if (!fed) repeat.reset();
+        }
+    } hold_end{farm_repeat_};
+    const bool square = (psp::controller_state(rt).buttons & kSquare) != 0;
+    const bool pressed = square && !farm_held_;
+    farm_held_ = square;
+    if constexpr (region::mh_farm_control && region::mh_game_sys && region::mh_player_manager) {
+        if (!hold_to_gather || !square) return 0;
+        const auto *overlay = rt.active_overlay_at(*region::mh_farm_control);
+        if (!overlay || !std::string_view(overlay->name).ends_with("_ovl_lobby_task")) return 0;
+        if ((input_blocked && input_blocked()) || psp::current_dialog(rt).kind != psp::DialogView::Kind::None) return 0;
+        auto &m = rt.memory();
+        const auto sys = m.load32(*region::mh_game_sys), manager = m.load32(*region::mh_player_manager);
+        const auto control = m.load32(*region::mh_farm_control);
+        if (!m.contains(sys, kGameSysFarm + kFarmStateSize) || !m.contains(manager, 0x24) ||
+            !m.contains(control, kFarmControlBusy + 2))
+            return 0;
+        const auto slot = m.load8(sys + kGameSysPlayerSlot);
+        if (slot >= kPlayerSlots) return 0;
+        const auto player = m.load32(manager + kPlayerManagerPlayers + slot * 4u);
+        if (!m.contains(player, kPlayerFarmSpot + 4)) return 0;
+        const auto spot = m.load32(player + kPlayerFarmSpot);
+        if (!m.contains(spot, kFarmSpotSize)) return 0;
+        std::array<std::uint8_t, kFarmStateSize> farm{};
+        for (std::size_t i = 0; i < farm.size(); ++i) farm[i] = m.load8(sys + kGameSysFarm + static_cast<std::uint32_t>(i));
+        const auto available =
+            farm_spot_available(m.load16(spot + kFarmSpotType), m.load16(spot + kFarmSpotId), farm);
+        if (!available) return 0;
+        hold_end.fed = true;
+        // The game takes Square only while the village is free (no gathering under way, no menu or message).
+        const bool free = m.load32(control + kFarmControlMode) == 0 && m.load16(control + kFarmControlBusy) == 0;
+        const bool repeat = farm_repeat_.update(
+            {square, pressed, *available, true, farm_action(m.load8(player + kPlayerActionGroup), m.load8(player + kPlayerAction))});
+        return repeat && free ? kSquare : 0;
+    } else {
+        (void)pressed;
+        return 0;
+    }
+}
+
 std::string Gathering::hint(psp::Runtime &rt) const {
     return indicators && rt.now_us() - updated_ < kHintLifetimeUs ? hint_ : std::string{};
 }

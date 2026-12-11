@@ -2,8 +2,9 @@ MHForever @VERSION@
 An unofficial Monster Hunter recompilation project
 ===================================================
 
-MHForever lets you play Monster Hunter Freedom Unite (PSP) natively on your PC.
-It is NOT affiliated with, endorsed by or sponsored by Capcom or Sony.
+MHForever lets you play classic Monster Hunter games natively on your PC: Freedom Unite, Freedom and
+Freedom 2 (PSP), and 4 Ultimate and 4G (3DS) as a preview.
+It is NOT affiliated with, endorsed by or sponsored by Capcom, Sony or Nintendo.
 It contains none of the game's assets (no disc image, graphics, audio or text): you need your own copy
 of the game.
 
@@ -11,13 +12,19 @@ of the game.
 What you need
 -------------
 * Windows 10 or 11, 64-bit.
-* A plain (uncompressed) .iso image of your own copy of Monster Hunter Freedom Unite,
+* Your own copy of one of the games:
+  Monster Hunter Freedom Unite: a plain (uncompressed) .iso image of the
   European (disc ID ULES01213) or North American (disc ID ULUS10391) release, or of Monster Hunter Portable 2nd G,
   the Japanese release (disc ID ULJM05500), version 1.01. A Japanese image patched with FUComplete's own tool
   (v1.4.0, https://fucomplete.github.io) works too, as its own copy.
   Monster Hunter Freedom plays too: the European (ULES00318), North American (ULUS10084) and
   Japanese (Monster Hunter Portable, ULJM05066) releases, and each of them patched with Freedom DX
   (v1.8.6, https://github.com/SilverJolteon/FreedomDX) as its own copy.
+  Monster Hunter Freedom 2 plays too: the European (ULES00851) and North American (ULUS10266) releases.
+  Monster Hunter 4 Ultimate (3DS) is a preview: a decrypted, untrimmed .cci (or .3ds) image of your own
+  European (CTR-P-BFGP) or North American (CTR-P-BFGE) cartridge, version 1.0 only (not with the 1.1 update
+  installed). Monster Hunter 4G, the Japanese release, plays the same way from its second print (CTR-P-BFGJ, Rev 1).
+  The preview is offline only, and many things still need checking: reports are very welcome.
   CSO/ZSO compressed images are not supported. You can add several: choose which one to play in the Library.
 * A controller is optional. Gamepads work out of the box (tested with a PS5 DualSense).
   Keyboard: arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle,
@@ -30,8 +37,8 @@ What you need
 How to play
 -----------
 1. Unzip this folder anywhere you can write to (not "Program Files").
-2. Open MHForever.exe. (Keep the .dll files next to mhfu.exe: the game needs them.)
-3. Add your .iso. The launcher checks your copy and prepares what it needs from it.
+2. Open MHForever.exe. (Keep the app folder next to it: the games and what they need are in there.)
+3. Add your copy (.iso or .cci). The launcher checks your copy and prepares what it needs from it.
    In Settings you can choose to keep a copy of the image in MHForever's own folder.
 4. Press Play.
 
@@ -51,18 +58,21 @@ a game from the launcher deletes only its prepared data (never your original .is
 
 Windows may warn you
 --------------------
-MHForever.exe and mhfu.exe are not digitally signed. Windows SmartScreen can show
+MHForever.exe and the game programs are not digitally signed. Windows SmartScreen can show
 "Windows protected your PC": choose "More info" and then "Run anyway". The launcher
 also needs the Microsoft Edge WebView2 runtime, which Windows 10/11 normally includes.
 
 
 Status
 ------
-Early release. Freedom Unite runs at 30 fps, as on the original console. Game settings also
-offers 60 to 180 fps (any multiple of 30): the game still runs at 30 and the extra pictures
+Early software: expect rough edges. The PSP games run at 30 fps, as on the original console. Game settings
+also offers 60 to 180 fps (any multiple of 30): the game still runs at 30 and the extra pictures
 are drawn in between, so it is experimental and heavy scenes may not hold the highest rates.
-Online play (experimental): in the launcher, Settings > Online, pick a server. They are the PSP ad hoc
-servers PPSSPP uses, so you meet other MHForever players and PPSSPP players in the game's own
+Game settings has many more options, most of them off until you turn them on: widescreen, projected shadows,
+another text font and, in Freedom Unite, hold to gather, a sharpness gauge, the analog and mouse cameras...
+Freedom Unite also has a wiki of its items, weapons, armor, monsters and quests, read from your own copy.
+Online play (experimental; Freedom Unite and Freedom): in the launcher, Settings > Online, pick a server.
+They are the PSP ad hoc servers PPSSPP uses, so you meet other MHForever players and PPSSPP players in the game's own
 Gathering Hall and hunt together. Offline is the default: then nothing is contacted. The server
 shows your name and your game on its public status page; in their usual mode,
 servers do not show your address to other players.
@@ -81,11 +91,12 @@ HD textures: texture packs made for PPSSPP, such as KHD, work too. Download one,
 folder in Game settings > Texture pack: the launcher shows what it holds for your release, then copies it into
 MHForever's folder or uses it where it is. Escape > Video turns it off and on while you play.
 
-Rooms and friends are new: tell us how they work for you on Discord, https://discord.gg/6xrxY2buDf
+Help, reports and news: Discord, https://discord.gg/6xrxY2buDf
 
 
 Source code and licenses
 ------------------------
-MHForever is free software, GPL-3.0-or-later: see LICENSE.
+MHForever is free software, GPL-3.0-or-later: see app\LICENSE.
 Source code of MHForever and bug reports: https://github.com/Mango77x/MHForever
-Third-party components and their licenses: THIRD_PARTY.md and the licenses folder.
+Third-party components and their licenses: THIRD_PARTY.md and the licenses folder, in the app folder.
+If the game closes right away, its log is app\game.log (the launcher shows its last lines).

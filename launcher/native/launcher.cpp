@@ -1,5 +1,6 @@
 #include "launcher.hpp"
 
+#include "ctr_image.hpp"
 #include "fdx_config.hpp"
 #include "fuc_config.hpp"
 #include "hash.hpp"
@@ -19,12 +20,15 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace mhf::launcher {
 
@@ -154,23 +158,25 @@ fs::path art_file(const fs::path &data_dir, const std::string &disc_id, const st
     return data_dir / "art" / (disc_id + "-" + kind + extension);
 }
 
-// Writes the player's picture next to launcher.json, so the settings and the UI state stay small.
-bool write_art_file(const fs::path &data_dir, const std::string &disc_id, const std::string &kind,
-                    const std::string &data_url) {
-    const auto extension = image_extension(data_url);
-    if (!extension) return false;
-    const auto comma = data_url.find(',');
-    if (comma == std::string::npos) return false;
-    const auto bytes = base64_decode(std::string_view(data_url).substr(comma + 1));
-    if (!bytes || bytes->empty()) return false;
+bool has_art_file(const fs::path &data_dir, const std::string &disc_id, const std::string &kind) {
+    std::error_code ec;
+    return fs::is_regular_file(art_file(data_dir, disc_id, kind, ".jpg"), ec) ||
+           fs::is_regular_file(art_file(data_dir, disc_id, kind, ".png"), ec);
+}
+
+// Writes raw validated PNG/JPEG bytes next to launcher.json atomically and removes any old opposite-extension file.
+bool write_art_bytes(const fs::path &data_dir, const std::string &disc_id, const std::string &kind,
+                     const std::vector<std::uint8_t> &bytes, bool is_png) {
+    if (bytes.empty() || bytes.size() > steamgriddb::kMaxArtBytes) return false;
     std::error_code ec;
     fs::create_directories(data_dir / "art", ec);
     if (ec) return false;
-    const fs::path path = art_file(data_dir, disc_id, kind, *extension);
+    const std::string extension = is_png ? ".png" : ".jpg";
+    const fs::path path = art_file(data_dir, disc_id, kind, extension);
     const fs::path tmp = path.string() + ".tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char *>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
+        out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         out.close();
         if (!out) {
             fs::remove(tmp, ec);
@@ -182,8 +188,20 @@ bool write_art_file(const fs::path &data_dir, const std::string &disc_id, const 
     std::error_code remove_ec;
     fs::remove(tmp, remove_ec);
     if (copy_ec) return false;
-    fs::remove(art_file(data_dir, disc_id, kind, *extension == ".png" ? ".jpg" : ".png"), remove_ec);
+    fs::remove(art_file(data_dir, disc_id, kind, is_png ? ".jpg" : ".png"), remove_ec);
     return true;
+}
+
+// Writes the player's picture next to launcher.json, so the settings and the UI state stay small.
+bool write_art_file(const fs::path &data_dir, const std::string &disc_id, const std::string &kind,
+                    const std::string &data_url) {
+    const auto extension = image_extension(data_url);
+    if (!extension) return false;
+    const auto comma = data_url.find(',');
+    if (comma == std::string::npos) return false;
+    const auto bytes = base64_decode(std::string_view(data_url).substr(comma + 1));
+    if (!bytes || bytes->empty()) return false;
+    return write_art_bytes(data_dir, disc_id, kind, *bytes, *extension == ".png");
 }
 
 void remove_art_files(const fs::path &data_dir, const std::string &disc_id, const std::string &kind) {
@@ -198,9 +216,30 @@ constexpr const char *kProgramSuffix = ".exe";
 constexpr const char *kProgramSuffix = "";
 #endif
 
+#if defined(__ANDROID__)
+// Android gives the launcher a file the player picked only while it holds it open (/proc/self/fd/N), so the image is
+// always copied into the data folder.
+constexpr bool kAlwaysCopyImage = true;
+#else
+constexpr bool kAlwaysCopyImage = false;
+#endif
+
+#if defined(_WIN32)
+constexpr const char *kLibrarySuffix = ".dll";
+#else
+constexpr const char *kLibrarySuffix = ".so";
+#endif
+
+bool is_3ds(const CatalogEntry &e) { return std::string_view(e.platform) == "3ds"; }
+
+// The file name of a 3DS title's recompiled code: its title id, as the code generator names it (0004000000126100.dll).
+std::string code_library_name(const CatalogEntry &e) { return std::string(e.program_id) + kLibrarySuffix; }
+
 // One program per region: the recompiled code is the game's own, so it differs between releases. The European one keeps
-// the plain name (mhfu), the others add the market (mhfu-us) or their edition (mhfu-fuc).
+// the plain name (mhfu), the others add the market (mhfu-us) or their edition (mhfu-fuc). The 3DS games share one
+// program, the 3DS runtime, which loads each title's code as a library.
 std::string game_program_name(const CatalogEntry &e) {
+    if (is_3ds(e)) return std::string("mhf_3ds_play") + kProgramSuffix;
     std::string name = e.game;
     if (*e.edition != '\0') {
         name += '-';
@@ -209,7 +248,11 @@ std::string game_program_name(const CatalogEntry &e) {
         name += '-';
         for (const char c : std::string(e.market)) name += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
+#if defined(__ANDROID__)
+    return "lib" + name + ".so"; // a library of the app (mhfu_add_game_program), which the app starts
+#else
     return name + kProgramSuffix;
+#endif
 }
 
 constexpr const char *kAnyGame = ""; // chosen_copy: whichever game the chosen copy is of
@@ -238,9 +281,18 @@ const Json *chosen_copy(const Json &data, const std::string &game_id, const Cata
     return first;
 }
 
+Json no_stats() {
+    Json stats;
+    stats["secondsPlayed"] = 0;
+    stats["sessions"] = 0;
+    stats["lastPlayed"] = nullptr;
+    return stats;
+}
+
 // The launcher's own settings: everything else is kept per copy of a game.
 bool is_launcher_setting(const std::string &key) {
-    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" || key == "adhocServer" ||
+    return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" ||
+           key == "steamGridDbApiKey" || key == "autoFetchArtwork" || key == "adhocServer" ||
            key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "friendRelays";
 }
 
@@ -289,27 +341,43 @@ Json default_settings() {
     s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
+    s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
+    s["cornerSize"] = 100; // 3DS: the small screen and the quest HUD's panels, in percent, 50..150 in steps of 10
+    s["integerScale"] = false;    // 3DS: the screens at whole multiples of the console's size
+    s["screenFilter"] = "smooth"; // 3DS: the screens fitted to the window smoothed, or "sharp" (the nearest pixel)
+    s["controlsHintSeen"] = false; // 4U: the kick and target camera notice was shown once; the game's Controls list them
     s["widescreen"] = false; // the 3D fills a window wider than the PSP's screen (the in-game menu changes it too)
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
+    s["sharpnessGauge"] = false; // how much of the sharpness colour is left, shown on the blade
     s["smithyBrowse"] = false; // the smithy's lists scroll with the R (materials) or Info panel open
     s["smithyLayout"] = false; // and with Info open, Info on the left, the list and its materials on the right
+#if defined(__ANDROID__)
+    s["widescreen"] = true; // a phone's screen is wider than the PSP's
+    s["analogCamera"] = true; // and a drag on it turns the camera
+    s["mouseCamera"] = true;
+#else
     s["analogCamera"] = false; // the right stick turns and tilts the camera by how far it is pushed
+    s["mouseCamera"] = false;     // with the analog camera: the mouse turns and tilts it too
+#endif
     s["analogCameraTurnSpeed"] = 100; // and how fast, in percent of a full push: 50..200 in steps of 10
     s["analogCameraTiltSpeed"] = 100;
-    s["mouseCamera"] = false;     // with the analog camera: the mouse turns and tilts it too
     s["mouseCameraSpeed"] = 100;  // its sensitivity in percent: 25..300 in steps of 25
     s["gatheringAssistance"] = false; // nearby indicators and automatic pickaxe/bug-net selection
+    s["holdToGather"] = false; // holding Circle keeps gathering until the spot is used up
     s["skipIntro"] = false; // start at the title screen, without the start-up logos and the opening movie
     s["hornSongs"] = false; // the hunting horn's songs over the quest HUD
     s["hornSongsPlace"] = "next-to-sheet"; // and where: a place's name, or "custom:X,Y" (overlay/song_panel.hpp)
     s["copyImage"] = false; // keep a copy of the disc image in the data directory
     s["useCustomArt"] = true; // show the cover and banner the player uploaded for each game; off keeps the drawn scenery
     s["showGameIcon"] = true; // show the small ICON0 badge on Library cards; off hides it for a cleaner picture
+    s["steamGridDbApiKey"] = ""; // optional personal SteamGridDB API key, stored locally only
+    s["autoFetchArtwork"] = true; // download missing covers/banners from SteamGridDB when a copy is added (if key is set)
     s["shareFriendLocation"] = true; // existing players share their server and room through friend presence
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
+    s["volume"] = 100; // 3DS: the whole sound, music and effects together (the 3DS runtime mixes them as the console does)
     // The language the game speaks and reads: empty keeps the game's own language screen at every start, and one of
     // the languages of the disc makes the game start in it (the game's screen is answered, see `--language` in
     // docs/06-mhfu-module.md). The regional releases offer their own set, so anything else is ignored.
@@ -1045,12 +1113,15 @@ void Launcher::load() {
             changed = true;
         }
     }
-    if (!data_["stats"].is_object()) {
-        Json stats;
-        stats["secondsPlayed"] = 0;
-        stats["sessions"] = 0;
-        stats["lastPlayed"] = nullptr;
-        data_["stats"] = stats;
+    if (!data_["stats"].is_object()) data_["stats"] = no_stats();
+    if (!data_["gameStats"].is_object()) {
+        // Only the total of every game was kept before. With one copy in the library it is that copy's; with several it
+        // cannot be told apart, and stays as the total alone.
+        data_["gameStats"] = Json(Json::Object{});
+        const auto &games = data_["games"].as_array();
+        const std::string only = games.size() == 1 ? games[0]["discId"].as_string() : std::string();
+        if (!only.empty() && data_["stats"]["sessions"].as_number() > 0) data_["gameStats"][only] = data_["stats"];
+        changed = true;
     }
     if (changed) save();
 }
@@ -1141,8 +1212,33 @@ const CatalogEntry *identify(psp::IsoImage &image, const std::string &sfo_disc_i
 
 } // namespace
 
+fs::path Launcher::programs_dir() const {
+    std::error_code ec;
+    const fs::path app = base_ / platform::kAppDir;
+    return fs::is_directory(app, ec) ? app : base_;
+}
+
 fs::path Launcher::find_executable(const CatalogEntry &entry) {
     std::vector<fs::path> candidates;
+    if (is_3ds(entry)) {
+        // The title's recompiled code: where the player located it, in the release's code/ folder, next to the launcher,
+        // or next to the cartridge.
+        const std::string configured = data_["codeLibraries"][entry.disc_id].as_string();
+        if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
+        const std::string name = code_library_name(entry);
+        candidates.push_back(programs_dir() / "code" / name);
+        candidates.push_back(base_ / name);
+        candidates.push_back(base_ / "code" / name);
+        candidates.push_back(install::game_dir(data_dir_, entry.disc_id) / name);
+        for (const auto &g : data_["games"].as_array()) {
+            if (g["discId"].as_string() == entry.disc_id) candidates.push_back(platform::from_utf8(g["isoPath"].as_string()).parent_path() / name);
+        }
+        for (const auto &c : candidates) {
+            std::error_code ec;
+            if (fs::is_regular_file(c, ec)) return fs::weakly_canonical(c, ec);
+        }
+        return {};
+    }
     const std::string configured = data_["executablePath"].as_string();
     if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
     candidates.push_back(install::executable_path(data_dir_, entry.disc_id)); // prepared by the installer
@@ -1171,6 +1267,8 @@ Json Launcher::state() {
     s["version"] = MHF_VERSION_STRING;
 #if defined(_WIN32)
     s["platform"] = "windows";
+#elif defined(__ANDROID__)
+    s["platform"] = "android";
 #else
     s["platform"] = "linux";
 #endif
@@ -1214,6 +1312,9 @@ Json Launcher::state() {
                            fs::is_regular_file(art_file(data_dir_, disc, "banner", ".png"), art_ec);
         out["bannerVersion"] = g["bannerVersion"].as_number();
         out["supported"] = std::string(e->status) != "planned";
+        out["platform"] = e->platform;
+        const Json &played = std::as_const(data_)["gameStats"][disc];
+        out["stats"] = played.is_object() ? played : no_stats();
         games.array().push_back(out);
     }
     s["games"] = games;
@@ -1231,7 +1332,7 @@ Json Launcher::state() {
 void Launcher::import_game_controls() {
     std::error_code ec;
     if (!fs::is_regular_file(controls_file(), ec)) return;
-    Json keys, pad, room, server, music, sfx, song_place, options;
+    Json keys, pad, room, server, music, sfx, volume, song_place, options;
     {
         std::ifstream in(controls_file());
         for (std::string line; std::getline(in, line);) {
@@ -1248,24 +1349,25 @@ void Launcher::import_game_controls() {
                 room = text;
             } else if (name == "server") { // and the server
                 server = text;
-            } else if (name == "music-volume" || name == "sfx-volume") { // the sliders of the game's Audio tab
+            } else if (name == "music-volume" || name == "sfx-volume" || name == "volume") { // the sliders of the game's Audio tab
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-                if (error == std::errc{} && end == text.data() + text.size()) (name == "music-volume" ? music : sfx) = value;
+                if (error == std::errc{} && end == text.data() + text.size()) (name == "music-volume" ? music : name == "sfx-volume" ? sfx : volume) = value;
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
-                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "trueWeaponValues", "fastSupplyBox", "analogCamera",
+                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "analogCamera",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
-                                                                    "shadowDarkness", "widescreen"};
+                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize",
+                                                                    "integerScale", "screenFilter", "controlsHintSeen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
                 if (text == "true" || text == "false") options[setting] = text == "true";
-                else if (setting == "textureFilter") options[setting] = text;
+                else if (setting == "textureFilter" || setting == "screenLayout" || setting == "screenFilter") options[setting] = text;
                 else if (error == std::errc{} && end == text.data() + text.size()) options[setting] = value;
             } else if (name == "horn-songs-place") { // where the game's Video tab put the hunting horn's songs (or dragged them)
                 song_place = text;
@@ -1284,6 +1386,7 @@ void Launcher::import_game_controls() {
     if (server.is_string() && !server.as_string().empty()) partial["adhocServer"] = server; // the game never turns online play off
     if (music.is_number()) partial["musicVolume"] = music; // apply_settings keeps them within 0..100
     if (sfx.is_number()) partial["sfxVolume"] = sfx;
+    if (volume.is_number()) partial["volume"] = volume; // a 3DS game's
     if (song_place.is_string()) partial["hornSongsPlace"] = song_place; // apply_settings checks the name
     if (options.is_object()) {
         for (const auto &[setting, value] : options.as_object()) partial[setting] = value;
@@ -1354,6 +1457,187 @@ std::string Launcher::game_art(const std::string &disc_id, const std::string &ki
     return {};
 }
 
+bool Launcher::store_game_art_bytes(const std::string &disc_id, const std::string &kind,
+                                    const std::vector<std::uint8_t> &bytes, bool is_png, bool overwrite) {
+    std::lock_guard lock(mutex_);
+    if (kind != "cover" && kind != "banner") return false;
+    for (auto &game : data_["games"].array()) {
+        if (!game.is_object() || game["discId"].as_string() != disc_id) continue;
+        if (!overwrite && has_art_file(data_dir_, disc_id, kind)) return false;
+        if (!write_art_bytes(data_dir_, disc_id, kind, bytes, is_png)) return false;
+        const char *has_key = kind == "cover" ? "hasCover" : "hasBanner";
+        const char *version_key = kind == "cover" ? "coverVersion" : "bannerVersion";
+        game[has_key] = true;
+        game[version_key] = game[version_key].as_number() + 1;
+        game.object().erase(kind == "cover" ? "coverUrl" : "bannerUrl");
+        save();
+        return true;
+    }
+    return false;
+}
+
+bool Launcher::should_auto_fetch_art(const std::string &disc_id) {
+    std::lock_guard lock(mutex_);
+    const Json &s = data_["settings"];
+    const bool enabled = s["autoFetchArtwork"].is_bool() ? s["autoFetchArtwork"].as_bool() : true;
+    if (!enabled || s["steamGridDbApiKey"].as_string().empty()) return false;
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr || entry->steamgriddb_id == 0) return false;
+    const auto &games = data_["games"].as_array();
+    const bool installed = std::any_of(games.begin(), games.end(), [&](const Json &g) {
+        return g.is_object() && g["discId"].as_string() == disc_id;
+    });
+    if (!installed) return false;
+    return !has_art_file(data_dir_, disc_id, "cover") || !has_art_file(data_dir_, disc_id, "banner");
+}
+
+Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_filter, bool overwrite,
+                                                   const ArtFetchProgress &progress,
+                                                   const std::atomic<bool> *cancel) {
+    ArtFetchSummary summary;
+    if (cancel != nullptr && cancel->load()) return summary;
+    struct Target {
+        std::string disc_id;
+        std::string title;
+        std::uint32_t sgdb_id = 0;
+        std::uint32_t sgdb_fallback_id = 0;
+        std::string art_lang;
+        bool need_cover = false;
+        bool need_banner = false;
+    };
+    std::string api_key;
+    fs::path work_dir;
+    std::vector<Target> targets;
+    bool filter_matched = disc_id_filter.empty();
+    {
+        std::lock_guard lock(mutex_);
+        api_key = data_["settings"]["steamGridDbApiKey"].as_string();
+        work_dir = data_dir_ / "art" / ".tmp";
+        if (api_key.empty()) {
+            summary.error_code = steamgriddb::ErrorCode::MissingApiKey;
+            summary.error = "Add a SteamGridDB API key in Settings first.";
+            return summary;
+        }
+        for (const auto &g : data_["games"].as_array()) {
+            if (!g.is_object()) continue;
+            const std::string disc = g["discId"].as_string();
+            if (!disc_id_filter.empty() && disc != disc_id_filter) continue;
+            filter_matched = true;
+            const CatalogEntry *e = entry_for(disc);
+            if (e == nullptr || e->steamgriddb_id == 0) continue;
+            ++summary.games_checked;
+            const bool need_cover = overwrite || !has_art_file(data_dir_, disc, "cover");
+            const bool need_banner = overwrite || !has_art_file(data_dir_, disc, "banner");
+            if (!need_cover && !need_banner) {
+                ++summary.skipped_existing;
+                continue;
+            }
+            targets.push_back({disc, e->title, e->steamgriddb_id, e->steamgriddb_fallback_id,
+                               e->artwork_language != nullptr ? std::string(e->artwork_language) : std::string("en"),
+                               need_cover, need_banner});
+        }
+    }
+    if (!filter_matched) {
+        summary.error_code = steamgriddb::ErrorCode::NotFound;
+        summary.error = "That copy is not in your library.";
+        return summary;
+    }
+    if (targets.empty()) return summary;
+
+    const auto is_fatal = [](steamgriddb::ErrorCode code) {
+        return code == steamgriddb::ErrorCode::MissingApiKey || code == steamgriddb::ErrorCode::MissingCurl ||
+               code == steamgriddb::ErrorCode::Unauthorized || code == steamgriddb::ErrorCode::RateLimited;
+    };
+    const auto still_needs = [&](const std::string &disc_id, const std::string &kind) {
+        std::lock_guard lock(mutex_);
+        const auto &games = data_["games"].as_array();
+        const bool present = std::any_of(games.begin(), games.end(), [&](const Json &g) {
+            return g.is_object() && g["discId"].as_string() == disc_id;
+        });
+        if (!present) return false;
+        return overwrite || !has_art_file(data_dir_, disc_id, kind);
+    };
+
+    struct CacheKey {
+        std::uint32_t sgdb_id = 0;
+        std::uint32_t fallback_id = 0;
+        std::string lang;
+        steamgriddb::Kind kind = steamgriddb::Kind::Cover;
+        auto operator<=>(const CacheKey &) const = default;
+    };
+    std::map<CacheKey, steamgriddb::FetchImageResult> cache;
+    const auto fetch_cached = [&](const Target &target, steamgriddb::Kind kind) -> const steamgriddb::FetchImageResult & {
+        const CacheKey key{target.sgdb_id, target.sgdb_fallback_id, target.art_lang, kind};
+        auto it = cache.find(key);
+        if (it == cache.end()) {
+            it = cache.emplace(key, steamgriddb::fetch_best(target.sgdb_id, kind, api_key, work_dir, cancel,
+                                                            target.art_lang, target.sgdb_fallback_id))
+                     .first;
+        }
+        return it->second;
+    };
+
+    steamgriddb::ErrorCode first_error_code = steamgriddb::ErrorCode::None;
+    std::string first_error;
+    const int total = static_cast<int>(targets.size());
+    int done = 0;
+    for (const auto &t : targets) {
+        if (cancel != nullptr && cancel->load()) break;
+        ++done;
+        bool saved_art = false;
+        bool aborted = false;
+
+        if (t.need_cover && still_needs(t.disc_id, "cover")) {
+            const auto &res = fetch_cached(t, steamgriddb::Kind::Cover);
+            if (cancel != nullptr && cancel->load()) break;
+            if (res.error_code == steamgriddb::ErrorCode::None) {
+                if (store_game_art_bytes(t.disc_id, "cover", res.bytes, res.is_png, overwrite)) {
+                    ++summary.covers_updated;
+                    saved_art = true;
+                }
+            } else if (is_fatal(res.error_code)) {
+                summary.error_code = res.error_code;
+                summary.error = res.error;
+                aborted = true;
+            } else if (first_error_code == steamgriddb::ErrorCode::None) {
+                first_error_code = res.error_code;
+                first_error = res.error;
+            }
+        }
+
+        if (!aborted && !(cancel != nullptr && cancel->load()) && t.need_banner && still_needs(t.disc_id, "banner")) {
+            const auto &res = fetch_cached(t, steamgriddb::Kind::Banner);
+            if (cancel != nullptr && cancel->load()) break;
+            if (res.error_code == steamgriddb::ErrorCode::None) {
+                if (store_game_art_bytes(t.disc_id, "banner", res.bytes, res.is_png, overwrite)) {
+                    ++summary.banners_updated;
+                    saved_art = true;
+                }
+            } else if (is_fatal(res.error_code)) {
+                summary.error_code = res.error_code;
+                summary.error = res.error;
+                aborted = true;
+            } else if (first_error_code == steamgriddb::ErrorCode::None) {
+                first_error_code = res.error_code;
+                first_error = res.error;
+            }
+        }
+
+        if (cancel != nullptr && cancel->load()) break;
+        if (progress) progress(t.disc_id, t.title, done, total, saved_art);
+        if (aborted) break;
+    }
+
+    if (summary.error_code == steamgriddb::ErrorCode::None && summary.covers_updated == 0 &&
+        summary.banners_updated == 0 && first_error_code != steamgriddb::ErrorCode::None) {
+        summary.error_code = first_error_code;
+        summary.error = first_error;
+    }
+    std::error_code ec;
+    fs::remove(work_dir, ec); // removes only when empty
+    return summary;
+}
+
 // A room code as the game takes it: 8 characters of Crockford base32, "K7QF-29XM" -> "K7QF29XM" (O reads as 0, I and L
 // as 1). Empty when the text is not one. The same rule as the game's (platforms/psp/runtime/src/adhocctl.cpp).
 namespace {
@@ -1393,6 +1677,12 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     // A launcher-wide choice, not a per-copy one: both cards and Home follow it.
     if (partial["useCustomArt"].is_bool()) launcher_settings["useCustomArt"] = partial["useCustomArt"];
     if (partial["showGameIcon"].is_bool()) launcher_settings["showGameIcon"] = partial["showGameIcon"];
+    if (partial["autoFetchArtwork"].is_bool()) launcher_settings["autoFetchArtwork"] = partial["autoFetchArtwork"];
+    if (partial["steamGridDbApiKey"].is_string()) {
+        if (const auto clean = steamgriddb::sanitize_api_key(partial["steamGridDbApiKey"].as_string())) {
+            launcher_settings["steamGridDbApiKey"] = *clean;
+        }
+    }
     const auto num = [&](const char *key, double lo, double hi) {
         if (partial[key].is_number()) s[key] = std::clamp(std::round(partial[key].as_number()), lo, hi);
     };
@@ -1402,10 +1692,23 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     num("musicVolume", 0, 100);
     num("sfxVolume", 0, 100);
+    num("volume", 0, 100);
     num("shadowQuality", 0, 2);
     num("shadowDarkness", 0, 100);
     if (partial["hudSize"].is_number()) { // the in-game menu's steps: 50, 60, ... 100
         s["hudSize"] = std::clamp(std::round(partial["hudSize"].as_number() / 10.0), 5.0, 10.0) * 10.0;
+    }
+    if (partial["cornerSize"].is_number()) { // 50, 60, ... 150
+        s["cornerSize"] = std::clamp(std::round(partial["cornerSize"].as_number() / 10.0), 5.0, 15.0) * 10.0;
+    }
+    if (partial["screenLayout"].is_string()) {
+        const std::string layout = partial["screenLayout"].as_string();
+        for (const char *known : {"stacked", "top-corner", "top", "bottom-corner", "side"}) {
+            if (layout == known) s["screenLayout"] = layout;
+        }
+    }
+    if (partial["screenFilter"].is_string() && (partial["screenFilter"].as_string() == "smooth" || partial["screenFilter"].as_string() == "sharp")) {
+        s["screenFilter"] = partial["screenFilter"];
     }
     for (const char *key : {"analogCameraTurnSpeed", "analogCameraTiltSpeed"}) { // 50, 60, ... 200
         if (partial[key].is_number()) s[key] = std::clamp(std::round(partial[key].as_number() / 10.0), 5.0, 20.0) * 10.0;
@@ -1430,8 +1733,8 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "trueWeaponValues", "fastSupplyBox", "smithyBrowse", "smithyLayout",
-                            "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
+    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+                            "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
         if (partial[key].is_bool()) s[key] = partial[key];
@@ -1599,13 +1902,130 @@ void Launcher::set_pseudonym(const std::string &name) {
     save();
 }
 
+namespace {
+
+// The title id of a 3DS cartridge image (an NCSD image: .cci, .3ds), from its header, or nullopt when the file is not one.
+std::optional<std::uint64_t> cartridge_title_id(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    unsigned char header[0x110] = {};
+    if (!in.read(reinterpret_cast<char *>(header), sizeof header)) return std::nullopt;
+    if (std::memcmp(header + 0x100, "NCSD", 4) != 0) return std::nullopt;
+    std::uint64_t id = 0;
+    for (int i = 7; i >= 0; --i) id = (id << 8) | header[0x108 + i];
+    return id;
+}
+
+} // namespace
+
+Launcher::AddResult Launcher::add_cartridge(const fs::path &file, std::uint64_t title_id, std::uint64_t size, const Progress &progress) {
+    AddResult result;
+    char id_text[17];
+    std::snprintf(id_text, sizeof id_text, "%016llX", static_cast<unsigned long long>(title_id));
+    const CatalogEntry *entry = nullptr;
+    for (const auto &e : catalog()) {
+        std::string pid = e.program_id;
+        std::transform(pid.begin(), pid.end(), pid.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (is_3ds(e) && pid == id_text) entry = &e;
+    }
+    if (entry == nullptr) {
+        result.error = std::string("This cartridge (") + id_text + ") is not one MHForever can run.";
+        return result;
+    }
+    // A cartridge is checked against the known dumps when it has their size, then by its executable, which is what the
+    // recompiled code was generated from: a trimmed dump, or one another tool decrypted, has another file hash but the
+    // same executable. Either way the runtime reads the files it needs from it in place (no installation step).
+    std::string verification = "unverified";
+    bool size_known = false;
+    for (const auto &d : entry->dumps) size_known |= d.size == size;
+    if (size_known) {
+        const auto sha1 = sha1_file(file, size, &progress);
+        if (!sha1) {
+            result.error = "The file could not be read.";
+            return result;
+        }
+        for (const auto &d : entry->dumps) {
+            if (*sha1 == d.sha1) verification = "verified";
+        }
+    } else if (progress.report) {
+        progress.report("hashing", 1);
+    }
+    if (verification != "verified" && entry->dev_executable_sha1 != nullptr && *entry->dev_executable_sha1 != '\0') {
+        try {
+            ctr::CtrImage image{file};
+            const auto code = image.code();
+            Sha1 h;
+            h.update(code.data(), code.size());
+            const auto digest = h.finish();
+            if (code.size() == entry->dev_executable_size && to_hex(digest.data(), digest.size()) == entry->dev_executable_sha1) {
+                verification = "verified";
+            }
+        } catch (const std::exception &e) {
+            if (std::string(e.what()).find("encrypted") != std::string::npos) {
+                result.error = "This cartridge image is encrypted: decrypt it first (GodMode9 on a 3DS: \"Decrypt file\").";
+                return result;
+            }
+        }
+    }
+    std::error_code ec;
+    {
+        std::lock_guard lock(mutex_);
+        auto &games = data_["games"].array();
+        games.erase(std::remove_if(games.begin(), games.end(),
+                                   [&](const Json &g) { return g["discId"].as_string() == entry->disc_id; }),
+                    games.end());
+        Json g;
+        g["discId"] = entry->disc_id;
+        g["isoPath"] = platform::to_utf8(fs::weakly_canonical(file, ec));
+        g["verification"] = verification;
+        games.insert(games.begin(), g);
+        save();
+    }
+    Json out;
+    out["id"] = entry->game;
+    out["title"] = entry->title;
+    out["region"] = region_name(*entry);
+    out["market"] = entry->market;
+    out["discId"] = entry->disc_id;
+    out["version"] = entry->version;
+    out["isoPath"] = platform::to_utf8(file);
+    out["verification"] = verification;
+    out["supported"] = std::string(entry->status) != "planned";
+    out["platform"] = entry->platform;
+    result.game = out;
+    return result;
+}
+
 Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &progress) {
     AddResult result;
     std::error_code ec;
+    // Android's picker hands the file over as a copy in the data folder's incoming/ (the app cannot read it where it
+    // is): an image is moved on from there into its game's folder, and whatever is left goes.
+    const fs::path relative = iso.lexically_normal().lexically_relative((data_dir_ / "incoming").lexically_normal());
+    const bool incoming = !relative.empty() && *relative.begin() != "..";
+    struct DropIncoming {
+        const fs::path &file;
+        bool on;
+        ~DropIncoming() {
+            std::error_code ignored;
+            if (!on) return;
+            fs::remove(file, ignored);
+            fs::remove(file.parent_path(), ignored); // the pick's own folder, once empty
+        }
+    } drop_incoming{iso, incoming};
     const std::uint64_t size = fs::file_size(iso, ec);
     if (ec) {
         result.error = "The file could not be read.";
         return result;
+    }
+    if (const auto title_id = cartridge_title_id(iso)) {
+#if defined(__ANDROID__)
+        (void)title_id;
+        result.error = "3DS games are not available on Android yet.";
+        return result;
+#else
+        if (progress.report) progress.report("reading", 0);
+        return add_cartridge(iso, *title_id, size, progress);
+#endif
     }
     if (progress.report) progress.report("reading", 0);
     std::string disc_id, version;
@@ -1626,7 +2046,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
                                install::sha1_hex(image.read_file(*exe, 0, exe->size)) == entry->encrypted_executable_sha1;
         }
     } catch (const std::exception &) {
-        result.error = "This file is not a PSP disc image. Choose the .iso you made from your own UMD.";
+        result.error = "This file is not a disc image MHForever knows. Choose the .iso of your own UMD, or the .cci of your own 3DS cartridge.";
         return result;
     }
     if (entry == nullptr) {
@@ -1657,11 +2077,12 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         {
             std::lock_guard lock(mutex_);
             have_executable = !find_executable(*entry).empty();
-            copy_image = data_["settings"]["copyImage"].as_bool();
+            copy_image = kAlwaysCopyImage || data_["settings"]["copyImage"].as_bool();
         }
         install::InstallOptions options;
         options.prepare_executable = !have_executable;
         options.copy_image = copy_image;
+        options.move_image = incoming;
         if (options.prepare_executable || options.copy_image) {
             auto installed = install::install_from_image(iso, *entry, data_dir_, options, decryptor_, progress);
             if (installed.error != install::InstallError::None) {
@@ -1671,7 +2092,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
             stored_iso = installed.image;
         }
     }
-    const auto art = disc_art(iso);
+    const auto art = disc_art(stored_iso); // the image may have been moved there
     {
         std::lock_guard lock(mutex_);
         auto &games = data_["games"].array();
@@ -1696,6 +2117,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
     out["isoPath"] = platform::to_utf8(stored_iso);
     out["verification"] = verification;
     out["supported"] = std::string(entry->status) != "planned";
+    out["platform"] = entry->platform;
     result.game = out;
     return result;
 }
@@ -1728,6 +2150,18 @@ bool Launcher::set_executable(const fs::path &path) {
     std::error_code ec;
     const std::uint64_t size = fs::file_size(path, ec);
     if (ec) return false;
+    // A 3DS title's recompiled code is built here, not prepared from the cartridge: its name says whose it is.
+    for (const auto &e : catalog()) {
+        if (!is_3ds(e)) continue;
+        std::string name = platform::to_utf8(path.filename());
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::string wanted = code_library_name(e);
+        std::transform(wanted.begin(), wanted.end(), wanted.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (name != wanted) continue;
+        data_["codeLibraries"][e.disc_id] = platform::to_utf8(fs::weakly_canonical(path, ec));
+        save();
+        return true;
+    }
     for (const auto &e : catalog()) {
         if (e.dev_executable_size == 0 || e.dev_executable_size != size) continue;
         const auto sha1 = sha1_file(path, size, nullptr);
@@ -1740,11 +2174,86 @@ bool Launcher::set_executable(const fs::path &path) {
     return false;
 }
 
+namespace {
+// Only Freedom Unite's programs extract a wiki so far (and say so when their release is not mapped: exit code 3).
+bool has_wiki(const CatalogEntry &e) { return !is_3ds(e) && std::string_view(e.game) == "mhfu"; }
+} // namespace
+
+fs::path Launcher::wiki_file(const std::string &game_id) {
+    std::lock_guard lock(mutex_);
+    const CatalogEntry *entry = nullptr;
+    if (chosen_copy(data_, game_id, &entry) == nullptr || entry == nullptr || !has_wiki(*entry)) return {};
+    return data_dir_ / "wiki" / (std::string(entry->disc_id) + ".json");
+}
+
+bool Launcher::wiki_current(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    char head[32] = {};
+    in.read(head, sizeof head - 1);
+    const std::string_view text(head, static_cast<std::size_t>(in.gcount()));
+    const std::string_view key = "{\"schema\":";
+    if (!text.starts_with(key)) return false;
+    int schema = 0;
+    for (std::size_t i = key.size(); i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i) schema = schema * 10 + (text[i] - '0');
+    return schema == kWikiSchema;
+}
+
+Launcher::WikiPlan Launcher::plan_wiki(const std::string &game_id) {
+    const fs::path file = wiki_file(game_id);
+    WikiPlan plan;
+    plan.launch = plan_launch_files(game_id);
+    if (!plan.launch.error.empty()) return plan;
+    if (file.empty()) {
+        plan.launch.error = "This game has no wiki yet.";
+        return plan;
+    }
+    plan.file = file;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    plan.launch.log = file.parent_path() / "extract.log";
+    plan.launch.args.push_back("--extract-wiki");
+    plan.launch.args.push_back(platform::to_utf8(file));
+    return plan;
+}
+
+// The program, the copy and its executable, as plan_launch() finds them; no options.
+Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
+    std::lock_guard lock(mutex_);
+    LaunchPlan plan;
+    const fs::path programs = programs_dir();
+    plan.cwd = programs;
+    std::error_code ec;
+    const CatalogEntry *entry = nullptr;
+    const Json *game = chosen_copy(data_, game_id, &entry);
+    if (game == nullptr || entry == nullptr) {
+        plan.error = "Add your copy of the game first.";
+        return plan;
+    }
+    plan.program = (library_dir_.empty() ? programs : library_dir_) / game_program_name(*entry);
+    if (!fs::is_regular_file(plan.program, ec)) {
+        plan.error = "The game files are missing: " + game_program_name(*entry) + ".";
+        return plan;
+    }
+    const fs::path iso = platform::from_utf8((*game)["isoPath"].as_string());
+    if (!fs::is_regular_file(iso, ec)) {
+        plan.error = "Your copy is no longer where it was (" + platform::to_utf8(iso) + "). Add it again from the Library.";
+        return plan;
+    }
+    const fs::path exe = find_executable(*entry);
+    if (exe.empty()) {
+        plan.error = "The decrypted executable was not found. Locate it in Settings.";
+        return plan;
+    }
+    plan.args = {"--iso", platform::to_utf8(iso), "--exe", platform::to_utf8(exe)};
+    return plan;
+}
+
 Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id, bool request_progress) {
     std::lock_guard lock(mutex_);
     LaunchPlan plan;
-    plan.cwd = base_;
-    plan.log = base_ / "game.log";
+    const fs::path programs = programs_dir();
+    plan.cwd = programs;
+    plan.log = programs / "game.log";
     std::error_code ec;
     const CatalogEntry *entry = nullptr;
     const Json *game = chosen_copy(data_, game_id, &entry);
@@ -1752,10 +2261,12 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id, bool requ
         plan.error = "Add your copy of the game first.";
         return plan;
     }
+    plan.disc_id = entry->disc_id;
     const std::string program = game_program_name(*entry);
-    plan.program = base_ / program;
+    plan.program = (library_dir_.empty() ? programs : library_dir_) / program;
     if (!fs::is_regular_file(plan.program, ec)) {
-        plan.error = "The game files are missing: " + program + " should be next to the launcher.";
+        const std::string where = programs == base_ ? "next to the launcher" : "in MHForever's app folder";
+        plan.error = "The game files are missing: " + program + " should be " + where + ".";
         return plan;
     }
     const fs::path iso = platform::from_utf8((*game)["isoPath"].as_string());
@@ -1766,10 +2277,15 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id, bool requ
     }
     const fs::path exe = find_executable(*entry);
     if (exe.empty()) {
-        plan.error = "The decrypted executable was not found (developer build). Locate it in Settings.";
+        plan.error = is_3ds(*entry) ? "The game's recompiled code (" + code_library_name(*entry) + ") was not found. Locate it in Settings."
+                                    : std::string("The decrypted executable was not found (developer build). Locate it in Settings.");
         return plan;
     }
     const Json s = settings_for(data_, entry->disc_id);
+    if (is_3ds(*entry)) {
+        plan_3ds_launch(plan, *entry, iso, exe, s);
+        return plan;
+    }
     launched_disc_ = entry->disc_id;
     if (request_progress && std::string_view(entry->disc_id) == "ULES01213" &&
         std::string_view(entry->version) == "1.01" && (*game)["verification"].as_string() == "verified" &&
@@ -1849,6 +2365,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id, bool requ
         plan.args.push_back("--true-weapon-values");
     }
     if (s["fastSupplyBox"].as_bool()) plan.args.push_back("--fast-supply-box");
+    if (s["sharpnessGauge"].as_bool()) plan.args.push_back("--sharpness-gauge");
     if (s["smithyBrowse"].as_bool()) {
         plan.args.push_back("--smithy-browse");
         if (s["smithyLayout"].as_bool()) plan.args.push_back("--smithy-layout");
@@ -1872,6 +2389,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id, bool requ
         plan.args.push_back("--gathering-indicators");
         plan.args.push_back("--auto-gathering-tools");
     }
+    if (std::string_view(entry->game) == "mhfu" && s["holdToGather"].as_bool()) plan.args.push_back("--hold-to-gather");
     if (s["hornSongs"].as_bool()) plan.args.push_back("--horn-songs");
     if (s["hornSongsPlace"].is_string()) { // even with the songs off: the in-game menu can turn them on while playing
         plan.args.push_back("--horn-songs-place");
@@ -1949,13 +2467,60 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id, bool requ
     return plan;
 }
 
-void Launcher::record_session(std::int64_t seconds) {
+// A 3DS game: the runtime with the cartridge, the title's code and its own folder in the saves (save data, extra data,
+// texture packs under textures/<title id>). The PSP games' controls, audio and enhancement settings do not apply.
+void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const fs::path &image, const fs::path &code, const Json &s) {
+    launched_disc_ = entry.disc_id;
+    const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
+    const fs::path data = install::game_saves_dir(saves_dir_, entry.disc_id);
+    plan.args = {platform::to_utf8(image), "--code", platform::to_utf8(code), "--data", platform::to_utf8(data), "--scale", num("scale")};
+    const std::string layout = s["screenLayout"].is_string() ? s["screenLayout"].as_string() : "top-corner";
+    plan.args.push_back("--layout");
+    plan.args.push_back(layout);
+    if (s["cornerSize"].is_number() && s["cornerSize"].as_number() != 100) {
+        plan.args.push_back("--corner-size");
+        plan.args.push_back(num("cornerSize"));
+    }
+    if (s["widescreen"].as_bool()) {
+        plan.args.push_back("--widescreen");
+        plan.args.push_back("16:9");
+    }
+    if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
+    if (s["integerScale"].as_bool()) plan.args.push_back("--integer-scale");
+    if (s["controlsHintSeen"].as_bool()) plan.args.push_back("--controls-hint-seen");
+    if (s["screenFilter"].is_string() && s["screenFilter"].as_string() == "sharp") {
+        plan.args.push_back("--screen-filter");
+        plan.args.push_back("sharp");
+    }
+    if (s["volume"].is_number() && s["volume"].as_number() < 100) {
+        plan.args.push_back("--volume");
+        plan.args.push_back(num("volume"));
+    }
+    // The same bindings as a PSP game's, by position (the runtime maps east to A, south to B, north to X, west to Y).
+    plan.args.push_back("--keymap");
+    plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
+    plan.args.push_back("--padmap");
+    plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
+    plan.args.push_back(platform::to_utf8(controls_file()));
+    std::error_code ec;
+    fs::create_directories(data, ec);
+}
+
+void Launcher::record_session(const std::string &disc_id, std::int64_t seconds) {
     std::lock_guard lock(mutex_);
-    Json &stats = data_["stats"];
-    stats["secondsPlayed"] = static_cast<std::int64_t>(stats["secondsPlayed"].as_number()) + seconds;
-    stats["sessions"] = static_cast<std::int64_t>(stats["sessions"].as_number()) + 1;
-    stats["lastPlayed"] = static_cast<std::int64_t>(
+    const auto now = static_cast<std::int64_t>(
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+    const auto add = [&](Json &stats) {
+        if (!stats.is_object()) stats = no_stats();
+        stats["secondsPlayed"] = static_cast<std::int64_t>(stats["secondsPlayed"].as_number()) + seconds;
+        stats["sessions"] = static_cast<std::int64_t>(stats["sessions"].as_number()) + 1;
+        stats["lastPlayed"] = now;
+    };
+    add(data_["stats"]);
+    // Kept apart from the library's entries, so a copy that is removed and added again keeps its own.
+    if (!disc_id.empty()) add(data_["gameStats"][disc_id]);
     save();
 }
 

@@ -1,0 +1,426 @@
+// The 3DS runtime of M1 (docs/15-mh4u-plan.md): guest memory, the recompiled code's tables, the loader and the
+// kernel's first svcs. The "recompiled code" here is written by hand, doing what generated code does at an svc.
+
+#include "code_library.hpp"
+#include "ctr_image.hpp"
+#include "guest_memory.hpp"
+#include "process.hpp"
+#include "screen_layout.hpp"
+#include "work_thread.hpp"
+
+#include "check.hpp"
+
+#include <cmath>
+#include <cstdint>
+#include <thread>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using mhf::ctr::recomp::Context;
+using Bytes = std::vector<std::uint8_t>;
+
+void put32(Bytes& b, std::size_t at, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) {
+        b[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
+    }
+}
+
+constexpr std::size_t kNcch = 0x200;
+constexpr std::size_t kExeFs = kNcch + 0x600;
+constexpr std::uint32_t kText = 0x00100000;
+constexpr std::uint32_t kRo = 0x00101000;
+constexpr std::uint32_t kData = 0x00102000;
+// The last word is an ARM `svc #3` (ExitProcess), which has no recompiled code: the interpreter runs it.
+const Bytes kTextBytes = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0x03, 0x00, 0x00, 0xEF};
+
+// A decrypted cartridge whose executable is one page of text (starting with kTextBytes), one page of ro holding
+// "srv:", and 16 bytes of data; it asks for 80 MiB and was built for a kernel with the linear heap at 0x30000000.
+Bytes build_title() {
+    Bytes b(kExeFs + 0x2400, 0);
+    std::memcpy(b.data() + 0x100, "NCSD", 4);
+    put32(b, 0x120, 1);
+    put32(b, 0x124, static_cast<std::uint32_t>((b.size() - kNcch) / 0x200));
+    std::memcpy(b.data() + kNcch + 0x100, "NCCH", 4);
+    put32(b, kNcch + 0x118, 0x00FF3D00);
+    put32(b, kNcch + 0x11C, 0x00040000);
+    put32(b, kNcch + 0x180, 0x400);
+    b[kNcch + 0x18F] = 0x04;
+    put32(b, kNcch + 0x1A0, 3);
+    put32(b, kNcch + 0x1A4, 0x12);
+
+    const std::size_t exh = kNcch + 0x200;
+    put32(b, exh + 0x10, kText);
+    put32(b, exh + 0x14, 1);
+    put32(b, exh + 0x18, 0x10);
+    put32(b, exh + 0x1C, 0x4000);
+    put32(b, exh + 0x20, kRo);
+    put32(b, exh + 0x24, 1);
+    put32(b, exh + 0x28, 5);
+    put32(b, exh + 0x30, kData);
+    put32(b, exh + 0x34, 1);
+    put32(b, exh + 0x38, 0x10);
+    put32(b, exh + 0x3C, 0x20);
+    b[exh + 0x20E] = 0x30;          // memory mode 3: 80 MiB
+    put32(b, exh + 0x370, 0xFC00022C); // kernel 2.44
+
+    std::memcpy(b.data() + kExeFs, ".code", 5);
+    put32(b, kExeFs + 12, 0x2010);
+    std::memcpy(b.data() + kExeFs + 0x200, kTextBytes.data(), kTextBytes.size());
+    std::memcpy(b.data() + kExeFs + 0x200 + 0x1000, "srv:", 5);
+    return b;
+}
+
+// Hand-written "recompiled" functions. Each charges the budget, sets r15 after its svc, and returns when the host's
+// svc callback leaves the svc to the host's loop, as generated code does.
+void boot_commit(Context* c) { // ControlMemory(commit | linear, size 0x1000)
+    c->budget -= 6;
+    c->r[0] = 0x10003;
+    c->r[1] = 0;
+    c->r[2] = 0;
+    c->r[3] = 0x1000;
+    c->r[4] = 3;
+    c->r[15] = kText + 4;
+    c->host->svc(c, 0x01);
+}
+
+void boot_connect(Context* c) { // ConnectToPort("srv:")
+    c->budget -= 3;
+    c->r[5] = c->r[1];
+    c->r[1] = kRo;
+    c->r[15] = kText + 8;
+    c->host->svc(c, 0x2D);
+}
+
+void boot_request(Context* c) { // SendSyncRequest with srv:'s first command, written through the page table
+    c->budget -= 4;
+    c->r[0] = c->r[1];
+    const std::uint32_t buffer = c->tls + 0x80;
+    const std::uint32_t header = 0x00010002;
+    std::memcpy(c->write_pages[buffer >> 12] + (buffer & 0xFFF), &header, 4);
+    c->r[15] = kText + 12;
+    c->host->svc(c, 0x32);
+}
+
+void needs_interpreter(Context* c) {
+    c->budget -= 1;
+    c->host->interpret(c, kText, 0xEE000000);
+}
+
+void writes_text(Context* c) { // the page table has no write pointer for text, so the write goes to the host
+    c->budget -= 1;
+    c->host->write32(c, kText, 0);
+    c->r[15] = kText + 4;
+}
+
+// A handle duplicated, then the first one closed: the copy still names the event, which the first one signalled
+// (as a title does with a service's event it asks for again, closing the handle it had before).
+void call(Context* c, std::uint32_t next, std::uint32_t svc) {
+    c->budget -= 2;
+    c->r[15] = next;
+    c->host->svc(c, svc);
+}
+void dup_create(Context* c) { c->r[1] = 0; call(c, kText + 4, 0x17); }                  // CreateEvent(one shot)
+void dup_duplicate(Context* c) { c->r[5] = c->r[1]; call(c, kText + 8, 0x27); }         // DuplicateHandle
+void dup_signal(Context* c) { c->r[6] = c->r[1]; c->r[0] = c->r[5]; call(c, kText + 12, 0x18); } // SignalEvent(first)
+void dup_close(Context* c) { c->r[0] = c->r[5]; call(c, kText + 16, 0x23); }            // CloseHandle(first)
+void dup_clear(Context* c) { c->r[7] = c->r[0]; c->r[0] = c->r[5]; call(c, kText + 20, 0x19); } // ClearEvent(first)
+void dup_wait(Context* c) { // WaitSynchronization1(copy, timeout 0)
+    c->r[8] = c->r[0];
+    c->r[0] = c->r[6];
+    c->r[2] = 0;
+    c->r[3] = 0;
+    call(c, kText + 24, 0x24);
+}
+void dup_exit(Context* c) { c->r[9] = c->r[0]; call(c, kText + 28, 0x03); }             // ExitProcess
+
+std::uint64_t fnv1a(const Bytes& bytes) {
+    std::uint64_t hash = 0xCBF29CE484222325ull;
+    for (const std::uint8_t b : bytes) {
+        hash = (hash ^ b) * 0x100000001B3ull;
+    }
+    return hash;
+}
+
+void test_memory() {
+    mhf::ctr::GuestMemory m;
+    m.map(0x10000, 0x2000, true, "rw");
+    m.map(0x20000, 0x1000, false, "ro");
+    MHF_CHECK(m.read_pages()[0x10] != nullptr && m.write_pages()[0x10] != nullptr);
+    MHF_CHECK(m.read_pages()[0x20] != nullptr && m.write_pages()[0x20] == nullptr);
+    MHF_CHECK(m.read_pages()[0x30] == nullptr);
+    m.write32(0x10FFE, 0xA1B2C3D4); // across two pages
+    MHF_CHECK(m.read32(0x10FFE) == 0xA1B2C3D4 && m.read8(0x11000) == 0xB2);
+    m.write32(0x20000, 7); // the host may fill a read-only page
+    MHF_CHECK(m.read32(0x20000) == 7);
+    bool faulted = false;
+    try {
+        const std::uint32_t v = 1;
+        m.guest_write(0x20000, &v, 4);
+    } catch (const mhf::ctr::GuestFault& e) {
+        faulted = e.address() == 0x20000;
+    }
+    MHF_CHECK(faulted);
+    faulted = false;
+    try {
+        (void)m.read32(0x30000);
+    } catch (const mhf::ctr::GuestFault&) {
+        faulted = true;
+    }
+    MHF_CHECK(faulted);
+    bool overlap = false;
+    try {
+        m.map(0x11000, 0x1000, true, "again");
+    } catch (const std::invalid_argument&) {
+        overlap = true;
+    }
+    MHF_CHECK(overlap);
+    m.protect(0x20000, true);
+    MHF_CHECK(m.write_pages()[0x20] != nullptr);
+    m.unmap(0x10000);
+    MHF_CHECK(m.read_pages()[0x10] == nullptr && !m.region_at(0x10000).has_value());
+    MHF_CHECK(m.region_at(0x20800).has_value() && m.region_at(0x20800)->name == "ro");
+}
+
+// The screens' layouts keep both screens' proportions in any window, and the touch screen is where the mouse finds it.
+void test_layouts() {
+    using namespace mhf::ctr;
+    const auto aspect = [](const ScreenRect& r, int w, int h) { return (r.x1 - r.x0) * static_cast<float>(w) / ((r.y1 - r.y0) * static_cast<float>(h)); };
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    for (const auto [w, h] : {std::pair{800, 960}, std::pair{1920, 1080}, std::pair{1280, 1024}, std::pair{640, 1200}}) {
+        for (int l = 0; l < kScreenLayouts; ++l) {
+            const auto layout = static_cast<ScreenLayout>(l);
+            const ScreenPlacement p = place_screens(layout, w, h);
+            if (p.top.shown) {
+                MHF_CHECK(near(aspect(p.top, w, h), 400.0f / 240.0f));
+                MHF_CHECK(p.top.x0 >= -0.001f && p.top.x1 <= 1.001f && p.top.y0 >= -0.001f && p.top.y1 <= 1.001f);
+            }
+            if (p.bottom.shown) {
+                MHF_CHECK(near(aspect(p.bottom, w, h), 320.0f / 240.0f));
+                MHF_CHECK(p.bottom.x0 >= -0.001f && p.bottom.x1 <= 1.001f && p.bottom.y0 >= -0.001f && p.bottom.y1 <= 1.001f);
+            }
+            MHF_CHECK(p.top.shown);
+            MHF_CHECK(p.bottom.shown == (layout != ScreenLayout::TopOnly));
+            ScreenLayout back{};
+            MHF_CHECK(parse_layout(layout_name(layout), back) && back == layout);
+        }
+    }
+    // On a wide window the top screen fills the height, and the touch screen sits in the corner asked for.
+    const ScreenPlacement wide = place_screens(ScreenLayout::TopCorner, 1920, 1080, ScreenCorner::BottomRight);
+    MHF_CHECK(near(wide.top.y0, 0) && near(wide.top.y1, 1));
+    MHF_CHECK(near(wide.bottom.x1, wide.top.x1) && near(wide.bottom.y1, 1));
+    MHF_CHECK(wide.bottom.contains((wide.bottom.x0 + wide.bottom.x1) / 2, (wide.bottom.y0 + wide.bottom.y1) / 2));
+    const ScreenPlacement left = place_screens(ScreenLayout::TopCorner, 1920, 1080, ScreenCorner::TopLeft);
+    MHF_CHECK(near(left.bottom.x0, left.top.x0) && near(left.bottom.y0, 0));
+    // Stacked as on the console: the touch screen under the top one, 320 of its 400 pixels wide.
+    const ScreenPlacement stacked = place_screens(ScreenLayout::Stacked, 400, 480);
+    MHF_CHECK(near(stacked.top.y1, 0.5f) && near(stacked.bottom.y0, 0.5f) && near(stacked.bottom.x0, 0.1f) && near(stacked.bottom.x1, 0.9f));
+}
+
+// Whole-number scaling: every screen is a whole multiple of its console size, on whole pixels of the window, as large as
+// fits; the scale to draw at is the larger screen's multiple.
+void test_whole_layouts() {
+    using namespace mhf::ctr;
+    const auto px = [](float f, int size) { return f * static_cast<float>(size); };
+    const auto whole_px = [&](float f, int size) { return std::fabs(px(f, size) - std::round(px(f, size))) < 0.01f; };
+    const auto size_is = [&](const ScreenRect& r, int w, int h, float rw, float rh) {
+        return std::fabs(px(r.x1 - r.x0, w) - rw) < 0.01f && std::fabs(px(r.y1 - r.y0, h) - rh) < 0.01f;
+    };
+    // 1080p: the top screen 4 times 400 x 240, centred; the touch screen in the corner at its own size.
+    const ScreenPlacement corner = place_screens(ScreenLayout::TopCorner, 1920, 1080, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    MHF_CHECK(size_is(corner.top, 1920, 1080, 1600, 960));
+    MHF_CHECK(std::fabs(px(corner.top.x0, 1920) - 160) < 0.01f && std::fabs(px(corner.top.y0, 1080) - 60) < 0.01f);
+    MHF_CHECK(size_is(corner.bottom, 1920, 1080, 320, 240));
+    MHF_CHECK(std::fabs(corner.bottom.x1 - corner.top.x1) < 0.001f && std::fabs(corner.bottom.y1 - corner.top.y1) < 0.001f);
+    MHF_CHECK(shown_scale(corner, 1080) == 4);
+    // The small screen takes the nearest multiple: at 4K, 0.21 of 3600 is 756 (twice 320), and 150% of it 1134 (4 times).
+    const ScreenPlacement four_k = place_screens(ScreenLayout::TopCorner, 3840, 2160, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    MHF_CHECK(size_is(four_k.top, 3840, 2160, 3600, 2160) && size_is(four_k.bottom, 3840, 2160, 640, 480));
+    const ScreenPlacement big = place_screens(ScreenLayout::TopCorner, 3840, 2160, ScreenCorner::BottomRight, kTopAspect, kCornerShare * 1.5f, true);
+    MHF_CHECK(size_is(big.bottom, 3840, 2160, 1280, 960));
+    // Smaller than its own size, it keeps the size asked for, on whole pixels: 0.21 of 3 times 400 is 252.
+    const ScreenPlacement small = place_screens(ScreenLayout::TopCorner, 1366, 768, ScreenCorner::BottomRight, kTopAspect, kCornerShare * 0.5f, true);
+    MHF_CHECK(size_is(small.top, 1366, 768, 1200, 720) && size_is(small.bottom, 1366, 768, 126, 95));
+    MHF_CHECK(shown_scale(big, 2160) == 9);
+    for (const auto [w, h] : {std::pair{1920, 1080}, std::pair{1280, 800}, std::pair{2560, 1440}, std::pair{1366, 768}, std::pair{801, 961}}) {
+        for (int l = 0; l < kScreenLayouts; ++l) {
+            const ScreenPlacement p = place_screens(static_cast<ScreenLayout>(l), w, h, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+            for (const ScreenRect* r : {&p.top, &p.bottom}) {
+                if (!r->shown) continue;
+                MHF_CHECK(whole_px(r->x0, w) && whole_px(r->x1, w) && whole_px(r->y0, h) && whole_px(r->y1, h));
+                MHF_CHECK(r->x0 >= -0.001f && r->x1 <= 1.001f && r->y0 >= -0.001f && r->y1 <= 1.001f);
+                const float console_w = r == &p.top ? 400.0f : 320.0f;
+                const float times = px(r->x1 - r->x0, w) / console_w;
+                if (times < 1) continue; // a small screen asked smaller than its own size
+                MHF_CHECK(std::fabs(times - std::round(times)) < 0.001f && times >= 1);
+                MHF_CHECK(std::fabs(px(r->y1 - r->y0, h) - 240.0f * times) < 0.01f);
+            }
+        }
+    }
+    // Stacked on the console's own size times 2, and side by side, the screens touching.
+    const ScreenPlacement stacked = place_screens(ScreenLayout::Stacked, 900, 1000, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    MHF_CHECK(size_is(stacked.top, 900, 1000, 800, 480) && size_is(stacked.bottom, 900, 1000, 640, 480));
+    MHF_CHECK(std::fabs(stacked.top.y1 - stacked.bottom.y0) < 0.001f && std::fabs(px(stacked.bottom.x0 - stacked.top.x0, 900) - 80) < 0.01f);
+    const ScreenPlacement side = place_screens(ScreenLayout::SideBySide, 1920, 1080, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    MHF_CHECK(size_is(side.top, 1920, 1080, 800, 480) && size_is(side.bottom, 1920, 1080, 640, 480) && std::fabs(side.top.x1 - side.bottom.x0) < 0.001f);
+    // A window smaller than the console's size keeps the screens' shape as without it.
+    const ScreenPlacement tiny = place_screens(ScreenLayout::TopOnly, 300, 200, ScreenCorner::BottomRight, kTopAspect, kCornerShare, true);
+    const ScreenPlacement plain = place_screens(ScreenLayout::TopOnly, 300, 200);
+    MHF_CHECK(std::fabs(tiny.top.x1 - plain.top.x1) < 0.001f && std::fabs(tiny.top.y1 - plain.top.y1) < 0.001f);
+    MHF_CHECK(shown_scale(tiny, 200) == 1);
+}
+
+// The work thread runs what was recorded in order, with the data copied as it was then, whether it fits a batch or not.
+void test_work_thread() {
+    using mhf::ctr::WorkThread;
+    std::vector<std::uint32_t> seen;
+    std::thread::id worker;
+    {
+        WorkThread work("test");
+        auto* out = &seen;
+        for (std::uint32_t i = 0; i < 200000; ++i) { // many batches' worth
+            work.post([out, i] { out->push_back(i); });
+            work.submit_some();
+        }
+        std::uint32_t values[4] = {7, 8, 9, 10};
+        const std::uint32_t* copied = work.copy(values, 4);
+        values[0] = 99; // changed after recording: the work sees the copy
+        work.post([out, copied] { out->push_back(copied[0] + copied[3]); });
+        // Data larger than a batch goes in a batch of its own.
+        const std::size_t big = WorkThread::kBatchSize * 2;
+        auto* room = static_cast<std::uint8_t*>(work.room(big));
+        for (std::size_t k = 0; k < big; ++k) room[k] = static_cast<std::uint8_t>(k);
+        work.post([out, room, big] {
+            std::uint32_t sum = 0;
+            for (std::size_t k = 0; k < big; k += 4096) sum += room[k] + room[k + 4095];
+            out->push_back(sum);
+        });
+        std::thread::id* where = &worker;
+        work.run_now([where] { *where = std::this_thread::get_id(); });
+        MHF_CHECK(worker != std::this_thread::get_id());
+        MHF_CHECK(seen.size() == 200002);
+        work.post([out] { out->push_back(1); }); // left for the destructor to run
+    }
+    for (std::uint32_t i = 0; i < 200000; ++i) {
+        if (seen[i] != i) {
+            MHF_CHECK(seen[i] == i);
+            break;
+        }
+    }
+    MHF_CHECK(seen[200000] == 17);
+    std::uint32_t expected = 0;
+    for (std::size_t k = 0; k < WorkThread::kBatchSize * 2; k += 4096) expected += static_cast<std::uint8_t>(k) + static_cast<std::uint8_t>(k + 4095);
+    MHF_CHECK(seen[200001] == expected);
+    MHF_CHECK(seen.size() == 200003 && seen.back() == 1);
+}
+
+} // namespace
+
+int main() {
+    test_memory();
+    test_layouts();
+    test_whole_layouts();
+    test_work_thread();
+
+    const auto path = std::filesystem::temp_directory_path() / "mhf_test_ctr_runtime.cci";
+    {
+        const Bytes title = build_title();
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(title.data()),
+                                                     static_cast<std::streamsize>(title.size()));
+    }
+    {
+        mhf::ctr::CtrImage image{path};
+        MHF_CHECK(image.exheader().system_mode == 3 && image.exheader().kernel_version == 0x022C);
+
+        // Boot: three svcs, then the first service request stops the run.
+        using namespace mhf::ctr::recomp;
+        const Entry entries[] = {{kText, boot_commit}, {kText + 4, boot_connect}, {kText + 8, boot_request}};
+        const Piece pieces[] = {{kText, kText + 16, fnv1a(kTextBytes)}};
+        const Origin functions[] = {{0, 1, kText}};
+        const Run runs[] = {{0, 1}};
+        const std::uint32_t owners[] = {0, 0, 0};
+        std::uint8_t stale[1] = {};
+        std::uint32_t starts[1] = {};
+        const Origins origins{1, 1, pieces, functions, runs, owners, stale, starts};
+        mhf::ctr::CodeLibrary code{{5, 5, 3, entries, 0, nullptr, &origins}};
+        MHF_CHECK(code.lookup(kText + 4) == boot_connect && code.lookup(kText + 2) == nullptr);
+
+        mhf::ctr::Process process{image, code};
+        MHF_CHECK(process.app_memory() == 80u << 20);
+        MHF_CHECK(process.linear_heap() == mhf::ctr::layout::kLinearHeapNew);
+        MHF_CHECK(process.memory().read32(kText) == 0x44332211);
+        MHF_CHECK(process.memory().read_string(kRo, 8) == "srv:");
+        MHF_CHECK(process.memory().region_at(kData + 0x2F)->writable); // bss follows data
+        MHF_CHECK(process.memory().read32(mhf::ctr::layout::kConfigMemory + 0x40) == 80u << 20);
+        MHF_CHECK(process.context().r[13] == mhf::ctr::layout::kStackTop && process.context().r[15] == kText);
+        MHF_CHECK(code.check(process.memory()) == 0 && starts[0] == kText);
+
+        std::vector<std::string> trace;
+        process.on_trace = [&](const std::string& line) { trace.push_back(line); };
+        // srv: answers RegisterClient in the command buffer; past the hand-written code, the interpreter runs the
+        // svc that ends the title.
+        const mhf::ctr::Stop stop = process.run(1'000'000);
+        MHF_CHECK(stop.kind == mhf::ctr::Stop::Kind::Exit);
+        const std::uint32_t buffer = mhf::ctr::layout::kTlsArea + mhf::ctr::layout::kIpcBuffer;
+        MHF_CHECK(process.memory().read32(buffer) == 0x00010040 && process.memory().read32(buffer + 4) == 0);
+        MHF_CHECK(process.context().r[0] == 0 && process.context().r[15] == kText + 16);
+        MHF_CHECK(process.context().r[5] == mhf::ctr::layout::kLinearHeapNew); // what ControlMemory returned
+        MHF_CHECK(process.memory().region_at(mhf::ctr::layout::kLinearHeapNew)->name == "linear heap");
+        MHF_CHECK(process.counters().svcs == 4 && process.counters().instructions == 14);
+        MHF_CHECK(process.counters().interpreted == 1 && process.interpreted_entries().count(kText + 12) == 1);
+        MHF_CHECK(trace.size() == 3); // ControlMemory, ConnectToPort and srv:RegisterClient
+
+        // Code whose bytes changed in memory never runs.
+        process.memory().write8(kText + 3, 0);
+        MHF_CHECK(code.check(process.memory()) == 1 && stale[0] == 1 && starts[0] == kNoStart);
+        MHF_CHECK(code.lookup(kText) == nullptr);
+    }
+    {
+        // An instruction left to the interpreter, and a write to text, each stop the run and say why.
+        mhf::ctr::CtrImage image{path};
+        using namespace mhf::ctr::recomp;
+        const Entry interpret[] = {{kText, needs_interpreter}};
+        mhf::ctr::CodeLibrary code{{5, 0, 1, interpret, 0, nullptr, nullptr}};
+        mhf::ctr::Process process{image, code};
+        const mhf::ctr::Stop stop = process.run(1000);
+        MHF_CHECK(stop.kind == mhf::ctr::Stop::Kind::NotImplemented && process.counters().interpreted == 1);
+        MHF_CHECK(stop.message.find("0xEE000000") != std::string::npos);
+
+        const Entry write[] = {{kText, writes_text}};
+        mhf::ctr::CodeLibrary code2{{5, 0, 1, write, 0, nullptr, nullptr}};
+        mhf::ctr::Process process2{image, code2};
+        MHF_CHECK(process2.run(1000).kind == mhf::ctr::Stop::Kind::Fault);
+        MHF_CHECK(process2.memory().read32(kText) == 0x44332211);
+        MHF_CHECK(process2.run(1000).kind == mhf::ctr::Stop::Kind::Fault); // a stopped process stays stopped
+    }
+    {
+        mhf::ctr::CtrImage image{path};
+        using namespace mhf::ctr::recomp;
+        const Entry steps[] = {{kText, dup_create}, {kText + 4, dup_duplicate}, {kText + 8, dup_signal}, {kText + 12, dup_close},
+                               {kText + 16, dup_clear}, {kText + 20, dup_wait}, {kText + 24, dup_exit}};
+        mhf::ctr::CodeLibrary code{{5, 0, 7, steps, 0, nullptr, nullptr}};
+        mhf::ctr::Process process{image, code};
+        MHF_CHECK(process.run(1000).kind == mhf::ctr::Stop::Kind::Exit);
+        const auto& r = process.context().r;
+        MHF_CHECK(r[5] != r[6]);
+        MHF_CHECK(r[7] == 0);          // closed
+        MHF_CHECK(r[8] == 0xD8E007F7); // the first handle is gone
+        MHF_CHECK(r[9] == 0);          // the copy's event was signalled through the first handle
+    }
+    {
+        // Code for another version of the interface is refused.
+        bool refused = false;
+        try {
+            mhf::ctr::CodeLibrary code{{6, 0, 0, nullptr, 0, nullptr, nullptr}};
+        } catch (const std::runtime_error&) {
+            refused = true;
+        }
+        MHF_CHECK(refused);
+    }
+    std::filesystem::remove(path);
+    return mhf::test::finish("ctr_runtime");
+}

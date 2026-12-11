@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launcher's ground colour from the first frame (launcher/ui), as on the desktop. -->
+    <style name="MHForever" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">#FF0B0C10</item>
+        <item name="android:statusBarColor">#FF0B0C10</item>
+        <item name="android:navigationBarColor">#FF0B0C10</item>
+    </style>
+    <style name="MHForever.Game">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

@@ -210,7 +210,9 @@ void MsgDialogInitStart(Runtime &rt, Context &ctx) {
     }
     DialogView v;
     v.kind = DialogView::Kind::Message;
-    if (mode == 0) {
+    if (mode == 0 && error == 0x80110307u) { // no data to load: Freedom's first start
+        v.message = "There is no saved data yet.";
+    } else if (mode == 0) {
         char buf[96];
         std::snprintf(buf, sizeof buf, "An error occurred (%08X).", error);
         v.message = buf;
@@ -254,7 +256,7 @@ constexpr std::uint32_t kFieldDesc = 28, kFieldInText = 32, kFieldCapacity = 36,
 constexpr std::uint32_t kOskUnchanged = 0, kOskCancelled = 1, kOskChanged = 2;
 
 const std::vector<std::string> kGrid = {
-    "1234567890", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-_.!", "abcdefghij", "klmnopqrst", "uvwxyz'&?#", "\x01\x02\x03",
+    "1234567890", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-_.!", "abcdefghij", "klmnopqrst", "uvwxyz'&?#", "\x01\x02\x04\x03",
 };
 
 struct OskState {
@@ -280,7 +282,9 @@ void osk_view() {
     v.grid = kGrid;
     v.grid_row = g_kb.row;
     v.grid_col = g_kb.col;
+#if !defined(__ANDROID__) // a touch screen has no Enter or Esc
     v.hint = "Type or pick keys  \xC2\xB7  Enter: done  \xC2\xB7  Esc: cancel";
+#endif
     publish(std::move(v));
 }
 
@@ -367,6 +371,7 @@ void osk_action(Runtime &rt, Action a) {
         if (key == '\x01') osk_type(' ');
         else if (key == '\x02') { if (!g_kb.text.empty()) g_kb.text.pop_back(); }
         else if (key == '\x03') { osk_finish_field(rt, false); return; }
+        else if (key == '\x04') { osk_finish_field(rt, true); return; }
         else osk_type(key);
         break;
     }
@@ -758,6 +763,28 @@ void dialog_text(Runtime &, const std::string &utf8) {
         if (c >= 0x20 && c < 0x7F) osk_type(c); // the game's name fields are ASCII; other characters are dropped
     }
     osk_view();
+}
+
+void dialog_pick(Runtime &rt, int choice) {
+    using namespace hle;
+    if (choice < 0) return;
+    if (g_view.kind == DialogView::Kind::Keyboard && (g_osk.status == kInit || g_osk.status == kRunning)) {
+        const int row = choice / kDialogKeyRow, col = choice % kDialogKeyRow;
+        if (row >= static_cast<int>(kGrid.size()) || col >= static_cast<int>(kGrid[static_cast<std::size_t>(row)].size())) return;
+        g_kb.row = row;
+        g_kb.col = col;
+        osk_action(rt, Action::Confirm);
+    } else if (g_view.kind == DialogView::Kind::Message && (g_message.status == kInit || g_message.status == kRunning) &&
+               g_save.step == SaveState::Step::Idle) {
+        g_msg.selected = std::min(choice, g_msg.yes_no ? 1 : 0);
+        message_action(rt, Action::Confirm);
+    } else if (g_save.step == SaveState::Step::Confirm) {
+        g_save.selected = std::min(choice, 1);
+        save_action(rt, Action::Confirm);
+    } else if (g_save.step == SaveState::Step::Choose && choice < static_cast<int>(g_save.plan.slots.size())) {
+        g_save.selected = choice;
+        save_action(rt, Action::Confirm);
+    }
 }
 
 bool dialog_wants_text(Runtime &) {

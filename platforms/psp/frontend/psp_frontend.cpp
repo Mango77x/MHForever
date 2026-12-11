@@ -89,6 +89,12 @@ struct Frontend::Impl {
     overlay::MenuLayout menu_layout;
     std::uint64_t menu_layout_version{~0ull}, menu_shown_version{~0ull};
     int menu_dragging{-1}, menu_pointer_row{-1};
+    // A finger on the menu: it acts when lifted where it landed, and scrolls the rows when it moves up or down first.
+    struct MenuFinger {
+        bool down{}, scrolling{};
+        float y{}, anchor_y{}; // menu canvas units
+        overlay::MenuLayout::Hit hit;
+    } menu_finger;
     MenuPad menu_pad;
     std::vector<std::uint32_t> soft_menu; // software path: the menu's picture, 480x272
     int music_volume{100}, sfx_volume{100};
@@ -142,6 +148,8 @@ struct Frontend::Impl {
     OverlayImage overlay;                    // GL path (GE thread reads it)
     std::mutex soft_mutex;
     std::vector<std::uint32_t> soft_overlay; // software path, 480x272
+    std::vector<DialogOverlay::Target> dialog_targets; // what can be clicked in the dialog shown (dialog_mutex)
+    std::atomic<bool> dialog_clicks{};                 // a dialog takes the mouse (read by Android's touch controls)
     std::uint64_t dialog_version{~0ull};
     bool dialog_visible{};
     std::thread dialog_thread;
@@ -184,6 +192,7 @@ struct Frontend::Impl {
     bool game_hint_input_latched = false;
     std::string game_hint;
     std::vector<overlay::HintSprite> game_hint_sprites;
+    std::optional<overlay::SharpnessGauge> sharpness; // set_sharpness
     std::optional<overlay::SongPanel> songs;
     std::optional<overlay::SongPanel> songs_seen; // the last songs the host gave, for moving them from the menu
     // Moving the songs (the Game tab's "Move them anywhere"): where the card's top left corner is now, and the mouse's
@@ -240,7 +249,7 @@ struct Frontend::Impl {
                     continue;
                 }
                 if (songs_pending && !menu_pending && !dialog_pending) {
-                    const std::optional<SongsView> songs_view = std::move(*songs_pending);
+                    std::optional<SongsView> songs_view = std::move(*songs_pending);
                     songs_pending.reset();
                     lock.unlock();
                     if (overlay_owner != OverlayOwner::none && overlay_owner != OverlayOwner::songs) continue; // not its turn
@@ -253,6 +262,15 @@ struct Frontend::Impl {
                         const auto place = songs_view->spot.place;
                         if (songs_view->aspect > 0.0f && (place == overlay::SongPlace::top_middle || place == overlay::SongPlace::custom)) {
                             a.x += (272.0f * songs_view->aspect - 480.0f) * 0.5f;
+                        }
+                        // The sharpness gauge shrinks with the HUD, toward its top left corner (gl_backend.cpp, size_hud).
+                        if (auto &g = songs_view->panel.sharpness) {
+                            const float s = static_cast<float>(songs_view->hud_size) / 100.0f;
+                            g->x1 *= s;
+                            g->y1 *= s;
+                            g->x2 *= s;
+                            g->y2 *= s;
+                            for (auto &e : g->row_ends) e *= s;
                         }
                         menu_renderer->render_song_panel(songs_view->panel, a.x, a.y, a.ax, a.ay, songs_view->width, songs_view->height,
                                                          pixels, songs_view->placing);
@@ -311,6 +329,10 @@ struct Frontend::Impl {
                 }
                 std::vector<std::uint32_t> pixels;
                 if (visible) dialogs->render(view, width, height, pixels);
+                {
+                    std::lock_guard lock(dialog_mutex);
+                    dialog_targets = visible ? dialogs->targets() : std::vector<DialogOverlay::Target>{};
+                }
                 std::lock_guard lock(overlay.mutex);
                 overlay.pixels = std::move(pixels);
                 overlay.width = width;
@@ -330,8 +352,32 @@ struct Frontend::Impl {
     Runtime *runtime{}; // 0 not started, 1 active, 2 unavailable (software presentation)
 };
 
-Frontend::Frontend() : impl_(std::make_unique<Impl>()) {}
+#if defined(__ANDROID__)
+namespace {
+std::atomic<Frontend::Impl *> g_android_frontend{nullptr};
+std::atomic<bool> g_android_mouse_look{false}; // the game holds the mouse: its camera follows it
+std::atomic<bool> g_android_touch_edit{false}; // the menu's "Edit touch controls", until the app takes it
+} // namespace
+
+// Android's touch controls (platforms/android/touch_pad.cpp) step aside while the menu or a dialog is open: they take
+// touches themselves.
+extern "C" __attribute__((visibility("default"))) bool mhf_android_menu_open() {
+    const Frontend::Impl *impl = g_android_frontend.load();
+    return impl != nullptr && (impl->menu_open || impl->dialog_clicks);
+}
+extern "C" __attribute__((visibility("default"))) bool mhf_android_mouse_look() { return g_android_mouse_look.load(); }
+extern "C" __attribute__((visibility("default"))) bool mhf_android_take_touch_edit() { return g_android_touch_edit.exchange(false); }
+#endif
+
+Frontend::Frontend() : impl_(std::make_unique<Impl>()) {
+#if defined(__ANDROID__)
+    g_android_frontend = impl_.get();
+#endif
+}
 Frontend::~Frontend() {
+#if defined(__ANDROID__)
+    g_android_frontend = nullptr;
+#endif
     if (impl_->dialog_thread.joinable()) {
         {
             std::lock_guard lock(impl_->dialog_mutex);
@@ -429,6 +475,8 @@ void Frontend::set_game_hint(std::string hint, std::vector<overlay::HintSprite> 
     impl_->game_hint = std::move(hint);
     impl_->game_hint_sprites = std::move(sprites);
 }
+
+void Frontend::set_sharpness(std::optional<overlay::SharpnessGauge> gauge) { impl_->sharpness = gauge; }
 
 void Frontend::set_song_panel(std::optional<overlay::SongPanel> panel) {
     if (panel) impl_->songs_seen = panel;
@@ -612,6 +660,11 @@ void show_songs(Frontend::Impl &impl, Runtime &rt) {
         combined->hint_sprites = impl.game_hint_sprites;
         panel = &*combined;
     }
+    if (impl.sharpness && hud && impl.gpu_state == 1 && !impl.dialog_visible && !impl.notice_shown && !impl.song_placing) {
+        if (!combined) combined = panel ? *panel : overlay::SongPanel{};
+        combined->sharpness = impl.sharpness;
+        panel = &*combined;
+    }
     int width = 0, height = 0;
     // Widescreen: over the stretched picture, so that they stay by the quest HUD at the window's edge.
     const float aspect = impl.live.wide_aspect.load(std::memory_order_relaxed);
@@ -655,6 +708,8 @@ void show_songs(Frontend::Impl &impl, Runtime &rt) {
     impl.dialog_cv.notify_one();
 }
 
+void menu_point(const host::SdlHost::WindowRect &window, float nx, float ny, float &x, float &y);
+
 // Keys, text and the redraw of the system dialogs (mhf/psp/dialog.hpp).
 void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
     const bool open = current_dialog(rt).kind != DialogView::Kind::None;
@@ -677,7 +732,31 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
         case K::NextTab: break;
         }
     }
+    // A click or a tap on what the dialog offers.
+    const auto kind = current_dialog(rt).kind;
+    const bool clicks = kind == DialogView::Kind::Message || kind == DialogView::Kind::Keyboard || kind == DialogView::Kind::List;
+    if (clicks != impl.dialog_clicks) {
+        impl.dialog_clicks = clicks;
+        impl.host.set_mouse_events(clicks);
+        if (clicks) impl.host.show_cursor(true);
+    }
+    for (const auto &m : clicks ? impl.host.take_mouse_events() : std::vector<host::MouseEvent>{}) {
+        if (m.kind != host::MouseEvent::Kind::Down) continue;
+        float x = 0.0f, y = 0.0f;
+        menu_point(impl.host.window_rect(), m.x, m.y, x, y);
+        int choice = -1;
+        {
+            std::lock_guard lock(impl.dialog_mutex);
+            for (const auto &t : impl.dialog_targets) {
+                if (x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h) choice = t.choice;
+            }
+            if (kind != DialogView::Kind::Keyboard && choice >= 0) impl.dialog_targets.clear(); // answered: not twice
+        }
+        if (choice >= 0) dialog_pick(rt, choice);
+    }
+#if !defined(__ANDROID__) // there the keyboard on the screen would cover the dialog's own
     impl.host.set_text_input(dialog_wants_text(rt));
+#endif
     const DialogView &view = current_dialog(rt);
     if (view.version == impl.dialog_version) return;
     impl.dialog_version = view.version;
@@ -697,7 +776,7 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
 enum MenuId {
     kResume = 1, kQuit, kQuitYes, kQuitNo, kMusic, kSfx, kScale, kFps, kFullscreen, kTextureFilter, kSmaa, kTexturePack, kHudSize, kSongPlace, kSongMove, kPadStick, kRestoreKeys, kRestorePad,
     kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn, kPackMipmaps, kAnisotropy, kShadow, kShadowStrength, kShadowWholeMap, kShadowQuality, kWidescreen,
-    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv
+    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv, kTouchEdit
 };
 constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
@@ -948,11 +1027,22 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     menu_heading(v, impl);
 
     overlay::MenuItem resume = menu_item(Kind::Button, kResume, "Back to the game");
-    resume.detail = impl.online ? "The game keeps running while this menu is open." : "Esc also resumes.";
+#if defined(__ANDROID__)
+    constexpr const char *kAlsoResumes = "Back also resumes.";
+#else
+    constexpr const char *kAlsoResumes = "Esc also resumes.";
+#endif
+    resume.detail = impl.online ? "The game keeps running while this menu is open." : kAlsoResumes;
     overlay::MenuItem quit = menu_item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
+#if defined(__ANDROID__)
+    overlay::MenuItem touch = menu_item(Kind::Button, kTouchEdit, "Edit touch controls");
+    touch.detail = "Move and resize the on-screen buttons.";
+    overlay::MenuTab game{"Game", {resume, quit, touch}, v.subtitle};
+#else
     overlay::MenuTab game{"Game", {resume, quit}, v.subtitle};
+#endif
     // The game's options that change while playing (add_game_option); a row shown with a switch only while it is on.
     if (!impl.game_options.empty()) game.items.push_back(menu_item(Kind::Heading, 0, "Enhancements"));
     for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
@@ -1019,7 +1109,9 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     overlay::MenuItem smaa = menu_item(Kind::Toggle, kSmaa, "Anti-aliasing (SMAA)", impl.live.smaa ? 1 : 0);
     smaa.detail = "Smooths jagged 3D edges without blurring textures.";
     overlay::MenuTab video{"Video", {scale, fps,
+#if !defined(__ANDROID__) // always fullscreen there
                                       menu_item(Kind::Toggle, kFullscreen, "Fullscreen", impl.host.window_rect().fullscreen ? 1 : 0),
+#endif
                                       tex_filter, smaa},
                            "Changes apply immediately."};
     if (impl.gpu_state == 1 && impl.widescreen_offered) { // the GPU renderer stretches the picture; the software one draws the PSP's screen as it is
@@ -1421,6 +1513,11 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
             refresh_menu(impl);
             return true;
         }
+#if defined(__ANDROID__)
+        case kTouchEdit: // the menu closes, and the app shows its editor over the game (TouchEditor.java)
+            g_android_touch_edit = true;
+            return false;
+#endif
         case kSongMove: // the menu closes, and the songs are moved over the game
             impl.song_placing_requested = impl.songs_seen.has_value() && impl.gpu_state == 1;
             return false;
@@ -1714,6 +1811,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.menu_shown_version = ~0ull;
     impl.menu_dragging = -1;
     impl.menu_pointer_row = -1;
+    impl.menu_finger = {};
     impl.menu_pad = MenuPad{};
     impl.menu_pad.accept = impl.menu_pad.back = impl.menu_pad.prev = impl.menu_pad.next = true; // what is held now must not act in the menu
 }
@@ -1910,8 +2008,42 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
             float x = 0.0f, y = 0.0f;
             menu_point(window, m.x, m.y, x, y);
             using Hit = overlay::MenuLayout::Hit;
-            const Hit hit = layout.hit(x, y);
-            if (m.kind == host::MouseEvent::Kind::Move) {
+            Hit hit = layout.hit(x, y);
+            auto kind = m.kind;
+            auto &finger = impl.menu_finger;
+            if (m.touch && m.kind == host::MouseEvent::Kind::Down && !(hit.kind == Hit::Kind::Row && hit.on_bar)) {
+                finger = {}; // a slider's track takes the finger at once, as the mouse: it drags it
+                finger.down = true;
+                finger.y = y;
+                finger.hit = hit;
+                continue;
+            }
+            if (m.touch && finger.down && m.kind == host::MouseEvent::Kind::Move) {
+                // Up or down: the rows follow the finger, a wheel notch at a time, and lifting it no longer taps.
+                constexpr float kStart = 10.0f, kStep = 28.0f; // menu canvas units (272 high); kStep: Menu::scroll's notch
+                if (!finger.scrolling && std::fabs(y - finger.y) > kStart) {
+                    finger.scrolling = true;
+                    finger.anchor_y = y;
+                }
+                while (finger.scrolling && open && std::fabs(y - finger.anchor_y) >= kStep) {
+                    const int direction = y > finger.anchor_y ? 1 : -1; // the finger goes down: the rows above come down
+                    open = menu_handle(impl, rt, impl.menu.scroll(direction, -1, layout)) && open;
+                    layout = impl.menu_layouter->layout(impl.menu.view());
+                    impl.menu_layout_version = impl.menu.view().version;
+                    finger.anchor_y += static_cast<float>(direction) * kStep;
+                }
+                continue;
+            }
+            if (m.touch && finger.down && m.kind == host::MouseEvent::Kind::Up) {
+                const bool tap = !finger.scrolling;
+                const Hit landed = finger.hit;
+                finger = {};
+                if (!tap) continue;
+                hit = landed; // a tap clicks where it landed
+                kind = host::MouseEvent::Kind::Down;
+            }
+            if (m.touch && kind == host::MouseEvent::Kind::Move && impl.menu_dragging < 0) continue; // a finger does not hover
+            if (kind == host::MouseEvent::Kind::Move) {
                 impl.menu.set_pointer(true);
                 impl.menu_pointer_row = hit.kind == Hit::Kind::Row || hit.kind == Hit::Kind::Option || hit.kind == Hit::Kind::Action ? hit.index : -1;
                 if (hit.kind == Hit::Kind::Key) impl.menu.hover_key(hit.sub);
@@ -1923,7 +2055,7 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
                 } else if (hit.kind == Hit::Kind::Action) {
                     impl.menu.hover_row(hit.index, hit.sub);
                 }
-            } else if (m.kind == host::MouseEvent::Kind::Down) {
+            } else if (kind == host::MouseEvent::Kind::Down) {
                 impl.menu.set_pointer(true);
                 if (impl.capture_id != 0) { // a click elsewhere gives up the assignment
                     end_capture(impl);
@@ -1951,9 +2083,9 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
                     break;
                 case Hit::Kind::None: break;
                 }
-            } else if (m.kind == host::MouseEvent::Kind::Up) {
+            } else if (kind == host::MouseEvent::Kind::Up) {
                 impl.menu_dragging = -1;
-            } else if (m.kind == host::MouseEvent::Kind::Wheel) {
+            } else if (kind == host::MouseEvent::Kind::Wheel) {
                 open = menu_handle(impl, rt, impl.menu.scroll(m.wheel, impl.menu_pointer_row, layout)) && open;
                 layout = impl.menu_layouter->layout(impl.menu.view()); // the next notch scrolls from here
                 impl.menu_layout_version = impl.menu.view().version;
@@ -2066,8 +2198,12 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
             if (!pad.east) impl->game_hint_input_latched = false;
             // Mouse look holds the mouse only while the game has the input: a menu, a system dialog or moving the
             // songs lets it go (the in-game menu is used with the mouse).
-            impl->host.set_relative_mouse(!impl->menu_open && !impl->song_placing && impl->mouse_look && impl->mouse_look() &&
-                                          current_dialog(*runtime).kind == DialogView::Kind::None);
+            const bool look = !impl->menu_open && !impl->song_placing && impl->mouse_look && impl->mouse_look() &&
+                              current_dialog(*runtime).kind == DialogView::Kind::None;
+            impl->host.set_relative_mouse(look);
+#if defined(__ANDROID__)
+            g_android_mouse_look = look;
+#endif
             // No buttons, but the mouse's motion as it stands (it no longer moves while let go), so hooks that take
             // its difference see no jump when the game has the input again.
             ControllerState idle;

@@ -15,6 +15,12 @@ Linux (MHForever-<version>-linux-x64.tar.gz)
   --disable-autodetect --disable-everything --enable-decoder=h264 --enable-decoder=atrac3
   --enable-decoder=atrac3p --disable-x86asm --disable-debug
 
+Android (MHForever-<version>-android-arm64.apk)
+
+  The same FFmpeg 7.1.5, source and licence as on Linux, linked statically into each game's library. It is configured
+  with the options above and those that cross-compile it with the Android NDK (cmake/ffmpeg.cmake): --enable-cross-compile
+  --target-os=android --arch=aarch64 --enable-pic.
+
 Windows (MHForever-<version>-windows-x64.zip)
 
   avcodec-61.dll, avutil-59.dll and swresample-5.dll are the unmodified LGPL shared build of FFmpeg 7.1.5

@@ -10,7 +10,8 @@
 #                                Linux, it downloads the pinned release below, checks its SHA-256 and builds it at
 #                                configure time with the LGPL-only configuration below, linked statically into the
 #                                runtime, which is what a self-contained archive needs. A player needs no FFmpeg
-#                                installed in either case.
+#                                installed in either case. Android always builds it this way, cross-compiled with the
+#                                NDK's compiler.
 #
 # The project is GPL-3.0-or-later and re-licenses the LGPL code as GPL-3 in the way section 4 of the LGPL-2.1 allows.
 # The licence and the source note live in third_party/ffmpeg/, and scripts/package_release.py ships them with the rest
@@ -53,7 +54,7 @@ set(MHF_FFMPEG_WINDOWS_SHA256 03a8003e245c08df4277d7b0adc50b93a97ddd4a3aaafea219
 set(MHF_FFMPEG_WINDOWS_DLLS avcodec-61 avutil-59 swresample-5)
 
 set(_MHF_FFMPEG_DEFAULT "system")
-if(WIN32)
+if(WIN32 OR ANDROID)
     set(_MHF_FFMPEG_DEFAULT "bundled")
 endif()
 # Linux takes the system's FFmpeg unless asked otherwise: the player links against the distribution's copy, so the
@@ -177,7 +178,22 @@ else()
     set(_mhf_ffmpeg_prefix "${_mhf_ffmpeg_root}/install")
     set(_mhf_ffmpeg_neutral_prefix /ffmpeg)
     set(_mhf_ffmpeg_flags ${MHF_FFMPEG_CONFIGURE_FLAGS})
-    if(DEFINED ENV{CC})
+    if(ANDROID)
+        # Cross-compiled with the NDK's own tools, as position-independent code for the game's shared library.
+        get_filename_component(_mhf_ndk_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+        set(_mhf_ndk_target "--target=${CMAKE_C_COMPILER_TARGET}")
+        if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+            set(_mhf_ffmpeg_arch aarch64)
+        elseif(CMAKE_ANDROID_ARCH_ABI STREQUAL "x86_64")
+            set(_mhf_ffmpeg_arch x86_64)
+        else()
+            message(FATAL_ERROR "mhf: FFmpeg for Android is built for arm64-v8a and x86_64 only, not ${CMAKE_ANDROID_ARCH_ABI}")
+        endif()
+        list(APPEND _mhf_ffmpeg_flags --enable-cross-compile --target-os=android --arch=${_mhf_ffmpeg_arch} --enable-pic
+            "--cc=${_mhf_ndk_bin}/clang ${_mhf_ndk_target}" "--cxx=${_mhf_ndk_bin}/clang++ ${_mhf_ndk_target}"
+            "--ar=${_mhf_ndk_bin}/llvm-ar" "--nm=${_mhf_ndk_bin}/llvm-nm" "--ranlib=${_mhf_ndk_bin}/llvm-ranlib"
+            "--strip=${_mhf_ndk_bin}/llvm-strip")
+    elseif(DEFINED ENV{CC})
         list(APPEND _mhf_ffmpeg_flags "--cc=$ENV{CC}")
     endif()
     # Built once per build directory; again only when the pin or the flags change.

@@ -74,7 +74,7 @@ function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game
   );
 }
 
-export function Library({ games, selectedDisc, useCustomArt, showGameIcon, onAddCopy, onOpen }: { games: Game[]; selectedDisc: string; useCustomArt: boolean; showGameIcon: boolean; onAddCopy: () => void; onOpen: (game: Game) => void }) {
+export function Library({ android, games, selectedDisc, useCustomArt, showGameIcon, onAddCopy, onOpen }: { android: boolean; games: Game[]; selectedDisc: string; useCustomArt: boolean; showGameIcon: boolean; onAddCopy: () => void; onOpen: (game: Game) => void }) {
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
       <motion.div className="page-title" {...rise(0)}>
@@ -86,7 +86,7 @@ export function Library({ games, selectedDisc, useCustomArt, showGameIcon, onAdd
         <motion.button className="addcard" {...rise(0.16)} onClick={onAddCopy} data-nav-default={games.length === 0 ? '' : undefined}>
           <span className="plus"><PlusIcon /></span>
           <b>{games.length === 0 ? 'Add my copy' : 'Add another copy'}</b>
-          <span>Pick your ISO. It is checked on this system and never uploaded anywhere.</span>
+          <span>{android ? 'Pick your ISO.' : 'Pick your ISO, or your 3DS cartridge (.cci).'} It is checked on this system and never uploaded anywhere.</span>
         </motion.button>
       </div>
     </section>

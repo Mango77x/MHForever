@@ -63,8 +63,8 @@ the fiber, so no generated code has to know about threads. Semantics:
 - new stacks are filled with `0xFF`, the top 0x100 bytes are reserved (`$k0`), start arguments are copied below it.
 
 Implemented objects: threads (create/start/exit/terminate/delete/wait-end/sleep/wakeup/priority/refer), semaphores, event
-flags (AND/OR, clear, multi-wait attribute), lightweight mutexes (work area in guest memory), minimal callbacks (created and
-notified; not yet dispatched at CB waits). Covered by `homebrew/threadtest`.
+flags (AND/OR, clear, multi-wait attribute), lightweight mutexes (work area in guest memory), callbacks (created, notified
+and run at CB waits). Covered by `homebrew/threadtest`.
 
 Option 1 (one OS thread per guest thread with a global token) was the earlier recommendation; fibers were chosen because they
 are deterministic, cheap and avoid OS scheduling jitter. The scheduler stays behind `Kernel` if this ever needs revisiting.
@@ -79,7 +79,7 @@ are deterministic, cheap and avoid OS scheduling jitter. The scheduler stays beh
 
 **Implemented so far**: `IoFileMgrForUser` and `StdioForUser` over host folders (`ms0:`, `disc0:`/`umd0:`, `host0:`), with
 path normalization that cannot escape the device root; asynchronous calls complete immediately and keep their result for
-`sceIoWaitAsync`/`sceIoPollAsync`. Serving `disc0:` straight from the ISO is next.
+`sceIoWaitAsync`/`sceIoPollAsync`; `disc0:` is served straight from the player's ISO.
 
 - `disc0:/PSP_GAME/...` → read directly from the player's ISO through the ISO9660 reader.
 - Sector reads (`umd0:` / LBA): use the LBA manifest built when indexing.
@@ -246,9 +246,13 @@ request (offset 0x5DC of `SceUtilitySavedataParam`; one key per version of the g
 differ), and keeps AES-CMAC hashes of it in `PARAM.SFO` (`SAVEDATA_FILE_LIST` for the file, `SAVEDATA_PARAMS` for the rest).
 `third_party/pokke_save_crypto` (pokke's, MIT, with its author's permission) implements the scheme (modes 1, 3 and 5; the
 console-bound 2, 4 and 6 need a PSP's fuse keys and are not supported).
-- **Loading**: if the `PARAM.SFO` marks the data file as encrypted, the game's key must prove itself against the stored
-  hash (otherwise `0x80110306`, "data broken": another version's save, or a damaged file), then the data is decrypted.
-  Verified against a European save made by PPSSPP: the hash comes out of the key the game passes.
+- **Loading**: if the `PARAM.SFO` marks the data file as encrypted, the data is decrypted with the game's key and
+  checked against the stored hash. Verified against a European save made by PPSSPP: the hash comes out of the key the
+  game passes. A file whose hash does not match still loads, as in PPSSPP (0.14.1; before, `0x80110306`, "data
+  broken"). Save editors, such as the tools that add event quests to a Freedom Unite save, write the data file again
+  and leave the old hash. The game's own checks judge what it holds: a damaged copy of a Freedom Unite save makes the
+  game say "Game data is corrupted." and start a new character, leaving the file as it was. The folder as it was is
+  copied once to `.previous/<folder>.unverified`. Only a file too short to decrypt is still refused.
 - **Saving**: a whole save in one call (how the game saves) is encrypted in mode 5 with the game's key, read back and
   checked before it is written (if it does not read back, it is written plain), and `PARAM.SFO` gets the hashes. The
   previous generation of the data file and `PARAM.SFO` is kept in `<SAVEDATA>/.previous/<folder>/`. A plain file written into

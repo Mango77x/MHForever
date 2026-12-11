@@ -3,6 +3,8 @@
 
 #include "fuc_config.hpp"
 #include "hash.hpp"
+#include "host/keymap.hpp"
+#include "host/padmap.hpp"
 #include "install/installer.hpp"
 #include "json.hpp"
 #include "launcher.hpp"
@@ -940,6 +942,82 @@ int main(int argc, char **argv) {
         up::remove_old(legacy);
         CHECK(text(legacy / "MHForever.exe.old") == "personal backup created after migration");
 
+        // From the old layout (every program beside the launcher) to app/: the first start after the update removes, by
+        // the file lists only, what moved, and never a file no release listed.
+        {
+            const auto write_list = [](const fs::path &file, std::initializer_list<const char *> names) {
+                std::ofstream out(file, std::ios::binary);
+                out << "MHForever release files v1\n";
+                for (const char *name : names) out << name << '\n';
+            };
+            const fs::path rel = root / "release";
+            for (const char *folder : {"fonts/hd-text", "code", "memstick/PSP", "app/fonts/hd-text", "app/code"}) {
+                fs::create_directories(rel / folder);
+            }
+            for (const char *f : {"MHForever.exe", "README.txt", "mhfu.exe", "avcodec-61.dll", "LICENSE", "fonts/a.ttf",
+                                  "fonts/hd-text/g.png", "code/t.dll"}) {
+                std::ofstream(rel / f) << "old";
+            }
+            std::ofstream(rel / "fonts" / "mine.ttf") << "player's font";
+            std::ofstream(rel / "memstick" / "PSP" / "save") << "save";
+            std::ofstream(rel / "launcher.json") << "{}";
+            std::ofstream(rel / "game.log") << "last game";
+            std::ofstream(rel / "dropped.dll") << "shipped by an older release only";
+            fs::create_directory(rel / ".mhforever-legacy-cleanup-complete");
+            for (const char *f : {"app/mhfu.exe", "app/avcodec-61.dll", "app/LICENSE", "app/fonts/a.ttf",
+                                  "app/fonts/hd-text/g.png", "app/code/t.dll"}) {
+                std::ofstream(rel / f) << "new";
+            }
+            write_list(rel / "app" / ".mhforever-release-files",
+                       {"MHForever.exe", "README.txt", "app/mhfu.exe", "app/avcodec-61.dll", "app/LICENSE", "app/fonts/a.ttf",
+                        "app/fonts/hd-text/g.png", "app/code/t.dll"});
+            // From 0.13 or older (no list beside the launcher): what moved goes.
+            up::remove_old(rel);
+            CHECK(!fs::exists(rel / "mhfu.exe") && !fs::exists(rel / "avcodec-61.dll") && !fs::exists(rel / "LICENSE"));
+            CHECK(!fs::exists(rel / "code") && !fs::exists(rel / "fonts" / "hd-text") && !fs::exists(rel / "fonts" / "a.ttf"));
+            CHECK(text(rel / "fonts" / "mine.ttf") == "player's font"); // never listed: it stays, and so does its folder
+            CHECK(text(rel / "MHForever.exe") == "old" && text(rel / "README.txt") == "old"); // still shipped there
+            CHECK(text(rel / "memstick" / "PSP" / "save") == "save" && fs::exists(rel / "launcher.json"));
+            CHECK(text(rel / "dropped.dll") == "shipped by an older release only"); // no list names it
+            CHECK(text(rel / "app" / "game.log") == "last game" && !fs::exists(rel / "game.log"));
+            CHECK(text(rel / "app" / "mhfu.exe") == "new" && text(rel / "app" / "code" / "t.dll") == "new");
+            CHECK(!fs::exists(rel / ".mhforever-legacy-cleanup-complete"));
+            // From 0.14: its list, left beside the launcher, also names what no release ships any more.
+            std::ofstream(rel / "mhfu.exe") << "old";
+            write_list(rel / ".mhforever-release-files", {"MHForever.exe", "README.txt", "mhfu.exe", "dropped.dll"});
+#if defined(_WIN32)
+            {
+                // A game still running from the old place: its program cannot go yet, and the list stays for next time.
+                std::ifstream running(rel / "mhfu.exe");
+                up::remove_old(rel);
+                CHECK(fs::exists(rel / "mhfu.exe") && fs::exists(rel / ".mhforever-release-files"));
+                CHECK(!fs::exists(rel / "dropped.dll"));
+            }
+#endif
+            up::remove_old(rel);
+            CHECK(!fs::exists(rel / "mhfu.exe") && !fs::exists(rel / "dropped.dll") && !fs::exists(rel / ".mhforever-release-files"));
+            CHECK(text(rel / "MHForever.exe") == "old" && text(rel / "app" / "game.log") == "last game");
+            // An update by this launcher: what the replaced release shipped and the new one does not goes too.
+            const fs::path newer = root / "newer";
+            fs::create_directories(newer / "app");
+            std::ofstream(newer / "MHForever.exe") << "newer";
+            std::ofstream(newer / "app" / "mhfu.exe") << "newer";
+            write_list(newer / "app" / ".mhforever-release-files", {"MHForever.exe", "app/mhfu.exe"});
+            CHECK(up::install(newer, rel).empty());
+            up::remove_old(rel);
+            CHECK(!fs::exists(rel / "app" / "avcodec-61.dll") && !fs::exists(rel / "app" / "code") && !fs::exists(rel / "README.txt"));
+            CHECK(text(rel / "app" / "mhfu.exe") == "newer" && text(rel / "MHForever.exe") == "newer");
+            CHECK(text(rel / "app" / "game.log") == "last game" && text(rel / "fonts" / "mine.ttf") == "player's font");
+            CHECK(!fs::exists(rel / ".mhforever-update-backup"));
+            // A development build (no app/ list) is never tidied.
+            const fs::path flat = root / "flat";
+            fs::create_directories(flat);
+            std::ofstream(flat / "mhfu.exe") << "dev";
+            write_list(flat / ".mhforever-release-files", {"mhfu.exe"});
+            up::remove_old(flat);
+            CHECK(text(flat / "mhfu.exe") == "dev");
+        }
+
         const fs::path hashed = root / "hashed.bin";
         std::ofstream(hashed, std::ios::binary) << "abc";
         CHECK(up::sha256_of(hashed) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -1179,6 +1257,41 @@ int main(int argc, char **argv) {
         CHECK(after.state()["pseudonym"].as_string() == "Hunter");      // the previous file is intact
     }
 
+    // The release keeps the game programs in its app/ folder (platform.hpp, kAppDir), a development build beside the
+    // launcher: the plan names the program, the folder it starts in and game.log there.
+    {
+        const fs::path base = dir / "app_base", data = dir / "app_data";
+        fs::remove_all(base);
+        fs::create_directories(base / "app");
+        fs::create_directories(data);
+        const fs::path image = base / "disc.iso";
+        std::ofstream(image) << "x";
+#if defined(_WIN32)
+        const char *program = "mhfu.exe", *launcher = "MHForever.exe";
+#else
+        const char *program = "mhfu", *launcher = "MHForever";
+#endif
+        std::ofstream(base / program) << "left by an older release";
+        std::ofstream(data / "launcher.json") << R"({"games": [{"discId": "ULES01213", "isoPath": ")" << image.generic_string()
+                                              << R"("}]})";
+        Launcher l(base, data);
+        CHECK(l.programs_dir() == base / "app");
+        CHECK(l.plan_launch("mhfu").error.find("app folder") != std::string::npos); // not the one beside the launcher
+        std::ofstream(base / "app" / program) << "eu program";
+        const auto plan = l.plan_launch("mhfu");
+        CHECK(plan.program == base / "app" / program);
+        CHECK(plan.cwd == base / "app" && plan.log == base / "app" / "game.log");
+        CHECK(plan.error.find("app folder") == std::string::npos); // what is still missing is the decrypted executable
+        CHECK(platform::install_dir_of(base / "app") == base / "app"); // no launcher above: not a release's app folder
+        std::ofstream(base / launcher) << "launcher";
+        CHECK(platform::install_dir_of(base / "app") == base);
+        CHECK(platform::install_dir_of(base) == base);
+        fs::remove_all(base / "app");
+        CHECK(l.programs_dir() == base); // a development build
+        fs::remove_all(base);
+        fs::remove_all(data);
+    }
+
     // Each region has its own program: the European disc starts mhfu, the North American one mhfu-us.
     {
         const fs::path base = dir / "region_base", data = dir / "region_data";
@@ -1248,6 +1361,56 @@ int main(int argc, char **argv) {
         CHECK(again.state()["games"].as_array().size() == 1 && again.state()["selectedDisc"].as_string() == "ULES01213");
     }
 
+    // Play time is each copy's own, next to the total of every game.
+    {
+        const fs::path base = dir / "stats_base", data = dir / "stats_data";
+        fs::create_directories(base);
+        fs::create_directories(data);
+        const std::string old_total = R"("stats": {"secondsPlayed": 7200, "sessions": 3, "lastPlayed": 1700000000})";
+        const auto library = [&](const std::string &games, const std::string &stats) {
+            std::ofstream(data / "launcher.json") << R"({"games": [)" << games << "], " << stats << "}";
+        };
+        const std::string unite = R"({"discId": "ULES01213", "isoPath": "a.iso"})", freedom = R"({"discId": "ULES00318", "isoPath": "b.iso"})";
+        const auto stats_of = [](Launcher &l, const std::string &disc_id) {
+            const Json state = l.state();
+            for (const auto &g : state["games"].as_array()) {
+                if (g["discId"].as_string() == disc_id) return g["stats"];
+            }
+            return Json();
+        };
+        // Several copies: what was played before cannot be told apart, so it stays in the total alone.
+        library(unite + ", " + freedom, old_total);
+        {
+            Launcher l(base, data);
+            CHECK(stats_of(l, "ULES01213")["sessions"].as_number() == 0 && stats_of(l, "ULES00318")["sessions"].as_number() == 0);
+            CHECK(stats_of(l, "ULES00318")["lastPlayed"].is_null());
+            CHECK(l.select_game("ULES00318")); // the copy a session counts for is the one it started, not the one shown
+            l.record_session("ULES01213", 100);
+            l.record_session("ULES01213", 50);
+            CHECK(stats_of(l, "ULES01213")["secondsPlayed"].as_number() == 150 && stats_of(l, "ULES01213")["sessions"].as_number() == 2);
+            CHECK(stats_of(l, "ULES01213")["lastPlayed"].as_number() > 1700000000);
+            CHECK(stats_of(l, "ULES00318")["sessions"].as_number() == 0);
+            CHECK(l.state()["stats"]["secondsPlayed"].as_number() == 7350 && l.state()["stats"]["sessions"].as_number() == 5);
+        }
+        Launcher again(base, data); // survives a restart, and is not handed out again
+        CHECK(stats_of(again, "ULES01213")["sessions"].as_number() == 2 && stats_of(again, "ULES00318")["sessions"].as_number() == 0);
+        again.remove_game("ULES01213"); // removing a copy keeps the total
+        CHECK(again.state()["stats"]["sessions"].as_number() == 5);
+        // One copy: everything played before was it.
+        library(unite, old_total);
+        {
+            Launcher l(base, data);
+            CHECK(stats_of(l, "ULES01213")["secondsPlayed"].as_number() == 7200 && stats_of(l, "ULES01213")["sessions"].as_number() == 3);
+            CHECK(stats_of(l, "ULES01213")["lastPlayed"].as_number() == 1700000000);
+        }
+        // Removed and added again: its own count is still there.
+        library(unite, old_total + R"(, "gameStats": {"ULES01213": {"secondsPlayed": 60, "sessions": 1, "lastPlayed": 1700000000}})");
+        Launcher back(base, data);
+        CHECK(stats_of(back, "ULES01213")["secondsPlayed"].as_number() == 60 && stats_of(back, "ULES01213")["sessions"].as_number() == 1);
+        // A launch says which copy it starts.
+        CHECK(back.plan_launch("").disc_id == "ULES01213");
+    }
+
     // The Japanese disc speaks only Japanese and has no language screen: a language chosen for its copy never reaches
     // the game.
     {
@@ -1308,14 +1471,17 @@ int main(int argc, char **argv) {
             Json gathering;
             gathering["gatheringAssistance"] = enabled;
             gathering["skipIntro"] = enabled;
+            gathering["holdToGather"] = enabled;
             l.set_settings(gathering);
             const auto plan = l.plan_launch("mhfu");
             CHECK(plan.error.empty());
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--skip-intro") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--gathering-indicators") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--auto-gathering-tools") != plan.args.end()) == enabled);
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--hold-to-gather") != plan.args.end()) == enabled);
             Launcher again(base, data);
             CHECK(again.state()["settings"]["gatheringAssistance"].as_bool() == enabled);
+            CHECK(again.state()["settings"]["holdToGather"].as_bool() == enabled);
             CHECK(again.state()["settings"]["skipIntro"].as_bool() == enabled);
         }
         for (const char *mode : {"auto", "linear", "nearest"}) {
@@ -1550,6 +1716,118 @@ int main(int argc, char **argv) {
                 std::printf("preparation: %s\n", r.error == install::InstallError::None ? "prepared" : r.message.c_str());
             }
         }
+    }
+
+    // A 3DS cartridge (synthetic: only the NCSD header): told by its title id, used in place, and started with the 3DS
+    // runtime, the title's recompiled code and its own saves folder.
+    {
+        const fs::path base = dir / "cartridge", data = base / "data";
+        fs::create_directories(data);
+        const auto cartridge = [&](const char *name, std::uint64_t title_id) {
+            std::string header(0x200, '\0');
+            header.replace(0x100, 4, "NCSD");
+            for (int i = 0; i < 8; ++i) header[static_cast<std::size_t>(0x108 + i)] = static_cast<char>((title_id >> (8 * i)) & 0xFF);
+            std::ofstream(base / name, std::ios::binary) << header;
+            return base / name;
+        };
+        Launcher l(base, data);
+        const auto unknown = l.add_game(cartridge("other.cci", 0x0004000000030000ull), {});
+        CHECK(!unknown.game && unknown.error.find("0004000000030000") != std::string::npos);
+        const auto usa = l.add_game(cartridge("usa.3ds", 0x0004000000126300ull), {});
+        CHECK(usa.game && (*usa.game)["discId"].as_string() == "CTR-P-BFGE" && (*usa.game)["supported"].as_bool());
+        const auto japan = l.add_game(cartridge("4g.cci", 0x000400000011D700ull), {}); // Monster Hunter 4G
+        CHECK(japan.game && (*japan.game)["discId"].as_string() == "CTR-P-BFGJ" && (*japan.game)["supported"].as_bool());
+        const fs::path image = cartridge("mh4u.cci", 0x0004000000126100ull);
+        const auto europe = l.add_game(image, {});
+        CHECK(europe.game && (*europe.game)["discId"].as_string() == "CTR-P-BFGP" && (*europe.game)["supported"].as_bool());
+        CHECK(europe.game && (*europe.game)["platform"].as_string() == "3ds" && (*europe.game)["verification"].as_string() == "unverified");
+        CHECK(l.disc_id_for("mh4u") == "CTR-P-BFGP");
+#if defined(_WIN32)
+        const std::string program = "mhf_3ds_play.exe", library = "0004000000126100.dll";
+#else
+        const std::string program = "mhf_3ds_play", library = "0004000000126100.so";
+#endif
+        std::ofstream(base / program) << "3ds runtime";
+        CHECK(l.plan_launch("mh4u").error.find(library) != std::string::npos); // no code yet
+        fs::create_directories(base / "elsewhere");
+        std::ofstream(base / "elsewhere" / library) << "code";
+        CHECK(!l.set_executable(base / "elsewhere" / "other.dll"));
+        CHECK(l.set_executable(base / "elsewhere" / library));
+        Json settings;
+        settings["scale"] = 3;
+        settings["widescreen"] = true;
+        settings["screenLayout"] = "sideways"; // not a layout: ignored
+        settings["cornerSize"] = 67;           // to the nearest step of 10
+        settings["fps"] = 120; // not for a 3DS game: it plays at its own 60
+        settings["volume"] = 64.4;
+        settings["integerScale"] = true;
+        settings["screenFilter"] = "sharp";
+        l.set_settings(settings);
+        Json blurry;
+        blurry["screenFilter"] = "blurry"; // not a filter: ignored
+        l.set_settings(blurry);
+        const auto plan = l.plan_launch("mh4u");
+        CHECK(plan.error.empty());
+        CHECK(plan.program == base / program);
+        const std::vector<std::string> expected = {
+            fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "elsewhere" / library).string(), "--data",
+            (data / "saves" / "CTR-P-BFGP").string(), "--scale", "3", "--layout", "top-corner", "--corner-size", "70", "--widescreen",
+            "16:9", "--integer-scale", "--screen-filter", "sharp", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
+            l.controls_file().string()};
+        CHECK(plan.args == expected);
+        if (plan.args != expected) {
+            for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());
+        }
+        CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
+        // The screens chosen in the game's menu come back through the controls file.
+        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\noption.integerScale=false\noption.screenFilter=smooth\n"
+                                            "option.controlsHintSeen=true\nvolume=35\n";
+        l.import_game_controls();
+        CHECK(l.state()["settings"]["volume"].as_number() == 35);
+        CHECK(!l.state()["settings"]["integerScale"].as_bool());
+        CHECK(l.state()["settings"]["screenFilter"].as_string() == "smooth");
+        // The kick notice, once shown, is not asked for again.
+        CHECK(l.state()["settings"]["controlsHintSeen"].as_bool());
+        const auto again = l.plan_launch("mh4u").args;
+        CHECK(std::find(again.begin(), again.end(), "--controls-hint-seen") != again.end());
+        CHECK(std::find(plan.args.begin(), plan.args.end(), "--controls-hint-seen") == plan.args.end());
+        CHECK(l.state()["settings"]["screenLayout"].as_string() == "side");
+        CHECK(l.state()["settings"]["cornerSize"].as_number() == 120);
+        CHECK(!fs::exists(l.controls_file()));
+        // The state the UI gets marks the copy as a 3DS game.
+        bool listed = false;
+        const Json state = l.state(); // kept: a range over a temporary's member would dangle
+        for (const auto &g : state["games"].as_array()) listed |= g["discId"].as_string() == "CTR-P-BFGP" && g["platform"].as_string() == "3ds";
+        CHECK(listed);
+    }
+
+    // SteamGridDB game IDs and regional artwork languages in the catalog.
+    {
+        const auto entry_of = [](std::string_view disc_id) -> const CatalogEntry * {
+            for (const auto &e : catalog()) {
+                if (disc_id == e.disc_id) return &e;
+            }
+            return nullptr;
+        };
+        const auto *mhf1_eu = entry_of("ULES00318");
+        const auto *mhf1_us = entry_of("ULUS10084");
+        const auto *mhf1_jp = entry_of("ULJM05066");
+        const auto *mhf1_fdx_jp = entry_of("ULJM05066-FDX");
+        const auto *mhf1_fdx_en = entry_of("ULJM05066-FDX-EN");
+        const auto *mhfu_eu = entry_of("ULES01213");
+        const auto *mhfu_jp = entry_of("ULJM05500");
+        const auto *mhfu_fuc = entry_of("ULJM05500-FUC");
+        const auto *mh4u_eu = entry_of("CTR-P-BFGP");
+        CHECK(mhf1_eu && mhf1_eu->steamgriddb_id == 38802u && std::string_view(mhf1_eu->artwork_language) == "en");
+        CHECK(mhf1_us && mhf1_us->steamgriddb_id == 38802u && std::string_view(mhf1_us->artwork_language) == "en");
+        CHECK(mhf1_jp && mhf1_jp->steamgriddb_id == 38802u && std::string_view(mhf1_jp->artwork_language) == "ja");
+        CHECK(mhf1_fdx_jp && mhf1_fdx_jp->steamgriddb_id == 38802u && std::string_view(mhf1_fdx_jp->artwork_language) == "ja");
+        CHECK(mhf1_fdx_en && mhf1_fdx_en->steamgriddb_id == 38802u && std::string_view(mhf1_fdx_en->artwork_language) == "en");
+        CHECK(mhfu_eu && mhfu_eu->steamgriddb_id == 21192u && std::string_view(mhfu_eu->artwork_language) == "en");
+        CHECK(mhfu_jp && mhfu_jp->steamgriddb_id == 21192u && std::string_view(mhfu_jp->artwork_language) == "ja");
+        CHECK(mhfu_fuc && mhfu_fuc->steamgriddb_id == 5496601u && mhfu_fuc->steamgriddb_fallback_id == 21192u &&
+              std::string_view(mhfu_fuc->artwork_language) == "en");
+        CHECK(mh4u_eu && mh4u_eu->steamgriddb_id == 5252764u && std::string_view(mh4u_eu->artwork_language) == "en");
     }
 
     fs::remove_all(dir);

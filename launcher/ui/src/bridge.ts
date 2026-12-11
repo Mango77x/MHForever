@@ -34,6 +34,8 @@ export interface Game {
   isoPath: string;
   verification: Verification;
   supported: boolean;
+  platform?: string; // 'psp' (a disc image) or '3ds' (a cartridge image, started with the 3DS runtime)
+  stats?: Stats; // this copy's own play time
 }
 
 export interface Settings {
@@ -46,9 +48,15 @@ export interface Settings {
   anisotropy?: number; // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
   widescreen?: boolean; // the 3D fills a window wider than the PSP's screen, 2D keeps its shape
   fps: number; // 30..180, a multiple of 30
+  screenLayout?: string; // 3DS: where the two screens go ('top-corner', 'top', 'stacked', 'side', 'bottom-corner')
+  cornerSize?: number; // 3DS: the small screen and the quest panels, in percent, 50..150 in steps of 10
+  integerScale?: boolean; // 3DS: the screens at whole multiples of the console's size
+  screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
+  controlsHintSeen?: boolean; // 4U: the kick and target camera notice was shown once
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out
+  sharpnessGauge?: boolean; // how much of the sharpness colour is left, shown on the blade
   smithyBrowse?: boolean; // the smithy's lists scroll with the R (materials) or Info panel open
   smithyLayout?: boolean; // and with Info open, Info on the left, the list and its materials on the right
   analogCamera?: boolean; // the right stick turns and tilts the camera by how far it is pushed
@@ -57,6 +65,7 @@ export interface Settings {
   mouseCamera?: boolean; // with the analog camera: the mouse turns and tilts it too
   mouseCameraSpeed?: number; // its sensitivity in percent: 25..300 in steps of 25
   gatheringAssistance?: boolean; // nearby indicators and automatic gathering tools
+  holdToGather?: boolean; // holding Circle keeps gathering until the spot is used up
   skipIntro?: boolean; // start at the title screen, without the start-up logos and the opening movie
   hornSongs?: boolean; // the hunting horn's songs over the quest HUD
   hornSongsPlace?: string; // and where: 'next-to-sheet', 'top-middle', 'under-names', 'bottom-left', or 'custom:X,Y' (moved in the game)
@@ -86,10 +95,13 @@ export interface Settings {
   fdxFov?: number; // 0..255, 95 is the game's own
   fdxCamera?: number; // 1..5, 4 is the game's own
   copyImage: boolean; // keep a copy of the disc image in MHForever's own folder
-  useCustomArt?: boolean; // show the cover and banner the player uploaded; off keeps the drawn scenery
+  useCustomArt?: boolean; // show the cover and banner the player uploaded or downloaded; off keeps the drawn scenery
   showGameIcon?: boolean; // show the small ICON0 badge on Library cards; off hides it
+  steamGridDbApiKey?: string; // optional personal SteamGridDB API key, stored locally only
+  autoFetchArtwork?: boolean; // automatically download missing covers/banners from SteamGridDB when a game is added
   musicVolume: number; // 0..100
   sfxVolume: number; // 0..100
+  volume?: number; // 3DS: the whole sound, 0..100
   // Which physical key stands for which pad button: UI Events codes ("KeyK", "ArrowLeft"...), '' when unbound.
   keys: Record<string, string>;
   // Which controller button stands for which pad button: SDL gamepad names joined with '+', '' when unbound; `stick` is
@@ -148,7 +160,7 @@ export interface State {
   padDefaults: Record<string, string>;
   games: Game[];
   selectedDisc: string; // the copy Home, Settings and Play work on (chosen in the Library)
-  stats: Stats;
+  stats: Stats; // every game together; each copy's own is in its Game
   executable: { path: string; found: boolean };
   savesFolder: string; // where the saves are kept (Settings > Storage)
   savesFolderCustom: boolean; // the player chose it; false: the default one
@@ -203,7 +215,94 @@ export type LauncherEvent =
   | { type: 'updateFailed'; message: string }
   | { type: 'texturePackProgress'; progress: number; file: string }
   | { type: 'texturePackDone' }
-  | { type: 'texturePackFailed'; message: string };
+  | { type: 'texturePackFailed'; message: string }
+  | { type: 'wiki'; game: string; status: 'ready' | 'failed' | 'unavailable'; message?: string }
+  | { type: 'artFetchProgress'; discId: string; title: string; done: number; total: number }
+  | { type: 'artFetchDone'; covers: number; banners: number; skipped: number; autoFetch: boolean; error?: string; errorCode?: string };
+
+// The game wiki (docs/17-wiki.md): read from the player's copy by the game program, laid out as
+// games/mhfu/wiki/wiki_extract.cpp writes it. Texts are per language ({en: ..., fr: ...}).
+export type WikiText = Record<string, string>;
+export type WikiElement = { type: string; value: number; name: WikiText };
+export type WikiMaterial = { item: number; quantity: number };
+export type WikiSkillPoints = { tree: number; points: number };
+export interface WikiData {
+  schema: number;
+  game: string;
+  disc: string;
+  languages: string[];
+  // icon, iconColor: the game's; iconSprite: the item's square in itemIcons.sheet (none when the icons could not be read).
+  // type: 1 an item used in the field, 2 ammunition, 4 a coating, 0 the others.
+  items?: { id: number; name: WikiText; description: WikiText; rarity: number; maxCarry: number; type?: number; icon: number; iconColor: number; buy: number; sell: number; iconSprite?: number }[];
+  // The item icons as the game draws them: `count` squares of `size` pixels, `columns` a row, in one PNG (a data: URL).
+  itemIcons?: { size: number; columns: number; count: number; sheet: string };
+  // upgradeFrom, upgradeInto: weapon ids of the same kind (blade or gun), possibly of another class. iconSprite: the
+  // weapon's square in weaponIcons.sheet (its class's icon in its rarity's colour).
+  weapons?: {
+    uid: string; id: number; kind: 'blade' | 'gun'; class: number; className: WikiText; name: WikiText; description?: WikiText; rarity: number;
+    attack: number; affinity: number; defense?: number; slots: number; price: number; element: WikiElement | null; status: WikiElement | null;
+    upgradeFrom?: number[]; upgradeInto?: number[]; upgradeMaterials?: WikiMaterial[]; create?: WikiMaterial[][]; iconSprite?: number;
+  }[];
+  // The game's colour of each rarity ('#rrggbb', by rarity - 1), and the weapon icons in them: a row per class, a column
+  // per rarity.
+  rarityColors?: string[];
+  weaponIcons?: { size: number; columns: number; count: number; sheet: string };
+  // A piece's skills: points per skill tree. create: its recipes (lists of materials).
+  armor?: {
+    uid: string; id: number; slot: string; name: WikiText; description?: WikiText; male: boolean; female: boolean;
+    blademaster: boolean; gunner: boolean; rarity: number; defense: number; slots: number; price: number;
+    resistances: Record<string, number>; skills: WikiSkillPoints[]; create?: WikiMaterial[][];
+  }[];
+  // Schema 10: the skills a tree's total gives, from the most points to the fewest (+20 to -20).
+  skillTrees?: { id: number; name: WikiText; skills?: { points: number; skill: number }[] }[];
+  skills?: { id: number; name: WikiText }[];
+  decorations?: { item: number; slots: number; skills: WikiSkillPoints[]; materials?: WikiMaterial[] }[];
+  combinations?: { number: number; a: number; b: number; result?: number; rate?: number }[];
+  // Schema 4. Each shop's stock per stage of the player's progress (Granny's: one of five a day), item ids.
+  shops?: { id: 'village' | 'guild' | 'granny' | 'pokke_points' | string; stock: number[][] }[];
+  // The Pokke Farm: the Mining Point and the Insect Thicket per stage of progress, the fishing pier, the fields (any
+  // harvest, then per planted seed) and Trenya's boat (per destination, per kind of trip).
+  farm?: {
+    mining?: number[][];
+    bugs?: number[][];
+    fishing?: number[];
+    fields?: { any?: number[]; seeds: { seed: number; items: number[] }[] };
+    trenya?: number[][][];
+  };
+  // Monster drops: per monster, lists per quest column (null: none). Carves are [item, percent]; capture and part
+  // break rewards [item, percent, quantity]. A column is 0 the first Guild quests, 1 low rank, 2 high rank,
+  // 3 treasure, 4 training, 5 G rank (carves have a 7th, for some quests).
+  monsterDrops?: {
+    monster: number;
+    carve?: (number[][] | null)[];
+    tail?: (number[][] | null)[];
+    shiny?: (number[][] | null)[];
+    rewards?: { capture?: boolean; part?: number; lists: (number[][] | null)[] }[];
+  }[];
+  // A capture's and a part break's reward slots: each its chance out of 32, the draws stop at the first miss.
+  captureDraws?: number[];
+  breakDraws?: number[];
+  // Each quest's rewards ([item, percent, quantity]) and column.
+  questRewards?: { id: number; column: number; lists: { additional: boolean; items: number[][] }[] }[];
+  // Gathering in quests: per map and rank, what its gathering points can give.
+  gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g'; items: number[] }[];
+  // A monster's class and the game's notes on it (the gallery's), when it has some.
+  // The monster icons (36-pixel cells, `columns` a row; `unknown` is the question mark) and each monster's cell.
+  monsterIcons?: { size: number; columns: number; unknown: number; sheet: string };
+  monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number }[];
+  // A quest's text per language: its name, goal, failure conditions, description, main monsters (two lines) and client.
+  quests?: {
+    id: number; file: number; level: number; fee: number; reward: number; minutes: number; map: number; mapName?: WikiText;
+    target?: { kind: 'monster' | 'item'; id: number; count: number };
+    text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string }>;
+  }[];
+  // Each quest's large monsters.
+  questMonsters?: { id: number; monsters: number[] }[];
+}
+export type WikiReply =
+  | { status: 'ready'; wiki: WikiData }
+  | { status: 'building' }
+  | { status: 'unavailable' | 'failed'; message: string };
 
 // A newer release of MHForever on GitHub.
 export interface UpdateInfo {
@@ -217,6 +316,7 @@ type Native = {
   mhf_setSettings(settings: Partial<Settings>): Promise<State>;
   mhf_setGameArt(discId: string, kind: 'cover' | 'banner', dataUrl: string): Promise<State>;
   mhf_getGameArt(discId: string, kind: 'cover' | 'banner'): Promise<string>; // the image data URL, empty when there is none
+  mhf_fetchGameArt(discId: string, overwrite: boolean): Promise<{ started: boolean; error?: string }>;
   mhf_setPseudonym(name: string): Promise<State>;
   mhf_addGame(): Promise<{ started: boolean }>;
   mhf_removeGame(id: string): Promise<State>;
@@ -230,6 +330,7 @@ type Native = {
   mhf_setGameFriends(entries: GameFriend[]): Promise<boolean>;
   mhf_scanSaves(gameId: string): Promise<SaveScan>; // asks for a folder, looks for the saves of that game in it
   mhf_importSaves(): Promise<SaveImportResult>; // imports what the last scan found
+  mhf_exportSaves(gameId: string): Promise<{ picked: boolean; error?: string }>; // Android: copies the saves into a folder the player chooses
   mhf_probeServer(server: string): Promise<number | null>; // milliseconds to connect to an ad hoc server, null when it cannot
   // Chooses a folder for the saves (copying them there), or goes back to the default one with 'default'.
   mhf_updateInfo(): Promise<UpdateInfo | null>; // the newer release the start-up check found, if any
@@ -243,6 +344,9 @@ type Native = {
   mhf_textFont(mode: 'choose' | 'default'): Promise<{ picked?: boolean; error?: string; state: State }>;
   // Freedom DX: asks for the FDXDAT folder of the player's download and copies it into the copy's saves.
   mhf_fdxData(): Promise<{ picked?: boolean; error?: string; state: State }>;
+  // The wiki of the chosen copy of a game: 'building' starts reading it from the copy (a 'wiki' event says when it is done).
+  mhf_getWiki(gameId: string): Promise<WikiReply>;
+  mhf_rebuildWiki(gameId: string): Promise<WikiReply>; // reads it again from the copy
 };
 
 const listeners = new Set<(e: LauncherEvent) => void>();
@@ -273,16 +377,16 @@ function simulated(): Native {
     up: 'dpad_up', down: 'dpad_down', left: 'dpad_left', right: 'dpad_right', stick: 'left',
   };
   const state: State = {
-    version: '0.13.2-dev',
+    version: '0.16.0-dev',
     platform: 'browser',
     pseudonym: 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false,
+      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
-      gatheringAssistance: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, musicVolume: 80, sfxVolume: 90,
+      gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],
     },
@@ -318,6 +422,29 @@ function simulated(): Native {
     async mhf_getGameArt(discId, kind) {
       return mockArt.get(`${discId}:${kind}`) ?? '';
     },
+    async mhf_fetchGameArt(discId, overwrite) {
+      if (!state.settings.steamGridDbApiKey) {
+        return { started: false, error: 'Add a SteamGridDB API key in Settings first.' };
+      }
+      const targets = state.games.filter((g) => !discId || g.discId === discId);
+      setTimeout(() => {
+        let covers = 0;
+        let banners = 0;
+        let skipped = 0;
+        targets.forEach((g, idx) => {
+          emit({ type: 'artFetchProgress', discId: g.discId, title: g.title, done: idx + 1, total: targets.length });
+          if (!overwrite && g.hasCover && g.hasBanner) {
+            skipped += 1;
+            return;
+          }
+          if (overwrite || !g.hasCover) { g.hasCover = true; g.coverVersion = (g.coverVersion ?? 0) + 1; covers += 1; }
+          if (overwrite || !g.hasBanner) { g.hasBanner = true; g.bannerVersion = (g.bannerVersion ?? 0) + 1; banners += 1; }
+        });
+        emit({ type: 'state', state: copy() });
+        emit({ type: 'artFetchDone', covers, banners, skipped, autoFetch: false });
+      }, 300);
+      return { started: true };
+    },
     async mhf_setPseudonym(n) { state.pseudonym = n; return copy(); },
     async mhf_addGame() {
       let p = 0;
@@ -327,7 +454,10 @@ function simulated(): Native {
         p += 0.07;
         if (p >= 1) {
           clearInterval(tick);
-          state.games = [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
+          // ?mock=3ds adds a 3DS cartridge instead, for working on what a 3DS copy shows.
+          state.games = new URLSearchParams(location.search).get('mock') === '3ds'
+            ? [{ id: 'mh4u', title: '4 Ultimate', region: 'Europe', discId: 'CTR-P-BFGP', version: '1.0', isoPath: 'C:\\Games\\mh4u.cci', verification: 'verified', supported: true, platform: '3ds' }]
+            : [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
           emit({ type: 'verified', game: state.games[0] });
           emit({ type: 'state', state: copy() });
         } else {
@@ -344,9 +474,12 @@ function simulated(): Native {
       setTimeout(() => emit({ type: 'launch', phase: 'starting' }), 700);
       setTimeout(() => emit({ type: 'launch', phase: 'running' }), 1600);
       setTimeout(() => {
-        state.stats.sessions += 1;
-        state.stats.secondsPlayed += 3725;
-        state.stats.lastPlayed = Math.floor(Date.now() / 1000);
+        const played = selectedGame(state);
+        for (const stats of [state.stats, ...(played ? [played.stats ??= { secondsPlayed: 0, sessions: 0, lastPlayed: null }] : [])]) {
+          stats.sessions += 1;
+          stats.secondsPlayed += 3725;
+          stats.lastPlayed = Math.floor(Date.now() / 1000);
+        }
         emit({ type: 'exited', code: 0, seconds: 3725 });
         emit({ type: 'state', state: copy() });
       }, 6000);
@@ -358,6 +491,9 @@ function simulated(): Native {
     async mhf_setGameFriends() { return true; },
     async mhf_scanSaves() { return { picked: true, found: [{ folder: 'ULES01213', title: 'Game Data', exists: true }], note: '' }; },
     async mhf_importSaves() { return { imported: 1, backup: 'C:\\Users\\Hunter\\Documents\\MHForever\\saves\\ULES01213\\backups\\20261022-170000', error: '' }; },
+    async mhf_exportSaves() { return { picked: true, error: '' }; },
+    async mhf_getWiki() { return { status: 'unavailable', message: 'The wiki is read from your copy by the desktop launcher.' }; },
+    async mhf_rebuildWiki() { return { status: 'unavailable', message: 'The wiki is read from your copy by the desktop launcher.' }; },
     async mhf_probeServer(server) { await new Promise((r) => setTimeout(r, 300 + Math.random() * 700)); return server.includes('nowhere') ? null : 20 + Math.round(Math.random() * 250); },
     async mhf_updateInfo() { return { version: '0.7.0', page: 'https://github.com/Mango77x/MHForever/releases', size: 73_000_000 }; },
     async mhf_installUpdate() {

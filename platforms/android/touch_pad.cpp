@@ -1,0 +1,97 @@
+// Android: the on-screen touch controls (TouchControls.java) as a virtual SDL gamepad, in every game's library
+// (cmake/game_program.cmake). The game and its menu then see one more controller, with the same bindings and menu
+// navigation as a real one. It also carries the back buttons of handhelds such as the AYN Odin, which SDL's Android
+// gamepads leave out, as the paddles.
+
+#include <SDL3/SDL.h>
+
+#include <jni.h>
+
+#include <mutex>
+
+// The game's menu is open (platforms/psp/frontend/psp_frontend.cpp): it takes touches itself, as the mouse. Weak, so a
+// program without that menu links too.
+extern "C" bool mhf_android_menu_open() __attribute__((weak));
+// The game's camera follows the mouse's motion now: a finger's drag goes to it as that (same file, weak as well).
+extern "C" bool mhf_android_mouse_look() __attribute__((weak));
+// The menu's "Edit touch controls" was chosen since the last call.
+extern "C" bool mhf_android_take_touch_edit() __attribute__((weak));
+
+namespace {
+
+std::mutex g_mutex;
+SDL_Joystick *g_pad = nullptr;
+
+// Buttons in SDL_GamepadButton order, south up to the left paddle: with every bit of the mask set, SDL maps virtual
+// button i to gamepad button i (SDL_virtualjoystick.c).
+constexpr int kButtons = SDL_GAMEPAD_BUTTON_LEFT_PADDLE1 + 1;
+constexpr int kAxes = SDL_GAMEPAD_AXIS_RIGHTY + 1; // both sticks, no triggers
+
+SDL_Joystick *pad() {
+    if (g_pad != nullptr) return g_pad;
+    if (!SDL_WasInit(SDL_INIT_GAMEPAD)) return nullptr; // the game has not opened its window yet
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = kAxes;
+    desc.nbuttons = kButtons;
+    desc.button_mask = (1u << kButtons) - 1u;
+    desc.axis_mask = (1u << kAxes) - 1u;
+    desc.name = "Touch controls";
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    if (id == 0) return nullptr;
+    g_pad = SDL_OpenJoystick(id);
+    return g_pad;
+}
+
+Sint16 axis(float v) {
+    if (v > 1.0f) v = 1.0f;
+    if (v < -1.0f) v = -1.0f;
+    return static_cast<Sint16>(v * 32767.0f);
+}
+
+} // namespace
+
+// buttons: bit i is SDL gamepad button i. The sticks go from -1 to 1 (y down).
+extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeSetState(JNIEnv *, jclass, jint buttons,
+                                                                                                 jfloat lx, jfloat ly, jfloat rx,
+                                                                                                 jfloat ry) {
+    std::lock_guard lock(g_mutex);
+    SDL_Joystick *j = pad();
+    if (j == nullptr) return;
+    for (int i = 0; i < kButtons; ++i) SDL_SetJoystickVirtualButton(j, i, (buttons >> i) & 1);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, axis(lx));
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTY, axis(ly));
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTX, axis(rx));
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, axis(ry));
+}
+
+// Creates the pad as soon as the game's SDL is up (polled by the Java side), so that the game has opened it before the
+// first press comes.
+extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeAttach(JNIEnv *, jclass) {
+    std::lock_guard lock(g_mutex);
+    (void)pad();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeDragCamera(JNIEnv *, jclass) {
+    return mhf_android_mouse_look != nullptr && mhf_android_mouse_look() ? JNI_TRUE : JNI_FALSE;
+}
+
+// A drag that turns the camera, as the motion of the mouse the game holds (SdlHost::set_relative_mouse).
+extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeDrag(JNIEnv *, jclass, jfloat dx, jfloat dy) {
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) return;
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.xrel = dx;
+    e.motion.yrel = dy;
+    SDL_PushEvent(&e);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeTakeEdit(JNIEnv *, jclass) {
+    return mhf_android_take_touch_edit != nullptr && mhf_android_take_touch_edit() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeMenuShown(JNIEnv *, jclass) {
+    return mhf_android_menu_open != nullptr && mhf_android_menu_open() ? JNI_TRUE : JNI_FALSE;
+}

@@ -8,9 +8,9 @@ import { OnlineSettings } from './OnlineSettings';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
-import { anisotropyLevels, frameRates, hudSizes, resolutions, songPlaces, textureFilters } from './format';
+import { anisotropyLevels, frameRates, hudSizes, resolutions, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
 import { setNavigationPaused } from './gamepad';
-import { keyGroups, keyLabel, reservedKeys } from './keys';
+import { groupTitles3ds, keyGroups, keyLabel, labels3ds, reservedKeys, reservedKeys3ds } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 
 const rise = (delay: number) => ({
@@ -93,9 +93,9 @@ function PercentSlider({ id, label, help, min, max, step, value, onCommit }: {
 
 // Bringing in saves made by a PSP or PPSSPP: choose the folder, see what was found, confirm.
 // Where a copy of the game keeps its saves: its own folder inside the saves folder (launcher install::game_saves_dir).
-function copySavesPath(folder: string, discId: string): string {
+function copySavesPath(folder: string, discId: string, ...rest: string[]): string {
   const sep = folder.includes('\\') ? '\\' : '/';
-  return [folder.replace(/[\\/]+$/, ''), discId, 'PSP', 'SAVEDATA'].join(sep);
+  return [folder.replace(/[\\/]+$/, ''), discId, ...rest].join(sep);
 }
 
 function ImportSaves({ gameId }: { gameId: string | undefined }) {
@@ -129,7 +129,7 @@ function ImportSaves({ gameId }: { gameId: string | undefined }) {
       <div className="srow">
         <div className="slabel">
           <b>Import saves</b>
-          <span>Imports saves from a PSP memory stick or from PPSSPP. Select the SAVEDATA folder or the memory stick folder. Only saves from the same version of the game are supported.</span>
+          <span className="prose">Imports saves from a PSP memory stick or from PPSSPP. Select the SAVEDATA folder or the memory stick folder. Only saves from the same version of the game are supported.</span>
         </div>
         <button className="ghost mid" onClick={choose} disabled={!gameId || busy}>Choose folder…</button>
       </div>
@@ -168,13 +168,41 @@ function ImportSaves({ gameId }: { gameId: string | undefined }) {
   );
 }
 
+// Android: uninstalling the app deletes its files, so the saves can be copied out (Import saves brings them back).
+function ExportSaves({ gameId }: { gameId: string | undefined }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const copyOut = async () => {
+    if (!gameId || busy) return;
+    setBusy(true);
+    setNote('');
+    try {
+      const r = await api.mhf_exportSaves(gameId);
+      setNote(r.error || (r.picked ? 'Saves copied.' : ''));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="srow">
+      <div className="slabel">
+        <b>Back up saves</b>
+        <span className="prose">{note || 'Copies your saves to a folder of your device. Uninstalling MHForever deletes its saves.'}</span>
+      </div>
+      <button className="ghost mid" onClick={copyOut} disabled={!gameId || busy}>Choose folder…</button>
+    </div>
+  );
+}
+
 // Keyboard bindings: click a key and press the one you want. Two buttons can never share a key (the other one takes
 // the key this one had), Backspace leaves a button without a key, Esc cancels (docs/07-launcher-ux.md section 5).
-function KeyboardControls({ keys, defaults, onChange }: {
+function KeyboardControls({ keys, defaults, onChange, is3ds = false }: {
   keys: Record<string, string>;
   defaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
+  is3ds?: boolean;
 }) {
+  const reserved = is3ds ? reservedKeys3ds : reservedKeys;
   const [capturing, setCapturing] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const latest = useRef({ keys, onChange });
@@ -192,8 +220,8 @@ function KeyboardControls({ keys, defaults, onChange }: {
         setCapturing(null);
         return;
       }
-      if (reservedKeys[e.code]) {
-        setNotice(`${keyLabel(e.code)} is kept by the game: ${reservedKeys[e.code]} Press another key, or Esc to cancel.`);
+      if (reserved[e.code]) {
+        setNotice(`${keyLabel(e.code)} is kept by the game: ${reserved[e.code]} Press another key, or Esc to cancel.`);
         return;
       }
       assign(action, e.code);
@@ -205,6 +233,10 @@ function KeyboardControls({ keys, defaults, onChange }: {
       if (!code) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (reserved[code]) {
+        setNotice(`${keyLabel(code)} is kept by the game: ${reserved[code]} Press another key, or Esc to cancel.`);
+        return;
+      }
       assign(capturing as string, code);
     };
     const swallow = (e: MouseEvent) => { e.preventDefault(); e.stopImmediatePropagation(); }; // no menu, no "back"
@@ -240,7 +272,7 @@ function KeyboardControls({ keys, defaults, onChange }: {
       window.removeEventListener('keydown', record, true);
       setNavigationPaused(false);
     };
-  }, [capturing]);
+  }, [capturing, reserved]);
 
   return (
     <>
@@ -258,7 +290,7 @@ function KeyboardControls({ keys, defaults, onChange }: {
       )}
       {keyGroups.map((group) => (
         <div className="srow" key={group.title}>
-          <div className="slabel"><b>{group.title}</b></div>
+          <div className="slabel"><b>{is3ds ? groupTitles3ds[group.title] ?? group.title : group.title}</b></div>
           <div className="row-wrap" style={{ gap: 8 }}>
             {group.actions.map((action) => {
               const code = keys[action.id] ?? '';
@@ -267,10 +299,10 @@ function KeyboardControls({ keys, defaults, onChange }: {
                 <button
                   key={action.id}
                   className={'keycap' + (listening ? ' listening' : '') + (code ? '' : ' unset')}
-                  aria-label={`${action.label}: ${listening ? 'press a key' : keyLabel(code)}`}
+                  aria-label={`${is3ds ? labels3ds[action.id] ?? action.label : action.label}: ${listening ? 'press a key' : keyLabel(code)}`}
                   onClick={() => { setNotice(''); setCapturing(listening ? null : action.id); }}
                 >
-                  <span className="keycap-name">{action.label}</span>
+                  <span className="keycap-name">{is3ds ? labels3ds[action.id] ?? action.label : action.label}</span>
                   <span className="keycap-key">{listening ? 'Press a key or click…' : keyLabel(code)}</span>
                 </button>
               );
@@ -285,10 +317,11 @@ function KeyboardControls({ keys, defaults, onChange }: {
 // Controller bindings: click a button and press the one you want on the controller. Two buttons never share a source (the
 // other one takes the source this one had), Backspace or Delete on the keyboard leaves a button empty, Esc cancels. The
 // controller's own navigation is paused while recording (docs/07-launcher-ux.md section 5).
-function PadControls({ pad, defaults, onChange }: {
+function PadControls({ pad, defaults, onChange, is3ds = false }: {
   pad: Record<string, string>;
   defaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
+  is3ds?: boolean;
 }) {
   const [capturing, setCapturing] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
@@ -363,7 +396,7 @@ function PadControls({ pad, defaults, onChange }: {
       </div>
       {padGroups.map((group) => (
         <div className="srow" key={group.title}>
-          <div className="slabel"><b>{group.title}</b></div>
+          <div className="slabel"><b>{is3ds ? groupTitles3ds[group.title] ?? group.title : group.title}</b></div>
           <div className="row-wrap" style={{ gap: 8 }}>
             {group.actions.map((action) => {
               const value = pad[action.id] ?? '';
@@ -372,10 +405,10 @@ function PadControls({ pad, defaults, onChange }: {
                 <button
                   key={action.id}
                   className={'keycap' + (listening ? ' listening' : '') + (value ? '' : ' unset')}
-                  aria-label={`${action.label}: ${listening ? 'press a button' : padLabel(value)}`}
+                  aria-label={`${is3ds ? labels3ds[action.id] ?? action.label : action.label}: ${listening ? 'press a button' : padLabel(value)}`}
                   onClick={() => setCapturing(listening ? null : action.id)}
                 >
-                  <span className="keycap-name">{action.label}</span>
+                  <span className="keycap-name">{is3ds ? labels3ds[action.id] ?? action.label : action.label}</span>
                   <span className="keycap-key">{listening ? 'Press a button…' : padLabel(value)}</span>
                 </button>
               );
@@ -384,7 +417,7 @@ function PadControls({ pad, defaults, onChange }: {
         </div>
       ))}
       <div className="srow">
-        <div className="slabel"><b>Analog stick</b><span>Stick used to move the character.</span></div>
+        <div className="slabel"><b>{is3ds ? 'Circle Pad' : 'Analog stick'}</b><span>{is3ds ? 'Stick used as the Circle Pad. The right stick also turns the camera.' : 'Stick used to move the character.'}</span></div>
         <div className="seg wide" role="radiogroup" aria-label="Analog stick" style={{ '--n': stickChoices.length } as CSSProperties}>
           <span className="pill" style={{ transform: `translateX(${stickIndex * 100}%)` }} />
           {stickChoices.map((choice) => (
@@ -397,12 +430,13 @@ function PadControls({ pad, defaults, onChange }: {
   );
 }
 
-function Controls({ keys, pad, keyDefaults, padDefaults, onChange }: {
+function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false }: {
   keys: Record<string, string>;
   pad: Record<string, string>;
   keyDefaults: Record<string, string>;
   padDefaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
+  is3ds?: boolean;
 }) {
   const [device, setDevice] = useState<'keyboard' | 'controller'>('keyboard');
   const options = [['keyboard', 'Keyboard'], ['controller', 'Controller']] as const;
@@ -417,19 +451,62 @@ function Controls({ keys, pad, keyDefaults, padDefaults, onChange }: {
           ))}
         </div>
       </div>
+      {is3ds && <div className="srow">
+        <div className="slabel"><b>Quest controls</b><span>{device === 'keyboard'
+          ? 'Kick: F. Target camera: T.'
+          : 'Kick: click the left stick. Target camera: click the right stick.'}</span></div>
+      </div>}
       {device === 'keyboard'
-        ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} />
-        : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} />}
+        ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} is3ds={is3ds} />
+        : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} is3ds={is3ds} />}
     </>
   );
 }
 
-export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
+export interface ArtFetchStatus {
+  running: boolean;
+  targetDiscId: string;
+  title?: string;
+  done?: number;
+  total?: number;
+  error?: string;
+}
+
+export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch, onFetchArt, say, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
   openOnline: boolean;
+  artFetch: ArtFetchStatus;
+  onFetchArt: (discId: string, overwrite: boolean) => void;
+  say: (text: string) => void;
   friendCode: string;
   onSavesFolder: (backToDefault: boolean) => void;
 }) {
+  const android = state.platform === 'android'; // no SteamGridDB (curl), the image always kept
   const s = state.settings;
+  const savedApiKey = s.steamGridDbApiKey ?? '';
+  const [apiKeyDraft, setApiKeyDraft] = useState(savedApiKey);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
+  useEffect(() => {
+    setApiKeyDraft(savedApiKey);
+    setApiKeyError(null);
+  }, [savedApiKey]);
+  const saveApiKey = () => {
+    const trimmed = apiKeyDraft.trim();
+    if (trimmed.length > 128 || /[\s"\\\x00-\x1f\x7f-\uffff]/.test(trimmed)) {
+      setApiKeyError('Use only the characters from your SteamGridDB API key (no spaces or quotes).');
+      return;
+    }
+    setApiKeyError(null);
+    setApiKeyDraft(trimmed);
+    onChange({ steamGridDbApiKey: trimmed });
+    say(trimmed ? 'SteamGridDB API key saved' : 'SteamGridDB API key cleared');
+  };
+  const clearApiKey = () => {
+    setApiKeyDraft('');
+    setApiKeyError(null);
+    onChange({ steamGridDbApiKey: '' });
+    say('SteamGridDB API key cleared');
+  };
   const onlineHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (openOnline) {
@@ -448,7 +525,8 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
   };
   const openCrop = async (game: Game, kind: ArtKind, trigger: HTMLButtonElement) => {
     cropTrigger.current = trigger;
-    const initial = await getGameArt(game.discId, kind);
+    const version = kind === 'cover' ? game.coverVersion : game.bannerVersion;
+    const initial = await getGameArt(game.discId, kind, version);
     setCropInitial(initial);
     setCrop({ game, kind });
   };
@@ -503,10 +581,10 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
 
       <motion.div className="glass section" {...rise(0.1)}>
         <h3>Storage</h3>
-        <div className="srow">
+        {!android && <div className="srow">
           <div className="slabel"><b>Keep a copy of my disc image</b><span>Stores a copy of the disc image in MHForever's folder when a game is added. Requires about 1 GB.</span></div>
           <Toggle on={s.copyImage} onToggle={() => onChange({ copyImage: !s.copyImage })} label="Keep a copy of my disc image" />
-        </div>
+        </div>}
         <div className="srow">
           <div className="slabel">
             <b>Saves folder</b>
@@ -518,10 +596,10 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
             </span>
             <span className="path">{state.savesFolder}</span>
           </div>
-          <div className="row-actions">
+          {!android && <div className="row-actions">
             <button className="ghost mid" onClick={() => onSavesFolder(false)}>Change…</button>
             {state.savesFolderCustom && <button className="ghost mid" onClick={() => onSavesFolder(true)}>Use default</button>}
-          </div>
+          </div>}
         </div>
       </motion.div>
       <motion.div className="glass section" {...rise(0.25)}>
@@ -529,23 +607,72 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
         <div className="srow">
           <div className="slabel">
             <b>Use my artwork</b>
-            <span>Shows the cover and banner you upload below. Off keeps MHForever's drawn scenery.</span>
+            <span className="prose">Shows custom and downloaded covers and banners. Off keeps MHForever's drawn scenery.</span>
           </div>
           <Toggle on={s.useCustomArt ?? true} onToggle={() => onChange({ useCustomArt: !(s.useCustomArt ?? true) })} label="Use my artwork" />
         </div>
         <div className="srow">
           <div className="slabel">
             <b>Show game icons</b>
-            <span>Shows the small icon from your own copy on the Library cards. Off hides it completely.</span>
+            <span className="prose">Shows the small icon from your own copy on the Library cards. Off hides it completely.</span>
           </div>
           <Toggle on={s.showGameIcon ?? true} onToggle={() => onChange({ showGameIcon: !(s.showGameIcon ?? true) })} label="Show game icons" />
         </div>
+        {!android && <div className="srow">
+          <div className="slabel">
+            <label htmlFor="sgdb-api-key"><b>SteamGridDB API key</b></label>
+            <span className="prose">Optional. Paste your personal key from steamgriddb.com (Preferences &gt; API) to download covers and banners automatically. Stored only on this system.</span>
+            {apiKeyError && <span className="prose art-error">{apiKeyError}</span>}
+          </div>
+          <div className="key-controls">
+            <input
+              id="sgdb-api-key"
+              className="text-input key-input"
+              type={showApiKey ? 'text' : 'password'}
+              value={apiKeyDraft}
+              placeholder="Paste API key…"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => { setApiKeyDraft(e.target.value); if (apiKeyError) setApiKeyError(null); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') saveApiKey(); }}
+            />
+            <button className="ghost mid" type="button" onClick={() => setShowApiKey((v) => !v)}>{showApiKey ? 'Hide' : 'Show'}</button>
+            <button className="ghost mid" type="button" disabled={apiKeyDraft.trim() === savedApiKey} onClick={saveApiKey}>Save</button>
+            {savedApiKey && <button className="ghost mid" type="button" onClick={clearApiKey}>Clear</button>}
+          </div>
+        </div>}
+        {!android && <div className="srow">
+          <div className="slabel">
+            <b>Auto-download artwork</b>
+            <span className="prose">Automatically downloads missing covers and banners from SteamGridDB when you add a game. Never replaces artwork you already set.</span>
+          </div>
+          <Toggle on={s.autoFetchArtwork ?? true} onToggle={() => onChange({ autoFetchArtwork: !(s.autoFetchArtwork ?? true) })} label="Auto-download artwork" />
+        </div>}
         <div className="srow" style={{ alignItems: 'flex-start' }}>
           <div className="slabel">
             <b>Your own covers and banners</b>
-            <span>Choose a picture for each game. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this system.</span>
+            <span className="prose">{android
+              ? 'Choose a picture for each game. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this device.'
+              : 'Choose a picture for each game, or download the top-rated artwork from SteamGridDB. The cover fills the Library card (3:4); the banner fills Home (12:5). Both stay on this system.'}</span>
           </div>
+          {!android && <button
+            className="ghost mid"
+            type="button"
+            disabled={state.games.length === 0 || !savedApiKey || artFetch.running}
+            onClick={() => onFetchArt('', false)}
+          >
+            {artFetch.running && !artFetch.targetDiscId ? 'Downloading…' : 'Download artwork'}
+          </button>}
         </div>
+        {(artFetch.running || artFetch.error) && (
+          <div className="notice art-status" role="status">
+            {artFetch.running
+              ? (artFetch.title
+                ? `Downloading artwork for ${artFetch.title}${artFetch.total && artFetch.total > 1 ? ` (${artFetch.done ?? 1}/${artFetch.total})` : ''}…`
+                : 'Downloading artwork from SteamGridDB…')
+              : artFetch.error}
+          </div>
+        )}
         {state.games.length === 0 ? (
           <div className="empty"><b>No copies yet</b><span>Add a copy in the Library first.</span></div>
         ) : (
@@ -557,6 +684,16 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, padMode, 
                   <div className="art-name"><b>{game.title}</b><span>{game.region} · {game.discId}</span></div>
                 </div>
                 <div className="art-actions">
+                  {savedApiKey && (
+                    <button
+                      className="ghost mid"
+                      type="button"
+                      disabled={artFetch.running}
+                      onClick={() => onFetchArt(game.discId, true)}
+                    >
+                      {artFetch.running && artFetch.targetDiscId === game.discId ? 'Downloading…' : 'Download'}
+                    </button>
+                  )}
                   <button className="ghost mid" onClick={(e) => { void openCrop(game, 'cover', e.currentTarget); }}>{game.hasCover ? 'Change cover…' : 'Cover…'}</button>
                   <button className="ghost mid" onClick={(e) => { void openCrop(game, 'banner', e.currentTarget); }}>{game.hasBanner ? 'Change banner…' : 'Banner…'}</button>
                 </div>
@@ -604,9 +741,13 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
   const fucomplete = game?.discId === 'ULJM05500-FUC'; // FUComplete's own options apply
-  // Freedom Unite's own enhancements (widescreen, HUD scale, the Game section); other games have none yet. Frame
+  // Freedom Unite's own enhancements (widescreen, HUD scale, the Game section); Freedom 2 has its widescreen. Frame
   // interpolation is the frontend's and works for every game.
   const enhanced = !game || game.id === 'mhfu';
+  const widescreen = enhanced || game.id === 'mhf2'; // Freedom 2 has Freedom Unite's widescreen (its camera hooks)
+  // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
+  const is3ds = game?.platform === '3ds';
+  const android = state.platform === 'android';
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
@@ -617,7 +758,44 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
 
       <motion.div className="glass section" {...rise(0.06)}>
         <h3>Video</h3>
-        <div className="srow">
+        {is3ds && <>
+          <div className="srow">
+            <div className="slabel"><b>Window size</b><span>The picture is drawn at your display's resolution, so fullscreen stays sharp.</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Window size" style={{ '--n': windowScales3ds.length } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${Math.max(0, windowScales3ds.indexOf(s.scale)) * 100}%)` }} />
+              {windowScales3ds.map((n) => (
+                <button key={n} className={s.scale === n ? 'on' : ''} role="radio" aria-checked={s.scale === n} onClick={() => onChange({ scale: n })}>{n}×</button>
+              ))}
+            </div>
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Screens</b><span>Where the touch screen goes. F9 changes it while playing, F10 moves the small screen.</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Screens" style={{ '--n': screenLayouts.length } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${Math.max(0, screenLayouts.findIndex((l) => l.id === (s.screenLayout ?? 'top-corner'))) * 100}%)` }} />
+              {screenLayouts.map((l) => (
+                <button key={l.id} className={(s.screenLayout ?? 'top-corner') === l.id ? 'on' : ''} role="radio" aria-checked={(s.screenLayout ?? 'top-corner') === l.id}
+                  onClick={() => onChange({ screenLayout: l.id })}>{l.label}</button>
+              ))}
+            </div>
+          </div>
+          <PercentSlider id="corner-size" label="Small screen size" help="The small screen and the map and target panels during quests." min={50} max={150} step={10}
+            value={s.cornerSize ?? 100} onCommit={(v) => onChange({ cornerSize: v })} />
+          <div className="srow">
+            <div className="slabel"><b>Integer scaling</b><span>Shows the screens at whole multiples of the 3DS's size, so fullscreen is pixel for pixel.</span></div>
+            <Toggle on={!!s.integerScale} onToggle={() => onChange({ integerScale: !s.integerScale })} label="Integer scaling" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Screen filter</b><span>{(s.screenFilter ?? 'smooth') === 'sharp' ? 'Sharp pixels, without smoothing.' : 'Smooths the screens as they are fitted to the window.'}</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Screen filter" style={{ '--n': 2 } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${(s.screenFilter ?? 'smooth') === 'sharp' ? 100 : 0}%)` }} />
+              {(['smooth', 'sharp'] as const).map((f) => (
+                <button key={f} className={(s.screenFilter ?? 'smooth') === f ? 'on' : ''} role="radio" aria-checked={(s.screenFilter ?? 'smooth') === f}
+                  onClick={() => onChange({ screenFilter: f })}>{f === 'smooth' ? 'Smooth' : 'Sharp'}</button>
+              ))}
+            </div>
+          </div>
+        </>}
+        {!is3ds && <div className="srow">
           <div className="slabel"><b>Internal resolution</b><span>{resolutions[s.scale - 1]}{s.scale === 4 ? ' (recommended)' : ''}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Internal resolution" style={{ '--n': resolutions.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${(s.scale - 1) * 100}%)` }} />
@@ -625,8 +803,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <button key={n} className={s.scale === n ? 'on' : ''} role="radio" aria-checked={s.scale === n} onClick={() => onChange({ scale: n })}>{n}×</button>
             ))}
           </div>
-        </div>
-        <div className="srow">
+        </div>}
+        {!is3ds && <div className="srow">
           <div className="slabel"><b>Frame rate</b><span>{s.fps === 30 ? 'Original frame rate.' : `${s.fps} fps with interpolated frames. Experimental.`}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': frameRates.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${Math.max(0, frameRates.indexOf(s.fps)) * 100}%)` }} />
@@ -634,16 +812,16 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <button key={n} className={s.fps === n ? 'on' : ''} role="radio" aria-checked={s.fps === n} onClick={() => onChange({ fps: n })}>{n}</button>
             ))}
           </div>
-        </div>
-        <div className="srow">
+        </div>}
+        {state.platform !== 'android' && <div className="srow">
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
-        </div>
-        {enhanced && <div className="srow">
-          <div className="slabel"><b>Widescreen</b><span>Fills wide windows and screens with a wider view.</span></div>
+        </div>}
+        {(widescreen || is3ds) && <div className="srow">
+          <div className="slabel"><b>Widescreen</b><span>{is3ds ? 'Widens the top screen to 16:9.' : 'Fills wide windows and screens with a wider view.'}</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />
         </div>}
-        {(() => {
+        {!is3ds && (() => {
           const filter = s.textureFilter ?? (s.smoothTextures ? 'linear' : 'auto');
           const help = filter === 'linear'
             ? 'Applies bilinear filtering to 3D textures.'
@@ -663,11 +841,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           );
         })()}
-        <div className="srow">
+        {!is3ds && <div className="srow">
           <div className="slabel"><b>Anti-aliasing (SMAA)</b><span>Smooths jagged 3D edges without blurring textures.</span></div>
           <Toggle on={!!s.smaa} onToggle={() => onChange({ smaa: !s.smaa })} label="Anti-aliasing (SMAA)" />
-        </div>
-        <div className="srow">
+        </div>}
+        {!is3ds && <div className="srow">
           <div className="slabel">
             <b>Text font</b>
             <span>{s.textFontName ? `${s.textFontName}. Large fonts may overlap.` : 'Default font with HD text. Choose a .ttf or .otf file to use your own.'}</span>
@@ -680,7 +858,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             })}>Choose…</button>
             {s.textFontName && <button className="ghost mid" onClick={() => api.mhf_textFont('default').then((r) => onState(r.state))}>Default</button>}
           </div>
-        </div>
+        </div>}
         {enhanced && <div className="srow">
           <div className="slabel">
             <b>HUD scale</b>
@@ -711,6 +889,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
         </div>
         <div className="srow">
+          <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
+          <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
+        </div>
+        <div className="srow">
           <div className="slabel"><b>Smithy: browse with panels open</b><span>Keeps the smithy list scrollable while the materials or Info panel is open.</span></div>
           <Toggle on={s.smithyBrowse ?? false} onToggle={() => onChange({ smithyBrowse: !(s.smithyBrowse ?? false) })} label="Smithy: browse with panels open" />
         </div>
@@ -729,17 +911,21 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             <PercentSlider id="camera-turn-speed" label="Analog camera turn speed" help="Turn speed at full stick deflection. 100% matches the D-pad." min={50} max={200} step={10} value={s.analogCameraTurnSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTurnSpeed: v })} />
             <PercentSlider id="camera-tilt-speed" label="Analog camera tilt speed" help="Tilt speed at full stick deflection." min={50} max={200} step={10} value={s.analogCameraTiltSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTiltSpeed: v })} />
             <div className="srow">
-              <div className="slabel"><b>Mouse camera</b><span>The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.</span></div>
-              <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label="Mouse camera" />
+              <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android ? 'Drag on the right side of the screen to turn the camera and to aim the bow and bowguns.' : 'The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.'}</span></div>
+              <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
             </div>
             {s.mouseCamera && (
-              <PercentSlider id="mouse-camera-speed" label="Mouse sensitivity" help="Camera sensitivity to mouse movement." min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
+              <PercentSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
             )}
           </>
         )}
         <div className="srow">
           <div className="slabel"><b>Gathering assistance</b><span>Shows nearby gathering and carving targets; Circle selects a usable pickaxe or bug net.</span></div>
           <Toggle on={s.gatheringAssistance ?? false} onToggle={() => onChange({ gatheringAssistance: !(s.gatheringAssistance ?? false) })} label="Gathering assistance" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Hold to gather</b><span>Holding Circle keeps gathering, carving or mining until the spot is used up, with the game's own animation.</span></div>
+          <Toggle on={s.holdToGather ?? false} onToggle={() => onChange({ holdToGather: !(s.holdToGather ?? false) })} label="Hold to gather" />
         </div>
         <div className="srow">
           <div className="slabel"><b>Show hunting horn songs</b><span>Displays the hunting horn's songs, the song being played and active effects during quests.</span></div>
@@ -757,7 +943,16 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
         )}
       </motion.div>}
-      <motion.div className="glass section" {...rise(0.07)}>
+      {is3ds && game && <motion.div className="glass section" {...rise(0.07)}>
+        <h3>Texture pack</h3>
+        <div className="srow">
+          <div className="slabel">
+            <b>Azahar-format packs</b>
+            <span>Place the pack so that its pack.json is in <span className="path">{copySavesPath(state.savesFolder, game.discId, 'textures', titleIds[game.discId] ?? '')}</span></span>
+          </div>
+        </div>
+      </motion.div>}
+      {!is3ds && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Texture pack</h3>
         <TexturePackSection state={state} onState={onState} say={say} toggle={(p) => <Toggle {...p} />} />
         {s.texturePack && s.texturePackEnabled && (
@@ -777,7 +972,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </>
         )}
-      </motion.div>
+      </motion.div>}
       {game?.discId.includes('-FDX') && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Freedom DX</h3>
         <div className="srow">
@@ -799,7 +994,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         <h3>FUComplete</h3>
         <FucOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
       </motion.div>}
-      {game?.market !== 'JP' && <motion.div className="glass section" {...rise(0.07)}>
+      {game?.market !== 'JP' && !is3ds && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Language</h3>
         <div className="srow">
           <div className="slabel">
@@ -821,24 +1016,32 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
       </motion.div>}
       <motion.div className="glass section" {...rise(0.08)}>
         <h3>Controls</h3>
-        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} />
+        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} is3ds={is3ds} />
+        {is3ds && <div className="srow">
+          <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
+        </div>}
       </motion.div>
-      <motion.div className="glass section" {...rise(0.12)}>
+      {is3ds && <motion.div className="glass section" {...rise(0.12)}>
+        <h3>Audio</h3>
+        <Volume id="vol-all" label="Volume" value={s.volume ?? 100} onCommit={(v) => onChange({ volume: v })} />
+      </motion.div>}
+      {!is3ds && <motion.div className="glass section" {...rise(0.12)}>
         <h3>Audio</h3>
         <Volume id="vol-music" label="Music" value={s.musicVolume} onCommit={(v) => onChange({ musicVolume: v })} />
         <Volume id="vol-sfx" label="Sound effects" value={s.sfxVolume} onCommit={(v) => onChange({ sfxVolume: v })} />
-      </motion.div>
+      </motion.div>}
       <motion.div className="glass section" {...rise(0.21)}>
         <h3>Saves</h3>
         {game && (
           <div className="srow">
             <div className="slabel">
               <b>Saved in</b>
-              <span className="path">{copySavesPath(state.savesFolder, game.discId)}</span>
+              <span className="path">{is3ds ? copySavesPath(state.savesFolder, game.discId) : copySavesPath(state.savesFolder, game.discId, 'PSP', 'SAVEDATA')}</span>
             </div>
           </div>
         )}
-        <ImportSaves gameId={game?.supported ? game.id : undefined} />
+        {!is3ds && <ImportSaves gameId={game?.supported ? game.id : undefined} />}
+        {android && <ExportSaves gameId={game?.supported ? game.id : undefined} />}
       </motion.div>
       <motion.div className="glass section" {...rise(0.24)}>
         <h3>Your copy</h3>
@@ -849,13 +1052,13 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             {game && <button className="ghost mid danger" onClick={() => onRemoveCopy(game.discId)}>Remove</button>}
           </div>
         </div>
-        <div className="srow">
+        {!android && <div className="srow">
           <div className="slabel">
-            <b>Decrypted executable (developer build)</b>
+            <b>{is3ds ? 'Recompiled code (developer build)' : 'Decrypted executable (developer build)'}</b>
             <span>{state.executable.found ? state.executable.path : 'Not found'}</span>
           </div>
           <button className="ghost mid" onClick={onLocateExecutable}>Locate</button>
-        </div>
+        </div>}
       </motion.div>
     </section>
   );

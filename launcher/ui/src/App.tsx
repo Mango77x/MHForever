@@ -1,19 +1,21 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { newerApk } from './androidUpdate';
 import { api, onEvent, selectedGame, type Game, type LauncherEvent, type LiveProgressEvent, type Settings, type State, type UpdateInfo } from './bridge';
-import { AlertIcon, CheckIcon, ChevronIcon, CopyIcon, FriendsIcon, HomeIcon, LibraryIcon, SlidersIcon } from './icons';
+import { AlertIcon, BookIcon, CheckIcon, ChevronIcon, CopyIcon, FriendsIcon, HomeIcon, LibraryIcon, SlidersIcon } from './icons';
 import logoUrl from '../../../assets/branding/icon-128.png';
 import { FriendsDrawer, useFriends } from './Friends';
 import { Home } from './Home';
 import { Library } from './Library';
 import { Achievements, TrophyIcon } from './Achievements';
+import { WikiPage } from './Wiki';
 import { GameSettingsPage, SettingsPage } from './SettingsPage';
 import { clock, hours } from './format';
 import { startNavigation } from './gamepad';
 import { clearGameArt } from './gameArtCache';
 
-type Screen = 'home' | 'library' | 'achievements' | 'settings' | 'game';
+type Screen = 'home' | 'library' | 'wiki' | 'achievements' | 'settings' | 'game';
 type Verify = { phase: 'reading' | 'hashing' | 'preparing' | 'copying' | 'done' | 'failed'; progress: number; file: string; game?: Game; message?: string };
 
 function verifyLabel(phase: Verify['phase'], progress: number): string {
@@ -28,7 +30,7 @@ function verifyLabel(phase: Verify['phase'], progress: number): string {
 type Launch = { phase: 'checking' | 'starting' | 'running' | 'exited' | 'failed'; startedAt: number; seconds?: number; message?: string };
 
 const spring = { type: 'spring' as const, stiffness: 420, damping: 32 };
-const titles: Record<Screen, string> = { home: 'Home', library: 'Library', achievements: 'Achievements', settings: 'Settings', game: 'Game settings' };
+const titles: Record<Screen, string> = { home: 'Home', library: 'Library', wiki: 'Wiki', achievements: 'Achievements', settings: 'Settings', game: 'Game settings' };
 
 function Toast({ text }: { text: string | null }) {
   return (
@@ -73,10 +75,17 @@ export default function App() {
   const [verify, setVerify] = useState<Verify | null>(null);
   const [launch, setLaunch] = useState<Launch | null>(null);
   const [liveProgress, setLiveProgress] = useState<LiveProgressEvent | null>(null);
+  // While the game runs, the launcher can be used: its "running" screen is set aside (a badge brings it back).
+  const [launchAside, setLaunchAside] = useState(false);
+  const gameRunning = !!launch && launch.phase !== 'exited' && launch.phase !== 'failed';
   const [now, setNow] = useState(Date.now());
   const [padMode, setPadMode] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updating, setUpdating] = useState<{ phase: string; progress: number; message?: string } | null>(null);
+  const [artFetch, setArtFetch] = useState<{ running: boolean; targetDiscId: string; title?: string; done?: number; total?: number; error?: string }>({
+    running: false,
+    targetDiscId: '',
+  });
   const toastTimer = useRef<number>(0);
 
   const say = useCallback((text: string) => {
@@ -89,6 +98,10 @@ export default function App() {
   useEffect(() => { api.mhf_getState().then(setState); }, []);
   const friends = useFriends(state, !!launch && (launch.phase === 'starting' || launch.phase === 'running'), say, setState);
   useEffect(() => { api.mhf_updateInfo().then((u) => { if (u) setUpdate(u); }); }, []);
+  const android = state?.platform === 'android';
+  const checkApk = android && (state?.settings.checkUpdates ?? true);
+  const version = state?.version ?? '';
+  useEffect(() => { if (checkApk) newerApk(version).then((u) => { if (u) setUpdate(u); }); }, [checkApk, version]);
   useEffect(() => startNavigation(setPadMode), []);
 
   useEffect(() => onEvent((e: LauncherEvent) => {
@@ -103,6 +116,7 @@ export default function App() {
         setLaunch((l) => ({ phase: e.phase, startedAt: e.phase === 'running' ? Date.now() : l?.startedAt ?? Date.now() })); break;
       case 'exited':
         setLiveProgress(null);
+        setLaunchAside(false);
         setLaunch((l) => (l ? { ...l, phase: 'exited', seconds: e.seconds } : l));
         window.setTimeout(() => setLaunch(null), 2600);
         break;
@@ -110,9 +124,30 @@ export default function App() {
       case 'updateProgress': setUpdating({ phase: e.phase, progress: e.progress }); break;
       case 'updateReady': setUpdate(null); setUpdating({ phase: 'ready', progress: 1 }); break;
       case 'updateFailed': setUpdating({ phase: 'failed', progress: 0, message: e.message }); break;
-      case 'launchFailed': setLiveProgress(null); setLaunch((l) => ({ phase: 'failed', startedAt: l?.startedAt ?? Date.now(), message: e.message })); break;
+      case 'launchFailed': setLiveProgress(null); setLaunchAside(false); setLaunch((l) => ({ phase: 'failed', startedAt: l?.startedAt ?? Date.now(), message: e.message })); break;
+      case 'artFetchProgress':
+        setArtFetch((cur) => ({ ...cur, running: true, title: e.title, done: e.done, total: e.total, error: undefined }));
+        break;
+      case 'artFetchDone': {
+        setArtFetch({ running: false, targetDiscId: '', error: e.autoFetch ? undefined : e.error });
+        const totalArt = e.covers + e.banners;
+        if (e.autoFetch) {
+          if (totalArt > 0) say('Artwork downloaded');
+          else if (e.errorCode === 'unauthorized') say('SteamGridDB API key was rejected');
+        } else if (totalArt > 0) {
+          const parts: string[] = [];
+          if (e.covers > 0) parts.push(`${e.covers} ${e.covers === 1 ? 'cover' : 'covers'}`);
+          if (e.banners > 0) parts.push(`${e.banners} ${e.banners === 1 ? 'banner' : 'banners'}`);
+          say(`Downloaded ${parts.join(' and ')}`);
+        } else if (e.error) {
+          say(e.error);
+        } else if (e.skipped > 0) {
+          say('All copies already have artwork');
+        }
+        break;
+      }
     }
-  }), []);
+  }), [say]);
 
   useEffect(() => {
     if (launch?.phase !== 'running') return;
@@ -125,13 +160,14 @@ export default function App() {
     const back = () => {
       if (verify && (verify.phase === 'done' || verify.phase === 'failed')) setVerify(null);
       else if (launch && (launch.phase === 'failed' || launch.phase === 'exited')) setLaunch(null);
+      else if (launch?.phase === 'running' && !launchAside) setLaunchAside(true);
       else if (profileOpen) setProfileOpen(false);
       else if (friendsOpen) setFriendsOpen(false);
       else if (screen !== 'home') setScreen('home');
     };
     window.addEventListener('mhf-back', back);
     return () => window.removeEventListener('mhf-back', back);
-  }, [verify, launch, profileOpen, friendsOpen, screen]);
+  }, [verify, launch, launchAside, profileOpen, friendsOpen, screen]);
 
   if (!state) return <div className="app"><div className="aurora" /></div>;
 
@@ -141,6 +177,7 @@ export default function App() {
     api.mhf_setSettings(s).then(setState);
   };
   const startUpdate = async () => {
+    if (android) { window.location.href = update?.page ?? ''; return; } // the app opens it in the browser (MainActivity)
     setUpdating({ phase: 'downloading', progress: 0 });
     try {
       const result = await api.mhf_installUpdate();
@@ -162,12 +199,31 @@ export default function App() {
       else say(kind === 'cover' ? 'Cover saved' : 'Banner saved');
     });
   };
+  const fetchArt = async (discId: string, overwrite: boolean) => {
+    setArtFetch({ running: true, targetDiscId: discId, error: undefined });
+    try {
+      const result = await api.mhf_fetchGameArt(discId, overwrite);
+      if (!result.started) {
+        const msg = result.error ?? 'Could not start artwork download.';
+        setArtFetch({ running: false, targetDiscId: '', error: msg });
+        say(msg);
+      }
+    } catch {
+      const msg = 'Could not start artwork download.';
+      setArtFetch({ running: false, targetDiscId: '', error: msg });
+      say(msg);
+    }
+  };
   const addCopy = () => { setProfileOpen(false); api.mhf_addGame(); };
   const locateExe = () => api.mhf_pickExecutable().then((s) => { setState(s); if (s.executable.found) say('Executable found'); });
   const copyCode = () => api.mhf_copyText(friends.code).then(() => say('Friend code copied'));
   const play = () => {
     const game = selectedGame(state);
     if (!game) return;
+    if (gameRunning) {
+      say('The game is already running');
+      return;
+    }
     setLaunch({ phase: 'checking', startedAt: Date.now() });
     api.mhf_play(game.id);
   };
@@ -175,6 +231,10 @@ export default function App() {
   const join = (adhocServer: string, adhocRoom: string) => {
     if (!selectedGame(state)) {
       say('Add your copy of the game first');
+      return;
+    }
+    if (gameRunning) {
+      say('Close the game first: it joins a room when it starts');
       return;
     }
     setFriendsOpen(false);
@@ -192,6 +252,7 @@ export default function App() {
   const nav: { id: Screen | 'friends'; label: string; icon: React.ReactNode }[] = [
     { id: 'home', label: 'Home', icon: <HomeIcon /> },
     { id: 'library', label: 'Library', icon: <LibraryIcon /> },
+    { id: 'wiki', label: 'Wiki', icon: <BookIcon /> },
     { id: 'achievements', label: 'Achievements', icon: <TrophyIcon /> },
     { id: 'friends', label: 'Friends', icon: <FriendsIcon /> },
     { id: 'settings', label: 'Settings', icon: <SlidersIcon /> },
@@ -287,7 +348,7 @@ export default function App() {
           {update && !updating && (
             <motion.div className="update-bar" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
               <span><b>MHForever {update.version}</b> is available{update.size > 0 ? ` (${Math.round(update.size / 1048576)} MB)` : ''}.</span>
-              <button className="ghost mid" onClick={startUpdate}>Update now</button>
+              <button className="ghost mid" onClick={startUpdate}>{android ? 'Download' : 'Update now'}</button>
             </motion.div>
           )}
 
@@ -309,7 +370,8 @@ export default function App() {
                   onOnlineSettings={() => go('settings', true)} onRoom={(adhocRoom, adhocServer) => setSettings(adhocServer ? { adhocRoom, adhocServer } : { adhocRoom })}
                   onCopy={(text, label) => api.mhf_copyText(text).then((ok) => say(ok ? `${label} copied` : 'Clipboard unavailable'), () => say('Clipboard unavailable'))} />
               )}
-              {screen === 'library' && <Library games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
+              {screen === 'library' && <Library android={android} games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
+              {screen === 'wiki' && <WikiPage games={state.games} selectedDisc={state.selectedDisc} />}
               {screen === 'achievements' && <Achievements state={state} liveProgress={liveProgress} />}
               {screen === 'settings' && (
                 <SettingsPage
@@ -317,6 +379,9 @@ export default function App() {
                   state={state}
                   onChange={setSettings}
                   onGameArt={setGameArt}
+                  artFetch={artFetch}
+                  onFetchArt={fetchArt}
+                  say={say}
                   padMode={padMode}
                   onPseudonym={(n) => api.mhf_setPseudonym(n).then((s) => { setState(s); say('Name saved'); })}
                   onCopyCode={copyCode}
@@ -406,7 +471,7 @@ export default function App() {
 
         {/* Launch */}
         <AnimatePresence>
-          {launch && (
+          {launch && !(launchAside && launch.phase === 'running') && (
             <motion.div className="overlay" role="dialog" aria-label="Starting the game" data-nav-scope initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               {launch.phase === 'failed' ? (
                 <>
@@ -420,7 +485,8 @@ export default function App() {
                   <motion.div className="badge-big" initial={{ scale: 0.4 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 15 }}><CheckIcon size={52} color="#1a1208" width={2.6} /></motion.div>
                   <h2>The game is running</h2>
                   <span className="timer">{clock((now - launch.startedAt) / 1000)}</span>
-                  <p className="muted" style={{ margin: 0 }}>Close the game window to come back here.</p>
+                  <p className="muted" style={{ margin: 0 }}>You can keep using the launcher (the wiki, your library) while you play.</p>
+                  <button className="ghost" onClick={() => setLaunchAside(true)} data-nav-default>Back to the launcher</button>
                 </>
               ) : launch.phase === 'exited' ? (
                 <>
@@ -439,6 +505,11 @@ export default function App() {
           )}
         </AnimatePresence>
 
+        {launch?.phase === 'running' && launchAside && (
+          <button className="running-badge" onClick={() => setLaunchAside(false)} title="Show the game's session">
+            <span className="running-dot" /> Game running · {clock((now - launch.startedAt) / 1000)}
+          </button>
+        )}
         <Toast text={toast} />
         <AnimatePresence>
           {updating && (

@@ -70,14 +70,21 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
                 <span className="chip warn"><AlertIcon size={14} /> Unverified dump</span>
               )}
               <span className="chip">{game.region} · {game.discId} · v{game.version}</span>
-              <span className="chip">Native · {resolutions[state.settings.scale - 1]}</span>
             </div>
             <h1>{game.title}</h1>
-            <p>Your own copy, running natively on PC. No emulator.</p>
+            <div className="row-wrap" role="group" aria-label="Launch settings" style={{ gap: 8 }}>
+              {game.platform !== '3ds' && (
+                <>
+                  <span className="chip">Internal resolution · {resolutions[state.settings.scale - 1]}</span>
+                  <span className="chip">{state.settings.fps} FPS target</span>
+                </>
+              )}
+              {state.platform !== 'android' && <span className="chip">{state.settings.fullscreen ? 'Fullscreen' : 'Windowed'}</span>}
+            </div>
             {!state.executable.found && (
               <div className="notice">
                 <AlertIcon color="#f2c14e" />
-                <span>Developer build: the game's decrypted executable was not found.</span>
+                <span>{game.platform === '3ds' ? "Developer build: the game's recompiled code was not found." : "Developer build: the game's decrypted executable was not found."}</span>
               </div>
             )}
             <div className="row-wrap" style={{ marginTop: 6 }}>
@@ -99,7 +106,9 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
           <>
             <span className="chip" style={{ alignSelf: 'flex-start' }}>Welcome</span>
             <h1>Bring your game.</h1>
-            <p>Add your own copy of Freedom or Freedom Unite and play it natively on PC. Nothing is downloaded and nothing leaves your computer.</p>
+            <p>{state.platform === 'android'
+              ? 'Add your own copy of Freedom or Freedom Unite and play it natively on Android. Nothing is downloaded and nothing leaves your device.'
+              : 'Add your own copy of Freedom or Freedom Unite and play it natively on PC. Nothing is downloaded and nothing leaves your computer.'}</p>
             <div className="row-wrap" style={{ marginTop: 6 }}>
               <button className="play" onClick={onAddCopy} data-nav-default>
                 <PlusIcon size={22} color="#1a1208" /> Add my copy
@@ -237,12 +246,18 @@ function RoomCard({ state, onOnlineSettings, onRoom, onCopy, onSelectCopy, onAdd
 
 export function Home(props: Props) {
   const { state } = props;
-  const s = state.stats;
+  const s = selectedGame(state)?.stats ?? { secondsPlayed: 0, sessions: 0, lastPlayed: null };
+  const total = state.stats;
   return (
     <>
       <Hero {...props} />
       <motion.div className="cards" {...rise(0.16)}>
-        <RoomCard {...props} />
+        {selectedGame(state)?.platform === '3ds' ? (
+          <div className="glass lift card" style={{ gap: 14 }}>
+            <span className="eyebrow">Play with friends</span>
+            <span className="muted" style={{ fontSize: 13 }}>Online play is not available for this game yet.</span>
+          </div>
+        ) : <RoomCard {...props} />}
         <div className="glass lift card" style={{ gap: 14 }}>
           <span className="eyebrow">Activity</span>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 14 }}>
@@ -255,7 +270,13 @@ export function Home(props: Props) {
               <span className="muted" style={{ fontSize: 13 }}>{s.sessions === 1 ? 'session' : 'sessions'}</span>
             </div>
           </div>
-          <span className="muted" style={{ fontSize: 13 }}>Last played: {lastPlayed(s.lastPlayed)}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="muted" style={{ fontSize: 13 }}>Last played: {lastPlayed(s.lastPlayed)}</span>
+            {/* The other games', and older play time no game was noted for. */}
+            {total.sessions > s.sessions && (
+              <span className="muted" style={{ fontSize: 13 }}>All games: {hours(total.secondsPlayed)}, {total.sessions} {total.sessions === 1 ? 'session' : 'sessions'}</span>
+            )}
+          </div>
         </div>
       </motion.div>
     </>

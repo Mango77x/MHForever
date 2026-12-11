@@ -20,6 +20,9 @@ export const HomeIcon = ({ size = 22, color = 'currentColor', width = 2 }: P) =>
 export const LibraryIcon = ({ size = 22, color = 'currentColor', width = 2 }: P) => (
   <svg {...base(size, color, width)}><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg>
 );
+export const BookIcon = ({ size = 22, color = 'currentColor', width = 2 }: P) => (
+  <svg {...base(size, color, width)}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5Z" /><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" /><path d="M8 7h8M8 11h6" /></svg>
+);
 export const FriendsIcon = ({ size = 22, color = 'currentColor', width = 2 }: P) => (
   <svg {...base(size, color, width)}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7" /><path d="M18 14.8c1.9.7 3.1 2.4 3.5 5.2" /></svg>
 );

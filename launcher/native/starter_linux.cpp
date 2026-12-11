@@ -2,9 +2,9 @@
 // system, and it starts the launcher's window (MHForever-window), which needs WebKitGTK 4.1.
 //
 // When the system has WebKitGTK, the window uses it, as before. When it has not (SteamOS on the Steam Deck, whose system
-// cannot be changed), the release carries one in lib/webkit (scripts/bundle_webkit_linux.py) and this program makes the
+// cannot be changed), the release carries one in app/lib/webkit (scripts/bundle_webkit_linux.py) and this program makes the
 // window use it:
-//   - lib/webkit holds WebKitGTK and the libraries it needs. Only those the system lacks are used: the program resolves
+//   - app/lib/webkit holds WebKitGTK and the libraries it needs. Only those the system lacks are used: the program resolves
 //     the window's libraries the way the dynamic loader does and links the missing ones into kRuntimeDir/lib, which goes
 //     first in LD_LIBRARY_PATH. The system's own libraries (GTK, graphics drivers) always win.
 //   - WebKit starts its helper programs (WebKitWebProcess, WebKitNetworkProcess) from a folder fixed when it was built.
@@ -353,8 +353,8 @@ std::string without_steam_runtime(const char *list) {
 
 // The commands of the launcher without a window (cli.cpp, handles()): they need no WebKitGTK.
 bool is_cli_command(const char *arg) {
-    for (const char *c : {"--install", "--update", "--list", "--set", "--font", "--texture-pack", "--play", "--version",
-                          "--help", "-h"}) {
+    for (const char *c : {"--install", "--update", "--list", "--set", "--font", "--texture-pack", "--fetch-artwork",
+                          "--play", "--version", "--help", "-h"}) {
         if (std::strcmp(arg, c) == 0) return true;
     }
     return false;
@@ -363,9 +363,16 @@ bool is_cli_command(const char *arg) {
 } // namespace
 
 int main(int argc, char **argv) {
+    // The release keeps the window and lib/webkit in its app/ folder, and MHForever-cli beside this program (Steam
+    // shortcuts start it there). A development build or `cmake --install` has all of them in this program's folder.
     const std::string dir = self_dir();
-    const std::string window = dir + "/MHForever-window";
-    const std::string cli = dir + "/MHForever-cli";
+    const std::string app = dir + "/app";
+    const auto in_release = [&](const std::string &name) {
+        const std::string moved = app + "/" + name;
+        return is_file(moved) || is_dir(moved) ? moved : dir + "/" + name;
+    };
+    const std::string window = in_release("MHForever-window");
+    const std::string cli = is_file(dir + "/MHForever-cli") ? dir + "/MHForever-cli" : app + "/MHForever-cli";
     std::vector<char *> args(argv, argv + argc);
     args.push_back(nullptr);
 
@@ -381,7 +388,7 @@ int main(int argc, char **argv) {
         set_env_for_window("LD_LIBRARY_PATH", system_path);
     }
 
-    const std::string bundle = dir + "/lib/webkit";
+    const std::string bundle = in_release("lib/webkit");
     const char *forced = std::getenv("MHF_WEBKIT");
     const auto dirs = library_dirs();
     const bool system_webkit = find_on_system(kWebKit, dirs) && find_on_system(kJavaScriptCore, dirs);

@@ -35,6 +35,7 @@ struct MouseEvent {
     enum class Kind { Move, Down, Up, Wheel } kind = Kind::Move;
     float x{}, y{};
     int wheel{}; // Wheel: +1 up, -1 down
+    bool touch{}; // from a finger on a touch screen (it taps when lifted and drags to scroll)
 };
 
 // A key or controller button pressed while the host is capturing input to rebind it (set_capture): a UI Events code
@@ -118,6 +119,8 @@ public:
     // Queues interleaved stereo 16-bit samples for playback. Drops audio rather than growing the queue unbounded.
     void queue_audio(const std::int16_t *stereo, std::size_t frames);
     [[nodiscard]] std::size_t queued_audio_frames() const;
+    // Plays what is queued a little faster or slower (1 is as it came), so that a queue can be held at a size.
+    void set_audio_speed(float speed);
 
     struct Impl;
 

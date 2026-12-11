@@ -74,6 +74,10 @@ mh_horn_songs           = 0x09C0BC38 # u8[47][4] in game_task.ovl: each song's n
 mh_resource_manager     = 0x09A0B540 # ResourceManager*: the loaded resources by id (the quest text is resource 4)
 mh_quest_message_texts  = 0x089B55A4 # u16 per quest message (the songs' effects first): its text id in the quest text
 mh_cockpit              = 0x089CBBEC # Cockpit*: the quest HUD and its menus (Cockpit_menu_chk: a game menu is open)
+# The sharpness gauge (games/mhfu/host/sharpness.cpp; found 2026-12-07 from the Equipment Details panel and the code
+# that wears the blade). Per weapon class, the class's sharpness bars: 7 s16 each, where each colour ends counted from
+# the bottom; a weapon's u8 at +8 in mh_blademaster_weapons picks its bar.
+mh_sharpness_bars       = 0x0897923C # u32[11]: a pointer per weapon class
 
 # Smithy Info panels (--smithy-browse): functions in lobby_task.ovl the game program calls, (List*): build the
 # Info panel for the item under the list's cursor.
@@ -88,6 +92,97 @@ mh_smithy_skill_info_hint = 0x09B04238 # 1 pair: where the Skill Info hint ends 
 mh_smithy_model_scissor  = 0x09B085D0 # first entry: the screen rectangle the weapon model is drawn in
 mh_smithy_panel_draw_entry = 0x09A83BD8 # mh_smithy_panel_draw, which the game program also calls (both panels at once)
 mh_pad_input             = 0x08A62C64 # Pad*: this frame's buttons and sticks as the game reads them (s8 stick x at +2, y at +4)
+mh_pad_pressed           = 0x08A62C6C # u32: the buttons pressed this frame (held, and not the frame before); the Player copies it
+mh_farm_control          = 0x09B22D70 # u32 in lobby_task's data: the village's control state (u32 mode at +0, s16 at +0x1A; Square uses a Pokke Farm spot only while both are 0)
+# The game wiki (games/mhfu/wiki, docs/17-wiki.md; found 2026-12-07 in the executable and DATA.BIN, checked against
+# values shown in the game). Read only by mhfu --extract-wiki, from the player's own files.
+mh_wiki_items              = 0x0899D198 # 24 bytes per item id
+mh_wiki_blade_weapons      = 0x08959FCC # 24 bytes per blademaster weapon id (= mh_blademaster_weapons)
+mh_wiki_gun_weapons        = 0x08960B9C # 28 bytes per gunner weapon id
+mh_wiki_weapon_model_classes = 0x08978488 # = mh_weapon_model_classes
+mh_wiki_attack_multipliers = 0x0893ABBC # = mh_attack_display_multipliers
+mh_wiki_sharpness_bars     = 0x0897923C # u32[11]: per weapon class, its sharpness bars (7 s16 each, where each colour ends); a blade weapon's u8 at +8 picks its bar
+mh_wiki_blade_descriptions = 0x0899A1FC # u16 per blademaster weapon: its description in the menu text
+mh_wiki_gun_descriptions   = 0x0899AAF8 # u16 per gunner weapon
+mh_wiki_armor              = 0x08963254 # head, chest, arms, waist and legs tables, 40 bytes per piece
+mh_wiki_armor_descriptions = 0x0899ADBC # u16 per piece, the five tables back to back
+mh_wiki_decorations        = 0x089779D4 # 16 bytes per decoration index
+mh_wiki_skill_activations  = 0x089B7B60 # 7 bytes per skill tree: tree, skills at -20/-15/-10/+10/+15/+20 points, up to a tree 0xFF (found 2026-12-08: read by 0x088D8984)
+mh_wiki_recipes_head       = 0x0893B830 # the smithy's create tables, 26 bytes per recipe
+mh_wiki_recipes_chest      = 0x0893E478
+mh_wiki_recipes_arms       = 0x089410A6
+mh_wiki_recipes_waist      = 0x08943BEA
+mh_wiki_recipes_legs       = 0x089466FA
+mh_wiki_recipes_blade      = 0x0894932A
+mh_wiki_recipes_gun        = 0x0894C710
+mh_wiki_decoration_recipes = 0x0894E624 # 26 bytes per recipe
+mh_wiki_weapon_upgrades    = 0x0894F9C4 # 28 bytes per weapon (blademaster, then gunner)
+mh_wiki_combo_list         = 0x089A5864 # the Combo List's pairs
+mh_wiki_combo_index        = 0x089A4E88 # (count, first) per item id
+mh_wiki_combo_records      = 0x089A47D0 # 10 bytes per combination
+mh_wiki_combo_rates        = 0x089A5B58 # u8[7]: percent per rate class
+# Item icons (found 2026-12-07: the icon atlas is mh_gathering_items_file's; colours checked against the game's items).
+mh_wiki_item_icon_colors   = 0x0893AA5C # u8[4] per item icon colour (R, G, B, 1): white, red, green, blue, yellow, purple, light blue, orange, pink, -, grey
+# Weapon icons and rarity colours (found 2026-12-08: 0x0882C11C draws a sprite of mh_wiki_sprites; 0x0883029C picks a
+# weapon's icon from mh_wiki_weapon_class_sprites, 0x08830354 its colour from mh_wiki_rarity_colors).
+mh_wiki_sprites            = 0x089391A8 # 12 bytes per menu sprite: u16 u, v, width, height, texture (0x8000 + image of mh_wiki_item_icon_file)
+mh_wiki_weapon_class_sprites = 0x0893AE80 # u16 per weapon class: its icon's sprite
+mh_wiki_item_icon_sprites  = 0x0893AACC # u16 per item icon (0-55): its sprite (found 2026-12-08: 43, the decorations, is image 1's jewel)
+mh_wiki_rarity_colors      = 0x0893AF0C # u8 per rarity byte (0-9): its colour in mh_wiki_rarity_palette (then the shadows)
+mh_wiki_rarity_palette     = 0x0893AECC # u8[4] per rarity colour (R, G, B, 0)
+# Shops and the Pokke Farm (found 2026-12-08: lobby_task 0x09A7FC50 picks a shop's selector by the shop's place, each
+# selector a stage from the player's progress; game_sub 0x09C296A8 fills the Mining Point and 0x09C29B48 the Insect
+# Thicket from a table per stage of progress, chosen by the same quest flags).
+mh_wiki_lobby_overlay_file    = 70         # lobby_task.ovl (overlays.toml)
+mh_wiki_lobby_overlay_address = 0x09A5F200
+mh_wiki_farm_overlay_file     = 76         # game_sub.ovl
+mh_wiki_farm_overlay_address  = 0x09C19000
+mh_wiki_shop_village       = 0x09B06FA8 # u32[8] in lobby_task: the village store's stock per stage (u16 item ids, then 0xFFFF)
+mh_wiki_shop_granny        = 0x09B06FD0 # u32[5]: Granny's stock, one of five a day
+mh_wiki_shop_guild         = 0x09B06FF8 # u32[9]: the guild store's stock per stage
+mh_wiki_shop_pokke_points  = 0x09B07020 # u32[8]: the Pokke Points shop's stock per stage
+mh_wiki_farm_mining_1      = 0x09CD07D8 # in game_sub: the Mining Point per stage, 6 bytes per record (item, quantity, 3 weights)
+mh_wiki_farm_mining_2      = 0x09CD0850
+mh_wiki_farm_mining_3      = 0x09CD08E8
+mh_wiki_farm_mining_4      = 0x09CD0988
+mh_wiki_farm_mining_5      = 0x09CD0A48
+mh_wiki_farm_mining_6      = 0x09CD0B18
+mh_wiki_farm_bugs_1        = 0x09CD0BF0 # the Insect Thicket per stage, 10 bytes per record (item, quantity, 6 weights, 0)
+mh_wiki_farm_bugs_2        = 0x09CD0CC8
+mh_wiki_farm_bugs_3        = 0x09CD0DF8
+mh_wiki_farm_bugs_4        = 0x09CD0F60
+mh_wiki_farm_bugs_5        = 0x09CD10F0
+# The rest of the farm (found 2026-12-08: game_sub 0x09C29E40 fishes, 0x09C28DB8 harvests the fields, 0x09C2AC10 picks
+# Trenya's cargo: a tier from the kind of trip, then a weighted record).
+mh_wiki_farm_fishing       = 0x09CD12A8 # the fishing pier: records of u16 item, u8 weight, u8 quantity, up to item 0
+mh_wiki_farm_field         = 0x09CD12F8 # the fields, whatever is planted (same records)
+mh_wiki_farm_seed_red      = 0x09CD1350 # a field planted with a Red Seed
+mh_wiki_farm_seed_green    = 0x09CD1388 # Green Seed
+mh_wiki_farm_seed_yellow   = 0x09CD13C0 # Yellow Seed
+mh_wiki_farm_trenya        = 0x09CD2F90 # Trenya's boat: u32[7 destinations][20 tiers], records of u16 item, u8 quantity, u8 weight
+# Monster drops (found 2026-12-08). game_task 0x09AD7A08 makes a carve from a monster's row (its column: byte 0x44
+# of the quest block), 0x0886D26C draws from the list; 0x08872444 draws the capture and part break rewards.
+mh_wiki_drop_rows          = 0x09CD8FB0 # in game_sub: 52 bytes per monster id from 1, u16[7] body, tail, shiny drop
+mh_wiki_carve_lists        = 0x09CD7EB0 # u32 pointers to records of u16 percent, u16 item
+mh_wiki_carve_list_count   = 1088
+mh_wiki_reward_lists       = 0x09CDD850 # u32 pointers to records of u16 percent, u16 item, u16 quantity
+mh_wiki_reward_list_count  = 924
+mh_wiki_reward_descriptors = 0x09CDE6C0 # 14 bytes: u8 monster, u8 kind (0x80 capture, else a part's bit), u16[6] lists
+mh_wiki_capture_draws      = 0x089A7F74 # in the executable: u8[4] per capture reward slot, its chance out of 32
+mh_wiki_break_draws        = 0x089A7F64 # the same for a part break
+mh_wiki_text_en            = 19 # DATA.BIN: the menu text in English
+mh_wiki_text_fr            = 20
+mh_wiki_text_de            = 21
+mh_wiki_text_it            = 22
+mh_wiki_text_es            = 23
+mh_wiki_quest_files_first  = 5342 # DATA.BIN: the quest files
+mh_wiki_quest_files_last   = 5354
+# The quests' own data (found 2026-12-08: 0x08870BC0 picks a quest's file from its id, 0x088C2BE0 decrypts it): one
+# encrypted file per quest; its gathering tables are listed at offset 0x24 of the decrypted block.
+mh_wiki_quest_data_first   = 4791
+mh_wiki_quest_data_last    = 5341
+mh_wiki_quest_key          = 0x089B4EE8 # u32 multipliers[4], u32 moduli[4], a 16-byte salt
+mh_wiki_item_icon_file     = 5355 # DATA.BIN: TMH whose first image is the item icon atlas (= mh_gathering_items_file)
 mh_draw_done             = 0x08A62C45 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
 mh_intro_first_scene     = 0x09A61BB8 # u32 in demo_task's data: the start-up screen after the memory stick check (the violence notice)
 mh_intro_title_scene     = 0x09A61BA8 # u32 in demo_task's data: the title screen, where the game's own shortcut goes
@@ -103,6 +198,9 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # Info is open (a branch on the Info level, never taken).
 [patches]
 mh_gathering_prompt_update = "executable 0x08845CE4 call"
+# Hold to gather (found 2026-12-07 with PPSSPP's debugger): the game has just read the pad and worked out mh_pad_pressed,
+# and nothing has read it yet this frame.
+mh_pad_updated = "executable 0x0888FD64 call"
 
 mh_smithy_create_requires_blocks_up_down     = "lobby_task.ovl 0x09AA2F3C immediate 0"
 mh_smithy_create_requires_blocks_paging      = "lobby_task.ovl 0x09AA3000 immediate 0"

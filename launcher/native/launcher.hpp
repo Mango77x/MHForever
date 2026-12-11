@@ -5,7 +5,9 @@
 
 #include "install/executable_preparation.hpp"
 #include "json.hpp"
+#include "steamgriddb.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -40,6 +42,14 @@ struct CatalogEntry {
     const char *marker_file = "";
     const char *edition = "";
     const char *edition_name = "";
+    // The console the game was made for (game.toml): "psp" (a disc image, an executable the installer prepares) or "3ds"
+    // (a cartridge image the runtime reads in place, and the title's recompiled code as a library). `program_id` is a
+    // 3DS title's id, as hex digits (region.toml).
+    const char *platform = "psp";
+    const char *program_id = "";
+    std::uint32_t steamgriddb_id = 0;          // optional numeric SteamGridDB game id (region.toml override or game.toml)
+    std::uint32_t steamgriddb_fallback_id = 0; // parent game.toml SteamGridDB id when region.toml overrides steamgriddb_id
+    const char *artwork_language = "en";       // preferred SteamGridDB artwork language ("en", "ja", ...) from region.toml
 };
 
 const std::vector<CatalogEntry> &catalog();
@@ -66,6 +76,23 @@ public:
     void set_game_art(const std::string &disc_id, const std::string &kind, const std::string &data_url);
     // The same picture as a data URL for the web UI, read from the data folder on demand.
     std::string game_art(const std::string &disc_id, const std::string &kind);
+    // Optional SteamGridDB artwork download (BYOK): downloads the highest-rated cover and banner for matching copies.
+    struct ArtFetchSummary {
+        int games_checked = 0;
+        int covers_updated = 0;
+        int banners_updated = 0;
+        int skipped_existing = 0;
+        steamgriddb::ErrorCode error_code = steamgriddb::ErrorCode::None;
+        std::string error;
+    };
+    using ArtFetchProgress = std::function<void(const std::string &disc_id, const std::string &title,
+                                                int done, int total, bool saved_art)>;
+    // True when auto-download is enabled, an API key is saved, the game has a SteamGridDB ID, and cover or banner is missing.
+    bool should_auto_fetch_art(const std::string &disc_id);
+    // Downloads artwork for one copy (`disc_id_filter`) or all copies (""). Never overwrites existing files when `overwrite` is false.
+    ArtFetchSummary fetch_game_art(const std::string &disc_id_filter, bool overwrite,
+                                   const ArtFetchProgress &progress = {},
+                                   const std::atomic<bool> *cancel = nullptr);
     // The bindings the player changed in the game's own menu: the game writes them to controls_file() as it goes, and
     // this folds them into the settings (validated like any other change) and removes the file. Called when the launcher
     // starts, before a launch and when the game ends.
@@ -90,6 +117,7 @@ public:
         std::optional<Json> game;
         std::string error;
     };
+    // A 3DS cartridge image (.cci, .3ds) is told by its header and title id, and used where it is.
     AddResult add_game(const std::filesystem::path &iso, const Progress &progress);
     // `id` is a disc id (one copy) or a game id (every copy of that game); also deletes what the installer stored.
     void remove_game(const std::string &id);
@@ -100,11 +128,17 @@ public:
     // Replaces the executable decryption this launcher uses (tests; the default is install::builtin_decryptor()).
     void set_decryptor(install::Decryptor decryptor) { decryptor_ = std::move(decryptor); }
 
-    // Developer builds need the prepared executable. Returns false if `path` does not match.
+    // Android: the game programs are libraries in the app's own folder (lib<name>.so), which the app starts; the
+    // launch plan names the library there.
+    void set_library_dir(std::filesystem::path dir) { library_dir_ = std::move(dir); }
+
+    // Developer builds need the prepared executable, or for a 3DS game the library of its recompiled code
+    // (<program id>.dll or .so). Returns false if `path` does not match.
     bool set_executable(const std::filesystem::path &path);
 
     // Everything needed to start the game, or why it can't start.
     struct LaunchPlan {
+        std::string disc_id; // the copy it starts (plan_launch)
         std::filesystem::path program;
         std::vector<std::string> args;
         std::filesystem::path cwd;
@@ -113,10 +147,27 @@ public:
         bool experimental_progress_candidate = false; // verified EU copy and executable file hash; not proof of guest layout
     };
     LaunchPlan plan_launch(const std::string &game_id, bool request_progress = false);
-    void record_session(std::int64_t seconds);
+    // The game wiki (docs/17-wiki.md): the game program reads it from the player's copy (--extract-wiki) into
+    // wiki_file(). `file` is where it goes; an error when the chosen copy of `game_id` has no wiki or cannot be read.
+    struct WikiPlan {
+        LaunchPlan launch;
+        std::filesystem::path file;
+    };
+    WikiPlan plan_wiki(const std::string &game_id);
+    // The wiki of the chosen copy of `game_id` (empty when there is none).
+    std::filesystem::path wiki_file(const std::string &game_id);
+    // The layout of the file this launcher reads (games/mhfu/wiki/wiki_extract.hpp, kSchemaVersion).
+    static constexpr int kWikiSchema = 10;
+    // True when `file` exists and has the layout this launcher reads.
+    static bool wiki_current(const std::filesystem::path &file);
+    // Counts a session of that copy (Home's Activity), and in the total of every game.
+    void record_session(const std::string &disc_id, std::int64_t seconds);
 
     Json identity_backup();
     [[nodiscard]] const std::filesystem::path &base_dir() const { return base_; }
+    // Where the game programs, the 3DS runtime and its code, and game.log are: the release's app/ folder, or the
+    // launcher's own folder in a development build (platform.hpp, kAppDir).
+    [[nodiscard]] std::filesystem::path programs_dir() const;
     [[nodiscard]] const std::filesystem::path &data_dir() const { return data_dir_; }
     // Where the saves live: the folder the player chose (Settings > Storage), else the default one given to the constructor.
     [[nodiscard]] const std::filesystem::path &saves_dir() const { return saves_dir_; }
@@ -186,14 +237,21 @@ public:
     std::string disc_id_for(const std::string &game_id);
 
 private:
+    LaunchPlan plan_launch_files(const std::string &game_id); // plan_wiki(): the program, the copy, its executable
     void load();
     void save();
+    AddResult add_cartridge(const std::filesystem::path &file, std::uint64_t title_id, std::uint64_t size, const Progress &progress);
+    void plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const std::filesystem::path &image,
+                         const std::filesystem::path &code, const Json &settings); // mutex_ held
     void apply_settings(const std::string &disc_id, const Json &partial); // mutex_ held; "" = no copy yet
+    bool store_game_art_bytes(const std::string &disc_id, const std::string &kind,
+                              const std::vector<std::uint8_t> &bytes, bool is_png, bool overwrite);
     std::filesystem::path find_executable(const CatalogEntry &entry);
     const CatalogEntry *entry_for(const std::string &disc_id) const;
     std::string nostr_key() const;
 
     std::filesystem::path base_;
+    std::filesystem::path library_dir_; // set_library_dir()
     std::filesystem::path file_;
     std::mutex mutex_;
     Json data_;

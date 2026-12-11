@@ -1,6 +1,7 @@
 # The launcher: the player-facing hub (docs/07-launcher-ux.md). A native host (native/) shows the web UI (ui/) in the
 # system web view and does the real work: identifying the player's copy, settings, launching the game, play time.
 
+if(NOT ANDROID) # Android's app shows the UI in its own WebView (platforms/android)
 include(${PROJECT_SOURCE_DIR}/cmake/webview.cmake)
 include(GNUInstallDirs)
 
@@ -45,16 +46,31 @@ if(UNIX)
         COMMENT "Embedding the application icon"
         VERBATIM)
 endif()
+endif() # NOT ANDROID
 
 # ------------------------------------------------------------------ game catalog (from games/*/game.toml and regions)
 # Identification data only (disc ids, dump sizes and SHA-1 hashes), which the legal rules allow (see CONTRIBUTING.md).
 set(_catalog ${CMAKE_CURRENT_BINARY_DIR}/catalog.inc)
 set(_catalog_text "")
-foreach(game IN LISTS MHF_GAMES)
+# The 3DS games too: their runtime (platforms/3ds) is always built, and their recompiled code is a library found at run
+# time, so they need no entry in MHF_GAMES.
+set(_catalog_games ${MHF_GAMES} mh4u)
+list(REMOVE_DUPLICATES _catalog_games)
+foreach(game IN LISTS _catalog_games)
     set(_game_dir ${PROJECT_SOURCE_DIR}/games/${game})
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_game_dir}/game.toml)
+    file(STRINGS ${_game_dir}/game.toml _lines REGEX "^platform")
+    set(_platform "psp")
+    if(_lines MATCHES "^platform *= *\"([^\"]*)\"")
+        set(_platform "${CMAKE_MATCH_1}")
+    endif()
     file(STRINGS ${_game_dir}/game.toml _lines REGEX "^short_title")
     string(REGEX REPLACE "^short_title *= *\"([^\"]*)\".*" "\\1" _title "${_lines}")
+    file(STRINGS ${_game_dir}/game.toml _lines REGEX "^steamgriddb_id")
+    set(_sgdb_id "0")
+    if(_lines MATCHES "^steamgriddb_id *= *([0-9]+)")
+        set(_sgdb_id "${CMAKE_MATCH_1}")
+    endif()
     file(GLOB _regions LIST_DIRECTORIES true ${_game_dir}/regions/*)
     foreach(region_dir IN LISTS _regions)
         if(NOT EXISTS ${region_dir}/region.toml)
@@ -77,9 +93,14 @@ foreach(game IN LISTS MHF_GAMES)
         set(_marker "")
         set(_edition "")
         set(_edition_name "")
+        set(_program_id "")
+        set(_region_sgdb_id "")
+        set(_art_lang "")
         foreach(line IN LISTS _lines)
             if(line MATCHES "^\\[\\[?([a-z_]+)\\]")
                 set(_section "${CMAKE_MATCH_1}")
+            elseif(_section STREQUAL "" AND line MATCHES "^languages *= *\\[ *\"([a-zA-Z_-]+)\"")
+                set(_art_lang "${CMAKE_MATCH_1}")
             elseif(line MATCHES "^([a-z0-9_]+) *= *\"?([^\"#]*)\"?")
                 set(_key "${CMAKE_MATCH_1}")
                 string(STRIP "${CMAKE_MATCH_2}" _value)
@@ -100,6 +121,10 @@ foreach(game IN LISTS MHF_GAMES)
                         set(_edition "${_value}")
                     elseif(_key STREQUAL "edition_name")
                         set(_edition_name "${_value}")
+                    elseif(_key STREQUAL "program_id")
+                        set(_program_id "${_value}")
+                    elseif(_key STREQUAL "steamgriddb_id")
+                        set(_region_sgdb_id "${_value}")
                     endif()
                 elseif(_section STREQUAL "accepted_dumps")
                     if(_key STREQUAL "size")
@@ -122,15 +147,64 @@ foreach(game IN LISTS MHF_GAMES)
                 endif()
             endif()
         endforeach()
+        if(_art_lang STREQUAL "")
+            if(_market STREQUAL "JP")
+                set(_art_lang "ja")
+            else()
+                set(_art_lang "en")
+            endif()
+        endif()
+        set(_effective_sgdb_id "${_sgdb_id}")
+        set(_fallback_sgdb_id "0")
+        if(NOT _region_sgdb_id STREQUAL "" AND NOT _region_sgdb_id STREQUAL "${_sgdb_id}")
+            set(_effective_sgdb_id "${_region_sgdb_id}")
+            set(_fallback_sgdb_id "${_sgdb_id}")
+        endif()
         string(APPEND _catalog_text
-            "{\"${game}\", \"${_title}\", \"${_disc}\", \"${_version}\", \"${_market}\", \"${_status}\", {${_dumps}}, ${_exe_size}ULL, \"${_exe_sha1}\", ${_enc_size}ULL, \"${_enc_sha1}\", \"${_sfo_disc}\", \"${_marker}\", \"${_edition}\", \"${_edition_name}\"},\n")
+            "{\"${game}\", \"${_title}\", \"${_disc}\", \"${_version}\", \"${_market}\", \"${_status}\", {${_dumps}}, ${_exe_size}ULL, \"${_exe_sha1}\", ${_enc_size}ULL, \"${_enc_sha1}\", \"${_sfo_disc}\", \"${_marker}\", \"${_edition}\", \"${_edition_name}\", \"${_platform}\", \"${_program_id}\", ${_effective_sgdb_id}u, ${_fallback_sgdb_id}u, \"${_art_lang}\"},\n")
     endforeach()
 endforeach()
 file(CONFIGURE OUTPUT ${_catalog} CONTENT "${_catalog_text}")
 
-# ------------------------------------------------------------------ executable
 add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/ppsspp_prx ${CMAKE_BINARY_DIR}/third_party/ppsspp_prx)
 
+# ------------------------------------------------------------------ Android
+# The launcher is a library of the app (native/android_bridge.cpp): the app's WebView shows launcher/ui/dist and calls
+# the same functions as the desktop's window (native/app.cpp). The game programs are libraries of the app too.
+if(ANDROID)
+    add_library(mhforever SHARED
+        native/android_bridge.cpp
+        native/app.cpp
+        native/launcher.cpp
+        native/json.cpp
+        native/hash.cpp
+        native/platform.cpp
+        native/probe.cpp
+        native/steamgriddb.cpp
+        native/updater.cpp
+        native/install/data_dir.cpp
+        native/install/executable_preparation.cpp
+        native/install/installer.cpp
+        native/fuc_config.cpp native/fdx_config.cpp
+        native/install/prx_decryptor.cpp
+    )
+    target_include_directories(mhforever PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(mhforever PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image android log)
+    target_compile_definitions(mhforever PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
+    target_link_options(mhforever PRIVATE -Wl,-z,max-page-size=16384 -Wl,--no-undefined)
+    mhf_target_warnings(mhforever)
+    if(MHF_BUILD_TESTS)
+        # The installer on a synthetic disc image and a fake decryptor (runs on a device or the emulator).
+        add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
+                                    native/install/installer.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
+        target_include_directories(test_install PRIVATE native)
+        target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_prx)
+        mhf_target_warnings(test_install)
+    endif()
+    return()
+endif()
+
+# ------------------------------------------------------------------ executable
 # Prepared launcher-side adapter for authenticated game progress messages.
 # Kept independent of the GUI so synthetic loopback tests need no game data.
 add_library(mhf_launcher_progress STATIC native/progress_session.cpp
@@ -142,12 +216,14 @@ mhf_target_warnings(mhf_launcher_progress)
 
 add_executable(mhf_launcher
     native/main.cpp
+    native/app.cpp
     native/cli.cpp
     native/launcher.cpp
     native/json.cpp
     native/hash.cpp
     native/platform.cpp
     native/probe.cpp
+    native/steamgriddb.cpp
     native/updater.cpp
     native/install/data_dir.cpp
     native/install/executable_preparation.cpp
@@ -158,7 +234,7 @@ add_executable(mhf_launcher
     ${_icon_cpp}
 )
 target_include_directories(mhf_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_psp_tools mhf_webview mhf_prx mhf_texture_pack mhf_launcher_progress)
+target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image mhf_launcher_progress)
 target_compile_definitions(mhf_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
 if(UNIX AND NOT APPLE)
     # Linux: the window is MHForever-window, started by MHForever (native/starter_linux.cpp), which links no WebKitGTK and
@@ -192,6 +268,7 @@ add_executable(mhf_launcher_cli
     native/hash.cpp
     native/platform.cpp
     native/probe.cpp
+    native/steamgriddb.cpp
     native/updater.cpp
     native/install/data_dir.cpp
     native/install/executable_preparation.cpp
@@ -200,7 +277,7 @@ add_executable(mhf_launcher_cli
     native/install/prx_decryptor.cpp
 )
 target_include_directories(mhf_launcher_cli PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_psp_tools mhf_prx mhf_texture_pack ${CMAKE_DL_LIBS})
+target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image ${CMAKE_DL_LIBS})
 target_compile_definitions(mhf_launcher_cli PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
 set_target_properties(mhf_launcher_cli PROPERTIES OUTPUT_NAME MHForever-cli)
 if(WIN32)
@@ -229,6 +306,15 @@ foreach(game IN LISTS MHF_GAMES)
         add_dependencies(mhf_launcher mhf_place_${game})
     endif()
 endforeach()
+# The 3DS runtime, one program for every 3DS title (each title's recompiled code is a library it loads).
+if(TARGET mhf_3ds_play)
+    add_custom_target(mhf_place_3ds
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:mhf_3ds_play> $<TARGET_FILE_DIR:mhf_launcher>
+        DEPENDS mhf_3ds_play
+        COMMENT "Placing the 3DS runtime next to the launcher"
+        VERBATIM)
+    add_dependencies(mhf_launcher mhf_place_3ds)
+endif()
 
 # ------------------------------------------------------------------ install (Linux)
 # `cmake --install build/linux-clang --prefix ~/.local` puts the launcher, the game (when it was built), the fonts,
@@ -275,16 +361,32 @@ if(MHF_BUILD_TESTS)
     add_test(NAME launcher_progress_session COMMAND test_progress_session)
 
     add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/json.cpp native/hash.cpp
-                                 native/platform.cpp native/updater.cpp native/install/data_dir.cpp
+                                 native/platform.cpp native/steamgriddb.cpp native/updater.cpp native/install/data_dir.cpp
                                  native/install/executable_preparation.cpp native/install/installer.cpp
                                  native/install/prx_decryptor.cpp native/fuc_config.cpp native/fdx_config.cpp ${_icon_cpp})
     target_include_directories(test_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_launcher PRIVATE mhf_core mhf_psp_tools mhf_webview mhf_prx mhf_texture_pack)
+    target_link_libraries(test_launcher PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
     if(WIN32)
         target_link_libraries(test_launcher PRIVATE comdlg32 dwmapi bcrypt shell32 ole32) # platform.cpp, data_dir.cpp
     endif()
     target_compile_definitions(test_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
     add_test(NAME launcher_core COMMAND test_launcher)
+
+    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp
+                                    native/json.cpp native/hash.cpp native/platform.cpp native/updater.cpp
+                                    native/install/data_dir.cpp native/install/executable_preparation.cpp
+                                    native/install/installer.cpp native/install/prx_decryptor.cpp
+                                    native/fuc_config.cpp native/fdx_config.cpp)
+    target_include_directories(test_steamgriddb PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test_steamgriddb PRIVATE mhf_core mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image)
+    if(WIN32)
+        target_link_libraries(test_steamgriddb PRIVATE comdlg32 dwmapi bcrypt shell32 ole32)
+    endif()
+    target_compile_definitions(test_steamgriddb PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK
+                                                        MHF_CLI_PATH="$<TARGET_FILE:mhf_launcher_cli>")
+    add_dependencies(test_steamgriddb mhf_launcher_cli)
+    mhf_target_warnings(test_steamgriddb)
+    add_test(NAME launcher_steamgriddb COMMAND test_steamgriddb)
 
     # The program without a window, on an empty data folder of its own (never the player's): it reports its version, lists
     # no copies, and keeps a setting within what the game accepts.

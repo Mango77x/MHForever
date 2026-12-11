@@ -176,6 +176,19 @@ int main() {
         auto again = install_from_image(r.image, entry, data, InstallOptions{true, true}, good, quiet);
         CHECK(again.error == InstallError::None && again.image == r.image);
     }
+    {   // a picked copy (Android): moved into place instead of copied
+        const fs::path data = root / "data_move";
+        const fs::path picked = data / "incoming" / "1" / "picked.iso";
+        fs::create_directories(picked.parent_path());
+        fs::copy_file(iso, picked);
+        InstallOptions options{true, true};
+        options.move_image = true;
+        auto r = install_from_image(picked, entry, data, options, good, quiet);
+        CHECK(r.error == InstallError::None);
+        CHECK(r.image == image_path(data, "TEST00001"));
+        CHECK(read(r.image) == read(iso));
+        CHECK(!fs::exists(picked));
+    }
     {   // another revision (different executable): refused, nothing written
         Bytes other = encrypted;
         other[2000] ^= 0xFF;

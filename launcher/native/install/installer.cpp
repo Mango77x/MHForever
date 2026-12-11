@@ -198,7 +198,11 @@ InstallResult install_from_image(const fs::path &iso, const CatalogEntry &entry,
     if (options.copy_image) {
         const fs::path destination = image_path(data_dir, disc_id);
         fs::create_directories(directory, ec);
-        const bool already_there = fs::exists(destination, ec) && fs::equivalent(destination, iso, ec);
+        bool already_there = fs::exists(destination, ec) && fs::equivalent(destination, iso, ec);
+        if (!already_there && options.move_image) {
+            fs::rename(iso, destination, ec);
+            already_there = !ec;
+        }
         if (already_there) {
             result.image = destination;
         } else {

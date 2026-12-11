@@ -1,7 +1,7 @@
 # Freedom module (`games/mhf1`)
 
 Monster Hunter Freedom (PSP, 2005/2006; Monster Hunter Portable in Japan) as a game module of its own on the PSP
-platform. Status: in development; European, North American and Japanese releases.
+platform. Status: playable; European, North American and Japanese releases, and Freedom DX on each.
 
 ## 1. Where it sits
 

@@ -4,6 +4,7 @@
   package_release.py --launcher <MHForever[.exe]> --game <mhfu[.exe]> --fonts <fonts dir>
                      [--ffmpeg-dlls <dir>] [--platform windows|linux] [--version <version>] [--out <dir>]
                      [--launcher-window <MHForever-window> --webkit-bundle <dir>]   (Linux)
+                     [--runtime-3ds <mhf_3ds_play[.exe]> --code-3ds <title id>.dll|.so ...]
 
 The version defaults to the one in `project(MHForever VERSION ...)` (CMakeLists.txt), so archives, the launcher and the
 core program never drift apart; pass --version only to override it.
@@ -12,8 +13,16 @@ The archive contains our programs, the free fonts, the project and third-party l
 it also carries FFmpeg's DLLs (--ffmpeg-dlls, the folder CMake copies them to), because the game loads them from its own
 folder and a clean PC has none. On Linux, MHForever is a small program that starts the window, MHForever-window
 (--launcher-window), and the archive carries WebKitGTK for systems without it (--webkit-bundle, the folder
-scripts/bundle_webkit_linux.py wrote: lib/webkit and its licences). It never contains game data: the script refuses
-disc images, executables other than our programs, those DLLs and WebKit's helpers, and anything it does not know.
+scripts/bundle_webkit_linux.py wrote: lib/webkit and its licences). The 3DS games come as the 3DS runtime
+(--runtime-3ds) and each title's recompiled code (--code-3ds, into code/, where the launcher looks for it), named by its
+title id as 3dsrecomp builds it and checked against the catalog (games/*/regions/*/region.toml). It never contains game
+data: the script refuses disc images, executables other than our programs, those DLLs and WebKit's helpers, and anything
+it does not know.
+
+The release folder holds only the launcher (MHForever.exe, MHForever) and the README, plus MHForever-cli on Linux
+(Steam shortcuts start it there); everything else goes into its app/ folder (APP_DIR), where the launcher looks for the
+games. The file list (.mhforever-release-files) is in app/ too and names the files from the release folder, so the
+launcher can tidy what an older release left beside it (launcher/native/legacy_update_cleanup.hpp).
 
 Windows produces MHForever-<version>-windows-x64.zip; Linux produces MHForever-<version>-linux-x64.tar.gz.
 """
@@ -51,6 +60,21 @@ PLATFORMS = {
 }
 
 
+# The folder the programs, the libraries, the fonts and the licences go into; only these stay beside it, per platform.
+APP_DIR = "app"
+RELEASE_ROOT = {
+    "windows": {"MHForever.exe", "README.txt"},
+    "linux": {"MHForever", "MHForever-cli", "README.txt"},
+}
+ENET_LICENSE = "licenses/enet-LICENSE.txt"
+MANIFEST = ".mhforever-release-files"
+
+
+def in_release(name: str, platform: str) -> str:
+    """Where a file of the archive goes in the release folder: beside the launcher (RELEASE_ROOT) or in app/."""
+    return name if name in RELEASE_ROOT[platform] else f"{APP_DIR}/{name}"
+
+
 # ENet keeps its MIT notice inside the vendored header only: the archive carries that comment as a text file.
 ENET_HEADER = ROOT / "third_party/aemu_postoffice/ext/enet/enet.h"
 
@@ -83,6 +107,19 @@ def project_version() -> str:
     if match is None:
         raise SystemExit("error: cannot read project(MHForever VERSION ...) from CMakeLists.txt")
     return match.group(1)
+
+
+def catalog_program_ids() -> dict[str, str]:
+    """The 3DS titles the launcher knows and can play: program id -> region folder (games/*/regions/*/region.toml),
+    without the "planned" ones, which the launcher refuses to start."""
+    ids: dict[str, str] = {}
+    for region in sorted(ROOT.glob("games/*/regions/*/region.toml")):
+        text = region.read_text(encoding="utf-8")
+        program = re.search(r'^program_id\s*=\s*"([0-9A-Fa-f]{16})"', text, re.MULTILINE)
+        status = re.search(r'^status\s*=\s*"([^"]*)"', text, re.MULTILINE)
+        if program is not None and (status is None or status.group(1) != "planned"):
+            ids[program.group(1).upper()] = region.parent.relative_to(ROOT).as_posix()
+    return ids
 
 
 def check_inputs(args, launcher_name: str, game_name: str) -> dict[str, pathlib.Path] | None:
@@ -123,17 +160,18 @@ def check_inputs(args, launcher_name: str, game_name: str) -> dict[str, pathlib.
     return files
 
 
-def release_file_manifest(files: dict[str, pathlib.Path]) -> bytes:
-    """List the shipped files so the launcher can migrate legacy update backups once."""
-    names = sorted(set(files) | {"README.txt", "licenses/enet-LICENSE.txt"})
+def release_file_manifest(files: dict[str, pathlib.Path], platform: str) -> bytes:
+    """List the shipped files, from the release folder, so the launcher can migrate legacy update backups once and
+    remove what an older release left where this one no longer has it. `files` are already placed (in_release)."""
+    names = sorted(set(files) | {"README.txt", in_release(ENET_LICENSE, platform)})
     return ("MHForever release files v1\n" + "\n".join(names) + "\n").encode("utf-8")
 
 
 def write_zip(path: pathlib.Path, folder: str, readme: str, files: dict[str, pathlib.Path]) -> None:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(f"{folder}/README.txt", readme.replace("\n", "\r\n"))
-        z.writestr(f"{folder}/licenses/enet-LICENSE.txt", enet_license().replace(b"\n", b"\r\n"))
-        z.writestr(f"{folder}/.mhforever-release-files", release_file_manifest(files))
+        z.writestr(f"{folder}/{in_release(ENET_LICENSE, 'windows')}", enet_license().replace(b"\n", b"\r\n"))
+        z.writestr(f"{folder}/{APP_DIR}/{MANIFEST}", release_file_manifest(files, "windows"))
         for name, source in files.items():
             z.write(source, f"{folder}/{name}")
 
@@ -149,13 +187,13 @@ def write_tarball(path: pathlib.Path, folder: str, readme: str, files: dict[str,
         info.mtime = int(time.time())
         t.addfile(info, io.BytesIO(readme_bytes))
         enet = enet_license()
-        info = tarfile.TarInfo(f"{folder}/licenses/enet-LICENSE.txt")
+        info = tarfile.TarInfo(f"{folder}/{in_release(ENET_LICENSE, 'linux')}")
         info.size = len(enet)
         info.mode = 0o644
         info.mtime = int(time.time())
         t.addfile(info, io.BytesIO(enet))
-        manifest = release_file_manifest(files)
-        info = tarfile.TarInfo(f"{folder}/.mhforever-release-files")
+        manifest = release_file_manifest(files, "linux")
+        info = tarfile.TarInfo(f"{folder}/{APP_DIR}/{MANIFEST}")
         info.size = len(manifest)
         info.mode = 0o644
         info.mtime = int(time.time())
@@ -203,6 +241,15 @@ def main() -> int:
                     help="Freedom DX on the Japanese image, original Japanese (mhf1-fdx-jp[.exe])")
     ap.add_argument("--game-mhf1-fdx-en", type=pathlib.Path, default=None,
                     help="Freedom DX on the Japanese image, English translation (mhf1-fdx-en[.exe])")
+    ap.add_argument("--game-mhf2", type=pathlib.Path, default=None,
+                    help="the Freedom 2 program (mhf2[.exe]): another game, one program per region as for Freedom Unite")
+    ap.add_argument("--game-mhf2-us", type=pathlib.Path, default=None,
+                    help="Freedom 2's North America program (mhf2-us[.exe])")
+    ap.add_argument("--runtime-3ds", type=pathlib.Path, default=None,
+                    help="the 3DS runtime (mhf_3ds_play[.exe]), which plays the 3DS games with their code (--code-3ds)")
+    ap.add_argument("--code-3ds", type=pathlib.Path, action="append", default=[],
+                    help="a 3DS title's recompiled code, as 3dsrecomp builds it (<title id>.dll, .so on Linux), for "
+                         "code/; one per title, repeat the option")
     ap.add_argument("--launcher-cli", type=pathlib.Path, default=None,
                     help="the launcher without a window (MHForever-cli[.exe]): installs and starts the game where the "
                          "launcher's window cannot start (no WebKitGTK, as on the Steam Deck's SteamOS)")
@@ -239,7 +286,8 @@ def main() -> int:
             return 2
     for variant, program in (("mhf1", args.game_mhf1), ("mhf1-us", args.game_mhf1_us), ("mhf1-jp", args.game_mhf1_jp),
                              ("mhf1-fdx", args.game_mhf1_fdx), ("mhf1-fdx-us", args.game_mhf1_fdx_us),
-                             ("mhf1-fdx-jp", args.game_mhf1_fdx_jp), ("mhf1-fdx-en", args.game_mhf1_fdx_en)):
+                             ("mhf1-fdx-jp", args.game_mhf1_fdx_jp), ("mhf1-fdx-en", args.game_mhf1_fdx_en),
+                             ("mhf2", args.game_mhf2), ("mhf2-us", args.game_mhf2_us)):
         if program is None:
             continue
         name = game_name.replace("mhfu", variant)
@@ -248,6 +296,33 @@ def main() -> int:
             return 2
         files[name] = program
         programs.add(name)
+
+    if (args.runtime_3ds is None) != (not args.code_3ds):
+        print("error: --runtime-3ds and --code-3ds go together: the runtime plays nothing without a title's code",
+              file=sys.stderr)
+        return 2
+    if args.runtime_3ds is not None:
+        name = game_name.replace("mhfu", "mhf_3ds_play")
+        if not args.runtime_3ds.is_file():
+            print(f"error: missing {name}: {args.runtime_3ds}", file=sys.stderr)
+            return 2
+        files[name] = args.runtime_3ds
+        programs.add(name)
+        known = catalog_program_ids()
+        suffix_3ds = ".dll" if args.platform == "windows" else ".so"
+        for code in args.code_3ds:
+            if not re.fullmatch(r"[0-9A-Fa-f]{16}", code.stem) or code.suffix.lower() != suffix_3ds:
+                print(f"error: {code.name}: the code library is named by its title id, as 3dsrecomp builds it "
+                      f"(0004000000126100{suffix_3ds})", file=sys.stderr)
+                return 2
+            if code.stem.upper() not in known:
+                print(f"error: {code.name}: no playable 3DS title has that id in games/*/regions", file=sys.stderr)
+                return 2
+            if not code.is_file():
+                print(f"error: missing {code.name}: {code}", file=sys.stderr)
+                return 2
+            files[f"code/{code.stem.upper()}{suffix_3ds}"] = code
+        files["licenses/3dsrecomp-NOTICE.md"] = ROOT / "third_party/3dsrecomp/NOTICE.md"
 
     if args.launcher_cli is not None:
         name = launcher_name.replace("MHForever", "MHForever-cli", 1)
@@ -284,6 +359,9 @@ def main() -> int:
         print("error: --launcher-window and --webkit-bundle are for the Linux archive", file=sys.stderr)
         return 2
 
+    # Everything but the launcher (and MHForever-cli on Linux) into app/.
+    files = {in_release(name, args.platform): source for name, source in files.items()}
+    programs = {in_release(name, args.platform) for name in programs}
     readme = (ROOT / readme_name).read_text(encoding="utf-8").replace("@VERSION@", args.version)
     folder = f"MHForever-{args.version}"
     args.out.mkdir(parents=True, exist_ok=True)

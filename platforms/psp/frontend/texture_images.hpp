@@ -37,6 +37,8 @@ bool decode_image(const std::filesystem::path &path, Image &image, std::string &
 bool decode_levels(const std::vector<std::filesystem::path> &files, Image &image, std::string &error);
 // Writes RGBA8 pixels as a PNG (texture dumps for pack makers).
 bool write_png(const std::filesystem::path &path, std::uint32_t width, std::uint32_t height, const std::uint32_t *rgba);
+// The same PNG in memory (empty when it cannot be encoded).
+std::vector<std::uint8_t> encode_png(std::uint32_t width, std::uint32_t height, const std::uint32_t *rgba);
 // A PNG as one byte a texel: its alpha, or its grey when it has none (decoded at that size when it is greyscale).
 bool decode_coverage(const std::filesystem::path &path, std::uint32_t &width, std::uint32_t &height, std::vector<std::uint8_t> &out,
                      std::string &error);
