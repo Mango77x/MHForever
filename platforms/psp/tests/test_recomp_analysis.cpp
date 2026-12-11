@@ -86,5 +86,29 @@ int main() {
     // (sign extension would give 0xFFFF8000).
     expect_pointer({lui(8u, 0x0800u), ori(9u, 8u, 0x8000u), jr_ra, 0u}, true, far_target);
 
+    // A jump through a register nobody can follow counts; `jr $zero` is data read as code and does not.
+    constexpr std::uint32_t jr_t0 = 0x01000008u, jr_zero = 0x00000008u;
+    MHF_CHECK(discover({jr_t0, 0u}, target).unresolved_jumps == 1u);
+    MHF_CHECK(discover({jr_zero, 0u}, target).unresolved_jumps == 0u);
+
+    // A jump through a register at the end of a function is a call: the stack frame is gone (also in the delay slot), or
+    // the target comes from an object's table of virtual functions.
+    constexpr std::uint32_t release = addiu(29u, 29u, 16u), take = addiu(29u, 29u, 0xFFF0u);
+    constexpr std::uint32_t lw_v0_a0 = 0x8C820000u, lw_t0_v0 = 0x8C480008u, lw_t0_a0 = 0x8C880008u;
+    MHF_CHECK(discover({0u, release, jr_t0, 0u}, target).unresolved_jumps == 0u);
+    MHF_CHECK(discover({jr_t0, release}, target).unresolved_jumps == 0u);
+    MHF_CHECK(discover({0u, lw_v0_a0, lw_t0_v0, jr_t0, 0u}, target).unresolved_jumps == 0u);
+    MHF_CHECK(discover({0u, lw_t0_a0, jr_t0, 0u}, target).unresolved_jumps == 1u);
+    // Only the run the jump ends counts: past a branch is another one.
+    MHF_CHECK(discover({release, branch, 0u, jr_t0, 0u, jr_ra, 0u}, target).unresolved_jumps == 1u);
+
+    // A jump to a stack-frame prologue is a call to another function; to anything else, a place in the same one.
+    constexpr std::uint32_t j_16 = 0x08000000u | ((base + 16u) >> 2u);
+    const auto called = discover({j_16, 0u, jr_ra, 0u, take, jr_ra, release}, target);
+    MHF_CHECK(called.functions.contains(base + 16u));
+    const auto inside = discover({j_16, 0u, jr_ra, 0u, lw_v0_a0, jr_ra, 0u}, target);
+    MHF_CHECK(!inside.functions.contains(base + 16u));
+    MHF_CHECK(inside.functions.at(base).instructions.contains(base + 16u));
+
     return mhf::test::finish("recomp_analysis");
 }

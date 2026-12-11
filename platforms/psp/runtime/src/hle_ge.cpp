@@ -105,11 +105,17 @@ struct GeState {
         DisplayList list = lists[id];
         lock.unlock();
         const std::uint64_t started = rt->now_us();
+        const auto pictures = backend ? backend->tick_time() : std::chrono::steady_clock::duration{};
         std::vector<GeEvent> raised;
         const auto result = renderer().run(list.pc, list.stall, [&](bool finish, std::uint32_t value) {
             raised.push_back({list.callback, finish, value, list.pc});
         });
-        hle::perf().ge_us += rt->now_us() - started;
+        std::uint64_t took = rt->now_us() - started;
+        if (backend) { // without the pictures of frame interpolation drawn meanwhile
+            const auto theirs = std::chrono::duration_cast<std::chrono::microseconds>(backend->tick_time() - pictures);
+            took -= std::min(took, static_cast<std::uint64_t>(theirs.count()));
+        }
+        hle::perf().ge_us += took;
         lock.lock();
         auto &stored = lists[id];
         stored.pc = result.pc;
@@ -142,8 +148,10 @@ struct GeState {
         // Waits for work, but not past the moment the backend wants to be called (a second picture for a flip).
         const auto wait_for_work = [&] {
             const auto due = backend ? backend->next_wakeup() : std::nullopt;
+            const auto from = std::chrono::steady_clock::now();
             if (due) wake.wait_until(lock, *due);
             else wake.wait(lock);
+            if (backend) backend->waited(std::chrono::steady_clock::now() - from);
         };
         // The list at the head stalled with nothing to draw: the GE is idle until the game adds to it.
         int stalled_id = -1;
@@ -155,14 +163,16 @@ struct GeState {
             const DisplayList &l = lists[id];
             return id == stalled_id && l.pc == stalled_pc && l.stall == stalled_stall;
         };
-        while (!stop) {
-            hle::ge_thread_cpu_us().store(hle::thread_cpu_us(), std::memory_order_relaxed);
+        for (std::uint32_t turn = 0; !stop; ++turn) {
+            // Asking the system costs: a game that feeds its lists a little at a time turns here thousands of times a frame.
+            if (turn % 64u == 0) hle::ge_thread_cpu_us().store(hle::thread_cpu_us(), std::memory_order_relaxed);
             hle::ge_detail().transform_us.store(renderer().stats().transform_ns / 1000u, std::memory_order_relaxed);
             hle::ge_detail().assemble_us.store(renderer().stats().assemble_ns / 1000u, std::memory_order_relaxed);
             if (backend) {
                 const auto due = backend->next_wakeup();
                 // Pictures the backend adds on its own (frame interpolation) only take time the game's drawing does
-                // not need: a busy scene shows fewer of them instead of slowing the game down.
+                // not need: a busy scene shows fewer of them instead of slowing the game down. (It also draws some in the
+                // middle of a display list, as many as it has seen there is time for.)
                 if (due && std::chrono::steady_clock::now() >= *due && idle()) {
                     lock.unlock();
                     backend->tick();

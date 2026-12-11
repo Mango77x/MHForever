@@ -30,7 +30,7 @@ public:
     static constexpr std::uint64_t kNoDeadline = ~0ull;
 
     enum class ThreadState { Ready, Running, Waiting, Suspended, Dormant, Dead };
-    enum class WaitType { None, Delay, Sleep, Semaphore, EventFlag, LwMutex, ThreadEnd, Vblank, Generic };
+    enum class WaitType { None, Delay, Sleep, Semaphore, EventFlag, Mutex, LwMutex, ThreadEnd, Vblank, Generic };
 
     struct Thread {
         int uid{};
@@ -76,6 +76,15 @@ public:
         std::uint32_t attr{};
         std::uint32_t initial{};
         std::uint32_t bits{};
+        std::deque<int> waiters;
+    };
+
+    struct Mutex {
+        int uid{};
+        std::string name;
+        std::uint32_t attr{};
+        int count{}; // how many times its owner has locked it; 0: free
+        int owner{}; // the thread that holds it
         std::deque<int> waiters;
     };
 
@@ -132,6 +141,7 @@ public:
     // Synchronization objects.
     std::map<int, Semaphore> semaphores;
     std::map<int, EventFlag> event_flags;
+    std::map<int, Mutex> mutexes;
     std::map<int, LwMutex> lw_mutexes;
     std::map<int, Callback> callbacks;
     // Wait result used internally to interrupt a *CB wait so that its thread runs its notified callbacks.
@@ -170,6 +180,7 @@ public:
 
     void signal_semaphore_waiters(Semaphore &sema);
     void signal_event_flag_waiters(EventFlag &flag);
+    void signal_mutex_waiters(Mutex &mutex);
     void signal_lw_mutex_waiters(LwMutex &mutex);
     void cancel_waiters(std::deque<int> &waiters, std::uint32_t result);
 

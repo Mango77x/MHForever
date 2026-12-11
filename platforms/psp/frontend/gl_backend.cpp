@@ -23,11 +23,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <functional>
 #include <future>
 #include <ranges>
 #include <set>
@@ -38,6 +41,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <unordered_map>
 #include <cctype>
 #include <cstring>
@@ -401,12 +405,48 @@ struct RawTriangle {
     std::uint32_t draw; // index into the flip's draw summaries
 };
 
+// Triangles of one draw that follow one another in a batch.
+struct RawRun {
+    std::uint32_t draw, count;
+};
+
+// How many times each key was seen (open addressing: made again every flip, so it allocates nothing once it has grown).
+class KeyCounts {
+public:
+    void reset(std::size_t keys) {
+        std::size_t capacity = 64;
+        while (capacity < keys * 2) capacity <<= 1;
+        slots_.assign(capacity, Slot{});
+    }
+    std::uint32_t &operator[](std::uint64_t key) {
+        Slot &s = slots_[place(key)];
+        s.key = key | (key == 0);
+        return s.count;
+    }
+    [[nodiscard]] std::uint32_t count(std::uint64_t key) const { return slots_.empty() ? 0u : slots_[place(key)].count; }
+
+private:
+    struct Slot {
+        std::uint64_t key{};
+        std::uint32_t count{};
+    };
+    [[nodiscard]] std::size_t place(std::uint64_t key) const {
+        key |= key == 0;
+        const std::size_t mask = slots_.size() - 1;
+        std::size_t i = static_cast<std::size_t>((key * 0x9E3779B97F4A7C15ull) >> 20u) & mask;
+        while (slots_[i].key != 0 && slots_[i].key != key) i = (i + 1) & mask;
+        return i;
+    }
+    std::vector<Slot> slots_;
+};
+
 // One batch of primitives as it was drawn, kept to draw it again between two flips (frame interpolation).
 struct TapeEntry {
     DrawSetup setup;
     std::vector<GpuVertex> vertices;
     std::vector<Origin> origins; // one per vertex
     std::vector<RawTriangle> raw; // interpolation v2: the batch's 3D triangles before clipping
+    std::vector<RawRun> runs;     // and which draws they are of
     bool raw_complete = true;     // every primitive of the batch is among them (no 3D sprite, no point without a world)
 };
 
@@ -424,6 +464,83 @@ constexpr const char *kHdTextImage = "hd-text:";
 std::uint8_t to_byte(float v) { return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 255.0f) + 0.5f); }
 
 // ---------------------------------------------------------------- the backend
+
+// Splits work between the drawing thread and up to three helpers, which sleep in between. The drawing thread starts at once
+// and only waits for the helpers that took part: one that wakes up late finds nothing left to do.
+class Crew {
+public:
+    Crew() = default;
+    Crew(const Crew &) = delete;
+    Crew &operator=(const Crew &) = delete;
+    ~Crew() {
+        {
+            std::lock_guard lock(mutex_);
+            quit_ = true;
+        }
+        wake_.notify_all();
+        for (std::thread &t : threads_) t.join();
+    }
+
+    // Runs `work(from, to)` over [0, count) in pieces of `grain` items, from several threads at a time.
+    void run(std::size_t count, std::size_t grain, const std::function<void(std::size_t, std::size_t)> &work) {
+        const unsigned cores = std::thread::hardware_concurrency();
+        if (count <= grain || cores < 3) {
+            if (count > 0) work(0, count);
+            return;
+        }
+        {
+            std::lock_guard lock(mutex_);
+            if (threads_.empty()) {
+                for (unsigned k = 1; k < std::min(4u, cores - 1u); ++k) threads_.emplace_back([this] { help(); });
+            }
+            work_ = &work;
+            count_ = count;
+            grain_ = grain;
+            next_.store(0, std::memory_order_relaxed);
+            ++job_;
+        }
+        wake_.notify_all();
+        take(work, count, grain);
+        std::unique_lock lock(mutex_);
+        work_ = nullptr;
+        done_.wait(lock, [this] { return busy_ == 0; });
+    }
+
+private:
+    void take(const std::function<void(std::size_t, std::size_t)> &work, std::size_t count, std::size_t grain) {
+        for (;;) {
+            const std::size_t from = next_.fetch_add(grain, std::memory_order_relaxed);
+            if (from >= count) return;
+            work(from, std::min(count, from + grain));
+        }
+    }
+    void help() {
+        std::uint64_t last = 0;
+        std::unique_lock lock(mutex_);
+        for (;;) {
+            wake_.wait(lock, [&] { return quit_ || (work_ != nullptr && job_ != last); });
+            if (quit_) return;
+            last = job_;
+            const auto *work = work_;
+            const std::size_t count = count_, grain = grain_;
+            ++busy_;
+            lock.unlock();
+            take(*work, count, grain);
+            lock.lock();
+            if (--busy_ == 0) done_.notify_one();
+        }
+    }
+
+    std::vector<std::thread> threads_;
+    std::mutex mutex_;
+    std::condition_variable wake_, done_;
+    const std::function<void(std::size_t, std::size_t)> *work_{};
+    std::size_t count_{}, grain_{};
+    std::atomic<std::size_t> next_{0};
+    std::uint64_t job_{};
+    int busy_{};
+    bool quit_{};
+};
 
 class GlBackend final : public gpu::Backend {
 public:
@@ -476,6 +593,7 @@ public:
         for (int i = 0; i < 3; ++i) shade[i] = static_cast<float>(sum[i] / weight / 255.0);
     }
     bool hidden_round_shadow(const gpu::Ge &ge, const gpu::Vertex &a, const gpu::Vertex &b, const gpu::Vertex &c) {
+        if (live_ == nullptr || !live_->shadow.load(std::memory_order_relaxed)) return false;
         const std::uint32_t tex = (ge.reg(kTexAddr0) & 0xFFFFF0u) | ((ge.reg(kTexBufWidth0) & 0x0F0000u) << 8u);
         if (hidden_round_shadow_rule(ge, a)) {
             BlobCorner &k = blob_corners_[tex];
@@ -605,6 +723,8 @@ public:
             r.fog = v.fog;
         }
         raw_batch_.push_back(t);
+        if (raw_runs_.empty() || raw_runs_.back().draw != t.draw) raw_runs_.push_back({t.draw, 0u});
+        ++raw_runs_.back().count;
     }
 
     void sprite(const gpu::Ge &ge, const gpu::Vertex &a, const gpu::Vertex &b) override {
@@ -658,6 +778,8 @@ public:
         return std::nullopt;
     }
     void tick() override;
+    void waited(std::chrono::steady_clock::duration time) override { spare_ += time; }
+    [[nodiscard]] std::chrono::steady_clock::duration tick_time() const override { return mid_list_time_; }
 
 private:
     struct RenderTarget;
@@ -756,6 +878,7 @@ private:
     struct CachedTexture {
         GLuint texture{};
         std::uint64_t hash{};
+        std::uint64_t texels{}; // the hash of its bytes alone (Ge::texture_hash)
         std::uint64_t checked_frame{~0ull};
         std::uint64_t checked_clut{~0ull};
         std::uint64_t last_use{};
@@ -783,6 +906,7 @@ private:
         key[kStateRegs.size() + 1] = ge.reg(kMaskAlpha);
         if (have_state_ && key == state_key_) return;
         draw_batch();
+        if (pacing_.active && mid_list_ < mid_list_most_) tick_mid_list();
         state_key_ = key;
         apply_state(ge);
         have_state_ = true;
@@ -997,6 +1121,12 @@ private:
     std::map<std::uint32_t, RenderTarget> targets_; // by VRAM offset
     RenderTarget *current_{};
     std::unordered_map<std::uint64_t, CachedTexture> textures_;
+    // A 4-bit or 8-bit texture drawn with several palettes has an entry in textures_ for each (Portable 3rd draws its
+    // villages' people and walls so: decoded again at every change, they cost more than the rest of the drawing). Their
+    // keys, by the texture's own; one whose palette changes all the time keeps only the last few.
+    std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> palettes_;
+    static constexpr std::size_t kPalettesKept = 16;
+    void keep_palette(std::uint64_t texture, std::uint64_t key);
     std::unique_ptr<textures::Pack> pack_;     // the texture pack, when one was given and could be opened
     std::unique_ptr<textures::Pack> builtin_;  // the textures MHForever ships (LiveSettings::builtin_textures_folder)
     // HD text (font_glyphs.hpp): the pages the game draws its text from, drawn again at kScale times their size from
@@ -1109,6 +1239,7 @@ private:
     // this flip its partner in the previous one (-1 none).
     const bool v2_enabled_ = std::getenv("MHF_INTERP_V1") == nullptr;
     std::vector<RawTriangle> raw_batch_;
+    std::vector<RawRun> raw_runs_;
     bool raw_complete_ = true;
     std::uint32_t draw_triangles_ = 0; // of the draw going on
     std::uint64_t draw_serial_ = 0, prepared_serial_ = ~0ull;
@@ -1152,11 +1283,14 @@ private:
     // Each needed draw's motion in eye space (newer times older's inverse), as a key, and how many objects moved alike:
     // scenery that stood still all moved as the camera did, a monster or a hunter moved its own way.
     std::vector<std::uint64_t> v2_motion_key_;
-    std::unordered_map<std::uint64_t, std::uint32_t> v2_key_draws_; // how many eligible draws of each key, both flips
-    std::unordered_map<std::uint64_t, std::uint32_t> v2_motion_count_;
+    std::vector<std::uint64_t> v2_object_;
+    KeyCounts v2_key_draws_[2]; // how many eligible skinned draws of each key: this flip's, the one before's
+    KeyCounts v2_objects_, v2_motion_count_;
     std::vector<V2Chunk> v2_chunks_;
     std::vector<std::size_t> v2_first_chunk_; // per batch
     std::vector<std::vector<GpuVertex>> v2_chunk_out_;
+    std::vector<std::size_t> v2_chunk_at_; // where each share's vertices go in staging_
+    Crew crew_;
     std::vector<interpolation::Matrix> v2_transforms_; // per draw: world point to clip space at the picture's moment
     void prepare_v2(const std::vector<TapeEntry> &now, const std::vector<TapeEntry> &before);
     // The triangles of the previous flip in drawing order, and per draw of either flip where its triangles start and
@@ -1187,6 +1321,7 @@ private:
         std::vector<Camera> cameras;        // of `now`
         std::vector<Camera> cameras_before; // the camera of `before` each one continues (or the same one)
         std::vector<int> partner;           // per batch of `now`: the 2D batch of `before` it continues, or -1
+        std::vector<std::uint32_t> sampled; // the render targets its batches read as textures (reflections, effects)
         std::uint32_t address{}, width{}, height{}, stride{}, format{};
         int before_slot{};
         GLuint final_texture{};
@@ -1202,6 +1337,18 @@ private:
         std::chrono::steady_clock::time_point start{}, next_due{};
         std::chrono::steady_clock::duration interval{}, step{};
     } pacing_;
+    // In-between pictures also go out in the middle of a display list, or a long one would hide the moments of several:
+    // as many per flip as leave the drawing thread some time with nothing to do (pace_mid_list).
+    int mid_list_{}, mid_list_most_{};      // this flip's so far, and at most
+    int mid_list_hold_{}, mid_list_penalty_{30}; // flips to wait before trying one more; what that is after the next late flip
+    int mid_list_calm_{};                   // flips since it was last lowered
+    int mid_list_late_{};                   // how many flips came late lately
+    std::chrono::steady_clock::duration spare_usual_{}; // spare_, averaged over the last flips
+    std::chrono::steady_clock::duration spare_{};         // since the last flip
+    std::chrono::steady_clock::duration mid_list_time_{}; // Backend::tick_time
+    std::chrono::steady_clock::time_point mid_list_flip_{};
+    void tick_mid_list();
+    void pace_mid_list();
     std::uint64_t log_shown_{};                       // shown_ at the last log line
     std::chrono::steady_clock::time_point log_time_{}; // and when
     // In-between pictures are built in one buffer, uploaded once, and drawn batch by batch from ranges of it.
@@ -1653,6 +1800,25 @@ void GlBackend::set_texture_params(bool linear, bool clamp_s, bool clamp_t, bool
 
 textures::TextureFacts texture_facts(const gpu::Ge &ge, const gpu::Ge::TextureInfo &info, std::uint16_t max_seen_v);
 
+// Another entry of a texture drawn with several palettes: past kPalettesKept, the one unused for longest goes.
+void GlBackend::keep_palette(std::uint64_t texture, std::uint64_t key) {
+    std::vector<std::uint64_t> &keys = palettes_[texture];
+    std::erase_if(keys, [&](std::uint64_t k) { return textures_.count(k) == 0; });
+    if (keys.size() >= kPalettesKept) {
+        const auto oldest = std::min_element(keys.begin(), keys.end(), [&](std::uint64_t a, std::uint64_t b) {
+            return textures_.at(a).last_use < textures_.at(b).last_use;
+        });
+        CachedTexture &old = textures_.at(*oldest);
+        if (old.last_use + 1 < frame_) { // all in use: one more
+            submit();
+            release_texture(old);
+            textures_.erase(*oldest);
+            keys.erase(oldest);
+        }
+    }
+    keys.push_back(key);
+}
+
 GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     tex_mips_ = false;
     tex_filter_ = 0;
@@ -1723,11 +1889,22 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     key = key * 1315423911u ^ (static_cast<std::uint64_t>(info.format) << 40u) ^ (static_cast<std::uint64_t>(info.width) << 20u) ^
           info.height ^ (static_cast<std::uint64_t>(info.stride) << 48u) ^ (info.swizzled ? 0x8000000000000000ull : 0u);
     if (indexed) key ^= static_cast<std::uint64_t>(ge.reg(kClutFormat)) * 0x9E3779B97F4A7C15ull;
+    // A page of HD text is drawn again in place for each palette (draw_hd_text), so it has one entry.
+    const std::uint64_t palette = hd_pages_.count(info.address & 0x1FFFFFFFu) == 0 ? ge.palette_hash() : 0;
+    if (palette != 0) {
+        const std::uint64_t texture = key;
+        key ^= palette * 0xC2B2AE3D27D4EB4Full;
+        if (textures_.find(key) == textures_.end()) keep_palette(texture, key);
+    }
     CachedTexture &t = textures_[key];
     t.last_use = frame_;
     const bool stale = t.texture == 0 || t.checked_frame != frame_ || (indexed && t.checked_clut != ge.clut_generation());
     if (stale) {
-        const std::uint64_t hash = ge.texture_hash();
+        std::uint64_t texels = 0;
+        const std::uint64_t hash = ge.texture_hash(&texels);
+        // The palette is in the key: only the bytes can have changed. (A pack's images can go by the rest of the palette's
+        // memory too, which is in the hash.)
+        const bool changed = palette != 0 && !pack_on_ ? texels != t.texels : hash != t.hash;
         t.checked_frame = frame_;
         t.checked_clut = ge.clut_generation();
         // A 512-tall texture drawn lower than before has another pack key.
@@ -1738,9 +1915,10 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
             const auto page = hd_pages_.find(info.address & 0x1FFFFFFFu);
             hd_outdated = page != hd_pages_.end() && page->second.sheets_generation != sheets_generation_;
         }
-        if (t.texture == 0 || hash != t.hash || rekey || hd_outdated) {
+        t.hash = hash;
+        t.texels = texels;
+        if (t.texture == 0 || changed || rekey || hd_outdated) {
             submit();
-            t.hash = hash;
             t.holes = -1.0f; // the content changed: counted again below
             t.keyed_max_v = t.max_seen_v;
             std::shared_ptr<const textures::Image> image;
@@ -2288,6 +2466,7 @@ void GlBackend::drop_textures() {
     submit();
     for (auto &[key, t] : textures_) release_texture(t);
     textures_.clear();
+    palettes_.clear();
     for (auto &[name, image] : pack_images_) {
         if (interpolate_) retired_textures_.emplace_back(frame_, image.texture);
         else gl_.DeleteTextures(1, &image.texture);
@@ -4480,7 +4659,8 @@ void GlBackend::draw_batch() {
             touched_.insert(~0u);
         }
         // A batch culled whole in this flip is kept for its triangles before clipping: in between it may show.
-        tape_.push_back({setup_, batch_, batch_origins_, std::move(raw_batch_), raw_complete_});
+        // (Copied, not moved: the next batch fills the same memory instead of growing its own from nothing.)
+        tape_.push_back({setup_, batch_, batch_origins_, raw_batch_, raw_runs_, raw_complete_});
     }
     if (setup_.overlay_stretch != 1.0f && !setup_.through) { // recorded as placed; widened only to be drawn
         for (GpuVertex &v : batch_) v.x = 240.0f + (v.x - 240.0f) * setup_.overlay_stretch;
@@ -4532,6 +4712,7 @@ void GlBackend::draw_batch() {
     setup_.largest_draw = 0;
     batch_origins_.clear();
     raw_batch_.clear();
+    raw_runs_.clear();
     raw_complete_ = true;
 }
 
@@ -4852,10 +5033,12 @@ void GlBackend::size_hud() {
     if ((key_reg(setup_.key, kClearMode) & 1u) != 0) skip = "clear";
     else if (setup_.self_sampled) skip = "copy of its own target";
     else if (!shown_target(setup_.target)) skip = "not on a shown screen";
-    else if ((box.x2 - box.x1 >= 448.0f && box.y2 - box.y1 >= 32.0f) || box.y2 - box.y1 >= 256.0f) {
+    else if ((box.x2 - box.x1 >= 448.0f && box.y2 - box.y1 >= 32.0f && (box.x1 < 8.0f || box.x2 > 472.0f)) ||
+             box.y2 - box.y1 >= 256.0f) {
         // The whole screen, or all of its width or height: a fade, a background, the darkening of a snowstorm drawn in
         // strips the screen's height. Narrowed, it would leave bands at the sides; it stretches with the picture. (Not
-        // a thin bar across: the quest HUD's longest health bar is one.)
+        // a thin bar across: the quest HUD's longest health bar is one; nor a window with a margin at both sides, as
+        // Portable 3rd's dialogs.)
         skip = "whole screen";
     }
     const char *what = "";
@@ -5147,6 +5330,7 @@ void GlBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32
     submit();
     have_state_ = false;
     flush_pictures(); // pictures of the previous flip that never got their turn
+    pace_mid_list();
     apply_live_scale();
     const std::uint32_t offset = address & 0x001FFFFFu;
     GLuint texture = 0;
@@ -5425,6 +5609,9 @@ void GlBackend::finish_flip() {
                 ++i;
             }
         }
+        std::erase_if(palettes_, [&](const auto &p) {
+            return std::none_of(p.second.begin(), p.second.end(), [&](std::uint64_t k) { return textures_.count(k) != 0; });
+        });
     }
 }
 
@@ -5675,55 +5862,56 @@ void GlBackend::place_again(const TapeEntry &entry, const std::vector<Camera> &c
 // Interpolation v2: the batch's triangles before clipping, each moved by its draw's transform at this moment
 // (v2_transforms_), clipped against the near plane, dropped when a point leaves the GE's 4096x4096 space, and placed on
 // the screen through its draw's viewport, as Ge::draw_triangle does for the flip itself.
-// Runs `work(from, to)` over [0, count) in shares of at least `least` items: on the drawing thread alone when small,
-// else split with up to three helper threads.
-template <typename Work> void in_shares(std::size_t count, std::size_t least, const Work &work) {
-    const unsigned cores = std::thread::hardware_concurrency();
-    std::size_t lanes = cores >= 3 ? std::min<std::size_t>(4, cores - 1) : 1;
-    lanes = std::max<std::size_t>(1, std::min(lanes, count / std::max<std::size_t>(1, least)));
-    if (lanes <= 1) {
-        work(0, count);
-        return;
-    }
-    const std::size_t share = (count + lanes - 1) / lanes;
-    std::vector<std::future<void>> helpers;
-    for (std::size_t k = 1; k < lanes; ++k) {
-        const std::size_t from = std::min(count, k * share), to = std::min(count, (k + 1) * share);
-        helpers.push_back(std::async(std::launch::async, [&work, from, to] { work(from, to); }));
-    }
-    work(0, std::min(count, share));
-    for (auto &helper : helpers) helper.get();
-}
-
 // Interpolation v2, once a flip: per draw what its transform needs whatever the moment, and the shown picture's 3D
 // batches cut into shares of about the same number of triangles.
 void GlBackend::prepare_v2(const std::vector<TapeEntry> &now, const std::vector<TapeEntry> &before) {
     v2_prepared_ = true;
     const std::vector<interpolation::DrawSummary> &newer = summaries_before_;
     // Each draw's triangles in both flips, in drawing order (a draw's triangles follow one another across batches).
-    v2_old_tris_.clear();
+    // Only the skinned draws' triangles are read (same_points, place_v2); the rest stay empty.
+    const auto triangles_of = [](const std::vector<TapeEntry> &batches) {
+        std::size_t count = 0;
+        for (const TapeEntry &e : batches) count += e.setup.through ? 0u : e.raw.size();
+        return count;
+    };
+    v2_old_tris_.assign(triangles_of(before), nullptr);
     v2_old_first_.assign(v2_older_.size(), 0);
     v2_old_count_.assign(v2_older_.size(), 0);
+    std::size_t ordinal = 0;
     for (const TapeEntry &e : before) {
         if (e.setup.through) continue;
-        for (const RawTriangle &tri : e.raw) {
-            if (tri.draw >= v2_older_.size()) continue;
-            if (v2_old_count_[tri.draw]++ == 0) v2_old_first_[tri.draw] = v2_old_tris_.size();
-            v2_old_tris_.push_back(&tri);
+        const RawTriangle *tri = e.raw.data();
+        for (const RawRun &run : e.runs) {
+            if (run.draw < v2_older_.size()) {
+                if (v2_old_count_[run.draw] == 0) v2_old_first_[run.draw] = ordinal;
+                v2_old_count_[run.draw] += run.count;
+                if (v2_older_[run.draw].skinned) {
+                    for (std::uint32_t k = 0; k < run.count; ++k) v2_old_tris_[ordinal + k] = tri + k;
+                }
+                ordinal += run.count;
+            }
+            tri += run.count;
         }
     }
     v2_new_first_.assign(newer.size(), 0);
     v2_new_count_.assign(newer.size(), 0);
     v2_batch_ordinal_.assign(now.size(), 0);
-    v2_new_tris_.clear();
-    std::size_t ordinal = 0;
+    v2_new_tris_.assign(triangles_of(now), nullptr);
+    ordinal = 0;
     for (std::size_t i = 0; i < now.size(); ++i) {
         v2_batch_ordinal_[i] = ordinal;
         if (now[i].setup.through) continue;
-        for (const RawTriangle &tri : now[i].raw) {
-            if (tri.draw < newer.size() && v2_new_count_[tri.draw]++ == 0) v2_new_first_[tri.draw] = ordinal;
-            v2_new_tris_.push_back(&tri);
-            ++ordinal;
+        const RawTriangle *tri = now[i].raw.data();
+        for (const RawRun &run : now[i].runs) {
+            if (run.draw < newer.size()) {
+                if (v2_new_count_[run.draw] == 0) v2_new_first_[run.draw] = ordinal;
+                v2_new_count_[run.draw] += run.count;
+                if (newer[run.draw].skinned) {
+                    for (std::uint32_t k = 0; k < run.count; ++k) v2_new_tris_[ordinal + k] = tri + k;
+                }
+            }
+            ordinal += run.count;
+            tri += run.count;
         }
     }
     v2_draws_.resize(newer.size()); // only the needed draws are read, and each is written whole below
@@ -5735,8 +5923,8 @@ void GlBackend::prepare_v2(const std::vector<TapeEntry> &now, const std::vector<
         const TapeEntry &e = now[i];
         v2_first_chunk_[i] = v2_chunks_.size();
         if (e.setup.through || !e.raw_complete) continue;
-        for (const RawTriangle &tri : e.raw) {
-            if (tri.draw < needed.size()) needed[tri.draw] = 1;
+        for (const RawRun &run : e.runs) {
+            if (run.draw < needed.size()) needed[run.draw] = 1;
         }
         for (std::size_t from = 0; from < e.raw.size(); from += kChunk) v2_chunks_.push_back({i, from, std::min(e.raw.size(), from + kChunk)});
     }
@@ -5749,19 +5937,18 @@ void GlBackend::prepare_v2(const std::vector<TapeEntry> &now, const std::vector<
     // follow their own motion's arc (V2Draw::rigid). A monster or a hunter moved its own way and keeps its own motion
     // blended under the camera's, so it does not swing off its path while the camera turns.
     // Meshes drawn more than once in a flip (instances): only their skinned draws can be paired with another model.
-    v2_key_draws_.clear();
-    for (const std::vector<interpolation::DrawSummary> *flip : {&newer, static_cast<const std::vector<interpolation::DrawSummary> *>(&v2_older_)}) {
-        std::unordered_map<std::uint64_t, std::uint32_t> here;
-        for (const interpolation::DrawSummary &d : *flip) {
-            if (d.eligible) ++here[d.key_hash];
+    const std::vector<interpolation::DrawSummary> *flips[2] = {&newer, &v2_older_};
+    for (std::size_t f = 0; f < 2; ++f) {
+        v2_key_draws_[f].reset(flips[f]->size());
+        for (const interpolation::DrawSummary &d : *flips[f]) {
+            if (d.eligible && d.skinned) ++v2_key_draws_[f][d.key_hash];
         }
-        for (const auto &[key, count] : here) v2_key_draws_[key] = std::max(v2_key_draws_[key], count);
     }
     v2_motion_key_.assign(newer.size(), 0);
-    v2_motion_count_.clear();
-    {
-        std::vector<std::uint64_t> seen;
-        for (const std::uint32_t n : v2_needed_) {
+    v2_object_.assign(newer.size(), 0);
+    crew_.run(v2_needed_.size(), 64, [&](std::size_t first, std::size_t last) {
+        for (std::size_t k = first; k < last; ++k) {
+            const std::uint32_t n = v2_needed_[k];
             const std::int32_t o = n < v2_older_of_.size() ? v2_older_of_[n] : -1;
             if (o < 0 || static_cast<std::size_t>(o) >= v2_older_.size()) continue;
             const interpolation::DrawSummary &from = v2_older_[static_cast<std::size_t>(o)], &to = summaries_before_[n];
@@ -5785,12 +5972,15 @@ void GlBackend::prepare_v2(const std::vector<TapeEntry> &now, const std::vector<
             for (const interpolation::Matrix *e : {&before, &after}) {
                 for (const float f : *e) object = (object ^ std::bit_cast<std::uint32_t>(f)) * 1099511628211ull;
             }
-            if (std::find(seen.begin(), seen.end(), object) != seen.end()) continue;
-            seen.push_back(object);
-            ++v2_motion_count_[key];
+            v2_object_[n] = object;
         }
+    });
+    v2_objects_.reset(v2_needed_.size());
+    v2_motion_count_.reset(v2_needed_.size());
+    for (const std::uint32_t n : v2_needed_) {
+        if (v2_object_[n] != 0 && v2_objects_[v2_object_[n]]++ == 0) ++v2_motion_count_[v2_motion_key_[n]];
     }
-    in_shares(v2_needed_.size(), 256, [&](std::size_t first, std::size_t last) {
+    crew_.run(v2_needed_.size(), 64, [&](std::size_t first, std::size_t last) {
         for (std::size_t k = first; k < last; ++k) prepare_v2_draw(v2_needed_[k]);
     });
 }
@@ -5804,6 +5994,7 @@ bool GlBackend::same_points(const V2Draw &d, std::size_t count) const {
     float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
     float moved = 0.0f; // the largest move, squared
     for (std::size_t k = 0; k < count; ++k) {
+        if (v2_new_tris_[d.new_first + k] == nullptr || v2_old_tris_[d.old_first + k] == nullptr) return false;
         const RawTriangle &now = *v2_new_tris_[d.new_first + k], &then = *v2_old_tris_[d.old_first + k];
         for (int i = 0; i < 3; ++i) {
             const float *a = now.v[i].world, *b = then.v[i].world;
@@ -5851,7 +6042,7 @@ void GlBackend::prepare_v2_draw(std::uint32_t n) {
                 out.back_old = interpolation::multiply(older_inverse, from.view);
                 // A mesh drawn once in both flips has its partner for certain (the hunter's pieces); instances of one
                 // mesh (a herd) are checked point for point.
-                if (const auto shared = v2_key_draws_.find(d.key_hash); shared != v2_key_draws_.end() && shared->second > 1u)
+                if (v2_key_draws_[0].count(d.key_hash) > 1u || v2_key_draws_[1].count(d.key_hash) > 1u)
                     out.deform = same_points(out, v2_new_count_[n]);
             }
             if (out.older_eye == eye) {
@@ -5864,8 +6055,7 @@ void GlBackend::prepare_v2_draw(std::uint32_t n) {
             out.kind = V2Draw::kBlend;
             // Its own arc only for scenery: a motion several objects share (v2_motion_count_).
             constexpr std::uint32_t kScenery = 6;
-            const auto shared = v2_motion_count_.find(v2_motion_key_[n]);
-            out.rigid = shared != v2_motion_count_.end() && shared->second >= kScenery &&
+            out.rigid = v2_motion_count_.count(v2_motion_key_[n]) >= kScenery &&
                         interpolation::rigid_between(out.older_eye, eye, out.motion);
             // The newer transform as the older camera would have seen it (interpolation::blend_eye).
             out.own = v2_camera_.valid ? interpolation::multiply(v2_camera_.inverse, eye) : eye;
@@ -6117,8 +6307,8 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
                 place_v2(c.batch, now[c.batch], c.from, c.to, v2_chunk_out_[k]);
             }
         };
-        in_shares(v2_needed_.size(), 512, transforms);
-        in_shares(v2_chunks_.size(), 1, chunks);
+        crew_.run(v2_needed_.size(), 128, transforms);
+        crew_.run(v2_chunks_.size(), 1, chunks);
         // The shadows must follow the ground as it is drawn in this picture. The camera found by the votes of all the draws can
         // differ from that (in some places monsters or plants outvote it), and the shadows would slide over the ground and back.
         // A single piece can be wrong too (a thing that moves, or a piece paired with its neighbour), so the biggest pieces vote,
@@ -6192,28 +6382,36 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         }
         } // the shadows
     }
-    staging_.clear();
+    // Where each batch's vertices go, then the vertices: that writes disjoint ranges of the staging buffer and only reads
+    // the rest, so it is shared between a few threads.
     ranges_.assign(now.size(), Range{});
+    v2_chunk_at_.resize(v2_chunks_.size());
+    std::size_t total = 0;
     for (std::size_t i = 0; i < now.size(); ++i) {
         const TapeEntry &entry = now[i];
-        const bool made = v2 && !entry.setup.through && entry.raw_complete;
-        if (made) {
-            const std::size_t first = staging_.size();
+        ranges_[i].first = total;
+        if (v2 && !entry.setup.through && entry.raw_complete) {
             for (std::size_t k = v2_first_chunk_[i]; k < v2_chunks_.size() && v2_chunks_[k].batch == i; ++k) {
-                staging_.insert(staging_.end(), v2_chunk_out_[k].begin(), v2_chunk_out_[k].end());
+                v2_chunk_at_[k] = total;
+                total += v2_chunk_out_[k].size();
             }
-            ranges_[i] = Range{first, staging_.size() - first};
-            continue;
+        } else {
+            total += entry.vertices.size();
         }
-        ranges_[i] = Range{staging_.size(), entry.vertices.size()};
-        staging_.insert(staging_.end(), entry.vertices.begin(), entry.vertices.end());
+        ranges_[i].count = total - ranges_[i].first;
     }
-    // Placing the vertices again reads shared data only and writes disjoint ranges of the staging buffer, so big
-    // pictures are split between a few threads (the drawing thread takes the first share).
+    staging_.resize(total);
     const auto place_batches = [&](std::size_t from, std::size_t to) {
         for (std::size_t i = from; i < to; ++i) {
             const TapeEntry &entry = now[i];
             const std::span<GpuVertex> vertices(staging_.data() + ranges_[i].first, ranges_[i].count);
+            if (v2 && !entry.setup.through && entry.raw_complete) {
+                for (std::size_t k = v2_first_chunk_[i]; k < v2_chunks_.size() && v2_chunks_[k].batch == i; ++k) {
+                    std::copy(v2_chunk_out_[k].begin(), v2_chunk_out_[k].end(), staging_.begin() + static_cast<std::ptrdiff_t>(v2_chunk_at_[k]));
+                }
+            } else {
+                std::copy(entry.vertices.begin(), entry.vertices.end(), vertices.begin());
+            }
             if (entry.setup.through) {
                 const int partner = i < flip_.partner.size() ? flip_.partner[i] : -1;
                 if (partner >= 0 && !clearing(entry.setup)) {
@@ -6227,24 +6425,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
             }
         }
     };
-    const unsigned cores = std::thread::hardware_concurrency();
-    const std::size_t threads = staging_.size() >= 12000 && cores >= 3 ? std::min<std::size_t>(4, cores - 1) : 1;
-    if (threads <= 1) {
-        place_batches(0, now.size());
-    } else {
-        std::vector<std::future<void>> helpers;
-        const std::size_t share = staging_.size() / threads + 1;
-        std::size_t from = 0, end_of_first = 0;
-        for (std::size_t k = 0; k < threads && from < now.size(); ++k) {
-            std::size_t to = from, taken = 0;
-            while (to < now.size() && (taken < share || k + 1 == threads)) taken += ranges_[to++].count;
-            if (k == 0) end_of_first = to;
-            else helpers.push_back(std::async(std::launch::async, place_batches, from, to));
-            from = to;
-        }
-        place_batches(0, end_of_first);
-        for (auto &helper : helpers) helper.get();
-    }
+    crew_.run(now.size(), 8, place_batches);
     const auto t_upload = Clock::now();
     gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
     gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(staging_.size() * sizeof(GpuVertex)), staging_.data(),
@@ -6430,6 +6611,50 @@ void GlBackend::tick() {
     const std::chrono::steady_clock::time_point next_slot =
         pacing_.start + pacing_.step * static_cast<std::chrono::steady_clock::rep>(std::floor(slots + 0.5) + 1.0);
     pacing_.next_due = std::min(std::max(next_slot, now), final_due);
+}
+
+// The same in the middle of a display list, where one batch has ended and the next has not begun: the list is not cut,
+// nor any batch, and a texture that changes is made anew (texture_for), so what the flip being shown uses is all there.
+void GlBackend::tick_mid_list() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < pacing_.next_due) return;
+    // Not once the list has begun to draw again what the picture reads as a texture: it would show half drawn.
+    for (const std::uint32_t address : flip_.sampled) {
+        if (const auto it = targets_.find(address); it != targets_.end() && it->second.last_draw == frame_) return;
+    }
+    ++mid_list_;
+    tick();
+    mid_list_time_ += std::chrono::steady_clock::now() - now;
+}
+
+// At a flip: how many pictures may go out in the middle of the next one's display lists. One more while the drawing thread
+// had time to spare; fewer when flips come late or it has none left, and then no more for a while, longer each time.
+void GlBackend::pace_mid_list() {
+    using namespace std::chrono_literals;
+    const auto now = std::chrono::steady_clock::now();
+    const auto took = now - mid_list_flip_;
+    mid_list_flip_ = now;
+    if (factor_ > 1 && took < 200ms) { // (a loading screen says nothing)
+        spare_usual_ += (spare_ - spare_usual_) / 8;
+        if (took > 41ms) mid_list_late_ += 8;
+        else if (mid_list_late_ > 0) --mid_list_late_;
+        if (mid_list_most_ > 0 && (mid_list_late_ > 16 || spare_usual_ < 500us)) {
+            mid_list_late_ = 0;
+            --mid_list_most_;
+            mid_list_hold_ = mid_list_penalty_;
+            mid_list_penalty_ = std::min(mid_list_penalty_ * 2, 150);
+            mid_list_calm_ = 0;
+        } else if (++mid_list_calm_ == 900) {
+            mid_list_penalty_ = 30;
+        } else if (mid_list_hold_ > 0) {
+            --mid_list_hold_;
+        } else if (mid_list_ >= mid_list_most_ && mid_list_most_ < factor_ && spare_usual_ > 3ms) {
+            ++mid_list_most_;
+            mid_list_hold_ = 10;
+        }
+    }
+    mid_list_ = 0;
+    spare_ = {};
 }
 
 void GlBackend::flush_pictures() {
@@ -6628,6 +6853,11 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
                 }
             }
             if (is_effect(e.setup.key)) unpair_jumping_particles(e.origins);
+        }
+        flip_.sampled.clear();
+        for (const auto &[address, rt] : targets_) {
+            const GLuint color = rt.color;
+            if (color != 0 && std::ranges::any_of(mine, [color](const TapeEntry &e) { return e.setup.texture == color; })) flip_.sampled.push_back(address);
         }
         flip_.address = shown.address;
         flip_.width = shown.width;

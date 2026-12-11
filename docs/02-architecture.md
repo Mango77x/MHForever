@@ -45,8 +45,8 @@ Layers, bottom-up:
    - `hle/`: the NID database (system function names, no Sony code).
    **platforms/3ds/** — the same role for the Nintendo 3DS (`15-mh4u-plan.md`); **platforms/android/** — the Android app
    around the launcher and the games (`19-android.md`).
-3. **games/<game>/** — one module per game, `mhfu` (Freedom Unite), `mhf1` (Freedom), `mhf2` (Freedom 2) and `mh4u`
-   (4 Ultimate and 4G): regions (hashes, symbol maps),
+3. **games/<game>/** — one module per game, `mhfu` (Freedom Unite), `mhf1` (Freedom), `mhf2` (Freedom 2), `mhp3` (Portable 3rd)
+   and `mh4u` (4 Ultimate and 4G): regions (hashes, symbol maps),
    overlay table, the game program, game-specific enhancements, tests. A game module never includes another's code.
 
 Dependency rule: `games → platforms → core`. Never the other way. `core` and `platforms` contain no game addresses.
@@ -56,7 +56,7 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 ```
 /
 ├─ CONTRIBUTING.md  README.md  BUILDING.md  THIRD_PARTY.md  LICENSE (GPL-3.0-or-later)
-├─ CMakeLists.txt            root; option -DMHF_GAMES="mhfu;mhf1;mhf2"
+├─ CMakeLists.txt            root; option -DMHF_GAMES="mhfu;mhf1;mhf2;mhp3"
 ├─ CMakePresets.json
 ├─ cmake/                    SDL3 and webview helpers
 ├─ core/                     app/, base/, host/ (SDL3 window, input, audio), net/ (rooms), link/ (game ↔ launcher),
@@ -80,6 +80,7 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 │  └─ tests/
 ├─ games/mhf1/               the same shape for Freedom (regions ULES00318, ULUS10084, ULJM05066 and the -FDX copies)
 ├─ games/mhf2/               the same shape for Freedom 2 (regions ULES00851, ULUS10266)
+├─ games/mhp3/               the same shape for Portable 3rd (regions ULJM05800 and its English copy, ULJM05800-EN)
 ├─ games/mh4u/               4 Ultimate and 4G: game.toml, regions (CTR-P-BFGP, CTR-P-BFGE, CTR-P-BFGJ) and enhancements;
 │                            not in MHF_GAMES, the launcher's build adds it to the catalog
 ├─ launcher/                 native/ (+ install/), ui/ (React), tests/

@@ -75,7 +75,11 @@ public:
     // Decodes level 0 into width*height ABGR8888 texels (CLUT, swizzling and DXT resolved).
     void decode_texture(std::uint32_t *out) const;
     // Hash of the texture bytes, and of the palette for indexed formats; changes when the texture would look different.
-    [[nodiscard]] std::uint64_t texture_hash() const;
+    // `texels` (optional) gets the hash of its bytes alone, without the palette.
+    [[nodiscard]] std::uint64_t texture_hash(std::uint64_t *texels = nullptr) const;
+    // A hash of the colours the palette gives a 4-bit or 8-bit texture (0 for any other): what tells apart the same texture
+    // drawn with several palettes.
+    [[nodiscard]] std::uint64_t palette_hash() const;
     // For texture packs (frontend/texture_pack.hpp): guest memory as the host sees it (nullptr unless all `length`
     // bytes are mapped), and the palette as the loads left it, with the bytes the last load wrote and the most any
     // load wrote.
@@ -151,6 +155,7 @@ private:
 
     Backend *backend_{};
     std::uint64_t clut_generation_{};
+    mutable std::array<std::uint64_t, 4> palette_hash_{}; // palette_hash's last answer and what it was worked out from
     std::uint32_t clut_last_bytes_{}, clut_max_bytes_{};
     std::uint64_t camera_generation_{};
 

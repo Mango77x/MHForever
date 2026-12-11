@@ -349,6 +349,7 @@ const HleFunction kFunctions[] = {
     {"sceNetAdhocDiscover", 0x944DDBC6u, "sceNetAdhocDiscoverGetStatus", &DiscoverGetStatus},
     {"sceNetAdhocDiscover", 0xA2246614u, "sceNetAdhocDiscoverTerm", &DiscoverTerm},
     {"sceNetAdhocDiscover", 0xA423A21Bu, "sceNetAdhocDiscoverRequestSuspend", &DiscoverRequestSuspend},
+    {"sceNetAdhocDiscover", 0xF7D13214u, "sceNetAdhocDiscoverStop", &DiscoverRequestSuspend},
 };
 
 } // namespace

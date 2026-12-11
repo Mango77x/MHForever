@@ -30,6 +30,7 @@ code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike
 '--game-mhf1-fdx-en' = 'build/mhf1-fdx-en/games/mhf1/mhf1-fdx-en.exe'
 '--game-mhf2' = 'build/mhf2/games/mhf2/mhf2.exe'
 '--game-mhf2-us' = 'build/mhf2-us/games/mhf2/mhf2-us.exe'
+'--game-mhp3-jp' = 'build/mhp3/games/mhp3/mhp3-jp.exe'
 '--runtime-3ds' = 'build/release/platforms/3ds/mhf_3ds_play.exe'
 
 [linux]
@@ -54,6 +55,7 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 '--game-mhf1-fdx-en' = 'build_mhf1-fdx-en/games/mhf1/mhf1-fdx-en'
 '--game-mhf2' = 'build_mhf2/games/mhf2/mhf2'
 '--game-mhf2-us' = 'build_mhf2-us/games/mhf2/mhf2-us'
+'--game-mhp3-jp' = 'build_mhp3/games/mhp3/mhp3-jp'
 '--runtime-3ds' = 'build_eu/platforms/3ds/mhf_3ds_play'
 
 # user_data/generated/<folder> -> the tree's folder its Linux build folders were configured with.
@@ -71,6 +73,7 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 'mhf1/ULJM05066-FDX-EN' = 'generated_mhf1-fdx-en'
 'mhf2/ULES00851' = 'generated_mhf2'
 'mhf2/ULUS10266' = 'generated_mhf2-us'
+'mhp3/ULJM05800' = 'generated_mhp3'
 
 # The Android app (docs/19-android.md). Leave this section out and the release has no APK.
 [android]
@@ -100,6 +103,7 @@ password_file = 'C:/Users/YOU/Documents/MHForever-key/password.txt'
 'mhf1/ULJM05066-FDX-EN' = 'mhf1-fdx-en'
 'mhf2/ULES00851' = 'mhf2'
 'mhf2/ULUS10266' = 'mhf2-us'
+'mhp3/ULJM05800' = 'mhp3-jp'
 
 [smoke]
 # The 4 Ultimate cartridge images the smoke test boots hidden, one path or a list in the order of their title ids

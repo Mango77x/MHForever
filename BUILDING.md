@@ -68,8 +68,8 @@ This uses your own copy of the game and never produces anything that may be comm
 4. Run it: `build/game/games/mhfu/mhfu --iso <your.iso> --exe <decrypted EBOOT> --window`
    (`--dump-frames <dir>` saves PNGs of the screen, `--trace` logs every system call, `--seconds N` stops after N s).
 
-Freedom and Freedom 2 are built the same way: `docs/16-mhf1-module.md` section 3 and `docs/18-mhf2-module.md` section 3. For
-4 Ultimate see `docs/15-mh4u-plan.md`, and for the Android app `docs/19-android.md` section 3.
+Freedom, Freedom 2 and Portable 3rd are built the same way: `docs/16-mhf1-module.md` section 3, `docs/18-mhf2-module.md`
+section 3 and `docs/20-mhp3-module.md` section 4. For 4 Ultimate see `docs/15-mh4u-plan.md`, and for the Android app `docs/19-android.md` section 3.
 
 Keyboard: arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle, Q/E = L/R, Enter = Start,
 Backspace = Select. The launcher's Game settings → Controls changes them, and `--keymap "south=KeyK,east=KeyL,..."` does the

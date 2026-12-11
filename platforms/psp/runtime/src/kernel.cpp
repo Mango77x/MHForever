@@ -346,6 +346,9 @@ void Kernel::remove_from_wait_queue(Thread &t) {
     case WaitType::EventFlag:
         if (auto it = event_flags.find(t.wait_object); it != event_flags.end()) erase(it->second.waiters);
         break;
+    case WaitType::Mutex:
+        if (auto it = mutexes.find(t.wait_object); it != mutexes.end()) erase(it->second.waiters);
+        break;
     case WaitType::LwMutex:
         if (auto it = lw_mutexes.find(t.wait_object); it != lw_mutexes.end()) erase(it->second.waiters);
         break;
@@ -406,6 +409,19 @@ void Kernel::signal_event_flag_waiters(EventFlag &flag) {
             flag.waiters.erase(std::find(flag.waiters.begin(), flag.waiters.end(), uid));
             wake(*t, 0);
         }
+    }
+}
+
+void Kernel::signal_mutex_waiters(Mutex &mutex) {
+    if (mutex.count != 0) return;
+    for (const int uid : wake_order(mutex.waiters, mutex.attr, [&](int u) { return thread(u); })) {
+        mutex.waiters.erase(std::find(mutex.waiters.begin(), mutex.waiters.end(), uid));
+        Thread *t = thread(uid);
+        if (t == nullptr) continue;
+        mutex.count = static_cast<int>(t->wait_value[0]); // the free mutex goes to the first one waiting
+        mutex.owner = uid;
+        wake(*t, 0);
+        return;
     }
 }
 

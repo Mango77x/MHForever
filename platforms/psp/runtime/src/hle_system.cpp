@@ -227,6 +227,7 @@ const HleFunction kFunctions[] = {
     {"sceRtc", 0xE7C27D1Bu, "sceRtcGetCurrentClockLocalTime", &RtcGetCurrentClockLocalTime},
     {"sceRtc", 0x7ED29E40u, "sceRtcSetTick", &RtcSetTick},
     {"scePower", 0x737486F2u, "scePowerSetClockFrequency", &PowerSetClockFrequency},
+    {"scePower", 0x469989ADu, "scePowerSetClockFrequency630", &PowerSetClockFrequency},
     {"scePower", 0x843FBF43u, "scePowerSetCpuClockFrequency", &PowerSetCpuClockFrequency},
     {"scePower", 0xB8D7B3FBu, "scePowerSetBusClockFrequency", &PowerSetBusClockFrequency},
     {"scePower", 0xFEE03A2Fu, "scePowerGetCpuClockFrequency", &PowerGetCpuClockFrequency},

@@ -32,6 +32,7 @@ namespace {
 constexpr std::uint32_t kErrorNoAtracId = 0x80630003u;
 constexpr std::uint32_t kErrorBadAtracId = 0x80630005u;
 constexpr std::uint32_t kErrorUnknownFormat = 0x80630006u;
+constexpr std::uint32_t kErrorBadSample = 0x80630015u;
 constexpr std::uint32_t kErrorSizeTooSmall = 0x80630011u;
 constexpr std::uint32_t kErrorNoLoopInformation = 0x80630021u;
 constexpr std::uint32_t kErrorAllDataDecoded = 0x80630024u;
@@ -188,6 +189,10 @@ public:
     bool finished() const { return finished_; }
     int loop_num() const { return loop_num_; }
     void set_loop_num(int n) { loop_num_ = n; }
+    void seek(int sample) {
+        position_ = sample;
+        finished_ = false;
+    }
     std::uint32_t buffer() const { return buffer_; }
     std::uint32_t file_size() const { return file_size_; }
 
@@ -460,6 +465,43 @@ void AtracGetStreamDataInfo(Runtime &rt, Context &ctx) {
     ret(ctx, 0);
 }
 
+// sceAtracGetBufferInfoForResetting(id, sample, *info): what the game would have to load to play from `sample`. All of
+// it is in memory, so nothing: the two halves of the buffer ask for no bytes.
+void AtracGetBufferInfoForResetting(Runtime &rt, Context &ctx) {
+    Track *t = track(ctx);
+    if (t == nullptr) {
+        ret(ctx, kErrorBadAtracId);
+        return;
+    }
+    const int sample = sarg(ctx, 1);
+    if (sample < 0 || sample > t->end_sample()) {
+        ret(ctx, kErrorBadSample);
+        return;
+    }
+    const std::uint32_t info = arg(ctx, 2);
+    for (std::uint32_t half = 0; half < 2; ++half) { // {write address, writable bytes, least bytes, file position}
+        rt.memory().store32(info + half * 16u, t->buffer());
+        for (std::uint32_t field = 1; field < 4; ++field) rt.memory().store32(info + half * 16u + field * 4u, 0u);
+    }
+    ret(ctx, 0);
+}
+
+// sceAtracResetPlayPosition(id, sample, bytes written in the first half, in the second)
+void AtracResetPlayPosition(Runtime &, Context &ctx) {
+    Track *t = track(ctx);
+    if (t == nullptr) {
+        ret(ctx, kErrorBadAtracId);
+        return;
+    }
+    const int sample = sarg(ctx, 1);
+    if (sample < 0 || sample > t->end_sample()) {
+        ret(ctx, kErrorBadSample);
+        return;
+    }
+    t->seek(sample);
+    ret(ctx, 0);
+}
+
 const HleFunction kFunctions[] = {
     {"sceAtrac3plus", 0x7A20E7AFu, "sceAtracSetDataAndGetID", &AtracSetDataAndGetID},
     {"sceAtrac3plus", 0x61EB33F5u, "sceAtracReleaseAtracID", &AtracReleaseAtracID},
@@ -471,6 +513,8 @@ const HleFunction kFunctions[] = {
     {"sceAtrac3plus", 0x868120B5u, "sceAtracSetLoopNum", &AtracSetLoopNum},
     {"sceAtrac3plus", 0xE23E3A35u, "sceAtracGetNextDecodePosition", &AtracGetNextDecodePosition},
     {"sceAtrac3plus", 0x5D268707u, "sceAtracGetStreamDataInfo", &AtracGetStreamDataInfo},
+    {"sceAtrac3plus", 0x2DD3E298u, "sceAtracGetBufferInfoForResetting", &AtracGetBufferInfoForResetting},
+    {"sceAtrac3plus", 0x644E5607u, "sceAtracResetPlayPosition", &AtracResetPlayPosition},
 };
 
 } // namespace

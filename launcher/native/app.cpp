@@ -359,7 +359,7 @@ void on_export_saves(const char *id, const Json &args) {
     r["picked"] = false;
 #if defined(__ANDROID__)
     const std::string disc = args.as_array().empty() ? std::string() : g_app.launcher->disc_id_for(args.as_array()[0].as_string());
-    const fs::path saves = install::game_saves_dir(g_app.launcher->saves_dir(), disc) / "PSP" / "SAVEDATA";
+    const fs::path saves = install::game_saves_dir(g_app.launcher->saves_dir(), mhf::launcher::saves_id(disc)) / "PSP" / "SAVEDATA";
     std::error_code ec;
     if (disc.empty() || !fs::is_directory(saves, ec) || fs::is_empty(saves, ec)) {
         r["error"] = "There are no saves yet.";

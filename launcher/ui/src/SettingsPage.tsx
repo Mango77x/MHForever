@@ -744,7 +744,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // Freedom Unite's own enhancements (widescreen, HUD scale, the Game section); Freedom 2 has its widescreen. Frame
   // interpolation is the frontend's and works for every game.
   const enhanced = !game || game.id === 'mhfu';
-  const widescreen = enhanced || game.id === 'mhf2'; // Freedom 2 has Freedom Unite's widescreen (its camera hooks)
+  const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
   const android = state.platform === 'android';
@@ -1036,7 +1036,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="srow">
             <div className="slabel">
               <b>Saved in</b>
-              <span className="path">{is3ds ? copySavesPath(state.savesFolder, game.discId) : copySavesPath(state.savesFolder, game.discId, 'PSP', 'SAVEDATA')}</span>
+              <span className="path">{is3ds ? copySavesPath(state.savesFolder, game.discId) : copySavesPath(state.savesFolder, game.savesId ?? game.discId, 'PSP', 'SAVEDATA')}</span>
             </div>
           </div>
         )}

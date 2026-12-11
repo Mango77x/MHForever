@@ -1478,6 +1478,34 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Portable 3rd's Japanese copy and its English translation: one program, one saves folder.
+    for (const char *disc : {"ULJM05800", "ULJM05800-EN"}) {
+        const CatalogEntry *entry = nullptr;
+        for (const auto &e : catalog()) {
+            if (std::string_view(e.disc_id) == disc) entry = &e;
+        }
+        if (entry == nullptr) continue; // a build without Portable 3rd
+        const fs::path base = dir / (std::string("p3rd_") + disc), data = base / "data";
+        fs::create_directories(data);
+        const fs::path image = base / "disc.iso";
+        std::ofstream(image) << "synthetic image";
+        std::ofstream(base / (std::string(disc) + "_EBOOT.BIN"), std::ios::binary) << std::string(entry->dev_executable_size, '\0');
+#if defined(_WIN32)
+        std::ofstream(base / "mhp3-jp.exe") << "synthetic program";
+#else
+        std::ofstream(base / "mhp3-jp") << "synthetic program";
+#endif
+        std::ofstream(data / "launcher.json") << "{\"games\":[{\"discId\":\"" << disc << "\",\"isoPath\":\""
+                                              << image.generic_string() << "\"}]}";
+        Launcher l(base, data);
+        const auto plan = l.plan_launch("mhp3");
+        CHECK(plan.error.empty());
+        const auto stick = std::find(plan.args.begin(), plan.args.end(), "--memstick");
+        CHECK(stick != plan.args.end() && stick + 1 != plan.args.end() && fs::path(*(stick + 1)).filename() == "ULJM05800");
+        CHECK(saves_id(disc) == "ULJM05800");
+    }
+    CHECK(saves_id("ULES01213") == "ULES01213");
+
     // SMAA launch argument for Freedom (mhf1), using synthetic files only.
     for (const auto &edition : catalog()) {
         if (std::string_view(edition.disc_id) != "ULES00318") continue;

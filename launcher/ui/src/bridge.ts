@@ -13,6 +13,7 @@ export interface Game {
   region: string; // or a patched edition's own name (FUComplete)
   market?: string; // EU, US or JP: the disc the copy comes from
   discId: string;
+  savesId?: string; // the name of its saves folder, when the launcher says it (a translated copy uses the release's)
   iconUrl?: string | null; // the player's own ICON0.PNG as a bounded PNG data URL; absent when there is none
   hasCover?: boolean; // a cover file for the Library card exists in the launcher's data folder
   coverVersion?: number; // bumped when the cover changes, so the UI refetches it

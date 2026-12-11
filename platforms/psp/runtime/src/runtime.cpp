@@ -113,14 +113,7 @@ void Runtime::add_hle(std::span<const HleFunction> functions) {
 void Runtime::add_overlay(const Program &overlay) {
     any_call_patches_ = any_call_patches_ || !overlay.call_patches.empty();
     overlays_[overlay.overlay_id] = &overlay;
-    for (auto &region : overlay_regions_) {
-        if (region.start == overlay.code_start || (overlay.code_start < region.end && overlay.code_end > region.start)) {
-            region.start = std::min(region.start, overlay.code_start);
-            region.end = std::max(region.end, overlay.code_end);
-            return;
-        }
-    }
-    overlay_regions_.push_back({overlay.code_start, overlay.code_end, nullptr});
+    lowest_overlay_ = std::min(lowest_overlay_, overlay.code_start);
 }
 
 bool Runtime::activate_overlay(std::int32_t overlay_id) {
@@ -128,21 +121,21 @@ bool Runtime::activate_overlay(std::int32_t overlay_id) {
     if (it == overlays_.end()) {
         return false;
     }
-    for (auto &region : overlay_regions_) {
-        if (it->second->code_start >= region.start && it->second->code_start < region.end) {
-            region.active = it->second;
-            ++overlay_activations_;
-            return true;
-        }
-    }
-    return false;
+    // Its image replaced whatever was in that memory: every active overlay it overlaps is gone. Overlays that overlap
+    // need not start at the same address (Portable 3rd's lobby_task.ovl reaches into the monsters' memory).
+    const Program *overlay = it->second;
+    std::erase_if(active_overlays_, [&](const Program *p) {
+        return p->code_start < overlay->code_end && overlay->code_start < p->code_end;
+    });
+    active_overlays_.push_back(overlay);
+    ++overlay_activations_;
+    return true;
 }
 
 const Program *Runtime::active_overlay_at(std::uint32_t address) const noexcept {
-    for (const auto &region : overlay_regions_) {
-        if (address >= region.start && address < region.end) {
-            return region.active;
-        }
+    if (address < lowest_overlay_) return nullptr;
+    for (const Program *overlay : active_overlays_) {
+        if (address >= overlay->code_start && address < overlay->code_end) return overlay;
     }
     return nullptr;
 }
@@ -156,13 +149,7 @@ HookFunction Runtime::find_hook(std::string_view name) const {
 
 HookFunction Runtime::call_patch_hook(std::uint32_t pc) const {
     if (!any_call_patches_) return nullptr;
-    const Program *program = main_program_;
-    for (const auto &region : overlay_regions_) {
-        if (pc >= region.start && pc < region.end) {
-            program = region.active; // an overlay's address: only the overlay loaded there
-            break;
-        }
-    }
+    const Program *program = pc < lowest_overlay_ ? main_program_ : active_overlay_at(pc);
     if (program == nullptr || program->call_patches.empty()) return nullptr;
     const auto it = std::lower_bound(program->call_patches.begin(), program->call_patches.end(), pc,
                                      [](const CallPatchEntry &p, std::uint32_t a) { return p.address < a; });
@@ -298,12 +285,9 @@ GuestFunction find_in(std::span<const FunctionEntry> table, std::uint32_t addres
 } // namespace
 
 GuestFunction Runtime::lookup(std::uint32_t address) const noexcept {
-    if (!overlay_regions_.empty()) {
-        for (const auto &region : overlay_regions_) {
-            if (address >= region.start && address < region.end) {
-                return region.active != nullptr ? find_in(region.active->functions, address) : nullptr;
-            }
-        }
+    if (address >= lowest_overlay_) {
+        const Program *overlay = active_overlay_at(address);
+        return overlay != nullptr ? find_in(overlay->functions, address) : nullptr;
     }
     return find_in(functions_, address);
 }
@@ -418,7 +402,7 @@ void interpret(Runtime &rt, Context &ctx, std::uint32_t entry) {
     {
         std::lock_guard lock(logged_mutex);
         if (logged.insert(entry).second) {
-            std::fprintf(stderr, "[guard] %s was rewritten at run time: interpreting it\n", psprecomp::hex32(entry).c_str());
+            std::fprintf(stderr, "[guard] %s does not hold the code that was recompiled: interpreting it\n", psprecomp::hex32(entry).c_str());
         }
     }
     interpret_call(rt, ctx, entry);

@@ -1,0 +1,20 @@
+# Monster Hunter Portable 3rd, Japan and Asia (ULJM05800 v1.02). Canonical names, addresses in this release.
+#
+# Found 2026-12-10: mh_overlay_prepare and mh_static_init_run by matching Freedom 2's mapped code (games/mhf2/regions/
+# ULES00851), mh_draw_wait by reading the code (the only loop of its shape in the executable).
+
+[functions]
+mh_main             = 0x088214C8 # entry point (the ELF's)
+mh_overlay_prepare  = 0x08915200 # (image, size): an overlay is in memory, its static initializers about to run
+mh_static_init_run  = 0x0891512C # runs a module's static initializers
+mh_draw_wait        = 0x0887548C # (): returns once mh_draw_done is set
+
+[data]
+mh_draw_done        = 0x08AACEB4 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
+
+[patches]
+# Call patches registered by the widescreen setting (found 2026-12-10, as Freedom Unite's): the two functions that set
+# up a camera store its aspect ratio (the PSP's 480:272, loaded into f0) at camera + 8 (a0 is the camera in both). The
+# hook runs before that store and changes f0.
+mh_camera_aspect_made  = "executable 0x0882D340 call" # a camera is made
+mh_camera_aspect_reset = "executable 0x0882D470 call" # a camera is set up again, as when a zone loads

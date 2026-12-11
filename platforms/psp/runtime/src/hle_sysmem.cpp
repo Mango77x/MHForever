@@ -43,6 +43,29 @@ void GetBlockHeadAddr(Runtime &rt, Context &ctx) {
     ret(ctx, block != nullptr ? block->address : 0u);
 }
 
+// sceKernelAllocMemoryBlock(name, type, size, options): a block of the user's memory, from its start (0) or its end (1).
+void AllocMemoryBlock(Runtime &rt, Context &ctx) {
+    const std::uint32_t type = arg(ctx, 1);
+    if (type > 1) {
+        ret(ctx, 0x800200D8u); // ILLEGAL_MEMBLOCK_ALLOC_TYPE
+        return;
+    }
+    const auto block = sysmem(rt).allocate(2, read_string(rt, arg(ctx, 0), 32),
+                                           type == 0 ? SysMem::Placement::Low : SysMem::Placement::High, arg(ctx, 2));
+    ret(ctx, block ? static_cast<std::uint32_t>(block->uid) : 0x800200D9u); // FAILED_ALLOC_MEMBLOCK
+}
+
+// sceKernelGetMemoryBlockAddr(uid, outAddress)
+void GetMemoryBlockAddr(Runtime &rt, Context &ctx) {
+    const auto *block = sysmem(rt).find(sarg(ctx, 0));
+    if (block == nullptr) {
+        ret(ctx, 0x800200CBu); // UNKNOWN_UID
+        return;
+    }
+    rt.memory().store32(arg(ctx, 1), block->address);
+    ret(ctx, 0);
+}
+
 void DevkitVersion(Runtime &, Context &ctx) { ret(ctx, 0x06060010u); }
 void SetCompiledSdkVersion(Runtime &, Context &ctx) { ret(ctx, 0); }
 void GetCompiledSdkVersion(Runtime &, Context &ctx) { ret(ctx, 0x06060010u); }
@@ -58,6 +81,10 @@ const HleFunction kFunctions[] = {
     {"SysMemUserForUser", 0x237DBD4Fu, "sceKernelAllocPartitionMemory", &AllocPartitionMemory},
     {"SysMemUserForUser", 0xB6D61D02u, "sceKernelFreePartitionMemory", &FreePartitionMemory},
     {"SysMemUserForUser", 0x9D9A5BA1u, "sceKernelGetBlockHeadAddr", &GetBlockHeadAddr},
+    {"SysMemUserForUser", 0xFE707FDFu, "sceKernelAllocMemoryBlock", &AllocMemoryBlock},
+    {"SysMemUserForUser", 0x50F61D8Au, "sceKernelFreeMemoryBlock", &FreePartitionMemory},
+    {"SysMemUserForUser", 0xDB83A952u, "sceKernelGetMemoryBlockAddr", &GetMemoryBlockAddr},
+    {"SysMemUserForUser", 0x1B4217BCu, "sceKernelSetCompiledSdkVersion603_605", &SetCompiledSdkVersion},
     {"SysMemUserForUser", 0x3FC9AE6Au, "sceKernelDevkitVersion", &DevkitVersion},
     {"SysMemUserForUser", 0x7591C7DBu, "sceKernelSetCompiledSdkVersion", &SetCompiledSdkVersion},
     {"SysMemUserForUser", 0xFC114573u, "sceKernelGetCompiledSdkVersion", &GetCompiledSdkVersion},

@@ -1159,7 +1159,20 @@ void Ge::decode_texture(std::uint32_t *out) const {
     }
 }
 
-std::uint64_t Ge::texture_hash() const {
+std::uint64_t Ge::palette_hash() const {
+    const std::uint32_t format = regs_[kTexFormat] & 0xFu;
+    if (format != 4u && format != 5u) return 0;
+    if (palette_hash_[0] != 0 && palette_hash_[1] == clut_generation_ && palette_hash_[2] == regs_[kClutFormat] && palette_hash_[3] == format) {
+        return palette_hash_[0];
+    }
+    std::uint64_t h = 0xCBF29CE484222325ull;
+    const std::uint32_t count = format == 4u ? 16u : 256u;
+    for (std::uint32_t i = 0; i < count; ++i) h = (h ^ clut_lookup(i)) * 0x100000001B3ull;
+    palette_hash_ = {h | 1u, clut_generation_, regs_[kClutFormat], format};
+    return palette_hash_[0];
+}
+
+std::uint64_t Ge::texture_hash(std::uint64_t *texels) const {
     const TextureInfo t = texture_info();
     // FNV-1a over 64-bit words: fast and good enough to tell textures apart.
     std::uint64_t h = 0xCBF29CE484222325ull;
@@ -1179,6 +1192,7 @@ std::uint64_t Ge::texture_hash() const {
         }
         for (; i < t.bytes; ++i) mix(p[i]);
     }
+    if (texels != nullptr) *texels = h;
     if (t.format >= 4u && t.format <= 7u) {
         mix(regs_[kClutFormat]);
         for (const std::uint32_t c : clut_) mix(c);
