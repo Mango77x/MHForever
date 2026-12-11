@@ -72,9 +72,10 @@ public:
     // Starts `program` with `args` in `cwd`; stdout and stderr go to `log_file`. No console window on Windows.
     // On Android a game program (a library of the app) is started by the app (android_hooks()).
 
+    // progress_link overrides MHF_PROGRESS_LINK in the child only; an empty value removes it.
     static std::optional<Process> start(const std::filesystem::path &program, const std::vector<std::string> &args,
                                         const std::filesystem::path &cwd, const std::filesystem::path &log_file,
-                                        std::string &error);
+                                        std::string &error, std::optional<std::string> progress_link = std::nullopt);
     Process(Process &&other) noexcept;
     Process &operator=(Process &&other) noexcept;
     Process(const Process &) = delete;

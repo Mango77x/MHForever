@@ -52,10 +52,12 @@ struct InstructionPatch {
         Immediate, // an ALU instruction with an immediate operand gets `immediate` instead
         Never,     // a conditional branch is never taken (its delay slot runs as it does when not taken)
         Call,      // the host hook registered under the patch's name runs first, then the instruction as it is
+        AfterCall, // AOT-only observer after a direct JAL returns with its expected link register
     };
     std::string name;
     Kind kind{Kind::Immediate};
     std::uint16_t immediate{};
+    std::uint32_t expected_target{}; // AfterCall: the exact guest destination
 };
 
 struct ProgramInput {

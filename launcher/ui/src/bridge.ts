@@ -4,6 +4,18 @@
 // `window.__mhfEvent(event)`. Opened in a plain browser (`npm run dev`), a simulated backend stands in so the UI can be
 // designed without the native host.
 
+import type { HunterProgress } from '../../../games/mhfu/tools/plaintextProgress';
+
+export interface LiveHunterProgress {
+  saved: boolean;
+  hunter: HunterProgress;
+}
+export interface LiveProgressEvent {
+  type: 'hunterProgress';
+  discId: string;
+  progress: LiveHunterProgress | null;
+}
+
 export type Verification = 'verified' | 'unverified';
 export type TextureFilter = 'auto' | 'linear' | 'nearest';
 
@@ -189,6 +201,7 @@ export interface SaveImportResult {
 }
 
 export type LauncherEvent =
+  | LiveProgressEvent
   | { type: 'verify'; phase: 'reading' | 'hashing' | 'preparing' | 'copying'; progress: number; file: string }
   | { type: 'verified'; game: Game }
   | { type: 'verifyFailed'; message: string }

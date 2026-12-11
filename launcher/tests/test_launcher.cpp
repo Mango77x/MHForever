@@ -52,6 +52,11 @@ int main(int argc, char **argv) {
         std::printf("child ran\n");
         return std::atoi(argv[2]);
     }
+    if (argc > 1 && std::string(argv[1]) == "--check-progress-env") {
+        const char *value = std::getenv("MHF_PROGRESS_LINK");
+        if (argc == 3) return value && std::string(value) == argv[2] ? 0 : 1;
+        return value == nullptr ? 0 : 1;
+    }
     if (argc > 1 && std::string(argv[1]) == "--print-env") {
         for (const char *name : {"LD_LIBRARY_PATH", "GIO_EXTRA_MODULES", "MHF_RESTORE_ENV", "MHF_SYSTEM_LD_LIBRARY_PATH",
                                  "MHF_TEST_KEPT"}) {
@@ -140,6 +145,18 @@ int main(int argc, char **argv) {
         std::string line;
         std::getline(in, line);
         CHECK(line == "child ran");
+        in.close();
+        // Child-only override, followed by removal; the launcher environment is unchanged.
+        const char *original = std::getenv("MHF_PROGRESS_LINK");
+        const std::optional<std::string> original_value = original ? std::optional<std::string>(original) : std::nullopt;
+        auto with_progress = platform::Process::start(program, {"--check-progress-env", "synthetic-token"}, base, log, error, std::string("synthetic-token"));
+        CHECK(with_progress.has_value());
+        if (with_progress) CHECK(with_progress->wait() == 0);
+        auto without_progress = platform::Process::start(program, {"--check-progress-env"}, base, log, error, std::string{});
+        CHECK(without_progress.has_value());
+        if (without_progress) CHECK(without_progress->wait() == 0);
+        const char *after = std::getenv("MHF_PROGRESS_LINK");
+        CHECK((after ? std::optional<std::string>(after) : std::nullopt) == original_value);
 
 #if !defined(_WIN32)
         // The environment the launcher's first program changed for the window (starter_linux.cpp) goes back to what it
@@ -1305,6 +1322,19 @@ int main(int argc, char **argv) {
         CHECK(two.state()["selectedDisc"].as_string() == "ULES01213"); // nothing chosen yet: the first playable copy
         CHECK(two.disc_id_for("mhfu") == "ULES01213");
         CHECK(two.plan_launch("mhfu").error.find(us) == std::string::npos);
+        // Same-length synthetic executable, marked verified in library: it must
+        // still fail the opt-in progress hash gate without breaking ordinary launch.
+        const fs::path hash_data = dir / "progress_hash_data";
+        fs::create_directories(hash_data);
+        fs::create_directories(base / "exe");
+        std::ofstream(base / "exe" / "ULES01213_EBOOT.BIN", std::ios::binary) << std::string(1910384, '\0');
+        std::ofstream(hash_data / "launcher.json") << R"({"games":[{"discId":"ULES01213","verification":"verified","isoPath":")"
+                                                   << image.generic_string() << R"("}]})";
+        Launcher hash_gate(base, hash_data);
+        const auto rejected_progress = hash_gate.plan_launch("mhfu", true);
+        CHECK(rejected_progress.error.empty());
+        CHECK(!rejected_progress.experimental_progress_candidate);
+        CHECK(!hash_gate.plan_launch("mhfu").experimental_progress_candidate);
         CHECK(two.select_game("ULUS10391"));
         CHECK(!two.select_game("ULJM05500")); // not in the library
         CHECK(two.state()["selectedDisc"].as_string() == "ULUS10391");

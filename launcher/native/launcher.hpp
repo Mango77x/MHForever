@@ -154,8 +154,9 @@ public:
         std::filesystem::path cwd;
         std::filesystem::path log;
         std::string error;
+        bool experimental_progress_candidate = false; // verified EU copy and executable file hash; not proof of guest layout
     };
-    LaunchPlan plan_launch(const std::string &game_id);
+    LaunchPlan plan_launch(const std::string &game_id, bool request_progress = false);
     // The game wiki (docs/17-wiki.md): the game program reads it from the player's copy (--extract-wiki) into
     // wiki_file(). `file` is where it goes; an error when the chosen copy of `game_id` has no wiki or cannot be read.
     struct WikiPlan {

@@ -2,19 +2,20 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { newerApk } from './androidUpdate';
-import { api, onEvent, selectedGame, type Game, type LauncherEvent, type Settings, type State, type UpdateInfo } from './bridge';
+import { api, onEvent, selectedGame, type Game, type LauncherEvent, type LiveProgressEvent, type Settings, type State, type UpdateInfo } from './bridge';
 import { AlertIcon, BookIcon, CheckIcon, ChevronIcon, CopyIcon, FriendsIcon, HomeIcon, LibraryIcon, SlidersIcon } from './icons';
 import logoUrl from '../../../assets/branding/icon-128.png';
 import { FriendsDrawer, useFriends } from './Friends';
 import { Home } from './Home';
 import { Library } from './Library';
+import { Achievements, TrophyIcon } from './Achievements';
 import { WikiPage } from './Wiki';
 import { GameSettingsPage, SettingsPage } from './SettingsPage';
 import { clock, hours } from './format';
 import { startNavigation } from './gamepad';
 import { clearGameArt } from './gameArtCache';
 
-type Screen = 'home' | 'library' | 'wiki' | 'settings' | 'game';
+type Screen = 'home' | 'library' | 'wiki' | 'achievements' | 'settings' | 'game';
 type Verify = { phase: 'reading' | 'hashing' | 'preparing' | 'copying' | 'done' | 'failed'; progress: number; file: string; game?: Game; message?: string };
 
 function verifyLabel(phase: Verify['phase'], progress: number): string {
@@ -29,7 +30,7 @@ function verifyLabel(phase: Verify['phase'], progress: number): string {
 type Launch = { phase: 'checking' | 'starting' | 'running' | 'exited' | 'failed'; startedAt: number; seconds?: number; message?: string };
 
 const spring = { type: 'spring' as const, stiffness: 420, damping: 32 };
-const titles: Record<Screen, string> = { home: 'Home', library: 'Library', wiki: 'Wiki', settings: 'Settings', game: 'Game settings' };
+const titles: Record<Screen, string> = { home: 'Home', library: 'Library', wiki: 'Wiki', achievements: 'Achievements', settings: 'Settings', game: 'Game settings' };
 
 function Toast({ text }: { text: string | null }) {
   return (
@@ -73,6 +74,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [verify, setVerify] = useState<Verify | null>(null);
   const [launch, setLaunch] = useState<Launch | null>(null);
+  const [liveProgress, setLiveProgress] = useState<LiveProgressEvent | null>(null);
   // While the game runs, the launcher can be used: its "running" screen is set aside (a badge brings it back).
   const [launchAside, setLaunchAside] = useState(false);
   const gameRunning = !!launch && launch.phase !== 'exited' && launch.phase !== 'failed';
@@ -108,8 +110,12 @@ export default function App() {
       case 'verify': setVerify({ phase: e.phase, progress: e.progress, file: e.file }); break;
       case 'verified': setVerify((v) => ({ phase: 'done', progress: 1, file: v?.file ?? '', game: e.game })); break;
       case 'verifyFailed': setVerify((v) => ({ phase: 'failed', progress: 0, file: v?.file ?? '', message: e.message })); break;
-      case 'launch': setLaunch((l) => ({ phase: e.phase, startedAt: e.phase === 'running' ? Date.now() : l?.startedAt ?? Date.now() })); break;
+      case 'hunterProgress': setLiveProgress(e.progress ? e : null); break;
+      case 'launch':
+        if (e.phase === 'checking') setLiveProgress(null);
+        setLaunch((l) => ({ phase: e.phase, startedAt: e.phase === 'running' ? Date.now() : l?.startedAt ?? Date.now() })); break;
       case 'exited':
+        setLiveProgress(null);
         setLaunchAside(false);
         setLaunch((l) => (l ? { ...l, phase: 'exited', seconds: e.seconds } : l));
         window.setTimeout(() => setLaunch(null), 2600);
@@ -118,7 +124,7 @@ export default function App() {
       case 'updateProgress': setUpdating({ phase: e.phase, progress: e.progress }); break;
       case 'updateReady': setUpdate(null); setUpdating({ phase: 'ready', progress: 1 }); break;
       case 'updateFailed': setUpdating({ phase: 'failed', progress: 0, message: e.message }); break;
-      case 'launchFailed': setLaunchAside(false); setLaunch((l) => ({ phase: 'failed', startedAt: l?.startedAt ?? Date.now(), message: e.message })); break;
+      case 'launchFailed': setLiveProgress(null); setLaunchAside(false); setLaunch((l) => ({ phase: 'failed', startedAt: l?.startedAt ?? Date.now(), message: e.message })); break;
       case 'artFetchProgress':
         setArtFetch((cur) => ({ ...cur, running: true, title: e.title, done: e.done, total: e.total, error: undefined }));
         break;
@@ -247,6 +253,7 @@ export default function App() {
     { id: 'home', label: 'Home', icon: <HomeIcon /> },
     { id: 'library', label: 'Library', icon: <LibraryIcon /> },
     { id: 'wiki', label: 'Wiki', icon: <BookIcon /> },
+    { id: 'achievements', label: 'Achievements', icon: <TrophyIcon /> },
     { id: 'friends', label: 'Friends', icon: <FriendsIcon /> },
     { id: 'settings', label: 'Settings', icon: <SlidersIcon /> },
   ];
@@ -365,6 +372,7 @@ export default function App() {
               )}
               {screen === 'library' && <Library android={android} games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
               {screen === 'wiki' && <WikiPage games={state.games} selectedDisc={state.selectedDisc} />}
+              {screen === 'achievements' && <Achievements state={state} liveProgress={liveProgress} />}
               {screen === 'settings' && (
                 <SettingsPage
                   openOnline={openOnline}
