@@ -26,20 +26,24 @@ namespace {
 
 // GE registers used here (see platforms/psp/gpu/ge.cpp).
 enum Reg : std::uint32_t {
-    kVertexType = 0x12, kTextureMapEnable = 0x1E, kFogEnable = 0x1F, kShadeMode = 0x50,
+    kVertexType = 0x12, kTextureMapEnable = 0x1E, kFogEnable = 0x1F, kAlphaBlendEnable = 0x21,
+    kStencilTestEnable = 0x24, kShadeMode = 0x50,
     kFramebufPtr = 0x9C, kFramebufWidth = 0x9D, kTexAddr0 = 0xA0, kTexBufWidth0 = 0xA8, kClutAddr = 0xB0,
     kClutAddrUpper = 0xB1, kTexSize0 = 0xB8, kTexMode = 0xC2, kTexFormat = 0xC3, kClutFormat = 0xC5,
     kTexFilter = 0xC6, kTexWrap = 0xC7, kTexFunc = 0xC9, kTexEnvColor = 0xCA, kFogColor = 0xCF,
-    kFramebufPixFormat = 0xD2, kClearMode = 0xD3, kScissor2 = 0xD5,
+    kFramebufPixFormat = 0xD2, kClearMode = 0xD3, kScissor2 = 0xD5, kBlendMode = 0xDF, kBlendFixedA = 0xE0,
+    kBlendFixedB = 0xE1, kMaskRgb = 0xE8, kMaskAlpha = 0xE9,
 };
 
 // The registers that change how a primitive is drawn; a draw with the same values joins the batch before it.
-constexpr std::array<std::uint32_t, 22> kStateRegs = {
-    kVertexType, kTextureMapEnable, kFogEnable, kShadeMode, kFramebufPtr, kFramebufWidth, kTexAddr0, kTexBufWidth0,
-    kClutAddr, kClutAddrUpper, kTexSize0, kTexMode, kTexFormat, kClutFormat, kTexFilter, kTexWrap, kTexFunc,
-    kTexEnvColor, kFogColor, kFramebufPixFormat, kClearMode, kScissor2,
+constexpr std::array<std::uint32_t, 28> kStateRegs = {
+    kVertexType, kTextureMapEnable, kFogEnable, kAlphaBlendEnable,
+    kStencilTestEnable, kShadeMode, kFramebufPtr, kFramebufWidth, kTexAddr0, kTexBufWidth0, kClutAddr,
+    kClutAddrUpper, kTexSize0, kTexMode, kTexFormat, kClutFormat, kTexFilter, kTexWrap, kTexFunc, kTexEnvColor,
+    kFogColor, kFramebufPixFormat, kClearMode, kScissor2, kBlendMode,
+    kBlendFixedA, kBlendFixedB, kMaskRgb,
 };
-using DrawKey = std::array<std::uint32_t, kStateRegs.size() + 1>;
+using DrawKey = std::array<std::uint32_t, kStateRegs.size() + 2>;
 
 constexpr int kFrames = 3; // command buffers in flight
 constexpr VkDeviceSize kArenaChunk = 8u << 20u;
@@ -108,10 +112,33 @@ void pack_pixel(const std::uint8_t *p, std::uint32_t format, std::uint8_t *out) 
     std::memcpy(out, &v, 2);
 }
 
+VkBlendFactor blend_factor(std::uint32_t f, bool source_side, std::uint32_t fixed, bool &uses_constant) {
+    switch (f) {
+    case 0: return source_side ? VK_BLEND_FACTOR_DST_COLOR : VK_BLEND_FACTOR_SRC_COLOR;
+    case 1: return source_side ? VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR : VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+    case 2: return VK_BLEND_FACTOR_SRC_ALPHA;
+    case 3: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    case 4: return VK_BLEND_FACTOR_DST_ALPHA;
+    case 5: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    case 6: return VK_BLEND_FACTOR_SRC_ALPHA;           // 2 * src alpha: approximated, as the OpenGL renderer does
+    case 7: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; // 1 - 2 * src alpha: approximated
+    case 8: return VK_BLEND_FACTOR_DST_ALPHA;
+    case 9: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    default:
+        if ((fixed & 0xFFFFFFu) == 0xFFFFFFu) return VK_BLEND_FACTOR_ONE;
+        if ((fixed & 0xFFFFFFu) == 0) return VK_BLEND_FACTOR_ZERO;
+        uses_constant = true;
+        return VK_BLEND_FACTOR_CONSTANT_COLOR;
+    }
+}
+
 // What a draw pipeline is made for; the rest is dynamic state or push constants.
 struct PipelineKey {
-    std::uint8_t write_mask{0xF};
-    [[nodiscard]] std::uint64_t packed() const { return write_mask; }
+    std::uint8_t blend{}, src{}, dst{}, op{}, write_mask{0xF};
+    [[nodiscard]] std::uint64_t packed() const {
+        return std::uint64_t{blend} | std::uint64_t{src} << 8u | std::uint64_t{dst} << 16u | std::uint64_t{op} << 24u |
+               std::uint64_t{write_mask} << 32u;
+    }
 };
 
 using Clock = std::chrono::steady_clock;
@@ -225,6 +252,7 @@ private:
         bool textured{};
         bool through{};
         PipelineKey pipeline;
+        float blend_constant[4]{};
         DrawConstants constants{};
         std::uint32_t sampler{};
     };
@@ -611,14 +639,24 @@ VkPipeline VulkanBackend::make_pipeline(const PipelineKey &key) {
     raster.lineWidth = 1.0f;
     auto multisample = vk::make<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    static constexpr VkBlendOp ops[6] = {VK_BLEND_OP_ADD, VK_BLEND_OP_SUBTRACT, VK_BLEND_OP_REVERSE_SUBTRACT,
+                                         VK_BLEND_OP_MIN, VK_BLEND_OP_MAX, VK_BLEND_OP_MAX};
     VkPipelineColorBlendAttachmentState blend{};
+    blend.blendEnable = key.blend;
+    blend.srcColorBlendFactor = static_cast<VkBlendFactor>(key.src);
+    blend.dstColorBlendFactor = static_cast<VkBlendFactor>(key.dst);
+    blend.colorBlendOp = ops[std::min<std::uint32_t>(key.op, 5u)];
+    // The source alpha is written as it is (the PSP keeps no blended alpha).
+    blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    blend.alphaBlendOp = VK_BLEND_OP_ADD;
     blend.colorWriteMask = key.write_mask;
     auto blending = vk::make<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
     blending.attachmentCount = 1;
     blending.pAttachments = &blend;
-    const VkDynamicState dynamic_states[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    const VkDynamicState dynamic_states[3] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS};
     auto dynamic = vk::make<VkPipelineDynamicStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
-    dynamic.dynamicStateCount = 2;
+    dynamic.dynamicStateCount = 3;
     dynamic.pDynamicStates = dynamic_states;
     auto info = vk::make<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
     info.stageCount = 2;
@@ -967,6 +1005,7 @@ void VulkanBackend::prepare(const gpu::Ge &ge) {
     DrawKey key{};
     for (std::size_t i = 0; i < kStateRegs.size(); ++i) key[i] = ge.reg(kStateRegs[i]);
     key[kStateRegs.size()] = static_cast<std::uint32_t>(ge.clut_generation());
+    key[kStateRegs.size() + 1] = ge.reg(kMaskAlpha);
     if (have_state_ && key == state_key_ && current_ != nullptr) return;
     draw_batch();
     state_key_ = key;
@@ -1015,6 +1054,7 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     if (clear) {
         const std::uint32_t cm = R(kClearMode);
         const bool rgb = (cm & 0x100u) != 0, alpha = (cm & 0x200u) != 0;
+        p.blend = 0;
         p.write_mask = static_cast<std::uint8_t>((rgb ? 7u : 0u) | (alpha ? 8u : 0u));
         setup_ = s;
         return;
@@ -1026,6 +1066,30 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     unpack_rgb(R(kTexEnvColor), k.env);
     k.misc[1] = !through_ && (R(kFogEnable) & 1u) != 0 ? 1 : 0;
     unpack_rgb(R(kFogColor), k.fog_color);
+
+    if ((R(kAlphaBlendEnable) & 1u) != 0) {
+        const std::uint32_t mode = R(kBlendMode);
+        bool constant_a = false, constant_b = false;
+        const std::uint32_t fix_a = R(kBlendFixedA), fix_b = R(kBlendFixedB);
+        const VkBlendFactor src = blend_factor(mode & 0xFu, true, fix_a, constant_a);
+        VkBlendFactor dst = blend_factor((mode >> 4u) & 0xFu, false, fix_b, constant_b);
+        std::uint32_t constant = constant_a ? fix_a : fix_b;
+        if (constant_a && constant_b && (fix_a & 0xFFFFFFu) != (fix_b & 0xFFFFFFu)) {
+            // One constant color only: B = 1 - A is the usual case.
+            dst = VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+            constant = fix_a;
+        }
+        unpack_rgb(constant, s.blend_constant);
+        p.blend = 1;
+        p.src = static_cast<std::uint8_t>(src);
+        p.dst = static_cast<std::uint8_t>(dst);
+        p.op = static_cast<std::uint8_t>(std::min<std::uint32_t>((mode >> 8u) & 0xFu, 5u));
+    }
+    // Write masks (a channel is written unless every bit of it is masked).
+    const std::uint32_t mask = R(kMaskRgb);
+    const bool keep_alpha = (R(kStencilTestEnable) & 1u) != 0 || (R(kMaskAlpha) & 0xFFu) == 0xFFu;
+    p.write_mask = static_cast<std::uint8_t>(((mask & 0xFFu) != 0xFFu ? 1u : 0u) | (((mask >> 8u) & 0xFFu) != 0xFFu ? 2u : 0u) |
+                                             (((mask >> 16u) & 0xFFu) != 0xFFu ? 4u : 0u) | (!keep_alpha ? 8u : 0u));
     setup_ = s;
 }
 
@@ -1067,6 +1131,7 @@ void VulkanBackend::draw_batch() {
     api_.vkCmdSetViewport(cmd, 0, 1, &viewport);
     const VkRect2D scissor{{0, 0}, {rt.color.width, rt.color.height}}; // the GE's scissor is not applied yet
     api_.vkCmdSetScissor(cmd, 0, 1, &scissor);
+    api_.vkCmdSetBlendConstants(cmd, setup_.blend_constant);
     api_.vkCmdPushConstants(cmd, draw_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                             sizeof(DrawConstants), &setup_.constants);
     api_.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, draw_layout_, 0, 1, &set, 0, nullptr);

@@ -70,7 +70,7 @@ if(TARGET mhf_psp_frontend AND TARGET mhf_vulkan_headers)
     add_test(NAME homebrew_getest_vulkan_draw
              COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
     set_tests_properties(homebrew_getest_vulkan_draw PROPERTIES
-                         PASS_REGULAR_EXPRESSION "FAIL alpha blend .*FAIL block transfer .*getest: 20 passed, 2 failed"
+                         PASS_REGULAR_EXPRESSION "FAIL block transfer .*getest: 21 passed, 1 failed"
                          SKIP_REGULAR_EXPRESSION "no Vulkan: using OpenGL" FAIL_REGULAR_EXPRESSION "Vulkan device was lost"
                          TIMEOUT 60 LABELS vulkan
                          ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_VK_DRAW=1;MHF_VK_READBACK=1;ASAN_OPTIONS=detect_leaks=0")
