@@ -4,11 +4,13 @@
 // stays the default. Same model: every framebuffer the game renders into is a render target at the internal resolution,
 // and the displayed one is shown in the window.
 //
-// The core of the GE's drawing, built in steps (what it draws so far: docs/05-runtime-hle.md §6); until it is complete
-// the frontend uses this renderer only with MHF_VK_DRAW=1. Runs on the GE thread, like the OpenGL renderer.
+// The core of the GE's drawing: render targets, textures and palettes, blending, depth, alpha test, fog, scissor, block
+// transfers, render to texture and the screen copy games read back, with the system dialogs and the in-game menu drawn
+// over the picture. Frame interpolation, texture packs, HD text, SMAA, projected shadows, widescreen, the HUD size and
+// the blurred menu background are the OpenGL renderer's for now. Runs on the GE thread, like the OpenGL renderer.
 
 #include "backend.hpp"
-#include "gl_backend.hpp" // LiveSettings
+#include "gl_backend.hpp" // OverlayImage, LiveSettings
 #include "texture_filter.hpp"
 #include "vk_present.hpp"
 
@@ -24,6 +26,6 @@ namespace mhf::psp {
 std::unique_ptr<gpu::Backend> make_vulkan_backend(vk::Context &context, vk::Presenter *presenter, int scale,
                                                   psprecomp::GuestMemory &memory,
                                                   TextureFilter texture_filter = TextureFilter::Auto,
-                                                  LiveSettings *live = nullptr);
+                                                  OverlayImage *overlay = nullptr, LiveSettings *live = nullptr);
 
 } // namespace mhf::psp

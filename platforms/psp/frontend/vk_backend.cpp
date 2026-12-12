@@ -152,9 +152,9 @@ using Clock = std::chrono::steady_clock;
 class VulkanBackend final : public gpu::Backend {
 public:
     VulkanBackend(vk::Context &context, vk::Presenter *presenter, int scale, psprecomp::GuestMemory &memory,
-                  TextureFilter filter, LiveSettings *live)
+                  TextureFilter filter, OverlayImage *overlay, LiveSettings *live)
         : c_(&context), presenter_(presenter), api_(c_->api), dev_(c_->device), memory_(memory),
-          scale_(std::clamp(scale, 1, 10)), live_(live != nullptr ? live : &own_live_) {
+          scale_(std::clamp(scale, 1, 10)), overlay_(overlay), live_(live != nullptr ? live : &own_live_) {
         if (live == nullptr) own_live_.texture_filter.store(filter);
     }
     ~VulkanBackend() override;
@@ -315,6 +315,7 @@ private:
     VkDevice dev_;
     psprecomp::GuestMemory &memory_;
     int scale_;
+    OverlayImage *overlay_;
     LiveSettings own_live_;
     LiveSettings *live_;
 
@@ -342,13 +343,16 @@ private:
     std::unordered_map<std::uint64_t, CachedTexture> textures_;
     static constexpr std::size_t kPalettesKept = 16;
     std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> palettes_; // keep_palette: a texture's keys, one a palette
-    Image fallback_texture_, copy_image_, upload_image_, display_image_, readback_image_;
+    Image fallback_texture_, copy_image_, upload_image_, display_image_, overlay_image_, readback_image_;
     Buffer readback_buffer_;
     struct PendingReadback {
         bool active{};
         std::uint64_t serial{};
         std::uint32_t address{}, stride{}, format{}, width{}, height{};
     } pending_readback_;
+    std::uint64_t overlay_generation_{~0ull};
+    bool overlay_visible_{};
+    Clock::time_point overlay_shown_at_{};
 
     // the batch being gathered
     std::vector<GpuVertex> batch_;
@@ -590,7 +594,7 @@ VulkanBackend::~VulkanBackend() {
         if (f.acquired != VK_NULL_HANDLE) api_.vkDestroySemaphore(dev_, f.acquired, nullptr);
     }
     for (auto &[key, t] : textures_) destroy_image(t.image);
-    for (Image *i : {&fallback_texture_, &copy_image_, &upload_image_, &display_image_, &readback_image_}) {
+    for (Image *i : {&fallback_texture_, &copy_image_, &upload_image_, &display_image_, &overlay_image_, &readback_image_}) {
         destroy_image(*i);
     }
     destroy_buffer(readback_buffer_);
@@ -1718,7 +1722,8 @@ void VulkanBackend::dump(const Image &picture, std::uint32_t w, std::uint32_t h)
     }
 }
 
-// Puts a picture in the window (vk::Presenter): letterboxed to the PSP's 480:272.
+// Puts a picture in the window (vk::Presenter): letterboxed to the PSP's 480:272, with the overlay (system dialogs, the
+// menu) on top.
 void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
     ++shown_;
     Frame &f = frames_[static_cast<std::size_t>(current_frame_)];
@@ -1727,13 +1732,56 @@ void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
         submit(false); // off screen, or the window is minimized, say: draw on, show nothing
         return;
     }
-    vk::Presenter::Layer layers[1];
+    // Overlay: uploaded when it changed.
+    if (overlay_ != nullptr) {
+        std::lock_guard lock(overlay_->mutex);
+        if (overlay_->generation != overlay_generation_) {
+            overlay_generation_ = overlay_->generation;
+            if (overlay_->visible && !overlay_visible_) overlay_shown_at_ = Clock::now();
+            overlay_visible_ = overlay_->visible && overlay_->width > 0;
+            if (overlay_visible_) {
+                const std::uint32_t w = static_cast<std::uint32_t>(overlay_->width), h = static_cast<std::uint32_t>(overlay_->height);
+                const Slice staging = allocate(static_cast<VkDeviceSize>(w) * h * 4u, 16);
+                if (overlay_image_.width != w || overlay_image_.height != h) {
+                    discard_image(overlay_image_);
+                    if (create_image(w, h, kColorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                     VK_IMAGE_ASPECT_COLOR_BIT, overlay_image_)) {
+                        initialize_layout(f.main, overlay_image_.image, VK_IMAGE_ASPECT_COLOR_BIT);
+                    }
+                }
+                if (staging.data != nullptr && overlay_image_.image != VK_NULL_HANDLE) {
+                    std::memcpy(staging.data, overlay_->pixels.data(), static_cast<std::size_t>(w) * h * 4u);
+                    barrier(f.main);
+                    VkBufferImageCopy copy{};
+                    copy.bufferOffset = staging.offset;
+                    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                    copy.imageExtent = {w, h, 1};
+                    api_.vkCmdCopyBufferToImage(f.main, staging.buffer, overlay_image_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+                    barrier(f.main);
+                } else {
+                    overlay_visible_ = false;
+                }
+            }
+        }
+    }
+    vk::Presenter::Layer layers[2];
     std::size_t count = 0;
     if (picture != nullptr) {
         vk::Presenter::Layer &layer = layers[count++];
         layer.set = descriptor_for(picture->view, samplers_[1 | 2 | 4]);
         layer.uv_max[0] = uv_max_x;
         layer.uv_max[1] = uv_max_y;
+    }
+    if (overlay_visible_) {
+        vk::Presenter::Layer &layer = layers[count++];
+        layer.set = descriptor_for(overlay_image_.view, samplers_[1 | 2 | 4]);
+        {
+            std::lock_guard lock(overlay_->mutex);
+            if (overlay_->aspect > 0.0f) layer.aspect = overlay_->aspect;
+        }
+        const float t = std::chrono::duration<float>(Clock::now() - overlay_shown_at_).count() / 0.15f;
+        const float a = std::clamp(t, 0.0f, 1.0f);
+        layer.alpha = a * (2.0f - a); // ease out
     }
     presenter_->record(f.main, index, layers, count);
     submit(false, true, index);
@@ -1773,8 +1821,8 @@ void VulkanBackend::apply_live_scale() {
 
 std::unique_ptr<gpu::Backend> make_vulkan_backend(vk::Context &context, vk::Presenter *presenter, int scale,
                                                   psprecomp::GuestMemory &memory, TextureFilter texture_filter,
-                                                  LiveSettings *live) {
-    auto backend = std::make_unique<VulkanBackend>(context, presenter, scale, memory, texture_filter, live);
+                                                  OverlayImage *overlay, LiveSettings *live) {
+    auto backend = std::make_unique<VulkanBackend>(context, presenter, scale, memory, texture_filter, overlay, live);
     if (!backend->init()) {
         std::fprintf(stderr, "[vulkan] the renderer could not start\n");
         return nullptr;
