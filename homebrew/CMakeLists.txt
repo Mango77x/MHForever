@@ -65,6 +65,15 @@ if(TARGET mhf_psp_frontend AND TARGET mhf_vulkan_headers)
     set_tests_properties(homebrew_getest_vulkan PROPERTIES PASS_REGULAR_EXPRESSION "getest: [0-9]+ passed, 0 failed"
                          SKIP_REGULAR_EXPRESSION "no Vulkan: using OpenGL" FAIL_REGULAR_EXPRESSION "Vulkan device was lost"
                          TIMEOUT 60 LABELS vulkan ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
+    # The Vulkan renderer itself, while it is built in steps (MHF_VK_DRAW=1), its targets read back into VRAM: the checks
+    # of what it draws so far pass, and those of what the next steps bring must fail, until they come.
+    add_test(NAME homebrew_getest_vulkan_draw
+             COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
+    set_tests_properties(homebrew_getest_vulkan_draw PROPERTIES
+                         PASS_REGULAR_EXPRESSION "FAIL alpha blend .*FAIL block transfer .*getest: 10 passed, 2 failed"
+                         SKIP_REGULAR_EXPRESSION "no Vulkan: using OpenGL" FAIL_REGULAR_EXPRESSION "Vulkan device was lost"
+                         TIMEOUT 60 LABELS vulkan
+                         ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_VK_DRAW=1;MHF_VK_READBACK=1;ASAN_OPTIONS=detect_leaks=0")
     add_test(NAME homebrew_getest_vulkan_fallback
              COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
     set_tests_properties(homebrew_getest_vulkan_fallback PROPERTIES

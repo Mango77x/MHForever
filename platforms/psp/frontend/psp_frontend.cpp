@@ -8,7 +8,7 @@
 #include "host/sdl_host.hpp"
 #include "overlay/menu.hpp"
 #if defined(MHF_HAS_VULKAN)
-#include "vk_present.hpp"
+#include "vk_backend.hpp"
 #endif
 #include "mhf/psp/host_threads.hpp"
 #include "mhf/psp/dialog.hpp"
@@ -148,7 +148,8 @@ struct Frontend::Impl {
     bool gpu{};
     bool vulkan{}; // the GPU renderer is Vulkan's (set_renderer), not OpenGL's
 #if defined(MHF_HAS_VULKAN)
-    // Vulkan's device and window (issue #216): for now they show the software renderer's picture.
+    // Vulkan's device and window (issue #216): for now they show the software renderer's picture; with MHF_VK_DRAW=1
+    // the Vulkan renderer, which is being built in steps, draws into them on the GE thread instead.
     std::unique_ptr<vk::Context> vk_context;
     std::unique_ptr<vk::Presenter> vk_presenter;
     bool vk_failed_logged{};
@@ -2265,6 +2266,20 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
         const std::u8string folder = (rt.options().font_directory / "hd-text").u8string();
         impl->live.builtin_textures_folder.assign(folder.begin(), folder.end());
     }
+#if defined(MHF_HAS_VULKAN)
+    // Until the Vulkan renderer draws all of the GE's core (issue #216), it is used only when asked for, by tests and
+    // for development: MHF_VK_DRAW=1.
+    const char *vk_draw = std::getenv("MHF_VK_DRAW");
+    if (impl->gpu && impl->open && impl->vulkan && vk_draw != nullptr && vk_draw[0] == '1') {
+        set_gpu_backend_factory(rt, [impl, runtime]() -> std::unique_ptr<gpu::Backend> {
+            auto backend = make_vulkan_backend(*impl->vk_context, impl->vk_presenter.get(), impl->render_scale, runtime->memory(),
+                                               impl->texture_filter, &impl->live);
+            if (!backend) std::fprintf(stderr, "[frontend] the Vulkan renderer could not start: using the software renderer\n");
+            impl->gpu_state = backend ? 1 : 2;
+            return backend;
+        });
+    } else
+#endif
     if (impl->gpu && impl->open && impl->vulkan) {
         impl->gpu_state = 2; // the software renderer draws, Vulkan shows its picture (issue #216: the GE's drawing follows)
     } else if (impl->gpu && impl->open) {
