@@ -29,18 +29,11 @@ constexpr std::uint8_t kBlademasterWeapon = 5;
 constexpr bool kMapped = region::mh_game_sys && region::mh_player_manager && region::mh_horn_songs &&
                          region::mh_blademaster_weapons && region::mh_weapon_model_classes && region::mh_sharpness_bars;
 
-// Where the game draws the blade of its sharpness gauge with the HUD at full size, in the 480x272 canvas (ULES01213,
-// measured in a quest): the icon is drawn at (60, 32), its handle up to x 70; the edge runs straight to x 94 and curves
-// up to the tip at (100, 33). Each row of the blade, y 33 to 39, ends at its black outline (row_ends), so the darkening
-// covers the tip without reaching the picture around it.
-constexpr overlay::SharpnessGauge kBlade{.x1 = 70.0f, .y1 = 33.0f, .x2 = 100.0f, .y2 = 39.0f, .tip_right = true,
-                                         .row_ends = {102.0f, 101.0f, 100.0f, 98.0f, 97.0f, 95.0f}, .rows = 6};
-
 } // namespace
 
 bool SharpnessGaugeReader::mapped() { return kMapped; }
 
-std::optional<overlay::SharpnessGauge> SharpnessGaugeReader::read(psp::Runtime &rt) const {
+std::optional<float> SharpnessGaugeReader::read(psp::Runtime &rt) const {
     if constexpr (!kMapped) {
         (void)rt;
         return std::nullopt;
@@ -83,9 +76,7 @@ std::optional<overlay::SharpnessGauge> SharpnessGaugeReader::read(psp::Runtime &
         const std::optional<SharpnessLevel> level =
             sharpness_level(sharpness_bar_from_ends(ends, most), static_cast<std::uint32_t>(left));
         if (!level) return std::nullopt;
-        overlay::SharpnessGauge gauge = kBlade;
-        gauge.left = sharpness_steps(level->left);
-        return gauge;
+        return sharpness_steps(level->left);
     }
 }
 

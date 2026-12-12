@@ -100,9 +100,9 @@ public:
     void set_song_panel(std::optional<overlay::SongPanel> panel);
     // A short game-provided action prompt; hidden with the quest HUD and while menus are open.
     void set_game_hint(std::string hint, std::vector<overlay::HintSprite> sprites = {});
-    // The sharpness gauge over the game's own (overlay/song_panel.hpp, SharpnessGauge), from the `extra` poll: shown with
-    // the quest HUD, sized with it; std::nullopt hides it.
-    void set_sharpness(std::optional<overlay::SharpnessGauge> gauge);
+    // The sharpness gauge, from the `extra` poll: how much of the current colour is left (0..1). The OpenGL renderer
+    // darkens the worn part of the blade the game draws (LiveSettings::sharpness_left); std::nullopt leaves it as drawn.
+    void set_sharpness(std::optional<float> left);
     [[nodiscard]] bool game_input_blocked() const;
     // Mouse look: while `wanted` says so and the game has the input (no menu, system dialog or song placing), the mouse
     // is held in the window and its motion reaches the game's hooks (ControllerState::mouse_x and mouse_y). Asked on the

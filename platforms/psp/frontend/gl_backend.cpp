@@ -11,6 +11,7 @@
 #include "gl_shaders.hpp"
 #include "frame_matching.hpp"
 #include "shadow_geometry.hpp"
+#include "sharpness_blade.hpp"
 #include "smaa_shaders.hpp"
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
@@ -1526,6 +1527,21 @@ private:
     std::uint64_t hud_log_every_ = 300;
     std::uint32_t draw_layer_ = 0, batch_layer_ = 0; // the layer of the draw under way, and of the batch's draws
     std::size_t hud_drawn_ = 0, hud_3d_after_ = 0; // in the logged flip: 2D draws sized, 3D draws on a screen after them
+
+    // The sharpness gauge on the game's blade (sharpness_blade.hpp, LiveSettings::sharpness_left). The size of each
+    // texture as it went to the GPU (the game's own and the packs' images), the blade's columns as last measured in its
+    // texture, and the pieces to draw over the blade once its batch is sent (with their own state: see sharpness_overlay).
+    void sharpness_overlay(const HudBox &box);
+    std::unordered_map<GLuint, std::array<int, 2>> texture_sizes_;
+    struct BladeTexels {
+        GLuint texture{};
+        std::array<int, 4> rect{}; // the sprite's texels: x, y, width, height
+        std::optional<std::array<float, 2>> columns; // the blade's, as fractions of the texture's width (blade_columns)
+    };
+    std::optional<BladeTexels> blade_texels_;
+    std::vector<GpuVertex> sharpness_vertices_;
+    DrawSetup sharpness_setup_;
+    bool sharpness_pass_ = false; // drawing those pieces: they are placed already
 };
 
 bool GlBackend::init() {
@@ -1957,6 +1973,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
                     gl_.BindTexture(GL_TEXTURE_2D, t.texture);
                     gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(info.width), static_cast<GLsizei>(info.height),
                                    0, GL_RGBA, GL_UNSIGNED_BYTE, pixels_.data());
+                    texture_sizes_[t.texture] = {static_cast<int>(info.width), static_cast<int>(info.height)};
                     gl_.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
                 }
             }
@@ -2427,6 +2444,7 @@ void GlBackend::upload_pack_image(CachedTexture &t, const std::string &name, con
             const auto w = static_cast<GLsizei>(std::max(1u, image.width >> level)), h = static_cast<GLsizei>(std::max(1u, image.height >> level));
             gl_.TexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.levels[level].data());
         }
+        texture_sizes_[texture] = {static_cast<int>(image.width), static_cast<int>(image.height)};
         // The pack's own mip levels only, as PPSSPP: an image without them is sampled at full size (with anisotropic
         // filtering), sharp at a distance as its author saw it. Packs such as KHD ship a single level. With the player's
         // mipmaps setting (or MHF_TEXTURE_PACK_MIPMAPS=1) the levels are made here instead (softer far away, no shimmer).
@@ -4616,8 +4634,21 @@ void GlBackend::draw_batch() {
         fx_map_textures_.insert(setup_.tex_hash);
     }
     setup_.moving = fx_map_textures_.count(setup_.tex_hash) == 0;
-    if (setup_.through && !batch_.empty()) {
+    if (sharpness_pass_) {
+        // The pieces over the sharpness gauge's blade (sharpness_overlay): placed with the blade already.
+    } else if (setup_.through && !batch_.empty()) {
+        HudBox box{1e9f, 1e9f, -1e9f, -1e9f}; // where the game put the batch, before size_hud moves it
+        for (const GpuVertex &v : batch_) {
+            box.x1 = std::min(box.x1, v.x);
+            box.y1 = std::min(box.y1, v.y);
+            box.x2 = std::max(box.x2, v.x);
+            box.y2 = std::max(box.y2, v.y);
+        }
         size_hud();
+        if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_ && batch_.size() == 6 && setup_.texture != 0 &&
+            is_sharpness_blade(box) && live_->sharpness_left.load(std::memory_order_relaxed) >= 0.0f) {
+            sharpness_overlay(box);
+        }
     } else if (!batch_.empty() && shown_target(setup_.target)) {
         if (hud_log_flip_ && hud_drawn_ != 0) ++hud_3d_after_;
         if ((key_reg(setup_.key, kClearMode) & 1u) == 0) frame_has_3d_ = true; // widescreen: this flip shows 3D
@@ -4714,6 +4745,106 @@ void GlBackend::draw_batch() {
     raw_batch_.clear();
     raw_runs_.clear();
     raw_complete_ = true;
+    if (!sharpness_pass_ && !sharpness_vertices_.empty()) {
+        // Right after the blade, before its outline: the same texture with the state of its own (sharpness_overlay),
+        // through everything a batch goes through (in-between pictures included). The game's state comes back after.
+        const DrawSetup kept = setup_;
+        setup_ = sharpness_setup_;
+        batch_.swap(sharpness_vertices_);
+        sharpness_vertices_.clear();
+        sharpness_pass_ = true;
+        draw_batch();
+        sharpness_pass_ = false;
+        setup_ = kept;
+    }
+}
+
+// The sharpness gauge: the blade's sprite was just placed (size_hud) in batch_. Its texels are read once per texture
+// to find the blade's columns (a texture pack's blade may be smaller than the sprite); then the worn part, darkened, and
+// a light edge where what is left ends are cut from the same sprite, to be drawn with the texture modulated by their
+// colour (the game tints the white blade the same way, but the state is set here so it does not depend on it).
+void GlBackend::sharpness_overlay(const HudBox &box) {
+    const auto size = texture_sizes_.find(setup_.texture);
+    if (size == texture_sizes_.end()) return; // an HD text page or a copy of a target: not the blade
+    float u_lo = 1e9f, u_hi = -1e9f, v_lo = 1e9f, v_hi = -1e9f;
+    for (const GpuVertex &v : batch_) {
+        u_lo = std::min(u_lo, v.u);
+        u_hi = std::max(u_hi, v.u);
+        v_lo = std::min(v_lo, v.v);
+        v_hi = std::max(v_hi, v.v);
+    }
+    // Through mode: 0..1 across the game's texture; a pack's image covers it scaled (uv_xform), as the shader samples it.
+    const auto [tw, th] = size->second;
+    const auto texel = [](float t, float scale, float offset, int n) {
+        return std::clamp(static_cast<int>(std::lround((t * scale + offset) * static_cast<float>(n))), 0, n);
+    };
+    const int x0 = texel(u_lo, setup_.uv_xform[0], setup_.uv_xform[2], tw), x1 = texel(u_hi, setup_.uv_xform[0], setup_.uv_xform[2], tw);
+    const int y0 = texel(v_lo, setup_.uv_xform[1], setup_.uv_xform[3], th), y1 = texel(v_hi, setup_.uv_xform[1], setup_.uv_xform[3], th);
+    if (x1 <= x0 || y1 <= y0) return;
+    const std::array<int, 4> rect{x0, y0, x1 - x0, y1 - y0};
+    if (!blade_texels_ || blade_texels_->texture != setup_.texture || blade_texels_->rect != rect) {
+        // Read through a framebuffer (OpenGL ES has no glGetTexImage): only the sprite's texels, once.
+        submit();
+        GLint read_before = 0;
+        gl_.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_before);
+        GLuint fbo = 0;
+        gl_.GenFramebuffers(1, &fbo);
+        gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        gl_.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, setup_.texture, 0);
+        std::vector<std::uint8_t> rgba(static_cast<std::size_t>(rect[2]) * static_cast<std::size_t>(rect[3]) * 4u);
+        BladeTexels measured{setup_.texture, rect, std::nullopt};
+        if (gl_.CheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            gl_.PixelStorei(GL_PACK_ALIGNMENT, 1);
+            gl_.ReadPixels(rect[0], rect[1], rect[2], rect[3], GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+            if (const auto columns = blade_columns(rgba, rect[2], rect[3])) {
+                // As fractions of the texture's width, then back in the sprite's coordinates (before uv_xform).
+                const float scale = setup_.uv_xform[0], offset = setup_.uv_xform[2];
+                const auto to_u = [&](float c) {
+                    return ((static_cast<float>(rect[0]) + c * static_cast<float>(rect[2])) / static_cast<float>(tw) - offset) / scale;
+                };
+                measured.columns = std::array<float, 2>{to_u((*columns)[0]), to_u((*columns)[1])};
+            }
+        }
+        gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_before));
+        gl_.DeleteFramebuffers(1, &fbo);
+        std::fprintf(stderr, "[sharpness] blade in a %dx%d texture, texels %d,%d %dx%d: %s\n", tw, th, rect[0], rect[1], rect[2],
+                     rect[3], measured.columns ? "found" : "not found");
+        blade_texels_ = measured;
+    }
+    if (!blade_texels_->columns) return;
+    // The hilt is on the side of the sprite's left edge (where the game puts the handle), the tip on the other.
+    float u_at_left = batch_[0].u, x_left = batch_[0].x;
+    for (const GpuVertex &v : batch_) {
+        if (v.x < x_left) x_left = v.x, u_at_left = v.u;
+    }
+    auto blade = *blade_texels_->columns;
+    if (std::fabs(blade[1] - u_at_left) < std::fabs(blade[0] - u_at_left)) std::swap(blade[0], blade[1]);
+    // The light edge: 0.8 of the canvas's pixels wide, as the sprite measures them before sizing.
+    const float edge = 0.8f * (u_hi - u_lo) / std::max(1.0f, box.x2 - box.x1);
+    const BladeParts parts = blade_parts(blade, live_->sharpness_left.load(std::memory_order_relaxed), edge);
+    const auto add = [&](const std::optional<std::array<float, 2>> &columns, std::uint8_t grey, std::uint8_t alpha) {
+        if (!columns) return;
+        std::array<GpuVertex, 6> piece;
+        std::copy_n(batch_.begin(), 6, piece.begin());
+        if (!cut_sprite_to_columns(std::span<GpuVertex>(piece), (*columns)[0], (*columns)[1])) return;
+        for (GpuVertex &v : piece) {
+            v.color[0] = v.color[1] = v.color[2] = grey;
+            v.color[3] = static_cast<std::uint8_t>(alpha * v.color[3] / 255u);
+        }
+        sharpness_vertices_.insert(sharpness_vertices_.end(), piece.begin(), piece.end());
+    };
+    add(parts.worn, 0, 158);   // black at 62 %
+    add(parts.edge, 255, 217); // white at 85 %
+    if (sharpness_vertices_.empty()) return;
+    // The texture modulated by the vertices' colour, blended over what is there.
+    sharpness_setup_ = setup_;
+    const auto set = [&](std::uint32_t reg, std::uint32_t value) {
+        const int i = kKeyIndex[reg & 0xFFu];
+        if (i >= 0) sharpness_setup_.key[static_cast<std::size_t>(i)] = value;
+    };
+    set(kTexFunc, (key_reg(setup_.key, kTexFunc) & ~0x10007u) | 0x100u); // modulate, with the texture's alpha, not doubled
+    set(kAlphaBlendEnable, 1u);
+    set(kBlendMode, 0x2u | (0x3u << 4u)); // source alpha, one minus source alpha, added
 }
 
 // Particles face the camera: most of their triangles at one depth (0..65535). The ground's paint, or a solid piece, lies
