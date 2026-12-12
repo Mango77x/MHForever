@@ -11,6 +11,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -273,6 +274,7 @@ private:
 
     bool create_pipelines();
     VkPipeline pipeline_for(const PipelineKey &key);
+    void save_pipeline_cache(bool now);
     VkPipeline make_pipeline(const PipelineKey &key);
     VkDescriptorSet descriptor_for(VkImageView view, VkSampler sampler);
 
@@ -313,6 +315,10 @@ private:
     VkDescriptorSetLayout set_layout_{};
     VkPipelineLayout draw_layout_{};
     VkShaderModule draw_vs_{}, draw_fs_{};
+    VkPipelineCache cache_{};
+    std::string cache_path_;
+    bool cache_dirty_{};
+    Clock::time_point cache_saved_{};
     std::unordered_map<std::uint64_t, VkPipeline> pipelines_;
     std::array<VkSampler, 8> samplers_{}; // linear 1, clamp s 2, clamp t 4
     std::array<Frame, kFrames> frames_{};
@@ -573,6 +579,8 @@ VulkanBackend::~VulkanBackend() {
     for (VkShaderModule m : {draw_vs_, draw_fs_}) {
         if (m != VK_NULL_HANDLE) api_.vkDestroyShaderModule(dev_, m, nullptr);
     }
+    save_pipeline_cache(true);
+    if (cache_ != VK_NULL_HANDLE) api_.vkDestroyPipelineCache(dev_, cache_, nullptr);
     if (draw_layout_ != VK_NULL_HANDLE) api_.vkDestroyPipelineLayout(dev_, draw_layout_, nullptr);
     if (set_layout_ != VK_NULL_HANDLE) api_.vkDestroyDescriptorSetLayout(dev_, set_layout_, nullptr);
     if (target_pass_ != VK_NULL_HANDLE) api_.vkDestroyRenderPass(dev_, target_pass_, nullptr);
@@ -628,6 +636,26 @@ bool VulkanBackend::create_pipelines() {
     pass.subpassCount = 1;
     pass.pSubpasses = &subpass;
     if (!vk::check(api_.vkCreateRenderPass(dev_, &pass, nullptr, &target_pass_), "vkCreateRenderPass")) return false;
+
+    // Pipelines compiled in earlier runs (MHF_VK_PIPELINE_CACHE=<file>): the driver checks that the data is its own.
+    auto cache = vk::make<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
+    std::vector<char> data;
+    if (const char *path = std::getenv("MHF_VK_PIPELINE_CACHE")) {
+        cache_path_ = path;
+        if (std::FILE *f = std::fopen(path, "rb")) {
+            char chunk[65536];
+            for (std::size_t n; (n = std::fread(chunk, 1, sizeof chunk, f)) > 0;) data.insert(data.end(), chunk, chunk + n);
+            std::fclose(f);
+        }
+    }
+    cache.initialDataSize = data.size();
+    cache.pInitialData = data.empty() ? nullptr : data.data();
+    if (api_.vkCreatePipelineCache(dev_, &cache, nullptr, &cache_) != VK_SUCCESS) {
+        cache.initialDataSize = 0;
+        cache.pInitialData = nullptr;
+        api_.vkCreatePipelineCache(dev_, &cache, nullptr, &cache_);
+    }
+    if (!data.empty()) std::fprintf(stderr, "[vulkan] pipeline cache: %zu bytes from %s\n", data.size(), cache_path_.c_str());
     return true;
 }
 
@@ -701,7 +729,7 @@ VkPipeline VulkanBackend::make_pipeline(const PipelineKey &key) {
     info.layout = draw_layout_;
     info.renderPass = target_pass_;
     VkPipeline p{};
-    if (!vk::check(api_.vkCreateGraphicsPipelines(dev_, VK_NULL_HANDLE, 1, &info, nullptr, &p), "vkCreateGraphicsPipelines")) {
+    if (!vk::check(api_.vkCreateGraphicsPipelines(dev_, cache_, 1, &info, nullptr, &p), "vkCreateGraphicsPipelines")) {
         return VK_NULL_HANDLE;
     }
     return p;
@@ -715,7 +743,26 @@ VkPipeline VulkanBackend::pipeline_for(const PipelineKey &key) {
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
     if (ms > 20.0) std::fprintf(stderr, "[vulkan] pipeline %zu took %.0f ms\n", pipelines_.size() + 1, ms);
     pipelines_.emplace(packed, p);
+    cache_dirty_ = true;
     return p;
+}
+
+// Writes the pipeline cache when new pipelines were made, at most every few seconds (a program that is killed never
+// runs its destructors).
+void VulkanBackend::save_pipeline_cache(bool now) {
+    if (cache_path_.empty() || !cache_dirty_) return;
+    if (!now && Clock::now() - cache_saved_ < std::chrono::seconds(5)) return;
+    cache_saved_ = Clock::now();
+    cache_dirty_ = false;
+    std::size_t size = 0;
+    if (api_.vkGetPipelineCacheData(dev_, cache_, &size, nullptr) != VK_SUCCESS || size == 0) return;
+    std::vector<char> data(size);
+    if (api_.vkGetPipelineCacheData(dev_, cache_, &size, data.data()) != VK_SUCCESS) return;
+    const std::string temp = cache_path_ + ".tmp";
+    if (std::FILE *f = std::fopen(temp.c_str(), "wb")) {
+        const bool ok = std::fwrite(data.data(), 1, size, f) == size;
+        if (std::fclose(f) == 0 && ok) std::rename(temp.c_str(), cache_path_.c_str());
+    }
 }
 
 VkDescriptorSet VulkanBackend::descriptor_for(VkImageView view, VkSampler sampler) {
@@ -1402,6 +1449,7 @@ void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
 
 void VulkanBackend::finish_flip() {
     ++frame_;
+    save_pipeline_cache(false);
     // Textures unused for 600 flips are dropped, every 256 flips.
     if ((frame_ & 255u) == 0) {
         for (auto i = textures_.begin(); i != textures_.end();) {
