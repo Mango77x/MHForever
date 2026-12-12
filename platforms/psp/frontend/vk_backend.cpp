@@ -241,7 +241,7 @@ private:
         std::uint32_t address{}, stride{}, width{}, height{}, format{};
         Image color, depth;
         VkFramebuffer framebuffer{};
-        std::uint64_t last_draw{}, last_use{};
+        std::uint64_t last_draw{}, last_use{}, copied{};
         bool cannot_grow{}; // it could not be made taller: drawn into at the height it has
         [[nodiscard]] std::uint32_t bytes_per_pixel() const { return format == 3 ? 4u : 2u; }
         [[nodiscard]] std::uint32_t end() const { return address + stride * height * bytes_per_pixel(); }
@@ -302,6 +302,7 @@ private:
     void upload_rect(Target &rt, std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h);
     void copy_to_ram(Target &from, std::uint32_t src, std::uint32_t sx, std::uint32_t sy, std::uint32_t dst,
                      std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy, std::uint32_t width, std::uint32_t height);
+    void copy_shown_to_vram(Target *shown);
     void show(const Image *picture, float uv_max_x, float uv_max_y);
     void dump(const Image &picture, std::uint32_t w, std::uint32_t h);
     void read_back();
@@ -341,7 +342,13 @@ private:
     std::unordered_map<std::uint64_t, CachedTexture> textures_;
     static constexpr std::size_t kPalettesKept = 16;
     std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> palettes_; // keep_palette: a texture's keys, one a palette
-    Image fallback_texture_, copy_image_, upload_image_, display_image_;
+    Image fallback_texture_, copy_image_, upload_image_, display_image_, readback_image_;
+    Buffer readback_buffer_;
+    struct PendingReadback {
+        bool active{};
+        std::uint64_t serial{};
+        std::uint32_t address{}, stride{}, format{}, width{}, height{};
+    } pending_readback_;
 
     // the batch being gathered
     std::vector<GpuVertex> batch_;
@@ -543,11 +550,16 @@ bool VulkanBackend::init() {
     }
     if (!create_pipelines()) return false;
     if (!begin_frame()) return false;
-    // A white texel for draws whose texture cannot be had.
+    // A white texel for draws whose texture cannot be had, and the screen copy's images.
     const VkImageUsageFlags sampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (!create_image(1, 1, kColorFormat, sampled, VK_IMAGE_ASPECT_COLOR_BIT, fallback_texture_)) return false;
+    if (!create_image(1, 1, kColorFormat, sampled, VK_IMAGE_ASPECT_COLOR_BIT, fallback_texture_) ||
+        !create_image(480, 272, kColorFormat, sampled, VK_IMAGE_ASPECT_COLOR_BIT, readback_image_) ||
+        !create_buffer(480u * 272u * 4u, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, readback_buffer_)) {
+        return false;
+    }
     Frame &f = frames_[static_cast<std::size_t>(current_frame_)];
     initialize_layout(f.main, fallback_texture_.image, VK_IMAGE_ASPECT_COLOR_BIT);
+    initialize_layout(f.main, readback_image_.image, VK_IMAGE_ASPECT_COLOR_BIT);
     VkClearColorValue white{{1.0f, 1.0f, 1.0f, 1.0f}};
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     api_.vkCmdClearColorImage(f.main, fallback_texture_.image, VK_IMAGE_LAYOUT_GENERAL, &white, 1, &range);
@@ -578,7 +590,10 @@ VulkanBackend::~VulkanBackend() {
         if (f.acquired != VK_NULL_HANDLE) api_.vkDestroySemaphore(dev_, f.acquired, nullptr);
     }
     for (auto &[key, t] : textures_) destroy_image(t.image);
-    for (Image *i : {&fallback_texture_, &copy_image_, &upload_image_, &display_image_}) destroy_image(*i);
+    for (Image *i : {&fallback_texture_, &copy_image_, &upload_image_, &display_image_, &readback_image_}) {
+        destroy_image(*i);
+    }
+    destroy_buffer(readback_buffer_);
     for (auto &[key, p] : pipelines_) api_.vkDestroyPipeline(dev_, p, nullptr);
     for (VkSampler s : samplers_) {
         if (s != VK_NULL_HANDLE) api_.vkDestroySampler(dev_, s, nullptr);
@@ -1614,8 +1629,58 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
         dump(*picture, static_cast<std::uint32_t>(std::lround(uv_max[0] * static_cast<float>(picture->width))),
              static_cast<std::uint32_t>(std::lround(uv_max[1] * static_cast<float>(picture->height))));
     }
+    copy_shown_to_vram(drawn);
     show(picture, uv_max[0], uv_max[1]);
     finish_flip();
+}
+
+// Some games read the picture on screen with the CPU (Freedom Unite's quest rewards use the last hunting picture). The
+// picture shown is copied back into its framebuffer at 480x272, read once the GPU is done with it, so drawing never
+// waits; each framebuffer every fourth flip at most (as the OpenGL renderer does).
+void VulkanBackend::copy_shown_to_vram(Target *shown) {
+    constexpr std::uint32_t kWidth = 480, kHeight = 272;
+    if (pending_readback_.active) {
+        bool done = false;
+        for (const Frame &f : frames_) {
+            if (f.serial == pending_readback_.serial) done = !f.submitted || api_.vkGetFenceStatus(dev_, f.fence) == VK_SUCCESS;
+        }
+        if (serial_ > pending_readback_.serial + kFrames) done = true; // its frame has been reused: long done
+        if (!done) return;
+        const PendingReadback p = pending_readback_;
+        pending_readback_.active = false;
+        const std::uint8_t *rgba = readback_buffer_.mapped;
+        const std::uint32_t bpp = p.format == 3 ? 4u : 2u;
+        for (std::uint32_t y = 0; y < p.height; ++y) {
+            std::uint8_t *row = memory_.raw_pointer(0x04000000u + p.address + y * p.stride * bpp, p.width * bpp);
+            if (row == nullptr) continue;
+            const std::uint8_t *line = rgba + static_cast<std::size_t>(y) * p.width * 4u;
+            if (p.format == 3) {
+                std::memcpy(row, line, p.width * 4u);
+                continue;
+            }
+            for (std::uint32_t x = 0; x < p.width; ++x) pack_pixel(line + x * 4u, p.format, row + x * bpp);
+        }
+    }
+    if (shown == nullptr || (shown->copied != 0 && frame_ + 1 - shown->copied < 4)) return;
+    shown->copied = frame_ + 1;
+    const std::uint32_t width = std::min(kWidth, shown->width), height = std::min(kHeight, shown->height);
+    const std::int32_t s = scale_;
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.dstSubresource = blit.srcSubresource;
+    blit.srcOffsets[1] = {static_cast<std::int32_t>(width) * s, static_cast<std::int32_t>(height) * s, 1};
+    blit.dstOffsets[1] = {static_cast<std::int32_t>(width), static_cast<std::int32_t>(height), 1};
+    api_.vkCmdBlitImage(cmd, shown->color.image, VK_IMAGE_LAYOUT_GENERAL, readback_image_.image, VK_IMAGE_LAYOUT_GENERAL, 1,
+                        &blit, VK_FILTER_LINEAR);
+    barrier(cmd);
+    VkBufferImageCopy copy{};
+    copy.bufferRowLength = width;
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageExtent = {width, height, 1};
+    api_.vkCmdCopyImageToBuffer(cmd, readback_image_.image, VK_IMAGE_LAYOUT_GENERAL, readback_buffer_.buffer, 1, &copy);
+    barrier(cmd);
+    pending_readback_ = {true, serial_ + 1, shown->address, shown->stride, shown->format, width, height};
 }
 
 // Debugging: MHF_VK_DUMP=<folder> writes every MHF_VK_DUMP_EVERY-th picture shown (default 60) as vk_<n>.ppm, at the
