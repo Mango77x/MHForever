@@ -244,6 +244,7 @@ private:
         std::uint64_t last_draw{}, last_use{};
         bool cannot_grow{}; // it could not be made taller: drawn into at the height it has
         [[nodiscard]] std::uint32_t bytes_per_pixel() const { return format == 3 ? 4u : 2u; }
+        [[nodiscard]] std::uint32_t end() const { return address + stride * height * bytes_per_pixel(); }
     };
     struct CachedTexture {
         Image image;
@@ -289,7 +290,9 @@ private:
     Target &target_for(std::uint32_t address, std::uint32_t stride, std::uint32_t format, std::uint32_t needed_height);
     bool allocate_target(Target &rt, std::uint32_t height);
     void destroy_target(Target &rt);
+    Target *find_target(std::uint32_t vram_offset, bool drawn_only);
     VkImageView texture_for(const gpu::Ge &ge, float uv_xform[4]);
+    const Image *copy_of(Target &rt);
 
     void prepare(const gpu::Ge &ge);
     void apply_state(const gpu::Ge &ge);
@@ -335,7 +338,7 @@ private:
     std::unordered_map<std::uint64_t, CachedTexture> textures_;
     static constexpr std::size_t kPalettesKept = 16;
     std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> palettes_; // keep_palette: a texture's keys, one a palette
-    Image fallback_texture_, display_image_;
+    Image fallback_texture_, copy_image_, display_image_;
 
     // the batch being gathered
     std::vector<GpuVertex> batch_;
@@ -572,7 +575,7 @@ VulkanBackend::~VulkanBackend() {
         if (f.acquired != VK_NULL_HANDLE) api_.vkDestroySemaphore(dev_, f.acquired, nullptr);
     }
     for (auto &[key, t] : textures_) destroy_image(t.image);
-    for (Image *i : {&fallback_texture_, &display_image_}) destroy_image(*i);
+    for (Image *i : {&fallback_texture_, &copy_image_, &display_image_}) destroy_image(*i);
     for (auto &[key, p] : pipelines_) api_.vkDestroyPipeline(dev_, p, nullptr);
     for (VkSampler s : samplers_) {
         if (s != VK_NULL_HANDLE) api_.vkDestroySampler(dev_, s, nullptr);
@@ -1047,6 +1050,39 @@ VulkanBackend::Target &VulkanBackend::target_for(std::uint32_t address, std::uin
     return it->second;
 }
 
+VulkanBackend::Target *VulkanBackend::find_target(std::uint32_t vram_offset, bool drawn_only) {
+    Target *best = nullptr;
+    for (auto &[address, rt] : targets_) {
+        if (vram_offset >= rt.address && vram_offset < rt.end() && (!drawn_only || rt.last_draw != 0)) {
+            if (best == nullptr || rt.last_draw > best->last_draw) best = &rt;
+        }
+    }
+    return best;
+}
+
+// A copy of a whole target (for a draw that samples the target it draws into, or a copy within one target).
+const VulkanBackend::Image *VulkanBackend::copy_of(Target &rt) {
+    draw_batch();
+    end_pass();
+    if (copy_image_.width != rt.color.width || copy_image_.height != rt.color.height) {
+        discard_image(copy_image_);
+        if (!create_image(rt.color.width, rt.color.height, kColorFormat,
+                          VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                          VK_IMAGE_ASPECT_COLOR_BIT, copy_image_)) {
+            return nullptr;
+        }
+        initialize_layout(frames_[static_cast<std::size_t>(current_frame_)].main, copy_image_.image, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    VkImageCopy copy{};
+    copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.dstSubresource = copy.srcSubresource;
+    copy.extent = {rt.color.width, rt.color.height, 1};
+    api_.vkCmdCopyImage(cmd, rt.color.image, VK_IMAGE_LAYOUT_GENERAL, copy_image_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    barrier(cmd);
+    return &copy_image_;
+}
+
 // ---------------------------------------------------------------- textures
 
 VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
@@ -1058,6 +1094,23 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     uv_xform[2] = 0.0f;
     uv_xform[3] = 0.0f;
     const bool indexed = info.format >= 4 && info.format <= 7;
+    // A texture inside a framebuffer the GE has drawn: sample the render target itself.
+    if ((info.address & 0x0F000000u) == 0x04000000u && !indexed) {
+        if (Target *rt = find_target(info.address & 0x001FFFFFu, true)) {
+            const std::uint32_t offset_pixels = ((info.address & 0x001FFFFFu) - rt->address) / rt->bytes_per_pixel();
+            const float ox = static_cast<float>(offset_pixels % rt->stride), oy = static_cast<float>(offset_pixels / rt->stride);
+            uv_xform[0] = tex_width_ / static_cast<float>(rt->width);
+            uv_xform[1] = tex_height_ / static_cast<float>(rt->height);
+            uv_xform[2] = ox / static_cast<float>(rt->width);
+            uv_xform[3] = oy / static_cast<float>(rt->height);
+            if (rt != current_) {
+                if (open_target_ == rt) end_pass();
+                return rt->color.view;
+            }
+            const Image *copy = copy_of(*rt); // reading the target being drawn: sample a copy
+            return copy != nullptr ? copy->view : fallback_texture_.view;
+        }
+    }
     // Decoded textures, cached by parameters and checked against their content once per frame.
     std::uint64_t key = info.address;
     key = key * 1315423911u ^ (static_cast<std::uint64_t>(info.format) << 40u) ^ (static_cast<std::uint64_t>(info.width) << 20u) ^
