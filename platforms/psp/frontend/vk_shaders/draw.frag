@@ -1,5 +1,5 @@
 #version 450
-// The GE's texture function and fog (vk_backend.cpp), as kDrawFragment (gl_shaders.hpp) has them.
+// The GE's texture function, fog and depth range (vk_backend.cpp), as kDrawFragment (gl_shaders.hpp) has them.
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in vec4 v_color;
 layout(location = 2) in vec3 v_spec;
@@ -7,7 +7,8 @@ layout(location = 3) in float v_fog;
 layout(set = 0, binding = 0) uniform sampler2D u_tex;
 layout(push_constant) uniform Draw {
     vec4 uv_xform;
-    vec4 target;
+    vec2 target;
+    vec2 zrange;
     vec4 env;
     vec4 fog_color;
     ivec4 tex;
@@ -30,6 +31,10 @@ void main() {
         }
         c.rgb = min(c.rgb + v_spec, vec3(1.0));
         if (p.misc.y != 0) c.rgb = mix(p.fog_color.rgb, c.rgb, clamp(v_fog, 0.0, 1.0));
+        if (p.misc.z != 0) {
+            float z = gl_FragCoord.z * 65535.0;
+            if (z < p.zrange.x || z > p.zrange.y + 0.5) discard;
+        }
     }
     o_color = clamp(c, 0.0, 1.0);
 }

@@ -8,11 +8,12 @@ layout(location = 3) in vec4 a_spec;
 layout(location = 4) in float a_fog;
 layout(push_constant) uniform Draw {
     vec4 uv_xform; // scale.xy, offset.zw
-    vec4 target;   // render target size in PSP pixels (xy)
+    vec2 target;   // render target size in PSP pixels
+    vec2 zrange;
     vec4 env;
     vec4 fog_color;
     ivec4 tex;     // enable, function, rgba, doubled
-    ivec4 misc;    // clear, fog
+    ivec4 misc;    // clear, fog, zrange
 } p;
 layout(location = 0) out vec2 v_uv;
 layout(location = 1) out vec4 v_color;
@@ -20,7 +21,7 @@ layout(location = 2) out vec3 v_spec;
 layout(location = 3) out float v_fog;
 void main() {
     float w = 1.0 / a_pos.w;
-    vec2 ndc = a_pos.xy / p.target.xy * 2.0 - 1.0;
+    vec2 ndc = a_pos.xy / p.target * 2.0 - 1.0;
     float z = clamp(a_pos.z / 65535.0, 0.0, 1.0);
     gl_Position = vec4(ndc * w, z * w, w);
     v_uv = a_uv * p.uv_xform.xy + p.uv_xform.zw;
