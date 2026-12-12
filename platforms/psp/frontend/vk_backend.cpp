@@ -27,21 +27,21 @@ namespace {
 // GE registers used here (see platforms/psp/gpu/ge.cpp).
 enum Reg : std::uint32_t {
     kVertexType = 0x12, kTextureMapEnable = 0x1E, kFogEnable = 0x1F, kAlphaBlendEnable = 0x21,
-    kZTestEnable = 0x23, kStencilTestEnable = 0x24, kShadeMode = 0x50,
+    kAlphaTestEnable = 0x22, kZTestEnable = 0x23, kStencilTestEnable = 0x24, kShadeMode = 0x50,
     kFramebufPtr = 0x9C, kFramebufWidth = 0x9D, kTexAddr0 = 0xA0, kTexBufWidth0 = 0xA8, kClutAddr = 0xB0,
     kClutAddrUpper = 0xB1, kTexSize0 = 0xB8, kTexMode = 0xC2, kTexFormat = 0xC3, kClutFormat = 0xC5,
     kTexFilter = 0xC6, kTexWrap = 0xC7, kTexFunc = 0xC9, kTexEnvColor = 0xCA, kFogColor = 0xCF,
-    kFramebufPixFormat = 0xD2, kClearMode = 0xD3, kScissor2 = 0xD5, kMinZ = 0xD6, kMaxZ = 0xD7,
-    kZTest = 0xDE, kBlendMode = 0xDF, kBlendFixedA = 0xE0, kBlendFixedB = 0xE1,
+    kFramebufPixFormat = 0xD2, kClearMode = 0xD3, kScissor1 = 0xD4, kScissor2 = 0xD5, kMinZ = 0xD6, kMaxZ = 0xD7,
+    kAlphaTest = 0xDB, kZTest = 0xDE, kBlendMode = 0xDF, kBlendFixedA = 0xE0, kBlendFixedB = 0xE1,
     kZWriteDisable = 0xE7, kMaskRgb = 0xE8, kMaskAlpha = 0xE9,
 };
 
 // The registers that change how a primitive is drawn; a draw with the same values joins the batch before it.
-constexpr std::array<std::uint32_t, 33> kStateRegs = {
-    kVertexType, kTextureMapEnable, kFogEnable, kAlphaBlendEnable, kZTestEnable,
+constexpr std::array<std::uint32_t, 36> kStateRegs = {
+    kVertexType, kTextureMapEnable, kFogEnable, kAlphaBlendEnable, kAlphaTestEnable, kZTestEnable,
     kStencilTestEnable, kShadeMode, kFramebufPtr, kFramebufWidth, kTexAddr0, kTexBufWidth0, kClutAddr,
     kClutAddrUpper, kTexSize0, kTexMode, kTexFormat, kClutFormat, kTexFilter, kTexWrap, kTexFunc, kTexEnvColor,
-    kFogColor, kFramebufPixFormat, kClearMode, kScissor2, kMinZ, kMaxZ, kZTest, kBlendMode,
+    kFogColor, kFramebufPixFormat, kClearMode, kScissor1, kScissor2, kMinZ, kMaxZ, kAlphaTest, kZTest, kBlendMode,
     kBlendFixedA, kBlendFixedB, kZWriteDisable, kMaskRgb,
 };
 using DrawKey = std::array<std::uint32_t, kStateRegs.size() + 2>;
@@ -68,9 +68,10 @@ struct DrawConstants {
     float env[4];
     float fog_color[4];
     std::int32_t tex[4];   // enable, function, rgba, doubled
-    std::int32_t misc[4];  // clear, fog, zrange
+    std::int32_t misc[4];  // clear, fog, zrange, alpha function
+    std::int32_t alpha[4]; // reference, mask
 };
-static_assert(sizeof(DrawConstants) == 96);
+static_assert(sizeof(DrawConstants) == 112);
 
 std::uint8_t to_byte(float v) { return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 255.0f) + 0.5f); }
 
@@ -256,6 +257,7 @@ private:
         bool through{};
         PipelineKey pipeline;
         float blend_constant[4]{};
+        VkRect2D scissor{};
         DrawConstants constants{};
         std::uint32_t sampler{};
     };
@@ -1062,7 +1064,8 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     const std::uint32_t fb = R(kFramebufPtr) & 0x1FFFF0u;
     const std::uint32_t stride = R(kFramebufWidth) & 0x7FCu;
     const std::uint32_t format = R(kFramebufPixFormat) & 3u;
-    const std::uint32_t sy2 = (R(kScissor2) >> 10u) & 0x3FFu; // the scissor's bottom: how high the target must be
+    const std::uint32_t sx1 = R(kScissor1) & 0x3FFu, sy1 = (R(kScissor1) >> 10u) & 0x3FFu;
+    const std::uint32_t sx2 = R(kScissor2) & 0x3FFu, sy2 = (R(kScissor2) >> 10u) & 0x3FFu;
     Target &rt = target_for(fb, stride == 0 ? 512u : stride, format, sy2 + 1u);
     current_ = &rt;
     rt.last_draw = frame_;
@@ -1088,6 +1091,15 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     }
     s.textured = textured;
 
+    // Scissor, in the target's pixels at the internal resolution.
+    const std::uint32_t sc = static_cast<std::uint32_t>(scale_);
+    const std::uint32_t x2 = std::min(sx2, rt.width - 1u), y2 = std::min(sy2, rt.height - 1u);
+    if (sx1 > x2 || sy1 > y2) {
+        s.scissor = {{0, 0}, {0, 0}};
+    } else {
+        s.scissor = {{static_cast<std::int32_t>(sx1 * sc), static_cast<std::int32_t>(sy1 * sc)},
+                     {(x2 - sx1 + 1u) * sc, (y2 - sy1 + 1u) * sc}};
+    }
     k.target[0] = static_cast<float>(rt.width);
     k.target[1] = static_cast<float>(rt.height);
     k.misc[0] = clear ? 1 : 0;
@@ -1102,6 +1114,7 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
         p.depth_test = 1;
         p.depth_compare = 1; // always
         p.depth_write = depth ? 1 : 0;
+        k.misc[3] = 1;
         setup_ = s;
         return;
     }
@@ -1112,6 +1125,14 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     unpack_rgb(R(kTexEnvColor), k.env);
     k.misc[1] = !through_ && (R(kFogEnable) & 1u) != 0 ? 1 : 0;
     unpack_rgb(R(kFogColor), k.fog_color);
+    if ((R(kAlphaTestEnable) & 1u) != 0) {
+        const std::uint32_t at = R(kAlphaTest);
+        k.misc[3] = static_cast<std::int32_t>(at & 7u);
+        k.alpha[0] = static_cast<std::int32_t>((at >> 8u) & 0xFFu);
+        k.alpha[1] = static_cast<std::int32_t>((at >> 16u) & 0xFFu);
+    } else {
+        k.misc[3] = 1;
+    }
     const std::uint32_t minz = R(kMinZ) & 0xFFFFu, maxz = R(kMaxZ) & 0xFFFFu;
     k.misc[2] = !through_ && maxz != 0 && (minz != 0 || maxz != 0xFFFFu) ? 1 : 0;
     k.zrange[0] = static_cast<float>(minz);
@@ -1184,7 +1205,9 @@ void VulkanBackend::draw_batch() {
     api_.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     const VkViewport viewport{0.0f, 0.0f, static_cast<float>(rt.color.width), static_cast<float>(rt.color.height), 0.0f, 1.0f};
     api_.vkCmdSetViewport(cmd, 0, 1, &viewport);
-    const VkRect2D scissor{{0, 0}, {rt.color.width, rt.color.height}}; // the GE's scissor is not applied yet
+    VkRect2D scissor = setup_.scissor;
+    scissor.extent.width = std::min<std::uint32_t>(scissor.extent.width, rt.color.width - std::min<std::uint32_t>(rt.color.width, scissor.offset.x));
+    scissor.extent.height = std::min<std::uint32_t>(scissor.extent.height, rt.color.height - std::min<std::uint32_t>(rt.color.height, scissor.offset.y));
     api_.vkCmdSetScissor(cmd, 0, 1, &scissor);
     api_.vkCmdSetBlendConstants(cmd, setup_.blend_constant);
     api_.vkCmdPushConstants(cmd, draw_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,

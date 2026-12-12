@@ -13,7 +13,8 @@ layout(push_constant) uniform Draw {
     vec4 env;
     vec4 fog_color;
     ivec4 tex;     // enable, function, rgba, doubled
-    ivec4 misc;    // clear, fog, zrange
+    ivec4 misc;    // clear, fog, zrange, alpha function
+    ivec4 alpha;   // reference, mask
 } p;
 layout(location = 0) out vec2 v_uv;
 layout(location = 1) out vec4 v_color;
