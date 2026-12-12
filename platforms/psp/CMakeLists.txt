@@ -53,7 +53,7 @@ if(MHF_WITH_SDL)
     if(MHF_VULKAN)
         include(${PROJECT_SOURCE_DIR}/cmake/vulkan_headers.cmake)
         if(TARGET mhf_vulkan_headers)
-            set(_mhf_frontend_vk frontend/vk_context.cpp frontend/vk_present.cpp)
+            set(_mhf_frontend_vk frontend/vk_backend.cpp frontend/vk_context.cpp frontend/vk_present.cpp)
         endif()
     endif()
     add_library(mhf_psp_frontend STATIC frontend/psp_frontend.cpp frontend/gl_backend.cpp frontend/dialog_overlay.cpp
