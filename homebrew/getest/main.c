@@ -20,6 +20,9 @@ static unsigned int __attribute__((aligned(16))) palette_a[16], palette_b[16];
 static unsigned short __attribute__((aligned(16))) palette_565[32];
 // What block transfers copy out of 16-bit framebuffers into RAM.
 static unsigned short __attribute__((aligned(16))) copied_565[16 * 8], copied_4444[16 * 8];
+// What block transfers copy out of framebuffers into RAM in the same list as they are drawn.
+static unsigned int __attribute__((aligned(16))) copied_8888[8 * 8];
+static unsigned short __attribute__((aligned(16))) copied_5551[8 * 8];
 static int passed, failed;
 
 #define VRAM ((volatile unsigned int *)0x44000000)
@@ -203,6 +206,50 @@ int main(void) {
     sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, sc);
     scissor(0, 0, 479, 271);
 
+    // Render to texture: four 8x8 squares drawn into a framebuffer off screen (8888 at 0x170000, 64 pixels a row), which
+    // is then the texture of a sprite on screen, each texel 2x2 pixels.
+    sceGuDrawBufferList(GU_PSM_8888, (void *)0x170000, 64);
+    scissor(0, 0, 63, 15);
+    struct ColorVertex *r = sceGuGetMemory(8 * sizeof(struct ColorVertex));
+    r[0] = (struct ColorVertex){0xFF0000FF, 0, 0, 0};
+    r[1] = (struct ColorVertex){0xFF0000FF, 8, 8, 0};
+    r[2] = (struct ColorVertex){0xFF00FF00, 8, 0, 0};
+    r[3] = (struct ColorVertex){0xFF00FF00, 16, 8, 0};
+    r[4] = (struct ColorVertex){0xFFFF0000, 0, 8, 0};
+    r[5] = (struct ColorVertex){0xFFFF0000, 8, 16, 0};
+    r[6] = (struct ColorVertex){0xFFFFFFFF, 8, 8, 0};
+    r[7] = (struct ColorVertex){0xFFFFFFFF, 16, 16, 0};
+    sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 8, 0, r);
+    sceGuDrawBufferList(GU_PSM_8888, (void *)0, 512);
+    scissor(0, 0, 479, 271);
+    sceGuTexFlush();
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexImage(0, 16, 16, 64, (void *)0x04170000);
+    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    struct TexVertex *rt = sceGuGetMemory(2 * sizeof(struct TexVertex));
+    rt[0] = (struct TexVertex){0, 0, 360, 230, 0};
+    rt[1] = (struct TexVertex){16, 16, 392, 262, 0};
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, rt);
+    sceGuDisable(GU_TEXTURE_2D);
+
+    // Block transfers into RAM in the same list as the drawing they copy (a renderer that keeps the picture on the GPU
+    // must bring it back for them): the red sprite at (10,10) in 8888, and blue drawn into a 5551 framebuffer off screen
+    // (0x168000, 64 pixels a row).
+    sceGuCopyImage(GU_PSM_8888, 10, 10, 8, 8, 512, (void *)0x44000000, 0, 0, 8, copied_8888);
+    sceGuTexSync();
+    sceGuDrawBufferList(GU_PSM_5551, (void *)0x168000, 64);
+    scissor(0, 0, 63, 15);
+    struct ColorVertex *b5 = sceGuGetMemory(2 * sizeof(struct ColorVertex));
+    b5[0] = (struct ColorVertex){0xFFFF0000, 0, 0, 0};
+    b5[1] = (struct ColorVertex){0xFFFF0000, 8, 8, 0};
+    sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, b5);
+    sceGuCopyImage(GU_PSM_5551, 0, 0, 8, 8, 64, (void *)0x44168000, 0, 0, 8, copied_5551);
+    sceGuTexSync();
+    sceGuDrawBufferList(GU_PSM_8888, (void *)0, 512);
+    scissor(0, 0, 479, 271);
+
     // A transformed, perspective-projected triangle in front of the camera, centered on screen.
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
@@ -234,6 +281,14 @@ int main(void) {
     sceGuSync(0, 0);
     sceKernelDcacheWritebackInvalidateAll();
 
+    // The framebuffer drawn to is shown before its pixels are read: a renderer that keeps the picture on the GPU copies
+    // the picture shown back into it, as games that read the screen need, a few frames later. Shown until its last
+    // pixel (the clear color) is there, at most 300 frames.
+    for (int i = 0; i < 300 && (i < 8 || (PIXEL(479, 271) & 0x00FFFFFFu) == 0); ++i) {
+        sceDisplaySetFrameBuf((void *)0x44000000, 512, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
+        sceDisplayWaitVblankStart();
+    }
+
     check_pixel("clear color", 300, 150, 0xFF402010, 0);
     check_pixel("sprite", 20, 20, 0xFF0000FF, 0);
     check_pixel("sprite edge excluded", 50, 20, 0xFF402010, 0);
@@ -263,6 +318,12 @@ int main(void) {
     check_pixel("scissor right", 320, 240, 0xFF402010, 0);
     check_pixel("scissor left", 299, 240, 0xFF402010, 0);
     check_pixel("scissor below", 310, 250, 0xFF402010, 0);
+    check_pixel("render to texture", 364, 234, 0xFF0000FF, 0);
+    check_pixel("render to texture 1,0", 380, 234, 0xFF00FF00, 0);
+    check_pixel("render to texture 0,1", 364, 250, 0xFFFF0000, 0);
+    check_pixel("render to texture 1,1", 380, 250, 0xFFFFFFFF, 0);
+    check_value("copy to RAM 8888", 3 * 8 + 3, copied_8888[3 * 8 + 3], 0xFF0000FF, 0x00FFFFFF);
+    check_value("copy to RAM 5551", 3 * 8 + 3, copied_5551[3 * 8 + 3], 0x7C00, 0x7FFF); // B in bits 10-14
     // 565: R in bits 0-4, G 5-10, B 11-15. 4444: R G B A a nibble each from the bottom; A (stencil) is not compared.
     check_value("framebuffer 565", 3 * 16 + 3, copied_565[3 * 16 + 3], 0x001F, 0xFFFF);
     check_value("framebuffer 565", 3 * 16 + 12, copied_565[3 * 16 + 12], 0x07E0, 0xFFFF);
