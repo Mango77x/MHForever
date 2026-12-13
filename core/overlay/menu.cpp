@@ -415,6 +415,17 @@ Menu::Event Menu::scroll(int direction, int row, const MenuLayout &layout) {
     return {};
 }
 
+bool Menu::drag_rows(float distance, const MenuLayout &layout) {
+    const float to = std::clamp(layout.scroll - distance, 0.0f, layout.max_scroll);
+    const bool moved = to != layout.scroll;
+    if (moved || view_.follow) {
+        view_.scroll = to;
+        view_.follow = false;
+        view_.version = ++version_;
+    }
+    return moved;
+}
+
 // ---------------------------------------------------------------- drawing
 
 namespace {

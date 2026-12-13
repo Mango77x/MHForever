@@ -154,6 +154,7 @@ export interface State {
   savesFolder: string; // where the saves are kept (Settings > Storage)
   savesFolderCustom: boolean; // the player chose it; false: the default one
   texturePackInstalled: boolean; // the shown copy's texture pack is MHForever's copy of it (removing it deletes it)
+  texturePackMissing?: boolean; // its folder is gone
   fdxData?: boolean; // the shown copy's saves hold Freedom DX's FDXDAT folder
 }
 
@@ -327,7 +328,7 @@ type Native = {
   // Texture packs: 'review' asks for a folder and reviews the pack in it, 'use' uses it where it is, 'copy' copies it
   // into MHForever's folder (events: texturePackProgress, then texturePackDone or texturePackFailed), 'cancel' stops the
   // copy, 'on'/'off' switch it, 'none' forgets it (deleting MHForever's copy).
-  mhf_texturePack(mode: 'review' | 'use' | 'copy' | 'cancel' | 'on' | 'off' | 'none'): Promise<{ picked?: boolean; review?: PackReview; error?: string; state: State }>;
+  mhf_texturePack(mode: 'review' | 'use' | 'copy' | 'cancel' | 'on' | 'off' | 'none'): Promise<{ picked?: boolean; copying?: boolean; review?: PackReview; error?: string; state: State }>;
   // Text font: 'choose' asks for a font file and uses it for the chosen copy, 'default' goes back to the default font.
   mhf_textFont(mode: 'choose' | 'default'): Promise<{ picked?: boolean; error?: string; state: State }>;
   // Freedom DX: asks for the FDXDAT folder of the player's download and copies it into the copy's saves.

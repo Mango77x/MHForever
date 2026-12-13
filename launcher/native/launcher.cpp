@@ -25,9 +25,11 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <utility>
 
 namespace mhf::launcher {
@@ -647,6 +649,9 @@ Json Launcher::review_texture_pack(const std::string &disc_id, const fs::path &c
 
 bool Launcher::set_texture_pack(const std::string &disc_id, const fs::path &folder) {
     if (disc_id.empty()) return false;
+    // Reviewed first: it looks at every file of the pack, which takes a while on a phone.
+    const Json review = folder.empty() ? Json() : review_texture_pack(disc_id, folder);
+    if (!folder.empty() && !review["ok"].as_bool()) return false;
     std::lock_guard lock(mutex_);
     std::error_code ec;
     Json &own = own_settings(data_, disc_id);
@@ -660,8 +665,6 @@ bool Launcher::set_texture_pack(const std::string &disc_id, const fs::path &fold
         save();
         return true;
     }
-    const Json review = review_texture_pack(disc_id, folder);
-    if (!review["ok"].as_bool()) return false;
     own["texturePack"] = review["folder"].as_string();
     own["texturePackSummary"] = std::to_string(static_cast<long long>(review["keys"].as_number())) + " textures (" + review["ini"].as_string() + ")";
     own["texturePackEnabled"] = true;
@@ -775,23 +778,49 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const fs::path &
         error = "No texture pack in that folder.";
         return false;
     }
-    // What to copy, and whether it fits (with 64 MB to spare).
-    std::vector<std::pair<fs::path, std::uintmax_t>> files;
-    std::uintmax_t total = 0;
+    std::vector<PackFile> files;
+    std::vector<fs::path> from;
     for (auto it = fs::recursive_directory_iterator(pack, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
-        const std::string name = platform::to_utf8(it->path().filename());
-        if (!name.empty() && name.front() == '.') continue; // .DS_Store and the like
-        const std::uintmax_t size = it->file_size(ec);
-        files.emplace_back(it->path(), size);
-        total += size;
+        files.push_back({platform::to_utf8(fs::path(it->path().lexically_relative(pack).generic_u8string())), it->file_size(ec)});
+        from.push_back(it->path());
     }
     if (ec) {
         error = "Cannot read the pack's folder: " + ec.message();
         return false;
     }
+    return install_texture_pack(disc_id, files, [&from](std::size_t file, const fs::path &to, std::string &why) {
+        std::error_code copy_ec;
+        if (fs::copy_file(from[file], to, fs::copy_options::overwrite_existing, copy_ec)) return true;
+        why = copy_ec.message();
+        return false;
+    }, 1, progress, error);
+}
+
+bool Launcher::install_texture_pack(const std::string &disc_id, const std::vector<PackFile> &files, const PackCopy &copy, unsigned threads,
+                                    const std::function<bool(double, const std::string &)> &progress, std::string &error) {
+    std::error_code ec;
+    // What to copy, the ini files first, and whether it fits (with 64 MB to spare).
+    std::vector<std::size_t> inis, images;
+    std::uintmax_t total = 0;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        const std::string &path = files[i].path;
+        const std::size_t slash = path.rfind('/');
+        if (path.empty() || path.substr(slash == std::string::npos ? 0 : slash + 1).starts_with('.')) continue; // .DS_Store and the like
+        const fs::path parts = platform::from_utf8(path);
+        if (parts.is_absolute() || std::find(parts.begin(), parts.end(), fs::path("..")) != parts.end()) continue; // stays in the pack
+        (slash == std::string::npos && (path.ends_with(".ini") || path.ends_with(".INI")) ? inis : images).push_back(i);
+        total += files[i].size;
+    }
+    if (disc_id.empty() || inis.empty()) {
+        error = "No texture pack in that folder.";
+        return false;
+    }
     const fs::path textures = data_dir_ / "textures";
     fs::create_directories(textures, ec);
+    for (const auto &e : fs::directory_iterator(textures, ec)) { // copies that were cut short
+        if (platform::to_utf8(e.path().filename()).starts_with(".incomplete-")) fs::remove_all(e.path(), ec);
+    }
     const fs::space_info space = fs::space(textures, ec);
     if (!ec && space.available < total + (std::uintmax_t(64) << 20)) {
         error = "Not enough free space: the pack needs " + std::to_string(total >> 20) + " MB.";
@@ -802,31 +831,62 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const fs::path &
     std::strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
     const fs::path incomplete = textures / (std::string(".incomplete-") + disc_id + "-" + stamp);
     std::uintmax_t done = 0;
-    for (const auto &[file, size] : files) {
-        const fs::path to = incomplete / fs::relative(file, pack, ec);
-        fs::create_directories(to.parent_path(), ec);
-        if (ec || !fs::copy_file(file, to, fs::copy_options::overwrite_existing, ec)) {
-            error = "Copying " + platform::to_utf8(file.filename()) + " failed: " + ec.message();
-            fs::remove_all(incomplete, ec);
-            return false;
-        }
-        done += size;
-        if (!progress(total != 0 ? static_cast<double>(done) / static_cast<double>(total) : 1.0, platform::to_utf8(file.filename()))) {
-            fs::remove_all(incomplete, ec);
-            error = "Cancelled";
-            return false;
-        }
-    }
+    const auto copy_files = [&](const std::vector<std::size_t> &list, unsigned workers) {
+        std::mutex mutex;
+        std::size_t next = 0;
+        bool ok = true;
+        const auto work = [&] {
+            std::unique_lock lock(mutex);
+            while (ok && next < list.size()) {
+                const PackFile &file = files[list[next]];
+                const std::size_t index = list[next++];
+                lock.unlock();
+                const fs::path to = incomplete / platform::from_utf8(file.path);
+                std::error_code to_ec;
+                std::string why;
+                fs::create_directories(to.parent_path(), to_ec);
+                const bool copied = !to_ec && copy(index, to, why);
+                lock.lock();
+                if (!ok) return;
+                const std::string name = platform::to_utf8(to.filename());
+                if (!copied) {
+                    error = "Copying " + name + " failed" + (to_ec ? ": " + to_ec.message() : why.empty() ? "." : ": " + why);
+                    ok = false;
+                    return;
+                }
+                done += file.size;
+                if (!progress(total != 0 ? static_cast<double>(done) / static_cast<double>(total) : 1.0, name)) {
+                    error = "Cancelled";
+                    ok = false;
+                }
+            }
+        };
+        std::vector<std::thread> pool;
+        for (unsigned i = 1; i < workers; ++i) pool.emplace_back(work);
+        work();
+        for (std::thread &t : pool) t.join();
+        return ok;
+    };
+    const auto give_up = [&] {
+        fs::remove_all(incomplete, ec);
+        return false;
+    };
+    // The ini files say whether the pack is for this release: known before the images, which take minutes.
+    if (!copy_files(inis, 1)) return give_up();
+    if (mhf::psp::textures::Pack::open(incomplete, disc_id, error) == nullptr) return give_up();
+    if (!copy_files(images, std::max(1u, threads))) return give_up();
     // Complete: this copy's pack there before is kept as a backup, and the new one takes its place.
     const fs::path installed = installed_texture_pack(disc_id);
+    fs::path backup = textures / ".backup" / stamp;
+    for (int n = 2; fs::exists(backup / disc_id, ec); ++n) { // two copies in the same second
+        backup = textures / ".backup" / (std::string(stamp) + "-" + std::to_string(n));
+    }
     if (fs::exists(installed, ec)) {
-        const fs::path backup = textures / ".backup" / stamp;
         fs::create_directories(backup, ec);
         fs::rename(installed, backup / disc_id, ec);
         if (ec) {
             error = "Cannot move the previous pack aside: " + ec.message();
-            fs::remove_all(incomplete, ec);
-            return false;
+            return give_up();
         }
     }
     fs::rename(incomplete, installed, ec);
@@ -834,7 +894,12 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const fs::path &
         error = "Cannot put the pack in place: " + ec.message();
         return false;
     }
-    return set_texture_pack(disc_id, installed);
+#if defined(__ANDROID__)
+    fs::remove_all(textures / ".backup", ec); // gigabytes of a phone's storage
+#endif
+    if (set_texture_pack(disc_id, installed)) return true;
+    error = "The pack could not be used.";
+    return false;
 }
 
 void Launcher::import_legacy_saves(const std::string &disc_id) {
@@ -1300,6 +1365,8 @@ Json Launcher::state() {
     s["savesFolderCustom"] = !data_["savesFolder"].as_string().empty();
     // The shown copy's texture pack is in its settings; whether it is MHForever's copy of it (removing deletes that).
     const std::string pack = s["settings"]["texturePack"].is_string() ? s["settings"]["texturePack"].as_string() : std::string();
+    std::error_code pack_ec;
+    s["texturePackMissing"] = !pack.empty() && !fs::is_directory(platform::from_utf8(pack), pack_ec);
     s["texturePackInstalled"] = shown != nullptr && !pack.empty() && platform::from_utf8(pack) == installed_texture_pack(shown->disc_id);
     s["fdxData"] = shown != nullptr && has_fdx_data(shown->disc_id); // Freedom DX's folder in the shown copy's saves
     Json games(Json::Array{});

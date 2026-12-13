@@ -106,14 +106,18 @@ uniform vec3 u_rc0, u_rc1, u_rc2, u_t;               // this picture's eye space
 uniform float u_darkness, u_bias, u_drop, u_soft;    // u_drop: how far below a caster its shadow still reaches
 uniform vec3 u_fog;                                  // the game's fog: end, scale, and how hard the shadows fade in it (0: not)
 uniform int u_down;                                  // pixels of the picture per pixel of the factor, each way
+uniform ivec3 u_taps;                                // looks at the map for what is in the way, for the shade, and at the player's
 out vec4 o_color;
+// The next of a spiral of points around a pixel: the golden angle on. Turned from the last, as a sine and a cosine for each
+// cost a phone more than the looks themselves.
+vec2 onward(vec2 p) { return vec2(p.x * -0.7373688 - p.y * 0.6754904, p.x * 0.6754904 + p.y * -0.7373688); }
 float eye_z(float d) {
     float zn = (d * 65535.0 - u_vz.y) / u_vz.x;
     return (u_proj_z.x - zn * u_proj_z.y) / (zn * u_proj.w - u_proj.z);
 }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 // The player's own shadow here (0..1), from its small map.
-float player_shadow(vec3 v, float bias_world, float turn) {
+float player_shadow(vec3 v, float bias_world, vec2 start) {
     if (u_player_half <= 0.0) return 0.0;
     vec3 from = v + u_center - u_player_center;
     vec3 l = vec3(dot(from, u_right), dot(from, u_up), -dot(from, u_dir) / 3.0) / u_player_half;
@@ -121,12 +125,13 @@ float player_shadow(vec3 v, float bias_world, float turn) {
     float span = 6.0 * u_player_half, texel = 1.0 / float(textureSize(u_player_map, 0).x);
     vec2 uv = l.xy * 0.5 + 0.5;
     float here = min(l.z * 0.5 + 0.5, 1.0), bias = bias_world / span, shade = 0.0;
-    const int N = 12;
-    for (int i = 0; i < N; ++i) {
-        float a = turn + float(i) * 2.399963, r = 2.5 * sqrt((float(i) + 0.5) / float(N));
-        if (here - texture(u_player_map, uv + vec2(cos(a), sin(a)) * r * texel).r > bias) shade += 1.0;
+    vec2 way = start;
+    for (int i = 0; i < u_taps.z; ++i) {
+        float r = 2.5 * sqrt((float(i) + 0.5) / float(u_taps.z));
+        if (here - texture(u_player_map, uv + way * r * texel).r > bias) shade += 1.0;
+        way = onward(way);
     }
-    return shade / float(N);
+    return shade / float(u_taps.z);
 }
 void main() {
     o_color = vec4(1.0, 1.0, 1.0, 0.0); // alpha: how much of the shadow here is the scenery's (only that is blurred afterwards)
@@ -144,7 +149,8 @@ void main() {
     float edge = max(abs(l.x), abs(l.y));
     float step_size = abs(eye_z(d + 1.0 / 65535.0) - ze); // one step of the GE's depth, as a distance
     float turn = ign(gl_FragCoord.xy) * 6.2831853;
-    float player = player_shadow(v, u_bias + 1.5 * step_size, turn);
+    vec2 start = vec2(cos(turn), sin(turn));
+    float player = player_shadow(v, u_bias + 1.5 * step_size, start);
     o_color = vec4(vec3(1.0 - dark * player), 0.0);
     if (edge >= 1.0 || abs(l.z) >= 1.0) return;
     vec2 uv = l.xy * 0.5 + 0.5;
@@ -158,11 +164,13 @@ void main() {
     // The farther the caster, the softer the edge: sharp at the feet, blurred for a ledge high up, as under the real sun. Low
     // polygons cast straight edges, which this hides.
     float blockers = 0.0, found = 0.0, scenery = 0.0;
-    for (int i = 0; i < 8; ++i) {
+    vec2 way = start;
+    for (int i = 0; i < u_taps.x; ++i) {
         // Most of the looks stay near the middle: spread evenly, they would step over what is thin, a trunk or a cat, and it would
         // cast nothing on most pixels.
-        float a = turn + float(i) * 2.399963, q = (float(i) + 0.5) / 8.0, r = 24.0 * fine * q * q;
-        vec2 at = uv + vec2(cos(a), sin(a)) * r * texel;
+        float q = (float(i) + 0.5) / float(u_taps.x), r = 24.0 * fine * q * q;
+        vec2 at = uv + way * r * texel;
+        way = onward(way);
         float gap = here - texture(u_map, at).r;
         if (gap > bias) { blockers += gap * span; found += 1.0; scenery += texture(u_kind, at).r; }
     }
@@ -171,13 +179,14 @@ void main() {
     float share = scenery / found; // characters and objects keep their shadows sharper
     float radius = min(u_soft + blockers / found * mix(0.005, 0.03, share) / (2.0 * u_half.x * texel), 32.0 * fine);
     radius = max(radius, 16.0 * fine * share);
-    const int N = 16;
-    for (int i = 0; i < N; ++i) {
-        float a = turn + float(i) * 2.399963, r = radius * sqrt((float(i) + 0.5) / float(N));
-        float gap = here - texture(u_map, uv + vec2(cos(a), sin(a)) * r * texel).r;
+    way = start;
+    for (int i = 0; i < u_taps.y; ++i) {
+        float r = radius * sqrt((float(i) + 0.5) / float(u_taps.y));
+        float gap = here - texture(u_map, uv + way * r * texel).r;
+        way = onward(way);
         if (gap > bias) shade += 1.0 - smoothstep(0.6 * u_drop, u_drop, gap * span);
     }
-    shade *= (1.0 - smoothstep(0.9, 1.0, edge)) / float(N);
+    shade *= (1.0 - smoothstep(0.9, 1.0, edge)) / float(u_taps.y);
     o_color = vec4(vec3(1.0 - dark * max(shade, player)), share);
 }
 )";

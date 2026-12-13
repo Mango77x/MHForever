@@ -21,8 +21,10 @@
 namespace mhf::psp::textures {
 
 // An image in RGBA8, with the mip levels its files had (level 0 first, each half the size of the one before).
+// Or, when asked for and its file is a KTX2, in ASTC blocks of 4x4 (16 bytes each): a quarter of the memory.
 struct Image {
     std::uint32_t width = 0, height = 0;
+    bool astc = false;
     std::vector<std::vector<std::uint8_t>> levels;
     [[nodiscard]] std::size_t bytes() const {
         std::size_t n = 0;
@@ -32,9 +34,9 @@ struct Image {
 };
 
 // Decodes one file (all its levels: a KTX2 file may hold mips). False with `error` set when it cannot.
-bool decode_image(const std::filesystem::path &path, Image &image, std::string &error);
+bool decode_image(const std::filesystem::path &path, Image &image, std::string &error, bool astc = false);
 // Decodes an entry's files: the first is level 0, each next one a mip level (kept while it halves the size).
-bool decode_levels(const std::vector<std::filesystem::path> &files, Image &image, std::string &error);
+bool decode_levels(const std::vector<std::filesystem::path> &files, Image &image, std::string &error, bool astc = false);
 // Writes RGBA8 pixels as a PNG (texture dumps for pack makers).
 bool write_png(const std::filesystem::path &path, std::uint32_t width, std::uint32_t height, const std::uint32_t *rgba);
 // The same PNG in memory (empty when it cannot be encoded).
@@ -54,8 +56,9 @@ public:
     Loader &operator=(const Loader &) = delete;
 
     enum class State { Missing, Loading, Ready, Failed };
-    // The image named `id` (made of `files`): Ready with it set, Loading (queued now if new), or Failed.
-    State get(const std::string &id, const std::vector<std::filesystem::path> &files, std::shared_ptr<const Image> &image);
+    // The image named `id` (made of `files`, in ASTC if it can be and `astc`): Ready with it set, Loading (queued now if
+    // new), or Failed.
+    State get(const std::string &id, const std::vector<std::filesystem::path> &files, std::shared_ptr<const Image> &image, bool astc = false);
     // Drops the decoded copy of `id` (it is on the GPU now; asking again decodes it again).
     void forget(const std::string &id);
     // Incremented whenever an image finishes, so callers poll only when something changed.
@@ -72,6 +75,7 @@ private:
     struct Job {
         std::string id;
         std::vector<std::filesystem::path> files;
+        bool astc = false;
     };
     struct Slot {
         State state = State::Loading;

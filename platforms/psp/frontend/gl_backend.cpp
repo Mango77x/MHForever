@@ -105,6 +105,7 @@ using MhfDeleteTextures = void(APIENTRY *)(GLsizei, const GLuint *);
 using MhfBindTexture = void(APIENTRY *)(GLenum, GLuint);
 using MhfTexImage2D = void(APIENTRY *)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
 using MhfTexSubImage2D = void(APIENTRY *)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *);
+using MhfCompressedTexImage2D = void(APIENTRY *)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *);
 using MhfTexParameteri = void(APIENTRY *)(GLenum, GLenum, GLint);
 using MhfTexParameterf = void(APIENTRY *)(GLenum, GLenum, GLfloat);
 using MhfGetIntegerv = void(APIENTRY *)(GLenum, GLint *);
@@ -137,6 +138,7 @@ using MhfReadPixels = void(APIENTRY *)(GLint, GLint, GLsizei, GLsizei, GLenum, G
     X(MhfBindTexture, BindTexture, glBindTexture)                                                            \
     X(MhfTexImage2D, TexImage2D, glTexImage2D)                                                               \
     X(MhfTexSubImage2D, TexSubImage2D, glTexSubImage2D)                                                      \
+    X(MhfCompressedTexImage2D, CompressedTexImage2D, glCompressedTexImage2D)                                 \
     X(MhfTexParameteri, TexParameteri, glTexParameteri)                                                      \
     X(MhfTexParameterf, TexParameterf, glTexParameterf)                                                      \
     X(MhfGetIntegerv, GetIntegerv, glGetIntegerv)                                                            \
@@ -173,6 +175,7 @@ using MhfReadPixels = void(APIENTRY *)(GLint, GLint, GLsizei, GLsizei, GLenum, G
     X(PFNGLUNIFORM1FPROC, Uniform1f, glUniform1f)                                                                  \
     X(PFNGLUNIFORM2FPROC, Uniform2f, glUniform2f)                                                                  \
     X(PFNGLUNIFORM3FPROC, Uniform3f, glUniform3f)                                                                  \
+    X(PFNGLUNIFORM3IPROC, Uniform3i, glUniform3i)                                                                  \
     X(PFNGLUNIFORM4FPROC, Uniform4f, glUniform4f)                                                                  \
     X(PFNGLGENVERTEXARRAYSPROC, GenVertexArrays, glGenVertexArrays)                                                \
     X(PFNGLBINDVERTEXARRAYPROC, BindVertexArray, glBindVertexArray)                                                \
@@ -854,6 +857,15 @@ private:
     // `fbo` overrides the target map. `moving_only` draws over cached scenery and skips its fixed pieces.
     void draw_shadow_map(const ShadowPass &p, ShadowMapGeometry &geometry, bool player, GLuint fbo = 0,
                          bool moving_only = false);
+    // The low quality of a phone: cheaper shadows than a computer's. Without the mask of the see-through effects too, whose
+    // target is as big as the picture and is changed to in the middle of the scene.
+    bool shadow_light() const {
+#if defined(MHF_GLES)
+        return live_->shadow_quality.load(std::memory_order_relaxed) == 0;
+#else
+        return false;
+#endif
+    }
     void shadow_forget_scenery();
     void shadow_begin_draw(const gpu::DrawInfo &draw);
     void shadow_capture(const gpu::Ge &ge, const gpu::Vertex &a, const gpu::Vertex &b, const gpu::Vertex &c);
@@ -1019,7 +1031,18 @@ private:
     void copy_to_ram(RenderTarget &from, std::uint32_t src, std::uint32_t sx, std::uint32_t sy, std::uint32_t dst,
                      std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy, std::uint32_t width, std::uint32_t height);
     GLuint compile(const char *vertex, const char *fragment);
-    GLint uniform(GLuint program, const char *name) { return gl_.GetUniformLocation(program, name); }
+    // Where a program keeps a uniform, asked of the driver once: the shadows alone set some sixty of them in every picture. The
+    // names are literals, so the pointer is enough to tell them apart.
+    GLint uniform(GLuint program, const char *name) {
+        auto &places = uniforms_[program];
+        for (const auto &[known, place] : places) {
+            if (known == name) return place;
+        }
+        const GLint place = gl_.GetUniformLocation(program, name);
+        places.emplace_back(name, place);
+        return place;
+    }
+    std::unordered_map<GLuint, std::vector<std::pair<const char *, GLint>>> uniforms_;
     void set_texture_params(bool linear, bool clamp_s, bool clamp_t, bool mips = false, bool strict_nearest = false);
     // Texture packs (frontend/texture_pack.hpp, texture_images.hpp): opening the pack, its key for the current texture
     // and the image for it, putting a decoded image on the GPU, dumping the game's textures for pack makers, and
@@ -1183,6 +1206,10 @@ private:
     // Pack images put on the GPU this flip: a scene arriving with dozens of them spreads them over a few flips instead
     // of holding one up (each is an upload and its mip levels).
     static constexpr unsigned kPackUploadsPerFlip = 6;
+    static constexpr GLenum kAstc4x4 = 0x93B0; // GL_COMPRESSED_RGBA_ASTC_4x4_KHR
+    bool astc_ = false;                        // the graphics card reads ASTC, and the pack's images are kept in it
+    // Mip levels are made only of images kept in RGBA.
+    [[nodiscard]] bool pack_astc(const std::string &name) const { return astc_ && !pack_mips_ && !name.starts_with(kBuiltinImage); }
     unsigned pack_uploads_ = 0;
     bool pack_log_ = false;                    // MHF_TEXTURE_LOG=1: each texture's key and what the pack does with it
     std::uint64_t pack_logged_at_ = 0, pack_replaced_ = 0, pack_missed_ = 0;
@@ -1477,6 +1504,8 @@ private:
     void shadow_mask_effect(RenderTarget &rt, GLint first, GLsizei count);
     int shadow_cur_{};
     ShadowPass shadow_pass_;
+    std::vector<std::size_t> shadow_between_order_; // scratch: the player's pieces of an in-between picture
+    std::vector<KeptRange> shadow_calls_; // scratch of draw_shadow_map
     ShadowKept shadow_kept_[3];        // by generation: the flip shown, the one before it, and the one being drawn
     std::vector<float> shadow_between_;  // an in-between picture's player pieces (their vertices, moved to this moment)
     std::vector<KeptRange> shadow_between_ranges_; // offsets into shadow_between_
@@ -1679,6 +1708,7 @@ GLuint GlBackend::compile(const char *vertex, const char *fragment) {
     const GLuint vs = stage(GL_VERTEX_SHADER, vertex), fs = stage(GL_FRAGMENT_SHADER, fragment);
     if (vs == 0 || fs == 0) return 0;
     const GLuint p = gl_.CreateProgram();
+    uniforms_.erase(p); // a deleted program's number comes back
     gl_.AttachShader(p, vs);
     gl_.AttachShader(p, fs);
     gl_.LinkProgram(p);
@@ -1946,7 +1976,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
                     t.pending.clear();
                     kept = true;
                 } else if (!t.pending.empty() && (pack_uploads_ >= kPackUploadsPerFlip ||
-                                                  loader_->get(t.pending, t.pending_files, image) != textures::Loader::State::Ready)) {
+                                                  loader_->get(t.pending, t.pending_files, image, pack_astc(t.pending)) != textures::Loader::State::Ready)) {
                     image.reset();
                 }
             }
@@ -1983,7 +2013,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     if (!t.pending.empty() && packs_on && loader_->generation() != t.pending_generation && pack_uploads_ < kPackUploadsPerFlip) {
         t.pending_generation = loader_->generation();
         std::shared_ptr<const textures::Image> image;
-        const auto state = pack_images_.count(t.pending) != 0 ? textures::Loader::State::Ready : loader_->get(t.pending, t.pending_files, image);
+        const auto state = pack_images_.count(t.pending) != 0 ? textures::Loader::State::Ready : loader_->get(t.pending, t.pending_files, image, pack_astc(t.pending));
         if (state == textures::Loader::State::Ready) {
             submit();
             if (image) upload_pack_image(t, t.pending, *image);
@@ -2301,6 +2331,13 @@ GLuint GlBackend::draw_hd_text(const gpu::Ge &ge, const gpu::Ge::TextureInfo &in
 
 void GlBackend::open_texture_pack() {
     pack_log_ = std::getenv("MHF_TEXTURE_LOG") != nullptr || std::getenv("MHF_TEXTURE_DEBUG") != nullptr; // the latter: PR #39's name
+#if defined(MHF_GLES)
+    // A phone's graphics card has no memory of its own: the images are kept as ASTC (a quarter of the size) where it reads
+    // it, and fewer of them, or the system closes the game.
+    astc_ = SDL_GL_ExtensionSupported("GL_KHR_texture_compression_astc_ldr");
+    pack_budget_ = std::size_t(384) << 20;
+    std::fprintf(stderr, "[textures] ASTC: %s\n", astc_ ? "yes" : "no");
+#endif
     if (const char *mb = std::getenv("MHF_TEXTURE_PACK_MEMORY")) pack_budget_ = std::size_t(std::max(64L, std::atol(mb))) << 20;
     std::string folder = live_->texture_pack_folder;
     if (folder.empty()) {
@@ -2332,7 +2369,7 @@ void GlBackend::open_texture_pack() {
     }
     if (pack_ || builtin_) {
         const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
-        loader_ = std::make_unique<textures::Loader>(std::clamp(cores / 3u, 1u, 3u));
+        loader_ = std::make_unique<textures::Loader>(std::clamp(cores / 3u, 1u, 3u), pack_budget_ / 2u);
     }
     // Dumps take their keys from the pack's options when there is a pack (so edited images fit in it), else from a
     // new pack's: the quick hash, as PPSSPP writes them.
@@ -2442,17 +2479,22 @@ void GlBackend::upload_pack_image(CachedTexture &t, const std::string &name, con
         gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
         for (std::size_t level = 0; level < image.levels.size(); ++level) {
             const auto w = static_cast<GLsizei>(std::max(1u, image.width >> level)), h = static_cast<GLsizei>(std::max(1u, image.height >> level));
-            gl_.TexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.levels[level].data());
+            const auto &data = image.levels[level];
+            if (image.astc) {
+                gl_.CompressedTexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), kAstc4x4, w, h, 0, static_cast<GLsizei>(data.size()), data.data());
+            } else {
+                gl_.TexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+            }
         }
         texture_sizes_[texture] = {static_cast<int>(image.width), static_cast<int>(image.height)};
         // The pack's own mip levels only, as PPSSPP: an image without them is sampled at full size (with anisotropic
         // filtering), sharp at a distance as its author saw it. Packs such as KHD ship a single level. With the player's
         // mipmaps setting (or MHF_TEXTURE_PACK_MIPMAPS=1) the levels are made here instead (softer far away, no shimmer).
         // The built-in images always get them: the HD text is drawn much smaller than its image.
-        const bool made = (pack_mips_ || name.starts_with(kBuiltinImage)) && image.levels.size() == 1;
+        const bool made = (pack_mips_ || name.starts_with(kBuiltinImage)) && image.levels.size() == 1 && !image.astc;
         if (made) gl_.GenerateMipmap(GL_TEXTURE_2D);
         gl_.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, made ? 1000 : static_cast<GLint>(image.levels.size() - 1));
-        const std::size_t bytes = std::size_t(image.width) * image.height * 4u * (made || image.levels.size() > 1 ? 4u : 3u) / 3u;
+        const std::size_t bytes = std::size_t(image.width) * image.height * (image.astc ? 1u : 4u) * (made || image.levels.size() > 1 ? 4u : 3u) / 3u;
         pack_images_[name] = PackImage{texture, bytes, frame_};
         pack_bytes_ += bytes;
         ++pack_replaced_;
@@ -3994,18 +4036,16 @@ void GlBackend::draw_shadow_map(const ShadowPass &p, ShadowMapGeometry &geometry
                 l_mask = uniform(program, "u_alpha_mask"), l_s = uniform(program, "u_clamp_s"), l_t = uniform(program, "u_clamp_t"),
                 l_scenery = uniform(program, "u_scenery");
     gl_.BindVertexArray(shadow_vao_);
-    auto ranges = std::views::filter(geometry.ranges, [player, moving_only](const KeptRange &r) {
-        return r.player == player && (!moving_only || !r.fixed);
-    });
+    shadow::draw_calls(geometry.ranges, player, moving_only, shadow_calls_);
     // Upload at the first pass that draws this geometry. Empty maps are still cleared above.
-    if (!geometry.uploaded && !ranges.empty()) {
+    if (!geometry.uploaded && !shadow_calls_.empty()) {
         gl_.BindBuffer(GL_ARRAY_BUFFER, shadow_vbo_);
         gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(geometry.vertices.size_bytes()), geometry.vertices.data(),
                        GL_STREAM_DRAW);
         geometry.uploaded = true;
     }
     gl_.ActiveTexture(GL_TEXTURE0);
-    for (const KeptRange &r : ranges) {
+    for (const KeptRange &r : shadow_calls_) {
         gl_.Uniform1f(l_scenery, r.scenery ? 1.0f : 0.0f);
         gl_.Uniform1i(l_func, r.texture != 0 ? r.func : 1);
         if (r.texture != 0) {
@@ -4085,7 +4125,13 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     // At a small internal resolution there is nothing to spare. At a big one (9 times the PSP's and over) the shadows are worked out
     // at a third or a quarter of it each way: their edges come back to full size by the depth of each pixel, and in-between
     // pictures, which do this again each, no longer hold the drawing up.
-    const int down = scale_ >= 9 ? std::min(scale_ / 3, 4) : scale_ >= 2 ? 2 : 1;
+    int down = scale_ >= 9 ? std::min(scale_ / 3, 4) : scale_ >= 2 ? 2 : 1;
+    // How many times each pixel looks at the maps (u_taps).
+    std::array<GLint, 3> taps{8, 16, 12};
+    if (shadow_light()) { // as many pixels as the PSP's screen has and a half more each way, and half the looks
+        down = std::max(down, std::min((2 * scale_ + 1) / 3, 4));
+        taps = {5, 8, 6};
+    }
     const GLsizei w = (full_w + down - 1) / down, h = (full_h + down - 1) / down;
     gl_.Disable(GL_SCISSOR_TEST);
     gl_.Disable(GL_BLEND);
@@ -4134,6 +4180,7 @@ void GlBackend::apply_shadow(RenderTarget &rt, const ShadowPass &p, const float 
     gl_.Uniform4f(uniform(f, "u_vp"), p.vp[0], p.vp[1], p.vp[2], p.vp[3]);
     gl_.Uniform1f(uniform(f, "u_pixel"), static_cast<float>(scale_));
     gl_.Uniform1i(uniform(f, "u_down"), down);
+    gl_.Uniform3i(uniform(f, "u_taps"), taps[0], taps[1], taps[2]);
     gl_.Uniform3f(uniform(f, "u_center"), p.center[0], p.center[1], p.center[2]);
     gl_.Uniform3f(uniform(f, "u_right"), p.right[0], p.right[1], p.right[2]);
     gl_.Uniform3f(uniform(f, "u_up"), p.up[0], p.up[1], p.up[2]);
@@ -4715,12 +4762,9 @@ void GlBackend::draw_batch() {
             }
         }
         const bool effect = shadow_effect(setup_, batch_.data(), batch_.size());
-        // With the shadows on each batch is sent at once: their mask draws an effect's vertices again (shadow_mask_effect).
-        const bool at_once = live_->shadow.load(std::memory_order_relaxed);
-        if (at_once) submit();
+        const std::size_t first = pending_vertices_.size();
         pending_.push_back({setup_, static_cast<std::uint32_t>(pending_vertices_.size()), static_cast<std::uint32_t>(batch_.size()), effect});
         pending_vertices_.insert(pending_vertices_.end(), batch_.begin(), batch_.end());
-        if (at_once || pending_vertices_.size() >= kPendingVertices) submit();
         // A see-through effect that keeps no depth (a splash, dust), drawn before the shadows of its scene: what it covers is
         // written down, for the shade of the ground behind it not to show through.
         if (setup_.target == shadow_scene_address_ && !haze) {
@@ -4733,11 +4777,16 @@ void GlBackend::draw_batch() {
         }
         shadow_solid_before_ = shadow_solid_frame_ == frame_ ? shadow_solid_now_ * 4u >= shadow_solid_last_ : false;
         if (!haze && shadow_scene_frame_ == frame_ && shadow_done_frame_ != frame_ && setup_.target == shadow_scene_address_ &&
-            live_->shadow.load(std::memory_order_relaxed) && shadow_mask_wanted(setup_, batch_.data(), batch_.size(), effect)) {
+            live_->shadow.load(std::memory_order_relaxed) && !shadow_light() &&
+            shadow_mask_wanted(setup_, batch_.data(), batch_.size(), effect)) {
+            // The mask draws the effect's vertices again, over the scene so far: it is sent now, and they stay in the buffer. (Only
+            // then: a buffer for each batch of a scene is hundreds of them, which held a phone's drawing up.)
+            submit();
             if (const auto it = targets_.find(setup_.target); it != targets_.end()) {
-                shadow_mask_effect(it->second, 0, static_cast<GLsizei>(batch_.size())); // the vertices submit just sent
+                shadow_mask_effect(it->second, static_cast<GLint>(first), static_cast<GLsizei>(batch_.size()));
             }
         }
+        if (pending_vertices_.size() >= kPendingVertices) submit();
     }
     batch_.clear();
     setup_.largest_draw = 0;
@@ -4785,17 +4834,53 @@ void GlBackend::sharpness_overlay(const HudBox &box) {
     if (!blade_texels_ || blade_texels_->texture != setup_.texture || blade_texels_->rect != rect) {
         // Read through a framebuffer (OpenGL ES has no glGetTexImage): only the sprite's texels, once.
         submit();
-        GLint read_before = 0;
+        GLint read_before = 0, draw_before = 0;
         gl_.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_before);
-        GLuint fbo = 0;
+        gl_.GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_before);
+        GLuint fbo = 0, copy = 0;
         gl_.GenFramebuffers(1, &fbo);
         gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
         gl_.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, setup_.texture, 0);
         std::vector<std::uint8_t> rgba(static_cast<std::size_t>(rect[2]) * static_cast<std::size_t>(rect[3]) * 4u);
         BladeTexels measured{setup_.texture, rect, std::nullopt};
+        bool read = false;
         if (gl_.CheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
             gl_.PixelStorei(GL_PACK_ALIGNMENT, 1);
             gl_.ReadPixels(rect[0], rect[1], rect[2], rect[3], GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+            read = true;
+        } else {
+            // A compressed image (a pack's, in ASTC on Android) cannot be a framebuffer: it is drawn into one that can,
+            // the sprite's texels only (the viewport puts the whole texture around them), and read from there. Its rows
+            // come upside down, which the columns do not mind.
+            gl_.GenTextures(1, &copy);
+            gl_.ActiveTexture(GL_TEXTURE0);
+            gl_.BindTexture(GL_TEXTURE_2D, copy);
+            gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rect[2], rect[3], 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            gl_.BindFramebuffer(GL_FRAMEBUFFER, fbo);
+            gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy, 0);
+            if (gl_.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                gl_.Disable(GL_DEPTH_TEST);
+                gl_.Disable(GL_SCISSOR_TEST);
+                gl_.Disable(GL_BLEND);
+                gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                gl_.Viewport(-rect[0], -(th - rect[1] - rect[3]), tw, th);
+                gl_.UseProgram(overlay_program_);
+                gl_.Uniform1i(overlay_tex_, 0);
+                gl_.Uniform1f(overlay_alpha_, 1.0f);
+                gl_.Uniform2f(overlay_uv_max_, 1.0f, 1.0f);
+                gl_.BindTexture(GL_TEXTURE_2D, setup_.texture);
+                gl_.BindVertexArray(empty_vao_);
+                gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                gl_.PixelStorei(GL_PACK_ALIGNMENT, 1);
+                gl_.ReadPixels(0, 0, rect[2], rect[3], GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+                read = true;
+            }
+            gl_.BindTexture(GL_TEXTURE_2D, 0);
+            gl_.BindVertexArray(vao_);
+            gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
+            have_state_ = false;
+        }
+        if (read) {
             if (const auto columns = blade_columns(rgba, rect[2], rect[3])) {
                 // As fractions of the texture's width, then back in the sprite's coordinates (before uv_xform).
                 const float scale = setup_.uv_xform[0], offset = setup_.uv_xform[2];
@@ -4806,7 +4891,9 @@ void GlBackend::sharpness_overlay(const HudBox &box) {
             }
         }
         gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_before));
+        gl_.BindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw_before));
         gl_.DeleteFramebuffers(1, &fbo);
+        if (copy != 0) gl_.DeleteTextures(1, &copy);
         std::fprintf(stderr, "[sharpness] blade in a %dx%d texture, texels %d,%d %dx%d: %s\n", tw, th, rect[0], rect[1], rect[2],
                      rect[3], measured.columns ? "found" : "not found");
         blade_texels_ = measured;
@@ -5165,11 +5252,12 @@ void GlBackend::size_hud() {
     else if (setup_.self_sampled) skip = "copy of its own target";
     else if (!shown_target(setup_.target)) skip = "not on a shown screen";
     else if ((box.x2 - box.x1 >= 448.0f && box.y2 - box.y1 >= 32.0f && (box.x1 < 8.0f || box.x2 > 472.0f)) ||
-             box.y2 - box.y1 >= 256.0f) {
+             box.y2 - box.y1 >= 256.0f ||
+             (box.x1 <= 0.5f && box.x2 >= 479.5f && (box.y1 <= 0.5f || box.y2 >= 271.5f))) {
         // The whole screen, or all of its width or height: a fade, a background, the darkening of a snowstorm drawn in
         // strips the screen's height. Narrowed, it would leave bands at the sides; it stretches with the picture. (Not
         // a thin bar across: the quest HUD's longest health bar is one; nor a window with a margin at both sides, as
-        // Portable 3rd's dialogs.)
+        // Portable 3rd's dialogs. A bar along the screen's top or bottom is: the frame of a quest's banners.)
         skip = "whole screen";
     }
     const char *what = "";
@@ -6621,9 +6709,15 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
                     const interpolation::Matrix motion = !blend ? interpolation::Matrix{} : scene_moved ? scene_whole : interpolation::rigid_at(v2_camera_, 1.0f);
                     // Each piece's partner in the flip before, worked out once for all the in-between pictures of this flip.
                     if (blend && shadow_pairs_generation_ != kept.generation) pair_player_pieces(kept, older, motion, 0.25f * flip_.shadow.player_half);
+                    // In the order of the buffer, where those of one state are together.
+                    shadow_between_order_.clear();
                     for (std::size_t i = 0; i < kept.ranges.size(); ++i) {
+                        if (kept.ranges[i].player) shadow_between_order_.push_back(i);
+                    }
+                    std::sort(shadow_between_order_.begin(), shadow_between_order_.end(),
+                              [&](std::size_t a, std::size_t b) { return kept.ranges[a].first < kept.ranges[b].first; });
+                    for (const std::size_t i : shadow_between_order_) {
                         const KeptRange &r = kept.ranges[i];
-                        if (!r.player) continue;
                         KeptRange piece = r;
                         piece.first = static_cast<std::uint32_t>(shadow_between_.size() / 5u);
                         const float *source = kept.vertices.data() + static_cast<std::size_t>(r.first) * 5u;

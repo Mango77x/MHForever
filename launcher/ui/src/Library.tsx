@@ -4,12 +4,7 @@ import type { Game } from './bridge';
 import { CardScenery, cardBorderColor, cardSky, gameAccent, useImageAccent } from './GameArt';
 import { useGameArt } from './gameArtCache';
 import { AlertIcon, PlusIcon } from './icons';
-
-const rise = (delay: number) => ({
-  initial: { opacity: 0, y: 18, filter: 'blur(6px)' },
-  animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
-  transition: { duration: 0.6, delay, ease: [0.22, 1, 0.36, 1] as const },
-});
+import { rise } from './rise';
 
 function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game: Game; selected: boolean; useCustomArt: boolean; showGameIcon: boolean; onOpen: () => void }) {
   const [t, setT] = useState({ x: 0, y: 0, on: false });

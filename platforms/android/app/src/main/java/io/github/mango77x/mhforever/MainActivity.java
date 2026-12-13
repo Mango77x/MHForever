@@ -13,6 +13,7 @@ import android.view.DisplayCutout;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.WebResourceRequest;
@@ -29,6 +30,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 // The launcher: the same UI as the desktop's window (launcher/ui), served from the app's assets, with the page's mhf_*
 // functions answered by libmhforever.so (LauncherBridge, NativeLauncher).
@@ -200,6 +204,16 @@ public class MainActivity extends Activity {
         });
     }
 
+    // The picture also on the side of a camera notch: SDL asks for that with a value only Android 11 knows, and Android 9
+    // and 10 then keep a black band on the notch's side. The touch controls stay off it (keepOffCutout).
+    static void useCutout(Window w) {
+        if (Build.VERSION.SDK_INT < 28) return;
+        WindowManager.LayoutParams a = w.getAttributes();
+        if (a.layoutInDisplayCutoutMode == WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) return;
+        a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        w.setAttributes(a);
+    }
+
     static void hideSystemBars(Window w) {
         if (Build.VERSION.SDK_INT >= 30) {
             w.setDecorFitsSystemWindows(false);
@@ -244,8 +258,16 @@ public class MainActivity extends Activity {
 
         // What earlier picks left: the folders copied into the cache, the files copied into the data folder.
         static void clearPicked(Activity a, File data) {
-            deleteTree(new File(a.getCacheDir(), "picked"));
-            deleteTree(new File(data, LauncherBridge.INCOMING));
+            // Not on the screen's thread: it can be gigabytes (a disc image, or the texture packs picked with 0.16.0).
+            List<File> old = new ArrayList<>();
+            for (File folder : new File[] {new File(a.getCacheDir(), "picked"), new File(data, LauncherBridge.INCOMING)}) {
+                File[] picks = folder.listFiles();
+                if (picks != null) old.addAll(Arrays.asList(picks));
+            }
+            if (old.isEmpty()) return;
+            new Thread(() -> {
+                for (File pick : old) deleteTree(pick);
+            }, "MHForever clean-up").start();
         }
 
         private static void copyAssets(AssetManager assets, String path, File to) throws IOException {

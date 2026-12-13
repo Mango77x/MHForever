@@ -20,6 +20,7 @@ public class GameActivity extends SDLActivity {
         super.onCreate(state);
         if (mBrokenLibraries) return;
         MainActivity.hideSystemBars(getWindow());
+        MainActivity.useCutout(getWindow());
         touch = new TouchControls(this);
         addContentView(touch, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         MainActivity.keepOffCutout(touch);
@@ -65,7 +66,10 @@ public class GameActivity extends SDLActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) MainActivity.hideSystemBars(getWindow());
+        if (hasFocus) {
+            MainActivity.hideSystemBars(getWindow());
+            MainActivity.useCutout(getWindow());
+        }
     }
 
     private static boolean fromController(InputEvent event) {

@@ -19,7 +19,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 // What the launcher's native side asks of the app (launcher/native/android_bridge.cpp calls these methods from its own
@@ -168,7 +171,8 @@ final class LauncherBridge {
         }
     }
 
-    // A folder is copied into the app's cache (the launcher reads folders by path): saves, texture packs, FDXDAT.
+    // A folder is copied into the app's cache (the launcher reads folders by path): saves, FDXDAT. Not a texture pack,
+    // whose gigabytes would be copied twice: pickTree, listTree and copyDocument.
     String pickFolder(String title) {
         Intent result = waitFor(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
         MainActivity a = activity;
@@ -186,6 +190,69 @@ final class LauncherBridge {
             Log.e(TAG, "could not copy the folder", e);
             return null;
         }
+    }
+
+    // The address of the folder the player chooses; null when none was.
+    String pickTree(String title) {
+        Intent result = waitFor(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
+        return result != null && result.getData() != null ? result.getData().toString() : null;
+    }
+
+    // Every file in that folder and the ones inside it, three strings each: its id, its path in the folder, its size.
+    // Null when it cannot be read.
+    String[] listTree(String folder) {
+        ContentResolver resolver = resolver();
+        if (resolver == null) return null;
+        Uri tree = Uri.parse(folder);
+        List<String> files = new ArrayList<>();
+        ArrayDeque<String[]> folders = new ArrayDeque<>(); // id, path
+        String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE};
+        try {
+            folders.add(new String[] {DocumentsContract.getTreeDocumentId(tree), ""});
+            while (!folders.isEmpty()) {
+                String[] next = folders.poll();
+                Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, next[0]);
+                try (Cursor c = resolver.query(children, columns, null, null, null)) {
+                    if (c == null) return null;
+                    while (c.moveToNext()) {
+                        String name = c.getString(1);
+                        if (name == null || name.isEmpty() || name.contains("/") || name.equals("..")) continue;
+                        if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) {
+                            folders.add(new String[] {c.getString(0), next[1] + name + "/"});
+                        } else {
+                            files.add(c.getString(0));
+                            files.add(next[1] + name);
+                            files.add(Long.toString(c.getLong(3)));
+                        }
+                    }
+                }
+            }
+            return files.toArray(new String[0]);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "could not read the folder " + folder, e);
+            return null;
+        }
+    }
+
+    // Copies one of them to a path: empty when it did, else what went wrong.
+    String copyDocument(String folder, String id, String to) {
+        ContentResolver resolver = resolver();
+        if (resolver == null) return "the launcher is closing";
+        Uri file = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(folder), id);
+        try (InputStream in = resolver.openInputStream(file); OutputStream out = new FileOutputStream(to)) {
+            if (in == null) return "it cannot be read";
+            copy(in, out);
+            return "";
+        } catch (IOException | RuntimeException e) {
+            Log.e(TAG, "could not copy " + file, e);
+            return String.valueOf(e.getMessage());
+        }
+    }
+
+    private ContentResolver resolver() {
+        MainActivity a = activity;
+        return a != null ? a.getContentResolver() : null;
     }
 
     // Copies a folder of the app's (a game's saves) into one the player chooses, as `name`: uninstalling the app deletes
@@ -312,8 +379,10 @@ final class LauncherBridge {
         return name;
     }
 
+    private static final ThreadLocal<byte[]> buffers = ThreadLocal.withInitial(() -> new byte[1 << 18]);
+
     private static void copy(InputStream in, OutputStream out) throws IOException {
-        byte[] buffer = new byte[1 << 20];
+        byte[] buffer = buffers.get();
         for (int n; (n = in.read(buffer)) > 0;) out.write(buffer, 0, n);
     }
 

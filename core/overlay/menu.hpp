@@ -136,6 +136,9 @@ public:
     Event drag_slider(int row, float along);  // the button is held on a slider's track
     // The wheel (+1 = up): over a slider it moves it, elsewhere it scrolls the rows (`layout` is where they are now).
     Event scroll(int direction, int row, const MenuLayout &layout);
+    // A finger drags the rows: they go `distance` logical units down (up when negative). False when they were already at
+    // that end.
+    bool drag_rows(float distance, const MenuLayout &layout);
     // Where the rows are as drawn (MenuLayout::scroll): kept, so that the mouse taking over from the keys moves nothing.
     void sync_scroll(float scroll) { view_.scroll = scroll; }
     void hover_key(int key);                  // the pointer is over a key of the on-screen keyboard

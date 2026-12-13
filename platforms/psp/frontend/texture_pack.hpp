@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -115,6 +116,9 @@ public:
     // The folder holding a pack inside `chosen`: itself, or a single sub-folder that holds an ini (a pack's MAIN), or
     // PPSSPP's PSP/TEXTURES/<game_id>. Empty when there is none.
     static std::filesystem::path locate(const std::filesystem::path &chosen, const std::string &game_id);
+    // The same in a folder that cannot be read by path (one an Android player chose): `files` are the paths of its files
+    // inside it, with '/'. What the paths of the pack's files start with: "" or "MAIN/", for instance.
+    static std::optional<std::string> locate(const std::vector<std::string> &files, const std::string &game_id);
 
     // Opens the pack and checks its images exist (and their total size). False with `error` as open() would.
     static bool review(const std::filesystem::path &folder, const std::string &game_id, Review &review, std::string &error);

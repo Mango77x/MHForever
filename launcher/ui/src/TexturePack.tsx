@@ -7,7 +7,8 @@ const count = (n: number) => n.toLocaleString('en');
 const packSummary = (summary?: string) => (summary ?? '').replace(/\s*\([^)]*\.ini\)/i, '').replace(/\d+/, (n) => count(Number(n)));
 
 // Game settings > Texture pack: an HD texture pack in PPSSPP's format (a folder with textures.ini, such as KHD) for this
-// copy of the game. Choosing a folder reviews the pack first (the ini this release uses, how many textures, missing
+// copy of the game. On Android, which gives no path to the folder, the pack is copied as soon as it is chosen.
+// Elsewhere, choosing a folder reviews the pack first (the ini this release uses, how many textures, missing
 // images, size); nothing is used or copied until the player says how: copied into MHForever's folder (it keeps working
 // if the download is deleted), or used where it is (no space taken, but it must stay there).
 export function TexturePackSection({ state, onState, say, toggle }: {
@@ -40,7 +41,8 @@ export function TexturePackSection({ state, onState, say, toggle }: {
     return r;
   });
   const choose = () => run('review').then((r) => {
-    if (r.picked && r.review) {
+    if (r.copying) setCopying({ progress: 0, file: '' });
+    else if (r.picked && r.review) {
       setReview(r.review);
       if (!r.review.ok) say(r.review.error);
     }
@@ -55,7 +57,9 @@ export function TexturePackSection({ state, onState, say, toggle }: {
           {pack ? (
             <>
               <span className="path">{pack}</span>
-              <span>{packSummary(s.texturePackSummary)}{state.texturePackInstalled ? ' · Stored in MHForever' : ' · Loaded from its folder'}</span>
+              <span>{state.texturePackMissing
+                ? 'The folder is gone. Select the pack again.'
+                : `${packSummary(s.texturePackSummary)}${state.texturePackInstalled ? ' · Stored in MHForever' : ' · Loaded from its folder'}`}</span>
             </>
           ) : (
             <span className="path">No pack selected</span>

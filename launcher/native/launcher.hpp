@@ -212,6 +212,15 @@ public:
     // textures/.backup/<time>. `progress` gets the share done and the file being copied, and stops the copy by returning false.
     bool install_texture_pack(const std::string &disc_id, const std::filesystem::path &folder,
                               const std::function<bool(double, const std::string &)> &progress, std::string &error);
+    // The same for a pack that is not read by path: the folder an Android player chose. `copy` writes the file at an index
+    // of `files` to a path, from `threads` threads at once.
+    struct PackFile {
+        std::string path; // in the pack, with '/'
+        std::uintmax_t size = 0;
+    };
+    using PackCopy = std::function<bool(std::size_t file, const std::filesystem::path &to, std::string &error)>;
+    bool install_texture_pack(const std::string &disc_id, const std::vector<PackFile> &files, const PackCopy &copy, unsigned threads,
+                              const std::function<bool(double, const std::string &)> &progress, std::string &error);
     [[nodiscard]] std::filesystem::path installed_texture_pack(const std::string &disc_id) const;
 
     // Saves used to live in <launcher folder>/memstick, which an update (a new folder) leaves behind. Copies what is

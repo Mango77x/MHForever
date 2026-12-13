@@ -92,6 +92,7 @@ void Painter::rrect(float x, float y, float w, float h, float radius, Color top,
     const int y0 = std::max(clip_y0_, static_cast<int>(std::floor(Y))), y1 = std::min(clip_y1_, static_cast<int>(std::ceil(Y + Hd)));
     const float cx = X + Wd * 0.5f, cy = Y + Hd * 0.5f, hx = Wd * 0.5f - R, hy = Hd * 0.5f - R;
     const std::uint32_t full = byte(std::min(alpha, 1.0f));
+    std::uint32_t over_nothing = 0; // what a covered pixel becomes where nothing is drawn yet: most of a panel
     for (int py = y0; py < y1; ++py) {
         const float fy = static_cast<float>(py) + 0.5f;
         Color c = top;
@@ -100,6 +101,8 @@ void Painter::rrect(float x, float y, float w, float h, float radius, Color top,
             c = {top.r + (bottom->r - top.r) * t, top.g + (bottom->g - top.g) * t, top.b + (bottom->b - top.b) * t};
         }
         const std::uint32_t r = byte(c.r), g = byte(c.g), b = byte(c.b);
+        over_nothing = 0;
+        blend_px(over_nothing, r, g, b, full);
         std::uint32_t *row = px_->data() + static_cast<std::size_t>(py) * static_cast<std::size_t>(width_);
         const float qy = std::fabs(fy - cy) - hy;
         // Rows clear of the top/bottom edges: the interior is fully covered (fill) or untouched (stroke).
@@ -112,7 +115,8 @@ void Painter::rrect(float x, float y, float w, float h, float radius, Color top,
                     pxx = static_cast<int>(std::ceil(X + Wd - edge)) - 1; // jump to the right edge
                     continue;
                 }
-                blend_px(row[pxx], r, g, b, full);
+                if (row[pxx] == 0) row[pxx] = over_nothing;
+                else blend_px(row[pxx], r, g, b, full);
                 continue;
             }
             const float qx = std::fabs(fx - cx) - hx;
@@ -163,6 +167,17 @@ const Painter::Glyph &Painter::glyph(std::uint32_t cp, float pixel_size, float s
 
 float Painter::advance(std::uint32_t cp, float pixel_size) const {
     if (!font_ok_) return 0.0f; // no font loaded: nothing to measure (stb_truetype would read an empty font)
+    auto &known = advances_[cp];
+    for (const auto &[size, width] : known) {
+        if (size == pixel_size) return width;
+    }
+    if (known.size() >= 32) known.clear(); // another window size: the old ones are not asked for again
+    const float width = find_advance(cp, pixel_size);
+    known.emplace_back(pixel_size, width);
+    return width;
+}
+
+float Painter::find_advance(std::uint32_t cp, float pixel_size) const {
     const auto [font, gi, scale] = source(cp, pixel_size);
     int adv, lsb;
     stbtt_GetGlyphHMetrics(font, gi, &adv, &lsb);

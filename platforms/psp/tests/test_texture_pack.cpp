@@ -219,6 +219,13 @@ int main() {
     write(dir.path / "stick" / "PSP" / "TEXTURES" / "ULUS10391" / "textures.ini", "[options]\nhash = xxh64\n[hashes]\n");
     MHF_CHECK(Pack::locate(dir.path / "stick", "ULUS10391") == dir.path / "stick" / "PSP" / "TEXTURES" / "ULUS10391");
     // An unsupported hash is refused with the reason.
+    // The same from a list of files, for a folder that is not read by path.
+    using Files = std::vector<std::string>;
+    MHF_CHECK(Pack::locate(Files{"textures.ini", "a.png"}, "ULES01213") == "");
+    MHF_CHECK(Pack::locate(Files{"readme.txt", "MAIN/textures_FU_EU.ini", "MAIN/ui/a.png", "ADDONS/a.png"}, "ULES01213") == "MAIN/");
+    MHF_CHECK(Pack::locate(Files{"PSP/TEXTURES/ULUS10391/Textures.INI"}, "ULUS10391") == "PSP/TEXTURES/ULUS10391/");
+    MHF_CHECK(Pack::locate(Files{"A/textures.ini", "B/textures.ini"}, "ULES01213") == std::nullopt);
+    MHF_CHECK(Pack::locate(Files{"a.png", "deep/down/textures.ini"}, "ULES01213") == std::nullopt);
     write(dir.path / "bad" / "textures.ini", "[options]\nhash = crc\n[hashes]\n000000000000000000000001 = a.png\n");
     MHF_CHECK(Pack::open(dir.path / "bad", "ULES01213", error) == nullptr && error.find("crc") != std::string::npos);
     // ignoreAddress with the quick hash is turned off, as PPSSPP does.

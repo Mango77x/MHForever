@@ -7,13 +7,16 @@
 #include "install/data_dir.hpp"
 #include "platform.hpp"
 #include "probe.hpp"
+#include "texture_pack.hpp"
 #include "updater.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -390,7 +393,8 @@ void on_saves_folder(const char *id, const Json &args) {
     reply(id, r);
 }
 
-// Texture packs (Game settings > Texture pack), for the copy of the game Game settings shows. mode: "review" asks for a folder and reviews the pack in it (nothing changes),
+// Texture packs (Game settings > Texture pack), for the copy of the game Game settings shows. mode: "review" asks for a folder and reviews the pack in it (nothing changes;
+// on Android the pack in it is copied at once, as "copy" does, and the reply has "copying"),
 // "use" uses the reviewed pack where it is, "copy" copies it into the data folder on a thread of its own
 // (texturePackProgress events, then texturePackDone or texturePackFailed), "cancel" stops a copy, "on" / "off" switch
 // the pack, "none" forgets it (deleting the copy in the data folder).
@@ -399,6 +403,70 @@ fs::path g_pack_reviewed;               // the folder the last review was of
 std::string g_pack_disc;                // and the copy it was for
 std::atomic<bool> g_pack_cancel{false}; // a copy should stop
 std::atomic<bool> g_pack_copying{false};
+
+using PackProgress = std::function<bool(double, const std::string &)>;
+
+// Runs `work` on a thread of its own, which says in the page how it goes.
+void copy_pack(std::function<bool(const PackProgress &, std::string &)> work) {
+    if (g_pack_copying.exchange(true)) return;
+    g_pack_cancel = false;
+    std::thread([work = std::move(work)] {
+        std::string error;
+        auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+        const bool ok = work([&last](double share, const std::string &file) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now - last >= std::chrono::milliseconds(100) || share >= 1.0) {
+                last = now;
+                Json e;
+                e["type"] = "texturePackProgress";
+                e["progress"] = share;
+                e["file"] = file;
+                g_app.emit(e);
+            }
+            return !g_pack_cancel.load();
+        }, error);
+        g_pack_copying = false;
+        Json e;
+        e["type"] = ok ? "texturePackDone" : "texturePackFailed";
+        e["message"] = error;
+        g_app.emit(e);
+        g_app.emit_state();
+    }).detach();
+}
+
+#if defined(__ANDROID__)
+// Copies the pack in a folder the player chose (platform::AndroidHooks::pick_tree) into the data folder.
+bool install_android_pack(const std::string &tree, const std::string &disc, const PackProgress &progress, std::string &error) {
+    progress(0.0, "");
+    const auto documents = platform::android_hooks().list_tree(tree);
+    if (!documents) {
+        error = "The folder cannot be read.";
+        return false;
+    }
+    std::vector<std::string> paths;
+    for (const auto &d : *documents) paths.push_back(d.path);
+    const auto pack = mhf::psp::textures::Pack::locate(paths, disc);
+    if (!pack) {
+        const bool zip = std::any_of(paths.begin(), paths.end(), [](const std::string &p) { return p.ends_with(".zip"); });
+        error = zip ? "Unzip the pack first, then choose its folder."
+                    : "No texture pack here: choose the folder that holds textures.ini (or the pack's main folder).";
+        return false;
+    }
+    std::vector<Launcher::PackFile> files;
+    std::vector<std::string> ids;
+    for (const auto &d : *documents) {
+        if (!d.path.starts_with(*pack)) continue;
+        files.push_back({d.path.substr(pack->size()), d.size});
+        ids.push_back(d.id);
+    }
+    const auto copy = [&](std::size_t file, const fs::path &to, std::string &why) {
+        why = platform::android_hooks().copy_document(tree, ids[file], to);
+        return why.empty();
+    };
+    // Four at once: most of the time goes in asking the system for each of thousands of small files.
+    return g_app.launcher->install_texture_pack(disc, files, copy, 4, progress, error);
+}
+#endif
 
 void on_texture_pack(const char *id, const Json &args) {
     Json r;
@@ -414,6 +482,18 @@ void on_texture_pack(const char *id, const Json &args) {
         if (!g_pack_copying) g_app.launcher->set_texture_pack(disc, fs::path());
     } else if (mode == "review") {
         r["picked"] = false;
+#if defined(__ANDROID__)
+        // The app cannot read the folder by path, so it is not reviewed or used where it is: the pack in it is copied.
+        if (g_pack_copying) {
+            r["error"] = std::string("A pack is being copied already.");
+        } else if (const auto tree = platform::android_hooks().pick_tree("Choose the texture pack's folder")) {
+            r["picked"] = true;
+            r["copying"] = true;
+            copy_pack([tree = *tree, disc](const PackProgress &progress, std::string &error) {
+                return install_android_pack(tree, disc, progress, error);
+            });
+        }
+#else
         if (const std::optional<fs::path> folder = platform::open_folder(native_window(), "Choose the texture pack's folder")) {
             r["picked"] = true;
             r["review"] = g_app.launcher->review_texture_pack(disc, *folder);
@@ -421,6 +501,7 @@ void on_texture_pack(const char *id, const Json &args) {
             g_pack_reviewed = platform::from_utf8(r["review"]["folder"].as_string());
             g_pack_disc = disc;
         }
+#endif
     } else if (mode == "use") {
         std::lock_guard lock(g_pack_mutex);
         if (g_pack_reviewed.empty() || g_pack_disc != disc || !g_app.launcher->set_texture_pack(disc, g_pack_reviewed)) {
@@ -432,32 +513,12 @@ void on_texture_pack(const char *id, const Json &args) {
             std::lock_guard lock(g_pack_mutex);
             if (g_pack_disc == disc) folder = g_pack_reviewed;
         }
-        if (folder.empty() || g_pack_copying.exchange(true)) {
+        if (folder.empty() || g_pack_copying) {
             r["error"] = std::string(folder.empty() ? "Choose a pack first." : "A pack is being copied already.");
         } else {
-            g_pack_cancel = false;
-            std::thread([folder, disc] {
-                std::string error;
-                auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-                const bool ok = g_app.launcher->install_texture_pack(disc, folder, [&last](double share, const std::string &file) {
-                    const auto now = std::chrono::steady_clock::now();
-                    if (now - last >= std::chrono::milliseconds(100) || share >= 1.0) {
-                        last = now;
-                        Json e;
-                        e["type"] = "texturePackProgress";
-                        e["progress"] = share;
-                        e["file"] = file;
-                        g_app.emit(e);
-                    }
-                    return !g_pack_cancel.load();
-                }, error);
-                g_pack_copying = false;
-                Json e;
-                e["type"] = ok ? "texturePackDone" : "texturePackFailed";
-                e["message"] = error;
-                g_app.emit(e);
-                g_app.emit_state();
-            }).detach();
+            copy_pack([folder, disc](const PackProgress &progress, std::string &error) {
+                return g_app.launcher->install_texture_pack(disc, folder, progress, error);
+            });
         }
     } else if (mode == "cancel") {
         g_pack_cancel = true;
