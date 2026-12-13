@@ -198,6 +198,15 @@ public:
     void flush() override;
     void present(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format) override;
 
+    // While the menu is up it is drawn again every refresh, even when the game shows nothing new (as with OpenGL).
+    [[nodiscard]] std::optional<Clock::time_point> next_wakeup() const override {
+        if (overlay_ == nullptr || failed_) return std::nullopt;
+        std::lock_guard lock(overlay_->mutex);
+        if (overlay_->continuous) return last_show_ + std::chrono::milliseconds(16);
+        return std::nullopt;
+    }
+    void tick() override;
+
 private:
     // ---- memory
     struct Buffer {
@@ -353,6 +362,12 @@ private:
     std::uint64_t overlay_generation_{~0ull};
     bool overlay_visible_{};
     Clock::time_point overlay_shown_at_{};
+    Clock::time_point last_show_{};
+    // The last picture shown, for tick: a render target (by its address) or display_image_.
+    struct {
+        bool target{};
+        std::uint32_t address{};
+    } last_picture_;
 
     // the batch being gathered
     std::vector<GpuVertex> batch_;
@@ -1593,7 +1608,9 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
     const auto it = targets_.find(offset);
     // A target the GE drew since the last flip (or the one before) shows what the game rendered; otherwise the CPU
     // made this screen (movies, loading screens), so show guest memory.
+    last_picture_ = {false, offset};
     if (it != targets_.end() && it->second.last_draw + 1 >= frame_) {
+        last_picture_.target = true;
         drawn = &it->second;
         picture = &drawn->color;
         uv_max[0] = 480.0f / static_cast<float>(drawn->width);
@@ -1724,8 +1741,30 @@ void VulkanBackend::dump(const Image &picture, std::uint32_t w, std::uint32_t h)
 
 // Puts a picture in the window (vk::Presenter): letterboxed to the PSP's 480:272, with the overlay (system dialogs, the
 // menu) on top.
+// Called by the GE worker while the menu is up and no picture came (next_wakeup): the last picture again, with the menu
+// over it.
+void VulkanBackend::tick() {
+    if (failed_) return;
+    draw_batch();
+    end_pass();
+    have_state_ = false;
+    const Image *picture = nullptr;
+    float uv_max[2] = {1, 1};
+    if (last_picture_.target) {
+        if (const auto it = targets_.find(last_picture_.address); it != targets_.end() && it->second.color.image != VK_NULL_HANDLE) {
+            picture = &it->second.color;
+            uv_max[0] = 480.0f / static_cast<float>(it->second.width);
+            uv_max[1] = 272.0f / static_cast<float>(it->second.height);
+        }
+    } else if (display_image_.image != VK_NULL_HANDLE) {
+        picture = &display_image_;
+    }
+    show(picture, uv_max[0], uv_max[1]);
+}
+
 void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
     ++shown_;
+    last_show_ = Clock::now();
     Frame &f = frames_[static_cast<std::size_t>(current_frame_)];
     std::uint32_t index = 0;
     if (presenter_ == nullptr || !presenter_->acquire(f.acquired, index)) {
