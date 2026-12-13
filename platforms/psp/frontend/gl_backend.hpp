@@ -89,6 +89,11 @@ struct LiveSettings {
     // the frontend at every poll: 0 while off, with the software renderer or in a window no wider than 480:272.
     std::atomic<bool> widescreen{false};
     std::atomic<float> wide_aspect{0.0f};
+    // The sharpness gauge (enhancement): how much of the weapon's current sharpness colour is left, 0..1, or below 0 for
+    // none. The game draws the blade of its gauge white, tinted with the colour; the backend draws that same piece again
+    // over it, darkened from where what is left ends to the tip (gl_backend.cpp, sharpness_overlay), so the darkening
+    // has the blade's shape in any texture pack and follows the HUD's size and the widescreen picture.
+    std::atomic<float> sharpness_left{-1.0f};
     // Written by the drawing thread at every flip: that flip drew the quest HUD (its clock). The hunting horn's song
     // panel is only shown over it.
     std::atomic<bool> quest_hud{false};

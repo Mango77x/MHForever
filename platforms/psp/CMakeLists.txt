@@ -159,6 +159,11 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_texture_filter)
     add_test(NAME psp_texture_filter COMMAND test_texture_filter)
 
+    add_executable(test_sharpness_blade tests/test_sharpness_blade.cpp)
+    target_include_directories(test_sharpness_blade PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+    mhf_target_warnings(test_sharpness_blade)
+    add_test(NAME psp_sharpness_blade COMMAND test_sharpness_blade)
+
     add_executable(test_smaa tests/test_smaa.cpp)
     target_include_directories(test_smaa PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_smaa PRIVATE mhf_smaa_shaders)
