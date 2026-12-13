@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -35,7 +36,7 @@ JavaVM *g_vm = nullptr;
 // thread may still be using it (it then talks to a closed page, which does nothing).
 std::atomic<jobject> g_bridge{nullptr};
 jmethodID g_eval, g_pick_file, g_pick_folder, g_save_file, g_finish_save, g_copy_text, g_start_library, g_finish,
-    g_export_folder;
+    g_export_folder, g_pick_tree, g_list_tree, g_copy_document;
 
 // The JNI environment of the calling thread, attached for as long as the thread lives.
 JNIEnv *env() {
@@ -94,6 +95,14 @@ jobjectArray jstrings(JNIEnv *e, const std::vector<std::string> &items) {
         e->DeleteLocalRef(s);
     }
     return array;
+}
+
+// Whether the call into Java just made threw; what it threw is logged.
+bool failed(JNIEnv *e) {
+    if (!e->ExceptionCheck()) return false;
+    e->ExceptionDescribe();
+    e->ExceptionClear();
+    return true;
 }
 
 // A path the Java side returned (null: nothing chosen).
@@ -193,6 +202,51 @@ void install_hooks() {
         auto result = path_result(e, e->CallObjectMethod(g_bridge, g_pick_folder, t));
         e->DeleteLocalRef(t);
         return result;
+    };
+    hooks.pick_tree = [](const std::string &title) -> std::optional<std::string> {
+        JNIEnv *e = env();
+        jstring t = jstr(e, title);
+        auto *result = static_cast<jstring>(e->CallObjectMethod(g_bridge, g_pick_tree, t));
+        e->DeleteLocalRef(t);
+        if (failed(e) || result == nullptr) return std::nullopt;
+        std::string tree = utf8(e, result);
+        e->DeleteLocalRef(result);
+        return tree;
+    };
+    hooks.list_tree = [](const std::string &tree) -> std::optional<std::vector<platform::AndroidHooks::Document>> {
+        JNIEnv *e = env();
+        jstring t = jstr(e, tree);
+        auto *result = static_cast<jobjectArray>(e->CallObjectMethod(g_bridge, g_list_tree, t)); // id, path, size, id...
+        e->DeleteLocalRef(t);
+        if (failed(e) || result == nullptr) return std::nullopt;
+        std::vector<platform::AndroidHooks::Document> documents(static_cast<std::size_t>(e->GetArrayLength(result)) / 3u);
+        const auto text = [&](std::size_t i) {
+            auto *s = static_cast<jstring>(e->GetObjectArrayElement(result, static_cast<jsize>(i)));
+            std::string out = utf8(e, s);
+            e->DeleteLocalRef(s);
+            return out;
+        };
+        for (std::size_t i = 0; i < documents.size(); ++i) {
+            documents[i].id = text(i * 3u);
+            documents[i].path = text(i * 3u + 1u);
+            documents[i].size = std::strtoull(text(i * 3u + 2u).c_str(), nullptr, 10);
+        }
+        e->DeleteLocalRef(result);
+        return documents;
+    };
+    hooks.copy_document = [](const std::string &tree, const std::string &id, const fs::path &to) -> std::string {
+        JNIEnv *e = env();
+        jstring t = jstr(e, tree);
+        jstring i = jstr(e, id);
+        jstring p = jstr(e, platform::to_utf8(to));
+        auto *result = static_cast<jstring>(e->CallObjectMethod(g_bridge, g_copy_document, t, i, p));
+        e->DeleteLocalRef(t);
+        e->DeleteLocalRef(i);
+        e->DeleteLocalRef(p);
+        if (failed(e) || result == nullptr) return "the app could not read it";
+        std::string error = utf8(e, result);
+        e->DeleteLocalRef(result);
+        return error;
     };
     hooks.save_file = [](const std::string &title, const std::string &name) {
         JNIEnv *e = env();
@@ -294,6 +348,9 @@ JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_NativeLauncher_star
                                      "Ljava/lang/String;");
     g_finish = e->GetMethodID(c, "finish", "()V");
     g_finish_save = e->GetMethodID(c, "finishSave", "(Ljava/lang/String;)Z");
+    g_pick_tree = e->GetMethodID(c, "pickTree", "(Ljava/lang/String;)Ljava/lang/String;");
+    g_list_tree = e->GetMethodID(c, "listTree", "(Ljava/lang/String;)[Ljava/lang/String;");
+    g_copy_document = e->GetMethodID(c, "copyDocument", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     g_export_folder = e->GetMethodID(c, "exportFolder", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     if (e->ExceptionCheck()) {
         e->ExceptionDescribe();

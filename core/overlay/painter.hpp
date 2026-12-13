@@ -10,6 +10,8 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct stbtt_fontinfo;
@@ -82,6 +84,7 @@ private:
     [[nodiscard]] Source source(std::uint32_t cp, float pixel_size) const;
     const Glyph &glyph(std::uint32_t cp, float pixel_size, float subx);
     [[nodiscard]] float advance(std::uint32_t cp, float pixel_size) const;
+    [[nodiscard]] float find_advance(std::uint32_t cp, float pixel_size) const;
     void blend(int x, int y, Color c, float a);
 
     std::vector<unsigned char> font_data_;
@@ -90,6 +93,8 @@ private:
     std::vector<unsigned char> japanese_data_;
     std::unique_ptr<stbtt_fontinfo> japanese_; // null when the file is missing
     std::map<std::tuple<std::uint32_t, int, int>, Glyph> glyphs_; // codepoint, pixel size * 4, subpixel quarter
+    // Glyph widths by codepoint, then pixel size: laying the menu out asks for the same ones thousands of times a picture.
+    mutable std::unordered_map<std::uint32_t, std::vector<std::pair<float, float>>> advances_;
 
     std::vector<std::uint32_t> *px_ = nullptr;
     int width_ = 0, height_ = 0;

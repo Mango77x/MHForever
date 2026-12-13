@@ -12,12 +12,7 @@ import { anisotropyLevels, frameRates, hudSizes, resolutions, screenLayouts, son
 import { setNavigationPaused } from './gamepad';
 import { groupTitles3ds, keyGroups, keyLabel, labels3ds, reservedKeys, reservedKeys3ds } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
-
-const rise = (delay: number) => ({
-  initial: { opacity: 0, y: 18, filter: 'blur(6px)' },
-  animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
-  transition: { duration: 0.6, delay, ease: [0.22, 1, 0.36, 1] as const },
-});
+import { rise } from './rise';
 
 // The languages every regional disc of the game offers. '' leaves the choice to the game's own language screen, which is
 // what the original shows at every start; picking one makes the game boot in that language and answer its screen

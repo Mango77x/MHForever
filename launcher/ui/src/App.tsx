@@ -13,6 +13,7 @@ import { GameSettingsPage, SettingsPage } from './SettingsPage';
 import { clock, hours } from './format';
 import { startNavigation } from './gamepad';
 import { clearGameArt } from './gameArtCache';
+import { leave } from './rise';
 
 type Screen = 'home' | 'library' | 'wiki' | 'settings' | 'game';
 type Verify = { phase: 'reading' | 'hashing' | 'preparing' | 'copying' | 'done' | 'failed'; progress: number; file: string; game?: Game; message?: string };
@@ -351,7 +352,7 @@ export default function App() {
               style={{ display: 'flex', flexDirection: 'column', gap: 26 }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              exit={{ opacity: 0, y: -10, filter: 'blur(4px)', transition: { duration: 0.18 } }}
+              exit={leave}
             >
               {screen === 'home' && (
                 <Home state={state} onPlay={play} onAddCopy={addCopy} onLocateExecutable={locateExe} onSettings={() => go('game')}

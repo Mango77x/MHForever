@@ -56,6 +56,16 @@ struct AndroidHooks {
     std::function<std::optional<std::filesystem::path>(const std::string &title)> open_folder;
     std::function<std::optional<std::filesystem::path>(const std::string &title, const std::string &name)> save_file;
     std::function<bool(const std::filesystem::path &written)> finish_save;
+    // A folder the player chooses, read without its path (the app cannot open it by path): pick_tree gives its address,
+    // list_tree the files in it, all the way down, and copy_document copies one of them to a path (empty when it did,
+    // else what went wrong). list_tree and copy_document may be called from any thread, several at once.
+    struct Document {
+        std::string id, path; // path: inside the folder, with '/'
+        std::uint64_t size = 0;
+    };
+    std::function<std::optional<std::string>(const std::string &title)> pick_tree;
+    std::function<std::optional<std::vector<Document>>(const std::string &tree)> list_tree;
+    std::function<std::string(const std::string &tree, const std::string &id, const std::filesystem::path &to)> copy_document;
     // Copies a folder into one the player chooses, as `name`. Nothing when none was chosen, else what went wrong (empty).
     std::function<std::optional<std::string>(const std::filesystem::path &folder, const std::string &name)> export_folder;
     std::function<bool(const std::string &utf8)> copy_text;

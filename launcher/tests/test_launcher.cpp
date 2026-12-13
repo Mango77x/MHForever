@@ -1165,6 +1165,25 @@ int main(int argc, char **argv) {
         CHECK(fs::exists(base / "data" / "textures" / ".backup"));
         CHECK(!l.install_texture_pack(eu, download, [](double, const std::string &) { return false; }, error) && error == "Cancelled");
         CHECK(fs::exists(l.installed_texture_pack(eu) / "eu.png"));
+        // From a list of files, as the folder an Android player chose: the ini files come first, so that a pack for another
+        // game is refused before its images; nothing is written outside the pack.
+        {
+            using File = Launcher::PackFile;
+            const std::vector<File> files{{"eu.png", 3}, {"ui/hud/a.png", 3}, {"textures_FU_EU.ini", 3}, {"textures.ini", 3}, {"../out.png", 3}, {".hidden", 3}};
+            std::vector<std::string> copied;
+            const Launcher::PackCopy copy = [&](std::size_t file, const fs::path &to, std::string &) {
+                copied.push_back(files[file].path);
+                put(to, files[file].path.ends_with(".ini") ? "[options]\nhash = quick\n[hashes]\n000000000000000000000002 = eu.png\n" : "png");
+                return true;
+            };
+            const auto go_on = [](double, const std::string &) { return true; };
+            CHECK(l.install_texture_pack(eu, files, copy, 1, go_on, error));
+            CHECK(copied.size() == 4 && copied[0].ends_with(".ini") && copied[1].ends_with(".ini"));
+            CHECK(fs::exists(l.installed_texture_pack(eu) / "ui" / "hud" / "a.png") && !fs::exists(base / "data" / "textures" / "out.png"));
+            CHECK(l.install_texture_pack(eu, files, [](std::size_t, const fs::path &, std::string &why) { why = "gone"; return false; }, 3, go_on, error) == false);
+            CHECK(error.find("gone") != std::string::npos && fs::exists(l.installed_texture_pack(eu) / "eu.png"));
+            CHECK(!l.install_texture_pack(eu, std::vector<File>{{"a.png", 3}}, copy, 1, go_on, error));
+        }
         // Removing MHForever's copy deletes it; the download is untouched, and the other copy's settings too.
         CHECK(l.set_texture_pack(us, download));
         CHECK(l.set_texture_pack(eu, {}));

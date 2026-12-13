@@ -47,7 +47,7 @@ bool read_file(const fs::path &path, std::vector<std::uint8_t> &data, std::strin
     return true;
 }
 
-bool decode_ktx2(const std::vector<std::uint8_t> &data, Image &image, std::string &error) {
+bool decode_ktx2(const std::vector<std::uint8_t> &data, Image &image, std::string &error, bool astc) {
     static std::once_flag once;
     std::call_once(once, [] { basist::basisu_transcoder_init(); });
     basist::ktx2_transcoder tr;
@@ -70,6 +70,7 @@ bool decode_ktx2(const std::vector<std::uint8_t> &data, Image &image, std::strin
     }
     image.width = w;
     image.height = h;
+    image.astc = astc;
     image.levels.clear();
     const std::uint32_t levels = std::max(1u, tr.get_levels());
     for (std::uint32_t level = 0; level < levels; ++level) {
@@ -77,9 +78,11 @@ bool decode_ktx2(const std::vector<std::uint8_t> &data, Image &image, std::strin
         if (!tr.get_image_level_info(info, level, 0, 0)) break;
         const std::uint32_t lw = info.m_orig_width, lh = info.m_orig_height;
         if (level > 0 && (lw != std::max(1u, w >> level) || lh != std::max(1u, h >> level))) break;
-        std::vector<std::uint8_t> rgba(std::size_t(lw) * lh * 4u);
-        // An uncompressed output's size is counted in pixels.
-        if (!tr.transcode_image_level(level, 0, 0, rgba.data(), lw * lh, basist::transcoder_texture_format::cTFRGBA32, 0, lw, lh)) {
+        const std::uint32_t blocks = ((lw + 3u) / 4u) * ((lh + 3u) / 4u);
+        std::vector<std::uint8_t> rgba(astc ? std::size_t(blocks) * 16u : std::size_t(lw) * lh * 4u);
+        // An uncompressed output's size is counted in pixels, a compressed one's in blocks.
+        if (!(astc ? tr.transcode_image_level(level, 0, 0, rgba.data(), blocks, basist::transcoder_texture_format::cTFASTC_4x4_RGBA)
+                   : tr.transcode_image_level(level, 0, 0, rgba.data(), lw * lh, basist::transcoder_texture_format::cTFRGBA32, 0, lw, lh))) {
             if (level == 0) {
                 error = "transcoding failed";
                 return false;
@@ -118,7 +121,7 @@ std::string lower_extension(const fs::path &path) {
 
 } // namespace
 
-bool decode_image(const fs::path &path, Image &image, std::string &error) {
+bool decode_image(const fs::path &path, Image &image, std::string &error, bool astc) {
     const std::string ext = lower_extension(path);
     if (ext != ".ktx2" && ext != ".png") {
         error = ext.empty() ? "an image without a type" : ext.substr(1) + " images are not supported (PNG and KTX2 are)";
@@ -129,7 +132,7 @@ bool decode_image(const fs::path &path, Image &image, std::string &error) {
     // By content, not by name: a mislabelled file still decodes.
     static constexpr std::uint8_t kKtx2[12] = {0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n'};
     static constexpr std::uint8_t kPng[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
-    if (data.size() >= sizeof kKtx2 && std::memcmp(data.data(), kKtx2, sizeof kKtx2) == 0) return decode_ktx2(data, image, error);
+    if (data.size() >= sizeof kKtx2 && std::memcmp(data.data(), kKtx2, sizeof kKtx2) == 0) return decode_ktx2(data, image, error, astc);
     if (data.size() >= sizeof kPng && std::memcmp(data.data(), kPng, sizeof kPng) == 0) return decode_png(data, image, error);
     error = "neither a PNG nor a KTX2 file";
     return false;
@@ -166,12 +169,12 @@ bool decode_coverage(const fs::path &path, std::uint32_t &width, std::uint32_t &
     return true;
 }
 
-bool decode_levels(const std::vector<fs::path> &files, Image &image, std::string &error) {
+bool decode_levels(const std::vector<fs::path> &files, Image &image, std::string &error, bool astc) {
     if (files.empty()) {
         error = "no image";
         return false;
     }
-    if (!decode_image(files.front(), image, error)) {
+    if (!decode_image(files.front(), image, error, astc)) {
         error = utf8(files.front().filename()) + ": " + error;
         return false;
     }
@@ -179,7 +182,7 @@ bool decode_levels(const std::vector<fs::path> &files, Image &image, std::string
     for (std::size_t i = 1; i < files.size() && image.levels.size() == i; ++i) {
         Image level;
         std::string ignored;
-        if (!decode_image(files[i], level, ignored)) break;
+        if (!decode_image(files[i], level, ignored, astc) || level.astc != image.astc) break;
         if (level.width != std::max(1u, image.width >> i) || level.height != std::max(1u, image.height >> i)) break;
         image.levels.push_back(std::move(level.levels.front()));
     }
@@ -225,12 +228,12 @@ Loader::~Loader() {
     for (std::thread &t : threads_) t.join();
 }
 
-Loader::State Loader::get(const std::string &id, const std::vector<fs::path> &files, std::shared_ptr<const Image> &image) {
+Loader::State Loader::get(const std::string &id, const std::vector<fs::path> &files, std::shared_ptr<const Image> &image, bool astc) {
     std::lock_guard lock(mutex_);
     const auto it = slots_.find(id);
     if (it == slots_.end()) {
         slots_.emplace(id, Slot{});
-        queue_.push_back(Job{id, files});
+        queue_.push_back(Job{id, files, astc});
         wake_.notify_one();
         return State::Loading;
     }
@@ -279,7 +282,7 @@ void Loader::run() {
         const auto start = std::chrono::steady_clock::now();
         auto image = std::make_shared<Image>();
         std::string error;
-        const bool ok = decode_levels(job.files, *image, error);
+        const bool ok = decode_levels(job.files, *image, error, job.astc);
         const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
         if (!ok) std::fprintf(stderr, "[textures] %s\n", error.c_str());
         {

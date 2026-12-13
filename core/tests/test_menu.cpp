@@ -377,6 +377,20 @@ int main() {
         m.sync_scroll(lay.scroll);
         m.set_pointer(true); // the mouse takes over where the keys left the rows
         MHF_CHECK(layouter.layout(m.view()).scroll == lay.scroll);
+        // A finger takes the rows with it by as much as it moves, up to either end.
+        m.drag_rows(1000.0f, lay);
+        lay = layouter.layout(m.view());
+        MHF_CHECK(lay.scroll == 0.0f);
+        MHF_CHECK(!m.drag_rows(5.0f, lay));
+        MHF_CHECK(m.drag_rows(-7.5f, lay));
+        lay = layouter.layout(m.view());
+        MHF_CHECK(lay.scroll == 7.5f);
+        MHF_CHECK(m.drag_rows(2.0f, lay));
+        lay = layouter.layout(m.view());
+        MHF_CHECK(lay.scroll == 5.5f);
+        MHF_CHECK(m.drag_rows(-100000.0f, lay));
+        lay = layouter.layout(m.view());
+        MHF_CHECK(lay.scroll == lay.max_scroll && !m.drag_rows(-1.0f, lay));
     }
 
     // Nothing to navigate: no crash.

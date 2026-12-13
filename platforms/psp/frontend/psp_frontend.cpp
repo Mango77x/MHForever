@@ -31,6 +31,7 @@
 #include <optional>
 #include <sstream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace mhf::psp {
@@ -92,8 +93,10 @@ struct Frontend::Impl {
     // A finger on the menu: it acts when lifted where it landed, and scrolls the rows when it moves up or down first.
     struct MenuFinger {
         bool down{}, scrolling{};
-        float y{}, anchor_y{}; // menu canvas units
+        float y{}; // menu canvas units (272 high): where it landed, then where it last was
         overlay::MenuLayout::Hit hit;
+        float speed{}; // units a second: the rows go on at it when the finger leaves, and slow down
+        std::chrono::steady_clock::time_point at; // when `y` and `speed` were last brought up to date
     } menu_finger;
     MenuPad menu_pad;
     std::vector<std::uint32_t> soft_menu; // software path: the menu's picture, 480x272
@@ -1983,6 +1986,8 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     }
     // The mouse: hover selects, a click acts, a held button drags a slider, the wheel moves a slider or the selection.
     const auto mouse = impl.host.take_mouse_events();
+    constexpr float kFlingStop = 12.0f; // canvas units a second: slower than this the rows have stopped
+    float dragged = 0.0f;               // how far a finger has dragged the rows since the last poll
     if (open && !mouse.empty()) {
         overlay::MenuLayout &layout = impl.menu_layout;
         if (impl.menu.view().version != impl.menu_layout_version) {
@@ -1999,33 +2004,36 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
             auto kind = m.kind;
             auto &finger = impl.menu_finger;
             if (m.touch && m.kind == host::MouseEvent::Kind::Down && !(hit.kind == Hit::Kind::Row && hit.on_bar)) {
+                const bool moving = std::fabs(finger.speed) > kFlingStop;
                 finger = {}; // a slider's track takes the finger at once, as the mouse: it drags it
                 finger.down = true;
                 finger.y = y;
-                finger.hit = hit;
+                finger.hit = moving ? Hit{} : hit; // a finger that stops the rows taps nothing
+                finger.at = std::chrono::steady_clock::now();
                 continue;
             }
             if (m.touch && finger.down && m.kind == host::MouseEvent::Kind::Move) {
-                // Up or down: the rows follow the finger, a wheel notch at a time, and lifting it no longer taps.
-                constexpr float kStart = 10.0f, kStep = 28.0f; // menu canvas units (272 high); kStep: Menu::scroll's notch
+                // Up or down: the rows follow the finger, and lifting it no longer taps.
+                constexpr float kStart = 8.0f;
                 if (!finger.scrolling && std::fabs(y - finger.y) > kStart) {
                     finger.scrolling = true;
-                    finger.anchor_y = y;
+                    finger.y = y;
+                    finger.at = std::chrono::steady_clock::now();
                 }
-                while (finger.scrolling && open && std::fabs(y - finger.anchor_y) >= kStep) {
-                    const int direction = y > finger.anchor_y ? 1 : -1; // the finger goes down: the rows above come down
-                    open = menu_handle(impl, rt, impl.menu.scroll(direction, -1, layout)) && open;
-                    layout = impl.menu_layouter->layout(impl.menu.view());
-                    impl.menu_layout_version = impl.menu.view().version;
-                    finger.anchor_y += static_cast<float>(direction) * kStep;
+                if (finger.scrolling) {
+                    dragged += y - finger.y;
+                    finger.y = y;
                 }
                 continue;
             }
             if (m.touch && finger.down && m.kind == host::MouseEvent::Kind::Up) {
-                const bool tap = !finger.scrolling;
                 const Hit landed = finger.hit;
+                finger.down = false;
+                if (std::exchange(finger.scrolling, false)) { // held still before it left: the rows stay there
+                    if (std::chrono::steady_clock::now() - finger.at > std::chrono::milliseconds(80)) finger.speed = 0.0f;
+                    continue;
+                }
                 finger = {};
-                if (!tap) continue;
                 hit = landed; // a tap clicks where it landed
                 kind = host::MouseEvent::Kind::Down;
             }
@@ -2080,6 +2088,22 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
             if (!open) break;
         }
         impl.menu_layout_version = ~0ull; // the rows may have moved
+    }
+    // The rows follow the finger, then go on on their own for a moment after it leaves.
+    if (auto &finger = impl.menu_finger; open && (dragged != 0.0f || (!finger.down && finger.speed != 0.0f))) {
+        const auto now = std::chrono::steady_clock::now();
+        const float seconds = std::clamp(std::chrono::duration<float>(now - finger.at).count(), 0.001f, 0.1f);
+        finger.at = now;
+        if (dragged != 0.0f) {
+            finger.speed += (dragged / seconds - finger.speed) * 0.4f;
+        } else {
+            dragged = finger.speed * seconds;
+            finger.speed *= std::exp(-3.5f * seconds);
+        }
+        const overlay::MenuLayout layout = impl.menu_layouter->layout(impl.menu.view());
+        const bool moved = impl.menu.drag_rows(dragged, layout);
+        if (!finger.down && (!moved || std::fabs(finger.speed) < kFlingStop)) finger.speed = 0.0f;
+        impl.menu_layout_version = ~0ull;
     }
     // The menu is drawn at the size the window shows it (letterboxed to 480:272, in pixels), so it is never stretched:
     // stretched, its text blurs. A resized window draws it again.

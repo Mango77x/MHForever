@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <locale>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string_view>
@@ -304,6 +305,32 @@ fs::path Pack::locate(const fs::path &chosen, const std::string &game_id) {
         if (lower(p.filename().string()) == "main") return p;
     }
     return {};
+}
+
+std::optional<std::string> Pack::locate(const std::vector<std::string> &files, const std::string &game_id) {
+    std::set<std::string> folders; // those holding an ini
+    for (const std::string &file : files) {
+        const std::size_t slash = file.rfind('/');
+        const std::string name = lower(std::string_view(file).substr(slash == std::string::npos ? 0 : slash + 1));
+        if (name.starts_with("textures") && name.ends_with(".ini")) {
+            folders.insert(slash == std::string::npos ? std::string() : file.substr(0, slash + 1));
+        }
+    }
+    if (folders.contains("")) return "";
+    if (!game_id.empty()) {
+        for (const std::string &p : {"PSP/TEXTURES/" + game_id + "/", "TEXTURES/" + game_id + "/", game_id + "/"}) {
+            if (folders.contains(p)) return p;
+        }
+    }
+    std::vector<std::string> found;
+    for (const std::string &p : folders) {
+        if (p.find('/') == p.size() - 1) found.push_back(p);
+    }
+    if (found.size() == 1) return found.front();
+    for (const std::string &p : found) {
+        if (lower(p) == "main/") return p;
+    }
+    return std::nullopt;
 }
 
 std::unique_ptr<Pack> Pack::open(const fs::path &folder, const std::string &game_id, std::string &error) {
