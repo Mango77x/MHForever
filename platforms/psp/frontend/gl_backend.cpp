@@ -5519,6 +5519,14 @@ void GlBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32
         ++pacing_totals_[PacingEvent::Disabled];
         show(texture, uv_max[0], uv_max[1]);
     }
+    // At 2x the only midpoint is due now. When both pictures fit the adaptive
+    // budget, spend one slot before readback and before the next list can
+    // overwrite a sampled target. Leave one slot for the native picture.
+    // tick() still checks the clock and drops a midpoint that's already late.
+    if (factor_ == 2 && pacing_.active && mid_list_most_ >= 2) {
+        ++mid_list_;
+        tick();
+    }
     copy_shown_to_vram(drawn);
     finish_flip();
     apply_live_fps(); // after the flip: the next one is the first recorded for the new rate
