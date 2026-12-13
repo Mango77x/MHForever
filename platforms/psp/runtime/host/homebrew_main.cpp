@@ -1,6 +1,6 @@
 // Runner for a recompiled homebrew program (our own PSP test programs, docs/10-roadmap.md phase 1).
 //
-// usage: <runner> <program.elf> [--trace] [--memstick <dir>] [--window [--software]]
+// usage: <runner> <program.elf> [--trace] [--memstick <dir>] [--window [--software | --renderer gl|vulkan]]
 // The ELF supplies the data sections; the code is the recompiled C++ linked into this executable.
 
 #include "mhf/psp/generated.hpp"
@@ -34,6 +34,7 @@ int main(int argc, char **argv) {
     }
     mhf::psp::RuntimeOptions options;
     bool window = false, software = false;
+    const char *renderer = "gl";
     for (int i = 2; i < argc; ++i) {
         if (std::strcmp(argv[i], "--trace") == 0) {
             options.trace_imports = true;
@@ -41,6 +42,8 @@ int main(int argc, char **argv) {
             window = true;
         } else if (std::strcmp(argv[i], "--software") == 0) {
             software = true;
+        } else if (std::strcmp(argv[i], "--renderer") == 0 && i + 1 < argc) {
+            renderer = argv[++i];
         } else if (std::strcmp(argv[i], "--memstick") == 0 && i + 1 < argc) {
             options.memstick_root = argv[++i];
         } else {
@@ -54,10 +57,15 @@ int main(int argc, char **argv) {
         const auto &program = mhf::psp::generated::MHF_CONCAT(MHF_PROGRAM, _program)();
 #if defined(MHF_HAS_FRONTEND)
         mhf::psp::Frontend frontend;
+        if (!frontend.set_renderer(renderer)) {
+            std::fprintf(stderr, "--renderer %s: not a renderer (gl, vulkan)\n", renderer);
+            return 2;
+        }
         if (window && frontend.open("homebrew", false, 2, !software, 2, false, mhf::psp::TextureFilter::Auto, 30)) frontend.attach(runtime);
 #else
         (void)window;
         (void)software;
+        (void)renderer;
 #endif
         const std::string boot = std::string("ms0:/PSP/GAME/") + MHF_STRINGIFY(MHF_PROGRAM) + "/EBOOT.PBP";
         return runtime.run(program, boot);

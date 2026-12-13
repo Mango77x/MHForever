@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -53,6 +54,16 @@ struct HostOptions {
     bool hidden = false; // no visible window (tests, servers)
     int audio_rate = 44100;
     bool opengl = false; // window for an OpenGL 3.3 core context (the caller draws); no 2D renderer until needed
+    bool vulkan = false; // window for a Vulkan surface (the caller draws, see SdlHost::vulkan_window)
+};
+
+// What a Vulkan renderer needs from the window. Vulkan's own types are left out, so the host does not need Vulkan's
+// headers and nothing links against a Vulkan library: SDL loads it when the window is made.
+struct VulkanWindow {
+    void *get_instance_proc_addr = nullptr;       // PFN_vkGetInstanceProcAddr
+    std::vector<std::string> instance_extensions; // what the instance needs for create_surface
+    // Makes the window's surface: `instance` is a VkInstance, `surface` points to the VkSurfaceKHR to set.
+    std::function<bool(void *instance, void *surface)> create_surface;
 };
 
 class SdlHost {
@@ -64,6 +75,9 @@ public:
 
     // Opens the window and audio. Returns false (and logs why) when SDL cannot start.
     bool open(const HostOptions &options);
+    // Makes the window again for other options (a renderer that could not start on it: Vulkan falls back to OpenGL).
+    // Returns false (and logs why) when it cannot; the window is then gone.
+    bool reopen_window(const HostOptions &options);
 
     // Which physical key, and which button of a controller, stands for which button of the emulated pad. The defaults are
     // KeyBindings{} and PadBindings{}; the launcher passes the player's choices, see docs/07-launcher-ux.md section 5.
@@ -103,6 +117,9 @@ public:
 
     // The SDL_Window (for OpenGL contexts); nullptr before open().
     [[nodiscard]] void *window_handle() const;
+    // After open() with HostOptions::vulkan: how a Vulkan renderer reaches the window. False (and logged) when there is
+    // no Vulkan loader.
+    bool vulkan_window(VulkanWindow &window) const;
     // Toggles borderless fullscreen.
     void toggle_fullscreen();
     // Where the window's drawing area is on the desktop (screen pixels) and whether it is fullscreen.
@@ -125,6 +142,7 @@ public:
     struct Impl;
 
 private:
+    bool create_window(const HostOptions &options);
     bool create_renderer(unsigned long long window_flags);
     std::unique_ptr<Impl> impl_;
 };

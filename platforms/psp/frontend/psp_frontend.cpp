@@ -7,6 +7,9 @@
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
 #include "overlay/menu.hpp"
+#if defined(MHF_HAS_VULKAN)
+#include "vk_present.hpp"
+#endif
 #include "mhf/psp/dialog.hpp"
 #include "mhf/psp/host.hpp"
 
@@ -140,6 +143,13 @@ struct Frontend::Impl {
     bool capture_too_short{};
     bool open{};
     bool gpu{};
+    bool vulkan{}; // the GPU renderer is Vulkan's (set_renderer), not OpenGL's
+#if defined(MHF_HAS_VULKAN)
+    // Vulkan's device and window (issue #216): for now they show the software renderer's picture.
+    std::unique_ptr<vk::Context> vk_context;
+    std::unique_ptr<vk::Presenter> vk_presenter;
+    bool vk_failed_logged{};
+#endif
     int render_scale{4};
     TextureFilter texture_filter{TextureFilter::Auto};
     bool texture_filter_changed{}; // the player changed Texture filtering in the in-game menu: write it back to the launcher
@@ -383,8 +393,56 @@ Frontend::~Frontend() {
     if (impl_->runtime != nullptr && impl_->gpu) stop_gpu_backend(*impl_->runtime);
 }
 
+bool Frontend::set_renderer(const std::string &name) {
+    if (name == "gl" || name == "opengl") {
+        impl_->vulkan = false;
+        return true;
+    }
+    if (name == "vulkan") {
+#if defined(MHF_HAS_VULKAN)
+        impl_->vulkan = true;
+#else
+        std::fprintf(stderr, "[frontend] this build has no Vulkan renderer: using OpenGL\n");
+        impl_->vulkan = false;
+#endif
+        return true;
+    }
+    return false;
+}
+
+namespace {
+
+#if defined(MHF_HAS_VULKAN)
+// Vulkan's instance, device and swapchain for the window the host opened for it. False (and logged) when any of it
+// cannot be had: the caller then uses OpenGL.
+bool start_vulkan(Frontend::Impl &impl) {
+    host::VulkanWindow window;
+    if (!impl.host.vulkan_window(window)) return false;
+    vk::WindowHooks hooks;
+    hooks.get_instance_proc_addr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(window.get_instance_proc_addr);
+    hooks.instance_extensions = window.instance_extensions;
+    hooks.create_surface = [create = window.create_surface](VkInstance instance, VkSurfaceKHR &surface) {
+        return create(instance, &surface);
+    };
+    impl.vk_context = vk::Context::create(hooks);
+    if (impl.vk_context) {
+        host::SdlHost *host = &impl.host;
+        impl.vk_presenter = vk::Presenter::create(*impl.vk_context, [host](int &w, int &h) { host->window_pixel_size(w, h); });
+    }
+    if (impl.vk_presenter) return true;
+    impl.vk_context.reset();
+    return false;
+}
+#endif
+
+} // namespace
+
 bool Frontend::open(const char *title, bool hidden, int scale, bool gpu, int render_scale, bool fullscreen,
                     TextureFilter texture_filter, int target_fps) {
+    // Debugging: MHF_RENDERER=gl|vulkan picks the GPU renderer without the command line.
+    if (const char *r = std::getenv("MHF_RENDERER"); r != nullptr && !set_renderer(r)) {
+        std::fprintf(stderr, "[frontend] MHF_RENDERER=%s: not a renderer (gl, vulkan)\n", r);
+    }
     host::HostOptions o;
     o.title = title;
     o.hidden = hidden;
@@ -395,7 +453,29 @@ bool Frontend::open(const char *title, bool hidden, int scale, bool gpu, int ren
     impl_->texture_filter = texture_filter;
     impl_->target_fps = target_fps;
     impl_->title = title;
+#if defined(MHF_HAS_VULKAN)
+    if (gpu && impl_->vulkan) {
+        // Vulkan, or OpenGL in a window made again for it when Vulkan cannot start (no loader, no driver, no
+        // Vulkan 1.1 device that can show pictures in the window).
+        host::HostOptions v = o;
+        v.opengl = false;
+        v.vulkan = true;
+        const bool opened = impl_->host.open(v);
+        if (opened && start_vulkan(*impl_)) {
+            impl_->open = true;
+        } else {
+            std::fprintf(stderr, "[frontend] no Vulkan: using OpenGL\n");
+            impl_->vulkan = false;
+            impl_->open = opened ? impl_->host.reopen_window(o) : impl_->host.open(o);
+        }
+    } else {
+        impl_->vulkan = false;
+        impl_->open = impl_->host.open(o);
+    }
+#else
+    impl_->vulkan = false;
     impl_->open = impl_->host.open(o);
+#endif
     if (impl_->open && fullscreen && !hidden) impl_->host.toggle_fullscreen();
     return impl_->open;
 }
@@ -2175,7 +2255,9 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
         const std::u8string folder = (rt.options().font_directory / "hd-text").u8string();
         impl->live.builtin_textures_folder.assign(folder.begin(), folder.end());
     }
-    if (impl->gpu && impl->open) {
+    if (impl->gpu && impl->open && impl->vulkan) {
+        impl->gpu_state = 2; // the software renderer draws, Vulkan shows its picture (issue #216: the GE's drawing follows)
+    } else if (impl->gpu && impl->open) {
         set_gpu_backend_factory(rt, [impl, runtime]() -> std::unique_ptr<gpu::Backend> {
             auto backend = make_gl_backend(static_cast<SDL_Window *>(impl->host.window_handle()), impl->render_scale,
                                            runtime->memory(), impl->texture_filter, &impl->overlay, impl->target_fps,
@@ -2255,6 +2337,14 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                     std::lock_guard lock(impl->soft_mutex);
                     blend_over(impl->frame, impl->soft_overlay);
                 }
+#if defined(MHF_HAS_VULKAN)
+                if (impl->vk_presenter) {
+                    if (!impl->vk_presenter->show(impl->frame.data(), 480, 272, 480) && !impl->vk_failed_logged) {
+                        impl->vk_failed_logged = true;
+                        std::fprintf(stderr, "[frontend] the Vulkan device was lost: nothing more is shown\n");
+                    }
+                } else
+#endif
                 impl->host.present(impl->frame.data(), 480, 272, 480);
             }
             // Audio: hand the device the output for the real time elapsed since the last poll.

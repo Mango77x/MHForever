@@ -3,7 +3,8 @@
 Requirements: CMake ≥ 3.20, Ninja, Clang (Linux) or Visual Studio 2022 with clang-cl (Windows), Python 3 for repository checks.
 The launcher also needs Node.js/npm to build its UI (pass `-DMHF_BUILD_LAUNCHER=OFF` to skip the launcher). On Linux it needs the
 WebKitGTK 4.1 and GTK 3 development packages, and SDL3 looks for the audio, OpenGL and input ones. The CI installs:
-`ninja-build clang pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libgl1-mesa-dev libxkbcommon-dev libwayland-dev`.
+`ninja-build clang pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev libgl1-mesa-dev libxkbcommon-dev libwayland-dev`,
+and `mesa-vulkan-drivers` for the Vulkan tests (lavapipe draws them without a GPU; without Vulkan they are skipped).
 
 ```sh
 cmake --preset linux-clang        # or windows-clang / windows-msvc
@@ -14,6 +15,11 @@ ctest --preset linux-clang
 The PSP test programs in `homebrew/` are built and run as tests when the [pspdev](https://github.com/pspdev/pspdev)
 toolchain is installed (`PSPDEV` environment variable or `/opt/pspdev`). The SDL3 window/input/audio host is fetched and
 built automatically (`-DMHF_WITH_SDL=OFF` to skip it).
+
+The Vulkan renderer (opt-in, `--renderer vulkan`, docs/05-runtime-hle.md §6) needs no Vulkan SDK: its headers come with
+SDL3 and its shaders are checked in as SPIR-V (`platforms/psp/frontend/vk_shaders.inc`). After changing a shader in
+`platforms/psp/frontend/vk_shaders/`, run `python3 platforms/psp/frontend/vk_shaders/generate.py` with `glslangValidator`
+(the Vulkan SDK, or `glslang-tools`) on the PATH; the test `psp_vk_shaders` checks that the file matches the sources.
 
 FFmpeg is mandatory (it decodes the movies and the game's music). On Linux the build uses the FFmpeg the system already
 has, through pkg-config: install its development files first (`libavcodec-dev` and `libavutil-dev` on Debian/Ubuntu,

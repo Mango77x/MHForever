@@ -127,7 +127,7 @@ Alternatively (model B), steps 1–3 move to the player's machine (requires a bu
 | Build | CMake ≥ 3.20 + Ninja, presets | Standard; PSPRecomp and N64Recomp use it |
 | Compiler | Clang on both OSes (clang-cl or MSVC on Windows acceptable) | Uniform behavior |
 | Window/input/audio | SDL3 | Controllers, Steam Input, Deck |
-| Rendering | OpenGL 3.3 (implemented); Vulkan 1.2+ possible later | Same code on Windows, Linux and Deck; backend interface keeps Vulkan open |
+| Rendering | OpenGL 3.3 (default); Vulkan 1.1 (opt-in, being built, `05-runtime-hle.md` §6) | Same code on Windows, Linux and Deck; Vulkan behind the same backend interface |
 | In-game UI | Our own (`core/overlay`), drawn with the game | Dear ImGui was considered and is not used |
 | Config | TOML, read by a small in-house parser (`mini_toml.hpp`) | N64Recomp uses TOML |
 | Network | aemu_postoffice client (GPL-3.0) to the community's ad hoc servers; friends over public Nostr relays | `08-multiplayer.md` §1.2, `14-rooms-and-friends.md` |

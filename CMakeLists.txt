@@ -19,6 +19,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(MHF_BUILD_TESTS "Build tests" ON)
 option(MHF_WITH_SDL "Build the SDL3 desktop host (window, input, audio)" ON)
+option(MHF_VULKAN "Build the Vulkan renderer next to OpenGL (experimental, opt-in with --renderer vulkan; needs no Vulkan SDK)" ON)
 # On Android the launcher is the library libmhforever.so, and the app (platforms/android) shows its UI.
 option(MHF_BUILD_LAUNCHER "Build the launcher (needs Node.js to build its UI; WebKitGTK on Linux)" ON)
 option(MHF_WARNINGS_AS_ERRORS "Treat warnings in our own code as errors" OFF)

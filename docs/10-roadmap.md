@@ -46,7 +46,9 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
 - [x] GE (software): T&L, vertex formats, swizzled/CLUT/DXT textures, framebuffers in VRAM (2026-10-16).
 - [x] GE hardware renderer: OpenGL 3.3 behind the `gpu::Backend` interface, upscaling and render to texture
       (2026-10-17; known gaps in `05` §6).
-- [ ] Vulkan backend (optional: OpenGL already covers Windows, Linux and the Deck).
+- [ ] Vulkan backend (experimental and opt-in, OpenGL stays the default; issue #216). Done: `--renderer vulkan` with the fallback to OpenGL,
+      device and swapchain through SDL3, the software renderer's picture shown through Vulkan, lavapipe tests
+      (2026-12-11). Next: the GE's drawing (`05` §6).
 - [x] Developer build of the game: `games/mhfu/tools/prepare.py` + `-DMHF_MHFU_GENERATED=...` → `mhfu` executable that
       reads the ISO directly (2026-10-16).
 - [x] `sceLibFont` over a free font (Liberation Sans + stb_truetype); menu and dialog text render (2026-10-16).

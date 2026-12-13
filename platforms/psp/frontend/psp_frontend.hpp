@@ -25,9 +25,15 @@ public:
     Frontend();
     ~Frontend();
 
+    // The GPU renderer open() uses with `gpu`: "gl" (OpenGL, the default) or "vulkan" (opt-in and experimental until it matches
+    // OpenGL, issue #216; so far it shows the software renderer's picture). Before open(). False for any other name. Vulkan
+    // falls back to OpenGL where it cannot start, also in a build without it.
+    bool set_renderer(const std::string &name);
+
     // Opens the window (hidden = no visible window, for tests). Returns false when no display is available.
     // With `gpu`, the GE draws through OpenGL at `render_scale` times the PSP resolution (software rendering is the
-    // fallback when OpenGL 3.3 is missing). `fullscreen` starts in borderless fullscreen; `texture_filter` is the
+    // fallback when OpenGL 3.3 is missing); with the Vulkan renderer the software renderer's picture is shown
+    // through it. `fullscreen` starts in borderless fullscreen; `texture_filter` is the
     // texture filtering mode (Auto, Linear or Nearest) and `target_fps` the output rate: multiples of the game's 30 fps up to 180, made with in-between pictures.
     bool open(const char *title, bool hidden = false, int scale = 2, bool gpu = true, int render_scale = 4,
               bool fullscreen = false, TextureFilter texture_filter = TextureFilter::Auto, int target_fps = 30);
