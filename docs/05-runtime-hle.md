@@ -335,7 +335,8 @@ one ubershader (texture functions, fog, alpha test, depth range) and fixed-funct
   frontend falls back to the software renderer (`--software` forces it). F11 or Alt+Enter toggles fullscreen.
 - Known gaps: stencil, color test, logic ops, 2×alpha blend factors (approximated), CPU reads of framebuffers (VRAM is
   not updated; `MHF_GL_READBACK=1` copies targets back after every list, for tests), CLUT textures read from a render
-  target, Bézier/spline patches. `homebrew_getest_opengl` runs the GE test through it (offscreen EGL, read back).
+  target, Bézier/spline patches. `homebrew_getest_opengl` runs the GE test through it (offscreen EGL, read back),
+  `homebrew_getest_opengl_screen` without the read back (its pixels from the screen copy and block transfers).
 - Debugging: `MHF_GL_DUMP=<dir>` (+ `MHF_GL_DUMP_EVERY=n`) writes presented frames as PPM.
 - *Frame interpolation* (enhancement, `--fps N`, 30 = off by default; tried on the real game at 60, 120 and 180): the
   game's logic runs once per flip at 30 fps, so a higher rate can only come from the renderer. `N` is rounded to a whole
@@ -448,7 +449,9 @@ interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measur
   script, and with the same glslang version it also compiles them again and compares the SPIR-V word for word.
 - Tests (label `vulkan`; lavapipe in CI, skipped without Vulkan): `psp_vk_present` shows a picture through the swapchain
   of a hidden window and reads it back pixel for pixel, also letterboxed after the window is resized;
-  `homebrew_getest_vulkan` runs the GE test through the Vulkan renderer (`MHF_VK_READBACK=1`);
+  `homebrew_getest_vulkan` runs the GE test through the Vulkan renderer (`MHF_VK_READBACK=1`), and
+  `homebrew_getest_vulkan_screen` without the read back, as a game runs (its pixels from the screen copy and block
+  transfers);
   `homebrew_getest_vulkan_fallback` (no loader), `homebrew_getest_vulkan_no_driver` (a loader without a driver) and
   `homebrew_getest_vulkan_no_device` (`MHF_VULKAN_DEVICE` names no device, so the window made for Vulkan is made again)
   must fall back to OpenGL.
