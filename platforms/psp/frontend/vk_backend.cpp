@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -208,6 +209,7 @@ private:
         Image color;
         VkFramebuffer framebuffer{};
         std::uint64_t last_draw{}, last_use{};
+        bool cannot_grow{}; // it could not be made taller: drawn into at the height it has
         [[nodiscard]] std::uint32_t bytes_per_pixel() const { return format == 3 ? 4u : 2u; }
     };
     struct CachedTexture {
@@ -233,6 +235,7 @@ private:
                       Image &out);
     void destroy_image(Image &image);
     void discard_image(Image &image); // destroyed once the GPU is done with it
+    void keep_palette(std::uint64_t texture, std::uint64_t key);
     Slice allocate(VkDeviceSize size, VkDeviceSize align = 16);
 
     bool create_pipelines();
@@ -289,12 +292,18 @@ private:
     std::map<std::uint32_t, Target> targets_;
     Target *open_target_{}; // the render pass being recorded into
     std::unordered_map<std::uint64_t, CachedTexture> textures_;
+    static constexpr std::size_t kPalettesKept = 16;
+    std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> palettes_; // keep_palette: a texture's keys, one a palette
     Image fallback_texture_, display_image_;
 
     // the batch being gathered
     std::vector<GpuVertex> batch_;
     Setup setup_;
     Target *current_{};
+    // What a framebuffer that cannot have a render target (too large for the GPU, or no memory) draws into: nothing,
+    // its draws are dropped. Such framebuffers are not tried again until the internal resolution changes.
+    Target unusable_;
+    std::unordered_set<std::uint32_t> unusable_addresses_;
     DrawKey state_key_{};
     bool have_state_{};
     std::uint64_t draw_serial_{}, prepared_serial_{~0ull};
@@ -389,6 +398,22 @@ void VulkanBackend::destroy_image(Image &image) {
     if (image.image != VK_NULL_HANDLE) api_.vkDestroyImage(dev_, image.image, nullptr);
     if (image.memory != VK_NULL_HANDLE) api_.vkFreeMemory(dev_, image.memory, nullptr);
     image = {};
+}
+
+// Another entry of a texture drawn with several palettes: past kPalettesKept, the one unused for longest goes (as the
+// OpenGL renderer's keep_palette).
+void VulkanBackend::keep_palette(std::uint64_t texture, std::uint64_t key) {
+    std::vector<std::uint64_t> &keys = palettes_[texture];
+    std::erase_if(keys, [&](std::uint64_t k) { return textures_.count(k) == 0; });
+    if (keys.size() >= kPalettesKept) {
+        const auto oldest = std::min_element(keys.begin(), keys.end(), [&](std::uint64_t a, std::uint64_t b) {
+            return textures_.at(a).last_use < textures_.at(b).last_use;
+        });
+        discard_image(textures_.at(*oldest).image); // destroyed once the GPU is done with it
+        textures_.erase(*oldest);
+        keys.erase(oldest);
+    }
+    keys.push_back(key);
 }
 
 void VulkanBackend::discard_image(Image &image) {
@@ -774,6 +799,8 @@ bool VulkanBackend::allocate_target(Target &rt, std::uint32_t height) {
     end_pass();
     const std::uint32_t s = static_cast<std::uint32_t>(scale_);
     const std::uint32_t w = rt.width * s, h = height * s;
+    const std::uint32_t most = c_->properties.limits.maxImageDimension2D;
+    if (w > most || h > most) return false;
     Image color;
     if (!create_image(w, h, kColorFormat,
                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
@@ -830,6 +857,7 @@ VulkanBackend::Target &VulkanBackend::target_for(std::uint32_t address, std::uin
                                                  std::uint32_t needed_height) {
     stride = std::clamp<std::uint32_t>(stride, 1u, 1024u);
     needed_height = std::clamp<std::uint32_t>(needed_height, 1u, 1024u);
+    if (unusable_addresses_.count(address) != 0) return unusable_;
     auto it = targets_.find(address);
     if (it != targets_.end() && (it->second.stride != stride || it->second.format != format)) {
         draw_batch();
@@ -845,7 +873,14 @@ VulkanBackend::Target &VulkanBackend::target_for(std::uint32_t address, std::uin
         rt.width = stride;
         rt.format = format;
         it = targets_.emplace(address, rt).first;
-        if (!allocate_target(it->second, std::max(needed_height, stride >= 480u ? 272u : std::min(stride, 512u)))) failed_ = true;
+        const std::uint32_t height = std::max(needed_height, stride >= 480u ? 272u : std::min(stride, 512u));
+        if (!allocate_target(it->second, height)) {
+            std::fprintf(stderr, "[vulkan] no %ux%u render target for the framebuffer at %06x: what is drawn into it is dropped\n",
+                         stride * static_cast<std::uint32_t>(scale_), height * static_cast<std::uint32_t>(scale_), address);
+            targets_.erase(it);
+            unusable_addresses_.insert(address);
+            return unusable_;
+        }
         // Bound the number of live targets: drop the least recently used ones.
         while (targets_.size() > kMaxTargets) {
             auto victim = targets_.end();
@@ -858,8 +893,10 @@ VulkanBackend::Target &VulkanBackend::target_for(std::uint32_t address, std::uin
             destroy_target(victim->second);
             targets_.erase(victim);
         }
-    } else if (needed_height > it->second.height) {
-        if (!allocate_target(it->second, needed_height)) failed_ = true;
+    } else if (needed_height > it->second.height && !it->second.cannot_grow && !allocate_target(it->second, needed_height)) {
+        std::fprintf(stderr, "[vulkan] the render target at %06x cannot grow to %u rows: drawn at %u\n", address, needed_height,
+                     it->second.height);
+        it->second.cannot_grow = true;
     }
     it->second.last_use = frame_;
     return it->second;
@@ -881,6 +918,13 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     key = key * 1315423911u ^ (static_cast<std::uint64_t>(info.format) << 40u) ^ (static_cast<std::uint64_t>(info.width) << 20u) ^
           info.height ^ (static_cast<std::uint64_t>(info.stride) << 48u) ^ (info.swizzled ? 0x8000000000000000ull : 0u);
     if (indexed) key ^= static_cast<std::uint64_t>(ge.reg(kClutFormat)) * 0x9E3779B97F4A7C15ull;
+    // The palette is in the key, as with OpenGL: a texture drawn with several palettes keeps an image for each instead of
+    // being decoded again at every switch.
+    if (const std::uint64_t palette = ge.palette_hash(); palette != 0) {
+        const std::uint64_t texture = key;
+        key ^= palette * 0xC2B2AE3D27D4EB4Full;
+        if (textures_.find(key) == textures_.end()) keep_palette(texture, key);
+    }
     CachedTexture &t = textures_[key];
     t.last_use = frame_;
     const bool stale = t.image.image == VK_NULL_HANDLE || t.checked_frame != frame_ ||
@@ -915,7 +959,7 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
 // ---------------------------------------------------------------- state
 
 void VulkanBackend::prepare(const gpu::Ge &ge) {
-    // After an error (a failed submit or render target) the command buffers are not recording any more: nothing is
+    // After an error (a failed submit) the command buffers are not recording any more: nothing is
     // recorded into them, and draw_batch drops the vertices.
     if (failed_) return;
     if (have_state_ && prepared_serial_ == draw_serial_) return; // the same draw: the same state
@@ -1002,7 +1046,7 @@ void VulkanBackend::push(const gpu::Vertex &v, const gpu::Vertex *color_from) {
 
 void VulkanBackend::draw_batch() {
     if (batch_.empty()) return;
-    if (failed_ || setup_.target == nullptr || setup_.target != current_) {
+    if (failed_ || setup_.target == nullptr || setup_.target != current_ || setup_.target->framebuffer == VK_NULL_HANDLE) {
         batch_.clear();
         return;
     }
@@ -1237,6 +1281,7 @@ void VulkanBackend::apply_live_scale() {
     setup_.target = nullptr;
     for (auto &[address, rt] : targets_) destroy_target(rt);
     targets_.clear();
+    unusable_addresses_.clear();
     scale_ = std::clamp(wanted, 1, 10);
     std::fprintf(stderr, "[vulkan] internal resolution x%d\n", scale_);
 }
