@@ -1085,6 +1085,8 @@ enum MenuId {
     kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn, kPackMipmaps, kAnisotropy, kShadow, kShadowStrength, kShadowWholeMap, kShadowQuality, kWidescreen,
     kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv, kTouchEdit, kChatWrite, kFpsCounter
 };
+// The detail of a row for what only the OpenGL renderer does so far (issue #216).
+constexpr const char *kNotYetWithVulkan = "Not yet with the Vulkan renderer (experimental).";
 constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
 
@@ -1380,6 +1382,10 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         if (!shown) continue;
         overlay::MenuItem row = menu_item(o.slider ? Kind::Slider : Kind::Toggle, kGameOptionBase + static_cast<int>(i), o.label, o.value);
         row.detail = o.detail;
+        if (o.opengl_only && impl.gpu_state == 1 && impl.vulkan) {
+            row.enabled = false;
+            row.detail = kNotYetWithVulkan;
+        }
         if (o.slider) {
             row.min = o.min;
             row.max = o.max;
@@ -1387,10 +1393,16 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         }
         game.items.push_back(row);
     }
+    // Only the OpenGL renderer finds the quest HUD, which the songs are shown over (set_song_panel).
+    const bool songs_shown = !(impl.gpu_state == 1 && impl.vulkan);
     if (impl.song_spot && impl.songs_offered) { // the songs can be shown: the player turns them on and off here
         game.items.push_back(menu_item(Kind::Heading, 0, "Hunting horn songs"));
         overlay::MenuItem on = menu_item(Kind::Toggle, kSongsOn, "Show hunting horn songs", impl.songs_on ? 1 : 0);
         on.detail = "Shows the horn's songs, the song being played and active effects during quests.";
+        if (!songs_shown) {
+            on.enabled = false;
+            on.detail = kNotYetWithVulkan;
+        }
         game.items.push_back(on);
     }
     if (impl.song_spot && impl.songs_on) { // the hunting horn's songs are on (the launcher's setting, or the switch above)
@@ -1400,11 +1412,12 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         overlay::MenuItem place = menu_item(Kind::Choice, kSongPlace, "Position", own ? -1 : static_cast<int>(impl.song_spot->place));
         for (const std::string_view label : overlay::kSongPlaceLabels) place.options.emplace_back(label);
         place.detail = own ? "Custom position." : "Position of the song list during quests.";
+        place.enabled = songs_shown;
         game.items.push_back(place);
         overlay::MenuItem move = menu_item(Kind::Button, kSongMove, "Move them anywhere");
         move.detail = impl.songs_seen ? "Drag with the mouse, or use the arrow keys or the D-pad."
                                       : "Available after a quest with a hunting horn.";
-        move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1 && !impl.vulkan; // only the OpenGL renderer shows them
+        move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1 && songs_shown;
         game.items.push_back(move);
     }
 
@@ -1514,7 +1527,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         for (overlay::MenuItem &item : video.items) {
             if (std::find(std::begin(kOpenGlOnly), std::end(kOpenGlOnly), item.id) == std::end(kOpenGlOnly)) continue;
             item.enabled = false;
-            item.detail = "Not yet with the Vulkan renderer (experimental).";
+            item.detail = kNotYetWithVulkan;
         }
     }
     overlay::MenuTab controls{"Controls", {menu_item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};

@@ -437,10 +437,11 @@ interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measur
   without waiting for the GPU (games read it, as with OpenGL). The system dialogs and the in-game menu are drawn over the
   picture with the same 150 ms fade, without the blur behind the menu. Render targets stay in the `GENERAL` layout with
   full barriers between passes: simple, and cheap on the GPUs measured so far, to be refined where measurements show it.
-  Not yet (the Video tab shows them as unavailable): frame interpolation, SMAA, widescreen, HUD size, texture packs and
-  HD text, projected shadows, the frame pacing measurement, the hunting horn's songs. Same gaps as OpenGL besides:
-  stencil, color test, logic ops. Debugging: `MHF_VK_DUMP=<dir>` (+ `MHF_VK_DUMP_EVERY=n`) writes the pictures shown as
-  PPM, like `MHF_GL_DUMP`; `MHF_VK_READBACK=1` copies drawn targets back into VRAM after every list, for tests.
+  Not yet (where the menu has a row for it, it is shown as unavailable): frame interpolation, SMAA, widescreen, HUD
+  size, texture packs and HD text, projected shadows, the frame pacing measurement, the sharpness gauge on the blade,
+  and what is shown over the quest HUD (the hunting horn's songs, the game's action prompts). Same gaps as OpenGL
+  besides: stencil, color test, logic ops. Debugging: `MHF_VK_DUMP=<dir>` (+ `MHF_VK_DUMP_EVERY=n`) writes the pictures
+  shown as PPM, like `MHF_GL_DUMP`; `MHF_VK_READBACK=1` copies drawn targets back into VRAM after every list, for tests.
 - *Shaders*: GLSL in `frontend/vk_shaders/`, compiled to SPIR-V by `frontend/vk_shaders/generate.py` (glslangValidator)
   into `frontend/vk_shaders.inc`, which is checked in, so the build needs no shader compiler. The file records the
   SHA-256 of every source and the glslang version: `psp_vk_shaders` fails when a source changed without running the

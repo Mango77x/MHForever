@@ -123,6 +123,7 @@ public:
         int value = 0, min = 0, max = 1, step = 1;
         std::string shown_with; // the setting of a switch that must be on for this row to show ("analogCamera")
         std::function<void(int)> changed; // runs on the game's thread when the player changes it
+        bool opengl_only = false;         // only the OpenGL renderer draws it: shown as unavailable with Vulkan's
     };
     void add_game_option(GameOption option);
     // The Gathering Hall's chat over the ad hoc server (docs/08-multiplayer.md): the T key, or the Online tab, writes a

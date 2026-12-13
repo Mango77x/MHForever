@@ -2106,7 +2106,8 @@ int main(int argc, char **argv) {
             if (mhf::mhfu::SharpnessGaugeReader::mapped()) {
                 frontend.add_game_option({"sharpnessGauge", "Sharpness gauge",
                                           "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
-                                          g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; }});
+                                          g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; },
+                                          true}); // drawn by the OpenGL renderer (LiveSettings::sharpness_left)
             }
             if (mhf::mhfu::weapon_tree_mapped()) {
                 mhf::mhfu::attach_weapon_tree(runtime, options.memstick_root / "MHForever" / "weapon-tree",
