@@ -725,12 +725,14 @@ bool VulkanBackend::submit(bool wait, bool presenting, std::uint32_t image_index
     return begin_frame();
 }
 
+// Everything before it is done, and visible to everything after it: the GPU's next commands, and the CPU, which reads
+// what was copied into a buffer once the frame's fence is signalled (a fence alone does not make it visible).
 void VulkanBackend::barrier(VkCommandBuffer cmd) {
     auto b = vk::make<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
     b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-    b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-    api_.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &b, 0, nullptr,
-                              0, nullptr);
+    b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
+    api_.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+                              0, 1, &b, 0, nullptr, 0, nullptr);
 }
 
 void VulkanBackend::initialize_layout(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect) {
