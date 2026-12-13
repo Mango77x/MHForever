@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <string>
@@ -637,7 +638,8 @@ bool VulkanBackend::create_pipelines() {
     pass.pSubpasses = &subpass;
     if (!vk::check(api_.vkCreateRenderPass(dev_, &pass, nullptr, &target_pass_), "vkCreateRenderPass")) return false;
 
-    // Pipelines compiled in earlier runs (MHF_VK_PIPELINE_CACHE=<file>): the driver checks that the data is its own.
+    // Pipelines compiled in earlier runs (MHF_VK_PIPELINE_CACHE=<file>), used only when the file's header names this
+    // driver and device; the driver checks the rest.
     auto cache = vk::make<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
     std::vector<char> data;
     if (const char *path = std::getenv("MHF_VK_PIPELINE_CACHE")) {
@@ -647,13 +649,22 @@ bool VulkanBackend::create_pipelines() {
             for (std::size_t n; (n = std::fread(chunk, 1, sizeof chunk, f)) > 0;) data.insert(data.end(), chunk, chunk + n);
             std::fclose(f);
         }
+        VkPipelineCacheHeaderVersionOne header{};
+        if (data.size() >= sizeof header) std::memcpy(&header, data.data(), sizeof header);
+        const VkPhysicalDeviceProperties &device = c_->properties;
+        if (data.size() < sizeof header || header.headerSize < sizeof header || header.headerSize > data.size() ||
+            header.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || header.vendorID != device.vendorID ||
+            header.deviceID != device.deviceID ||
+            std::memcmp(header.pipelineCacheUUID, device.pipelineCacheUUID, VK_UUID_SIZE) != 0) {
+            data.clear(); // another driver's, or not a cache at all: start empty
+        }
     }
     cache.initialDataSize = data.size();
     cache.pInitialData = data.empty() ? nullptr : data.data();
     if (api_.vkCreatePipelineCache(dev_, &cache, nullptr, &cache_) != VK_SUCCESS) {
         cache.initialDataSize = 0;
         cache.pInitialData = nullptr;
-        api_.vkCreatePipelineCache(dev_, &cache, nullptr, &cache_);
+        if (api_.vkCreatePipelineCache(dev_, &cache, nullptr, &cache_) != VK_SUCCESS) cache_ = VK_NULL_HANDLE;
     }
     if (!data.empty()) std::fprintf(stderr, "[vulkan] pipeline cache: %zu bytes from %s\n", data.size(), cache_path_.c_str());
     return true;
@@ -750,19 +761,23 @@ VkPipeline VulkanBackend::pipeline_for(const PipelineKey &key) {
 // Writes the pipeline cache when new pipelines were made, at most every few seconds (a program that is killed never
 // runs its destructors).
 void VulkanBackend::save_pipeline_cache(bool now) {
-    if (cache_path_.empty() || !cache_dirty_) return;
+    if (cache_path_.empty() || cache_ == VK_NULL_HANDLE || !cache_dirty_) return;
     if (!now && Clock::now() - cache_saved_ < std::chrono::seconds(5)) return;
     cache_saved_ = Clock::now();
-    cache_dirty_ = false;
     std::size_t size = 0;
     if (api_.vkGetPipelineCacheData(dev_, cache_, &size, nullptr) != VK_SUCCESS || size == 0) return;
     std::vector<char> data(size);
-    if (api_.vkGetPipelineCacheData(dev_, cache_, &size, data.data()) != VK_SUCCESS) return;
+    if (api_.vkGetPipelineCacheData(dev_, cache_, &size, data.data()) != VK_SUCCESS) return; // grew meanwhile: next time
     const std::string temp = cache_path_ + ".tmp";
-    if (std::FILE *f = std::fopen(temp.c_str(), "wb")) {
-        const bool ok = std::fwrite(data.data(), 1, size, f) == size;
-        if (std::fclose(f) == 0 && ok) std::rename(temp.c_str(), cache_path_.c_str());
+    std::FILE *f = std::fopen(temp.c_str(), "wb");
+    if (f == nullptr) return;
+    const bool written = std::fwrite(data.data(), 1, size, f) == size;
+    std::error_code error;
+    if (std::fclose(f) == 0 && written) {
+        std::filesystem::rename(temp, cache_path_, error); // replaces the old file, also on Windows
+        if (!error) cache_dirty_ = false;
     }
+    if (cache_dirty_) std::filesystem::remove(temp, error);
 }
 
 VkDescriptorSet VulkanBackend::descriptor_for(VkImageView view, VkSampler sampler) {
