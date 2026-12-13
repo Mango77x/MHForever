@@ -283,6 +283,7 @@ private:
     std::uint64_t serial_{};
     bool recording_{};
     bool failed_{};
+    bool failed_logged_{};
     std::map<std::pair<VkImageView, VkSampler>, VkDescriptorSet> descriptors_; // this frame's
 
     std::map<std::uint32_t, Target> targets_;
@@ -912,6 +913,9 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
 // ---------------------------------------------------------------- state
 
 void VulkanBackend::prepare(const gpu::Ge &ge) {
+    // After an error (a failed submit or render target) the command buffers are not recording any more: nothing is
+    // recorded into them, and draw_batch drops the vertices.
+    if (failed_) return;
     if (have_state_ && prepared_serial_ == draw_serial_) return; // the same draw: the same state
     prepared_serial_ = draw_serial_;
     DrawKey key{};
@@ -1028,6 +1032,7 @@ void VulkanBackend::draw_batch() {
 
 void VulkanBackend::flush() {
     draw_batch();
+    if (failed_) return;
     // Testing aid, as MHF_GL_READBACK: MHF_VK_READBACK=1 copies drawn targets back into guest VRAM after every list, so
     // that tests that read pixels (homebrew/getest) can check this renderer too.
     static const bool readback = [] {
@@ -1088,7 +1093,12 @@ void VulkanBackend::read_back() {
 // ---------------------------------------------------------------- presentation
 
 void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format) {
-    if (failed_) return;
+    if (failed_) {
+        if (!failed_logged_) std::fprintf(stderr, "[vulkan] the renderer stopped after an error: nothing more is shown\n");
+        failed_logged_ = true;
+        batch_.clear();
+        return;
+    }
     draw_batch();
     end_pass();
     have_state_ = false;
