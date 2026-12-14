@@ -50,10 +50,18 @@ endif() # NOT ANDROID
 # Identification data only (disc ids, dump sizes and SHA-1 hashes), which the legal rules allow (see CONTRIBUTING.md).
 set(_catalog ${CMAKE_CURRENT_BINARY_DIR}/catalog.inc)
 set(_catalog_text "")
-# The 3DS games too: their runtime (platforms/3ds) is always built, and their recompiled code is a library found at run
-# time, so they need no entry in MHF_GAMES.
-set(_catalog_games ${MHF_GAMES} mh4u)
-list(REMOVE_DUPLICATES _catalog_games)
+# Every game in games/, whatever MHF_GAMES says: the launcher of a release is built once, in a tree that need not build
+# every game, and the games' programs come from other trees (0.17.0 shipped Portable 3rd's program with a launcher that
+# did not know its disc). A copy whose program is not there is told so when it is played. The 3DS games are in it too:
+# their runtime (platforms/3ds) is always built, and their recompiled code is a library found at run time.
+file(GLOB _catalog_tomls RELATIVE ${PROJECT_SOURCE_DIR}/games ${PROJECT_SOURCE_DIR}/games/*/game.toml)
+set(_catalog_games)
+foreach(toml IN LISTS _catalog_tomls)
+    get_filename_component(_game ${toml} DIRECTORY)
+    list(APPEND _catalog_games ${_game})
+endforeach()
+list(SORT _catalog_games)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/games)
 foreach(game IN LISTS _catalog_games)
     set(_game_dir ${PROJECT_SOURCE_DIR}/games/${game})
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_game_dir}/game.toml)
