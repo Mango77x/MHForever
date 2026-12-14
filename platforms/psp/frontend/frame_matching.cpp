@@ -489,33 +489,73 @@ void Matcher::pair_nearest_instances(
         for (std::int32_t k = slot.first; k >= 0; k = next_[static_cast<std::size_t>(k)]) instance_newer_.push_back(k);
         // Every pair's distance in the newer frame's eye space, with the
         // older instance carried there by the camera's motion; the nearest
-        // pairs are taken first.
+        // pairs are taken first. Where each instance is gets worked out once,
+        // not once per pair (a slot can hold 256 of them), both by its
+        // geometry and by its translation: a pair uses its geometry only when
+        // both instances have it.
+        auto carry = [&](const std::array<float, 3> &p) {
+            std::array<float, 3> out{};
+            for (std::size_t row = 0; row < 3u; ++row)
+                out[row] = c[row] * p[0] + c[4u + row] * p[1] + c[8u + row] * p[2] + c[12u + row];
+            return out;
+        };
+        instance_from_.clear();
+        instance_to_.clear();
+        for (const std::int32_t k : instance_older_) {
+            const DrawSummary &d = older[static_cast<std::size_t>(k)];
+            instance_from_.push_back(carry(d.eye_translation));
+            instance_from_.push_back(d.world_points != 0u ? carry(eye_position(d)) : std::array<float, 3>{});
+        }
+        for (const std::int32_t k : instance_newer_) {
+            const DrawSummary &d = newer[static_cast<std::size_t>(k)];
+            instance_to_.push_back(d.eye_translation);
+            instance_to_.push_back(d.world_points != 0u ? eye_position(d) : std::array<float, 3>{});
+        }
         candidates_.clear();
         for (std::size_t a = 0; a < instance_older_.size(); ++a) {
-            const DrawSummary &from = older[static_cast<std::size_t>(instance_older_[a])];
-            for (std::size_t b = 0; b < instance_newer_.size(); ++b)
-                candidates_.push_back({distance_squared(c, from, newer[static_cast<std::size_t>(instance_newer_[b])]),
-                    static_cast<std::int32_t>(a), static_cast<std::int32_t>(b)});
+            const bool a_points = older[static_cast<std::size_t>(instance_older_[a])].world_points != 0u;
+            for (std::size_t b = 0; b < instance_newer_.size(); ++b) {
+                const bool both = a_points && newer[static_cast<std::size_t>(instance_newer_[b])].world_points != 0u;
+                const std::array<float, 3> &from = instance_from_[2u * a + (both ? 1u : 0u)];
+                const std::array<float, 3> &to = instance_to_[2u * b + (both ? 1u : 0u)];
+                float sum = 0.0f;
+                for (std::size_t row = 0; row < 3u; ++row) {
+                    const float d = to[row] - from[row];
+                    sum += d * d;
+                }
+                candidates_.push_back((static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(sum)) << 32u) |
+                                      (static_cast<std::uint64_t>(a) << 16u) | static_cast<std::uint64_t>(b));
+            }
         }
-        // Ties keep drawing order, so instances that stand still pair as before.
-        std::sort(candidates_.begin(), candidates_.end(), [](const Candidate &x, const Candidate &y) {
-            if (x.distance != y.distance) return x.distance < y.distance;
-            if (x.older != y.older) return x.older < y.older;
-            return x.newer < y.newer;
-        });
         std::vector<std::int32_t> &partner = instance_partner_;
         std::vector<std::uint8_t> &taken = instance_taken_;
         partner.assign(instance_older_.size(), Matching::kNoPartner);
         taken.assign(instance_newer_.size(), 0u);
         std::size_t left = std::min(instance_older_.size(), instance_newer_.size());
-        for (const Candidate &candidate : candidates_) {
-            if (left == 0u) break;
-            const auto a = static_cast<std::size_t>(candidate.older);
-            const auto b = static_cast<std::size_t>(candidate.newer);
-            if (partner[a] != Matching::kNoPartner || taken[b] != 0u) continue;
-            partner[a] = instance_newer_[b];
-            taken[b] = 1u;
-            --left;
+        auto take = [&](auto from, auto to) {
+            for (auto it = from; it != to && left != 0u; ++it) {
+                const auto a = static_cast<std::size_t>((*it >> 16u) & 0xFFFFu);
+                const auto b = static_cast<std::size_t>(*it & 0xFFFFu);
+                if (partner[a] != Matching::kNoPartner || taken[b] != 0u) continue;
+                partner[a] = instance_newer_[b];
+                taken[b] = 1u;
+                --left;
+            }
+        };
+        // The pairs are taken nearest first until every instance has one. Only the nearest few are sorted: most
+        // instances find their partner among them. A pair of two instances still alone after them cannot be among
+        // them, so only those pairs are sorted next.
+        const std::size_t head = std::min(candidates_.size(), 8u * std::max<std::size_t>(left, 1u));
+        if (head < candidates_.size()) std::nth_element(candidates_.begin(), candidates_.begin() + head, candidates_.end());
+        std::sort(candidates_.begin(), candidates_.begin() + head);
+        take(candidates_.begin(), candidates_.begin() + head);
+        if (left != 0u && head < candidates_.size()) {
+            const auto rest = std::remove_if(candidates_.begin() + head, candidates_.end(), [&](std::uint64_t key) {
+                return partner[static_cast<std::size_t>((key >> 16u) & 0xFFFFu)] != Matching::kNoPartner ||
+                       taken[static_cast<std::size_t>(key & 0xFFFFu)] != 0u;
+            });
+            std::sort(candidates_.begin() + head, rest);
+            take(candidates_.begin() + head, rest);
         }
         for (std::size_t a = 0; a < instance_older_.size(); ++a) {
             std::int32_t &was = out.newer_of[static_cast<std::size_t>(instance_older_[a])];

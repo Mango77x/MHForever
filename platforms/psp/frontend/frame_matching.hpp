@@ -133,11 +133,10 @@ private:
     std::vector<Slot> slots_;
     std::vector<std::int32_t> next_, older_slot_, older_next_;
     std::vector<std::uint8_t> done_slot_;
-    struct Candidate {
-        float distance;
-        std::int32_t older, newer;
-    };
-    std::vector<Candidate> candidates_;
+    // A pair of instances as one sortable key: its distance's bits (a float that is never negative sorts like its bits),
+    // then the older and the newer instance's place, so ties keep drawing order.
+    std::vector<std::uint64_t> candidates_;
+    std::vector<std::array<float, 3>> instance_from_, instance_to_;
     std::vector<std::int32_t> instance_older_, instance_newer_, instance_partner_;
     std::vector<std::uint8_t> instance_taken_;
     Matching result_;
