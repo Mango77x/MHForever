@@ -288,7 +288,7 @@ mirrors the recompiler's emitter case by case) instead of crashing; each such fu
 `MHF_INTERPRET_ONLY=1` runs everything except HLE stubs in the interpreter: every homebrew test also runs in that mode
 (`homebrew_<name>_interpreted`), which keeps the two execution paths in agreement.
 
-## 6. GE rendering (`platforms/psp/gpu`, `platforms/psp/frontend`): software reference, OpenGL 3.3; Vulkan later
+## 6. GE rendering (`platforms/psp/gpu`, `platforms/psp/frontend`): software reference, OpenGL 3.3; Vulkan being built
 
 **Implemented first (2026-10-16)**: a software reference renderer (`platforms/psp/gpu/ge.cpp`) that runs display lists
 synchronously on submission and draws straight into guest VRAM: list control flow (jump/call/return/signal/finish,
@@ -404,6 +404,34 @@ one ubershader (texture functions, fog, alpha test, depth range) and fixed-funct
 Why OpenGL first instead of Vulkan : the same code runs on Windows, Linux and the Steam Deck, it needs no shader
 toolchain, and it was the fastest way to 30 fps at high resolution. The backend interface keeps a Vulkan
 implementation possible later without touching the Ge.
+
+**Vulkan renderer (experimental, opt-in, being built in steps; issue #216, 2026-12-11)**: `--renderer vulkan` (or `MHF_RENDERER=vulkan`)
+picks it (mhfu, mhf1, mhf2, mhp3 and the homebrew runner), `--renderer gl` is the default; Vulkan is experimental and
+OpenGL stays the default until Vulkan matches it (widescreen, frame
+interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measurement). What it does so far:
+- *Window*: SDL makes the window with `SDL_WINDOW_VULKAN` and hands over the loader (`SDL_Vulkan_GetVkGetInstanceProcAddr`)
+  and the surface (`SDL_Vulkan_CreateSurface`, `SdlHost::vulkan_window`). Every function is loaded through it
+  (`frontend/vk_api.hpp`); nothing links against a Vulkan library, so a machine without Vulkan still runs OpenGL. The
+  headers are the Khronos ones SDL3 carries (`cmake/vulkan_headers.cmake`); `-DMHF_VULKAN=OFF` leaves the renderer out.
+- *Device* (`frontend/vk_context.*`): Vulkan 1.1 and `VK_KHR_swapchain`, a queue that draws and presents to the window;
+  a discrete GPU before an integrated one before a CPU driver (`MHF_VULKAN_DEVICE=<index>` picks one, none
+  when that one cannot draw; `MHF_VULKAN_VALIDATION=1` turns on the validation layer where it is installed).
+- *Fallback*: when the window cannot be made for Vulkan, or there is no loader, no driver or no such device, the window is
+  made again for OpenGL (`[frontend] no Vulkan: using OpenGL`), which falls back to the software renderer as before.
+- *Presentation* (`frontend/vk_present.*`): pictures are letterboxed into the swapchain's image as OpenGL does. As in
+  OpenGL, the emulated vblank paces and the swap never waits: `MAILBOX`, else `IMMEDIATE`, else `FIFO` (the only mode
+  every driver has). A resized window gets a new swapchain. In this first step the software renderer draws and Vulkan
+  shows its 480x272 picture (with the in-game menu and the dialogs blended in, as the software path does), with nearest
+  filtering, as the 2D renderer of SDL did; the GE's drawing comes next.
+- *Shaders*: GLSL in `frontend/vk_shaders/`, compiled to SPIR-V by `frontend/vk_shaders/generate.py` (glslangValidator)
+  into `frontend/vk_shaders.inc`, which is checked in, so the build needs no shader compiler. The file records the
+  SHA-256 of every source and the glslang version: `psp_vk_shaders` fails when a source changed without running the
+  script, and with the same glslang version it also compiles them again and compares the SPIR-V word for word.
+- Tests (label `vulkan`; lavapipe in CI, skipped without Vulkan): `psp_vk_present` shows a picture through the swapchain
+  of a hidden window and reads it back pixel for pixel, also letterboxed after the window is resized;
+  `homebrew_getest_vulkan` runs the GE test with its pictures shown through Vulkan; `homebrew_getest_vulkan_fallback` (no loader), `homebrew_getest_vulkan_no_driver` (a loader
+  without a driver) and `homebrew_getest_vulkan_no_device` (`MHF_VULKAN_DEVICE` names no device, so the window made for
+  Vulkan is made again) must fall back to OpenGL.
 
 Remaining components for a fuller hardware backend (Vulkan or extending this one):
 1. **List interpreter**: walks the list, keeps GE state (~256 registers), detects draw calls.

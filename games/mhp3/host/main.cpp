@@ -4,7 +4,7 @@
 // overlays'), connects the hooks its region map names and runs the game, in a window (platforms/psp/frontend) or
 // headless for tests.
 //
-// Usage: mhp3 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--scale N]
+// Usage: mhp3 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
 //             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
@@ -219,6 +219,7 @@ int main(int argc, char **argv) {
     bool widescreen = false; // --widescreen: the 3D fills a window wider than the PSP's screen (enhancement)
     std::string texture_filter = "auto";
     int render_scale = 4, target_fps = 30;
+    std::string renderer = "gl"; // --renderer gl|vulkan: the GPU renderer (Vulkan is experimental, issue #216)
     std::vector<ScriptedPress> script;
     mhf::host::KeyBindings keyboard;   // --keymap: the launcher's keyboard bindings
     mhf::host::PadBindings controller; // --padmap: the launcher's controller bindings
@@ -241,6 +242,7 @@ int main(int argc, char **argv) {
         else if (a == "--seconds" && i + 1 < argc) seconds = std::stod(argv[++i]);
         else if (a == "--window") window = true;
         else if (a == "--fullscreen") fullscreen = true;
+        else if (a == "--renderer" && i + 1 < argc) renderer = argv[++i];
         else if (a == "--scale" && i + 1 < argc) render_scale = std::clamp(std::stoi(argv[++i]), 1, 10);
         else if (a == "--fps" && i + 1 < argc) target_fps = std::clamp(std::stoi(argv[++i]), 30, 180);
         else if (a == "--input" && i + 1 < argc) script = parse_input_script(argv[++i]);
@@ -357,6 +359,10 @@ int main(int argc, char **argv) {
         }
 #if defined(MHF_HAS_FRONTEND)
         mhf::psp::Frontend frontend;
+        if (!frontend.set_renderer(renderer)) {
+            std::fprintf(stderr, "[mhp3] --renderer %s: not a renderer (gl, vulkan)\n", renderer.c_str());
+            return 2;
+        }
         const mhf::psp::TextureFilter filter_mode =
             mhf::psp::parse_texture_filter(texture_filter).value_or(mhf::psp::TextureFilter::Auto);
         if (window && frontend.open(window_title(options.disc_image).c_str(), false, 2, true, render_scale, fullscreen,

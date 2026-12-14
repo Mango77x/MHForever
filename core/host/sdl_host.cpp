@@ -4,6 +4,7 @@
 #include "host/padmap_sdl.hpp"
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
 
 #include <algorithm>
 #include <cmath>
@@ -72,24 +73,15 @@ bool SdlHost::create_renderer(unsigned long long flags) {
     return true;
 }
 
-bool SdlHost::open(const HostOptions &options) {
+bool SdlHost::create_window(const HostOptions &options) {
     impl_->options = options;
-#if defined(__ANDROID__)
-    // Back opens the game's menu (SDLK_AC_BACK, as Escape) instead of closing the activity.
-    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
-#endif
-    // Touch screens: the first finger works the menu (poll), the same on every platform, instead of the mouse events
-    // SDL may or may not make from it.
-    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
-        std::fprintf(stderr, "[host] SDL_Init failed: %s\n", SDL_GetError());
-        return false;
-    }
-    impl_->initialized = true;
     // Debugging: MHF_WINDOW_HIDDEN=1 keeps the window hidden (unattended runs that dump what it shows).
     const bool hidden = options.hidden || std::getenv("MHF_WINDOW_HIDDEN") != nullptr;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0);
-    if (options.opengl) {
+    if (!options.opengl && !options.vulkan) return create_renderer(flags);
+    if (options.vulkan) {
+        flags |= SDL_WINDOW_VULKAN; // the renderer makes its own instance and surface (vulkan_window)
+    } else {
         flags |= SDL_WINDOW_OPENGL;
 #if defined(MHF_GLES)
         // OpenGL ES 3.0 (Android): the renderer's shaders are rewritten for it as they are compiled.
@@ -103,24 +95,52 @@ bool SdlHost::open(const HostOptions &options) {
 #endif
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
-        // Debugging: MHF_WINDOW_SIZE=<width>x<height> opens the window at that size (a wide window, say, to see the
-        // widescreen setting without a wide screen).
-        int width = options.width * options.scale, height = options.height * options.scale;
-        if (const char *size = std::getenv("MHF_WINDOW_SIZE")) {
-            int w = 0, h = 0;
-            if (std::sscanf(size, "%dx%d", &w, &h) == 2 && w >= 160 && h >= 90 && w <= 16384 && h <= 16384) {
-                width = w;
-                height = h;
-            }
+    }
+    // Debugging: MHF_WINDOW_SIZE=<width>x<height> opens the window at that size (a wide window, say, to see the
+    // widescreen setting without a wide screen).
+    int width = options.width * options.scale, height = options.height * options.scale;
+    if (const char *size = std::getenv("MHF_WINDOW_SIZE")) {
+        int w = 0, h = 0;
+        if (std::sscanf(size, "%dx%d", &w, &h) == 2 && w >= 160 && h >= 90 && w <= 16384 && h <= 16384) {
+            width = w;
+            height = h;
         }
-        impl_->window = SDL_CreateWindow(options.title, width, height, flags);
-        if (impl_->window == nullptr) {
-            std::fprintf(stderr, "[host] cannot create the window: %s\n", SDL_GetError());
-            return false;
-        }
-    } else if (!create_renderer(flags)) {
+    }
+    impl_->window = SDL_CreateWindow(options.title, width, height, flags);
+    if (impl_->window == nullptr) {
+        std::fprintf(stderr, "[host] cannot create the window: %s\n", SDL_GetError());
         return false;
     }
+    return true;
+}
+
+bool SdlHost::reopen_window(const HostOptions &options) {
+    if (!impl_->initialized) return open(options);
+    if (impl_->texture) SDL_DestroyTexture(impl_->texture);
+    if (impl_->renderer) SDL_DestroyRenderer(impl_->renderer);
+    if (impl_->window) SDL_DestroyWindow(impl_->window);
+    impl_->texture = nullptr;
+    impl_->renderer = nullptr;
+    impl_->window = nullptr;
+    impl_->relative_mouse = false;
+    impl_->text_input = false;
+    return create_window(options);
+}
+
+bool SdlHost::open(const HostOptions &options) {
+#if defined(__ANDROID__)
+    // Back opens the game's menu (SDLK_AC_BACK, as Escape) instead of closing the activity.
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
+    // Touch screens: the first finger works the menu (poll), the same on every platform, instead of the mouse events
+    // SDL may or may not make from it.
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+        std::fprintf(stderr, "[host] SDL_Init failed: %s\n", SDL_GetError());
+        return false;
+    }
+    impl_->initialized = true;
+    if (!create_window(options)) return false;
 
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) std::fprintf(stderr, "[host] no audio: %s\n", SDL_GetError());
     SDL_AudioSpec spec{SDL_AUDIO_S16, 2, options.audio_rate};
@@ -353,6 +373,32 @@ void SdlHost::set_text_input(bool on) {
 }
 
 void *SdlHost::window_handle() const { return impl_->window; }
+
+bool SdlHost::vulkan_window(VulkanWindow &window) const {
+    if (impl_->window == nullptr || (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_VULKAN) == 0) return false;
+    window.get_instance_proc_addr = reinterpret_cast<void *>(SDL_Vulkan_GetVkGetInstanceProcAddr());
+    if (window.get_instance_proc_addr == nullptr) {
+        std::fprintf(stderr, "[host] no Vulkan loader: %s\n", SDL_GetError());
+        return false;
+    }
+    Uint32 count = 0;
+    const char *const *names = SDL_Vulkan_GetInstanceExtensions(&count);
+    if (names == nullptr) {
+        std::fprintf(stderr, "[host] no Vulkan surface extensions: %s\n", SDL_GetError());
+        return false;
+    }
+    window.instance_extensions.assign(names, names + count);
+    SDL_Window *sdl_window = impl_->window;
+    window.create_surface = [sdl_window](void *instance, void *surface) {
+        if (SDL_Vulkan_CreateSurface(sdl_window, static_cast<VkInstance>(instance), nullptr,
+                                     static_cast<VkSurfaceKHR *>(surface))) {
+            return true;
+        }
+        std::fprintf(stderr, "[host] no Vulkan surface: %s\n", SDL_GetError());
+        return false;
+    };
+    return true;
+}
 
 void SdlHost::toggle_fullscreen() {
     if (impl_->window == nullptr) return;

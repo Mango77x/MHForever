@@ -47,13 +47,26 @@ target_link_libraries(mhf_smaa_shaders PRIVATE mhf_smaa)
 mhf_target_warnings(mhf_smaa_shaders)
 
 if(MHF_WITH_SDL)
-    add_library(mhf_psp_frontend STATIC frontend/psp_frontend.cpp frontend/gl_backend.cpp frontend/dialog_overlay.cpp)
+    # The Vulkan renderer (frontend/vk_*, issue #216), next to OpenGL and picked with --renderer vulkan.
+    set(_mhf_frontend_vk)
+    if(MHF_VULKAN)
+        include(${PROJECT_SOURCE_DIR}/cmake/vulkan_headers.cmake)
+        if(TARGET mhf_vulkan_headers)
+            set(_mhf_frontend_vk frontend/vk_context.cpp frontend/vk_present.cpp)
+        endif()
+    endif()
+    add_library(mhf_psp_frontend STATIC frontend/psp_frontend.cpp frontend/gl_backend.cpp frontend/dialog_overlay.cpp
+                ${_mhf_frontend_vk})
     target_include_directories(mhf_psp_frontend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend
                                PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
     # mhf_overlay is public: psp_frontend.hpp takes the horn's song panel (overlay/song_panel.hpp).
     target_link_libraries(mhf_psp_frontend PUBLIC mhf_psp_runtime mhf_overlay PRIVATE mhf_core_host mhf_stb_truetype mhf_psp_interpolation
                                                                     mhf_texture_pack mhf_texture_images mhf_smaa_shaders)
     target_compile_definitions(mhf_psp_frontend PUBLIC MHF_HAS_FRONTEND=1)
+    if(_mhf_frontend_vk)
+        target_link_libraries(mhf_psp_frontend PUBLIC mhf_vulkan_headers)
+        target_compile_definitions(mhf_psp_frontend PRIVATE MHF_HAS_VULKAN=1)
+    endif()
     # Keep the capture's build revision current across ordinary commits and branch switches.
     find_package(Git QUIET)
     set(pacing_revision "unknown")
@@ -210,6 +223,26 @@ if(MHF_BUILD_TESTS)
             endif()
         endif()
         mhf_target_warnings(test_gl_shaders_gl)
+
+        # The Vulkan renderer's window: a picture shown through the swapchain and read back (lavapipe in CI).
+        if(_mhf_frontend_vk)
+            add_executable(test_vk_present tests/test_vk_present.cpp)
+            target_include_directories(test_vk_present PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+            target_link_libraries(test_vk_present PRIVATE mhf_psp_frontend mhf_core_host)
+            mhf_target_warnings(test_vk_present)
+            add_test(NAME psp_vk_present COMMAND test_vk_present)
+            set_tests_properties(psp_vk_present PROPERTIES SKIP_RETURN_CODE 77 LABELS vulkan)
+            if(NOT WIN32)
+                set_tests_properties(psp_vk_present PROPERTIES
+                    ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
+            endif()
+        endif()
+    endif()
+
+    # The Vulkan renderer's SPIR-V (frontend/vk_shaders.inc) is made from the GLSL sources next to it.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME psp_vk_shaders COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/frontend/vk_shaders/generate.py --check)
     endif()
 
     find_program(MHF_GLSLANG_VALIDATOR NAMES glslangValidator)

@@ -54,6 +54,37 @@ if(TARGET mhf_psp_frontend)
                          TIMEOUT 60 LABELS opengl ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_GL_READBACK=1")
 endif()
 
+# The Vulkan renderer (issue #216; lavapipe in CI): the GE test with its pictures shown through Vulkan (skipped where
+# there is no Vulkan), and three times where Vulkan cannot start, which must fall back to OpenGL: without a loader and
+# with a loader that finds no driver (SDL makes no window for Vulkan), and with no such device (the window made for
+# Vulkan is made again for OpenGL).
+if(TARGET mhf_psp_frontend AND TARGET mhf_vulkan_headers)
+    set(work ${CMAKE_CURRENT_BINARY_DIR}/getest_psp)
+    add_test(NAME homebrew_getest_vulkan
+             COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
+    set_tests_properties(homebrew_getest_vulkan PROPERTIES PASS_REGULAR_EXPRESSION "getest: [0-9]+ passed, 0 failed"
+                         SKIP_REGULAR_EXPRESSION "no Vulkan: using OpenGL" FAIL_REGULAR_EXPRESSION "Vulkan device was lost"
+                         TIMEOUT 60 LABELS vulkan ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
+    add_test(NAME homebrew_getest_vulkan_fallback
+             COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
+    set_tests_properties(homebrew_getest_vulkan_fallback PROPERTIES
+                         PASS_REGULAR_EXPRESSION "no Vulkan: using OpenGL.*getest: [0-9]+ passed, 0 failed"
+                         TIMEOUT 60 LABELS "vulkan;opengl"
+                         ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_GL_READBACK=1;SDL_VULKAN_LIBRARY=mhf-no-such-vulkan-loader")
+    add_test(NAME homebrew_getest_vulkan_no_driver
+             COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
+    set_tests_properties(homebrew_getest_vulkan_no_driver PROPERTIES
+                         PASS_REGULAR_EXPRESSION "no Vulkan: using OpenGL.*getest: [0-9]+ passed, 0 failed"
+                         TIMEOUT 60 LABELS "vulkan;opengl"
+                         ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_GL_READBACK=1;VK_ICD_FILENAMES=mhf-no-such-driver.json;VK_DRIVER_FILES=mhf-no-such-driver.json")
+    add_test(NAME homebrew_getest_vulkan_no_device
+             COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
+    set_tests_properties(homebrew_getest_vulkan_no_device PROPERTIES
+                         PASS_REGULAR_EXPRESSION "no Vulkan: using OpenGL.*getest: [0-9]+ passed, 0 failed"
+                         TIMEOUT 60 LABELS "vulkan;opengl"
+                         ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_GL_READBACK=1;MHF_VULKAN_DEVICE=99;ASAN_OPTIONS=detect_leaks=0")
+endif()
+
 # Frame interpolation (docs/05-runtime-hle.md): motiontest with it on, pictures checked for even motion.
 if(TARGET mhf_psp_frontend)
     set(work ${CMAKE_CURRENT_BINARY_DIR}/motiontest_psp)

@@ -2,7 +2,7 @@
 //
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
-//             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--scale N] [--fullscreen]
+//             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
 //             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
@@ -1120,6 +1120,7 @@ int main(int argc, char **argv) {
     bool window = false;
     bool auto_dialogs = false;
     bool software = false; // --software: draw with the CPU renderer even in a window
+    std::string renderer = "gl"; // --renderer gl|vulkan: the GPU renderer (Vulkan is experimental, issue #216)
     int render_scale = 4;  // --scale N: internal resolution = N x 480x272 (GPU renderer)
     bool fullscreen = false;
     std::string texture_filter = "auto"; // --texture-filter auto|linear|nearest (enhancement, auto by default)
@@ -1163,6 +1164,7 @@ int main(int argc, char **argv) {
         else if (a == "--seconds" && i + 1 < argc) seconds = std::stod(argv[++i]);
         else if (a == "--window") window = true;
         else if (a == "--software") software = true;
+        else if (a == "--renderer" && i + 1 < argc) renderer = argv[++i];
         else if (a == "--scale" && i + 1 < argc) render_scale = std::clamp(std::stoi(argv[++i]), 1, 10);
         else if (a == "--fullscreen") fullscreen = true;
         else if (a == "--smooth-textures") texture_filter = "linear"; // deprecated alias for --texture-filter linear
@@ -1410,6 +1412,10 @@ int main(int argc, char **argv) {
         }
 #if defined(MHF_HAS_FRONTEND)
         mhf::psp::Frontend frontend;
+        if (!frontend.set_renderer(renderer)) {
+            std::fprintf(stderr, "[mhfu] --renderer %s: not a renderer (gl, vulkan)\n", renderer.c_str());
+            return 2;
+        }
         const mhf::psp::TextureFilter filter_mode =
             mhf::psp::parse_texture_filter(texture_filter).value_or(mhf::psp::TextureFilter::Auto);
         if (window && frontend.open(window_title(options.disc_image).c_str(), false, 2, !software, render_scale, fullscreen, filter_mode, target_fps, keyboard, controller)) {
