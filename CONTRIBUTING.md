@@ -38,7 +38,6 @@ everyone who works on it. If a change would break one of them, open an issue ins
 5. Third-party code must have a license compatible with GPL-3.0-or-later. Put it in `third_party/<name>/` with its
    license and add an entry to `THIRD_PARTY.md`.
 6. Proprietary system fonts are not included. Use free fonts.
-7. No monetization: no donation or payment links in the software or the repository.
 
 ## Working rules
 
