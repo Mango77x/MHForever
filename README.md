@@ -18,8 +18,9 @@ preview. Each game is a module of its own, and more games of the series are plan
 > No game assets are included or downloaded: no disc image, textures, models, audio, text or saves. "Monster Hunter" is
 > a trademark of its owner and is used here only to describe which games the project works with.
 
-Website: **https://mango77x.github.io/MHForever-site/** · Discord: **https://discord.gg/6xrxY2buDf** (bring your own
-copy of the game; no piracy talk) · Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
+Discord: **https://discord.gg/6xrxY2buDf** (bring your own copy of the game; no piracy talk)
+
+Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 
 ## Supported games
 
@@ -36,9 +37,17 @@ copy of the game; no piracy talk) · Bugs: [issues](https://github.com/Mango77x/
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Preview**, offline |
 | Other Monster Hunter games | PSP, later PS2 | Planned, see the [roadmap](docs/10-roadmap.md) |
 
-On the Freedom games, single player can be played from start to finish. 4 Ultimate plays from the launcher with the
-in-game menu, controls and volume; its progress is tracked in [the plan](docs/15-mh4u-plan.md). It is still early
-software: expect rough edges, and reports are welcome.
+It is still early software: expect rough edges, and reports are welcome.
+
+## Support MHForever
+
+If you enjoy the project and would like to support its continued development, you can leave a voluntary contribution.
+
+<p align="center">
+  <a href="https://ko-fi.com/R5H02CETBS">
+    <img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support MHForever on Ko-fi">
+  </a>
+</p>
 
 ## Features
 
