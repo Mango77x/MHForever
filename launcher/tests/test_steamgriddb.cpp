@@ -362,12 +362,13 @@ int main() {
         fs::create_directories(mock_api / "grids");
         fs::create_directories(mock_api / "heroes");
 
-        // Seed launcher.json with EU Freedom (38802, en), JP Portable (38802, ja), EU MHFU (21192, en), and FUComplete (5496601 -> fallback 21192).
+        // Seed launcher.json with EU Freedom (38802, en), JP Portable (38802, ja), EU MHFU (21192, en),
+        // FUComplete (5496601 -> fallback 21192), EU Freedom 2 (5270308, en), and Portable 3rd JP + EN (35988).
         const fs::path dummy_iso = root / "dummy.iso";
         write_text(dummy_iso, "iso");
         Json seed;
         Json games(Json::Array{});
-        for (const char *disc : {"ULES01213", "ULJM05500-FUC", "ULES00318", "ULJM05066"}) {
+        for (const char *disc : {"ULES01213", "ULJM05500-FUC", "ULES00318", "ULJM05066", "ULES00851", "ULJM05800", "ULJM05800-EN"}) {
             Json g;
             g["discId"] = disc;
             g["isoPath"] = platform::to_utf8(dummy_iso);
@@ -383,18 +384,30 @@ int main() {
         const auto mhf1_en_cover = make_png(120, 180, false);
         const auto mhf1_ja_cover = make_png(120, 180, true);
         const auto mhf1_banner = make_jpeg(320, 120);
+        const auto mhf2_cover = make_png(120, 180, false);
+        const auto mhf2_banner = make_jpeg(320, 120);
+        const auto mhp3_cover = make_png(120, 180, true);
+        const auto mhp3_banner = make_jpeg(320, 120);
         const fs::path mhfu_cover_p = root / "cdn" / "mhfu-c.png";
         const fs::path mhfu_banner_p = root / "cdn" / "mhfu-b.jpg";
         const fs::path fuc_cover_p = root / "cdn" / "fuc-c.png";
         const fs::path mhf1_en_cover_p = root / "cdn" / "mhf1-en-c.png";
         const fs::path mhf1_ja_cover_p = root / "cdn" / "mhf1-ja-c.png";
         const fs::path mhf1_banner_p = root / "cdn" / "mhf1-b.jpg";
+        const fs::path mhf2_cover_p = root / "cdn" / "mhf2-c.png";
+        const fs::path mhf2_banner_p = root / "cdn" / "mhf2-b.jpg";
+        const fs::path mhp3_cover_p = root / "cdn" / "mhp3-c.png";
+        const fs::path mhp3_banner_p = root / "cdn" / "mhp3-b.jpg";
         write_bytes(mhfu_cover_p, mhfu_cover);
         write_bytes(mhfu_banner_p, mhfu_banner);
         write_bytes(fuc_cover_p, fuc_cover);
         write_bytes(mhf1_en_cover_p, mhf1_en_cover);
         write_bytes(mhf1_ja_cover_p, mhf1_ja_cover);
         write_bytes(mhf1_banner_p, mhf1_banner);
+        write_bytes(mhf2_cover_p, mhf2_cover);
+        write_bytes(mhf2_banner_p, mhf2_banner);
+        write_bytes(mhp3_cover_p, mhp3_cover);
+        write_bytes(mhp3_banner_p, mhp3_banner);
 
         write_text(mock_api / "grids" / "21192.json",
                    "{\"success\":true,\"data\":[{\"id\":1,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
@@ -417,6 +430,18 @@ int main() {
         write_text(mock_api / "heroes" / "38802.json",
                    "{\"success\":true,\"data\":[{\"id\":4,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
                        to_file_url(mhf1_banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "grids" / "5270308.json",
+                   "{\"success\":true,\"data\":[{\"id\":6,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(mhf2_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "heroes" / "5270308.json",
+                   "{\"success\":true,\"data\":[{\"id\":7,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
+                       to_file_url(mhf2_banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "grids" / "35988.json",
+                   "{\"success\":true,\"data\":[{\"id\":8,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":600,\"height\":900,\"mime\":\"image/png\",\"url\":\"" +
+                       to_file_url(mhp3_cover_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
+        write_text(mock_api / "heroes" / "35988.json",
+                   "{\"success\":true,\"data\":[{\"id\":9,\"score\":10,\"upvotes\":10,\"downvotes\":0,\"language\":\"en\",\"width\":1920,\"height\":620,\"mime\":\"image/jpeg\",\"url\":\"" +
+                       to_file_url(mhp3_banner_p) + "\",\"nsfw\":false,\"humor\":false,\"epilepsy\":false}]}");
 
         ScopedEnv env("MHF_STEAMGRIDDB_URL", to_file_url(mock_api));
 
@@ -444,18 +469,25 @@ int main() {
         l.set_settings(disable_auto);
         CHECK(l.should_auto_fetch_art("ULES01213"));
 
-        // Batch fetch for all 4 copies (verifying regional en vs ja differentiation and FUComplete 5496601 + fallback 21192).
+        // Batch fetch for all 7 copies (verifying regional en vs ja differentiation, FUComplete 5496601 + fallback 21192,
+        // Freedom 2 5270308, and Portable 3rd JP + EN 35988).
+        CHECK(l.should_auto_fetch_art("ULES00851"));
+        CHECK(l.should_auto_fetch_art("ULJM05800"));
+        CHECK(l.should_auto_fetch_art("ULJM05800-EN"));
         int progress_calls = 0;
         const auto batch = l.fetch_game_art("", false, [&](const std::string &, const std::string &, int, int, bool) {
             ++progress_calls;
         });
         CHECK(batch.error_code == ErrorCode::None);
-        CHECK(batch.games_checked == 4);
-        CHECK(batch.covers_updated == 4);
-        CHECK(batch.banners_updated == 4);
+        CHECK(batch.games_checked == 7);
+        CHECK(batch.covers_updated == 7);
+        CHECK(batch.banners_updated == 7);
         CHECK(batch.skipped_existing == 0);
-        CHECK(progress_calls == 4);
+        CHECK(progress_calls == 7);
         CHECK(!l.should_auto_fetch_art("ULES01213")); // both cover & banner now exist
+        CHECK(!l.should_auto_fetch_art("ULES00851"));
+        CHECK(!l.should_auto_fetch_art("ULJM05800"));
+        CHECK(!l.should_auto_fetch_art("ULJM05800-EN"));
 
         const Json st = l.state();
         for (const auto &g : st["games"].as_array()) {
@@ -466,6 +498,12 @@ int main() {
         }
         CHECK(l.game_art("ULES01213", "cover").rfind("data:image/png;base64,", 0) == 0);
         CHECK(l.game_art("ULES01213", "banner").rfind("data:image/jpeg;base64,", 0) == 0);
+        CHECK(l.game_art("ULES00851", "cover").rfind("data:image/png;base64,", 0) == 0);
+        CHECK(l.game_art("ULES00851", "banner").rfind("data:image/jpeg;base64,", 0) == 0);
+        CHECK(l.game_art("ULJM05800", "cover").rfind("data:image/png;base64,", 0) == 0);
+        CHECK(l.game_art("ULJM05800", "banner").rfind("data:image/jpeg;base64,", 0) == 0);
+        CHECK(l.game_art("ULJM05800-EN", "cover") == l.game_art("ULJM05800", "cover"));
+        CHECK(l.game_art("ULJM05800-EN", "banner") == l.game_art("ULJM05800", "banner"));
         // EU Freedom ("en") and JP Portable ("ja") share game ID 38802 but must receive different regional covers.
         CHECK(l.game_art("ULES00318", "cover") != l.game_art("ULJM05066", "cover"));
         // FUComplete (5496601) receives its own cover, distinct from standard MHFU (21192), and falls back to 21192's banner.
@@ -477,7 +515,7 @@ int main() {
         CHECK(second.error_code == ErrorCode::None);
         CHECK(second.covers_updated == 0);
         CHECK(second.banners_updated == 0);
-        CHECK(second.skipped_existing == 4);
+        CHECK(second.skipped_existing == 7);
 
         // Non-overwrite preserves manual cover while filling missing banner.
         l.set_game_art("ULES01213", "banner", "");
@@ -531,6 +569,28 @@ int main() {
         const auto cancelled_batch = l.fetch_game_art("ULES01213", false, {}, &cancel_batch);
         CHECK(cancelled_batch.covers_updated == 0);
         CHECK(!fs::exists(data / "art" / "ULES01213-cover.png"));
+
+        // Per-game fetch for a missing disc returns NotFound; a library entry with no SteamGridDB ID returns NoArtwork.
+        const auto not_in_lib = l.fetch_game_art("NOTINLIB99", true);
+        CHECK(not_in_lib.error_code == ErrorCode::NotFound);
+        {
+            const fs::path uncfg_data = root / "uncfg-data";
+            fs::create_directories(uncfg_data);
+            Json u_seed;
+            u_seed["settings"]["steamGridDbApiKey"] = "test_key_999";
+            Json u_games(Json::Array{});
+            Json ug;
+            ug["discId"] = "UNCONFIGURED01";
+            ug["isoPath"] = platform::to_utf8(dummy_iso);
+            ug["verification"] = "verified";
+            u_games.array().push_back(ug);
+            u_seed["games"] = u_games;
+            write_text(uncfg_data / "launcher.json", u_seed.dump(true));
+            Launcher uncfg(base, uncfg_data);
+            const auto no_id = uncfg.fetch_game_art("UNCONFIGURED01", true);
+            CHECK(no_id.error_code == ErrorCode::NoArtwork);
+            CHECK(!no_id.error.empty());
+        }
 
         Json clear_key;
         clear_key["steamGridDbApiKey"] = "";

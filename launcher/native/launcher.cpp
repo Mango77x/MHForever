@@ -1624,6 +1624,11 @@ Launcher::ArtFetchSummary Launcher::fetch_game_art(const std::string &disc_id_fi
         summary.error = "That copy is not in your library.";
         return summary;
     }
+    if (!disc_id_filter.empty() && summary.games_checked == 0) {
+        summary.error_code = steamgriddb::ErrorCode::NoArtwork;
+        summary.error = "No SteamGridDB ID is configured for this game.";
+        return summary;
+    }
     if (targets.empty()) return summary;
 
     const auto is_fatal = [](steamgriddb::ErrorCode code) {
