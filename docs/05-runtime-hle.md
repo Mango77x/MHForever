@@ -353,7 +353,8 @@ one ubershader (texture functions, fog, alpha test, depth range) and fixed-funct
   without a partner follow the camera, and a camera that moved too much is a
   cut. Each in-between picture moves each draw's triangles with its transforms blended to that moment and clips and
   places them as the GE does, so the ground cannot tear; animated (skinned) models blend each point between its two
-  flips. 3D batches with sprites or lines, and every batch with `MHF_INTERP_V1=1`, use the first design: they are placed again from the world
+  flips, in the model or, when the model's own transform turned more than 90 degrees in one flip, in the world (a hunter
+  who stops and runs back is turned about in one frame while the animation starts facing the other way). 3D batches with sprites or lines, and every batch with `MHF_INTERP_V1=1`, use the first design: they are placed again from the world
   position of every vertex (the GE keeps it, `Vertex::world`) through a camera interpolated between the previous flip's
   view/projection and this one's; vertices that were drawn in the previous flip too (same guest address and same
   drawing command, so a repeated model is told apart) are first moved back toward where they were, so objects that move

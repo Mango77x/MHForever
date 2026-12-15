@@ -1330,6 +1330,8 @@ private:
     float v2_t_ = 1.0f;
     void prepare_v2_draw(std::uint32_t n);
     [[nodiscard]] bool same_points(const V2Draw &d, std::size_t count) const;
+    void turn_about(V2Draw &out, const interpolation::DrawSummary &now, const interpolation::DrawSummary &then,
+                    std::size_t count) const;
     void place_v2(std::size_t batch, const TapeEntry &entry, std::size_t from, std::size_t to, std::vector<GpuVertex> &out) const;
     std::uint32_t draw_use_{};              // of the current drawing command: tells repeated draws of a model apart
     struct PointSlot {
@@ -6241,6 +6243,47 @@ bool GlBackend::same_points(const V2Draw &d, std::size_t count) const {
     return moved <= std::max(0.25f * size, 1.0f);
 }
 
+// An animated model whose own transform turned more than a quarter turn in one flip. Freedom Unite turns a hunter who
+// stops and runs back by 180 degrees in one frame, and plays an animation that starts facing the other way: on the
+// screen the hunter hardly moves. Blended in the model, every point went through the middle of the body and the hunter
+// was a thin strip in the in-between pictures (issue #245). The points are then blended where they are in the world, as
+// the older camera saw them, and follow the camera. A model that did turn that far on the screen is not blended: there
+// is no path to follow between the two poses, so it is shown in its new one.
+void GlBackend::turn_about(V2Draw &out, const interpolation::DrawSummary &now, const interpolation::DrawSummary &then,
+                           std::size_t count) const {
+    constexpr float kQuarterTurn = 90.0f;
+    if (interpolation::rotation_angle_degrees(out.older_eye, out.own) <= kQuarterTurn) return;
+    const interpolation::Matrix back = v2_camera_.valid ? interpolation::multiply(v2_camera_.inverse, now.view) : now.view;
+    if (out.deform) {
+        // How far a point is from where it was, squared, with each flip's points taken to one space.
+        const auto gap = [](const interpolation::Matrix &a, const float *p, const interpolation::Matrix &b, const float *q) {
+            float sum = 0.0f;
+            for (std::size_t row = 0; row < 3; ++row) {
+                const float d = (a[row] * p[0] + a[4 + row] * p[1] + a[8 + row] * p[2] + a[12 + row]) -
+                                (b[row] * q[0] + b[4 + row] * q[1] + b[8 + row] * q[2] + b[12 + row]);
+                sum += d * d;
+            }
+            return sum;
+        };
+        float in_model = 0.0f, in_world = 0.0f;
+        for (std::size_t k = 0; k < count; ++k) {
+            const RawTriangle *a = v2_new_tris_[out.new_first + k], *b = v2_old_tris_[out.old_first + k];
+            if (a == nullptr || b == nullptr) continue;
+            for (int i = 0; i < 3; ++i) {
+                in_model += gap(out.back, a->v[i].world, out.back_old, b->v[i].world);
+                in_world += gap(back, a->v[i].world, then.view, b->v[i].world);
+            }
+        }
+        out.deform = in_world < in_model;
+    }
+    interpolation::Matrix same{};
+    same[0] = same[5] = same[10] = same[15] = 1.0f;
+    out.older_eye = out.own = same; // both in the older camera's eye space: only the camera and the points move
+    out.rigid = false;
+    out.back = back;
+    out.back_old = then.view;
+}
+
 void GlBackend::prepare_v2_draw(std::uint32_t n) {
     {
         const interpolation::DrawSummary &d = summaries_before_[n];
@@ -6286,6 +6329,7 @@ void GlBackend::prepare_v2_draw(std::uint32_t n) {
                         interpolation::rigid_between(out.older_eye, eye, out.motion);
             // The newer transform as the older camera would have seen it (interpolation::blend_eye).
             out.own = v2_camera_.valid ? interpolation::multiply(v2_camera_.inverse, eye) : eye;
+            if (d.skinned) turn_about(out, d, from, v2_new_count_[n]);
         } else if (v2_camera_.valid && d.eligible) {
             // No partner (drawn only in this flip): it moves with the camera only.
             out.kind = V2Draw::kFollow;
