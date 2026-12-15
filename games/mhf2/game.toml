@@ -4,3 +4,4 @@ platform = "psp"
 display_name = "Freedom 2 (PSP)" # descriptive only, never used as the product name
 short_title = "Freedom 2"        # shown in the launcher library (descriptive compatibility statement)
 regions = ["ULES00851", "ULUS10266"]
+steamgriddb_id = 5270308

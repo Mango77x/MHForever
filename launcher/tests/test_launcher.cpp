@@ -1834,7 +1834,12 @@ int main(int argc, char **argv) {
         const auto *mhfu_eu = entry_of("ULES01213");
         const auto *mhfu_jp = entry_of("ULJM05500");
         const auto *mhfu_fuc = entry_of("ULJM05500-FUC");
+        const auto *mhf2_eu = entry_of("ULES00851");
+        const auto *mhf2_us = entry_of("ULUS10266");
+        const auto *mhp3_jp = entry_of("ULJM05800");
+        const auto *mhp3_en = entry_of("ULJM05800-EN");
         const auto *mh4u_eu = entry_of("CTR-P-BFGP");
+        const auto *mh4u_jp = entry_of("CTR-P-BFGJ");
         CHECK(mhf1_eu && mhf1_eu->steamgriddb_id == 38802u && std::string_view(mhf1_eu->artwork_language) == "en");
         CHECK(mhf1_us && mhf1_us->steamgriddb_id == 38802u && std::string_view(mhf1_us->artwork_language) == "en");
         CHECK(mhf1_jp && mhf1_jp->steamgriddb_id == 38802u && std::string_view(mhf1_jp->artwork_language) == "ja");
@@ -1844,7 +1849,14 @@ int main(int argc, char **argv) {
         CHECK(mhfu_jp && mhfu_jp->steamgriddb_id == 21192u && std::string_view(mhfu_jp->artwork_language) == "ja");
         CHECK(mhfu_fuc && mhfu_fuc->steamgriddb_id == 5496601u && mhfu_fuc->steamgriddb_fallback_id == 21192u &&
               std::string_view(mhfu_fuc->artwork_language) == "en");
+        CHECK(mhf2_eu && mhf2_eu->steamgriddb_id == 5270308u && std::string_view(mhf2_eu->artwork_language) == "en");
+        CHECK(mhf2_us && mhf2_us->steamgriddb_id == 5270308u && std::string_view(mhf2_us->artwork_language) == "en");
+        CHECK(mhp3_jp && mhp3_jp->steamgriddb_id == 35988u && std::string_view(mhp3_jp->artwork_language) == "ja");
+        CHECK(mhp3_en && mhp3_en->steamgriddb_id == 35988u && std::string_view(mhp3_en->artwork_language) == "en");
         CHECK(mh4u_eu && mh4u_eu->steamgriddb_id == 5252764u && std::string_view(mh4u_eu->artwork_language) == "en");
+        CHECK(mh4u_jp && mh4u_jp->steamgriddb_id == 5252764u && std::string_view(mh4u_jp->artwork_language) == "ja");
+        // Every catalog entry must declare a SteamGridDB ID so newly added games never silently skip artwork downloads.
+        for (const auto &e : catalog()) CHECK(e.steamgriddb_id != 0u);
     }
 
     fs::remove_all(dir);
