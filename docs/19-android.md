@@ -34,7 +34,11 @@ by touch — are the base of this one.
   The stick centres where the thumb lands, and a drag on the right half of the screen is the mouse of the game's mouse
   camera, so the camera options call it "Touch camera" there; widescreen and that camera are on from the first start.
   **Edit touch controls**, in the game's menu, moves and resizes each control (`TouchEditor.java`), with their opacity and
-  vibration; `TouchLayout.java` keeps them in the app's preferences as fractions of the screen.
+  vibration; `TouchLayout.java` keeps them in the app's preferences as fractions of the screen. The D-pad and the action
+  buttons can be separated into four controls each, and the player can add up to eight buttons that press any of the
+  game's at once. **Press** says what a touch on one of these, L, R, Select or Start does: hold it (Normal), leave it held
+  after a tap or a double tap until the next one (locked, with its outline in orange), or press it again and again (Rapid).
+  Opening the game's menu or using a controller lets go of the locked ones.
 - **Few buffer uploads.** The renderer gathers a frame's batches and uploads their vertices together
   (`GlBackend::submit()`), only splitting where a texture or a target they use is about to change: one upload per batch
   took most of the time of a frame on Android. The desktop draws the same way.
