@@ -97,6 +97,19 @@ jobs:
           path: /tmp/mhf-release/*.tar.gz
           retention-days: 3
 
+  # The phones' own path of the vertex code (platforms/psp/gpu/four.hpp, NEON) runs only on ARM: checked on one here.
+  arm-vertices:
+    needs: content-guard
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Vertex test on arm64
+        run: |
+          clang++ -std=c++20 -O2 -ffp-contract=off -fno-fast-math \
+            -I platforms/psp -I tests/support -I third_party/psprecomp/include \
+            platforms/psp/tests/test_ge_vertices.cpp platforms/psp/gpu/ge.cpp third_party/psprecomp/src/*.cpp -o test_ge_vertices
+          ./test_ge_vertices
+
   # Android (docs/19-android.md): everything that builds without the player's game, for the phones' arm64-v8a and for
   # the emulator's x86_64, so that a change that breaks Android shows in its own pull request. The shaders are checked
   # as OpenGL ES in the build job (psp_gl_shaders_glslang).
