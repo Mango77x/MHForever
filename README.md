@@ -6,6 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/Mango77x/MHForever)](https://github.com/Mango77x/MHForever/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/github/license/Mango77x/MHForever)](LICENSE)
 [![Website](https://img.shields.io/badge/website-mango77x.github.io%2FMHForever--site-f2a541)](https://mango77x.github.io/MHForever-site/)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/R5H02CETBS)
 
 **Classic Monster Hunter games on PC and Android: unofficial native ports through static recompilation.**
 
@@ -19,6 +20,8 @@ preview. Each game is a module of its own, and more games of the series are plan
 > a trademark of its owner and is used here only to describe which games the project works with.
 
 Discord: **https://discord.gg/6xrxY2buDf** (bring your own copy of the game; no piracy talk)
+
+Roadmap: **https://trello.com/b/SXqtYryY/mhforever-roadmap** (what is being worked on and what comes next)
 
 Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 
@@ -35,7 +38,7 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | **Monster Hunter Portable 3rd** | Japan and Asia (`ULJM05800`, v1.02), also with the English fan patch | **Playable** |
 | Monster Hunter 4 Ultimate (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 only (not the 1.1 update), a decrypted cartridge image (`.cci`) | **Preview**, offline |
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Preview**, offline |
-| Other Monster Hunter games | PSP, later PS2 | Planned, see the [roadmap](docs/10-roadmap.md) |
+| Other Monster Hunter games | PSP, later PS2 | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
 
 It is still early software: expect rough edges, and reports are welcome.
 
@@ -108,7 +111,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Runtime / HLE](docs/05-runtime-hle.md) | [Freedom Unite module](docs/06-mhfu-module.md) |
 | [Freedom module](docs/16-mhf1-module.md) | [Launcher, controllers, Steam Deck](docs/07-launcher-ux.md) |
 | [Multiplayer](docs/08-multiplayer.md) | [Private rooms and friends](docs/14-rooms-and-friends.md) |
-| [Roadmap](docs/10-roadmap.md) | [4 Ultimate (3DS)](docs/15-mh4u-plan.md) |
+| [Technical roadmap](docs/10-roadmap.md) | [4 Ultimate (3DS)](docs/15-mh4u-plan.md) |
 | [Game wiki](docs/17-wiki.md) | [Freedom 2 module](docs/18-mhf2-module.md) |
 | [Android](docs/19-android.md) | [Portable 3rd module](docs/20-mhp3-module.md) |
 
