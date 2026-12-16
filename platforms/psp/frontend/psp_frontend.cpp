@@ -1112,7 +1112,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     quit.danger = true;
 #if defined(__ANDROID__)
     overlay::MenuItem touch = menu_item(Kind::Button, kTouchEdit, "Edit touch controls");
-    touch.detail = "Move and resize the on-screen buttons.";
+    touch.detail = "Move, resize, lock and add on-screen buttons.";
     overlay::MenuTab game{"Game", {resume, quit, touch}, v.subtitle};
 #else
     overlay::MenuTab game{"Game", {resume, quit}, v.subtitle};

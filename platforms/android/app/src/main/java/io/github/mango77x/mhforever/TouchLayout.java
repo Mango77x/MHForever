@@ -4,25 +4,44 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.RectF;
 
-// Where the on-screen controls are, how big and how visible: the defaults below, with what the player moved or resized
-// in the editor (TouchEditor) on top, kept in the app's preferences. Positions are fractions of the screen, so they hold
-// on another screen.
-final class TouchLayout {
-    static final int STICK = 0, DPAD = 1, FACE = 2, L = 3, R = 4, SELECT = 5, START = 6, MENU = 7, COUNT = 8;
+import java.util.Arrays;
 
-    private static final String[] NAMES = {"stick", "dpad", "face", "l", "r", "select", "start", "menu"};
+// The on-screen controls: which there are, where, how big, how visible and what a touch does. The defaults below, with what
+// the player changed in the editor (TouchEditor) on top, kept in the app's preferences. Positions are fractions of the
+// screen, so they hold on another screen.
+//
+// The D-pad and the action buttons are one control each until the player separates them into their four buttons, and the
+// player's own buttons press any number of the game's at once.
+final class TouchLayout {
+    static final int STICK = 0, DPAD = 1, FACE = 2, L = 3, R = 4, SELECT = 5, START = 6, MENU = 7;
+    static final int UP = 8, DOWN = 9, LEFT = 10, RIGHT = 11, TRIANGLE = 12, CIRCLE = 13, CROSS = 14, SQUARE = 15;
+    static final int CUSTOM = 16, CUSTOMS = 8, COUNT = CUSTOM + CUSTOMS;
+
+    // What a touch on a single button does: hold it for as long as the finger stays, leave it held after a tap or a double
+    // tap until the next tap, or press it again and again.
+    static final int NORMAL = 0, TAP_LOCKS = 1, DOUBLE_TAP_LOCKS = 2, RAPID = 3, PRESSES = 4;
+
+    private static final String[] NAMES = {"stick", "dpad", "face", "l", "r", "select", "start", "menu", "up", "down", "left", "right",
+            "triangle", "circle", "cross", "square"};
     // Each control's middle. L and R are within reach of the thumbs and the index fingers alike, and leave the top
-    // corners to the game's clock.
+    // corners to the game's clock. The separate buttons start where they were in their group (separate).
     private static final float[] DEFAULT_X = {0.135f, 0.105f, 0.885f, 0.055f, 0.945f, 0.43f, 0.57f, 0.965f};
     private static final float[] DEFAULT_Y = {0.80f, 0.49f, 0.60f, 0.29f, 0.29f, 0.965f, 0.965f, 0.075f};
     // Half of each control's width and height, in units (a unit is 8.5% of the screen's short side).
     private static final float[] HALF_W = {1.9f, 1.75f, 2.35f, 1.2f, 1.2f, 1.0f, 1.0f, 0.55f};
     private static final float[] HALF_H = {1.9f, 1.75f, 2.35f, 0.55f, 0.55f, 0.4f, 0.4f, 0.55f};
+    private static final float HALF_CUSTOM = 0.85f;
+    // A group's four buttons: how far from its middle and how big, as shares of its radius.
+    static final float DPAD_REACH = 0.64f, DPAD_PART = 0.36f, FACE_REACH = 0.65f, FACE_PART = 0.35f;
+    private static final int[] PART_DX = {0, 0, -1, 1, 0, 1, 0, -1}, PART_DY = {-1, 1, 0, 0, -1, 0, 1, 0}; // from UP on
 
     static final float MIN_SIZE = 0.6f, MAX_SIZE = 1.8f, MIN_OPACITY = 0.1f;
 
     private final float[] fx = new float[COUNT], fy = new float[COUNT], size = new float[COUNT];
+    private final int[] press = new int[COUNT];
+    private final int[] custom = new int[CUSTOMS]; // the gamepad buttons each one presses (a bit each); 0: there is none
     private final RectF[] rects = new RectF[COUNT];
+    private boolean dpadApart, faceApart;
     private float opacity;
     private boolean vibrate;
     private int width, height;
@@ -31,31 +50,50 @@ final class TouchLayout {
 
     TouchLayout(Context context) {
         saved = context.getSharedPreferences("touch", Context.MODE_PRIVATE);
+        defaults();
         for (int i = 0; i < COUNT; ++i) {
             rects[i] = new RectF();
-            fx[i] = saved.getFloat(NAMES[i] + ".x", DEFAULT_X[i]);
-            fy[i] = saved.getFloat(NAMES[i] + ".y", DEFAULT_Y[i]);
-            size[i] = clamp(saved.getFloat(NAMES[i] + ".size", 1f), MIN_SIZE, MAX_SIZE);
+            fx[i] = saved.getFloat(name(i) + ".x", fx[i]);
+            fy[i] = saved.getFloat(name(i) + ".y", fy[i]);
+            size[i] = clamp(saved.getFloat(name(i) + ".size", 1f), MIN_SIZE, MAX_SIZE);
+            press[i] = Math.floorMod(saved.getInt(name(i) + ".press", NORMAL), PRESSES);
         }
-        opacity = clamp(saved.getFloat("opacity", 0.55f), MIN_OPACITY, 1f);
-        vibrate = saved.getBoolean("vibrate", true);
+        for (int i = 0; i < CUSTOMS; ++i) custom[i] = saved.getInt(name(CUSTOM + i) + ".buttons", 0);
+        dpadApart = saved.getBoolean("dpad.apart", false);
+        faceApart = saved.getBoolean("face.apart", false);
+        opacity = clamp(saved.getFloat("opacity", opacity), MIN_OPACITY, 1f);
+        vibrate = saved.getBoolean("vibrate", vibrate);
     }
+
+    private static String name(int control) { return control < CUSTOM ? NAMES[control] : "custom" + (control - CUSTOM); }
 
     void save() {
         SharedPreferences.Editor e = saved.edit();
         for (int i = 0; i < COUNT; ++i) {
-            e.putFloat(NAMES[i] + ".x", fx[i]).putFloat(NAMES[i] + ".y", fy[i]).putFloat(NAMES[i] + ".size", size[i]);
+            e.putFloat(name(i) + ".x", fx[i]).putFloat(name(i) + ".y", fy[i]).putFloat(name(i) + ".size", size[i]);
+            e.putInt(name(i) + ".press", press[i]);
         }
+        for (int i = 0; i < CUSTOMS; ++i) e.putInt(name(CUSTOM + i) + ".buttons", custom[i]);
+        e.putBoolean("dpad.apart", dpadApart).putBoolean("face.apart", faceApart);
         e.putFloat("opacity", opacity).putBoolean("vibrate", vibrate);
         e.commit(); // the game's process may end at any moment
     }
 
-    void reset() {
-        System.arraycopy(DEFAULT_X, 0, fx, 0, COUNT);
-        System.arraycopy(DEFAULT_Y, 0, fy, 0, COUNT);
-        java.util.Arrays.fill(size, 1f);
+    private void defaults() {
+        Arrays.fill(fx, 0.5f);
+        Arrays.fill(fy, 0.5f);
+        System.arraycopy(DEFAULT_X, 0, fx, 0, DEFAULT_X.length);
+        System.arraycopy(DEFAULT_Y, 0, fy, 0, DEFAULT_Y.length);
+        Arrays.fill(size, 1f);
+        Arrays.fill(press, NORMAL);
+        Arrays.fill(custom, 0);
+        dpadApart = faceApart = false;
         opacity = 0.55f;
         vibrate = true;
+    }
+
+    void reset() {
+        defaults();
         place();
     }
 
@@ -66,18 +104,74 @@ final class TouchLayout {
         place();
     }
 
+    private static float halfWidth(int i) {
+        return i < UP ? HALF_W[i] : i < TRIANGLE ? HALF_W[DPAD] * DPAD_PART : i < CUSTOM ? HALF_W[FACE] * FACE_PART : HALF_CUSTOM;
+    }
+
+    private static float halfHeight(int i) { return i < UP ? HALF_H[i] : halfWidth(i); }
+
     private void place() {
         for (int i = 0; i < COUNT; ++i) {
-            float hw = HALF_W[i] * unit * size[i], hh = HALF_H[i] * unit * size[i];
+            float hw = halfWidth(i) * unit * size[i], hh = halfHeight(i) * unit * size[i];
             float x = clamp(fx[i] * width, hw, Math.max(hw, width - hw)), y = clamp(fy[i] * height, hh, Math.max(hh, height - hh));
             rects[i].set(x - hw, y - hh, x + hw, y + hh);
         }
     }
 
+    // Whether the control is on the screen: a group or its separate buttons, and the player's own buttons that exist.
+    boolean shown(int control) {
+        if (control == DPAD) return !dpadApart;
+        if (control == FACE) return !faceApart;
+        if (control >= CUSTOM) return custom[control - CUSTOM] != 0;
+        if (control >= TRIANGLE) return faceApart;
+        return control < UP || dpadApart;
+    }
+
+    // Whether it presses the same game buttons wherever it is touched: those have a way to press (press()).
+    static boolean single(int control) { return control >= UP || (control >= L && control <= START); }
+    // The group a separate button comes from, or -1.
+    static int groupOf(int control) { return control < UP || control >= CUSTOM ? -1 : control < TRIANGLE ? DPAD : FACE; }
+
+    // A group's four buttons become a control each, where they are now, or go back to being the group.
+    void separate(int group, boolean apart) {
+        if (group == DPAD) dpadApart = apart;
+        else faceApart = apart;
+        int first = group == DPAD ? UP : TRIANGLE;
+        float reach = radius(group) * (group == DPAD ? DPAD_REACH : FACE_REACH);
+        for (int i = first; i < first + 4; ++i) {
+            press[i] = NORMAL;
+            if (!apart) continue;
+            size[i] = size[group];
+            moveTo(i, x(group) + PART_DX[i - UP] * reach, y(group) + PART_DY[i - UP] * reach);
+        }
+    }
+
+    // A place for a new button of the player's, or -1 when they are all taken. It exists once it presses something.
+    int freeCustom() {
+        for (int i = 0; i < CUSTOMS; ++i) {
+            if (custom[i] != 0) continue;
+            int control = CUSTOM + i;
+            size[control] = 1f;
+            press[control] = NORMAL;
+            fx[control] = 0.73f + 0.065f * (i % 3); // beside the editor's panel
+            fy[control] = 0.13f + 0.17f * (i / 3);
+            place();
+            return control;
+        }
+        return -1;
+    }
+
+    // The gamepad buttons of one of the player's own.
+    int customButtons(int control) { return custom[control - CUSTOM]; }
+    void setCustomButtons(int control, int buttons) { custom[control - CUSTOM] = buttons; }
+
+    int press(int control) { return press[control]; }
+    void setPress(int control, int v) { press[control] = Math.floorMod(v, PRESSES); }
+
     RectF rect(int control) { return rects[control]; }
     float x(int control) { return rects[control].centerX(); }
     float y(int control) { return rects[control].centerY(); }
-    // The control's radius (the stick's ring, the cross and the four buttons, the menu button).
+    // The control's radius (the stick's ring, the cross and the four buttons, the round ones).
     float radius(int control) { return rects[control].height() / 2; }
     float unit() { return unit; }
     float opacity() { return opacity; }

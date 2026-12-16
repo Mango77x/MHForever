@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.util.SparseArray;
@@ -13,6 +12,7 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 
+import java.util.Arrays;
 import java.util.Collections;
 
 // On-screen controls for playing without a controller, drawn over the game. They reach the game as one more SDL
@@ -20,16 +20,19 @@ import java.util.Collections;
 //
 // Left: the analog stick (moving), which comes to where the thumb lands, the D-pad and L. Right: the face buttons, R and
 // the in-game menu; a drag anywhere else on the right half turns the camera. Select and Start at the bottom. The player
-// moves and resizes them (TouchLayout, TouchEditor). They hide as soon as a real controller is used and come back at the
+// moves and resizes them, separates the groups, adds buttons and locks them (TouchLayout, TouchEditor). They hide as soon as a real controller is used and come back at the
 // next touch, and step aside while the in-game menu is open (it takes touches itself).
 public class TouchControls extends View {
-    // SDL_GamepadButton numbers.
-    private static final int SOUTH = 0, EAST = 1, WEST = 2, NORTH = 3, BACK = 4, GUIDE = 5, START = 6;
-    private static final int L = 9, R = 10, UP = 11, DOWN = 12, LEFT = 13, RIGHT = 14;
+    // SDL_GamepadButton numbers (and TouchArt's).
+    private static final int SOUTH = TouchArt.SOUTH, EAST = TouchArt.EAST, WEST = TouchArt.WEST, NORTH = TouchArt.NORTH;
+    private static final int UP = TouchArt.UP, DOWN = TouchArt.DOWN, LEFT = TouchArt.LEFT, RIGHT = TouchArt.RIGHT;
+    // What each control that is not a group presses, up to the player's own (TouchLayout's order).
+    private static final int[] PRESSES = {0, 0, 0, TouchArt.L, TouchArt.R, TouchArt.BACK, TouchArt.START, TouchArt.GUIDE,
+            UP, DOWN, LEFT, RIGHT, NORTH, EAST, SOUTH, WEST};
     static final int RIGHT_PADDLE = 16, LEFT_PADDLE = 17;
 
     // What a finger holds.
-    private static final int NONE = 0, STICK = 1, DPAD = 2, BUTTON = 3, CAMERA = 4;
+    private static final int NONE = 0, STICK = 1, DPAD = 2, FACE = 3, BUTTON = 4, CAMERA = 5;
 
     private static native void nativeSetState(int buttons, float lx, float ly, float rx, float ry);
     private static native boolean nativeMenuShown();
@@ -42,7 +45,8 @@ public class TouchControls extends View {
 
     private static final class Finger {
         int kind;
-        int button;           // BUTTON: the button under it (face buttons follow the finger)
+        int button;           // FACE: the button under it (they follow the finger); BUTTON: the control (TouchLayout)
+        long since;           // when it came down
         float startX, startY; // CAMERA: where the drag started; STICK: the stick's middle
         float x, y;
     }
@@ -59,6 +63,12 @@ public class TouchControls extends View {
     // A press reaches the game only when SDL next reads the pad: a quick tap is held this long so it is never lost.
     private static final long MIN_PRESS_MS = 60;
     private final long[] pressedUntil = new long[32];
+    // Buttons that lock (TouchLayout.press): held by themselves until the next tap, a bit for each control. A finger that stays
+    // longer than a tap is an ordinary press.
+    private static final long TAP_MS = 300, DOUBLE_TAP_MS = 350;
+    private int locked;
+    private final long[] lastTap = new long[TouchLayout.COUNT];
+    private static final long RAPID_MS = 67; // pressed this long, then let go as long: two of the game's frames each
     private int rawButtons;
     private final Runnable resend = this::send;
     private float sentLx, sentLy, sentRx, sentRy;
@@ -122,7 +132,7 @@ public class TouchControls extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         layout.resize(w, h);
-        fingers.clear();
+        release();
         // Without this a thumb that starts at the edge of the screen is Android's Back.
         if (android.os.Build.VERSION.SDK_INT >= 29) setSystemGestureExclusionRects(Collections.singletonList(new Rect(0, 0, w, h)));
     }
@@ -158,19 +168,57 @@ public class TouchControls extends View {
         return Math.abs(x - r.centerX()) <= r.width() / 2 * grow && Math.abs(y - r.centerY()) <= r.height() / 2 * grow;
     }
 
+    // The button at (x, y) that is a control of its own, or -1: one drawn later is on top of the earlier ones.
+    private int controlAt(float x, float y) {
+        for (int i = TouchLayout.COUNT - 1; i >= TouchLayout.UP; --i) {
+            if (layout.shown(i) && near(x, y, layout.x(i), layout.y(i), layout.radius(i) * 1.12f)) return i;
+        }
+        // The first ones stay behind the action buttons, which reach further than their circles.
+        if (layout.shown(TouchLayout.FACE) && faceAt(x, y) >= 0) return -1;
+        if (on(TouchLayout.L, x, y, 1.15f)) return TouchLayout.L;
+        if (on(TouchLayout.R, x, y, 1.15f)) return TouchLayout.R;
+        if (on(TouchLayout.SELECT, x, y, 1.2f)) return TouchLayout.SELECT;
+        if (on(TouchLayout.START, x, y, 1.2f)) return TouchLayout.START;
+        return on(TouchLayout.MENU, x, y, 1.3f) ? TouchLayout.MENU : -1;
+    }
+
+    // The gamepad buttons a control of its own presses.
+    private int pressedBy(int control) { return control < TouchLayout.CUSTOM ? 1 << PRESSES[control] : layout.customButtons(control); }
+
+    // A finger comes down on a button that locks. A locked one is let go, and the finger does nothing more; the second tap of
+    // a double one locks it at once.
+    private void lockDown(Finger f) {
+        int bit = 1 << f.button, press = layout.press(f.button);
+        if (press != TouchLayout.TAP_LOCKS && press != TouchLayout.DOUBLE_TAP_LOCKS) return;
+        boolean second = press == TouchLayout.DOUBLE_TAP_LOCKS && lastTap[f.button] != 0 && f.since - lastTap[f.button] < DOUBLE_TAP_MS;
+        lastTap[f.button] = 0;
+        if ((locked & bit) != 0) locked &= ~bit;
+        else if (second) locked |= bit;
+        else return;
+        f.kind = NONE;
+    }
+
+    // It goes up again: a tap locks it, or is the first of two.
+    private void lockUp(Finger f) {
+        if (f == null || f.kind != BUTTON) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - f.since >= TAP_MS) return;
+        int press = layout.press(f.button);
+        if (press == TouchLayout.TAP_LOCKS) locked |= 1 << f.button;
+        else if (press == TouchLayout.DOUBLE_TAP_LOCKS) lastTap[f.button] = now;
+    }
+
     // What a new finger at (x, y) takes.
     private void grab(Finger f, float x, float y) {
         f.kind = NONE;
         f.startX = f.x = x;
         f.startY = f.y = y;
-        int face = faceAt(x, y);
-        if (face >= 0) { f.kind = BUTTON; f.button = face; }
-        else if (on(TouchLayout.L, x, y, 1.15f)) { f.kind = BUTTON; f.button = L; }
-        else if (on(TouchLayout.R, x, y, 1.15f)) { f.kind = BUTTON; f.button = R; }
-        else if (on(TouchLayout.SELECT, x, y, 1.2f)) { f.kind = BUTTON; f.button = BACK; }
-        else if (on(TouchLayout.START, x, y, 1.2f)) { f.kind = BUTTON; f.button = START; }
-        else if (on(TouchLayout.MENU, x, y, 1.3f)) { f.kind = BUTTON; f.button = GUIDE; }
-        else if (near(x, y, layout.x(TouchLayout.DPAD), layout.y(TouchLayout.DPAD), layout.radius(TouchLayout.DPAD) * 1.1f)) f.kind = DPAD;
+        f.since = android.os.SystemClock.uptimeMillis();
+        int face = layout.shown(TouchLayout.FACE) ? faceAt(x, y) : -1;
+        int control = controlAt(x, y);
+        if (control >= 0) { f.kind = BUTTON; f.button = control; }
+        else if (face >= 0) { f.kind = FACE; f.button = face; }
+        else if (layout.shown(TouchLayout.DPAD) && near(x, y, layout.x(TouchLayout.DPAD), layout.y(TouchLayout.DPAD), layout.radius(TouchLayout.DPAD) * 1.1f)) f.kind = DPAD;
         else if (near(x, y, layout.x(TouchLayout.STICK), layout.y(TouchLayout.STICK), layout.radius(TouchLayout.STICK) * 1.7f)) f.kind = STICK;
         else if (x > getWidth() * 0.5f) f.kind = CAMERA;
     }
@@ -195,7 +243,8 @@ public class TouchControls extends View {
                 Finger f = new Finger();
                 grab(f, e.getX(index), e.getY(index));
                 if (f.kind == NONE && action == MotionEvent.ACTION_DOWN) return false; // not on a control: the game's
-                if ((f.kind == BUTTON || f.kind == DPAD) && layout.vibrate()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                if ((f.kind == BUTTON || f.kind == FACE || f.kind == DPAD) && layout.vibrate()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                if (f.kind == BUTTON) lockDown(f);
                 fingers.put(e.getPointerId(index), f);
                 break;
             }
@@ -210,7 +259,7 @@ public class TouchControls extends View {
                     }
                     f.x = nx;
                     f.y = ny;
-                    if (f.kind == BUTTON && f.button <= NORTH) { // slide between the face buttons
+                    if (f.kind == FACE) { // slide between the face buttons
                         int face = faceAt(f.x, f.y);
                         if (face >= 0) f.button = face;
                     }
@@ -218,6 +267,7 @@ public class TouchControls extends View {
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
+                lockUp(fingers.get(e.getPointerId(index)));
                 fingers.remove(e.getPointerId(index));
                 break;
             case MotionEvent.ACTION_CANCEL:
@@ -240,18 +290,33 @@ public class TouchControls extends View {
 
     private void release() {
         fingers.clear();
+        locked = 0;
+        Arrays.fill(lastTap, 0);
         send();
     }
 
     // The gamepad state from the fingers, sent when it changes.
     private void send() {
         int buttons = paddles;
+        long now = android.os.SystemClock.uptimeMillis();
+        long next = 0; // when something changes by itself
+        for (int i = 0; i < TouchLayout.COUNT; ++i) {
+            if ((locked & (1 << i)) != 0) buttons |= pressedBy(i);
+        }
         float lx = 0, ly = 0, rx = 0, ry = 0;
         for (int i = 0; i < fingers.size(); ++i) {
             Finger f = fingers.valueAt(i);
             switch (f.kind) {
-                case BUTTON:
+                case FACE:
                     buttons |= 1 << f.button;
+                    break;
+                case BUTTON:
+                    if (layout.press(f.button) == TouchLayout.RAPID) {
+                        long phase = (now - f.since) / RAPID_MS, change = f.since + (phase + 1) * RAPID_MS;
+                        if (next == 0 || change < next) next = change;
+                        if (phase % 2 != 0) break;
+                    }
+                    buttons |= pressedBy(f.button);
                     break;
                 case STICK: {
                     lx = (f.x - f.startX) / layout.radius(TouchLayout.STICK);
@@ -280,10 +345,8 @@ public class TouchControls extends View {
                     break;
             }
         }
-        long now = android.os.SystemClock.uptimeMillis();
         int pressed = buttons & ~rawButtons;
         rawButtons = buttons;
-        long next = 0;
         for (int bit = 0; bit < 32; ++bit) {
             if ((pressed & (1 << bit)) != 0) pressedUntil[bit] = now + MIN_PRESS_MS;
             if (now < pressedUntil[bit]) {
@@ -292,7 +355,7 @@ public class TouchControls extends View {
             }
         }
         removeCallbacks(resend);
-        if (next != 0) postDelayed(resend, next - now);
+        if (next != 0) postDelayed(resend, Math.max(1, next - now));
         if (buttons == sentButtons && lx == sentLx && ly == sentLy && rx == sentRx && ry == sentRy) return;
         sentButtons = buttons;
         sentLx = lx;
@@ -317,53 +380,38 @@ public class TouchControls extends View {
         c.drawCircle(x, y, r, line);
     }
 
-    private void label(Canvas c, String s, float x, float y, float size) {
-        text.setTextSize(size);
-        c.drawText(s, x, y - (text.descent() + text.ascent()) / 2, text);
+    private boolean locked(int control) { return (locked & (1 << control)) != 0; }
+
+    // A locked button's outline stands out: nothing else tells that it is held with no finger on it.
+    private void outline(int control) {
+        line.setColor(locked(control) ? Color.argb(alpha(255), 0xF4, 0xA6, 0x3F) : Color.argb(alpha(230), 255, 255, 255));
+        line.setStrokeWidth(layout.unit() * (locked(control) ? 0.11f : 0.05f));
     }
 
-    private void pill(Canvas c, int control, String s, int button) {
+    private void pill(Canvas c, int control, String s) {
         RectF r = layout.rect(control);
         float radius = r.height() / 2;
-        shape(held(button));
+        shape(held(PRESSES[control]));
+        outline(control);
         c.drawRoundRect(r, radius, radius, fill);
         c.drawRoundRect(r, radius, radius, line);
-        label(c, s, r.centerX(), r.centerY(), r.height() * 0.48f);
+        TouchArt.label(c, s, r.centerX(), r.centerY(), r.height() * 0.48f, text);
     }
 
-    // The face buttons' signs, drawn (a font may lack them): 0 up the triangle, 1 right the circle, 2 the cross, 3 the square.
-    private void sign(Canvas c, int which, float x, float y, float r) {
-        switch (which) {
-            case 0:
-                path.reset();
-                path.moveTo(x, y - r);
-                path.lineTo(x + r * 0.95f, y + r * 0.7f);
-                path.lineTo(x - r * 0.95f, y + r * 0.7f);
-                path.close();
-                c.drawPath(path, line);
-                break;
-            case 1: c.drawCircle(x, y, r * 0.9f, line); break;
-            case 2:
-                c.drawLine(x - r * 0.75f, y - r * 0.75f, x + r * 0.75f, y + r * 0.75f, line);
-                c.drawLine(x - r * 0.75f, y + r * 0.75f, x + r * 0.75f, y - r * 0.75f, line);
-                break;
-            default: c.drawRect(x - r * 0.8f, y - r * 0.8f, x + r * 0.8f, y + r * 0.8f, line); break;
-        }
+    // A round button with the signs of what it presses.
+    private void round(Canvas c, float x, float y, float r, int buttons, boolean down) {
+        circle(c, x, y, r, down);
+        line.setColor(Color.argb(alpha(230), 255, 255, 255));
+        line.setStrokeWidth(layout.unit() * 0.05f);
+        TouchArt.signs(c, buttons, x, y, r, line, text);
     }
 
-    private final Path path = new Path();
-
-    // An arrow of the cross, pointing to (dx, dy).
-    private void arrow(Canvas c, float x, float y, float dx, float dy, float r, int button) {
-        circle(c, x, y, r, held(button));
-        float s = r * 0.42f;
-        path.reset();
-        path.moveTo(x + dx * s, y + dy * s);
-        path.lineTo(x - dx * s * 0.7f + dy * s, y - dy * s * 0.7f + dx * s);
-        path.lineTo(x - dx * s * 0.7f - dy * s, y - dy * s * 0.7f - dx * s);
-        path.close();
-        fill.setColor(text.getColor());
-        c.drawPath(path, fill);
+    private void round(Canvas c, int control) {
+        if (!layout.shown(control)) return;
+        boolean down = locked(control);
+        for (int i = 0; i < fingers.size() && !down; ++i) down = fingers.valueAt(i).kind == BUTTON && fingers.valueAt(i).button == control;
+        outline(control);
+        round(c, layout.x(control), layout.y(control), layout.radius(control), pressedBy(control), down);
     }
 
     @Override
@@ -376,12 +424,17 @@ public class TouchControls extends View {
         line.setShadowLayer(layout.unit() * 0.07f, 0, 0, Color.argb(alpha(255), 0, 0, 0));
         text.setShadowLayer(layout.unit() * 0.07f, 0, 0, Color.argb(alpha(255), 0, 0, 0));
         // D-pad
-        float x = layout.x(TouchLayout.DPAD), y = layout.y(TouchLayout.DPAD), r = layout.radius(TouchLayout.DPAD);
-        float a = r * 0.64f, b = r * 0.36f;
-        arrow(c, x, y - a, 0, -1, b, UP);
-        arrow(c, x, y + a, 0, 1, b, DOWN);
-        arrow(c, x - a, y, -1, 0, b, LEFT);
-        arrow(c, x + a, y, 1, 0, b, RIGHT);
+        float x, y, r;
+        if (layout.shown(TouchLayout.DPAD)) {
+            x = layout.x(TouchLayout.DPAD);
+            y = layout.y(TouchLayout.DPAD);
+            r = layout.radius(TouchLayout.DPAD);
+            float a = r * TouchLayout.DPAD_REACH, b = r * TouchLayout.DPAD_PART;
+            round(c, x, y - a, b, 1 << UP, held(UP));
+            round(c, x, y + a, b, 1 << DOWN, held(DOWN));
+            round(c, x - a, y, b, 1 << LEFT, held(LEFT));
+            round(c, x + a, y, b, 1 << RIGHT, held(RIGHT));
+        }
         // Stick: the ring, where the thumb landed while it is held, and the knob
         x = layout.x(TouchLayout.STICK);
         y = layout.y(TouchLayout.STICK);
@@ -397,27 +450,29 @@ public class TouchControls extends View {
         circle(c, x, y, r, false);
         circle(c, x + sentLx * r * 0.7f, y + sentLy * r * 0.7f, r * 0.45f, moving);
         // Face buttons
-        x = layout.x(TouchLayout.FACE);
-        y = layout.y(TouchLayout.FACE);
-        r = layout.radius(TouchLayout.FACE);
-        a = r * 0.65f;
-        b = r * 0.35f;
-        int[] buttons = {NORTH, EAST, SOUTH, WEST};
-        for (int i = 0; i < 4; ++i) {
-            float bx = x + (i == 1 ? a : i == 3 ? -a : 0), by = y + (i == 0 ? -a : i == 2 ? a : 0);
-            circle(c, bx, by, b, held(buttons[i]));
-            sign(c, i, bx, by, b * 0.42f);
+        if (layout.shown(TouchLayout.FACE)) {
+            x = layout.x(TouchLayout.FACE);
+            y = layout.y(TouchLayout.FACE);
+            r = layout.radius(TouchLayout.FACE);
+            float a = r * TouchLayout.FACE_REACH, b = r * TouchLayout.FACE_PART;
+            round(c, x, y - a, b, 1 << NORTH, held(NORTH));
+            round(c, x + a, y, b, 1 << EAST, held(EAST));
+            round(c, x, y + a, b, 1 << SOUTH, held(SOUTH));
+            round(c, x - a, y, b, 1 << WEST, held(WEST));
         }
         // Shoulders, Select, Start, menu
-        pill(c, TouchLayout.L, "L", L);
-        pill(c, TouchLayout.R, "R", R);
-        pill(c, TouchLayout.SELECT, "SELECT", BACK);
-        pill(c, TouchLayout.START, "START", START);
+        pill(c, TouchLayout.L, "L");
+        pill(c, TouchLayout.R, "R");
+        pill(c, TouchLayout.SELECT, "SELECT");
+        pill(c, TouchLayout.START, "START");
+        outline(TouchLayout.MENU);
         x = layout.x(TouchLayout.MENU);
         y = layout.y(TouchLayout.MENU);
         r = layout.radius(TouchLayout.MENU);
-        circle(c, x, y, r, held(GUIDE));
+        circle(c, x, y, r, held(TouchArt.GUIDE));
         for (int i = -1; i <= 1; ++i) c.drawLine(x - r * 0.38f, y + i * r * 0.28f, x + r * 0.38f, y + i * r * 0.28f, line);
+        // The separate buttons and the player's own
+        for (int i = TouchLayout.UP; i < TouchLayout.COUNT; ++i) round(c, i);
         if (editor != null) editor.draw(c);
     }
 }
