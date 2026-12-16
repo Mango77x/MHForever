@@ -543,7 +543,10 @@ std::uint32_t Kernel::call_from_interrupt(std::uint32_t function, std::initializ
 
 void Kernel::service_from_thread() {
     if (in_interrupt_ || current_ == nullptr) return;
-    if (host_poll) host_poll();
+    if (host_poll) {
+        host_poll_wanted_ = true; // run_scheduler runs it and comes straight back
+        switch_to_scheduler();
+    }
     for (auto &poll : pollers) poll();
     service_interrupts();
     preempt_if_needed();
@@ -611,6 +614,7 @@ std::uint64_t Kernel::next_interrupt_time() const {
 
 int Kernel::run_scheduler() {
     hle::profiler_register_thread("game");
+    use_cores(Cores::Fast);
     scheduler_fiber_ = Fiber::from_current_thread();
     while (!exit_code_) {
         if (host_poll) {
@@ -656,6 +660,11 @@ int Kernel::run_scheduler() {
         current_ = next;
         next->state = ThreadState::Running;
         Fiber::switch_to(*scheduler_fiber_, *next->fiber);
+        while (host_poll_wanted_) { // service_from_thread
+            host_poll_wanted_ = false;
+            host_poll();
+            Fiber::switch_to(*scheduler_fiber_, *next->fiber);
+        }
         current_ = nullptr;
         destroy_finished_fibers();
     }

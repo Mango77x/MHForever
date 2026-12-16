@@ -225,7 +225,9 @@ The measurement starts at the first successful gameplay buffer swap and ends on 
 seconds. It includes interpolated pictures and excludes menu redraws. Average fps counts completed intervals
 per elapsed second. P99 is the time within which 99% of intervals finished, and worst is the longest interval.
 The interpolation count tells how many measured intervals ended with an in-between picture. These are host swap
-times, so the monitor's scanout and the game's simulation rate are separate measurements.
+times, so the monitor's scanout and the game's simulation rate are separate measurements. The last figures say what
+holds the speed back: the CPU time of the game's thread and of the drawing thread, each as a share of one core, and how long
+a swap takes on average, which grows when the GPU cannot keep up.
 
 - Sections: **Game** (back to the game, quit with a confirmation), **Audio** (music, sound effects), **Video** (internal
   resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, texture filtering, anti-aliasing (SMAA), texture pack, HUD scale), **Controls**, and **Online** when a server

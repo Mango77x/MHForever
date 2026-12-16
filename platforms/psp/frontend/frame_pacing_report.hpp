@@ -14,10 +14,12 @@ struct FramePacingReport {
     FramePacingCapture::Result result;
 
     std::string summary() const {
-        char metrics[192];
+        char metrics[256];
         std::snprintf(metrics, sizeof metrics,
-                      "%.1f fps over %.1f s. P99 %.1f ms, worst %.1f ms. %zu/%zu frames interpolated.",
-                      result.fps, result.seconds, result.p99_ms, result.worst_ms, result.interpolated, result.intervals);
+                      "%.1f fps over %.1f s. P99 %.1f ms, worst %.1f ms. %zu/%zu frames interpolated. "
+                      "Game thread %.0f%%, drawing thread %.0f%%, swap %.1f ms.",
+                      result.fps, result.seconds, result.p99_ms, result.worst_ms, result.interpolated, result.intervals,
+                      result.game_cpu_pct(), result.drawing_cpu_pct(), result.swap_ms());
         return settings + ". " + metrics;
     }
 
@@ -35,6 +37,7 @@ struct FramePacingReport {
         const auto generated = result.diagnostics[PacingEvent::Generated];
         if (generated != 0) out << result.diagnostics.interpolation_vertices_us / static_cast<double>(generated) / 1000.0;
         for (const auto count : result.diagnostics.events) out << ',' << count;
+        out << ',' << result.game_cpu_pct() << ',' << result.drawing_cpu_pct();
         out << "\r\n";
     }
 
@@ -53,6 +56,7 @@ struct FramePacingReport {
                "non_interpolated_intervals,interpolated_intervals,non_interpolated_fps,interpolated_fps,"
                "mean_show_wall_ms,mean_sdl_swap_wall_ms,mean_interpolation_vertices_wall_ms";
         for (const auto *name : event_columns) out << ',' << name;
+        out << ",game_thread_cpu_pct,drawing_thread_cpu_pct";
         out << "\r\n";
     }
 };

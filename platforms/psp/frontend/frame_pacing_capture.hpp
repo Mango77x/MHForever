@@ -23,6 +23,7 @@ enum class PacingEvent {
 struct FramePacingTotals {
     std::array<std::uint64_t, static_cast<std::size_t>(PacingEvent::Count)> events{};
     double show_us{}, swap_us{}, interpolation_vertices_us{};
+    double game_cpu_us{}, drawing_cpu_us{}; // CPU time of the two threads that set the pace
 
     std::uint64_t &operator[](PacingEvent event) { return events[static_cast<std::size_t>(event)]; }
     std::uint64_t operator[](PacingEvent event) const { return events[static_cast<std::size_t>(event)]; }
@@ -33,6 +34,8 @@ struct FramePacingTotals {
         result.show_us -= first.show_us;
         result.swap_us -= first.swap_us;
         result.interpolation_vertices_us -= first.interpolation_vertices_us;
+        result.game_cpu_us -= first.game_cpu_us;
+        result.drawing_cpu_us -= first.drawing_cpu_us;
         return result;
     }
 };
@@ -51,6 +54,9 @@ public:
         double non_interpolated_fps() const { return static_cast<double>(intervals - interpolated) / seconds; }
         double show_ms() const { return diagnostics.show_us / static_cast<double>(intervals) / 1000.0; }
         double swap_ms() const { return diagnostics.swap_us / static_cast<double>(intervals) / 1000.0; }
+        // As a share of one core: the one near 100 is what holds the speed back.
+        double game_cpu_pct() const { return diagnostics.game_cpu_us / seconds / 10'000.0; }
+        double drawing_cpu_pct() const { return diagnostics.drawing_cpu_us / seconds / 10'000.0; }
     };
 
     bool active() const { return active_.load(std::memory_order_relaxed); }

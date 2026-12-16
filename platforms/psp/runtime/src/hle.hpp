@@ -4,6 +4,8 @@
 
 #include "mhf/psp/runtime.hpp"
 
+#include "mhf/psp/host_threads.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <optional>
@@ -85,8 +87,6 @@ struct PerfCounters {
 };
 PerfCounters &perf();
 
-// CPU time used so far by the calling thread, in microseconds (0 where the system cannot tell).
-std::uint64_t thread_cpu_us();
 // Published by the GE worker thread every time around its loop, read when the "[perf]" line is printed.
 std::atomic<std::uint64_t> &ge_thread_cpu_us();
 // Where the display lists spend their time (Ge::Stats), published by the GE worker next to the CPU time.

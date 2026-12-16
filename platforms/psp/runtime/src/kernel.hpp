@@ -199,7 +199,8 @@ public:
     // Runtime services polled by the scheduler on every iteration, in scheduler context (e.g. delivering GE
     // callbacks raised by the GE worker thread).
     std::vector<std::function<void()>> pollers;
-    // Host hook called by the scheduler on every iteration (input, presentation). May be empty.
+    // Host hook called by the scheduler on every iteration (input, presentation), always on the host thread's own stack:
+    // Android refuses calls into Java from any other, and SDL makes some as it handles events. May be empty.
     std::function<void()> host_poll;
 
     [[nodiscard]] const std::map<int, std::unique_ptr<Thread>> &threads() const noexcept { return threads_; }
@@ -223,6 +224,7 @@ private:
     std::map<int, std::unique_ptr<Thread>> threads_;
     std::unique_ptr<Fiber> scheduler_fiber_;
     Thread *current_{};
+    bool host_poll_wanted_{}; // the running thread went back to the scheduler only for a host_poll
     std::int64_t back_counter_{0};
     std::int64_t front_counter_{0};
     std::optional<int> exit_code_;

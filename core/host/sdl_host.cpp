@@ -78,6 +78,9 @@ bool SdlHost::create_window(const HostOptions &options) {
     // Debugging: MHF_WINDOW_HIDDEN=1 keeps the window hidden (unattended runs that dump what it shows).
     const bool hidden = options.hidden || std::getenv("MHF_WINDOW_HIDDEN") != nullptr;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0);
+#if defined(__ANDROID__)
+    flags |= SDL_WINDOW_FULLSCREEN; // SDL puts the system bars back for a window that is not
+#endif
     if (!options.opengl && !options.vulkan) return create_renderer(flags);
     if (options.vulkan) {
         flags |= SDL_WINDOW_VULKAN; // the renderer makes its own instance and surface (vulkan_window)

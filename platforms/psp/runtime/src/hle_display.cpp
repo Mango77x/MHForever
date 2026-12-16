@@ -72,7 +72,7 @@ void DisplaySetFrameBuf(Runtime &rt, Context &ctx) {
         // CPU time of the game's thread (every guest thread is a fiber on it) and of the drawing thread, as a share of one
         // core: whichever is near 100 % is what limits the speed.
         static std::uint64_t last_game_cpu = 0, last_ge_cpu = 0;
-        const std::uint64_t game_cpu = thread_cpu_us(), ge_cpu = ge_thread_cpu_us().load(std::memory_order_relaxed);
+        const std::uint64_t game_cpu = host_thread_cpu_us(), ge_cpu = ge_thread_cpu_us().load(std::memory_order_relaxed);
         std::fprintf(stderr, "[perf] cpu: game thread %.0f%%, drawing thread %.0f%% of one core\n",
                      100.0 * static_cast<double>(game_cpu - last_game_cpu) / (seconds * 1e6),
                      100.0 * static_cast<double>(ge_cpu - last_ge_cpu) / (seconds * 1e6));
@@ -92,6 +92,7 @@ void DisplaySetFrameBuf(Runtime &rt, Context &ctx) {
                      p.frames ? static_cast<double>(p.ge_us) / 1000.0 / static_cast<double>(p.frames) : 0.0);
         p = PerfCounters{0, 0, now};
     }
+    game_thread_cpu_us().store(host_thread_cpu_us(), std::memory_order_relaxed);
     d.framebuffer = arg(ctx, 0);
     if (arg(ctx, 1) != 0) d.stride = arg(ctx, 1);
     d.pixel_format = arg(ctx, 2);
@@ -260,7 +261,19 @@ PerfCounters &perf() {
     return counters;
 }
 
-std::uint64_t thread_cpu_us() {
+GeDetail &ge_detail() {
+    static GeDetail detail;
+    return detail;
+}
+
+std::atomic<std::uint64_t> &ge_thread_cpu_us() {
+    static std::atomic<std::uint64_t> value{0};
+    return value;
+}
+
+} // namespace hle
+
+std::uint64_t host_thread_cpu_us() {
 #if defined(_WIN32)
     FILETIME created, exited, kernel, user;
     if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) return 0;
@@ -275,15 +288,9 @@ std::uint64_t thread_cpu_us() {
 #endif
 }
 
-GeDetail &ge_detail() {
-    static GeDetail detail;
-    return detail;
+std::atomic<std::uint64_t> &game_thread_cpu_us() {
+    static std::atomic<std::uint64_t> us{0};
+    return us;
 }
 
-std::atomic<std::uint64_t> &ge_thread_cpu_us() {
-    static std::atomic<std::uint64_t> value{0};
-    return value;
-}
-
-} // namespace hle
 } // namespace mhf::psp
