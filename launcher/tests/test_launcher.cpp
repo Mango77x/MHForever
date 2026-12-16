@@ -259,6 +259,15 @@ int main(int argc, char **argv) {
         fast_box["fastSupplyBox"] = "no";
         l.set_settings(fast_box);
         CHECK(l.state()["settings"]["fastSupplyBox"].as_bool());
+        // Fast transitions: off by default, a bool turns it on, anything else is ignored.
+        CHECK(!l.state()["settings"]["fastTransitions"].as_bool(true));
+        Json transitions;
+        transitions["fastTransitions"] = true;
+        l.set_settings(transitions);
+        CHECK(l.state()["settings"]["fastTransitions"].as_bool());
+        transitions["fastTransitions"] = "no";
+        l.set_settings(transitions);
+        CHECK(l.state()["settings"]["fastTransitions"].as_bool());
         // Smithy browsing: off by default, a bool turns it on, anything else is ignored.
         CHECK(!l.state()["settings"]["smithyBrowse"].as_bool(true));
         Json smithy;

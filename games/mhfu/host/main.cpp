@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
@@ -302,6 +302,8 @@ constexpr std::uint8_t kFastSupplyBoxFrames = 2;          // what is left of it:
 std::atomic<bool> g_fast_supply_box{false}; // the in-game menu turns it on and off while playing
 std::atomic<bool> g_sharpness_gauge{false}; // --sharpness-gauge; the in-game menu turns it on and off while playing
 
+bool village_overlay_at(const Runtime &rt, std::uint32_t address);
+
 // The game's wait for its draw-done flag (region map mh_draw_wait): it reads the flag in a loop until an interrupt (a
 // finished display list) sets it, which kept a core busy for as long as the drawing took and slowed busy scenes on
 // machines with few cores, the projected shadows most. Hooked at its start: the host sleeps until an interrupt may be
@@ -315,6 +317,55 @@ void on_draw_wait([[maybe_unused]] Runtime &rt, Context &) {
             mhf::psp::abi::service_interrupts(rt);
         }
     }
+}
+
+// --fast-transitions. Going from one place to another (village, house, farm, offline hall) takes the game some 35
+// frames on a black or "Now Loading" screen, one step of the loading a frame, at 30 frames a second; the files themselves
+// are read at once. While such a screen hides everything, the frames follow each other without waiting: their number, so
+// everything the game counts in frames, stays the same. The sound threads keep their own clock.
+// The game's vblank handler starts a frame on every second vblank, and only when the main thread asked for one (the
+// frame flag is 0). When every thread waits and it has, the handler is run at once as that second vblank.
+std::atomic<bool> g_fast_transitions{false}; // the in-game menu turns it on and off while playing
+constexpr bool kFastTransitionsMapped = region::mh_frame_started && region::mh_frame_vblanks && region::mh_fade_task &&
+                                        region::mh_file_system && region::mh_lobby_player_arrive;
+constexpr std::uint32_t kFadeState = 0x1C;         // FadeTask: u32, 3 = the screen is held covered
+constexpr std::uint32_t kFadeHeld = 3;
+constexpr std::uint32_t kFadeColour = 0x2C;        // FadeTask: u8 r, g, b, alpha
+constexpr std::uint32_t kLoadingScreenOn = 0x2930C; // FileSys: u8, the "Now Loading" screen is drawn
+constexpr unsigned kFastTransitionFrames = 150;    // at most for one screen (5 s of the game's time): never run away
+
+// The screen shows nothing of the game: black, or "Now Loading".
+bool transition_screen(const psprecomp::GuestMemory &memory) {
+    if constexpr (kFastTransitionsMapped) {
+        const std::uint32_t files = memory.load32(*region::mh_file_system);
+        if (files != 0 && memory.contains(files + kLoadingScreenOn) && memory.load8(files + kLoadingScreenOn) != 0) return true;
+        const std::uint32_t fade = memory.load32(*region::mh_fade_task);
+        return fade != 0 && memory.contains(fade + kFadeColour + 3) && memory.load32(fade + kFadeState) == kFadeHeld &&
+               memory.load32(fade + kFadeColour) == 0xFF000000u;
+    }
+    return false;
+}
+
+// The scheduler's idle poll: every thread waits.
+bool hurry_transition([[maybe_unused]] Runtime &rt) {
+    if constexpr (kFastTransitionsMapped) {
+        static unsigned frames = 0;
+        if (!g_fast_transitions.load()) return false;
+        psprecomp::GuestMemory &memory = rt.memory();
+        // Other players see this one's frames: never with them.
+        if (!transition_screen(memory) || !village_overlay_at(rt, *region::mh_lobby_player_arrive) || rt.adhoc_in_hall()) {
+            frames = 0;
+            return false;
+        }
+        if (frames >= kFastTransitionFrames) return false;
+        // Each frame also waits for a vblank of its own, after its drawing.
+        if (memory.load8(*region::mh_frame_started) != 0) return rt.wake_vblank_waiters();
+        ++frames;
+        memory.store32(*region::mh_frame_vblanks, 1);
+        rt.run_vblank_handlers();
+        return memory.load8(*region::mh_frame_started) != 0;
+    }
+    return false;
 }
 
 void on_supply_box_update(Runtime &rt, Context &ctx) {
@@ -1133,6 +1184,7 @@ int main(int argc, char **argv) {
     bool projected_shadows = false, whole_map_shadows = true;
     int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
+    bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
     bool smithy_browse = false; // --smithy-browse: the smithy's lists scroll with the R or Info panel open
     bool smithy_layout = false; // --smithy-layout: with Info open, Info on the left and the list with materials on the right
@@ -1182,6 +1234,7 @@ int main(int argc, char **argv) {
         else if (a == "--shadow-quality" && i + 1 < argc) shadow_quality = std::clamp(std::stoi(argv[++i]), 0, 2);
         else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
+        else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
         else if (a == "--smithy-browse") smithy_browse = true; // enhancement, off by default
         else if (a == "--smithy-layout") smithy_layout = true; // enhancement, off by default; needs --smithy-browse
@@ -1275,6 +1328,8 @@ int main(int argc, char **argv) {
         }
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
+        g_fast_transitions = fast_transitions;
+        if (kFastTransitionsMapped) runtime.kernel_idle_poll([rt = &runtime] { return hurry_transition(*rt); });
         g_fast_supply_box = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
         g_gathering.language = language_pick ? options.system_language
@@ -1480,6 +1535,12 @@ int main(int argc, char **argv) {
                 frontend.add_game_option({"sharpnessGauge", "Sharpness gauge",
                                           "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
                                           g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; }});
+            }
+            if (kFastTransitionsMapped) {
+                frontend.add_game_option({"fastTransitions", "Fast transitions",
+                                          "Shortens the black and loading screens between the village, the house, the farm and the offline hall.",
+                                          false, g_fast_transitions ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { g_fast_transitions = v != 0; }});
             }
             frontend.add_game_option({"fastSupplyBox", "Fast supply box",
                                       "Shortens the delay between items taken from the supply box.",
