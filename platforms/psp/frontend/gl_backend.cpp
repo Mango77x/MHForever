@@ -16,6 +16,7 @@
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
 #include "mhf/psp/font_glyphs.hpp"
+#include "mhf/psp/host_threads.hpp"
 
 #include "ge.hpp"
 
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -560,6 +562,9 @@ public:
     }
 
     ~GlBackend() override {
+#if defined(__ANDROID__)
+        SDL_RemoveEventWatch(&GlBackend::watch_app, this);
+#endif
         if (context_ != nullptr) SDL_GL_DestroyContext(context_);
     }
 
@@ -936,8 +941,9 @@ private:
         g.v = through_ ? v.v / tex_height_ : v.v;
         // Texture packs hash 512-tall textures drawn in through mode only down to the lowest row drawn.
         if (seen_v_ != nullptr && through_ && v.v > static_cast<float>(*seen_v_)) *seen_v_ = static_cast<std::uint16_t>(std::min(512.0f, std::ceil(v.v)));
-        g.color[0] = to_byte(c.r); g.color[1] = to_byte(c.g); g.color[2] = to_byte(c.b); g.color[3] = to_byte(c.a);
-        g.spec[0] = to_byte(c.sr); g.spec[1] = to_byte(c.sg); g.spec[2] = to_byte(c.sb); g.spec[3] = 0;
+        gpu::Four::bytes(&c.r, g.color);
+        const float second[4] = {c.sr, c.sg, c.sb, 0.0f};
+        gpu::Four::bytes(second, g.spec);
         g.fog = v.fog;
         if (batch_.empty()) batch_layer_ = draw_layer_;
         batch_.push_back(g);
@@ -985,6 +991,46 @@ private:
 
     void apply_state(const gpu::Ge &ge);
     void emit_state(const DrawSetup &setup, RenderTarget &rt);
+    // A run of batches drawn in a row only sends the driver what changes from one to the next: a phone's driver takes
+    // longer over the some forty calls of a batch's whole state than the GPU over its few triangles. `forget_state` before
+    // the run and after anything else that uses OpenGL in the middle of it; batches that end up with the same state and
+    // follow each other in the buffer are one draw call (`draw_range`, sent by `finish_run`).
+    enum Sent : std::size_t {
+        kSentProgram, kSentTexture, kSentTarget, kSentScissorTest, kSentScissor, kSentUvXform, kSentClear, kSentTexEnable,
+        kSentColorMask, kSentDepthTest, kSentDepthFunc, kSentDepthMask, kSentAlphaFunc, kSentAlphaRef, kSentZRangeEnable,
+        kSentZRange, kSentTexFunc, kSentEnv, kSentFogEnable, kSentFogColor, kSentBlend, kSentBlendColor, kSentBlendMode, kSentCount
+    };
+    using SentValue = std::array<std::uint32_t, 4>;
+    std::array<SentValue, kSentCount> sent_{};
+    std::array<bool, kSentCount> sent_known_{};
+    std::unordered_map<GLuint, std::uint32_t> sent_params_; // per texture, the parameters emit_state last gave it
+    std::size_t run_first_{}, run_count_{};
+    void forget_state() {
+        finish_run();
+        sent_known_.fill(false);
+    }
+    template <typename Call>
+    void send(Sent what, const SentValue &value, Call &&call) {
+        if (sent_known_[what] && sent_[what] == value) return;
+        finish_run(); // with the state it was collected under
+        call();
+        sent_[what] = value;
+        sent_known_[what] = true;
+    }
+    void draw_range(std::size_t first, std::size_t count) {
+        if (run_count_ != 0 && first == run_first_ + run_count_) {
+            run_count_ += count;
+            return;
+        }
+        finish_run();
+        run_first_ = first;
+        run_count_ = count;
+    }
+    void finish_run() {
+        if (run_count_ == 0) return;
+        gl_.DrawArrays(GL_TRIANGLES, static_cast<GLint>(run_first_), static_cast<GLsizei>(run_count_));
+        run_count_ = 0;
+    }
     void submit();
     void show(GLuint texture, float uv_max_x, float uv_max_y, bool interpolated = false);
     void finish_flip();
@@ -1064,6 +1110,17 @@ private:
     SDL_GLContext context_{};
 #if defined(__ANDROID__)
     void *bound_surface_{}; // the window's surface the context was last made current with
+    // Whether the app is in the background, from the thread that handles events, and whether it has just come back.
+    std::atomic<bool> in_background_{false}, came_back_{false};
+    static bool SDLCALL watch_app(void *self, SDL_Event *event) {
+        auto *const backend = static_cast<GlBackend *>(self);
+        if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) backend->in_background_ = true;
+        if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+            backend->came_back_ = true;
+            backend->in_background_ = false;
+        }
+        return true;
+    }
 #endif
     int scale_;
     psprecomp::GuestMemory &memory_;
@@ -1597,6 +1654,7 @@ bool GlBackend::init() {
     SDL_GL_MakeCurrent(window_, context_);
 #if defined(__ANDROID__)
     bound_surface_ = SDL_GetPointerProperty(SDL_GetWindowProperties(window_), SDL_PROP_WINDOW_ANDROID_SURFACE_POINTER, nullptr);
+    SDL_AddEventWatch(&GlBackend::watch_app, this);
 #endif
     SDL_GL_SetSwapInterval(0); // pacing comes from the emulated vblank
     if (!gl_.load()) return false;
@@ -1832,6 +1890,7 @@ GlBackend::RenderTarget *GlBackend::find_target(std::uint32_t vram_offset, bool 
 // ---------------------------------------------------------------- state
 
 void GlBackend::set_texture_params(bool linear, bool clamp_s, bool clamp_t, bool mips, bool strict_nearest) {
+    sent_params_.clear(); // whichever texture this is
     // Texture pack images: mipmapped filtering over the levels the pack gives (one level, as KHD: the full-size image;
     // upload_pack_image sets the last level), with anisotropic filtering unless strict Nearest filtering is active.
     const GLint min_filter = mips
@@ -2001,6 +2060,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
                 } else {
                     if (!t.shown.empty() || interpolate_) release_texture(t); // a pack image's, or one a batch may replay
                     if (t.texture == 0) gl_.GenTextures(1, &t.texture);
+                    sent_params_.clear(); // the name may have been another texture's
                     t.mips = false;
                     gl_.BindTexture(GL_TEXTURE_2D, t.texture);
                     gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(info.width), static_cast<GLsizei>(info.height),
@@ -2219,6 +2279,7 @@ GLuint GlBackend::draw_hd_text(const gpu::Ge &ge, const gpu::Ge::TextureInfo &in
     }
     if (whole) {
         if (hp.texture == 0) gl_.GenTextures(1, &hp.texture);
+        sent_params_.clear(); // the name may have been another texture's
         hp.width = w;
         hp.height = h;
         hp.clut = clut;
@@ -2477,6 +2538,7 @@ void GlBackend::upload_pack_image(CachedTexture &t, const std::string &name, con
     if (pack_images_.count(name) == 0) {
         GLuint texture = 0;
         gl_.GenTextures(1, &texture);
+        sent_params_.clear(); // the name may have been another texture's
         gl_.BindTexture(GL_TEXTURE_2D, texture);
         gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
         for (std::size_t level = 0; level < image.levels.size(); ++level) {
@@ -4505,14 +4567,18 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
     const bool through = setup.through;
     const float *uv_xform = setup.uv_xform;
 
-    gl_.UseProgram(draw_program_);
-    gl_.BindVertexArray(vao_);
+    const auto bits = [](float f) { return std::bit_cast<std::uint32_t>(f); };
+    const auto word = [](auto v) { return static_cast<std::uint32_t>(v); };
+    send(kSentProgram, {}, [&] {
+        gl_.UseProgram(draw_program_);
+        gl_.BindVertexArray(vao_);
+        gl_.ActiveTexture(GL_TEXTURE0);
+    });
 
     const bool clear = (R(kClearMode) & 1u) != 0;
     const bool textured = !clear && (R(kTextureMapEnable) & 1u) != 0;
     if (textured) {
-        gl_.ActiveTexture(GL_TEXTURE0);
-        gl_.BindTexture(GL_TEXTURE_2D, setup.texture);
+        send(kSentTexture, {setup.texture}, [&] { gl_.BindTexture(GL_TEXTURE_2D, setup.texture); });
         // 2D art drawn smaller than its pixels would shimmer if left nearest; filtered, a texture set to repeat would
         // also blend in its opposite edge (a faint frame around the minimap), so a sized draw that stays inside its
         // texture clamps. One that repeats it (the dotted line under a menu's title) has to keep repeating.
@@ -4527,81 +4593,114 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
             setup.texture_filter,
         });
         const bool clamp = resized && setup.hud_clamp;
-        set_texture_params(sampling.linear, clamp || (R(kTexWrap) & 1u) != 0, clamp || (R(kTexWrap) & 0x100u) != 0,
-                           setup.texture_mips, !sampling.mip_linear_blend);
+        const bool clamp_s = clamp || (R(kTexWrap) & 1u) != 0, clamp_t = clamp || (R(kTexWrap) & 0x100u) != 0;
+        const std::uint32_t params = 1u | (sampling.linear ? 2u : 0u) | (clamp_s ? 4u : 0u) | (clamp_t ? 8u : 0u) |
+                                     (setup.texture_mips ? 16u : 0u) | (sampling.mip_linear_blend ? 32u : 0u) |
+                                     (word(live_->texture_pack_anisotropy.load(std::memory_order_relaxed)) << 8u);
+        if (const auto known = sent_params_.find(setup.texture); known == sent_params_.end() || known->second != params) {
+            finish_run();
+            auto kept = std::move(sent_params_); // set_texture_params forgets them all
+            set_texture_params(sampling.linear, clamp_s, clamp_t, setup.texture_mips, !sampling.mip_linear_blend);
+            sent_params_ = std::move(kept);
+            sent_params_[setup.texture] = params;
+        }
     }
 
-    gl_.BindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
-    gl_.Viewport(0, 0, static_cast<GLsizei>(rt.width) * scale_, static_cast<GLsizei>(rt.height) * scale_);
-    gl_.Enable(GL_SCISSOR_TEST);
+    send(kSentTarget, {rt.fbo, rt.width, rt.height, word(scale_)}, [&] {
+        gl_.BindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
+        gl_.Viewport(0, 0, static_cast<GLsizei>(rt.width) * scale_, static_cast<GLsizei>(rt.height) * scale_);
+        gl_.Uniform2f(u_.target, static_cast<float>(rt.width), static_cast<float>(rt.height));
+    });
+    send(kSentScissorTest, {}, [&] { gl_.Enable(GL_SCISSOR_TEST); });
+    const auto scissor = [&](GLint x, GLint y, GLsizei w, GLsizei h) {
+        send(kSentScissor, {word(x), word(y), word(w), word(h)}, [&] { gl_.Scissor(x, y, w, h); });
+    };
     const std::uint32_t x2 = std::min(sx2, rt.width - 1u), y2 = std::min(sy2, rt.height - 1u);
     if (sx1 > x2 || sy1 > y2) {
-        gl_.Scissor(0, 0, 0, 0);
+        scissor(0, 0, 0, 0);
     } else if (setup.hud[0] != 1.0f || setup.wide[0] != 1.0f) { // a sized 2D draw: its scissor shrinks with it, toward the same point
         const auto at = [&](float p, float anchor) { return anchor + (p - anchor) * setup.hud[0]; };
         const auto px = [&](float p) { return static_cast<GLint>(std::lround(p * static_cast<float>(scale_))); };
         const auto across = [&](float p) { return px(setup.wide[1] + (at(p, setup.hud[1]) - setup.wide[1]) * setup.wide[0]); };
         const GLint left = across(static_cast<float>(sx1)), top = px(at(static_cast<float>(sy1), setup.hud[2]));
         const GLint right = across(static_cast<float>(x2 + 1u)), bottom = px(at(static_cast<float>(y2 + 1u), setup.hud[2]));
-        gl_.Scissor(left, top, std::max(0, right - left), std::max(0, bottom - top));
+        scissor(left, top, std::max(0, right - left), std::max(0, bottom - top));
     } else {
-        gl_.Scissor(static_cast<GLint>(sx1) * scale_, static_cast<GLint>(sy1) * scale_,
-                    static_cast<GLsizei>(x2 - sx1 + 1u) * scale_, static_cast<GLsizei>(y2 - sy1 + 1u) * scale_);
+        scissor(static_cast<GLint>(sx1) * scale_, static_cast<GLint>(sy1) * scale_,
+                static_cast<GLsizei>(x2 - sx1 + 1u) * scale_, static_cast<GLsizei>(y2 - sy1 + 1u) * scale_);
     }
 
-    gl_.Uniform2f(u_.target, static_cast<float>(rt.width), static_cast<float>(rt.height));
-    gl_.Uniform4f(u_.uv_xform, uv_xform[0], uv_xform[1], uv_xform[2], uv_xform[3]);
-    gl_.Uniform1i(u_.clear, clear ? 1 : 0);
-    gl_.Uniform1i(u_.tex_enable, textured ? 1 : 0);
+    send(kSentUvXform, {bits(uv_xform[0]), bits(uv_xform[1]), bits(uv_xform[2]), bits(uv_xform[3])},
+         [&] { gl_.Uniform4f(u_.uv_xform, uv_xform[0], uv_xform[1], uv_xform[2], uv_xform[3]); });
+    send(kSentClear, {clear}, [&] { gl_.Uniform1i(u_.clear, clear ? 1 : 0); });
+    send(kSentTexEnable, {textured}, [&] { gl_.Uniform1i(u_.tex_enable, textured ? 1 : 0); });
+    const auto toggle = [&](Sent what, GLenum capability, bool on) {
+        send(what, {on}, [&] { on ? gl_.Enable(capability) : gl_.Disable(capability); });
+    };
+    const auto color_mask = [&](bool red, bool green, bool blue, bool alpha) {
+        send(kSentColorMask, {red, green, blue, alpha}, [&] { gl_.ColorMask(red, green, blue, alpha); });
+    };
+    const auto depth_func = [&](GLenum func) { send(kSentDepthFunc, {func}, [&] { gl_.DepthFunc(func); }); };
+    const auto depth_mask = [&](bool on) { send(kSentDepthMask, {on}, [&] { gl_.DepthMask(on ? GL_TRUE : GL_FALSE); }); };
+    const auto alpha_func = [&](std::uint32_t func) { send(kSentAlphaFunc, {func}, [&] { gl_.Uniform1i(u_.alpha_func, static_cast<GLint>(func)); }); };
+    const auto zrange_enable = [&](bool on) { send(kSentZRangeEnable, {on}, [&] { gl_.Uniform1i(u_.zrange_enable, on ? 1 : 0); }); };
 
     if (clear) {
         const std::uint32_t cm = R(kClearMode);
         const bool rgb = (cm & 0x100u) != 0, alpha = (cm & 0x200u) != 0, depth = (cm & 0x400u) != 0;
-        gl_.Disable(GL_BLEND);
-        gl_.ColorMask(rgb, rgb, rgb, alpha);
-        gl_.Enable(GL_DEPTH_TEST);
-        gl_.DepthFunc(GL_ALWAYS);
-        gl_.DepthMask(depth ? GL_TRUE : GL_FALSE);
-        gl_.Uniform1i(u_.alpha_func, 1);
-        gl_.Uniform1i(u_.zrange_enable, 0);
+        toggle(kSentBlend, GL_BLEND, false);
+        color_mask(rgb, rgb, rgb, alpha);
+        toggle(kSentDepthTest, GL_DEPTH_TEST, true);
+        depth_func(GL_ALWAYS);
+        depth_mask(depth);
+        alpha_func(1);
+        zrange_enable(false);
         return;
     }
 
     const std::uint32_t func = R(kTexFunc);
-    gl_.Uniform1i(u_.tex_func, static_cast<GLint>(func & 7u));
-    gl_.Uniform1i(u_.tex_rgba, (func & 0x100u) != 0 ? 1 : 0);
-    gl_.Uniform1i(u_.tex_double, (func & 0x10000u) != 0 ? 1 : 0);
-    float env[3];
-    unpack_rgb(R(kTexEnvColor), env);
-    gl_.Uniform3f(u_.env, env[0], env[1], env[2]);
+    send(kSentTexFunc, {func & 0x10107u}, [&] {
+        gl_.Uniform1i(u_.tex_func, static_cast<GLint>(func & 7u));
+        gl_.Uniform1i(u_.tex_rgba, (func & 0x100u) != 0 ? 1 : 0);
+        gl_.Uniform1i(u_.tex_double, (func & 0x10000u) != 0 ? 1 : 0);
+    });
+    send(kSentEnv, {R(kTexEnvColor)}, [&] {
+        float env[3];
+        unpack_rgb(R(kTexEnvColor), env);
+        gl_.Uniform3f(u_.env, env[0], env[1], env[2]);
+    });
     const bool fog = !through && (R(kFogEnable) & 1u) != 0;
-    gl_.Uniform1i(u_.fog_enable, fog ? 1 : 0);
-    float fog_color[3];
-    unpack_rgb(R(kFogColor), fog_color);
-    gl_.Uniform3f(u_.fog_color, fog_color[0], fog_color[1], fog_color[2]);
+    send(kSentFogEnable, {fog}, [&] { gl_.Uniform1i(u_.fog_enable, fog ? 1 : 0); });
+    send(kSentFogColor, {R(kFogColor)}, [&] {
+        float fog_color[3];
+        unpack_rgb(R(kFogColor), fog_color);
+        gl_.Uniform3f(u_.fog_color, fog_color[0], fog_color[1], fog_color[2]);
+    });
 
     if ((R(kAlphaTestEnable) & 1u) != 0) {
         const std::uint32_t at = R(kAlphaTest);
-        gl_.Uniform1i(u_.alpha_func, static_cast<GLint>(at & 7u));
-        gl_.Uniform1i(u_.alpha_ref, static_cast<GLint>((at >> 8u) & 0xFFu));
-        gl_.Uniform1i(u_.alpha_mask, static_cast<GLint>((at >> 16u) & 0xFFu));
+        alpha_func(at & 7u);
+        send(kSentAlphaRef, {at >> 8u}, [&] {
+            gl_.Uniform1i(u_.alpha_ref, static_cast<GLint>((at >> 8u) & 0xFFu));
+            gl_.Uniform1i(u_.alpha_mask, static_cast<GLint>((at >> 16u) & 0xFFu));
+        });
     } else {
-        gl_.Uniform1i(u_.alpha_func, 1);
+        alpha_func(1);
     }
     const std::uint32_t minz = R(kMinZ) & 0xFFFFu, maxz = R(kMaxZ) & 0xFFFFu;
     const bool zrange = !through && maxz != 0 && (minz != 0 || maxz != 0xFFFFu);
-    gl_.Uniform1i(u_.zrange_enable, zrange ? 1 : 0);
-    gl_.Uniform2f(u_.zrange, static_cast<float>(minz), static_cast<float>(maxz));
+    zrange_enable(zrange);
+    send(kSentZRange, {minz, maxz}, [&] { gl_.Uniform2f(u_.zrange, static_cast<float>(minz), static_cast<float>(maxz)); });
 
     // Depth.
     if ((R(kZTestEnable) & 1u) != 0) {
         static constexpr GLenum funcs[8] = {GL_NEVER, GL_ALWAYS, GL_EQUAL, GL_NOTEQUAL, GL_LESS, GL_LEQUAL, GL_GREATER, GL_GEQUAL};
-        gl_.Enable(GL_DEPTH_TEST);
-        gl_.DepthFunc(funcs[R(kZTest) & 7u]);
-        gl_.DepthMask((R(kZWriteDisable) & 1u) == 0 ? GL_TRUE : GL_FALSE);
+        toggle(kSentDepthTest, GL_DEPTH_TEST, true);
+        depth_func(funcs[R(kZTest) & 7u]);
+        depth_mask((R(kZWriteDisable) & 1u) == 0);
     } else {
-        gl_.Disable(GL_DEPTH_TEST);
-        gl_.DepthMask(GL_FALSE);
+        toggle(kSentDepthTest, GL_DEPTH_TEST, false);
+        depth_mask(false);
     }
 
     // Blending.
@@ -4618,23 +4717,27 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
             constant = fix_a;
         }
         if (constant_a || constant_b) {
-            float c[3];
-            unpack_rgb(constant, c);
-            gl_.BlendColor(c[0], c[1], c[2], 1.0f);
+            send(kSentBlendColor, {constant}, [&] {
+                float c[3];
+                unpack_rgb(constant, c);
+                gl_.BlendColor(c[0], c[1], c[2], 1.0f);
+            });
         }
         static constexpr GLenum equations[6] = {GL_FUNC_ADD, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT, GL_MIN, GL_MAX, GL_MAX};
         const std::uint32_t eq = std::min<std::uint32_t>((mode >> 8u) & 0xFu, 5u);
-        gl_.Enable(GL_BLEND);
-        gl_.BlendEquationSeparate(equations[eq], GL_FUNC_ADD);
-        gl_.BlendFuncSeparate(src, dst, GL_ONE, GL_ZERO);
+        toggle(kSentBlend, GL_BLEND, true);
+        send(kSentBlendMode, {equations[eq], src, dst}, [&] {
+            gl_.BlendEquationSeparate(equations[eq], GL_FUNC_ADD);
+            gl_.BlendFuncSeparate(src, dst, GL_ONE, GL_ZERO);
+        });
     } else {
-        gl_.Disable(GL_BLEND);
+        toggle(kSentBlend, GL_BLEND, false);
     }
 
     // Write masks (a channel is written unless every bit of it is masked).
     const std::uint32_t mask = R(kMaskRgb);
     const bool keep_alpha = (R(kStencilTestEnable) & 1u) != 0 || (R(kMaskAlpha) & 0xFFu) == 0xFFu;
-    gl_.ColorMask((mask & 0xFFu) != 0xFFu, ((mask >> 8u) & 0xFFu) != 0xFFu, ((mask >> 16u) & 0xFFu) != 0xFFu, !keep_alpha);
+    color_mask((mask & 0xFFu) != 0xFFu, ((mask >> 8u) & 0xFFu) != 0xFFu, ((mask >> 16u) & 0xFFu) != 0xFFu, !keep_alpha);
 }
 
 void GlBackend::flush() {
@@ -4855,6 +4958,7 @@ void GlBackend::sharpness_overlay(const HudBox &box) {
             // the sprite's texels only (the viewport puts the whole texture around them), and read from there. Its rows
             // come upside down, which the columns do not mind.
             gl_.GenTextures(1, &copy);
+            sent_params_.clear(); // the name may have been another texture's
             gl_.ActiveTexture(GL_TEXTURE0);
             gl_.BindTexture(GL_TEXTURE_2D, copy);
             gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rect[2], rect[3], 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -5414,14 +5518,17 @@ void GlBackend::submit() {
     gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
     gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(pending_vertices_.size() * sizeof(GpuVertex)), pending_vertices_.data(),
                    GL_STREAM_DRAW);
+    forget_state();
     for (const PendingDraw &d : pending_) {
         const auto target = targets_.find(d.setup.target);
         if (target == targets_.end()) continue;
         emit_state(d.setup, target->second);
-        if (d.effect) gl_.DepthMask(GL_FALSE);
-        gl_.DrawArrays(GL_TRIANGLES, static_cast<GLint>(d.first), static_cast<GLsizei>(d.count));
-        if (d.effect) gl_.DepthMask(GL_TRUE);
+        if (d.effect) send(kSentDepthMask, {0u}, [&] { gl_.DepthMask(GL_FALSE); });
+        draw_range(d.first, d.count);
     }
+    finish_run();
+    // The other passes count on being able to write depth after an effect.
+    if (sent_known_[kSentDepthMask] && sent_[kSentDepthMask][0] == 0u) gl_.DepthMask(GL_TRUE);
     pending_.clear();
     pending_vertices_.clear();
 }
@@ -5700,10 +5807,13 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
 #if defined(__ANDROID__)
     // Android takes the window's surface away while the app is in the background and gives it a new one when it comes
     // back. SDL makes the context current again only on the thread that handles events, and this is another one:
-    // follow the surface here. (Until then the pictures go nowhere, which is fine while nothing is on screen.)
+    // follow the surface here. Until then there is nowhere to draw, and what is drawn all the same (the menu, sixty
+    // times a second) piles up in the driver and has to be worked through when the app comes back.
+    if (in_background_) return;
     void *const surface =
         SDL_GetPointerProperty(SDL_GetWindowProperties(window_), SDL_PROP_WINDOW_ANDROID_SURFACE_POINTER, nullptr);
-    if (surface != nullptr && surface != bound_surface_) {
+    if (surface == nullptr) return;
+    if (came_back_.exchange(false) || surface != bound_surface_) {
         SDL_GL_MakeCurrent(window_, nullptr); // SDL skips making current what it thinks is current already
         SDL_GL_MakeCurrent(window_, context_);
         SDL_GL_SetSwapInterval(0); // the interval belongs to the surface
@@ -5772,6 +5882,8 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
         if (swapped) {
             pacing_totals_.swap_us += swap_us;
             pacing_totals_.show_us += show_us;
+            pacing_totals_.game_cpu_us = static_cast<double>(game_thread_cpu_us().load(std::memory_order_relaxed));
+            pacing_totals_.drawing_cpu_us = static_cast<double>(host_thread_cpu_us());
             live_->frame_pacing.presented(swap_end, interpolated, pacing_totals_);
         } else {
             ++pacing_totals_[interpolated ? PacingEvent::InterpolatedSwapFailed : PacingEvent::NonInterpolatedSwapFailed];
@@ -6718,6 +6830,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         between_checks_.assign(now.size(), 0);
         between_checks_flip_ = between_flip_;
     }
+    forget_state();
     for (std::size_t i = 0; i < now.size(); ++i) {
         if (ranges_[i].count == 0) continue;
         if (shadow_pending && (key_reg(now[i].setup.key, kClearMode) & 1u) == 0) {
@@ -6728,6 +6841,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
                 }
             } else if (scene_drawn) {
                 shadow_pending = false;
+                forget_state();
                 // A fixed point has the eye coordinates v_t = C * v_flip, with C = (the camera's motion up to t) * (its motion
                 // over the whole flip, undone): the pixel looks up the map through v_flip = C^-1 * v_t.
                 float eye_to_map[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
@@ -6793,6 +6907,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
                 smaa_scene_drawn = true;
             } else if (smaa_scene_drawn) {
                 smaa_pending = false;
+                forget_state();
                 apply_smaa(scratch_);
             }
         }
@@ -6805,13 +6920,14 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
             if (shadow_effect(now[i].setup, staging_.data() + ranges_[i].first, ranges_[i].count)) checked |= 1u;
         }
         const bool effect = (checked & 1u) != 0u;
-        if (effect) gl_.DepthMask(GL_FALSE);
+        if (effect) send(kSentDepthMask, {0u}, [&] { gl_.DepthMask(GL_FALSE); });
         const auto t_draw = Clock::now();
-        gl_.DrawArrays(GL_TRIANGLES, static_cast<GLint>(ranges_[i].first), static_cast<GLsizei>(ranges_[i].count));
-        if (effect) gl_.DepthMask(GL_TRUE);
+        draw_range(ranges_[i].first, ranges_[i].count);
         cost_.state_us += us(t_state, t_draw);
         cost_.draw_us += us(t_draw, Clock::now());
     }
+    finish_run();
+    if (sent_known_[kSentDepthMask] && sent_[kSentDepthMask][0] == 0u) gl_.DepthMask(GL_TRUE);
     if (smaa_pending && smaa_scene_drawn) {
         apply_smaa(scratch_);
     }

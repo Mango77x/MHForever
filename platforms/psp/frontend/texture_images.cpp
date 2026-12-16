@@ -1,6 +1,7 @@
 // Texture pack images: decoding and the background loader (texture_images.hpp).
 
 #include "texture_images.hpp"
+#include "mhf/psp/host_threads.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -270,6 +271,7 @@ Loader::Counters Loader::counters() const {
 }
 
 void Loader::run() {
+    use_cores(Cores::Any);
     for (;;) {
         Job job;
         {

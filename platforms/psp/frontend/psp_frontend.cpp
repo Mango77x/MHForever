@@ -10,6 +10,7 @@
 #if defined(MHF_HAS_VULKAN)
 #include "vk_present.hpp"
 #endif
+#include "mhf/psp/host_threads.hpp"
 #include "mhf/psp/dialog.hpp"
 #include "mhf/psp/host.hpp"
 
@@ -139,6 +140,8 @@ struct Frontend::Impl {
     std::string title;
     LiveSettings live; // what the menu changes while the game runs
     std::string capture_settings, capture_copy_note;
+    bool capture_copied_csv = false; // the note is about the diagnostics, not the results
+    std::uint64_t last_poll_us = 0;
     std::optional<FramePacingReport> last_capture, previous_capture;
     bool capture_too_short{};
     bool open{};
@@ -225,6 +228,7 @@ struct Frontend::Impl {
     std::filesystem::path font_directory;
 
     void dialog_worker() {
+        use_cores(Cores::Any);
         for (;;) {
             DialogView view;
             std::optional<overlay::MenuView> menu_view;
@@ -1240,11 +1244,15 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         measure.detail = "Play for 10 seconds, then return here for results.";
         video.items.push_back(measure);
         if (impl.last_capture) {
-            video.items.push_back(menu_item(Kind::Button, kCopyFramePacing, "Copy results"));
+            // What came of it goes on the button itself: a row after the last one can be out of sight.
+            const bool copied = !impl.capture_copy_note.empty();
+            auto results = menu_item(Kind::Button, kCopyFramePacing, "Copy results");
+            results.detail = copied && !impl.capture_copied_csv ? impl.capture_copy_note : "Copies the summary as text.";
+            video.items.push_back(std::move(results));
             auto csv = menu_item(Kind::Button, kCopyFramePacingCsv, "Copy diagnostics as CSV");
-            csv.detail = "Includes interpolation decisions, swap rates and host timings.";
+            csv.detail = copied && impl.capture_copied_csv ? impl.capture_copy_note
+                                                           : "Includes interpolation decisions, swap rates and host timings.";
             video.items.push_back(std::move(csv));
-            if (!impl.capture_copy_note.empty()) video.items.push_back(menu_item(Kind::Info, 0, impl.capture_copy_note));
         }
     }
     overlay::MenuTab controls{"Controls", {menu_item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
@@ -1565,6 +1573,7 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
             std::string report = "MHForever frame pacing\n";
             if (impl.previous_capture) report += "Previous: " + impl.previous_capture->summary() + "\n";
             report += "Latest: " + impl.last_capture->summary();
+            impl.capture_copied_csv = false;
             impl.capture_copy_note = impl.host.set_clipboard_text(report) ? "Copied." : "Clipboard unavailable.";
             refresh_menu(impl);
             return true;
@@ -1579,6 +1588,7 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
                 impl.previous_capture->write_csv_row(report, "previous", MHF_PACING_VERSION, MHF_PACING_REVISION);
             }
             impl.last_capture->write_csv_row(report, "latest", MHF_PACING_VERSION, MHF_PACING_REVISION);
+            impl.capture_copied_csv = true;
             impl.capture_copy_note = impl.host.set_clipboard_text(report.str()) ? "Diagnostics copied." : "Clipboard unavailable.";
             refresh_menu(impl);
             return true;
@@ -2270,6 +2280,12 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
         impl->gpu_state = 2;
     }
     rt.kernel_host_poll([impl, runtime, extra]() {
+        // The scheduler comes by each time a thread of the game waits, some forty times a frame: reading the events and
+        // the controller that often only takes time from the game.
+        constexpr std::uint64_t kPollEveryUs = 2000;
+        const std::uint64_t poll_time = runtime->now_us();
+        if (impl->last_poll_us != 0 && poll_time - impl->last_poll_us < kPollEveryUs) return;
+        impl->last_poll_us = poll_time;
         if (impl->open) {
             if (!impl->host.poll()) {
                 runtime->exit_program_from_host(0);

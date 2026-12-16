@@ -70,6 +70,8 @@ int main() {
     totals.show_us = 10000;
     totals.swap_us = 5000;
     totals.interpolation_vertices_us = 2000;
+    totals.game_cpu_us = 70000;
+    totals.drawing_cpu_us = 90000;
     capture.presented(start, true, totals);
     ++totals[PacingEvent::Scheduled];
     ++totals[PacingEvent::TooFast];
@@ -82,6 +84,8 @@ int main() {
     totals.swap_us += 2000;
     totals.interpolation_vertices_us += 1000;
     capture.presented(start + 20ms, true, totals);
+    totals.game_cpu_us += 10000;
+    totals.drawing_cpu_us += 30000;
     totals.show_us += 8000;
     totals.swap_us += 4000;
     capture.presented(start + 40ms, false, totals);
@@ -102,11 +106,13 @@ int main() {
         MHF_CHECK(diagnostics->diagnostics[PacingEvent::IntermediatePreemptedByFlip] == 1);
         MHF_CHECK(diagnostics->show_ms() == 6.0 && diagnostics->swap_ms() == 3.0);
         MHF_CHECK(diagnostics->interpolated_fps() == 25.0 && diagnostics->non_interpolated_fps() == 25.0);
+        const std::string summary = FramePacingReport{"60 fps", *diagnostics}.summary();
+        MHF_CHECK(summary.ends_with("Game thread 25%, drawing thread 75%, swap 3.0 ms."));
         std::ostringstream csv;
         FramePacingReport::write_csv_header(csv);
         FramePacingReport{"60 fps, \"test\"", *diagnostics}.write_csv_row(csv, "latest", "0.13.2", "abc");
         MHF_CHECK(csv.str().find("latest,0.13.2,abc,\"60 fps, \"\"test\"\"\",0.04,50,20,20,50,50,1,1,25,25,6,3,0.5,") != std::string::npos);
-        MHF_CHECK(csv.str().ends_with("1,0,0,0,0,1,0,0,0,2,1,0,1,0,1,1\r\n"));
+        MHF_CHECK(csv.str().ends_with("1,0,0,0,0,1,0,0,0,2,1,0,1,0,1,1,25,75\r\n"));
     }
 
     // Beyond 100 intervals, the 1% tail includes the next-slowest interval while the 0.1% tail still has one.

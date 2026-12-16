@@ -214,17 +214,18 @@ void Ge::execute(std::uint32_t word, std::uint32_t) {
     case kBezier: case kSpline: draw_bezier_or_spline(cmd, data); return;
     case kBoundingBox: return;
     case kWorldMatrixNumber: world_i_ = data & 15u; return;
-    case kWorldMatrixData: if (world_i_ < 12) world_.m[world_i_++] = float24(data); return;
+    case kWorldMatrixData: if (world_i_ < 12) world_.m[world_i_++] = float24(data); changed_ |= kNewWorld; return;
     case kViewMatrixNumber: view_i_ = data & 15u; return;
-    case kViewMatrixData: if (view_i_ < 12) view_.m[view_i_++] = float24(data); ++camera_generation_; return;
+    case kViewMatrixData: if (view_i_ < 12) view_.m[view_i_++] = float24(data); ++camera_generation_; changed_ |= kNewView; return;
     case kProjMatrixNumber: proj_i_ = data & 15u; return;
-    case kProjMatrixData: if (proj_i_ < 16) proj_.m[proj_i_++] = float24(data); ++camera_generation_; return;
+    case kProjMatrixData: if (proj_i_ < 16) proj_.m[proj_i_++] = float24(data); ++camera_generation_; changed_ |= kNewProjection; return;
     case kTgenMatrixNumber: texgen_i_ = data & 15u; return;
-    case kTgenMatrixData: if (texgen_i_ < 12) texgen_.m[texgen_i_++] = float24(data); return;
+    case kTgenMatrixData: if (texgen_i_ < 12) texgen_.m[texgen_i_++] = float24(data); changed_ |= kNewTexgen; return;
     case kBoneMatrixNumber: bone_i_ = data & 0x7Fu; return;
     case kBoneMatrixData:
         if (bone_i_ < 96) {
             bones_[bone_i_ / 12].m[bone_i_ % 12] = float24(data);
+            changed_bones_ |= 1u << (bone_i_ / 12);
             ++bone_i_;
         }
         return;
@@ -233,6 +234,7 @@ void Ge::execute(std::uint32_t word, std::uint32_t) {
     default:
         if (cmd >= kMorphWeight0 && cmd < kMorphWeight0 + 8) morph_[cmd - kMorphWeight0] = float24(data);
         if ((cmd >= kViewportXScale && cmd <= kViewportZCenter) || cmd == kOffsetX || cmd == kOffsetY) ++camera_generation_;
+        if (regs_[cmd] != data) changed_ |= kNewRegisters;
         regs_[cmd] = data;
         return;
     }
@@ -372,7 +374,12 @@ void Ge::prepare_lighting() {
         std::copy(l.lp, l.lp + 3, l.direction);
         const float ll = std::sqrt(l.direction[0] * l.direction[0] + l.direction[1] * l.direction[1] + l.direction[2] * l.direction[2]);
         if (ll > 0) for (float &c : l.direction) c /= ll;
+        for (int c = 0; c < 3; ++c) {
+            l.ambient_part[c] = l.lac[c] * s.ambient[c];
+            l.diffuse_part[c] = l.ldc[c] * s.diffuse[c];
+        }
     }
+    for (int c = 0; c < 3; ++c) s.base[c] = s.emissive[c] + s.global[c] * s.ambient[c] / 255.0f;
 }
 
 void Ge::light(const float wp[3], const float wn[3], Vertex &out, const DecodedVertex &in) const {
@@ -544,6 +551,294 @@ Vertex Ge::to_screen(const Vertex &c) const {
     return s;
 }
 
+// ---------------------------------------------------------------- vertices, a whole draw at a time
+
+namespace {
+template <typename T>
+float load(const std::uint8_t *p) {
+    T v;
+    std::memcpy(&v, p, sizeof v);
+    return static_cast<float>(v);
+}
+// Three components in one of the GE's formats: bytes and halves are fractions of 128 and 32768.
+void load3(const std::uint8_t *p, unsigned format, float out[4]) {
+    if (format == 2) {
+        for (unsigned i = 0; i < 3; ++i) out[i] = load<std::int16_t>(p + i * 2u) / 32768.0f;
+    } else if (format == 1) {
+        for (unsigned i = 0; i < 3; ++i) out[i] = load<std::int8_t>(p + i) / 128.0f;
+    } else {
+        std::memcpy(out, p, 12);
+    }
+}
+} // namespace
+
+void Ge::fast_light(const float wp[3], const float wn[3], Vertex &out, const float *color) const {
+    const LightSetup &s = light_setup_;
+    const std::uint32_t update = color != nullptr ? s.update : 0u;
+    const float *const ambient = (update & 1u) != 0 ? color : s.ambient;
+    const float *const diffuse = (update & 2u) != 0 ? color : s.diffuse;
+    const float *const specular = (update & 4u) != 0 ? color : s.specular;
+    alignas(16) float sum[4] = {s.base[0], s.base[1], s.base[2], 0.0f};
+    if ((update & 1u) != 0) {
+        for (int c = 0; c < 3; ++c) sum[c] = s.emissive[c] + s.global[c] * ambient[c] / 255.0f;
+    }
+    float shine[3] = {0.0f, 0.0f, 0.0f};
+    float n[3] = {wn[0], wn[1], wn[2]};
+    const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (nl > 0) for (float &c : n) c /= nl;
+    if (s.reverse_normal) for (float &c : n) c = -c;
+    for (const LightSetup::Light &l : s.lights) {
+        if (!l.on) continue;
+        float L[3];
+        float attenuation = 1.0f;
+        if (l.kind == 0) {
+            std::copy(l.direction, l.direction + 3, L);
+        } else {
+            for (int c = 0; c < 3; ++c) L[c] = l.lp[c] - wp[c];
+            const float d = std::sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
+            const float denom = l.att[0] + l.att[1] * d + l.att[2] * d * d;
+            attenuation = denom > 0 ? std::min(1.0f, 1.0f / denom) : 1.0f;
+            if (d > 0) for (float &c : L) c /= d;
+        }
+        if (l.kind == 2) {
+            const float *ld = l.ld;
+            const float dl = std::sqrt(ld[0] * ld[0] + ld[1] * ld[1] + ld[2] * ld[2]);
+            float spot = dl > 0 ? -(L[0] * ld[0] + L[1] * ld[1] + L[2] * ld[2]) / dl : 0.0f;
+            spot = spot >= l.cutoff ? std::pow(std::max(spot, 0.0f), l.spot_exp) : 0.0f;
+            attenuation *= spot;
+        }
+        float dot = std::max(0.0f, n[0] * L[0] + n[1] * L[1] + n[2] * L[2]);
+        if (l.comp == 2) dot = std::pow(dot, s.shininess);
+        if ((update & 3u) == 0) {
+            (Four::load(sum) + Four::all(attenuation) * (Four::load(l.ambient_part) + Four::load(l.diffuse_part) * Four::all(dot)) / Four::all(255.0f))
+                .store(sum);
+        } else {
+            for (int c = 0; c < 3; ++c) sum[c] += attenuation * (l.lac[c] * ambient[c] + l.ldc[c] * diffuse[c] * dot) / 255.0f;
+        }
+        if (l.comp == 1 && dot > 0) {
+            const float h[3] = {L[0], L[1], L[2] + 1.0f};
+            const float hl = std::sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]);
+            const float sp = hl > 0 ? std::pow(std::max(0.0f, (n[0] * h[0] + n[1] * h[1] + n[2] * h[2]) / hl), s.shininess) : 0.0f;
+            for (int c = 0; c < 3; ++c) shine[c] += attenuation * l.lsc[c] * specular[c] * sp / 255.0f;
+        }
+    }
+    if (!s.separate) {
+        for (int c = 0; c < 3; ++c) {
+            sum[c] += shine[c];
+            shine[c] = 0.0f;
+        }
+    }
+    out.r = std::min(sum[0], 255.0f);
+    out.g = std::min(sum[1], 255.0f);
+    out.b = std::min(sum[2], 255.0f);
+    out.a = std::min(s.global[3] * ambient[3] / 255.0f, 255.0f);
+    out.sr = std::min(shine[0], 255.0f);
+    out.sg = std::min(shine[1], 255.0f);
+    out.sb = std::min(shine[2], 255.0f);
+}
+
+void Ge::fast_vertex(const VertexSetup &s, const std::uint8_t *p, Vertex &out) const {
+    float own_color[4];
+    const float *const color = s.color != 0 ? own_color : nullptr;
+    float uv[2] = {0.0f, 0.0f};
+    if (s.tc != 0) {
+        const std::uint8_t *t = p + s.tc_at;
+        if (s.tc == 2) { uv[0] = load<std::uint16_t>(t); uv[1] = load<std::uint16_t>(t + 2); }
+        else if (s.tc == 1) { uv[0] = load<std::uint8_t>(t); uv[1] = load<std::uint8_t>(t + 1); }
+        else std::memcpy(uv, t, 8);
+        if (!s.through && s.tc != 3) {
+            const float unit = s.tc == 1 ? 128.0f : 32768.0f;
+            uv[0] /= unit;
+            uv[1] /= unit;
+        }
+    }
+    if (s.color != 0) {
+        const std::uint8_t *c = p + s.color_at;
+        std::uint32_t abgr = 0;
+        if (s.color == 7) {
+            std::memcpy(&abgr, c, 4);
+        } else {
+            std::uint16_t half = 0;
+            std::memcpy(&half, c, 2);
+            abgr = decode16(half, s.color - 4u);
+        }
+        unpack(abgr, own_color);
+    }
+    const std::uint8_t *const at = p + s.pos_at;
+    if (s.through) {
+        if (s.pos == 2) {
+            out.x = load<std::int16_t>(at); out.y = load<std::int16_t>(at + 2); out.z = load<std::uint16_t>(at + 4);
+        } else if (s.pos == 1) {
+            out.x = load<std::int8_t>(at); out.y = load<std::int8_t>(at + 1); out.z = load<std::int8_t>(at + 2);
+        } else {
+            float f[3];
+            std::memcpy(f, at, 12);
+            out.x = f[0]; out.y = f[1]; out.z = f[2];
+        }
+        out.w = 1.0f;
+        out.u = uv[0];
+        out.v = uv[1];
+        const float *c = color != nullptr ? color : s.material;
+        out.r = c[0]; out.g = c[1]; out.b = c[2]; out.a = c[3];
+        out.sr = out.sg = out.sb = 0.0f;
+        out.fog = 1.0f;
+        out.world[0] = out.world[1] = out.world[2] = 0.0f;
+        out.has_world = false;
+        return;
+    }
+
+    alignas(16) float model[4]{}, normal[4]{};
+    load3(at, s.pos, model);
+    if (s.normal != 0) load3(p + s.normal_at, s.normal, normal);
+    const float own_normal[3] = {normal[0], normal[1], normal[2]}; // before the bones, as texture mapping takes it
+    if (s.weight != 0) {
+        Four sum = Four::all(0.0f), sum_normal = Four::all(0.0f);
+        const std::uint8_t *w = p + s.weight_at;
+        for (unsigned i = 0; i < s.weights; ++i) {
+            float weight;
+            if (s.weight == 1) weight = load<std::uint8_t>(w + i) / 128.0f;
+            else if (s.weight == 2) weight = load<std::uint16_t>(w + i * 2u) / 32768.0f;
+            else std::memcpy(&weight, w + i * 4u, 4);
+            if (weight == 0.0f) continue; // most points follow one or two of the bones
+            sum = sum + s.bones[i].point(model) * Four::all(weight);
+            if (s.normal != 0) sum_normal = sum_normal + s.bones[i].direction(normal) * Four::all(weight);
+        }
+        sum.store(model);
+        sum_normal.store(normal);
+    }
+    alignas(16) float world[4], view[4], clip[4];
+    s.world.point(model).store(world);
+    s.view.point(world).store(view);
+    s.proj.point(view).store(clip);
+    out.x = clip[0]; out.y = clip[1]; out.z = clip[2]; out.w = clip[3];
+    std::copy(world, world + 3, out.world);
+    out.has_world = true;
+
+    if (s.map == 1) {
+        alignas(16) float from[4] = {model[0], model[1], model[2], 0.0f}, t[4];
+        if (s.map_source == 1) { from[0] = uv[0]; from[1] = uv[1]; from[2] = 0.0f; }
+        if (s.map_source >= 2) std::copy(own_normal, own_normal + 3, from);
+        s.texgen.point(from).store(t);
+        out.u = t[2] != 0 ? t[0] / t[2] : t[0];
+        out.v = t[2] != 0 ? t[1] / t[2] : t[1];
+    } else {
+        out.u = uv[0] * s.scale_u + s.offset_u;
+        out.v = uv[1] * s.scale_v + s.offset_v;
+    }
+    if (s.lighting) {
+        alignas(16) float world_normal[4];
+        s.world.direction(normal).store(world_normal);
+        fast_light(world, world_normal, out, color);
+    } else {
+        const float *c = color != nullptr ? color : s.material;
+        out.r = c[0]; out.g = c[1]; out.b = c[2]; out.a = c[3];
+        out.sr = out.sg = out.sb = 0.0f;
+    }
+    out.fog = s.fog ? std::clamp((view[2] + s.fog1) * s.fog2, 0.0f, 1.0f) : 1.0f;
+}
+
+void Ge::update_setup() {
+    VertexSetup &s = setup_;
+    const std::uint32_t vt = regs_[kVertexType];
+    if (s.vertex_type != vt) {
+        s.vertex_type = vt;
+        const Layout l = layout_for(vt);
+        s.size = l.size;
+        s.tc_at = l.tc_offset; s.color_at = l.color_offset; s.normal_at = l.normal_offset; s.pos_at = l.pos_offset; s.weight_at = l.weight_offset;
+        s.tc = vt & 3u;
+        s.color = (vt >> 2u) & 7u;
+        s.normal = (vt >> 5u) & 3u;
+        s.pos = ((vt >> 7u) & 3u) != 0 ? (vt >> 7u) & 3u : 3u;
+        s.weight = (vt >> 9u) & 3u;
+        s.weights = ((vt >> 14u) & 7u) + 1u;
+        s.through = (vt & (1u << 23u)) != 0;
+        s.morphs = ((vt >> 18u) & 7u) != 0;
+    }
+    if ((changed_ & kNewRegisters) != 0) {
+        unpack(regs_[kMaterialAmbient] | (regs_[kMaterialAlpha] << 24u), s.material);
+        s.map = regs_[kTexMapMode] & 3u;
+        s.map_source = (regs_[kTexMapMode] >> 8u) & 3u;
+        s.lighting = (regs_[kLightingEnable] & 1u) != 0;
+        s.fog = (regs_[kFogEnable] & 1u) != 0;
+        s.scale_u = float24(regs_[kTexScaleU]);
+        s.scale_v = float24(regs_[kTexScaleV]);
+        s.offset_u = float24(regs_[kTexOffsetU]);
+        s.offset_v = float24(regs_[kTexOffsetV]);
+        s.fog1 = float24(regs_[kFog1]);
+        s.fog2 = float24(regs_[kFog2]);
+        for (std::uint32_t i = 0; i < 3; ++i) {
+            s.view_scale[i] = float24(regs_[kViewportXScale + i]);
+            s.view_centre[i] = float24(regs_[kViewportXCenter + i]);
+        }
+        s.screen_offset[0] = static_cast<float>(regs_[kOffsetX] & 0xFFFFu) / 16.0f;
+        s.screen_offset[1] = static_cast<float>(regs_[kOffsetY] & 0xFFFFu) / 16.0f;
+        if (s.lighting) prepare_lighting();
+    }
+    if ((changed_ & kNewWorld) != 0) s.world.set(world_);
+    if ((changed_ & kNewView) != 0) s.view.set(view_);
+    if ((changed_ & kNewProjection) != 0) s.proj.set(proj_);
+    if ((changed_ & kNewTexgen) != 0) s.texgen.set(texgen_);
+    changed_ = 0;
+    if (s.weight != 0 && changed_bones_ != 0) {
+        for (unsigned i = 0; i < 8; ++i) {
+            if ((changed_bones_ & (1u << i)) != 0) s.bones[i].set(bones_[i]);
+        }
+        changed_bones_ = 0;
+    }
+}
+
+void Ge::fast_vertices(std::uint32_t vaddr, std::uint32_t iaddr, unsigned index_format, unsigned count) {
+    const VertexSetup &s = setup_;
+    for (unsigned i = 0; i < count; ++i) {
+        std::uint32_t index = i;
+        if (index_format == 1) index = rd8(iaddr + i);
+        else if (index_format == 2) index = rd16(iaddr + i * 2u);
+        else if (index_format == 3) index = rd32(iaddr + i * 4u);
+        const std::uint32_t address = vaddr + index * (s.morphs ? vertex_size() : s.size);
+        const std::uint8_t *const p = s.morphs ? nullptr : host(address, s.size);
+        if (p != nullptr) fast_vertex(s, p, verts_[i]);
+        else verts_[i] = transform(decode_vertex(address));
+        verts_[i].source = address;
+    }
+}
+
+void Ge::place_vertices(unsigned count) {
+    if (placed_.size() < count) {
+        placed_.resize(count);
+        places_.resize(count);
+    }
+    const float *const scale = setup_.view_scale, *const centre = setup_.view_centre;
+    const float offset_x = setup_.screen_offset[0], offset_y = setup_.screen_offset[1];
+    for (unsigned i = 0; i < count; ++i) {
+        const Vertex &v = verts_[i];
+        if (!(v.z > -v.w && v.w > 0.0f)) {
+            places_[i] = Place::Clip;
+            continue;
+        }
+        Vertex &s = placed_[i];
+        s = v;
+        const float inv_w = 1.0f / v.w;
+        s.x = v.x * inv_w * scale[0] + centre[0] - offset_x;
+        s.y = v.y * inv_w * scale[1] + centre[1] - offset_y;
+        s.z = v.z * inv_w * scale[2] + centre[2];
+        s.w = inv_w; // 1/w, as to_screen() leaves it
+        const float x = s.x + offset_x, y = s.y + offset_y;
+        places_[i] = x >= 0.0f && x < 4096.0f && y >= 0.0f && y < 4096.0f ? Place::Inside : Place::Outside;
+    }
+}
+
+// draw_triangle() for vertices place_vertices() has taken to the screen.
+void Ge::draw_placed(unsigned a, unsigned b, unsigned c) {
+    const Place pa = places_[a], pb = places_[b], pc = places_[c];
+    if (pa == Place::Clip || pb == Place::Clip || pc == Place::Clip) {
+        draw_triangle(verts_[a], verts_[b], verts_[c]);
+        return;
+    }
+    if (backend_ != nullptr) backend_->triangle_unclipped(*this, verts_[a], verts_[b], verts_[c]);
+    if (pa == Place::Outside || pb == Place::Outside || pc == Place::Outside) return; // outside the guard band
+    draw_triangle_screen(placed_[a], placed_[b], placed_[c]);
+}
+
 // ---------------------------------------------------------------- primitives
 
 void Ge::draw_primitive(std::uint32_t data) {
@@ -552,7 +847,7 @@ void Ge::draw_primitive(std::uint32_t data) {
     const std::uint32_t vt = regs_[kVertexType];
     const unsigned index_format = (vt >> 11u) & 3u;
     const bool through = (vt & (1u << 23u)) != 0;
-    const std::uint32_t vsize = vertex_size();
+    const std::uint32_t vsize = !reference_vertices_ && vt == setup_.vertex_type && !setup_.morphs ? setup_.size : vertex_size();
     std::uint32_t vaddr = regs_[kVaddr];
     std::uint32_t iaddr = regs_[kIaddr];
     ++stats_.primitives;
@@ -583,30 +878,37 @@ void Ge::draw_primitive(std::uint32_t data) {
     // Timing the drawing commands costs a clock read each; only when the interpolation log is on.
     static const bool timed = std::getenv("MHF_INTERP_LOG") != nullptr;
     const auto t_start = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-    if (!through && (regs_[kLightingEnable] & 1u) != 0) prepare_lighting(); // once per draw (see LightSetup)
+    if (reference_vertices_) prepare_lighting();
+    else update_setup();
     std::vector<Vertex> &verts = verts_;
-    verts.clear();
-    verts.reserve(count);
-    for (unsigned i = 0; i < count; ++i) {
-        std::uint32_t index = i;
-        if (index_format == 1) index = rd8(iaddr + i);
-        else if (index_format == 2) index = rd16(iaddr + i * 2u);
-        else if (index_format == 3) index = rd32(iaddr + i * 4u);
-        verts.push_back(transform(decode_vertex(vaddr + index * vsize)));
-        verts.back().source = vaddr + index * vsize;
+    if (verts.size() < count) verts.resize(count); // never smaller: a draw writes over the ones it uses
+    if (!reference_vertices_) {
+        fast_vertices(vaddr, iaddr, index_format, count);
+    } else {
+        for (unsigned i = 0; i < count; ++i) {
+            std::uint32_t index = i;
+            if (index_format == 1) index = rd8(iaddr + i);
+            else if (index_format == 2) index = rd16(iaddr + i * 2u);
+            else if (index_format == 3) index = rd32(iaddr + i * 4u);
+            verts[i] = transform(decode_vertex(vaddr + index * vsize));
+            verts[i].source = vaddr + index * vsize;
+        }
     }
+    const bool placed = !reference_vertices_ && !through && type >= 3 && type <= 5;
+    if (placed) place_vertices(count);
     const auto t_vertices = timed ? std::chrono::steady_clock::now() : t_start;
     // The vertex (or index) pointer advances past what was consumed.
     if (index_format == 0) regs_[kVaddr] = vaddr + count * vsize;
     else regs_[kIaddr] = iaddr + count * (index_format == 1 ? 1u : index_format == 2 ? 2u : 4u);
 
-    auto tri = [&](const Vertex &a, const Vertex &b, const Vertex &c) {
-        if (through) draw_triangle_screen(a, b, c);
-        else draw_triangle(a, b, c);
+    auto tri = [&](unsigned a, unsigned b, unsigned c) {
+        if (placed) draw_placed(a, b, c);
+        else if (through) draw_triangle_screen(verts[a], verts[b], verts[c]);
+        else draw_triangle(verts[a], verts[b], verts[c]);
     };
     switch (type) {
     case 0:
-        for (const auto &v : verts) draw_point(through ? v : to_screen(v));
+        for (unsigned i = 0; i < count; ++i) draw_point(through ? verts[i] : to_screen(verts[i]));
         break;
     case 1:
         for (unsigned i = 0; i + 1 < count; i += 2)
@@ -617,16 +919,16 @@ void Ge::draw_primitive(std::uint32_t data) {
             draw_line(through ? verts[i] : to_screen(verts[i]), through ? verts[i + 1] : to_screen(verts[i + 1]));
         break;
     case 3:
-        for (unsigned i = 0; i + 2 < count; i += 3) tri(verts[i], verts[i + 1], verts[i + 2]);
+        for (unsigned i = 0; i + 2 < count; i += 3) tri(i, i + 1, i + 2);
         break;
     case 4:
         for (unsigned i = 0; i + 2 < count; ++i) {
-            if ((i & 1u) == 0) tri(verts[i], verts[i + 1], verts[i + 2]);
-            else tri(verts[i + 1], verts[i], verts[i + 2]);
+            if ((i & 1u) == 0) tri(i, i + 1, i + 2);
+            else tri(i + 1, i, i + 2);
         }
         break;
     case 5:
-        for (unsigned i = 1; i + 1 < count; ++i) tri(verts[0], verts[i], verts[i + 1]);
+        for (unsigned i = 1; i + 1 < count; ++i) tri(0, i, i + 1);
         break;
     case 6:
         for (unsigned i = 0; i + 1 < count; i += 2)

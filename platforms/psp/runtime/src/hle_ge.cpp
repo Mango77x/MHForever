@@ -136,6 +136,7 @@ struct GeState {
     }
 
     void worker_main() {
+        use_cores(Cores::Fast);
         if (backend_factory) {
             backend = backend_factory();
             if (backend) {
@@ -165,7 +166,7 @@ struct GeState {
         };
         for (std::uint32_t turn = 0; !stop; ++turn) {
             // Asking the system costs: a game that feeds its lists a little at a time turns here thousands of times a frame.
-            if (turn % 64u == 0) hle::ge_thread_cpu_us().store(hle::thread_cpu_us(), std::memory_order_relaxed);
+            if (turn % 64u == 0) hle::ge_thread_cpu_us().store(host_thread_cpu_us(), std::memory_order_relaxed);
             hle::ge_detail().transform_us.store(renderer().stats().transform_ns / 1000u, std::memory_order_relaxed);
             hle::ge_detail().assemble_us.store(renderer().stats().assemble_ns / 1000u, std::memory_order_relaxed);
             if (backend) {

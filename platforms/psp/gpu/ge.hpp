@@ -7,6 +7,7 @@
 // backend will later replace the drawing part behind the same state.
 
 #include "backend.hpp"
+#include "four.hpp"
 #include "psprecomp/guest_memory.hpp"
 
 #include <array>
@@ -22,6 +23,28 @@ struct Matrix43 {
 };
 struct Matrix44 {
     std::array<float, 16> m{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+};
+
+// A matrix with its columns in fours, so that a product is four equal sums the compiler can do at once.
+struct Columns {
+    float c[4][4]{};
+    void set(const Matrix43 &m) {
+        for (std::size_t i = 0; i < 4; ++i) {
+            for (std::size_t j = 0; j < 3; ++j) c[i][j] = m.m[i * 3 + j];
+        }
+    }
+    void set(const Matrix44 &m) {
+        for (std::size_t i = 0; i < 4; ++i) {
+            for (std::size_t j = 0; j < 4; ++j) c[i][j] = m.m[i * 4 + j];
+        }
+    }
+    // A position (w = 1), and a direction, which the translation does not move.
+    [[nodiscard]] Four point(const float in[3]) const {
+        return Four::all(in[0]) * Four::load(c[0]) + Four::all(in[1]) * Four::load(c[1]) + Four::all(in[2]) * Four::load(c[2]) + Four::load(c[3]);
+    }
+    [[nodiscard]] Four direction(const float in[3]) const {
+        return Four::all(in[0]) * Four::load(c[0]) + Four::all(in[1]) * Four::load(c[1]) + Four::all(in[2]) * Four::load(c[2]);
+    }
 };
 
 struct Vertex {
@@ -65,6 +88,8 @@ public:
     // Hardware drawing: with a backend installed, rasterization goes there instead of guest VRAM.
     void set_backend(Backend *backend) noexcept { backend_ = backend; }
     [[nodiscard]] Backend *backend() const noexcept { return backend_; }
+    // For tests: every vertex through decode_vertex() and transform(), and every triangle's vertices to the screen again.
+    void set_reference_vertices(bool on) noexcept { reference_vertices_ = on; }
 
     // The current texture (level 0), for backends.
     struct TextureInfo {
@@ -130,10 +155,43 @@ private:
             float lp[3]{}, ld[3]{}, att[3]{}, cutoff{}, spot_exp{};
             float lac[4]{}, ldc[4]{}, lsc[4]{};
             float direction[3]{}; // a directional light's L, normalized
+            // Its ambient and diffuse colours times the material's, when no vertex brings its own (fast_light).
+            float ambient_part[4]{}, diffuse_part[4]{};
         } lights[4];
+        float base[4]{}; // what the colour starts from, likewise
     };
     void prepare_lighting();
     LightSetup light_setup_;
+    // light(), with three colours worked out at once.
+    void fast_light(const float world_pos[3], const float world_normal[3], Vertex &out, const float *color) const;
+
+    // The same vertices as decode_vertex() and transform(), in the same order of operations, with what does not change
+    // within a draw (the vertex format, the registers, the matrices) worked out once for all of them. Vertices with morph
+    // targets or outside memory still go through the two above.
+    struct VertexSetup {
+        std::uint32_t vertex_type{~0u}; // the format the next ones were worked out for
+        std::uint32_t size{}, tc_at{}, color_at{}, normal_at{}, pos_at{}, weight_at{};
+        unsigned tc{}, color{}, normal{}, pos{}, weight{}, weights{}, map{}, map_source{};
+        bool through{}, morphs{}, lighting{}, fog{};
+        float scale_u{}, scale_v{}, offset_u{}, offset_v{}, fog1{}, fog2{};
+        float material[4]{};
+        float view_scale[3]{}, view_centre[3]{}, screen_offset[2]{}; // the viewport
+        Columns world, view, proj, texgen;
+        Columns bones[8];
+    };
+    // Monster Hunter draws a busy village in more than eight thousand pieces of a handful of vertices: what one draw worked
+    // out is kept for the next ones, until a command changes what it came from (a bit per group here; `bones`: one each).
+    enum : std::uint32_t { kNewRegisters = 1u, kNewWorld = 2u, kNewView = 4u, kNewProjection = 8u, kNewTexgen = 16u, kNewAll = 31u };
+    std::uint32_t changed_{kNewAll}, changed_bones_{0xFFu};
+    VertexSetup setup_;
+    void update_setup();
+    void fast_vertex(const VertexSetup &s, const std::uint8_t *p, Vertex &out) const;
+    void fast_vertices(std::uint32_t vaddr, std::uint32_t iaddr, unsigned index_format, unsigned count);
+    // verts_ on the screen, each worked out once however many triangles share it, and whether it can be drawn without
+    // clipping (a triangle with a vertex that is not in front of the near plane goes to draw_triangle).
+    enum class Place : std::uint8_t { Clip, Outside, Inside };
+    void place_vertices(unsigned count);
+    void draw_placed(unsigned a, unsigned b, unsigned c);
 
     // Rasterizer.
     void draw_triangle(const Vertex &a, const Vertex &b, const Vertex &c);
@@ -210,6 +268,9 @@ private:
     std::vector<std::uint32_t> call_stack_;
     std::array<std::uint32_t, 256> clut_{};
     std::vector<Vertex> verts_; // draw_primitive's vertices, kept between draws so that a draw allocates nothing
+    std::vector<Vertex> placed_; // verts_ on the screen (place_vertices)
+    std::vector<Place> places_;
+    bool reference_vertices_{};
     Stats stats_;
 };
 
