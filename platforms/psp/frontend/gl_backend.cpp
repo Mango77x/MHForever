@@ -293,6 +293,7 @@ struct DrawSetup {
     // Widescreen: a 2D draw over a widened 3D picture, narrowed by wide[0] (1 / the stretch) toward x = wide[1] (the
     // left edge, the middle or the right edge), so that it keeps its shape once the picture is stretched to the window.
     float wide[2]{1, 240};
+    bool wide_names{}; // names over hunters, each narrowed toward its own middle: the scissor stays
     // Widescreen: a 3D overlay sized to the PSP's picture (a snowstorm's darkening in front of the camera), widened by
     // this much around x 240 so it still covers the wider picture; 1: none.
     float overlay_stretch{1};
@@ -1152,6 +1153,16 @@ private:
     std::vector<std::array<float, 3>> window_rows_, last_window_rows_; // lines of a window's text: bottom, left, right
     bool window_row(float x1, float y2, float x2) const;
     float tag_anchor(float x1, float y1, float x2, float y2);
+    // In a quest the other hunters' names over their heads come in the clock's layer (see quest_tag_letter): this flip's
+    // names as drawn so far and the last flip's widths, in the order they come.
+    struct QuestTag {
+        float x1, x2, y2, anchor;
+    };
+    std::vector<QuestTag> quest_tags_, last_quest_tags_;
+    std::vector<std::array<float, 4>> name_plates_; // this flip's name plates on the left, whose letters are the HUD's
+    float quest_tag_anchor(float x1, float x2, float y2);
+    // Portable 3rd draws those names in the layer right before its HUD's: where the HUD was in the last flip.
+    std::uint32_t third_hud_layer_ = 0xFFFFFFFFu, last_third_hud_layer_ = 0xFFFFFFFFu;
     float picture_aspect_ = 480.0f / 272.0f;
     void update_stretch() {
         const float aspect = live_->wide_aspect.load(std::memory_order_relaxed);
@@ -4618,7 +4629,7 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
     const std::uint32_t x2 = std::min(sx2, rt.width - 1u), y2 = std::min(sy2, rt.height - 1u);
     if (sx1 > x2 || sy1 > y2) {
         scissor(0, 0, 0, 0);
-    } else if (setup.hud[0] != 1.0f || setup.wide[0] != 1.0f) { // a sized 2D draw: its scissor shrinks with it, toward the same point
+    } else if (!setup.wide_names && (setup.hud[0] != 1.0f || setup.wide[0] != 1.0f)) { // a sized 2D draw: its scissor shrinks with it, toward the same point
         const auto at = [&](float p, float anchor) { return anchor + (p - anchor) * setup.hud[0]; };
         const auto px = [&](float p) { return static_cast<GLint>(std::lround(p * static_cast<float>(scale_))); };
         const auto across = [&](float p) { return px(setup.wide[1] + (at(p, setup.hud[1]) - setup.wide[1]) * setup.wide[0]); };
@@ -5185,7 +5196,8 @@ bool GlBackend::shadow_effect(const DrawSetup &setup, const GpuVertex *vertices,
 // to itself (seen in a quest with a long sword, 2026-11-09):
 // - the layer with the clock holds, from the clock on, the clock, the health and stamina bars, the weapon's own gauge (the long
 //   sword's spirit bar), the sharpness, the name plates of the hunter, a comrade and the other hunters, and the icons of
-//   the effects next to them. All of it shrinks into the top left corner;
+//   the effects next to them. All of it shrinks into the top left corner. The names over the other hunters' heads come
+//   in it too, and stay over their heads (quest_tag_letter);
 // - the next layer holds the minimap and the item panel (the item bar, also while L opens it, and with the list of
 //   coatings or shots on top), which shrink into their corners. The game's start menu takes that layer over while it
 //   is open, with the minimap and the item panel gone: it keeps its size.
@@ -5342,10 +5354,79 @@ float GlBackend::tag_anchor(float x1, float y1, float x2, float y2) {
     return best;
 }
 
+// In a quest the game draws the other hunters' names over their heads in the clock's layer, after the name plates on the
+// left (measured 2026-12-17, Freedom Unite and Freedom 2): no weapon icon, each letter its own 8x14 draw. They belong to
+// the hunters, not to the HUD: taken for a part of it, they shrank toward the top left corner with a sized HUD and went
+// to the left edge in a wide window, far from their hunter. The plates' letters have the same size, two rows below the
+// top of their plate.
+template <typename Box> bool quest_tag_letter(const Box &b, const std::vector<std::array<float, 4>> &plates) {
+    if (std::fabs(b.x2 - b.x1 - 8.0f) > 0.6f || std::fabs(b.y2 - b.y1 - 14.0f) > 0.6f) return false;
+    for (const auto &p : plates) {
+        if (std::fabs(b.y1 - p[1] - 2.0f) <= 0.6f && b.x1 >= p[0] - 1.0f && b.x2 <= p[2] + 8.0f) return false;
+    }
+    return true;
+}
+// The middle of a plate: 72x16, at the left edge (x 24).
+template <typename Box> bool hud_name_plate(const Box &b) {
+    return b.x1 >= 16.0f && b.x1 <= 32.0f && b.x2 - b.x1 >= 48.0f && b.x2 - b.x1 <= 96.0f && std::fabs(b.y2 - b.y1 - 16.0f) <= 1.0f;
+}
+
+// Portable 3rd's quest HUD starts with other pieces; its clock's frame (measured 2026-12-17: 2,4 to 69,50) marks its layer.
+template <typename Box> bool third_hud_clock(const Box &b) {
+    return std::fabs(b.x1 - 2.0f) < 1.5f && std::fabs(b.y1 - 4.0f) < 1.5f && std::fabs(b.x2 - 69.0f) < 1.5f && std::fabs(b.y2 - 50.0f) < 1.5f;
+}
+// There all the names may come in one draw, a letter of 8x14 every two triangles. Calls f(first vertex, count, left, right)
+// for each name; returns false, without a call, when the draw holds anything else.
+template <typename F> bool each_quest_name(const std::vector<GpuVertex> &batch, F f) {
+    struct Name {
+        std::size_t first, count;
+        float x1, x2, y2;
+    };
+    std::vector<Name> names;
+    if (batch.empty() || batch.size() % 6u != 0) return false;
+    for (std::size_t i = 0; i < batch.size(); i += 6u) {
+        float x1 = batch[i].x, x2 = x1, y1 = batch[i].y, y2 = y1;
+        for (std::size_t k = 1; k < 6u; ++k) {
+            x1 = std::min(x1, batch[i + k].x);
+            x2 = std::max(x2, batch[i + k].x);
+            y1 = std::min(y1, batch[i + k].y);
+            y2 = std::max(y2, batch[i + k].y);
+        }
+        if (std::fabs(x2 - x1 - 8.0f) > 0.6f || std::fabs(y2 - y1 - 14.0f) > 0.6f) return false;
+        if (!names.empty() && std::fabs(names.back().y2 - y2) <= 0.6f && x1 >= names.back().x2 - 1.0f && x1 <= names.back().x2 + 17.0f) {
+            names.back().count += 6u;
+            names.back().x2 = x2;
+        } else {
+            names.push_back({i, 6u, x1, x2, y2});
+        }
+    }
+    for (const Name &n : names) f(n.first, n.count, n.x1, n.x2);
+    return true;
+}
+
+// Widescreen: such a name is narrowed toward its own middle, wherever its hunter is, also far away or behind a hill,
+// where no figure is drawn under it. Its letters come one after the other, so its width is the one the same name had
+// in the last flip (they come in the hunters' order); a new name counts as four letters wide for one flip.
+float GlBackend::quest_tag_anchor(float x1, float x2, float y2) {
+    if (!quest_tags_.empty()) {
+        QuestTag &tag = quest_tags_.back();
+        if (std::fabs(tag.y2 - y2) <= 0.6f && x1 >= tag.x2 - 1.0f && x1 <= tag.x2 + 17.0f) { // its next letter, or a space
+            tag.x2 = x2;
+            return tag.anchor;
+        }
+    }
+    const std::size_t i = quest_tags_.size();
+    const float width = i < last_quest_tags_.size() ? last_quest_tags_[i].x2 - last_quest_tags_[i].x1 : 32.0f;
+    const float anchor = x1 + 0.5f * width;
+    if (i < 16) quest_tags_.push_back({x1, x2, y2, anchor});
+    return anchor;
+}
+
 // HUD size for the 2D batch about to be drawn: places it (see above), then sizes its vertices and its scissor.
 void GlBackend::size_hud() {
     setup_.hud[0] = 1.0f;
     setup_.wide[0] = 1.0f;
+    setup_.wide_names = false;
     HudBox box{1e9f, 1e9f, -1e9f, -1e9f};
     for (const GpuVertex &v : batch_) {
         box.x1 = std::min(box.x1, v.x);
@@ -5377,10 +5458,17 @@ void GlBackend::size_hud() {
         // The layer starts with the clock, or with the sight of a bowgun or a bow while aiming, which is no part of the
         // HUD and keeps its size: the HUD is the clock and what follows it.
         if (hud_layer_ == kNoLayer && hud_is_clock(box)) hud_layer_ = batch_layer_;
-        if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_) {
-            // All of it, wherever it reaches: shrinking toward the top left corner keeps everything on screen, and the
-            // HUD's pieces change with the game's state (a Max Potion's longer health bar reaches the screen's right
-            // edge), so no limit from the outside fits them all.
+        if (hud_layer_ == kNoLayer && third_hud_clock(box)) third_hud_layer_ = batch_layer_;
+        if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_ && quest_tag_letter(box, name_plates_)) {
+            what = "name over a hunter";
+        } else if (hud_layer_ == kNoLayer && last_third_hud_layer_ != kNoLayer && batch_layer_ + 1u == last_third_hud_layer_ &&
+                   setup_.texture != 0 && each_quest_name(batch_, [](std::size_t, std::size_t, float, float) {})) {
+            what = "Names over hunters";
+        } else if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_) {
+            if (hud_name_plate(box)) name_plates_.push_back({box.x1, box.y1, box.x2, box.y2});
+            // All of it but the names over the hunters, wherever it reaches: shrinking toward the top left corner keeps
+            // everything on screen, and the HUD's pieces change with the game's state (a Max Potion's longer health bar
+            // reaches the screen's right edge), so no limit from the outside fits them all.
             what = "health";
             sized = true;
             ax = 0.0f;
@@ -5444,22 +5532,30 @@ void GlBackend::size_hud() {
     // to the right), everything else toward the middle. What covers the whole screen (fades, backgrounds) is stretched
     // with the picture, and so is all 2D on screens without 3D (menus, which are then shown at the PSP's shape).
     float narrow = 1.0f, toward = 240.0f;
+    const bool names = what[0] == 'N'; // Portable 3rd's: one or more names in one draw
     if (skip == nullptr && (frame_has_3d_ || last_flip_had_3d_) && frame_stretch_ > 1.0f) {
         narrow = 1.0f / frame_stretch_;
         if (what[0] == 'h') toward = 0.0f;                          // health: the clock's layer
         else if (what[0] == 'm' || what[0] == 'i') toward = 480.0f; // minimap, items, items (cursor)
-        else toward = tag_anchor(box.x1, box.y1, box.x2, box.y2);  // a name tag: its figure; else the middle
+        else if (what[0] == 'n') toward = quest_tag_anchor(box.x1, box.x2, box.y2); // a name over a hunter
+        else if (!names) toward = tag_anchor(box.x1, box.y1, box.x2, box.y2); // a name tag: its figure; else the middle
         if (hud_panel(box) && panels_.size() < 64) {
             panels_.push_back({box.x1, box.y1, box.x2, box.y2});
             panel_layers_.insert(batch_layer_);
         }
     }
     if (s < 1.0f || narrow < 1.0f) {
+        if (names) { // each toward its own middle, here; the loop below then leaves their x alone
+            each_quest_name(batch_, [&](std::size_t first, std::size_t count, float x1, float x2) {
+                const float middle = 0.5f * (x1 + x2);
+                for (std::size_t i = first; i < first + count; ++i) batch_[i].x = middle + (batch_[i].x - middle) * narrow;
+            });
+        }
         bool inside = true; // texture coordinates (through mode: 0..1 across the texture)
         for (GpuVertex &v : batch_) {
             v.x = ax + (v.x - ax) * s;
             v.y = ay + (v.y - ay) * s;
-            v.x = toward + (v.x - toward) * narrow;
+            if (!names) v.x = toward + (v.x - toward) * narrow;
             inside = inside && v.u >= -1e-3f && v.u <= 1.001f && v.v >= -1e-3f && v.v <= 1.001f;
         }
         // A sized piece is drawn filtered (emit_state): at its edges the filter would take half a texel from outside
@@ -5484,6 +5580,7 @@ void GlBackend::size_hud() {
         setup_.hud[2] = ay;
         setup_.wide[0] = narrow;
         setup_.wide[1] = toward;
+        setup_.wide_names = names || what[0] == 'n';
         setup_.hud_clamp = inside;
     }
 }
@@ -5511,6 +5608,11 @@ void GlBackend::finish_hud_flip() {
     hud_right_ = HudRight::unknown;
     hud_items_ = HudBox{1e9f, 1e9f, -1e9f, -1e9f};
     hud_drawn_ = hud_3d_after_ = 0;
+    last_quest_tags_ = std::move(quest_tags_);
+    quest_tags_.clear();
+    name_plates_.clear();
+    last_third_hud_layer_ = third_hud_layer_;
+    third_hud_layer_ = kNoLayer;
 }
 
 void GlBackend::submit() {
