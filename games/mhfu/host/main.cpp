@@ -330,7 +330,7 @@ void on_draw_wait([[maybe_unused]] Runtime &rt, Context &) {
 // frame flag is 0). When every thread waits and it has, the handler is run at once as that second vblank.
 std::atomic<bool> g_fast_transitions{false}; // the in-game menu turns it on and off while playing
 constexpr bool kFastTransitionsMapped = region::mh_frame_started && region::mh_frame_vblanks && region::mh_fade_task &&
-                                        region::mh_file_system && region::mh_lobby_player_arrive;
+                                        region::mh_file_system;
 constexpr std::uint32_t kTaskOverlayCode = 0x09A5F400;  // in the code of whichever is loaded: the village, a quest, the Training School
 constexpr std::uint32_t kFadeState = 0x1C;         // FadeTask: u32, 3 = the screen is held covered
 constexpr std::uint32_t kFadeHeld = 3;
@@ -425,7 +425,7 @@ bool hurry_transition([[maybe_unused]] Runtime &rt) {
             }
         }
         const bool covered = transition_screen(memory);
-        const bool village = village_overlay_at(rt, *region::mh_lobby_player_arrive) ||
+        const bool village = village_overlay_at(rt, kTaskOverlayCode) ||
                              training_overlay_at(rt, kTaskOverlayCode);
         if (!covered) {
             if (village && g_fast_transitions.load() && !rt.adhoc_in_hall()) shorten_black_fade(memory);
@@ -433,7 +433,7 @@ bool hurry_transition([[maybe_unused]] Runtime &rt) {
             frames = 0;
             return false;
         }
-        const bool quest = !village && quest_overlay_at(rt, *region::mh_lobby_player_arrive);
+        const bool quest = !village && quest_overlay_at(rt, kTaskOverlayCode);
         const bool online = rt.adhoc_in_hall();
         log_transition(rt, true, village ? "village" : quest ? "quest" : "other", online, frames);
         if (!g_fast_transitions.load()) return false;
