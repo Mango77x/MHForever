@@ -38,17 +38,22 @@ std::string hex(std::uint32_t value) {
 
 } // namespace
 
-Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_dir)
-    : code_(code), image_(image),
+Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_dir, CtrImage* update)
+    : code_(code), image_(image), update_(update),
       data_dir_(data_dir.empty() ? std::filesystem::temp_directory_path() / "mhf_3ds_data" : std::move(data_dir)) {
-    const auto& exh = image.exheader();
+    // An update's executable takes the place of the game's, with its own ExHeader; the title is still the game.
+    if (update != nullptr && (!update->is_update() || update->base_program_id() != image.program_id())) {
+        throw std::runtime_error("the update is of another game");
+    }
+    CtrImage& program = update != nullptr ? *update : image;
+    const auto& exh = program.exheader();
     program_id_ = image.program_id();
     image_region_ = image.product_code().empty() ? 'E' : image.product_code().back();
     app_memory_ = application_memory(exh.system_mode);
     linear_base_ = exh.kernel_version >= 0x022C ? layout::kLinearHeapNew : layout::kLinearHeapOld;
 
     // The executable: text and ro whole pages one after another in .code, then data; bss follows data, zeroed.
-    const auto bytes = image.code();
+    const auto bytes = program.code();
     const std::uint64_t text_bytes = static_cast<std::uint64_t>(exh.text.pages) * kPage;
     const std::uint64_t ro_bytes = static_cast<std::uint64_t>(exh.ro.pages) * kPage;
     if (bytes.size() < text_bytes + ro_bytes + exh.data.size) {

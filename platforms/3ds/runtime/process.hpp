@@ -75,7 +75,9 @@ public:
 
     // Lays out the title's executable, stack, configuration pages and TLS. `image` and `code` must outlive the process.
     // Save data, extra data and the SD card live under `data_dir` (a folder in the system's temporary one if empty).
-    Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_dir = {});
+    // `update` is the game's update, if any: its executable (and `code`, made from it) replaces the game's, and the game
+    // finds the files it changes in its RomFS. It must outlive the process too.
+    Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_dir = {}, CtrImage* update = nullptr);
     Process(const Process&) = delete;
     Process& operator=(const Process&) = delete;
 
@@ -353,8 +355,9 @@ private:
     };
     struct FsFile {
         std::filesystem::path host; // a file on the host, or
-        std::uint64_t base{};       // a range of the image, for the RomFS
+        std::uint64_t base{};       // a range of an image, for a RomFS
         std::uint64_t size{};
+        CtrImage* image{};          // the game's or its update's
     };
     struct FsDirectory {
         std::vector<std::filesystem::directory_entry> entries;
@@ -366,6 +369,7 @@ private:
     std::map<std::uint32_t, FsDirectory> fs_directories_; // by session handle
 
     CtrImage& image_;
+    CtrImage* update_{}; // the game's update, or null
     std::filesystem::path data_dir_;
 };
 

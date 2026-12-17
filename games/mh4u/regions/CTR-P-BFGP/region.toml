@@ -21,3 +21,12 @@ size = 16261120
 sha1 = "af19fba3a7e5150b55edfd2e2675dc24bfcabc06"
 entry = 0x00100000
 text_base = 0x00100000
+
+# The game's update, as the eShop gave it (v1.1.0 there, 1.1 by its own name): a title of its own (.cia) whose executable
+# replaces the cartridge's. A copy that already carries it has this executable too. Its recompiled code is a library of
+# its own, named by this title id.
+[update]
+title_id = "0004000E00126100"
+version = "1.1"
+size = 16261120
+sha1 = "0a927cb1a59d90c8c806fed091b3755cd518b3f8"

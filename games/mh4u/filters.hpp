@@ -3,8 +3,8 @@
 // Monster Hunter 4 Ultimate's screen filters, each one switchable (docs/15-mh4u-plan.md, M9): every post-processing
 // pass is a unit whose virtual render(this, cDraw*) records its draws, and a render that returns at once leaves the
 // picture as the passes before it left it. CodeLibrary::replace puts such a render in place of the chosen ones.
-// Classes, what each pass looks like and where MH4U uses it: MH4UltimateDC's notes (GPL-3.0,
-// docs/research/screen-filters.md, USA 1.3.0); each release's renders are in addresses.hpp.
+// The classes carry their names in the executable (uBloomFilter, uDOFFilter...), and render is function 12 of each
+// one's table of virtual functions; scripts/mh4u_addresses.py finds each release's (addresses.hpp).
 
 #include "addresses.hpp"
 #include "code_library.hpp"
@@ -34,8 +34,6 @@ struct ScreenFilters {
         return f;
     }
 
-    // USA 1.3.0's renders, from MH4UltimateDC: bloom 0x002bc238, DOF 0x001b0890, bokeh 0x002bd53c, multi blur 0x002d3168,
-    // motion blur 0x003b0804, radial blur 0x003b2938, haze 0x0025655c.
     void install(ctr::CodeLibrary& code, const Addresses& at) const {
         if (!bloom) code.replace(at.bloom, &skip);
         if (!depth_of_field) code.replace(at.dof, &skip);

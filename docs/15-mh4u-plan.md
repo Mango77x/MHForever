@@ -36,7 +36,6 @@ Tags: **[verified]** checked on this date; **[to check]** expected but not yet s
 | fearkov/3dsrecomp | Generic ARM/Thumb/VFP → C recompiler (Rust) | MIT in `Cargo.toml`, no LICENSE file | Candidate recompiler (gate G1). Ask the author to add the LICENSE file before vendoring. |
 | fearkov/zakuro | HLE runtime for 3dsrecomp (Rust) | MIT | Reference for kernel and services. |
 | Azahar (Citra) | Full 3DS emulator | GPL-2.0-or-later | Main reference for services, PICA200 and DSP HLE; code may be reused with notices. |
-| CompaLarios18/MH4UltimateDC | MH4U recompiled into Azahar's core | GPL-3.0 | Reference for MH4U hooks (frame rate, widescreen) and online in rooms; code may be reused with notices. |
 | mhvuze/mh4u-decomp | Matching decompilation, EU 1.1 | none | Reading only: function names from its public report, matched onto 1.0. No code copied. |
 | TriAevum, clockwork | Native ports (OoT3D, Yo-kai Watch) | GPL-3.0 / none | Proof that native works; TriAevum may be reused, clockwork read only. |
 
@@ -178,7 +177,7 @@ display, and the Linux archive with it and Freedom Unite EU is 159.8 MB. Release
 *Measured 2026-11-29* [verified], European 1.0, headless at twice the size on the owner's PC (RTX 4060, 12 threads),
 walking on the sandship's deck:
 - **Frame rate**: the title already shows a new picture at every refresh, 60 a second. Its engine steps by the time
-  each frame took (MH4UltimateDC's notes: the limiter in `sMain` counts refreshes, and gameplay scales with them), and
+  each frame took (`sMain`'s limiter counts refreshes, and gameplay scales with them), and
   our virtual processor leaves its threads waiting 84% of the time, where the console's could not finish a frame in one
   refresh. So 60 fps needs no hook and no interpolation, only a PC that keeps up; interpolation is for later, above 60.
 - **Speed**: 68 refreshes a second at the start of the day, 104 after reusing draw jobs, letting the main thread
@@ -196,7 +195,7 @@ walking on the sandship's deck:
   `--screen-filter sharp` samples the screens with the nearest pixel instead of linearly; at 1x drawing that gives
   square pixels. Asked for on Discord (2026-12-07); checked in window dumps: the box is exact, and at 1x 96% of 4x4
   blocks are one colour sharp against 3% smooth.
-  Next: moving the quest HUD's touch panels (map, target camera) as MH4UltimateDC does, which needs the panel hooks.
+  Next: the quest HUD's touch panels (map, target camera) beside the top screen, which needs the panel hooks.
 - **OpenGL on its own thread** (`a7cc00c`, `653c43b`): the backend records its calls into batches that a second
   thread, which owns the context, runs and swaps (`work_thread.hpp`); the title, the PICA and every read or write of
   guest memory stay on the main thread, so the title's timing and the pictures do not change. With the swap gone from
@@ -227,10 +226,8 @@ walking on the sandship's deck:
   script runs as before. When the game stops anyway, the window says so in a message box and err:f's result and address
   are printed. `MHF_TRACE=1` prints every trace line as it comes.
 
-*2026-11-30, the PC version's own features* [verified headless unless noted]. MH4UltimateDC (MH4U recompiled into
-Azahar's core, USA 1.3.0, GPL-3.0) is the furthest anyone has gone; its research notes describe the engine's objects,
-and ours are the same 8 bytes earlier in the European 1.0 (`games/mh4u/*.hpp` say where each address came from). Two
-ways in, neither changing the recompiled code: a few bytes of memory read or written once a frame, and
+*2026-11-30, the PC version's own features* [verified headless unless noted]. What they need to know of the game is
+read in its own executable ("How the game's objects are found", below). Two ways in, neither changing the recompiled code: a few bytes of memory read or written once a frame, and
 `CodeLibrary::replace` for virtual functions, which the title reaches through our lookup.
 - **No second eye, no dither grid** (`9f53c6a`): the renderer's settings word has a stereo bit that drew the top screen
   twice even with nothing to show the second picture on, and dither bits that a larger picture shows as a grid; both
@@ -240,7 +237,8 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   hunting, the `top` and `top-corner` layouts show the map panel and the target camera panel alone in a corner of the
   top screen (the mouse touches them as it would the touch screen); the quest menu and the big panels bring the whole
   touch screen back. The kick (F, left stick click) and the target camera (T, right stick click) are on keys, by the
-  same bits the panels set. Checked on the sandship: the target camera panel and the kick. The map needs a quest.
+  same bits the panels set. Checked on the sandship: the target camera panel and the kick. The map is one of the panels
+  the player can choose, not among the first ones; checked in the Ancestral Steppe by putting its kind in a slot.
   Players' reports (December 2026): the HUD switched to the whole touch screen by itself, and nobody found the kick.
   The panels stop updating while someone talks, and the HUD took 5 s of that for the end of the quest; now it keeps
   them while the game's mode (`sGameControl+0x2b`, `[0x00fb6b7c]`) is 1, a quest. A cutscene, where the touch screen
@@ -271,12 +269,10 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
 - **Widescreen** (`09613e6`, `5f1ce74`): `--widescreen 16:9` (or 21:9, 32:9) widens the three cameras' projections
   through their virtual `getProjMatrix` and stretches the top screen; the layouts (HUD, menus, dialogs) are drawn
   narrower by the same factor in the copy of their vertex shader's uniforms (`Pica::set_vertex_patch`), so they keep
-  their proportions, centred. Not done: moving the HUD's sides to the edges, as MH4UltimateDC does.
+  their proportions, centred. Not done: moving the HUD's sides to the edges.
 - **Screen filters** (`193fc97`): `--filters-off bloom,dof,motion_blur,radial_blur,haze`.
 - **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps
-  its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). The race MH4UltimateDC fixed when a quest starts
-  above 60 fps came from Azahar's asynchronous file reads (the quest's file not yet in the list); with reads done in
-  place it never showed, and ours are done in place. Not tried on a quest yet.
+  its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). A quest starts and plays at 120 too (2026-12-17).
 - **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera as the C-stick does. Not tried with a
   real mouse yet.
 - **Fast forward and pause** (`e05609f`): Tab held, P. Not tried with real keys yet.
@@ -288,21 +284,30 @@ ways in, neither changing the recompiled code: a few bytes of memory read or wri
   MH4U HD pack (mhondeck and the MH classic HD Project, 12 GB, USA build) is not tried yet. DDS images (RGBA8, BC1,
   BC3, BC5, BC7: their first level, unflipped, as Azahar) too; not read yet: KTX, separate mip levels.
 
-| | This port | MH4UltimateDC | Azahar with cheats |
-|---|---|---|---|
-| Runs on | its own runtime, native | Azahar's core and app | emulator |
-| Version | EU and USA 1.0, 4G Rev 1 (JP) | USA 1.3.0, EU 1.1 | any |
-| 60 fps | yes, nothing to do | yes | cheat |
-| Above 60 | `--fps` (not tried on a quest) | 120 and more | no |
-| Widescreen | Hor+, HUD centred | true wide render, HUD at the edges | no |
-| Dither, 3D pass, filters | off / off / each switchable | the same | cheats |
-| One-screen quest HUD | map + target camera views | map + target camera views | layouts only |
-| Kick, target camera on keys | yes | yes, and Skip after a quest | no |
-| Fast forward, pause | yes | yes | yes, and save states |
-| Mouse camera | right button | yes | no |
-| Texture packs | Azahar's format (PNG, DDS) | Azahar's, HD pack in a mod catalog | yes |
-| Local multiplayer | not yet (M8) | Azahar rooms | Azahar rooms |
-| Upscaling | `--scale`, any | Azahar's | up to 18x |
+*2026-12-17, how the game's objects are found* [verified on the five releases]. `scripts/mh4u_addresses.py
+<executable>` finds everything `games/mh4u/addresses.hpp` holds, from the decompressed code of a copy
+(`mhf_3ds_info <image> --code-out <file>`), and gives the file's numbers for the European and North American 1.0 and 1.1
+and for 4G's Rev 1. All of it comes from the executable, which says more about itself than a stripped one would:
+
+- *Classes*. The engine (MT Framework) registers each class with its name, its parent and its size: `sCamera::Viewport`
+  is 0x1a8 bytes, `sCamera` 0xe10. The function that returns that registration is number 5, from 0, of the class's
+  table of virtual functions, so a name leads to its table. `--classes camera` lists those with that text.
+- *Functions*. A filter's `render` is function 12 of its table (`uBloomFilter`, `uDOFFilter`, `uBokehFilter`,
+  `uMultiBlurFilter`, `uMotionBlurFilter`, `uRadialBlurFilter`, `uHazeFilter`); a camera's `getProjMatrix`, 19
+  (`uMhCamera` while playing, `uFreeCamera`, `uMotionCamera` in cutscenes).
+- *Single objects*. `sMhMain`, `sGameControl`, `sMhCamera`, `sLtRender` and `sMhPad` store their own address in a global
+  as they are constructed, some in their parent's constructor. The tool follows the object through both.
+- *Properties*. The engine registers the settings it can edit with their names: `mMaxFps` at `sMain+0x30` is the frame
+  limiter's cap; `mULCDEnableEdit`, `mDitherDisplay0` and `mDitherDisplay1` are bits 0x40, 0x100000 and 0x200000 of
+  `sLtRender+0x6ba8`, as the functions that set them show.
+- *The quest HUD* (static data). The function at `0x00b9d990` in the European 1.0 runs its thirteen states
+  (`hud+0x2a8`): 2 the panels, 3 and 4 the quest menu, 9 to 12 the two ways a quest ends. `0x00b9b3e8` runs the panels'
+  own (`hud+0x2a9`): 1 the small ones, 2 one opened to the whole screen, 3 back to the small ones. `0x00b927d4` goes
+  through the six slots (`panels+0x7a`, 16 bits each) by kind, of eighteen: 6 the map, 13 the target camera, 14 the kick
+  (`sMhPad+0x3f0`, bit 0). The table at `0x00ed2440` gives each kind's shape, and `0x00b99db8` lays the slots out with
+  it. `panels+0x58` counts the panels' updates, and `hud+0x27e` asks the target camera to change.
+- *Cutscenes*. `0x00c0596c` puts the hunt's camera (`sMhCamera+0xe0c`) in the top screen's viewport (`+0x18`, whose
+  camera is at `+0x04`); while a cutscene plays, another camera is there.
 
 ## 7. The launcher, without breaking Freedom Unite
 
@@ -318,9 +323,38 @@ Done at M7, when there is a program to launch, and in this order:
 
 ## 8. After 1.0
 
-The 1.1 update as an option: the player adds their own update `.cia` in Game settings; it is recompiled as one more
-version (like a region), with its RomFS files layered over the cartridge's. Whether 1.0 and 1.1 can play together is
-[to check]; if not, rooms are kept apart by version. Then Generations.
+**The 1.1 update** (Europe `0004000E00126100`, v1.1.0 on the eShop; North America `0004000E00126300`, v1.3.0 there; both
+call themselves 1.1). It is a title of its own, a `.cia` of about 50 MB that the player dumps from their console,
+decrypted. Read on 2026-12-16 [verified]: its first content holds a whole executable, as large in memory as the 1.0's
+(16,261,120 bytes, 1,688 bytes more of code in the European one), and a RomFS of 20 files, four per language
+(`core_common`, `core_dlc`, `core_lobby`, `core_title`), all of which replace one of the cartridge's. The second content
+is not needed. What it adds is the "Gift Area" of the downloads, which needs Nintendo's servers.
+
+- *Runtime*: `CtrImage` reads `.cia` too. `mhf_3ds_play <image> --update <file>` maps the update's executable instead of
+  the cartridge's, under the game's own title id, so the saves are the same ones. The RomFS files need no layering of
+  ours: the updated game opens both RomFS itself (type 0, its own, and type 5, its update's) and looks in the update's
+  first. It stops if there is no type 5, so a copy with the update already in it gets its own RomFS for that too.
+- *Code*: a library of its own for each region, named by the update's title id (`code/0004000E00126100.dll`). The
+  recompiler refuses an update's `.cia` ("not a game"): give it the first content as a `.cxi` with the program and
+  partition ids (0x118, 0x108) set to the game's, then name the library by the update's id.
+- *In a release*: each of those libraries would add 115 MB to the download and 370 MB to the disk of everybody, also of
+  those without the update. It travels instead as its difference from the game's own library
+  (`code/0004000E00126100.patch`, 54 MB in Europe and 56 MB in North America on Windows), which `package_release.py`
+  makes with `mhf_code_patch` (`platforms/3ds/tools/code_patch.hpp` has the format) and checks by rebuilding it. The
+  launcher rebuilds the library, byte for byte, when the player adds the update or a copy that carries it: a second or
+  two. It goes to `games/<disc id>/code/<id of the patch>.dll`, so another release's patch is told from the one in use
+  and its library made before the game starts; it goes away with the update. Every block is checked by its hash (XXH3)
+  and the file gets its name only when it is whole. Developer builds still use a whole library if they find one.
+- *Enhancements*: `games/mh4u/addresses.hpp` has the addresses of both updates, told by the size of the code in the
+  ExHeader and found by `scripts/mh4u_addresses.py`.
+- *Launcher*: `[update]` in `region.toml` identifies it by its executable. Two ways to have it, for the same entry of the
+  Library: Game settings > Game update keeps a copy of the player's `.cia` in the data folder (`games/<disc id>/`), next
+  to a cartridge image that is never changed, and can take it away again, backing up the saves each time; or the copy
+  added already carries the update (a `.cci`, `.3ds`, `.cxi` or `.cia` whose executable is the 1.1's). A `.cia` of the
+  update given to "Add another copy" goes to the copy it is for.
+
+4G's update (`0004000E0011D700`, its 1.2) is not supported yet. Whether 1.0 and 1.1 can play together is [to check]; if
+not, rooms are kept apart by version. Then Generations.
 
 **Monster Hunter 4G** (Japan, CTR-P-BFGJ, title 000400000011D700) *plays since 2026-12-07* (in the release archives since 0.15.0), from
 the second print of the cartridge (Rev 1: ExHeader remaster version 1; its executable is 16,072,704 bytes, 4 Ultimate's

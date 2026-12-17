@@ -31,6 +31,10 @@ constexpr std::uint32_t kDirectoryExists = 0xC82044B9;
 constexpr std::uint32_t kInvalidPath = 0xE0E046BE;
 constexpr std::uint32_t kNotMounted = 0xC8A0445A;
 
+// What a title opens of itself (the first word of the path in the self NCCH archive).
+constexpr std::uint32_t kSelfRomFs = 0;
+constexpr std::uint32_t kSelfUpdateRomFs = 5;
+
 constexpr std::uint32_t kPlayCoins = 0xF000000B; // the shared extra data every console has
 
 // fs paths: 1 empty, 2 binary, 3 ASCII, 4 UTF-16.
@@ -149,11 +153,18 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
                                std::uint32_t flags) {
         if (archive.id == kSelfNcch) {
             const auto words = binary_words(size, pointer);
-            if (type != kPathBinary || words.empty() || words[0] != 0 || image_.romfs_level3_size() == 0) {
-                file_reply(kFileNotFound, {}, "self NCCH (not the RomFS)");
+            // The game's own RomFS, or its update's: an updated game mounts both, looks in the update's first, and stops
+            // if there is none. A copy that already carries its update has the update's files in the game's own.
+            CtrImage* const source = type != kPathBinary || words.empty() ? nullptr
+                                     : words[0] == kSelfRomFs             ? &image_
+                                     : words[0] == kSelfUpdateRomFs       ? (update_ != nullptr ? update_ : &image_)
+                                                                          : nullptr;
+            if (source == nullptr || source->romfs_level3_size() == 0) {
+                file_reply(kFileNotFound, {}, format("self NCCH (type %u)", words.empty() ? ~0u : words[0]));
                 return;
             }
-            file_reply(0, FsFile{{}, image_.romfs_level3(), image_.romfs_level3_size()}, "romfs:/");
+            file_reply(0, FsFile{{}, source->romfs_level3(), source->romfs_level3_size(), source},
+                       words[0] == kSelfUpdateRomFs ? "the update's romfs:/" : "romfs:/");
             return;
         }
         const auto path = text_path(type, size, pointer);
@@ -170,7 +181,7 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
             }
             std::ofstream(host, std::ios::binary);
         }
-        file_reply(0, FsFile{host, 0, std::filesystem::file_size(host, ec)}, *path);
+        file_reply(0, FsFile{host, 0, std::filesystem::file_size(host, ec), nullptr}, *path);
     };
 
     // A file session.
@@ -185,7 +196,7 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
             if (file.host.empty()) {
                 length = offset < file.size ? std::min<std::uint64_t>(size, file.size - offset) : 0;
                 if (length != 0) {
-                    const auto bytes = image_.read_bytes(file.base + offset, static_cast<std::size_t>(length));
+                    const auto bytes = file.image->read_bytes(file.base + offset, static_cast<std::size_t>(length));
                     memory_.write(pointer, bytes.data(), bytes.size());
                 }
             } else {

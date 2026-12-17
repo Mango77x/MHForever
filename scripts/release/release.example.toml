@@ -11,7 +11,9 @@ ninja_bin = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common
 tests = 'build/tests'
 # The launcher's folder (MHForever.exe, MHForever-cli.exe, the fonts and FFmpeg's DLLs).
 launcher = 'build/release/launcher'
-# Each 3DS title's recompiled code (docs/15-mh4u-plan.md), one path or a list; empty to leave the 3DS games out.
+# Each 3DS title's recompiled code (docs/15-mh4u-plan.md), one path or a list; empty to leave the 3DS games out. The
+# code of a game's update (0004000E...) goes in the same list, and into the archive as its difference from the game's
+# (--patch-tool below makes it): without it the launcher does not offer the update.
 code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike/us/0004000000126300.dll']
 
 # package_release.py's option for each program -> where its build folder puts it (from the repository). Every folder
@@ -32,6 +34,7 @@ code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike
 '--game-mhf2-us' = 'build/mhf2-us/games/mhf2/mhf2-us.exe'
 '--game-mhp3-jp' = 'build/mhp3/games/mhp3/mhp3-jp.exe'
 '--runtime-3ds' = 'build/release/platforms/3ds/mhf_3ds_play.exe'
+'--patch-tool' = 'build/release/platforms/3ds/mhf_code_patch.exe'
 
 [linux]
 # The WSL distribution's folder with src/ (synced from the release commit), the build folders and the generated code.
@@ -57,6 +60,7 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 '--game-mhf2-us' = 'build_mhf2-us/games/mhf2/mhf2-us'
 '--game-mhp3-jp' = 'build_mhp3/games/mhp3/mhp3-jp'
 '--runtime-3ds' = 'build_eu/platforms/3ds/mhf_3ds_play'
+'--patch-tool' = 'build_eu/platforms/3ds/mhf_code_patch'
 
 # user_data/generated/<folder> -> the tree's folder its Linux build folders were configured with.
 [linux.generated]

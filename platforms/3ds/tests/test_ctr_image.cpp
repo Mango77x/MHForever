@@ -157,6 +157,33 @@ std::filesystem::path write_temp(const char* name, const Bytes& bytes) {
     return path;
 }
 
+// The title as an installable one (.cia): its header, then certificates, a ticket and metadata of sizes that are not
+// multiples of 64, then the title itself.
+Bytes build_cia(const Bytes& title) {
+    Bytes b(0x2020, 0);
+    put32(b, 0x00, 0x2020);
+    put32(b, 0x08, 0xA00); // certificates
+    put32(b, 0x0C, 0x350); // ticket
+    put32(b, 0x10, 0xB34); // title metadata
+    put64(b, 0x18, title.size());
+    b.resize(0x2040 + 0xA00 + 0x380 + 0xB40, 0xEE);
+    b.insert(b.end(), title.begin(), title.end());
+    return b;
+}
+
+// Why an image does not open, or "" when it does.
+std::string opening_error(const char* name, const Bytes& bytes) {
+    const auto path = write_temp(name, bytes);
+    std::string what;
+    try {
+        mhf::ctr::CtrImage image{path};
+    } catch (const std::exception& e) {
+        what = e.what();
+    }
+    std::filesystem::remove(path);
+    return what;
+}
+
 bool opening_fails(const char* name, const Bytes& bytes) {
     const auto path = write_temp(name, bytes);
     bool threw = false;
@@ -246,6 +273,30 @@ int main() {
             check_title(image);
         }
         std::filesystem::remove(path);
+    }
+
+    // And installable (.cia), as the game and as its update, whose title id differs only in the bits that say so.
+    {
+        Bytes title(cartridge.begin() + static_cast<std::ptrdiff_t>(kNcch), cartridge.end());
+        const auto path = write_temp("mhf_test_ctr.cia", build_cia(title));
+        {
+            mhf::ctr::CtrImage image{path};
+            MHF_CHECK(!image.is_cartridge() && !image.is_update() && image.base_program_id() == kProgramId);
+            check_title(image);
+        }
+        put64(title, 0x118, kProgramId | mhf::ctr::CtrImage::kUpdateBits);
+        write_temp("mhf_test_ctr.cia", build_cia(title));
+        {
+            mhf::ctr::CtrImage image{path};
+            MHF_CHECK(image.is_update() && image.program_id() == 0x0004000E00FF3D00 && image.base_program_id() == kProgramId);
+            MHF_CHECK(image.romfs().size() == 2);
+        }
+        std::filesystem::remove(path);
+        const std::string scrambled = opening_error("mhf_test_ctr_encrypted.cia", build_cia(Bytes(title.size(), 0x5A)));
+        MHF_CHECK(scrambled.find("encrypted") != std::string::npos);
+        Bytes cut = build_cia(title);
+        cut.resize(0x2400);
+        MHF_CHECK(opening_error("mhf_test_ctr_cut.cia", cut).find("cut short") != std::string::npos);
     }
 
     Bytes encrypted = cartridge;

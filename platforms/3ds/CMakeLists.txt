@@ -1,14 +1,20 @@
 # Nintendo 3DS platform (docs/15-mh4u-plan.md). M0: reading the player's decrypted image. M1: the runtime that runs
 # 3dsrecomp's code, up to the first request to a system service.
 
-add_library(mhf_3ds_tools STATIC tools/ctr_image.cpp)
+add_library(mhf_3ds_tools STATIC tools/ctr_image.cpp tools/code_patch.cpp)
 target_include_directories(mhf_3ds_tools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+target_link_libraries(mhf_3ds_tools PRIVATE mhf_xxhash mhf_stb_image)
 mhf_target_warnings(mhf_3ds_tools)
 
 # Developer tool: identifies a copy and checks its executable (docs/15-mh4u-plan.md, M0). Prints no game content.
 add_executable(mhf_3ds_info tools/info_main.cpp)
 target_link_libraries(mhf_3ds_info PRIVATE mhf_3ds_tools)
 mhf_target_warnings(mhf_3ds_info)
+
+# Developer tool: the code of a game's update as its difference from the game's (scripts/package_release.py).
+add_executable(mhf_code_patch tools/code_patch_main.cpp)
+target_link_libraries(mhf_code_patch PRIVATE mhf_3ds_tools)
+mhf_target_warnings(mhf_code_patch)
 
 add_library(mhf_3ds_runtime STATIC
     runtime/guest_memory.cpp
@@ -67,6 +73,12 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_ctr_image PRIVATE mhf_3ds_tools)
     mhf_target_warnings(test_ctr_image)
     add_test(NAME ctr_image COMMAND test_ctr_image)
+
+    add_executable(test_code_patch tests/test_code_patch.cpp)
+    target_include_directories(test_code_patch PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_code_patch PRIVATE mhf_3ds_tools mhf_stb_image)
+    mhf_target_warnings(test_code_patch)
+    add_test(NAME ctr_code_patch COMMAND test_code_patch)
 
     add_executable(test_ctr_runtime tests/test_ctr_runtime.cpp)
     target_include_directories(test_ctr_runtime PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)

@@ -11,11 +11,13 @@
 
 namespace mhf::ctr {
 
-// Minimal read-only reader for decrypted Nintendo 3DS titles: a cartridge image (.cci/.3ds, NCSD) or a single title
-// (.cxi, NCCH). Only the game partition is read: its header, ExHeader, ExeFS and RomFS (docs/15-mh4u-plan.md, M0).
+// Minimal read-only reader for decrypted Nintendo 3DS titles: a cartridge image (.cci/.3ds, NCSD), a single title
+// (.cxi, NCCH) or an installable one (.cia), such as a game's update. Only the game partition is read, a .cia's first
+// content: its header, ExHeader, ExeFS and RomFS (docs/15-mh4u-plan.md, M0 and section 8).
 class CtrImage {
 public:
     static constexpr std::uint32_t kMediaUnit = 0x200; // NCSD and NCCH offsets and sizes count these
+    static constexpr std::uint64_t kUpdateBits = 0x0000000E00000000; // what an update's title id adds to its game's
 
     // Where a segment of the executable is loaded, how many 4 KiB pages it takes and its size in bytes.
     struct Segment {
@@ -60,6 +62,10 @@ public:
     [[nodiscard]] std::uint64_t image_size() const noexcept { return image_size_; }
     [[nodiscard]] bool is_cartridge() const noexcept { return cartridge_; }
     [[nodiscard]] std::uint64_t program_id() const noexcept { return program_id_; }
+    // An update of a game (title 0004000E...): a whole executable that replaces the game's, and the RomFS files it
+    // changes. base_program_id() is the game's own title id, for an update and for a game.
+    [[nodiscard]] bool is_update() const noexcept { return (program_id_ >> 32) == 0x0004000E; }
+    [[nodiscard]] std::uint64_t base_program_id() const noexcept { return is_update() ? program_id_ & ~kUpdateBits : program_id_; }
     [[nodiscard]] const std::string& product_code() const noexcept { return product_code_; } // e.g. "CTR-P-BFGP"
     [[nodiscard]] const ExHeader& exheader() const noexcept { return exheader_; }
     [[nodiscard]] const std::vector<ExeFsFile>& exefs() const noexcept { return exefs_; }
@@ -82,6 +88,7 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> read_file(const RomFsFile& file, std::uint64_t offset, std::size_t size);
 
 private:
+    [[nodiscard]] std::uint64_t cia_content(const std::vector<std::uint8_t>& start);
     void read_exefs(std::uint64_t ncch, const std::vector<std::uint8_t>& header);
     void read_romfs(std::uint64_t ncch, const std::vector<std::uint8_t>& header);
 

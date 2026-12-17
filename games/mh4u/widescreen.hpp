@@ -10,9 +10,8 @@
 //
 // The cameras' getProjMatrix() is virtual, so the title reaches it through the code library's lookup, where
 // CodeLibrary::replace puts ours: it runs the original and divides the matrix's first element. Culling follows, since
-// the game derives its frustum from that matrix every frame. Approach and addresses from MH4UltimateDC (GPL-3.0,
-// docs/research/widescreen.md, USA 1.3.0); the European 1.0's were found through each camera class's table of virtual
-// functions.
+// the game derives its frustum from that matrix every frame. It is function 19 of each camera class's table of virtual
+// functions; scripts/mh4u_addresses.py finds each release's (addresses.hpp).
 
 #include "addresses.hpp"
 #include "code_library.hpp"
@@ -44,7 +43,7 @@ public:
     }
 
 private:
-    // The cameras' getProjMatrix (addresses.hpp; USA 1.3.0: 0x00c46380, 0x002535f8, 0x0032e338) returns the matrix by
+    // The cameras' getProjMatrix (addresses.hpp) returns the matrix by
     // value: the result's address in r0, the camera in r1.
 
     // A draw of the top screen's layouts: their projection's 1/200 across and 1/120 down.

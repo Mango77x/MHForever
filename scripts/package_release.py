@@ -29,14 +29,19 @@ Windows produces MHForever-<version>-windows-x64.zip; Linux produces MHForever-<
 from __future__ import annotations
 
 import argparse
+import filecmp
 import hashlib
 import io
 import pathlib
 import re
+import struct
+import subprocess
 import sys
 import tarfile
 import time
 import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LICENSES = {
@@ -109,9 +114,52 @@ def project_version() -> str:
     return match.group(1)
 
 
+GAME_TITLE, UPDATE_TITLE = "00040000", "0004000E"  # how the title id of a 3DS game starts, and its update's
+
+
+def code_patch(tool: pathlib.Path, base: pathlib.Path, code: pathlib.Path, patch: pathlib.Path) -> bool:
+    """Writes `patch`, which turns the library `base` into `code` (platforms/3ds/tools/code_patch.hpp has the format):
+    the tool finds the differences, each part is compressed here, and the tool rebuilds the library from it to compare."""
+    raw, rebuilt = patch.with_suffix(".raw"), patch.with_suffix(".rebuilt")
+    try:
+        if subprocess.run([str(tool), "make", str(base), str(code), str(raw)]).returncode != 0:
+            return False
+        data = raw.read_bytes()
+        raw.unlink()
+        header, parts = 32, 5  # bytes before the table; parts in a block
+        blocks = struct.unpack_from("<I", data, 28)[0]
+        entry = 8 + 8 * parts
+        at, whole = header + blocks * entry, []
+        for i in range(blocks):
+            for k in range(parts):
+                size = struct.unpack_from("<I", data, header + i * entry + 8 + 8 * k)[0]
+                whole.append(data[at : at + size])
+                at += size
+        with ThreadPoolExecutor() as pool:  # zlib works outside the interpreter's lock
+            packed = [p if len(p) < len(w) else w for p, w in zip(pool.map(lambda w: zlib.compress(w, 9), whole), whole)]
+        with patch.open("wb") as out:
+            out.write(data[:header])
+            for i in range(blocks):
+                out.write(data[header + i * entry : header + i * entry + 8])
+                for k in range(i * parts, (i + 1) * parts):
+                    out.write(struct.pack("<II", len(packed[k]), len(whole[k])))
+            out.writelines(packed)
+        if subprocess.run([str(tool), "apply", str(base), str(patch), str(rebuilt)]).returncode != 0:
+            return False
+        if not filecmp.cmp(rebuilt, code, shallow=False):
+            print(f"error: {patch.name} does not rebuild {code.name}", file=sys.stderr)
+            return False
+        print(f"{patch.name}: {patch.stat().st_size / 1e6:.1f} MB for {code.stat().st_size / 1e6:.1f} MB")
+        return True
+    finally:
+        for left in (raw, rebuilt):
+            left.unlink(missing_ok=True)
+
+
 def catalog_program_ids() -> dict[str, str]:
     """The 3DS titles the launcher knows and can play: program id -> region folder (games/*/regions/*/region.toml),
-    without the "planned" ones, which the launcher refuses to start."""
+    without the "planned" ones, which the launcher refuses to start. A game's update ([update]) is a title too: the
+    updated game is other code."""
     ids: dict[str, str] = {}
     for region in sorted(ROOT.glob("games/*/regions/*/region.toml")):
         text = region.read_text(encoding="utf-8")
@@ -119,6 +167,9 @@ def catalog_program_ids() -> dict[str, str]:
         status = re.search(r'^status\s*=\s*"([^"]*)"', text, re.MULTILINE)
         if program is not None and (status is None or status.group(1) != "planned"):
             ids[program.group(1).upper()] = region.parent.relative_to(ROOT).as_posix()
+            update = re.search(r'^title_id\s*=\s*"([0-9A-Fa-f]{16})"', text, re.MULTILINE)
+            if update is not None:
+                ids[update.group(1).upper()] = region.parent.relative_to(ROOT).as_posix()
     return ids
 
 
@@ -252,6 +303,9 @@ def main() -> int:
     ap.add_argument("--code-3ds", type=pathlib.Path, action="append", default=[],
                     help="a 3DS title's recompiled code, as 3dsrecomp builds it (<title id>.dll, .so on Linux), for "
                          "code/; one per title, repeat the option")
+    ap.add_argument("--patch-tool", type=pathlib.Path, default=None,
+                    help="mhf_code_patch[.exe]: the code of a game's update (--code-3ds 0004000E...) goes into the archive "
+                         "as its difference from the game's own, which the launcher rebuilds")
     ap.add_argument("--launcher-cli", type=pathlib.Path, default=None,
                     help="the launcher without a window (MHForever-cli[.exe]): installs and starts the game where the "
                          "launcher's window cannot start (no WebKitGTK, as on the Steam Deck's SteamOS)")
@@ -276,6 +330,7 @@ def main() -> int:
     files = check_inputs(args, launcher_name, game_name)
     if files is None:
         return 2
+    patches: list[pathlib.Path] = []  # made here, and gone once they are in the archive
     programs = {game_name}
     for market, program in (("us", args.game_us), ("jp", args.game_jp), ("fuc", args.game_fuc)):
         if program is None:
@@ -312,6 +367,7 @@ def main() -> int:
         files[name] = args.runtime_3ds
         programs.add(name)
         known = catalog_program_ids()
+        updates: list[pathlib.Path] = []
         suffix_3ds = ".dll" if args.platform == "windows" else ".so"
         for code in args.code_3ds:
             if not re.fullmatch(r"[0-9A-Fa-f]{16}", code.stem) or code.suffix.lower() != suffix_3ds:
@@ -324,7 +380,22 @@ def main() -> int:
             if not code.is_file():
                 print(f"error: missing {code.name}: {code}", file=sys.stderr)
                 return 2
-            files[f"code/{code.stem.upper()}{suffix_3ds}"] = code
+            if code.stem.upper().startswith(UPDATE_TITLE):
+                updates.append(code)
+            else:
+                files[f"code/{code.stem.upper()}{suffix_3ds}"] = code
+        for code in updates:
+            base = files.get(f"code/{GAME_TITLE}{code.stem.upper()[8:]}{suffix_3ds}")
+            if base is None or args.patch_tool is None or not args.patch_tool.is_file():
+                print(f"error: {code.name}: the code of an update needs the game's own in --code-3ds, and --patch-tool "
+                      "<mhf_code_patch>", file=sys.stderr)
+                return 2
+            args.out.mkdir(parents=True, exist_ok=True)
+            patch = args.out / f"{code.stem.upper()}.patch"
+            patches.append(patch)
+            if not code_patch(args.patch_tool, base, code, patch):
+                return 2
+            files[f"code/{patch.name}"] = patch
         files["licenses/3dsrecomp-NOTICE.md"] = ROOT / "third_party/3dsrecomp/NOTICE.md"
 
     if args.launcher_cli is not None:
@@ -374,6 +445,8 @@ def main() -> int:
     else:
         path = args.out / f"{folder}-{suffix}.tar.gz"
         write_tarball(path, folder, readme, files, {launcher_name} | programs)
+    for patch in patches:
+        patch.unlink()
     digest = archive_sha256(path)
     (args.out / f"{path.name}.sha256").write_text(f"{digest}  {path.name}\n", encoding="utf-8")
     print(f"{path} ({path.stat().st_size / 1e6:.1f} MB)\nsha256 {digest}")

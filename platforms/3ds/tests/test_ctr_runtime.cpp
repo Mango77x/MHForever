@@ -412,6 +412,41 @@ int main() {
         MHF_CHECK(r[9] == 0);          // the copy's event was signalled through the first handle
     }
     {
+        // A game with its update runs the update's executable, as the game's own title; an update of another game, or a
+        // game in its place, is refused.
+        const auto update_path = std::filesystem::temp_directory_path() / "mhf_test_ctr_update.cci";
+        const auto write_update = [&](std::uint64_t title_id) {
+            Bytes b = build_title();
+            for (int i = 0; i < 8; ++i) b[static_cast<std::size_t>(kNcch + 0x118 + i)] = static_cast<std::uint8_t>(title_id >> (8 * i));
+            b[kExeFs + 0x200] = 0x55; // the executable's first byte
+            std::ofstream(update_path, std::ios::binary).write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+        };
+        mhf::ctr::CtrImage image{path};
+        using namespace mhf::ctr::recomp;
+        const Entry entry[] = {{kText, needs_interpreter}};
+        mhf::ctr::CodeLibrary code{{5, 0, 1, entry, 0, nullptr, nullptr}};
+        write_update(image.program_id() | mhf::ctr::CtrImage::kUpdateBits);
+        {
+            mhf::ctr::CtrImage update{update_path};
+            mhf::ctr::Process process{image, code, {}, &update};
+            MHF_CHECK(process.memory().read32(kText) == 0x44332255);
+        }
+        const auto refused = [&] {
+            mhf::ctr::CtrImage update{update_path};
+            try {
+                mhf::ctr::Process process{image, code, {}, &update};
+            } catch (const std::runtime_error&) {
+                return true;
+            }
+            return false;
+        };
+        write_update((image.program_id() + 0x100) | mhf::ctr::CtrImage::kUpdateBits);
+        MHF_CHECK(refused());
+        write_update(image.program_id());
+        MHF_CHECK(refused());
+        std::filesystem::remove(update_path);
+    }
+    {
         // Code for another version of the interface is refused.
         bool refused = false;
         try {

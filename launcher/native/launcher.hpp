@@ -57,6 +57,12 @@ struct CatalogEntry {
     std::uint64_t release_bytes_size = 0;
     const char *release_bytes_sha1 = "";
     const char *saves_disc_id = ""; // the copy whose saves this edition uses, as the PSP does; "": its own
+    // A 3DS game's update (region.toml, [update]): its title id, which names the library of its recompiled code, the
+    // version it makes the game, and its executable, which replaces the cartridge's. "" when there is none.
+    const char *update_title_id = "";
+    const char *update_version = "";
+    std::uint64_t update_executable_size = 0;
+    const char *update_executable_sha1 = "";
 };
 
 const std::vector<CatalogEntry> &catalog();
@@ -127,8 +133,14 @@ public:
         std::optional<Json> game;
         std::string error;
     };
-    // A 3DS cartridge image (.cci, .3ds) is told by its header and title id, and used where it is.
+    // A 3DS game (a cartridge image, .cci or .3ds, or a title, .cxi or .cia) is told by its header and title id, and used
+    // where it is; whether it carries the game's update already is told by its executable. An update on its own (.cia)
+    // goes to the copy in the library it is for (set_game_update).
     AddResult add_game(const std::filesystem::path &iso, const Progress &progress);
+    // The update of a 3DS copy (Game settings > Game update): checks that `file` is the update of `disc_id` and copies it
+    // into the data folder; the copy itself is never changed. An empty `file` takes it away. The copy's saves are backed
+    // up first (<saves>/<disc id>/backups/<date and time>). An error message (nothing changed), else empty.
+    std::string set_game_update(const std::string &disc_id, const std::filesystem::path &file);
     // `id` is a disc id (one copy) or a game id (every copy of that game); also deletes what the installer stored.
     void remove_game(const std::string &id);
     // Which copy of a game Play, Settings and the saves use when the library holds several regions. False if the library
@@ -258,13 +270,19 @@ private:
     LaunchPlan plan_launch_files(const std::string &game_id); // plan_wiki(): the program, the copy, its executable
     void load();
     void save();
-    AddResult add_cartridge(const std::filesystem::path &file, std::uint64_t title_id, std::uint64_t size, const Progress &progress);
+    AddResult add_3ds_game(const std::filesystem::path &file, const Progress &progress);
     void plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const std::filesystem::path &image,
-                         const std::filesystem::path &code, const Json &settings); // mutex_ held
+                         const std::filesystem::path &code, const std::filesystem::path &update,
+                         const Json &settings); // mutex_ held
     void apply_settings(const std::string &disc_id, const Json &partial); // mutex_ held; "" = no copy yet
     bool store_game_art_bytes(const std::string &disc_id, const std::string &kind,
                               const std::vector<std::uint8_t> &bytes, bool is_png, bool overwrite);
-    std::filesystem::path find_executable(const CatalogEntry &entry);
+    // `updated`: the code of the game with its update (3DS).
+    std::filesystem::path find_executable(const CatalogEntry &entry, bool updated = false);
+    // The updated game's code comes as its difference from the game's (code_patch.hpp), and is rebuilt on the player's PC
+    // the first time it is needed, or when another release of MHForever brings another one: a second or two. What is
+    // missing for that, else empty. Takes mutex_ only to look.
+    std::string prepare_update_code(const CatalogEntry &entry, const Progress &progress = {});
     const CatalogEntry *entry_for(const std::string &disc_id) const;
     std::string nostr_key() const;
 

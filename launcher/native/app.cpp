@@ -259,7 +259,7 @@ void on_add_game(const char *id, const Json &) {
         return;
     }
     const auto file = platform::open_file(native_window(), "Choose your copy of the game", "Disc and cartridge images",
-                                          {"*.iso", "*.cso", "*.cci", "*.3ds"});
+                                          {"*.iso", "*.cso", "*.cci", "*.3ds", "*.cxi", "*.cia"});
     r["started"] = file.has_value();
     reply(id, r);
     if (!file) return;
@@ -548,6 +548,36 @@ void on_fdx_data(const char *id, const Json &) {
     reply(id, r);
 }
 
+// The chosen copy's game update (3DS, Game settings > Game update): 'add' asks for the update's .cia and keeps a copy of
+// it, 'remove' goes back to the game without it.
+void on_game_update(const char *id, const Json &args) {
+    const std::string mode = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
+    Json r(Json::Object{});
+    const std::string disc_id = g_app.launcher->disc_id_for("");
+    if (g_app.busy) {
+        r["error"] = "Close the game first.";
+    } else if (mode == "add") {
+        if (const auto file = platform::open_file(native_window(), "Choose the game's update", "3DS game updates", {"*.cia", "*.cxi"})) {
+            // Checked, copied and its code prepared: a few seconds, with the window alive.
+            g_app.busy = true;
+            g_app.run_in_background([call = std::string(id), disc_id, file = *file] {
+                Json done(Json::Object{});
+                done["picked"] = true;
+                if (const std::string error = g_app.launcher->set_game_update(disc_id, file); !error.empty()) done["error"] = error;
+                g_app.busy = false;
+                if (g_app.shutting_down.load()) return;
+                done["state"] = g_app.launcher->state();
+                reply(call.c_str(), done);
+            });
+            return;
+        }
+    } else if (mode == "remove") {
+        if (const std::string error = g_app.launcher->set_game_update(disc_id, {}); !error.empty()) r["error"] = error;
+    }
+    r["state"] = g_app.launcher->state();
+    reply(id, r);
+}
+
 // The chosen copy's text font: 'choose' asks for a font file, 'default' goes back to Liberation Sans with the HD text.
 void on_text_font(const char *id, const Json &args) {
     const std::string mode = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
@@ -829,6 +859,7 @@ const std::vector<Binding> &bindings() {
         {"mhf_copyText", on_copy_text},
         {"mhf_textFont", on_text_font},
         {"mhf_fdxData", on_fdx_data},
+        {"mhf_gameUpdate", on_game_update},
         {"mhf_exportIdentity", on_export_identity},
         {"mhf_setFriends", on_set_friends},
         {"mhf_setGameFriends", on_set_game_friends},
