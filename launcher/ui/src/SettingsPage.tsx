@@ -8,7 +8,7 @@ import { OnlineSettings } from './OnlineSettings';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
-import { anisotropyLevels, frameRates, hudSizes, resolutions, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
+import { anisotropyLevels, frameRates, hudSizes, renderScales3ds, resolutions, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
 import { setNavigationPaused } from './gamepad';
 import { groupTitles3ds, keyGroups, keyLabel, labels3ds, reservedKeys, reservedKeys3ds } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
@@ -756,11 +756,20 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         <h3>Video</h3>
         {is3ds && <>
           <div className="srow">
-            <div className="slabel"><b>Window size</b><span>The picture is drawn at your display's resolution, so fullscreen stays sharp.</span></div>
+            <div className="slabel"><b>Window size</b><span>The size the window opens at, times the 3DS's.</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Window size" style={{ '--n': windowScales3ds.length } as CSSProperties}>
               <span className="pill" style={{ transform: `translateX(${Math.max(0, windowScales3ds.indexOf(s.scale)) * 100}%)` }} />
               {windowScales3ds.map((n) => (
                 <button key={n} className={s.scale === n ? 'on' : ''} role="radio" aria-checked={s.scale === n} onClick={() => onChange({ scale: n })}>{n}×</button>
+              ))}
+            </div>
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Internal resolution</b><span>{s.renderScale ? `${400 * s.renderScale} × ${240 * s.renderScale} for the top screen. Lower is faster.` : 'Matches your display. Lower it if the game runs slowly.'}</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Internal resolution" style={{ '--n': renderScales3ds.length } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${Math.max(0, renderScales3ds.indexOf(s.renderScale ?? 0)) * 100}%)` }} />
+              {renderScales3ds.map((n) => (
+                <button key={n} className={(s.renderScale ?? 0) === n ? 'on' : ''} role="radio" aria-checked={(s.renderScale ?? 0) === n} onClick={() => onChange({ renderScale: n })}>{n === 0 ? 'Auto' : `${n}×`}</button>
               ))}
             </div>
           </div>

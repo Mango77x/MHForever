@@ -195,6 +195,9 @@ walking on the sandship's deck:
   `--screen-filter sharp` samples the screens with the nearest pixel instead of linearly; at 1x drawing that gives
   square pixels. Asked for on Discord (2026-12-07); checked in window dumps: the box is exact, and at 1x 96% of 4x4
   blocks are one colour sharp against 3% smooth.
+  What is drawn follows the display by default, whatever the window's size: 5 times the 3DS's at 1080p, which integrated
+  graphics may not keep up with. Internal resolution (`--render`, launcher and in-game menu, 1x to 8x or Auto) sets it.
+  The menu changes it at once: every picture kept on the graphics card is fitted to the new size (`PicaGl::set_scale`).
   Next: the quest HUD's touch panels (map, target camera) beside the top screen, which needs the panel hooks.
 - **OpenGL on its own thread** (`a7cc00c`, `653c43b`): the backend records its calls into batches that a second
   thread, which owns the context, runs and swaps (`work_thread.hpp`); the title, the PICA and every read or write of

@@ -43,6 +43,7 @@ export interface Settings {
   fps: number; // 30..180, a multiple of 30
   screenLayout?: string; // 3DS: where the two screens go ('top-corner', 'top', 'stacked', 'side', 'bottom-corner')
   cornerSize?: number; // 3DS: the small screen and the quest panels, in percent, 50..150 in steps of 10
+  renderScale?: number; // 3DS: what is drawn, times the console's size, 1..8; 0 as large as the display needs
   integerScale?: boolean; // 3DS: the screens at whole multiples of the console's size
   screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
   controlsHintSeen?: boolean; // 4U: the kick and target camera notice was shown once

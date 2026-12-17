@@ -18,7 +18,7 @@ namespace mhf::ctr {
 class PicaGl final : public Pica::Backend {
 public:
     // `window` is the SDL_Window, made for OpenGL. Throws std::runtime_error when the driver cannot do it. `scale`
-    // multiplies the size of everything drawn.
+    // multiplies the size of everything drawn; set_scale() changes it.
     PicaGl(void* window, GuestMemory& memory, std::function<std::uint32_t(std::uint32_t)> to_virtual, int scale);
     ~PicaGl() override;
 
@@ -51,6 +51,8 @@ public:
     // How present() fits the screens' pictures to the window: smoothed (false, the default) or each pixel the nearest one
     // drawn (sharp; with whole-number scaling, square pixels).
     void set_screen_filter(bool nearest);
+    // Draws everything at `scale` times its size from here on. What was drawn so far is kept, fitted to the new size.
+    void set_scale(int scale);
     // The next present() also writes the whole window, as it is shown, to a PPM file (developers).
     void dump_window(const std::string& path);
     // Textures from a pack in Azahar's format in place of the title's, and the title's written out as Azahar names them

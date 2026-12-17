@@ -12,7 +12,8 @@
 // L A, K B, I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen wherever it is shown.
 // --script plays an input script (read_script below). Runs no faster than the console; a GPU in software
 // may make it slower. --scale sizes the window and --render what is drawn, both times the 3DS's size; what is drawn is
-// by default as large as the display needs for the top screen to fill it (in a hidden run, the window's size).
+// by default as large as the display needs for the top screen to fill it (in a hidden run, the window's size), and the
+// in-game menu changes it while playing.
 // --fullscreen starts in borderless fullscreen (F11 toggles it); --corner-size <percent> sizes the small screen of the
 // corner layouts and the quest HUD's panels (100 by default). --integer-scale shows the screens at whole multiples of
 // the 3DS's size and draws at the main screen's multiple on the display, so that fullscreen is pixel for pixel;
@@ -363,12 +364,14 @@ int main(int argc, char** argv) {
         host.set_keymap(keymap);
         host.set_padmap(padmap);
         if (fullscreen && !hidden) host.toggle_fullscreen();
-        // What is drawn, unless --render says: enough for the top screen to fill the display the window is on, so that
-        // fullscreen is as sharp as the window (a smaller window shows the picture scaled down), never less than --scale.
+        // What is drawn, unless --render or the in-game menu says: enough for the top screen to fill the display the
+        // window is on, so that fullscreen is as sharp as the window (a smaller window shows the picture scaled down),
+        // never less than --scale.
         // With --integer-scale, the multiple the layout shows its main screen at on the display: fullscreen then shows
         // what is drawn pixel for pixel.
-        int render_scale = render != 0 ? render : scale;
-        if (render == 0 && !hidden && !software) {
+        const auto drawn_scale = [&] {
+            int render_scale = render != 0 ? render : scale;
+            if (render != 0 || hidden) return render_scale;
             if (const SDL_DisplayID display = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(host.window_handle())); display != 0) {
                 if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display)) {
                     const float density = mode->pixel_density > 0 ? mode->pixel_density : 1.0f;
@@ -383,8 +386,10 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            std::printf("drawing at %dx the 3DS's size\n", render_scale);
-        }
+            return render_scale;
+        };
+        int render_scale = drawn_scale();
+        if (!software) std::printf("drawing at %dx the 3DS's size%s\n", render_scale, render == 0 ? " (automatic)" : "");
 
         std::unique_ptr<mhf::ctr::PicaGl> gl;
         if (!software) {
@@ -625,7 +630,8 @@ int main(int argc, char** argv) {
         bool input_latched = false; // the menu just closed: the game sees no buttons until those held are let go
         // MHF_MENU_SHOT="<frame>,<file>[,<keys>]" opens the menu at that frame (a hidden run too), presses the keys (u d l r
         // arrows, a Enter, b Esc, n and p the next and previous section), writes the window to the PPM file and ends, so that
-        // the menu can be checked without anyone at the window (developers).
+        // the menu can be checked without anyone at the window (developers). When the keys close the menu, the window is
+        // written 60 frames later: the game as it goes on with what they changed.
         std::uint64_t shot_frame = 0;
         std::string shot_file;
         std::string shot_keys;
@@ -670,12 +676,22 @@ int main(int argc, char** argv) {
                     menu_changed_volume = true;
                 }
                 if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size ||
-                    menu_settings.integer_scale != before.integer_scale || menu_settings.sharp != before.sharp) {
+                    menu_settings.integer_scale != before.integer_scale || menu_settings.sharp != before.sharp ||
+                    menu_settings.render != before.render) {
                     layout = menu_settings.layout;
                     corner_size = menu_settings.corner_size;
                     integer_scale = menu_settings.integer_scale;
                     sharp = menu_settings.sharp;
-                    if (gl != nullptr) gl->set_screen_filter(sharp);
+                    if (menu_settings.render != before.render) render = menu_settings.render;
+                    if (gl != nullptr) {
+                        gl->set_screen_filter(sharp);
+                        if (const int now = drawn_scale(); now != render_scale) {
+                            render_scale = now;
+                            gl->set_scale(render_scale);
+                            std::printf("drawing at %dx the 3DS's size%s\n", render_scale, render == 0 ? " (automatic)" : "");
+                            std::fflush(stdout);
+                        }
+                    }
                     menu_changed_screens = true;
                 }
                 if (outcome == mhf::ctr::PlayMenu::Outcome::Quit) quit = true;
@@ -694,6 +710,7 @@ int main(int argc, char** argv) {
                     menu_settings.layout = layout;
                     menu_settings.corner_size = std::clamp(corner_size, 50, 150);
                     menu_settings.integer_scale = integer_scale;
+                    menu_settings.render = render;
                     menu_settings.sharp = sharp;
                     menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
@@ -977,7 +994,7 @@ int main(int argc, char** argv) {
                     if (!window_dump.empty() && frames != 0 && frame_number + 1 >= frames) {
                         gl->dump_window(window_dump);
                     }
-                    if (shot_stage == 2) {
+                    if (shot_stage == 2 && (menu.is_open() || frame_number >= shot_frame + 60)) {
                         gl->dump_window(shot_file);
                         shot_stage = 3;
                         quit = true;
@@ -1000,6 +1017,7 @@ int main(int argc, char** argv) {
             if (menu_changed_screens) {
                 out << "option.screenLayout=" << mhf::ctr::layout_name(layout) << "\n";
                 out << "option.cornerSize=" << corner_size << "\n";
+                out << "option.renderScale=" << render << "\n";
                 out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
                 out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }

@@ -870,6 +870,60 @@ struct PicaGl::Impl {
         return s;
     }
 
+    // Gives a texture drawn at `scale` times `width` x `height` the size it has at `new_scale`, with its picture fitted to
+    // it. The texture keeps its name, so the framebuffers over it stay good.
+    void resize(GLuint texture, std::uint32_t width, std::uint32_t height, bool depth, int new_scale) {
+        const auto from_w = static_cast<GLsizei>(width) * scale;
+        const auto from_h = static_cast<GLsizei>(height) * scale;
+        const auto to_w = static_cast<GLsizei>(width) * new_scale;
+        const auto to_h = static_cast<GLsizei>(height) * new_scale;
+        const auto storage = [&](GLuint name, GLsizei w, GLsizei h) {
+            gx.BindTexture(GL_TEXTURE_2D, name);
+            if (depth) {
+                gx.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, w, h, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+            } else {
+                gx.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            }
+        };
+        const GLbitfield what = depth ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : GL_COLOR_BUFFER_BIT;
+        GLuint kept = 0;
+        gx.GenTextures(1, &kept);
+        gx.ActiveTexture(GL_TEXTURE5);
+        storage(kept, to_w, to_h);
+        plain_filter(gx);
+        bind_staging(copy_from, GL_READ_FRAMEBUFFER, texture, depth);
+        bind_staging(copy_to, GL_DRAW_FRAMEBUFFER, kept, depth);
+        gx.BlitFramebuffer(0, 0, from_w, from_h, 0, 0, to_w, to_h, what, depth ? GL_NEAREST : GL_LINEAR);
+        storage(texture, to_w, to_h);
+        bind_staging(copy_from, GL_READ_FRAMEBUFFER, kept, depth);
+        bind_staging(copy_to, GL_DRAW_FRAMEBUFFER, texture, depth);
+        gx.BlitFramebuffer(0, 0, to_w, to_h, 0, 0, to_w, to_h, what, GL_NEAREST);
+        gx.DeleteTextures(1, &kept);
+    }
+
+    void set_scale(int new_scale) {
+        new_scale = std::max(new_scale, 1);
+        if (new_scale == scale) {
+            return;
+        }
+        gx.Disable(GL_SCISSOR_TEST);
+        gx.ColorMask(true, true, true, true);
+        for (auto& [key, s] : surfaces) {
+            resize(s.texture, s.width, s.height, s.depth, new_scale);
+            if (s.shadow_depth != 0) {
+                resize(s.shadow_depth, s.width, s.height, true, new_scale);
+            }
+        }
+        for (auto& [to, s] : shown) {
+            resize(s.texture, s.width, s.height, false, new_scale);
+        }
+        for (auto& [size, texture] : feedback) {
+            resize(texture, std::get<0>(size), std::get<1>(size), false, new_scale);
+        }
+        scale = new_scale;
+        bound_key = {};
+    }
+
     // A framebuffer object over a surface, for copies.
     void attach(GLuint framebuffer, GLenum target, const Surface& s) {
         gx.BindFramebuffer(target, framebuffer);
@@ -2341,6 +2395,8 @@ bool PicaGl::transfer(const Pica::Transfer& transfer) { return impl_->transfer(t
 bool PicaGl::shows(std::uint32_t physical) const { return impl_->shown.find(physical) != impl_->shown.end(); }
 
 void PicaGl::present(const Screen& top, const Screen& bottom, const ScreenPlacement& placement) { impl_->present(top, bottom, placement); }
+
+void PicaGl::set_scale(int scale) { impl_->set_scale(scale); }
 
 void PicaGl::dump_window(const std::string& path) { impl_->window_dump = path; }
 
