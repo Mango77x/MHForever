@@ -335,6 +335,9 @@ void Runtime::exit_program(int code) {
 }
 
 void Runtime::kernel_host_poll(std::function<void()> poll) { kernel_->host_poll = std::move(poll); }
+void Runtime::kernel_idle_poll(std::function<bool()> poll) { kernel_->idle_poll = std::move(poll); }
+void Runtime::run_vblank_handlers() { kernel_->run_vblank_handlers(); }
+bool Runtime::wake_vblank_waiters() { return kernel_->wake_vblank_waiters(); }
 std::uint64_t Runtime::now_us() const { return kernel_->now_us(); }
 void Runtime::skip_time(std::uint64_t us) { kernel_->skip_time(us); }
 void Runtime::exit_program_from_host(int code) { kernel_->request_exit(code); }

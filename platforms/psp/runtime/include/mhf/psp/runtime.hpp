@@ -177,6 +177,12 @@ public:
     // Host integration without exposing the kernel: a hook polled by the scheduler, the time base, and a way for
     // the host to end the program from that hook.
     void kernel_host_poll(std::function<void()> poll);
+    // Polled by the scheduler when every thread waits, before it sleeps: true when it gave one something to do.
+    void kernel_idle_poll(std::function<bool()> poll);
+    // Only from kernel_idle_poll, a vblank before its time: runs the program's vblank handlers, or ends the threads'
+    // waits for the next vblank (false: none was waiting for it).
+    void run_vblank_handlers();
+    bool wake_vblank_waiters();
     [[nodiscard]] std::uint64_t now_us() const;
     // Makes the PSP's clock lose `us` microseconds of real time, so that a pause of the host (a menu over the paused
     // game) is not seen by the program as a long stall.
