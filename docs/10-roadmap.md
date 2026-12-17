@@ -199,7 +199,7 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
 - [x] Portable 3rd (PSP, `games/mhp3`, `20-mhp3-module.md`): the Japanese release, also with the English fan patch, with
       widescreen and frame interpolation; quests, rewards and saving work. Next release:
-      online play, in the hall and in quests. Pending: checking large monsters.
+      online play, in the hall and in quests.
 - [ ] Later: Generations (3DS), and PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable.
 
 ## Backlog / ideas
