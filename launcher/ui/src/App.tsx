@@ -11,7 +11,7 @@ import { Library } from './Library';
 import { WikiPage } from './Wiki';
 import { GameSettingsPage, SettingsPage } from './SettingsPage';
 import { clock, hours } from './format';
-import { startNavigation } from './gamepad';
+import { setGameOpen, startNavigation } from './gamepad';
 import { clearGameArt } from './gameArtCache';
 import { leave } from './rise';
 
@@ -102,6 +102,7 @@ export default function App() {
   const version = state?.version ?? '';
   useEffect(() => { if (checkApk) newerApk(version).then((u) => { if (u) setUpdate(u); }); }, [checkApk, version]);
   useEffect(() => startNavigation(setPadMode), []);
+  useEffect(() => setGameOpen(launch?.phase === 'starting' || launch?.phase === 'running'), [launch?.phase]);
 
   useEffect(() => onEvent((e: LauncherEvent) => {
     switch (e.type) {
