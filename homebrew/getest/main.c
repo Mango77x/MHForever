@@ -12,6 +12,14 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 
 static unsigned int __attribute__((aligned(16))) list[262144];
 static unsigned int __attribute__((aligned(16))) texture[4 * 4];
+// Palette textures: 8x8 texels, the left half one index and the right half another (rows 32 texels wide for 4-bit, 16
+// for 8-bit, as the GE wants), with two 32-bit palettes and one 16-bit palette.
+static unsigned char __attribute__((aligned(16))) texture_t4[8 * 16];
+static unsigned char __attribute__((aligned(16))) texture_t8[8 * 16];
+static unsigned int __attribute__((aligned(16))) palette_a[16], palette_b[16];
+static unsigned short __attribute__((aligned(16))) palette_565[32];
+// What block transfers copy out of 16-bit framebuffers into RAM.
+static unsigned short __attribute__((aligned(16))) copied_565[16 * 8], copied_4444[16 * 8];
 static int passed, failed;
 
 #define VRAM ((volatile unsigned int *)0x44000000)
@@ -30,6 +38,18 @@ static void check_pixel(const char *name, int x, int y, unsigned expected, int t
     else { ++failed; printf("FAIL %s at (%d,%d): got %08x expected %08x\n", name, x, y, got, expected); }
 }
 
+static void check_value(const char *name, int index, unsigned got, unsigned expected, unsigned mask) {
+    if ((got & mask) == (expected & mask)) ++passed;
+    else { ++failed; printf("FAIL %s [%d]: got %08x expected %08x\n", name, index, got & mask, expected & mask); }
+}
+
+// The scissor, x2 and y2 included, written as the GE's registers (sceGuScissor's own arguments changed meaning across
+// SDK versions).
+static void scissor(int x1, int y1, int x2, int y2) {
+    sceGuSendCommandi(212, (y1 << 10) | x1);
+    sceGuSendCommandi(213, (y2 << 10) | x2);
+}
+
 struct ColorVertex { unsigned int color; short x, y, z; };
 struct TexVertex { short u, v; short x, y, z; };
 struct Vertex3D { unsigned int color; float x, y, z; };
@@ -38,6 +58,18 @@ int main(void) {
     for (int y = 0; y < 4; ++y)
         for (int x = 0; x < 4; ++x)
             texture[y * 4 + x] = ((x ^ y) & 1) ? 0xFFFFFFFFu : 0xFF00FF00u; // white / green checker
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 4; ++x) texture_t4[y * 16 + x / 2] = 0x11; // two 4-bit texels a byte, the first low: index 1
+        for (int x = 4; x < 8; x += 2) texture_t4[y * 16 + x / 2] = 0x22; // index 2
+        for (int x = 0; x < 8; ++x) texture_t8[y * 16 + x] = x < 4 ? 3 : 5;
+    }
+    palette_a[1] = 0xFF0000FFu; // red
+    palette_a[2] = 0xFF00FF00u; // green
+    palette_b[1] = 0xFFFF0000u; // blue
+    palette_b[2] = 0xFFFFFF00u; // cyan
+    palette_565[3] = 0x001F;    // red: R in the low 5 bits
+    palette_565[5] = 0x07E0;    // green: G in the middle 6 bits
+    sceKernelDcacheWritebackAll(); // the GE reads them from memory
 
     sceGuInit();
     sceGuStart(GU_DIRECT, list);
@@ -92,6 +124,50 @@ int main(void) {
     sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, b);
     sceGuDisable(GU_BLEND);
 
+    // Palette textures (CLUT): one 4-bit texture drawn with two palettes in the same frame, then an 8-bit one with a
+    // 16-bit palette; 8x8 texels stretched to 16x16.
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    sceGuTexMode(GU_PSM_T4, 0, 0, 0);
+    sceGuTexImage(0, 8, 8, 32, texture_t4);
+    sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0);
+    sceGuClutLoad(2, palette_a);
+    struct TexVertex *ca = sceGuGetMemory(2 * sizeof(struct TexVertex));
+    ca[0] = (struct TexVertex){0, 0, 10, 230, 0};
+    ca[1] = (struct TexVertex){8, 8, 26, 246, 0};
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, ca);
+    sceGuClutLoad(2, palette_b);
+    struct TexVertex *cb = sceGuGetMemory(2 * sizeof(struct TexVertex));
+    cb[0] = (struct TexVertex){0, 0, 30, 230, 0};
+    cb[1] = (struct TexVertex){8, 8, 46, 246, 0};
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, cb);
+    sceGuTexMode(GU_PSM_T8, 0, 0, 0);
+    sceGuTexImage(0, 8, 8, 16, texture_t8);
+    sceGuClutMode(GU_PSM_5650, 0, 0xFF, 0);
+    sceGuClutLoad(2, palette_565);
+    struct TexVertex *c8 = sceGuGetMemory(2 * sizeof(struct TexVertex));
+    c8[0] = (struct TexVertex){0, 0, 50, 230, 0};
+    c8[1] = (struct TexVertex){8, 8, 66, 246, 0};
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, c8);
+    sceGuDisable(GU_TEXTURE_2D);
+
+    // 16-bit framebuffers off screen (565 at 0x160000, 4444 at 0x164000, 64 pixels a row): red on the left, green on
+    // the right, read back below with block transfers into RAM.
+    static const int psm16[2] = {GU_PSM_5650, GU_PSM_4444};
+    for (int i = 0; i < 2; ++i) {
+        sceGuDrawBufferList(psm16[i], (void *)(0x160000 + i * 0x4000), 64);
+        scissor(0, 0, 63, 15);
+        struct ColorVertex *q = sceGuGetMemory(4 * sizeof(struct ColorVertex));
+        q[0] = (struct ColorVertex){0xFF0000FF, 0, 0, 0};
+        q[1] = (struct ColorVertex){0xFF0000FF, 8, 8, 0};
+        q[2] = (struct ColorVertex){0xFF00FF00, 8, 0, 0};
+        q[3] = (struct ColorVertex){0xFF00FF00, 16, 8, 0};
+        sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 4, 0, q);
+    }
+    sceGuDrawBufferList(GU_PSM_8888, (void *)0, 512);
+    scissor(0, 0, 479, 271);
+
     // A transformed, perspective-projected triangle in front of the camera, centered on screen.
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
@@ -113,6 +189,16 @@ int main(void) {
     sceGuFinish();
     sceGuSync(0, 0);
 
+    // The 16-bit framebuffers into RAM, in a list of their own.
+    sceGuStart(GU_DIRECT, list);
+    sceGuCopyImage(GU_PSM_5650, 0, 0, 16, 8, 64, (void *)0x44160000, 0, 0, 16, copied_565);
+    sceGuTexSync();
+    sceGuCopyImage(GU_PSM_4444, 0, 0, 16, 8, 64, (void *)0x44164000, 0, 0, 16, copied_4444);
+    sceGuTexSync();
+    sceGuFinish();
+    sceGuSync(0, 0);
+    sceKernelDcacheWritebackInvalidateAll();
+
     check_pixel("clear color", 300, 150, 0xFF402010, 0);
     check_pixel("sprite", 20, 20, 0xFF0000FF, 0);
     check_pixel("sprite edge excluded", 50, 20, 0xFF402010, 0);
@@ -125,6 +211,17 @@ int main(void) {
     check_pixel("3d triangle center", 240, 140, 0xFFFF0000, 0);
     check_pixel("3d triangle outside", 240, 30, 0xFF402010, 0);
     check_pixel("block transfer", 405, 205, 0xFF0000FF, 0);
+    check_pixel("palette 4-bit", 14, 238, 0xFF0000FF, 0);
+    check_pixel("palette 4-bit index 2", 22, 238, 0xFF00FF00, 0);
+    check_pixel("palette loaded again", 34, 238, 0xFFFF0000, 0);
+    check_pixel("palette loaded again index 2", 42, 238, 0xFFFFFF00, 0);
+    check_pixel("palette 8-bit 565", 54, 238, 0xFF0000FF, 0);
+    check_pixel("palette 8-bit 565 index 5", 62, 238, 0xFF00FF00, 0);
+    // 565: R in bits 0-4, G 5-10, B 11-15. 4444: R G B A a nibble each from the bottom; A (stencil) is not compared.
+    check_value("framebuffer 565", 3 * 16 + 3, copied_565[3 * 16 + 3], 0x001F, 0xFFFF);
+    check_value("framebuffer 565", 3 * 16 + 12, copied_565[3 * 16 + 12], 0x07E0, 0xFFFF);
+    check_value("framebuffer 4444", 3 * 16 + 3, copied_4444[3 * 16 + 3], 0x000F, 0x0FFF);
+    check_value("framebuffer 4444", 3 * 16 + 12, copied_4444[3 * 16 + 12], 0x00F0, 0x0FFF);
 
     printf("getest: %d passed, %d failed\n", passed, failed);
     sceKernelExitGame();

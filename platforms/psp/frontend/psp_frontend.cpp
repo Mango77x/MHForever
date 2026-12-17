@@ -8,7 +8,7 @@
 #include "host/sdl_host.hpp"
 #include "overlay/menu.hpp"
 #if defined(MHF_HAS_VULKAN)
-#include "vk_present.hpp"
+#include "vk_backend.hpp"
 #endif
 #include "mhf/psp/host_threads.hpp"
 #include "mhf/psp/dialog.hpp"
@@ -148,10 +148,14 @@ struct Frontend::Impl {
     bool gpu{};
     bool vulkan{}; // the GPU renderer is Vulkan's (set_renderer), not OpenGL's
 #if defined(MHF_HAS_VULKAN)
-    // Vulkan's device and window (issue #216): for now they show the software renderer's picture.
+    // Vulkan's device and window (issue #216): for now they show the software renderer's picture; with MHF_VK_DRAW=1
+    // the Vulkan renderer, which is being built in steps, draws into them on the GE thread instead.
     std::unique_ptr<vk::Context> vk_context;
     std::unique_ptr<vk::Presenter> vk_presenter;
     bool vk_failed_logged{};
+    // The window's size in pixels (width << 32 | height) for the presenter, which may ask from the GE thread: SDL wants
+    // its window asked about from this one, so the poll keeps it up to date.
+    std::atomic<std::uint64_t> vk_window_pixels{};
 #endif
     int render_scale{4};
     TextureFilter texture_filter{TextureFilter::Auto};
@@ -430,8 +434,15 @@ bool start_vulkan(Frontend::Impl &impl) {
     };
     impl.vk_context = vk::Context::create(hooks);
     if (impl.vk_context) {
-        host::SdlHost *host = &impl.host;
-        impl.vk_presenter = vk::Presenter::create(*impl.vk_context, [host](int &w, int &h) { host->window_pixel_size(w, h); });
+        int width = 0, height = 0;
+        impl.host.window_pixel_size(width, height);
+        impl.vk_window_pixels.store(static_cast<std::uint64_t>(static_cast<std::uint32_t>(width)) << 32u | static_cast<std::uint32_t>(height));
+        std::atomic<std::uint64_t> *pixels = &impl.vk_window_pixels;
+        impl.vk_presenter = vk::Presenter::create(*impl.vk_context, [pixels](int &w, int &h) {
+            const std::uint64_t size = pixels->load(std::memory_order_relaxed);
+            w = static_cast<int>(size >> 32u);
+            h = static_cast<int>(size & 0xFFFFFFFFu);
+        });
     }
     if (impl.vk_presenter) return true;
     impl.vk_context.reset();
@@ -2265,6 +2276,20 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
         const std::u8string folder = (rt.options().font_directory / "hd-text").u8string();
         impl->live.builtin_textures_folder.assign(folder.begin(), folder.end());
     }
+#if defined(MHF_HAS_VULKAN)
+    // Until the Vulkan renderer draws all of the GE's core (issue #216), it is used only when asked for, by tests and
+    // for development: MHF_VK_DRAW=1.
+    const char *vk_draw = std::getenv("MHF_VK_DRAW");
+    if (impl->gpu && impl->open && impl->vulkan && vk_draw != nullptr && vk_draw[0] == '1') {
+        set_gpu_backend_factory(rt, [impl, runtime]() -> std::unique_ptr<gpu::Backend> {
+            auto backend = make_vulkan_backend(*impl->vk_context, impl->vk_presenter.get(), impl->render_scale, runtime->memory(),
+                                               impl->texture_filter, &impl->live);
+            if (!backend) std::fprintf(stderr, "[frontend] the Vulkan renderer could not start: using the software renderer\n");
+            impl->gpu_state = backend ? 1 : 2;
+            return backend;
+        });
+    } else
+#endif
     if (impl->gpu && impl->open && impl->vulkan) {
         impl->gpu_state = 2; // the software renderer draws, Vulkan shows its picture (issue #216: the GE's drawing follows)
     } else if (impl->gpu && impl->open) {
@@ -2297,7 +2322,14 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 float aspect = 0.0f;
                 int pixel_w = 0, pixel_h = 0;
                 impl->host.window_pixel_size(pixel_w, pixel_h);
-                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && pixel_w > 0 && pixel_h > 0) {
+#if defined(MHF_HAS_VULKAN)
+                impl->vk_window_pixels.store(static_cast<std::uint64_t>(static_cast<std::uint32_t>(pixel_w)) << 32u |
+                                                 static_cast<std::uint32_t>(pixel_h),
+                                             std::memory_order_relaxed);
+#endif
+                // The Vulkan renderer (MHF_VK_DRAW=1, issue #216) does not stretch it yet.
+                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && !impl->vulkan && pixel_w > 0 &&
+                    pixel_h > 0) {
                     const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);
                     if (window > 480.0f / 272.0f * 1.01f) aspect = std::min(window, 32.0f / 9.0f);
                 }
