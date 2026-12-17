@@ -4,9 +4,8 @@
 // each frame took, measured in sixtieths of a second (sMain's rate, 60), and its limiter holds it under a cap (sMain's
 // cap, 60 in the European 1.0) and to one new picture per refresh of the screens. So more refreshes and a higher cap
 // give more pictures at the same game speed: the runtime refreshes the screens as often as asked
-// (Process::set_refresh_rate) and the cap is written once a frame. As MH4UltimateDC (GPL-3.0) found and does for USA
-// 1.3.0. Its notes also report a race when a quest starts above 60 fps, from Azahar's asynchronous file reads; it never
-// showed with reads done in place, as this runtime does them.
+// (Process::set_refresh_rate) and the cap is written once a frame. The engine names the cap itself: sMain registers it
+// as its property mMaxFps, at +0x30.
 
 #include "addresses.hpp"
 #include "guest_memory.hpp"

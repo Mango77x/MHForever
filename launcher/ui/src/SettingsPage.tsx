@@ -742,6 +742,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
+  const [updating, setUpdating] = useState(false); // the game's update is being checked and its code prepared
   const android = state.platform === 'android';
   return (
     <section className="settings">
@@ -937,6 +938,29 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </div>
         )}
+      </motion.div>}
+      {game?.update && <motion.div className="glass section" {...rise(0.07)}>
+        <h3>Game update</h3>
+        <div className="srow">
+          <div className="slabel">
+            <b>{game.update === 'none' ? `Update ${game.updateVersion}` : `Version ${game.version}`}</b>
+            <span>{game.update === 'included' ? 'Included in your copy.'
+              : game.update === 'added' ? 'The update is in use. Your copy is unchanged, and your saves are backed up before every change.'
+              : 'Choose the official update (.cia) from your own 3DS. Your copy is not changed, and your saves are kept.'}</span>
+          </div>
+          {game.update === 'none' && <button className="ghost mid" disabled={updating} onClick={() => {
+            setUpdating(true);
+            api.mhf_gameUpdate('add').finally(() => setUpdating(false)).then((r) => {
+              onState(r.state);
+              if (r.error) say(r.error);
+              else if (r.picked) say(`Updated to version ${game.updateVersion}`);
+            });
+          }}>{updating ? 'Adding…' : 'Add update…'}</button>}
+          {game.update === 'added' && <button className="ghost mid" onClick={() => api.mhf_gameUpdate('remove').then((r) => {
+            onState(r.state);
+            say(r.error ?? 'Update removed');
+          })}>Remove update</button>}
+        </div>
       </motion.div>}
       {is3ds && game && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Texture pack</h3>

@@ -36,7 +36,7 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | Monster Hunter Freedom + Freedom DX | Europe, North America and Japan (original or English), patched with Freedom DX v1.8.6 | **Playable** |
 | **Monster Hunter Freedom 2** | Europe (`ULES00851`, v1.01), North America (`ULUS10266`, v1.01) | **Playable** |
 | **Monster Hunter Portable 3rd** | Japan and Asia (`ULJM05800`, v1.02), also with the English fan patch | **Playable** |
-| Monster Hunter 4 Ultimate (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 only (not the 1.1 update), a decrypted cartridge image (`.cci`) | **Preview**, offline |
+| Monster Hunter 4 Ultimate (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Preview**, offline |
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Preview**, offline |
 | Other Monster Hunter games | PSP, later PS2 | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
 
@@ -80,7 +80,8 @@ install apps when Android asks. Then add your own `.iso` in the app. On a PC:
 1. Download MHForever from the [Releases](../../releases) page and unzip it anywhere (on Linux, see
    [BUILDING.md](BUILDING.md#running-on-linux) for what the launcher needs).
 2. Open `MHForever.exe` (Windows) or `MHForever` (Linux) and add **your own** plain `.iso` of the game (for
-   4 Ultimate or 4G, a decrypted `.cci` of your cartridge).
+   4 Ultimate or 4G, a decrypted `.cci` of your cartridge). To play 4 Ultimate with its 1.1 update, add the decrypted
+   update (`.cia`) from your own 3DS in Game settings, or a copy that already includes it.
 3. The launcher checks your copy and prepares everything from it on your PC. Press **Play**.
 
 Your saves live in `Documents\MHForever\saves` on Windows and `~/.local/share/MHForever/saves` on Linux, outside the

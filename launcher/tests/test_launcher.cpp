@@ -1,6 +1,7 @@
 // Launcher core tests (no game data needed). With MHF_TEST_ISO set to the player's ULES01213 image, also checks that
 // a real copy is identified and verified (label requires_game_data; never run in CI).
 
+#include "code_patch.hpp"
 #include "fuc_config.hpp"
 #include "hash.hpp"
 #include "host/keymap.hpp"
@@ -19,6 +20,7 @@
 #include <fstream>
 #include <iterator>
 #include <regex>
+#include <sstream>
 #include <string>
 
 using namespace mhf::launcher;
@@ -1816,6 +1818,191 @@ int main(int argc, char **argv) {
         const Json state = l.state(); // kept: a range over a temporary's member would dangle
         for (const auto &g : state["games"].as_array()) listed |= g["discId"].as_string() == "CTR-P-BFGP" && g["platform"].as_string() == "3ds";
         CHECK(listed);
+
+        // The game's update: a copy says whether it has it, and starts with the update's own code and file. The files
+        // here are not the real update, so what is accepted is written as the launcher would.
+        const auto copy_of = [&](const std::string &disc_id) {
+            const Json now = l.state();
+            for (const auto &g : now["games"].as_array()) {
+                if (g["discId"].as_string() == disc_id) return g;
+            }
+            return Json();
+        };
+        CHECK(!copy_of("CTR-P-BFGP")["update"].is_string()); // not offered without its code
+        const std::string update_library = "0004000E00126100" + fs::path(library).extension().string();
+        std::ofstream(base / update_library) << "code";
+        CHECK(copy_of("CTR-P-BFGP")["update"].as_string() == "none" && copy_of("CTR-P-BFGP")["updateVersion"].as_string() == "1.1");
+        CHECK(copy_of("CTR-P-BFGP")["version"].as_string() == "1.0");
+        CHECK(!copy_of("CTR-P-BFGJ")["update"].is_string()); // 4G's update is not one MHForever runs
+        const auto cia = [&](const char *name, std::uint64_t title_id, bool encrypted) { // a title with an empty ExeFS
+            std::string header(0x2040, '\0');
+            header[0] = 0x20, header[1] = 0x20;
+            std::string title(0xC00, encrypted ? 'x' : '\0');
+            if (!encrypted) {
+                title.replace(0x100, 4, "NCCH");
+                for (int i = 0; i < 8; ++i) title[static_cast<std::size_t>(0x118 + i)] = static_cast<char>((title_id >> (8 * i)) & 0xFF);
+                title[0x181] = 0x04; // the ExHeader's size, 0x400
+                title[0x18F] = 0x04; // not encrypted
+                title[0x1A0] = 0x03; // the ExeFS, after the ExHeader
+                title[0x1A4] = 0x02;
+            }
+            std::ofstream(base / name, std::ios::binary) << header << title;
+            return base / name;
+        };
+        const auto says = [](const std::string &text, const char *what) { return text.find(what) != std::string::npos; };
+        const fs::path eu_update = cia("eu.cia", 0x0004000E00126100ull, false);
+        CHECK(says(l.set_game_update("CTR-P-BFGP", eu_update), "not a game update MHForever can read")); // no executable in it
+        CHECK(says(l.set_game_update("CTR-P-BFGP", cia("us.cia", 0x0004000E00126300ull, false)), "your copy is 4 Ultimate (Europe)"));
+        CHECK(says(l.set_game_update("CTR-P-BFGP", cia("encrypted.cia", 0, true)), "encrypted"));
+        CHECK(says(l.set_game_update("CTR-P-BFGP", image), "not a game update"));
+        CHECK(says(l.set_game_update("CTR-P-BFGP", cia("other.cia", 0x0004000E00030000ull, false)), "another game"));
+        CHECK(says(l.set_game_update("CTR-P-BFGJ", eu_update), "no update"));
+        CHECK(says(l.add_game(base / "encrypted.cia", {}).error, "encrypted"));
+        CHECK(says(l.add_game(base / "other.cia", {}).error, "0004000E00030000"));
+        l.remove_game("CTR-P-BFGE");
+        CHECK(says(l.add_game(base / "us.cia", {}).error, "Add your copy of the game first"));
+        CHECK(copy_of("CTR-P-BFGP")["update"].as_string() == "none"); // none of it changed the copy
+        CHECK(l.set_game_update("CTR-P-BFGP", {}).empty());            // nothing to take away
+        fs::remove(base / update_library);
+    }
+    {
+        // A release brings the update's code as its difference from the game's: offered with both there, rebuilt in the
+        // copy's folder when it is first needed, again when another release brings another, and gone with the update.
+        const fs::path base = dir / "cartridge", data = base / "data", code = base / "code";
+#if defined(_WIN32)
+        const std::string suffix = ".dll";
+#else
+        const std::string suffix = ".so";
+#endif
+        const auto write = [](const fs::path &file, const std::string &text) { std::ofstream(file, std::ios::binary) << text; };
+        const auto text = [](const fs::path &file) {
+            std::ifstream in(file, std::ios::binary);
+            std::stringstream s;
+            s << in.rdbuf();
+            return s.str();
+        };
+        const auto release = [&](const std::string &updated) {
+            write(base / "updated", updated);
+            CHECK(mhf::ctr::code_patch::make(code / ("0004000000126100" + suffix), base / "updated", code / "0004000E00126100.patch").empty());
+        };
+        const auto mark = [&](const char *state) {
+            Json j = *Json::parse(text(data / "launcher.json"));
+            for (auto &g : j["games"].array()) {
+                if (g["discId"].as_string() == "CTR-P-BFGP") g["update"] = state;
+            }
+            write(data / "launcher.json", j.dump());
+        };
+        const auto offered = [](Launcher &l) {
+            const Json now = l.state();
+            for (const auto &g : now["games"].as_array()) {
+                if (g["discId"].as_string() == "CTR-P-BFGP") return g["update"].is_string();
+            }
+            return false;
+        };
+        fs::create_directories(code);
+        const fs::path patch = code / "0004000E00126100.patch", made = data / "games" / "CTR-P-BFGP" / "code";
+        {
+            Launcher l(base, data);
+            write(patch, "not a patch");
+            CHECK(!offered(l));
+            write(code / ("0004000000126100" + suffix), std::string(50000, 'a') + "the game's code");
+            release(std::string(50000, 'a') + "the updated game's code");
+            CHECK(offered(l));
+            CHECK(!fs::exists(made)); // nothing is made for who does not use it
+        }
+        mark("included");
+        {
+            Launcher l(base, data);
+            CHECK(l.select_game("CTR-P-BFGP"));
+            CHECK(l.state()["executable"]["found"].as_bool()); // Play is there although its code is still to prepare
+            auto plan = l.plan_launch("mh4u");
+            CHECK(plan.error.empty() && plan.args.size() > 2);
+            const fs::path first = plan.args[2];
+            CHECK(first.parent_path() == made && text(first) == text(base / "updated"));
+            const auto time = fs::last_write_time(first);
+            CHECK(l.plan_launch("mh4u").args[2] == plan.args[2] && fs::last_write_time(first) == time); // not made again
+            release(std::string(40000, 'a') + "a later release's");
+            plan = l.plan_launch("mh4u");
+            CHECK(plan.error.empty() && fs::path(plan.args[2]) != first && !fs::exists(first));
+            CHECK(text(plan.args[2]) == text(base / "updated"));
+            // Cut short by whatever happened: made again.
+            write(plan.args[2], "half");
+            CHECK(l.plan_launch("mh4u").error.empty() && text(plan.args[2]) == text(base / "updated"));
+            // A release whose two files are not each other's says so, and the game does not start with the wrong code.
+            write(code / ("0004000000126100" + suffix), "another");
+            fs::remove_all(made);
+            CHECK(l.plan_launch("mh4u").error.find("could not be prepared") != std::string::npos && !fs::exists(made / fs::path(plan.args[2]).filename()));
+            write(code / ("0004000000126100" + suffix), std::string(50000, 'a') + "the game's code");
+            CHECK(l.plan_launch("mh4u").error.empty() && fs::exists(made));
+        }
+        mark("added");
+        {
+            Launcher l(base, data);
+            CHECK(l.set_game_update("CTR-P-BFGP", {}).empty());
+            CHECK(!fs::exists(made)); // with the update, what was made for it
+        }
+        fs::remove_all(code);
+    }
+    {
+        const fs::path base = dir / "cartridge", data = base / "data";
+        const auto edit = [&](const char *state) {
+            std::ifstream in(data / "launcher.json", std::ios::binary);
+            std::stringstream text;
+            text << in.rdbuf();
+            in.close();
+            Json j = *Json::parse(text.str());
+            for (auto &g : j["games"].array()) {
+                if (g["discId"].as_string() == "CTR-P-BFGP") g["update"] = state;
+            }
+            std::ofstream(data / "launcher.json", std::ios::binary) << j.dump();
+        };
+#if defined(_WIN32)
+        const std::string library = "0004000E00126100.dll";
+#else
+        const std::string library = "0004000E00126100.so";
+#endif
+        const auto version = [](Launcher &l) {
+            const Json now = l.state();
+            for (const auto &g : now["games"].as_array()) {
+                if (g["discId"].as_string() == "CTR-P-BFGP") return g["version"].as_string();
+            }
+            return std::string();
+        };
+        edit("added");
+        {
+            Launcher l(base, data);
+            CHECK(version(l) == "1.1");
+            CHECK(l.plan_launch("mh4u").error.find(library) != std::string::npos); // the 1.0's code is not for it
+            std::ofstream(base / "elsewhere" / library) << "code";
+            CHECK(l.set_executable(base / "elsewhere" / library));
+            CHECK(l.plan_launch("mh4u").error.find("no longer there") != std::string::npos);
+            const fs::path update = data / "games" / "CTR-P-BFGP" / "update.cia";
+            fs::create_directories(update.parent_path());
+            std::ofstream(update) << "update";
+            const auto plan = l.plan_launch("mh4u");
+            CHECK(plan.error.empty());
+            const auto at = std::find(plan.args.begin(), plan.args.end(), "--update");
+            CHECK(at != plan.args.end() && at + 1 != plan.args.end() && fs::path(*(at + 1)) == update);
+            CHECK(plan.args.size() > 2 && fs::path(plan.args[2]).filename() == library);
+            // Taken away: the saves are kept, with a copy of them, and the game is the 1.0 again.
+            const fs::path saves = data / "saves" / "CTR-P-BFGP";
+            fs::create_directories(saves / "savedata" / "0004000000126100");
+            std::ofstream(saves / "savedata" / "0004000000126100" / "user1") << "hunter";
+            CHECK(l.set_game_update("CTR-P-BFGP", {}).empty());
+            CHECK(version(l) == "1.0" && !fs::exists(update));
+            CHECK(fs::is_regular_file(saves / "savedata" / "0004000000126100" / "user1"));
+            int backups = 0;
+            for (const auto &b : fs::directory_iterator(saves / "backups")) backups += fs::is_regular_file(b.path() / "savedata" / "0004000000126100" / "user1");
+            CHECK(backups == 1);
+            CHECK(l.plan_launch("mh4u").error.empty());
+        }
+        edit("included");
+        Launcher l(base, data);
+        CHECK(version(l) == "1.1");
+        const auto plan = l.plan_launch("mh4u");
+        CHECK(plan.error.empty() && std::find(plan.args.begin(), plan.args.end(), "--update") == plan.args.end());
+        CHECK(plan.args.size() > 2 && fs::path(plan.args[2]).filename() == library);
+        CHECK(l.set_game_update("CTR-P-BFGP", {}).find("already has the update") != std::string::npos);
     }
 
     // SteamGridDB game IDs and regional artwork languages in the catalog.

@@ -5,10 +5,16 @@
 // touch screen, and the kick and the target camera, which only the touch screen has, on keys.
 //
 // Everything here reads or writes a few bytes of the title's memory between two frames; no code of the title is changed.
-// Addresses are per release (addresses.hpp). The structures were described by MH4UltimateDC (GPL-3.0, research
-// notes for USA 1.3.0, docs/research/second-screen.md), whose objects sit 8 bytes further on: read again and checked on
-// the European 1.0 in a run of the sandship's deck (the pad's touch block follows the mouse; the HUD's panel types
-// match the touch screen's picture).
+// Addresses are per release (addresses.hpp). The structures were read in the European 1.0's code and checked in its
+// memory during quests (the sandship's deck, the Ancestral Steppe):
+//   - hud+0x2a8 is the state of a machine of thirteen: 2 runs the panels, 3 and 4 the quest menu, 9 to 12 the two
+//     ways a quest ends. hud+0x2a9 is the panels' own: 1 the small ones, 2 one opened to the whole screen, 3 back.
+//   - panels+0x7a holds the kind of panel in each of the six slots, 16 bits each, one of eighteen; a table of the
+//     game's gives each kind's shape. Kind 6, two slots high, is the map; 13, one slot, the target camera, which draws
+//     the two monsters' marks that hud+0x274 and +0x275 turn on; 14 the kick, which sets bit 0 of the pad's +0x3f0.
+//   - panels+0x58 counts the panels' updates: the game divides it to blink their pictures.
+//   - hud+0x27e asks the target camera to change: read where a tap on its panel is, set by the game itself for a
+//     button of the pad in a quest, and cleared at the end of each of the HUD's updates.
 
 #include "addresses.hpp"
 #include "guest_memory.hpp"
@@ -92,8 +98,8 @@ public:
 private:
     State read(const ctr::GuestMemory& memory, std::uint8_t hud_state, std::uint8_t panel_state, bool in_quest, bool cutscene) {
         const bool alive = still_ < kStillFrames;
-        // The end of a quest (HUD states 9 to 12, read in the code by MH4UltimateDC's notes and not seen here yet): the
-        // touch screen's kick button reads Skip, cutscene or not, so the whole touch screen shows for the mouse to tap it.
+        // The end of a quest (HUD states 9 to 12, read in the code and not seen in a run yet): the touch screen's kick
+        // button reads Skip, cutscene or not, so the whole touch screen shows for the mouse to tap it.
         if (in_quest && hud_state >= 9 && hud_state <= 12) {
             State s = last_;
             s.show = Show::Whole;
@@ -157,11 +163,9 @@ public:
     }
 
 private:
-    // USA 1.3.0's (MH4UltimateDC): sGameControl 0x00fb6b7c, sMhCamera 0x0105729c, sMhPad 0x010572e0, the HUD
-    // 0x0108260c and its panels 0x01082cec (types per slot at +0x7a).
     static constexpr std::uint8_t kQuestMode = 1;                    // sGameControl's mode (+0x2b) in a quest; 2 in the village
-    static constexpr std::uint32_t kViewport0Camera = 0x18 + 0x04;   // the top screen's viewport's camera unit
-    static constexpr std::uint32_t kPlayCamera = 0xe0c;              // the hunt's camera, which setupViewports puts there
+    static constexpr std::uint32_t kViewport0Camera = 0x18 + 0x04;   // the top screen's sCamera::Viewport's camera
+    static constexpr std::uint32_t kPlayCamera = 0xe0c;              // the hunt's camera, which the game puts there
     static constexpr std::uint16_t kMapType = 6;
     static constexpr std::uint16_t kTargetType = 13;
     static constexpr std::uint32_t kStillFrames = 4;    // the panels missed this many updates: they are not running
@@ -173,9 +177,9 @@ private:
     State last_{};
 };
 
-// The renderer's settings word, which the game reads every frame (sLtRender's mDitherDisplay0/1, mULCDEnableEdit...;
-// the community's "dither off" and "3D off" cheats write the same word). Without the dither bits the game draws no
-// dither pattern, which a picture drawn larger than the console's shows as a grid; without the stereo bit it draws the
+// The renderer's settings word, which the game reads every frame. sLtRender registers each bit as a property with its
+// name: mULCDEnableEdit 0x40, mDitherDisplay0 0x100000, mDitherDisplay1 0x200000. Without the dither bits the game draws
+// no dither pattern, which a picture drawn larger than the console's shows as a grid; without the stereo bit it draws the
 // top screen once instead of once per eye.
 struct RenderSettings {
     bool dither = false;
@@ -186,7 +190,7 @@ struct RenderSettings {
         const std::uint32_t clear = (dither ? 0 : kDither) | (stereo ? 0 : kStereo) | also_clear;
         if (clear == 0) return;
         try {
-            const std::uint32_t render = memory.read32(at.render); // sLtRender's instance (USA 1.3.0: 0x010572cc)
+            const std::uint32_t render = memory.read32(at.render);
             if (render == 0) return;
             const std::uint32_t flags = memory.read32(render + kFlags);
             if ((flags & clear) != 0) memory.write32(render + kFlags, flags & ~clear);

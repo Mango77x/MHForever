@@ -1,13 +1,13 @@
 // mhf_3ds_run: runs a title's recompiled code on our 3DS runtime, for developers (docs/15-mh4u-plan.md, M1).
 //
-//   mhf_3ds_run <image> --code <library> [--data <folder>] [--max <instructions>] [--quiet]
+//   mhf_3ds_run <image> --code <library> [--update <file>] [--data <folder>] [--max <instructions>] [--quiet]
 //               [--dump <folder> [--every <frames>]] [--press-a <frames>]
 //
 // --dump writes what both screens show, every 60 frames unless --every says otherwise, as PPM pictures. --press-a
 // holds the A button for 10 frames every so many frames, to answer what a title asks with nobody there.
 //
-// <library> is what 3dsrecomp built from the same image. The run stops where the runtime does not go yet, and says
-// where and why.
+// <library> is what 3dsrecomp built from the same image, or from the game's update given with --update (its
+// .cia). The run stops where the runtime does not go yet, and says where and why.
 
 #include "code_library.hpp"
 #include "ctr_image.hpp"
@@ -20,11 +20,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <optional>
 #include <string>
 
 int main(int argc, char** argv) {
     std::string image_path;
     std::string code_path;
+    std::string update_path; // --update: the game's update
     std::string data_path; // save data, extra data and the SD card: the system's temporary folder by default
     std::uint64_t max = 2'000'000'000ull;
     std::string dump;
@@ -35,6 +37,8 @@ int main(int argc, char** argv) {
         const std::string arg = argv[i];
         if (arg == "--code" && i + 1 < argc) {
             code_path = argv[++i];
+        } else if (arg == "--update" && i + 1 < argc) {
+            update_path = argv[++i];
         } else if (arg == "--max" && i + 1 < argc) {
             max = std::strtoull(argv[++i], nullptr, 0);
         } else if (arg == "--dump" && i + 1 < argc) {
@@ -60,6 +64,8 @@ int main(int argc, char** argv) {
     }
     try {
         mhf::ctr::CtrImage image{image_path};
+        std::optional<mhf::ctr::CtrImage> update;
+        if (!update_path.empty()) update.emplace(update_path);
         std::printf("title %016llX %s, version %u\n", static_cast<unsigned long long>(image.program_id()),
                     image.product_code().c_str(), image.exheader().remaster_version);
 
@@ -69,7 +75,7 @@ int main(int argc, char** argv) {
                     code.tables().abi, code.tables().generation, code.tables().entry_count, code.function_count(),
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - loading).count());
 
-        mhf::ctr::Process process{image, code, data_path};
+        mhf::ctr::Process process{image, code, data_path, update ? &*update : nullptr};
         std::printf("memory: %u MiB for the application, linear heap at 0x%08X\n", process.app_memory() >> 20,
                     process.linear_heap());
         const std::uint32_t stale = code.check(process.memory());

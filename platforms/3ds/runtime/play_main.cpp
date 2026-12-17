@@ -1,8 +1,11 @@
 // mhf_3ds_play: a title's recompiled code in a window, for developers (docs/15-mh4u-plan.md, M3).
 //
-//   mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>] [--render <n>] [--software] [--layout <name>]
-//                [--script <file>] [--hidden --frames <n> [--paced] [--press-a <frames>] [--dump <folder> [--every <frames>]]
+//   mhf_3ds_play <image> --code <library> [--update <file>] [--data <folder>] [--scale <n>] [--render <n>]
+//                [--software] [--layout <name>] [--script <file>]
+//                [--hidden --frames <n> [--paced] [--press-a <frames>] [--dump <folder> [--every <frames>]]
 //                [--wav <file>] [--window-dump <file>]]
+//
+// --update plays the game with its update (the decrypted .cia), whose recompiled code <library> has to be.
 //
 // Both screens as --layout says (screen_layout.hpp: stacked, top-corner, top, bottom-corner, side; F9 the next one, F10
 // moves the small screen to the next corner), with a controller or the keyboard (arrows the D-pad, WASD the circle pad,
@@ -24,8 +27,8 @@
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
 // --press-a holds A for 10 frames every so many.
 //
-// Monster Hunter 4 Ultimate (European and North American 1.0) and 4G (Japan), games/mh4u: --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n>
-// above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
+// Monster Hunter 4 Ultimate (European and North American, 1.0 and 1.1) and 4G (Japan), games/mh4u:
+// --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n> above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
 // motion_blur, radial_blur, haze); --dither and --stereo keep the dither pattern and the second eye's picture, which
 // are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
 // a frame, right button held, to turn the camera at full speed (12). F kicks, T works the target camera (the left and
@@ -60,6 +63,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -189,6 +193,7 @@ void write_wav(const std::string& path, const std::vector<std::int16_t>& samples
 int main(int argc, char** argv) {
     std::string image_path;
     std::string code_path;
+    std::string update_path; // --update: the game's update
     std::string data_path;
     int scale = 2;
     int render = 0;
@@ -227,6 +232,8 @@ int main(int argc, char** argv) {
         const std::string arg = argv[i];
         if (arg == "--code" && i + 1 < argc) {
             code_path = argv[++i];
+        } else if (arg == "--update" && i + 1 < argc) {
+            update_path = argv[++i];
         } else if (arg == "--data" && i + 1 < argc) {
             data_path = argv[++i];
         } else if (arg == "--scale" && i + 1 < argc) {
@@ -319,18 +326,21 @@ int main(int argc, char** argv) {
     }
     paced = !hidden || paced_asked;
     if (image_path.empty() || code_path.empty()) {
-        std::fprintf(stderr, "usage: mhf_3ds_play <image> --code <library> [--data <folder>] [--scale <n>]\n");
+        std::fprintf(stderr, "usage: mhf_3ds_play <image> --code <library> [--update <file>] [--data <folder>] [--scale <n>]\n");
         return 2;
     }
     try {
         mhf::ctr::CtrImage image{image_path};
+        std::optional<mhf::ctr::CtrImage> update;
+        if (!update_path.empty()) update.emplace(update_path);
         auto code = mhf::ctr::CodeLibrary::open(code_path);
-        mhf::ctr::Process process{image, code, data_path};
+        mhf::ctr::Process process{image, code, data_path, update ? &*update : nullptr};
         std::printf("%u of %u functions differ from the executable\n", code.check(process.memory()), code.function_count());
 
         mhf::host::HostOptions options;
         options.title = "MHForever - 3DS runtime";
-        const mhf::mh4u::Addresses* mh4u_at = mhf::mh4u::addresses_for(image.program_id()); // the releases games/mh4u knows
+        const mhf::mh4u::Addresses* mh4u_at = mhf::mh4u::addresses_for(
+            image.program_id(), (update ? *update : image).exheader().text.size); // the releases games/mh4u knows
         const bool is_mh4u = mh4u_at != nullptr;
         if (!is_mh4u) top_aspect = mhf::ctr::kTopAspect;
         if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), process.pica(), top_aspect, *mh4u_at);

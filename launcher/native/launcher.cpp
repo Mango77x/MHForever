@@ -1,5 +1,6 @@
 #include "launcher.hpp"
 
+#include "code_patch.hpp"
 #include "ctr_image.hpp"
 #include "fdx_config.hpp"
 #include "fuc_config.hpp"
@@ -242,7 +243,55 @@ constexpr const char *kLibrarySuffix = ".so";
 bool is_3ds(const CatalogEntry &e) { return std::string_view(e.platform) == "3ds"; }
 
 // The file name of a 3DS title's recompiled code: its title id, as the code generator names it (0004000000126100.dll).
-std::string code_library_name(const CatalogEntry &e) { return std::string(e.program_id) + kLibrarySuffix; }
+// The game with its update is other code, named by the update's title id.
+std::string code_library_name(const CatalogEntry &e, bool updated) {
+    return std::string(updated ? e.update_title_id : e.program_id) + kLibrarySuffix;
+}
+
+// Where the launcher keeps the update of a 3DS copy (Launcher::set_game_update).
+fs::path update_file(const fs::path &data_dir, const std::string &disc_id) { return install::game_dir(data_dir, disc_id) / "update.cia"; }
+
+// The code of a game with its update, as a release brings it: the patch that makes it from the game's own code, both in
+// the release's code/ folder, and where the launcher puts it. Nothing when the release has no such patch.
+struct UpdateCode {
+    fs::path patch, base, library;
+    std::uint64_t size = 0;
+    [[nodiscard]] bool ready() const {
+        std::error_code ec;
+        return fs::is_regular_file(library, ec) && fs::file_size(library, ec) == size;
+    }
+};
+
+std::optional<UpdateCode> update_code(const CatalogEntry &e, const fs::path &programs, const fs::path &data_dir) {
+    if (*e.update_title_id == '\0') return std::nullopt;
+    UpdateCode c;
+    c.patch = programs / "code" / (std::string(e.update_title_id) + ".patch");
+    c.base = programs / "code" / code_library_name(e, false);
+    std::error_code ec;
+    ctr::code_patch::Info info;
+    if (!fs::is_regular_file(c.base, ec) || !ctr::code_patch::read_info(c.patch, info)) return std::nullopt;
+    c.library = install::game_dir(data_dir, e.disc_id) / "code" / (info.id + kLibrarySuffix);
+    c.size = info.size;
+    return c;
+}
+
+// A 3DS copy's update, in its library record ("update"): "added" by the player (update_file), "included" in the copy
+// itself, or "" for the game without it.
+std::string update_state(const Json &game) { return game["update"].as_string(); }
+
+// Now, for the name of a backup's folder.
+std::string backup_stamp() {
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+#if defined(_WIN32)
+    localtime_s(&tm, &now);
+#else
+    localtime_r(&now, &tm);
+#endif
+    char text[32];
+    std::strftime(text, sizeof text, "%Y%m%d-%H%M%S", &tm);
+    return text;
+}
 
 // One program per region: the recompiled code is the game's own, so it differs between releases. The European one keeps
 // the plain name (mhfu), the others add the market (mhfu-us) or their edition (mhfu-fuc). The 3DS games share one
@@ -1025,18 +1074,6 @@ Launcher::SaveImport Launcher::import_saves(const std::string &disc_id, const st
         result.error = "Cannot create the saves folder: " + ec.message();
         return result;
     }
-    const auto stamp = [] {
-        const std::time_t now = std::time(nullptr);
-        std::tm tm{};
-#if defined(_WIN32)
-        localtime_s(&tm, &now);
-#else
-        localtime_r(&now, &tm);
-#endif
-        char text[32];
-        std::strftime(text, sizeof text, "%Y%m%d-%H%M%S", &tm);
-        return std::string(text);
-    };
     for (const SaveCandidate &c : chosen) {
         const fs::path source = c.path;
         const std::string name = platform::to_utf8(fs::path(c.folder).filename());
@@ -1059,7 +1096,7 @@ Launcher::SaveImport Launcher::import_saves(const std::string &disc_id, const st
         const fs::path target = stick / name;
         fs::path kept;
         if (fs::exists(target, ec)) {
-            if (result.backup.empty()) result.backup = game_dir / "backups" / stamp();
+            if (result.backup.empty()) result.backup = game_dir / "backups" / backup_stamp();
             fs::create_directories(result.backup, ec);
             kept = result.backup / name;
             fs::rename(target, kept, ec);
@@ -1297,14 +1334,14 @@ fs::path Launcher::programs_dir() const {
     return fs::is_directory(app, ec) ? app : base_;
 }
 
-fs::path Launcher::find_executable(const CatalogEntry &entry) {
+fs::path Launcher::find_executable(const CatalogEntry &entry, bool updated) {
     std::vector<fs::path> candidates;
     if (is_3ds(entry)) {
         // The title's recompiled code: where the player located it, in the release's code/ folder, next to the launcher,
         // or next to the cartridge.
-        const std::string configured = data_["codeLibraries"][entry.disc_id].as_string();
+        const std::string name = code_library_name(entry, updated);
+        const std::string configured = data_["codeLibraries"][updated ? entry.update_title_id : entry.disc_id].as_string();
         if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
-        const std::string name = code_library_name(entry);
         candidates.push_back(programs_dir() / "code" / name);
         candidates.push_back(base_ / name);
         candidates.push_back(base_ / "code" / name);
@@ -1315,6 +1352,9 @@ fs::path Launcher::find_executable(const CatalogEntry &entry) {
         for (const auto &c : candidates) {
             std::error_code ec;
             if (fs::is_regular_file(c, ec)) return fs::weakly_canonical(c, ec);
+        }
+        if (updated) {
+            if (const auto code = update_code(entry, programs_dir(), data_dir_); code && code->ready()) return code->library;
         }
         return {};
     }
@@ -1338,6 +1378,28 @@ fs::path Launcher::find_executable(const CatalogEntry &entry) {
         return fs::weakly_canonical(c, ec);
     }
     return {};
+}
+
+std::string Launcher::prepare_update_code(const CatalogEntry &entry, const Progress &progress) {
+    std::optional<UpdateCode> code;
+    {
+        std::lock_guard lock(mutex_);
+        if (!find_executable(entry, true).empty()) return {};
+        code = update_code(entry, programs_dir(), data_dir_);
+    }
+    if (!code) return "The updated game's recompiled code (" + code_library_name(entry, true) + ") was not found. Locate it in Settings.";
+    // Another release's goes first: it is of no use any more, and takes as much room as this one.
+    std::error_code ec;
+    for (const auto &old : fs::directory_iterator(code->library.parent_path(), ec)) {
+        std::error_code ignored;
+        fs::remove(old.path(), ignored);
+    }
+    const std::string error = ctr::code_patch::apply(code->base, code->patch, code->library, [&](double done) {
+        if (progress.report) progress.report("preparing", done);
+    });
+    if (error.empty()) return error;
+    const bool files = error.find("damaged") != std::string::npos || error.find("version") != std::string::npos;
+    return "The updated game could not be prepared: " + error + (files ? ". Download MHForever again and replace its files." : ".");
 }
 
 Json Launcher::state() {
@@ -1381,7 +1443,13 @@ Json Launcher::state() {
         out["market"] = e->market;
         out["savesId"] = saves_id(e->disc_id); // the folder of its saves
         out["discId"] = e->disc_id;
-        out["version"] = e->version;
+        const std::string update = update_state(g);
+        out["version"] = update.empty() ? e->version : e->update_version;
+        // The game has an update, and its code is here to run it.
+        if (*e->update_title_id != '\0' && (!update.empty() || !find_executable(*e, true).empty() || update_code(*e, programs_dir(), data_dir_))) {
+            out["update"] = update.empty() ? "none" : update;
+            out["updateVersion"] = e->update_version;
+        }
         out["isoPath"] = g["isoPath"];
         out["verification"] = g["verification"];
         out["iconUrl"] = g["iconUrl"];
@@ -1401,12 +1469,14 @@ Json Launcher::state() {
     }
     s["games"] = games;
     // Home, Settings and Play work on one copy of the game: the one the player chose, else the first playable.
-    chosen_copy(data_, kAnyGame, &playable);
+    const Json *chosen = chosen_copy(data_, kAnyGame, &playable);
     s["selectedDisc"] = playable != nullptr ? std::string(playable->disc_id) : std::string();
     Json exe;
-    const fs::path found = playable ? find_executable(*playable) : fs::path{};
+    const bool updated = playable != nullptr && !update_state(*chosen).empty();
+    const fs::path found = playable ? find_executable(*playable, updated) : fs::path{};
     exe["path"] = platform::to_utf8(found);
-    exe["found"] = !found.empty() || playable == nullptr;
+    // The updated game's code may still be to prepare (a new release of MHForever): Play does it.
+    exe["found"] = !found.empty() || playable == nullptr || (updated && update_code(*playable, programs_dir(), data_dir_).has_value());
     s["executable"] = exe;
     return s;
 }
@@ -1991,7 +2061,17 @@ void Launcher::set_pseudonym(const std::string &name) {
 
 namespace {
 
-// The title id of a 3DS cartridge image (an NCSD image: .cci, .3ds), from its header, or nullopt when the file is not one.
+// Whether the file is a 3DS one: a cartridge image (NCSD: .cci, .3ds), a title (NCCH: .cxi) or an installable one (.cia).
+bool is_3ds_file(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    unsigned char header[0x110] = {};
+    if (!in.read(reinterpret_cast<char *>(header), sizeof header)) return false;
+    static constexpr unsigned char kCia[] = {0x20, 0x20, 0, 0, 0, 0}; // the size of its header, then its type
+    return std::memcmp(header + 0x100, "NCSD", 4) == 0 || std::memcmp(header + 0x100, "NCCH", 4) == 0 ||
+           std::memcmp(header, kCia, sizeof kCia) == 0;
+}
+
+// The title id a cartridge image gives in its own header, which is never encrypted; nullopt for the other 3DS files.
 std::optional<std::uint64_t> cartridge_title_id(const fs::path &file) {
     std::ifstream in(file, std::ios::binary);
     unsigned char header[0x110] = {};
@@ -2002,26 +2082,99 @@ std::optional<std::uint64_t> cartridge_title_id(const fs::path &file) {
     return id;
 }
 
+std::string title_id_text(std::uint64_t title_id) {
+    char text[17];
+    std::snprintf(text, sizeof text, "%016llX", static_cast<unsigned long long>(title_id));
+    return text;
+}
+
+// The 3DS game whose title id, or whose update's, is `title_id`; null when MHForever does not know it.
+const CatalogEntry *entry_of_title(std::uint64_t title_id, bool update) {
+    const std::string wanted = title_id_text(title_id);
+    for (const auto &e : catalog()) {
+        if (!is_3ds(e)) continue;
+        std::string id = update ? e.update_title_id : e.program_id;
+        std::transform(id.begin(), id.end(), id.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (id == wanted) return &e;
+    }
+    return nullptr;
+}
+
+bool says_encrypted(const std::exception &e) { return std::string_view(e.what()).find("encrypted") != std::string_view::npos; }
+
+bool is_executable(const std::vector<std::uint8_t> &code, std::uint64_t size, const char *sha1) {
+    if (size == 0 || code.size() != size) return false;
+    Sha1 h;
+    h.update(code.data(), code.size());
+    const auto digest = h.finish();
+    return to_hex(digest.data(), digest.size()) == sha1;
+}
+
+std::string game_name(const CatalogEntry &e) { return std::string(e.title) + " (" + region_name(e) + ")"; }
+
 } // namespace
 
-Launcher::AddResult Launcher::add_cartridge(const fs::path &file, std::uint64_t title_id, std::uint64_t size, const Progress &progress) {
+Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress &progress) {
     AddResult result;
-    char id_text[17];
-    std::snprintf(id_text, sizeof id_text, "%016llX", static_cast<unsigned long long>(title_id));
-    const CatalogEntry *entry = nullptr;
-    for (const auto &e : catalog()) {
-        std::string pid = e.program_id;
-        std::transform(pid.begin(), pid.end(), pid.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        if (is_3ds(e) && pid == id_text) entry = &e;
+    std::error_code ec;
+    const std::uint64_t size = fs::file_size(file, ec);
+    std::optional<std::uint64_t> title_id = cartridge_title_id(file);
+    std::optional<ctr::CtrImage> image;
+    std::string problem;
+    try {
+        image.emplace(file);
+        if (!title_id) title_id = image->program_id();
+    } catch (const std::exception &e) {
+        problem = says_encrypted(e) ? "This file is encrypted: decrypt it first (GodMode9 on a 3DS: \"Decrypt file\")."
+                                    : "This 3DS file could not be read: " + std::string(e.what()) + ".";
+        if (!title_id) {
+            result.error = problem;
+            return result;
+        }
     }
+    const bool is_update = (*title_id >> 32) == 0x0004000E;
+    const CatalogEntry *entry = entry_of_title(*title_id, is_update);
     if (entry == nullptr) {
-        result.error = std::string("This cartridge (") + id_text + ") is not one MHForever can run.";
+        result.error = is_update ? "This update (" + title_id_text(*title_id) + ") is not one MHForever can run."
+                                 : "This cartridge (" + title_id_text(*title_id) + ") is not one MHForever can run.";
+        return result;
+    }
+    const auto describe = [&](const Json &record) {
+        const std::string update = update_state(record);
+        Json out;
+        out["id"] = entry->game;
+        out["title"] = entry->title;
+        out["region"] = region_name(*entry);
+        out["market"] = entry->market;
+        out["discId"] = entry->disc_id;
+        out["version"] = update.empty() ? entry->version : entry->update_version;
+        out["isoPath"] = record["isoPath"];
+        out["verification"] = record["verification"];
+        out["supported"] = std::string(entry->status) != "planned";
+        out["platform"] = entry->platform;
+        return out;
+    };
+    if (is_update) {
+        if (const std::string error = set_game_update(entry->disc_id, file); !error.empty()) {
+            result.error = error;
+            return result;
+        }
+        std::lock_guard lock(mutex_);
+        for (const auto &g : data_["games"].as_array()) {
+            if (g["discId"].as_string() == entry->disc_id) result.game = describe(g);
+        }
+        return result;
+    }
+    if (!image && says_encrypted(std::runtime_error(problem))) {
+        result.error = problem;
         return result;
     }
     // A cartridge is checked against the known dumps when it has their size, then by its executable, which is what the
     // recompiled code was generated from: a trimmed dump, or one another tool decrypted, has another file hash but the
-    // same executable. Either way the runtime reads the files it needs from it in place (no installation step).
+    // same executable, and a copy with the game's update in it has the update's. Either way the runtime reads the files
+    // it needs from it in place (no installation step).
     std::string verification = "unverified";
+    std::string update; // update_state()
     bool size_known = false;
     for (const auto &d : entry->dumps) size_known |= d.size == size;
     if (size_known) {
@@ -2036,50 +2189,121 @@ Launcher::AddResult Launcher::add_cartridge(const fs::path &file, std::uint64_t 
     } else if (progress.report) {
         progress.report("hashing", 1);
     }
-    if (verification != "verified" && entry->dev_executable_sha1 != nullptr && *entry->dev_executable_sha1 != '\0') {
+    if (verification != "verified" && image) {
         try {
-            ctr::CtrImage image{file};
-            const auto code = image.code();
-            Sha1 h;
-            h.update(code.data(), code.size());
-            const auto digest = h.finish();
-            if (code.size() == entry->dev_executable_size && to_hex(digest.data(), digest.size()) == entry->dev_executable_sha1) {
+            const auto code = image->code();
+            if (is_executable(code, entry->dev_executable_size, entry->dev_executable_sha1)) {
                 verification = "verified";
+            } else if (is_executable(code, entry->update_executable_size, entry->update_executable_sha1)) {
+                verification = "verified";
+                update = "included";
+            } else if (*entry->update_title_id != '\0' && image->exheader().remaster_version != 0) {
+                update = "included"; // updated, and changed by somebody else: the update's code is the nearest
             }
-        } catch (const std::exception &e) {
-            if (std::string(e.what()).find("encrypted") != std::string::npos) {
-                result.error = "This cartridge image is encrypted: decrypt it first (GodMode9 on a 3DS: \"Decrypt file\").";
-                return result;
-            }
+        } catch (const std::exception &) {
+            // Not an executable we can read: the copy stays unverified.
         }
     }
-    std::error_code ec;
+    // Now, with the progress in sight; if it cannot be, Play tries again and says why.
+    if (update == "included") (void)prepare_update_code(*entry, progress);
     {
         std::lock_guard lock(mutex_);
         auto &games = data_["games"].array();
+        bool had_update = false;
+        for (const auto &g : games) had_update |= g["discId"].as_string() == entry->disc_id && update_state(g) == "added";
         games.erase(std::remove_if(games.begin(), games.end(),
                                    [&](const Json &g) { return g["discId"].as_string() == entry->disc_id; }),
                     games.end());
+        // The same cartridge added again keeps the update added to it; one that carries it needs no other.
+        if (had_update && update.empty()) update = "added";
+        if (update == "included") fs::remove(update_file(data_dir_, entry->disc_id), ec);
+        if (update.empty()) fs::remove_all(install::game_dir(data_dir_, entry->disc_id) / "code", ec); // an updated copy was here
         Json g;
         g["discId"] = entry->disc_id;
         g["isoPath"] = platform::to_utf8(fs::weakly_canonical(file, ec));
         g["verification"] = verification;
+        if (!update.empty()) g["update"] = update;
+        result.game = describe(g);
         games.insert(games.begin(), g);
         save();
     }
-    Json out;
-    out["id"] = entry->game;
-    out["title"] = entry->title;
-    out["region"] = region_name(*entry);
-    out["market"] = entry->market;
-    out["discId"] = entry->disc_id;
-    out["version"] = entry->version;
-    out["isoPath"] = platform::to_utf8(file);
-    out["verification"] = verification;
-    out["supported"] = std::string(entry->status) != "planned";
-    out["platform"] = entry->platform;
-    result.game = out;
     return result;
+}
+
+std::string Launcher::set_game_update(const std::string &disc_id, const fs::path &file) {
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr || *entry->update_title_id == '\0') return "This game has no update MHForever can use.";
+    std::error_code ec;
+    const fs::path target = update_file(data_dir_, disc_id);
+    const auto state_now = [&]() -> std::optional<std::string> { // mutex_ held
+        for (const auto &g : data_["games"].as_array()) {
+            if (g["discId"].as_string() == disc_id) return update_state(g);
+        }
+        return std::nullopt;
+    };
+    {
+        std::lock_guard lock(mutex_);
+        const auto now = state_now();
+        if (!now) return "This is the update of " + game_name(*entry) + ". Add your copy of the game first, then its update.";
+        if (*now == "included") return "Your copy of " + game_name(*entry) + " already has the update.";
+        if (file.empty() && now->empty()) return {};
+    }
+    const fs::path staged = target.parent_path() / ".update-incoming";
+    if (!file.empty()) {
+        try {
+            ctr::CtrImage image{file};
+            if (!image.is_update()) return "This file is not a game update. Choose the update's .cia, from your own 3DS.";
+            const CatalogEntry *of = entry_of_title(image.program_id(), true);
+            if (of != nullptr && of != entry) return "This is the update of " + game_name(*of) + ", and your copy is " + game_name(*entry) + ".";
+            if (of == nullptr) return "This is the update of another game (" + title_id_text(image.program_id()) + ").";
+            if (!is_executable(image.code(), entry->update_executable_size, entry->update_executable_sha1)) {
+                return "This is not the update " + std::string(entry->update_version) + " MHForever knows: its executable is another one.";
+            }
+        } catch (const std::exception &e) {
+            return says_encrypted(e) ? "This update is encrypted: decrypt it first (GodMode9 on a 3DS: \"Decrypt file\")."
+                                     : "This file is not a game update MHForever can read. Choose the update's .cia, from your own 3DS.";
+        }
+        if (const std::string error = prepare_update_code(*entry); !error.empty()) return error;
+        fs::create_directories(target.parent_path(), ec);
+        fs::copy_file(file, staged, fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            const std::string why = ec.message();
+            fs::remove(staged, ec);
+            return "Could not copy the update: " + why;
+        }
+    }
+    std::lock_guard lock(mutex_);
+    // The game saves in the same place with and without its update, as on the console; a copy of the saves is kept first.
+    const fs::path saves = install::game_saves_dir(saves_dir_, saves_id(disc_id));
+    const fs::path backup = saves / "backups" / backup_stamp();
+    for (const char *part : {"savedata", "extdata"}) {
+        if (!fs::is_directory(saves / part, ec)) continue;
+        fs::create_directories(backup, ec);
+        fs::copy(saves / part, backup / part, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            const std::string why = ec.message();
+            fs::remove(staged, ec);
+            return "Could not back up your saves: " + why;
+        }
+    }
+    if (file.empty()) {
+        fs::remove(target, ec);
+        fs::remove_all(target.parent_path() / "code", ec); // what prepare_update_code() made
+    } else {
+        fs::rename(staged, target, ec);
+        if (ec) {
+            const std::string why = ec.message();
+            fs::remove(staged, ec);
+            return "Could not put the update in place: " + why;
+        }
+    }
+    for (auto &g : data_["games"].array()) {
+        if (g["discId"].as_string() != disc_id) continue;
+        if (file.empty()) g.object().erase("update");
+        else g["update"] = "added";
+    }
+    save();
+    return {};
 }
 
 Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &progress) {
@@ -2104,14 +2328,13 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         result.error = "The file could not be read.";
         return result;
     }
-    if (const auto title_id = cartridge_title_id(iso)) {
+    if (is_3ds_file(iso)) {
 #if defined(__ANDROID__)
-        (void)title_id;
         result.error = "3DS games are not available on Android yet.";
         return result;
 #else
         if (progress.report) progress.report("reading", 0);
-        return add_cartridge(iso, *title_id, size, progress);
+        return add_3ds_game(iso, progress);
 #endif
     }
     if (progress.report) progress.report("reading", 0);
@@ -2242,12 +2465,15 @@ bool Launcher::set_executable(const fs::path &path) {
         if (!is_3ds(e)) continue;
         std::string name = platform::to_utf8(path.filename());
         std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        std::string wanted = code_library_name(e);
-        std::transform(wanted.begin(), wanted.end(), wanted.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (name != wanted) continue;
-        data_["codeLibraries"][e.disc_id] = platform::to_utf8(fs::weakly_canonical(path, ec));
-        save();
-        return true;
+        for (const bool updated : {false, true}) {
+            if (updated && *e.update_title_id == '\0') continue;
+            std::string wanted = code_library_name(e, updated);
+            std::transform(wanted.begin(), wanted.end(), wanted.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (name != wanted) continue;
+            data_["codeLibraries"][updated ? e.update_title_id : e.disc_id] = platform::to_utf8(fs::weakly_canonical(path, ec));
+            save();
+            return true;
+        }
     }
     for (const auto &e : catalog()) {
         if (e.dev_executable_size == 0 || e.dev_executable_size != size) continue;
@@ -2336,8 +2562,17 @@ Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
 }
 
 Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
-    std::lock_guard lock(mutex_);
     LaunchPlan plan;
+    const CatalogEntry *updated = nullptr;
+    {
+        std::lock_guard lock(mutex_);
+        const CatalogEntry *entry = nullptr;
+        const Json *game = chosen_copy(data_, game_id, &entry);
+        if (game != nullptr && is_3ds(*entry) && !update_state(*game).empty()) updated = entry;
+    }
+    if (updated != nullptr) plan.error = prepare_update_code(*updated);
+    if (!plan.error.empty()) return plan;
+    std::lock_guard lock(mutex_);
     const fs::path programs = programs_dir();
     plan.cwd = programs;
     plan.log = programs / "game.log";
@@ -2362,15 +2597,21 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
                      "). Add it again from the Library.";
         return plan;
     }
-    const fs::path exe = find_executable(*entry);
+    const std::string update = is_3ds(*entry) ? update_state(*game) : std::string();
+    const fs::path exe = find_executable(*entry, !update.empty());
     if (exe.empty()) {
-        plan.error = is_3ds(*entry) ? "The game's recompiled code (" + code_library_name(*entry) + ") was not found. Locate it in Settings."
+        plan.error = is_3ds(*entry) ? "The game's recompiled code (" + code_library_name(*entry, !update.empty()) + ") was not found. Locate it in Settings."
                                     : std::string("The decrypted executable was not found (developer build). Locate it in Settings.");
         return plan;
     }
     const Json s = settings_for(data_, entry->disc_id);
     if (is_3ds(*entry)) {
-        plan_3ds_launch(plan, *entry, iso, exe, s);
+        const fs::path update_path = update == "added" ? update_file(data_dir_, entry->disc_id) : fs::path();
+        if (!update_path.empty() && !fs::is_regular_file(update_path, ec)) {
+            plan.error = "The game's update is no longer there. Add it again in Game settings, or remove it.";
+            return plan;
+        }
+        plan_3ds_launch(plan, *entry, iso, exe, update_path, s);
         return plan;
     }
     launched_disc_ = entry->disc_id;
@@ -2549,11 +2790,16 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
 
 // A 3DS game: the runtime with the cartridge, the title's code and its own folder in the saves (save data, extra data,
 // texture packs under textures/<title id>). The PSP games' controls, audio and enhancement settings do not apply.
-void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const fs::path &image, const fs::path &code, const Json &s) {
+void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const fs::path &image, const fs::path &code, const fs::path &update,
+                               const Json &s) {
     launched_disc_ = entry.disc_id;
     const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
     const fs::path data = install::game_saves_dir(saves_dir_, saves_id(entry.disc_id));
     plan.args = {platform::to_utf8(image), "--code", platform::to_utf8(code), "--data", platform::to_utf8(data), "--scale", num("scale")};
+    if (!update.empty()) {
+        plan.args.push_back("--update");
+        plan.args.push_back(platform::to_utf8(update));
+    }
     const std::string layout = s["screenLayout"].is_string() ? s["screenLayout"].as_string() : "top-corner";
     plan.args.push_back("--layout");
     plan.args.push_back(layout);

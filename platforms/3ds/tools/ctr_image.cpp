@@ -16,6 +16,8 @@ constexpr std::uint32_t kRomFsLevel3HeaderSize = 0x28;
 constexpr std::uint32_t kNoEntry = 0xFFFFFFFF;
 constexpr std::uint8_t kNoCrypto = 0x04; // NCCH flags[7]
 constexpr int kMaxDepth = 32;
+constexpr std::uint32_t kCiaHeaderSize = 0x2020; // the size a .cia gives first, of its own header
+constexpr std::uint64_t kCiaAlignment = 64;
 
 std::uint16_t read_le16(const std::uint8_t* p) {
     return static_cast<std::uint16_t>(p[0] | (p[1] << 8));
@@ -128,10 +130,16 @@ CtrImage::CtrImage(const std::filesystem::path& path) : file_(path, std::ios::bi
         cartridge_ = true;
         ncch = static_cast<std::uint64_t>(read_le32(first.data() + 0x120)) * kMediaUnit; // partition 0, the game
     } else if (std::memcmp(first.data() + 0x100, "NCCH", 4) != 0) {
-        throw std::runtime_error("not a 3DS cartridge image or title (no NCSD or NCCH header)");
+        if (read_le32(first.data()) != kCiaHeaderSize || read_le32(first.data() + 4) != 0) {
+            throw std::runtime_error("not a 3DS cartridge image or title (no NCSD, NCCH or CIA header)");
+        }
+        ncch = cia_content(first);
     }
     const auto header = ncch == 0 ? first : read_bytes(ncch, kNcchHeaderSize);
     if (std::memcmp(header.data() + 0x100, "NCCH", 4) != 0) {
+        if (!cartridge_) {
+            throw std::runtime_error("the .cia is encrypted; it has to be decrypted first");
+        }
         throw std::runtime_error("the game partition has no NCCH header");
     }
     if ((header[0x18F] & kNoCrypto) == 0) {
@@ -164,6 +172,19 @@ CtrImage::CtrImage(const std::filesystem::path& path) : file_(path, std::ios::bi
 
     read_exefs(ncch, header);
     read_romfs(ncch, header);
+}
+
+// Where a .cia's first content, the title itself, starts: after the header, the certificates, the ticket and the title
+// metadata, each on a 64-byte boundary. Its contents follow one another in the metadata's order, the title's own first.
+std::uint64_t CtrImage::cia_content(const std::vector<std::uint8_t>& start) {
+    std::uint64_t at = align_up(kCiaHeaderSize, kCiaAlignment);
+    for (const std::uint32_t size : {read_le32(start.data() + 0x08), read_le32(start.data() + 0x0C), read_le32(start.data() + 0x10)}) {
+        at = align_up(at + size, kCiaAlignment);
+    }
+    if (at > image_size_ || image_size_ - at < kNcchHeaderSize) {
+        throw std::runtime_error("the .cia is cut short");
+    }
+    return at;
 }
 
 void CtrImage::read_exefs(std::uint64_t ncch, const std::vector<std::uint8_t>& header) {
