@@ -232,6 +232,7 @@ function RoomCard({ state, onOnlineSettings, onRoom, onCopy, onSelectCopy, onAdd
         </>
       )}
       {server && !joining && game?.id === 'mhf1' && text('In Freedom, talk to the village elder to unlock the Online Gathering Hall. Join the same quest party to see each other’s hunters.')}
+      {server && !joining && game?.id === 'mhf2' && text('In Freedom 2, talk to the village chief to unlock the Online Gathering Hall.')}
       {server && !joining && game?.id === 'mhfu' && text('Freedom Unite and Portable 2nd G use different hall names. Players using FUComplete should choose the same edition.')}
       {room && server && !joining && <button className="ghost mid" onClick={() => setJoining(true)}>Join another room</button>}
       {server && !joining && <button className="ghost mid" onClick={onOnlineSettings}>Connection settings</button>}

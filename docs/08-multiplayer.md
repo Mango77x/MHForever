@@ -3,8 +3,8 @@
 Freedom Unite plays online since 0.6.0 (experimental): players pick one of the PSP community's ad hoc servers in the
 launcher and meet in the game's own Gathering Hall, with other copies of MHForever and with PPSSPP players, and go on
 quests together. Private rooms (a code that gives friends halls of their own) and friends (added by code, who is
-online, invites, joining) came in 0.8.0 (`14-rooms-and-friends.md`). Freedom (and Freedom DX) plays online too, the same
-way (§1.4).
+online, invites, joining) came in 0.8.0 (`14-rooms-and-friends.md`). Freedom (and Freedom DX), Freedom 2 and Portable 3rd
+play online too, the same way (§1.4 to §1.6).
 
 The runtime side, call by call, is in `05-runtime-hle.md` §5i; the launcher's screens are in `07-launcher-ux.md`.
 
@@ -94,6 +94,20 @@ release. What differs:
 - **Quests:** PTP streams on port 20001 and up, as Freedom Unite's, plus PDP datagrams on the quest's own port.
 - The village's Online Gathering Hall opens after the first talk with the village elder.
 
+### 1.5 What Freedom 2 does on the network [measured 2026-12-17, European and North American releases]
+
+- **Halls:** `MHP2Q0` or `MHP2A0` and two digits, as Freedom Unite's, but the servers count the two as different games
+  (they crosslink `ULES00851`, `ULUS10266` and `ULJM05156`), so Freedom 2 and Freedom Unite players do not meet.
+- **Gathering Hall:** PDP on port 10000; hunters see each other in the hall, and the posted quest shows on the board.
+- The Online Gathering Hall opens after the first talk with the village chief, the old lady by the fire.
+
+### 1.6 What Portable 3rd does on the network [measured 2026-12-17, Japanese release and English patch]
+
+- **Halls:** `MHP3Q0` or `MHP3A0` and two digits. The English patch changes neither the names nor the traffic, so it meets
+  the original release.
+- **Gathering Hall:** PDP on port 10000, datagrams of 40, 98 and 326 bytes; hunters see each other in the hall.
+- **Quests:** PTP streams, with a 10-byte message every frame.
+
 ## 2. Servers
 
 - **The list.** Settings → Online offers Offline, five servers from PPSSPP's published list
@@ -146,6 +160,10 @@ sending newer commands. A lost control session still reports a disconnect to the
 | Two versions of MHForever | Compatible | Nothing of MHForever's own is on the wire: the traffic is the game's and the protocol aemu's |
 | Freedom, EU ↔ NA ↔ JP, Freedom DX included | Works: hall and quests (one of each in a quest of three, 2026-11-24) | Same hall names, crosslinked product codes. Freedom DX and the plain release meet; play with the same edition, since its options change the game |
 | Freedom ↔ Freedom Unite | Do not meet | Two games: the servers do not crosslink them, and their halls differ |
+| Freedom 2, EU ↔ NA | Works: hall, and a quest to its rewards (2026-12-17) | Same hall names, crosslinked product codes |
+| Freedom 2 ↔ Freedom or Freedom Unite | Do not meet | Different games for the servers |
+| Portable 3rd, Japanese ↔ English patch | Meet in the same halls (2026-12-17) | One product code (`ULJM05800`) and the same hall names |
+| Freedom 2 or Portable 3rd ↔ PPSSPP | Expected to work, not tested | Same protocol and port offset as Freedom Unite's |
 | Freedom ↔ PPSSPP | Expected to work, not tested | Same protocol and port offset as Freedom Unite's |
 
 Why real PSPs of different regions never met in 2009–2011 (players' reports): a PSP's ad hoc network name contains the
@@ -182,7 +200,7 @@ showing anyone's IP address to friends. Details: `14-rooms-and-friends.md` §4.
   when that cuts nobody off (`14-rooms-and-friends.md` §3.4). A notice says when friends come into the player's room.
 
 ### 4.5 Privacy
-- Settings → Online → “Share my server and room with friends” controls automatic location sharing for both games.
+- Settings → Online → “Share my server and room with friends” controls automatic location sharing for every game.
   Turning it off sends empty server and room fields in new presence updates. Friends still see the game being played.
   Explicit invitations still carry the destination. Previously shared codes remain usable; create a new room to change codes.
 - The ad hoc server sees the player's IP address, nickname, product code and when they play; its status page shows the
@@ -247,13 +265,19 @@ datagrams were sent and read; `=2` also dumps the start of every datagram. `BUIL
 | 2026-11-24 | Freedom: two copies (EU) on a local server and on socom.cc (through the internet, in a private room): hall, quest posted, joined from the board, completed with its rewards, back in the hall | works at 30 fps |
 | 2026-11-24 | Freedom: three players, one of each release (EU, NA, JP), and one on Freedom DX; one player's program closed in the middle of a quest | they meet and play; the others go on and the game drops the one who left |
 | 2026-11-24 | Freedom: a private room (two with a code, one without) | the two meet in their own hall, the third is alone in the public one |
+| 2026-12-17 | Portable 3rd: two copies (English patch) on a local server: hall, quest posted, joined from the board, completed with its rewards, back in the hall | works at 30 fps |
+| 2026-12-17 | Portable 3rd: a private room with a Japanese and an English copy, and a third player without the code | the two meet in their own hall, the third is alone in the public one |
+| 2026-12-17 | Freedom 2: EU and NA in a private room on a local server: the same quest steps | works at 30 fps |
+| 2026-12-17 | Windows with Linux (WSL), in a private room on a local server: Portable 3rd in the hall, Freedom 2 (EU with NA) in the hall and in a quest | works at 30 fps |
 
 ## 7. Open work
 
 - **Freedom online, still to check:** four players, a large monster hunted to the end, PPSSPP and real PSPs, Freedom DX's
   North American and Japanese copies, and players on different networks.
+- **Freedom 2 and Portable 3rd online, still to check:** three and four players, a large monster hunted to the end, PPSSPP
+  and real PSPs, and players on different networks.
 - **Measurements still to make:** EU with NA; three and four players (the PTP backlog of 3, the relay's limits); players
-  on different networks, mobile data included; Linux; a real PSP.
+  on different networks, mobile data included; Android; a real PSP.
 - **Fuzzing** the ad hoc entry points and the control library's parser (§4.6).
 - **PPSSPP and the server operators:** write to them about MHForever on their servers (drafts kept outside the
   repository); required before the launcher reads PPSSPP's list itself.
