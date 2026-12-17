@@ -89,6 +89,15 @@ export function setNavigationPaused(value: boolean) {
   paused = value;
 }
 
+// A pad is read whatever window the player is in, unlike the keyboard: while they play, it must only reach the game. So
+// the launcher leaves the pad alone from when a game opens until it closes or the player comes back to this window, and
+// while they are in any other window. Told by events: document.hasFocus() can say yes with another window in front.
+let away = false;
+
+export function setGameOpen(value: boolean) {
+  away = value;
+}
+
 export function startNavigation(onPadUsed: (used: boolean) => void) {
   if (started) return;
   started = true;
@@ -107,21 +116,25 @@ export function startNavigation(onPadUsed: (used: boolean) => void) {
     move(map[e.key]);
   });
   window.addEventListener('mousemove', () => onPadUsed(false), { passive: true });
+  window.addEventListener('blur', () => { away = true; });
+  for (const here of ['focus', 'pointerdown', 'keydown']) window.addEventListener(here, () => { away = false; }, true);
 
   // Edge-triggered buttons with key repeat for directions (first repeat after 380 ms, then every 110 ms).
   const held = new Map<string, number>();
+  // A button pressed while the pad is not the launcher's (or while a key is recorded) does nothing here until let go: the
+  // press that quits the game must not choose something in the launcher that comes back.
+  let ours = false;
+  let last = 0;
   const press = (key: string, pressed: boolean, now: number, action: () => void, repeat: boolean) => {
     if (!pressed) { held.delete(key); return; }
+    if (!ours) { held.set(key, Infinity); return; }
     const since = held.get(key);
     if (since === undefined) { held.set(key, now); action(); onPadUsed(true); return; }
     if (repeat && now - since > 380) { held.set(key, now - 380 + 110); action(); }
   };
   const loop = (now: number) => {
-    if (paused) {
-      held.clear();
-      requestAnimationFrame(loop);
-      return;
-    }
+    ours = !paused && !away && now - last < 250; // a hidden window gets no frames: the first one only looks
+    last = now;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const pad of pads) {
       if (!pad || !pad.connected) continue;
