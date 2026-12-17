@@ -29,7 +29,7 @@ constexpr const char *kBoolSettings[] = {"fullscreen", "smoothTextures", "smaa",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork"};
 constexpr const char *kNumberSettings[] = {"scale", "fps", "hudSize", "musicVolume", "sfxVolume",
                                            "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
-                                           "shadowQuality", "shadowDarkness"};
+                                           "shadowQuality", "shadowDarkness", "renderScale"};
 
 bool is_launcher_only_setting(const std::string &name) {
     return name == "useCustomArt" || name == "showGameIcon" || name == "autoFetchArtwork" || name == "steamGridDbApiKey";
@@ -47,7 +47,8 @@ void usage() {
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
                  "        textureFilter: auto, linear or nearest\n"
                  "        scale 1-10, fps 30-180, hudSize 50-100, musicVolume 0-100, sfxVolume 0-100,\n"
-                 "        anisotropy 1 (off), 2, 4, 8 or 16 (texture packs), shadowQuality 0-2, shadowDarkness 0-100\n"
+                 "        anisotropy 1 (off), 2, 4, 8 or 16 (texture packs), shadowQuality 0-2, shadowDarkness 0-100,\n"
+                 "        renderScale 1-8, or 0 to match the display (4 Ultimate; scale is its window's size)\n"
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"
                  "  --texture-pack <folder> | on | off [--disc <id>]\n"
                  "                                                a copy's texture pack (PPSSPP format), used where it is\n"
