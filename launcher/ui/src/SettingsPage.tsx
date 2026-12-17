@@ -894,7 +894,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
         </div>
         <div className="srow">
-          <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens between the village, the house, the farm and the offline hall. Europe only.</span></div>
+          <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall, the Training School and solo quests. Europe only.</span></div>
           <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
         </div>
         <div className="srow">
