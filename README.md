@@ -62,8 +62,8 @@ If you enjoy the project and would like to support its continued development, yo
   cameras, hold to gather, gathering indicators, a sharpness gauge, the hunting horn's songs, a fast supply box, true weapon
   values and more.
 - **Game wiki** (Freedom Unite): items, weapons, armor, monsters, drops and quests, read from your own copy.
-- **Online play** (Freedom Unite and Freedom) on the PSP ad hoc servers PPSSPP uses, with other copies of MHForever and
-  PPSSPP players, plus private rooms with a code and friends added by code.
+- **Online play** in every PSP game (Freedom, Freedom 2, Freedom Unite and Portable 3rd) on the PSP ad hoc servers PPSSPP
+  uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code and friends added by code.
 - **Controllers** work out of the box (tested with a PS5 DualSense); keyboard and mouse too. Buttons can be changed in the
   launcher or the in-game menu (Esc).
 - **Windows and Linux** (64-bit), Steam Deck included: the Linux archive carries WebKitGTK, so the launcher opens on

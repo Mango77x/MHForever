@@ -72,4 +72,5 @@ On Windows, in a window, with both images:
 
 On Linux (WSL), both images load the save and walk through the village, and the tests pass. On Android (the x86_64
 emulator), the English image is added in the app, loads the save and plays in the village and in a quest at 28 to 30 fps;
-leaving the app and coming back keeps the game. Not tried yet: a real phone, large monsters and online play.
+leaving the app and coming back keeps the game. Not tried yet: a real phone and large monsters.
+Online play: `08-multiplayer.md` §1.6.

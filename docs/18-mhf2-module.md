@@ -63,4 +63,4 @@ Both releases, in a window at 30 fps: the boot (the European one's language scre
 character creation (the name from the on-screen keyboard; the game also looks for a Freedom save to transfer), the
 first save, and the village, where the hunter moves; a saved game loads. The launcher adds both copies (the installer
 prepares their executables) and starts the game. The maintainer has played it since, with
-nothing to report.
+nothing to report. Online play: `08-multiplayer.md` §1.5.

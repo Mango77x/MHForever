@@ -313,7 +313,7 @@ int main(int argc, char **argv) {
     if (!options.adhoc_server.empty()) options.adhoc_product_code = disc_product_code(options.disc_image);
     // The halls' names start with this in every release (docs/14-rooms-and-friends.md section 1). Any other prefix the
     // game uses is learnt when it joins a hall.
-    options.adhoc_hall_prefixes = {"MHPSP0"};
+    options.adhoc_hall_prefixes = {"MHP2Q0", "MHP2A0"};
     try {
         Runtime runtime{options};
         runtime.load_elf(exe);

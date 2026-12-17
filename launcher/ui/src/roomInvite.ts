@@ -6,15 +6,19 @@ import { serverPorts } from './servers.ts';
 const editions = {
   Freedom: { name: 'Freedom', halls: 'freedom' },
   'Freedom-DX': { name: 'Freedom DX', halls: 'freedom' },
+  'Freedom-2': { name: 'Freedom 2', halls: 'freedom-2' },
   'Freedom-Unite': { name: 'Freedom Unite (EU / NA)', halls: 'unite' },
   'Portable-2nd-G': { name: 'Portable 2nd G', halls: 'second-g' },
   FUComplete: { name: 'FUComplete', halls: 'second-g' },
+  'Portable-3rd': { name: 'Portable 3rd', halls: 'third' }, // the English patch changes no quest: one edition
 } as const;
 
 export type Edition = keyof typeof editions;
 
 export function copyEdition(game?: Pick<Game, 'id' | 'discId'>): Edition | undefined {
   if (game?.id === 'mhf1') return game.discId.includes('-FDX') ? 'Freedom-DX' : 'Freedom';
+  if (game?.id === 'mhf2') return 'Freedom-2';
+  if (game?.id === 'mhp3') return 'Portable-3rd';
   if (game?.id !== 'mhfu') return undefined;
   if (game.discId === 'ULJM05500-FUC') return 'FUComplete';
   return game.discId === 'ULJM05500' ? 'Portable-2nd-G' : 'Freedom-Unite';

@@ -8,13 +8,16 @@ test('all supported copies can share their edition in a clipboard invite', () =>
   const releases = {
     Freedom: ['ULES00318', 'ULUS10084', 'ULJM05066'],
     'Freedom-DX': ['ULES00318-FDX', 'ULUS10084-FDX', 'ULJM05066-FDX', 'ULJM05066-FDX-EN'],
+    'Freedom-2': ['ULES00851', 'ULUS10266'],
     'Freedom-Unite': ['ULES01213', 'ULUS10391'],
     'Portable-2nd-G': ['ULJM05500'],
     FUComplete: ['ULJM05500-FUC'],
+    'Portable-3rd': ['ULJM05800'],
   };
+  const games: Record<string, string> = { Freedom: 'mhf1', 'Freedom-DX': 'mhf1', 'Freedom-2': 'mhf2', 'Portable-3rd': 'mhp3' };
   for (const [expected, discs] of Object.entries(releases)) {
     for (const discId of discs) {
-      const id = ['Freedom', 'Freedom-DX'].includes(expected) ? 'mhf1' : 'mhfu';
+      const id = games[expected] ?? 'mhfu';
       const edition = copyEdition({ id, discId });
       assert.equal(edition, expected);
       const server = 'lan.local:65534', room = 'K7QF29XM';
@@ -28,6 +31,8 @@ test('halls depend on the game and region, while patched editions can share hall
   assert.ok(sharesHalls('Portable-2nd-G', 'FUComplete'));
   assert.ok(!sharesHalls('Freedom-Unite', 'Freedom'));
   assert.ok(!sharesHalls('Freedom-Unite', 'Portable-2nd-G'));
+  assert.ok(!sharesHalls('Freedom-2', 'Freedom-Unite'));
+  assert.ok(!sharesHalls('Portable-3rd', 'Portable-2nd-G'));
   assert.ok(!sharesHalls('Freedom-Unite', undefined));
 });
 
