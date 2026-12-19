@@ -165,6 +165,7 @@ public:
         std::vector<std::string> args;
         std::filesystem::path cwd;
         std::filesystem::path log;
+        std::vector<std::pair<std::string, std::string>> env; // added to its environment: secrets, never in `args`
         std::string error;
     };
     LaunchPlan plan_launch(const std::string &game_id);
@@ -266,6 +267,18 @@ public:
     // The disc id of the player's copy of `game_id` (empty when there is none).
     std::string disc_id_for(const std::string &game_id);
 
+    // RetroAchievements, casual mode (docs/21-retroachievements.md). The player signs in once with their password, which
+    // goes to RetroAchievements and is never kept: the launcher keeps the user name and the login token (sealed for the
+    // user on Windows), never shows the token to the UI, and gives it to the game in its environment when achievements
+    // are on. These go to the network: call them off the UI's thread. {ok, error} (and {refused} for a wrong password).
+    Json ra_sign_in(const std::string &user, const std::string &password);
+    void ra_sign_out();
+    void ra_set_enabled(bool on);
+    // The achievements of the copy `disc_id`, with the player's unlocks: {ok, title, iconUrl, unlocked, total, points,
+    // pointsTotal, achievements: [{id, title, description, points, badgeUrl, unlocked, rarity}]} or {ok: false, error,
+    // unknownCopy}. Also refreshes the account's points.
+    Json ra_game(const std::string &disc_id);
+
 private:
     LaunchPlan plan_launch_files(const std::string &game_id); // plan_wiki(): the program, the copy, its executable
     void load();
@@ -285,6 +298,7 @@ private:
     std::string prepare_update_code(const CatalogEntry &entry, const Progress &progress = {});
     const CatalogEntry *entry_for(const std::string &disc_id) const;
     std::string nostr_key() const;
+    std::string ra_token() const; // mutex_ held: the saved token, unsealed (empty when signed out)
 
     std::filesystem::path base_;
     std::filesystem::path library_dir_; // set_library_dir()

@@ -47,6 +47,12 @@ std::string base_user_agent(std::string_view version);
 // they are on the disc (rcheevos' rc_hash, "Game Identification" in RetroAchievements' developer docs). Lowercase hex.
 std::string psp_disc_hash(const std::vector<std::uint8_t> &param_sfo, const std::vector<std::uint8_t> &eboot);
 
+#if defined(__ANDROID__)
+// Android: how the HTTPS requests get the JNI environment of their thread. The games have SDL's
+// (SDL_GetAndroidJNIEnv, found at run time); the launcher, which has no SDL, gives its own.
+void set_android_jni(std::function<void *()> env_of_this_thread);
+#endif
+
 // rcheevos' console ids that the programs use.
 inline constexpr std::uint32_t kConsolePsp = 41;
 

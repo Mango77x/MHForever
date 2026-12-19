@@ -611,6 +611,42 @@ void on_probe_server(const char *id, const Json &args) {
     }).detach();
 }
 
+// RetroAchievements: [user, password] -> {ok, error, refused}, then a state event. The password goes to
+// RetroAchievements and is dropped here.
+void on_ra_sign_in(const char *id, const Json &args) {
+    const auto &a = args.as_array();
+    std::string user = a.size() > 0 ? a[0].as_string() : std::string();
+    std::string password = a.size() > 1 ? a[1].as_string() : std::string();
+    std::thread([call = std::string(id), user = std::move(user), password = std::move(password)]() mutable {
+        Json r = g_app.launcher->ra_sign_in(user, password);
+        std::fill(password.begin(), password.end(), '\0');
+        g_app.host.answer(call, r.dump());
+        g_app.emit_state();
+    }).detach();
+}
+
+void on_ra_sign_out(const char *id, const Json &) {
+    g_app.launcher->ra_sign_out();
+    reply(id, g_app.launcher->state());
+    g_app.emit_state();
+}
+
+void on_ra_set_enabled(const char *id, const Json &args) {
+    if (!args.as_array().empty()) g_app.launcher->ra_set_enabled(args.as_array()[0].as_bool(true));
+    reply(id, g_app.launcher->state());
+    g_app.emit_state();
+}
+
+// [discId] -> Launcher::ra_game, then a state event (the account's points).
+void on_ra_game(const char *id, const Json &args) {
+    const std::string disc = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
+    std::thread([call = std::string(id), disc] {
+        const Json r = g_app.launcher->ra_game(disc);
+        g_app.host.answer(call, r.dump());
+        g_app.emit_state();
+    }).detach();
+}
+
 void on_set_friends(const char *id, const Json &args) {
     const auto &a = args.as_array();
     if (a.size() >= 2) g_app.launcher->set_friends(a[0], a[1]);
@@ -778,7 +814,7 @@ void on_play(const char *id, const Json &args) {
         if (!plan.error.empty()) return fail(plan.error);
         std::this_thread::sleep_for(std::chrono::milliseconds(350)); // let the step animate
         std::string error;
-        auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error);
+        auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error, plan.env);
         if (!process) return fail(error);
         phase("starting");
         const auto started = std::chrono::steady_clock::now();
@@ -864,6 +900,10 @@ const std::vector<Binding> &bindings() {
         {"mhf_setFriends", on_set_friends},
         {"mhf_setGameFriends", on_set_game_friends},
         {"mhf_probeServer", on_probe_server},
+        {"mhf_raSignIn", on_ra_sign_in},
+        {"mhf_raSignOut", on_ra_sign_out},
+        {"mhf_raSetEnabled", on_ra_set_enabled},
+        {"mhf_raGame", on_ra_game},
         {"mhf_getWiki", on_get_wiki},
         {"mhf_rebuildWiki", on_rebuild_wiki},
     };

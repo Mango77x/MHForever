@@ -2,6 +2,7 @@
 // the desktop's window and hands the page's calls to the same functions (app.cpp) through JNI. The page's calls and
 // the work dispatched to "the window" run on one thread of their own, as they run on the window's thread on the desktop.
 
+#include "achievements/achievements.hpp"
 #include "app.hpp"
 #include "launcher.hpp"
 #include "platform.hpp"
@@ -288,15 +289,19 @@ void install_hooks() {
         e->DeleteLocalRef(t);
         return ok;
     };
-    hooks.start_library = [](const fs::path &library, const std::vector<std::string> &args, const fs::path &cwd,
+    hooks.start_library = [](const fs::path &library, const std::vector<std::string> &args,
+                             const std::vector<std::pair<std::string, std::string>> &environment, const fs::path &cwd,
                              const fs::path &log, const fs::path &status, bool windowless, std::string &error) {
         JNIEnv *e = env();
         jstring l = jstr(e, platform::to_utf8(library));
         jobjectArray a = jstrings(e, args);
+        std::vector<std::string> pairs;
+        for (const auto &[name, value] : environment) pairs.push_back(name + "=" + value);
+        jobjectArray v = jstrings(e, pairs);
         jstring c = jstr(e, platform::to_utf8(cwd));
         jstring g = jstr(e, platform::to_utf8(log));
         jstring s = jstr(e, platform::to_utf8(status));
-        auto *failure = static_cast<jstring>(e->CallObjectMethod(g_bridge, g_start_library, l, a, c, g, s, windowless));
+        auto *failure = static_cast<jstring>(e->CallObjectMethod(g_bridge, g_start_library, l, a, v, c, g, s, windowless));
         if (e->ExceptionCheck()) {
             e->ExceptionDescribe();
             e->ExceptionClear();
@@ -305,8 +310,8 @@ void install_hooks() {
             error = utf8(e, failure);
             e->DeleteLocalRef(failure);
         }
-        for (jobject o : {static_cast<jobject>(l), static_cast<jobject>(a), static_cast<jobject>(c), static_cast<jobject>(g),
-                          static_cast<jobject>(s)}) {
+        for (jobject o : {static_cast<jobject>(l), static_cast<jobject>(a), static_cast<jobject>(v), static_cast<jobject>(c),
+                          static_cast<jobject>(g), static_cast<jobject>(s)}) {
             e->DeleteLocalRef(o);
         }
         return error.empty();
@@ -328,6 +333,8 @@ extern "C" {
 
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
     g_vm = vm;
+    // RetroAchievements' requests (the sign-in) run on threads of their own: env() attaches them.
+    mhf::achievements::set_android_jni([] { return static_cast<void *>(env()); });
     return JNI_VERSION_1_6;
 }
 
@@ -344,7 +351,8 @@ JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_NativeLauncher_star
     g_save_file = e->GetMethodID(c, "saveFile", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     g_copy_text = e->GetMethodID(c, "copyText", "(Ljava/lang/String;)Z");
     g_start_library = e->GetMethodID(c, "startLibrary",
-                                     "(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)"
+                                     "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+                                     "Ljava/lang/String;Z)"
                                      "Ljava/lang/String;");
     g_finish = e->GetMethodID(c, "finish", "()V");
     g_finish_save = e->GetMethodID(c, "finishSave", "(Ljava/lang/String;)Z");

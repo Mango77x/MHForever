@@ -10,6 +10,7 @@
 #include "install/data_dir.hpp"
 #include "install/installer.hpp"
 #include "overlay/song_panel.hpp"
+#include "achievements/account.hpp"
 #include "iso9660.hpp"
 #include "param_sfo.hpp"
 #include "platform.hpp"
@@ -1403,6 +1404,195 @@ std::string Launcher::prepare_update_code(const CatalogEntry &entry, const Progr
     return "The updated game could not be prepared: " + error + (files ? ". Download MHForever again and replace its files." : ".");
 }
 
+namespace {
+
+// RetroAchievements' server: retroachievements.org, or MHF_RA_HOST for local checks (the game gets it too: the
+// environment it starts with is the launcher's).
+std::string ra_host() {
+#if defined(_WIN32)
+    char *v = nullptr;
+    std::size_t n = 0;
+    std::string out;
+    if (_dupenv_s(&v, &n, "MHF_RA_HOST") == 0 && v) {
+        out = v;
+        std::free(v);
+    }
+    return out;
+#else
+    const char *v = std::getenv("MHF_RA_HOST");
+    return v ? v : "";
+#endif
+}
+
+const mhf::achievements::HttpTransport &ra_http() {
+    static const mhf::achievements::HttpTransport http =
+        mhf::achievements::system_transport(mhf::achievements::launcher_user_agent(MHF_VERSION_STRING));
+    return http;
+}
+
+// The games whose programs sign in to RetroAchievements (docs/21-retroachievements.md). Which copies have a set is
+// RetroAchievements' to say, by the copy's hash.
+bool ra_supported(const CatalogEntry &e) { return std::string_view(e.game) == "mhfu"; }
+
+// "sealed:<base64>" where the system can seal it for the user (Windows), else "plain:<token>".
+std::string seal_token(const std::string &token) {
+    if (const auto sealed = platform::seal_secret(std::vector<std::uint8_t>(token.begin(), token.end()))) {
+        return "sealed:" + base64_encode(*sealed);
+    }
+    return "plain:" + token;
+}
+
+std::string unseal_token(const std::string &stored) {
+    if (stored.rfind("plain:", 0) == 0) return stored.substr(6);
+    if (stored.rfind("sealed:", 0) == 0) {
+        const auto bytes = base64_decode(std::string_view(stored).substr(7));
+        if (!bytes) return {};
+        const auto plain = platform::unseal_secret(*bytes);
+        return plain ? std::string(plain->begin(), plain->end()) : std::string();
+    }
+    return {};
+}
+
+// The RetroAchievements hash of a PSP disc image (MD5 of PARAM.SFO and the encrypted EBOOT.BIN), empty when it cannot
+// be read.
+std::string psp_ra_hash(const fs::path &iso_path) {
+    try {
+        mhf::psp::IsoImage iso(iso_path);
+        const auto sfo = iso.find("/PSP_GAME/PARAM.SFO");
+        const auto eboot = iso.find("/PSP_GAME/SYSDIR/EBOOT.BIN");
+        if (!sfo || !eboot) return {};
+        return mhf::achievements::psp_disc_hash(iso.read_file(*sfo, 0, sfo->size), iso.read_file(*eboot, 0, eboot->size));
+    } catch (const std::exception &) {
+        return {};
+    }
+}
+
+} // namespace
+
+std::string Launcher::ra_token() const {
+    const Json &ra = std::as_const(data_)["retroAchievements"];
+    return ra.is_object() ? unseal_token(ra["token"].as_string()) : std::string();
+}
+
+Json Launcher::ra_sign_in(const std::string &user, const std::string &password) {
+    Json r;
+    const auto result = mhf::achievements::sign_in(ra_http(), ra_host(), user, password, {});
+    r["ok"] = result.ok;
+    if (!result.ok) {
+        r["error"] = result.error;
+        r["refused"] = result.refused;
+        return r;
+    }
+    std::lock_guard lock(mutex_);
+    Json ra;
+    ra["user"] = result.account.user;
+    ra["displayName"] = result.account.display_name;
+    ra["avatarUrl"] = result.account.avatar_url;
+    ra["points"] = static_cast<double>(result.account.points);
+    ra["token"] = seal_token(result.account.token);
+    const Json &before = std::as_const(data_)["retroAchievements"];
+    ra["enabled"] = before.is_object() ? before["enabled"].as_bool(true) : true;
+    data_["retroAchievements"] = ra;
+    save();
+    return r;
+}
+
+void Launcher::ra_sign_out() {
+    std::lock_guard lock(mutex_);
+    data_.object().erase("retroAchievements");
+    save();
+}
+
+void Launcher::ra_set_enabled(bool on) {
+    std::lock_guard lock(mutex_);
+    if (!std::as_const(data_)["retroAchievements"].is_object()) return;
+    data_["retroAchievements"]["enabled"] = on;
+    save();
+}
+
+Json Launcher::ra_game(const std::string &disc_id) {
+    Json r;
+    r["ok"] = false;
+    mhf::achievements::Account account;
+    fs::path iso;
+    std::string hash;
+    {
+        std::lock_guard lock(mutex_);
+        const Json &ra = std::as_const(data_)["retroAchievements"];
+        account.user = ra["user"].as_string();
+        account.token = ra_token();
+        for (const auto &g : data_["games"].as_array()) {
+            if (g["discId"].as_string() != disc_id) continue;
+            iso = platform::from_utf8(g["isoPath"].as_string());
+            hash = g["raHash"].as_string();
+        }
+        const CatalogEntry *entry = entry_for(disc_id);
+        if (entry == nullptr || !ra_supported(*entry)) {
+            r["error"] = "This game has no RetroAchievements support yet.";
+            return r;
+        }
+    }
+    if (account.user.empty() || account.token.empty()) {
+        r["error"] = "Sign in to RetroAchievements in Settings.";
+        return r;
+    }
+    if (hash.empty()) {
+        hash = psp_ra_hash(iso);
+        if (hash.empty()) {
+            r["error"] = "Your copy could not be read. Add it again from the Library.";
+            return r;
+        }
+        std::lock_guard lock(mutex_);
+        for (auto &g : data_["games"].array()) {
+            if (g["discId"].as_string() == disc_id) g["raHash"] = hash;
+        }
+        save();
+    }
+    const auto game = mhf::achievements::game_achievements(ra_http(), ra_host(), account, hash);
+    if (!game.ok) {
+        r["error"] = game.error;
+        r["unknownCopy"] = game.unknown_copy;
+        return r;
+    }
+    r["ok"] = true;
+    r["title"] = game.title;
+    r["iconUrl"] = game.icon_url;
+    Json list(Json::Array{});
+    double unlocked = 0, points = 0, points_total = 0;
+    for (const auto &a : game.achievements) {
+        Json e;
+        e["id"] = static_cast<double>(a.id);
+        e["title"] = a.title;
+        e["description"] = a.description;
+        e["points"] = static_cast<double>(a.points);
+        e["badgeUrl"] = a.unlocked ? a.badge_url : a.badge_locked_url;
+        e["unlocked"] = a.unlocked;
+        e["rarity"] = static_cast<double>(a.rarity);
+        list.array().push_back(std::move(e));
+        points_total += a.points;
+        if (a.unlocked) {
+            ++unlocked;
+            points += a.points;
+        }
+    }
+    r["achievements"] = list;
+    r["unlocked"] = unlocked;
+    r["total"] = static_cast<double>(game.achievements.size());
+    r["points"] = points;
+    r["pointsTotal"] = points_total;
+    // The account's points may have changed while the player played: a token check brings them.
+    const auto check = mhf::achievements::sign_in(ra_http(), ra_host(), account.user, {}, account.token);
+    if (check.ok) {
+        std::lock_guard lock(mutex_);
+        if (std::as_const(data_)["retroAchievements"].is_object()) {
+            data_["retroAchievements"]["points"] = static_cast<double>(check.account.points);
+            data_["retroAchievements"]["avatarUrl"] = check.account.avatar_url;
+            save();
+        }
+    }
+    return r;
+}
+
 Json Launcher::state() {
     std::lock_guard lock(mutex_);
     Json s;
@@ -1416,6 +1606,18 @@ Json Launcher::state() {
 #endif
     s["pseudonym"] = data_["pseudonym"];
     s["nostrKey"] = nostr_key();
+    {
+        // Never the token.
+        const Json &ra = std::as_const(data_)["retroAchievements"];
+        Json out;
+        out["signedIn"] = ra.is_object() && !ra["user"].as_string().empty() && !ra["token"].as_string().empty();
+        out["user"] = ra["user"].as_string();
+        out["displayName"] = ra["displayName"].as_string();
+        out["avatarUrl"] = ra["avatarUrl"].as_string();
+        out["points"] = ra["points"].as_number();
+        out["enabled"] = ra.is_object() ? ra["enabled"].as_bool(true) : true;
+        s["retroAchievements"] = out;
+    }
     s["friends"] = data_["friends"].is_array() ? data_["friends"] : Json(Json::Array{});
     s["blocked"] = data_["blocked"].is_array() ? data_["blocked"] : Json(Json::Array{});
     const CatalogEntry *shown = nullptr;
@@ -1464,6 +1666,7 @@ Json Launcher::state() {
         out["bannerVersion"] = g["bannerVersion"].as_number();
         out["supported"] = std::string(e->status) != "planned";
         out["platform"] = e->platform;
+        out["achievements"] = ra_supported(*e); // RetroAchievements (Home's card)
         const Json &played = std::as_const(data_)["gameStats"][disc];
         out["stats"] = played.is_object() ? played : no_stats();
         games.array().push_back(out);
@@ -2785,6 +2988,14 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back(platform::to_utf8(game_friends_file()));
         plan.args.push_back("--friend-actions-file");
         plan.args.push_back(platform::to_utf8(friend_actions_file()));
+    }
+    // RetroAchievements: the games that support it read the sign-in from their environment and clear it.
+    if (const Json &ra = std::as_const(data_)["retroAchievements"]; ra.is_object() && ra["enabled"].as_bool(true) && ra_supported(*entry)) {
+        const std::string token = ra_token();
+        if (!ra["user"].as_string().empty() && !token.empty()) {
+            plan.env.emplace_back("MHF_RA_USER", ra["user"].as_string());
+            plan.env.emplace_back("MHF_RA_TOKEN", token);
+        }
     }
     fs::create_directories(stick, ec);
     return plan;

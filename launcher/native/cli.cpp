@@ -394,7 +394,7 @@ int play(const std::vector<std::string> &args) {
         return 1;
     }
     std::string error;
-    auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error);
+    auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error, plan.env);
     if (!process) {
         std::fprintf(stderr, "error: %s\n", error.c_str());
         return 1;

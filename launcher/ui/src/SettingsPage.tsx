@@ -13,6 +13,7 @@ import { setNavigationPaused } from './gamepad';
 import { groupTitles3ds, keyGroups, keyLabel, labels3ds, reservedKeys, reservedKeys3ds } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 import { rise } from './rise';
+import { RetroAchievementsSection } from './RetroAchievements';
 
 // The languages every regional disc of the game offers. '' leaves the choice to the game's own language screen, which is
 // what the original shows at every start; picking one makes the game boot in that language and answer its screen
@@ -467,8 +468,8 @@ export interface ArtFetchStatus {
   error?: string;
 }
 
-export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch, onFetchArt, say, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
-  openOnline: boolean;
+export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch, onFetchArt, say, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
+  openSection: '' | 'online' | 'achievements'; // the section to open at
   artFetch: ArtFetchStatus;
   onFetchArt: (discId: string, overwrite: boolean) => void;
   say: (text: string) => void;
@@ -503,12 +504,12 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
     say('SteamGridDB API key cleared');
   };
   const onlineHeading = useRef<HTMLHeadingElement>(null);
+  const achievementsHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (openOnline) {
-      onlineHeading.current?.focus({ preventScroll: true });
-      onlineHeading.current?.scrollIntoView({ block: 'start' });
-    }
-  }, [openOnline]);
+    const heading = openSection === 'online' ? onlineHeading.current : openSection === 'achievements' ? achievementsHeading.current : null;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'start' });
+  }, [openSection]);
   const [crop, setCrop] = useState<{ game: Game; kind: ArtKind } | null>(null);
   const [cropInitial, setCropInitial] = useState<string | undefined>(undefined);
   const cropTrigger = useRef<HTMLButtonElement | null>(null);
@@ -561,6 +562,10 @@ export function SettingsPage({ openOnline, state, onChange, onGameArt, artFetch,
             <button className="copy" onClick={onCopyCode} aria-label="Copy friend code"><CopyIcon /> Copy</button>
           </div>
         </div>
+      </motion.div>
+      <motion.div className="glass section" {...rise(0.19)}>
+        <h3 ref={achievementsHeading} tabIndex={-1}>RetroAchievements</h3>
+        <RetroAchievementsSection state={state} />
       </motion.div>
       <motion.div className="glass section" {...rise(0.2)}>
         <h3 ref={onlineHeading} tabIndex={-1}>Online (experimental)</h3>

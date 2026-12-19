@@ -15,7 +15,8 @@ casual mode with no approval. RetroAchievements does not endorse MHForever; neve
   Until RetroAchievements registers the client name, its server shows an "Unknown Emulator" notice; the owner asks
   RAdmin by on-site message when the feature ships.
 - **No password is stored.** The launcher signs in once and keeps the user name and the login token; the game gets
-  them in its environment (`MHF_RA_USER`, `MHF_RA_TOKEN`) and clears them once read.
+  them in its environment (`MHF_RA_USER`, `MHF_RA_TOKEN`) and clears them once read. The token never goes on a command
+  line (other users can read those), into a log or to the launcher's page.
 - **Conditions are evaluated by rcheevos** against the game's memory. Nothing is unlocked by our own code.
 - **Bugs of ours go to our tracker**, never to RetroAchievements tickets.
 
@@ -28,6 +29,8 @@ casual mode with no approval. RetroAchievements does not endorse MHForever; neve
 | HTTPS | `core/achievements/http.cpp` | The system's stack: WinHTTP (Windows), the system's `curl` (Linux, post data through a pipe), `java.net.HttpURLConnection` through JNI (Android). One thread per request. |
 | PSP glue | `platforms/psp/runtime/src/achievements.cpp` | The disc hash and the memory view; installs the runtime's frame hook. |
 | Frame | `sceDisplaySetFrameBuf` (`hle_display.cpp`) | `Runtime::run_frame_hook()` calls `rc_client_do_frame` once per presented frame, as PPSSPP does at each flip, so frame counts in the sets mean what their authors tested. |
+| Account | `core/achievements/account.*` | For the launcher: the sign-in (`login2`, the password once or the saved token) and a copy's achievements with the player's casual unlocks (`achievementsets`, `unlocks` with `h=0`). Same User-Agent as the games. |
+| Launcher | `launcher/native/launcher.cpp` (`ra_*`), `launcher/ui/src/RetroAchievements.tsx` | Settings > RetroAchievements signs in and out and turns achievements in games on or off; Home shows the chosen copy's achievements. |
 | Notices | `Frontend::post_notice`, `Frontend::set_indicator` | The top right corner, while the game has the input (OpenGL renderer only, as the friends' notices): cards with the badge, queued, and a small progress indicator under them. |
 
 ### What the player sees
@@ -68,14 +71,35 @@ Hashes RetroAchievements links (checked 2026-12-19 with the public hash library)
 (`992f8ff9a1ef465d55c136454a9f2085`, ULES00318). The US Freedom Unite (PSN), Portable 2nd G and FUComplete are not
 linked: those copies get "No achievements for this copy".
 
+### The launcher
+
+- **Sign in** (Settings > RetroAchievements): user name and password, sent once to RetroAchievements in the body of a
+  POST. The launcher keeps `retroAchievements = {user, displayName, avatarUrl, points, enabled, token}` in
+  `launcher.json`. On Windows the token is sealed for the user with DPAPI (`sealed:<base64>`), so a copy of the file on
+  another account or system does not carry it; on Linux and Android it is `plain:<token>` in the user's own profile, as
+  the SteamGridDB key is. Signing out removes the whole entry. The identity backup never includes it.
+- **The page never sees the token**: `state()` gives `signedIn`, the names, the avatar, the points and `enabled`.
+- **Launch**: when signed in and on, the launch plan adds `MHF_RA_USER` and `MHF_RA_TOKEN` to the program's
+  environment (`LaunchPlan::env`): an environment block on Windows, the `envp` of the spawn on Linux, an Intent extra
+  that `GameRun.prepare` sets with `Os.setenv` on Android. Off, the game plays without signing in.
+- **Home**: an Achievements card for the games that support them: unlocked of total, points, a bar, and the badges
+  (unlocked first, the locked ones in RetroAchievements' grey version). It is loaded again when a game session ends,
+  with a token check that brings the account's points up to date. The disc hash is computed once per copy and kept as
+  `raHash` in its record.
+- **Android**: the launcher has no SDL, so it gives the HTTPS code its own JNI environment
+  (`achievements::set_android_jni`); the games keep using SDL's, found at run time.
+
 ## Checking without an account
 
 `MHF_RA_HOST=http://127.0.0.1:<port>` points the session at another server (rcheevos' `rc_client_set_host`). A small
 local server that answers `login2`, `achievementsets`, `startsession` and `awardachievement` with a test achievement is
 enough to see the whole path in the real game, frame dumps included (`MHF_GL_DUMP`). Never use it with a real token.
+The launcher honours the same variable (and the game it starts inherits it); with `unlocks` answered too, the sign-in,
+the Home card and a launch can be checked in the real window.
 
 ## Not done yet
 
-- The launcher: signing in (user name and password sent once, the token kept), the setting, the achievements list.
+- The launcher's list is a card of badges with their names on hover; a full page with descriptions and rarity is not
+  done.
 - Freedom (EU) uses the same code; it needs its host to call `start_achievements` and a run on each platform.
 - Notices under the Vulkan and software renderers.

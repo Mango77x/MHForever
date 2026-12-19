@@ -1,0 +1,128 @@
+// RetroAchievements, casual mode (docs/21-retroachievements.md): signing in in Settings, and the chosen copy's
+// achievements on Home. The password goes to RetroAchievements once and is never kept; the launcher keeps the login
+// token and never gives it to this page.
+import { useEffect, useState } from 'react';
+import { api, onEvent, type Game, type RaGame, type State } from './bridge';
+
+const grouped = (n: number) => Math.round(n).toLocaleString('en-US');
+
+/** Settings: sign in, the account, achievements in games on or off, sign out. */
+export function RetroAchievementsSection({ state }: { state: State }) {
+  const ra = state.retroAchievements;
+  const [user, setUser] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const signIn = async () => {
+    if (!user.trim() || !password || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.mhf_raSignIn(user.trim(), password);
+      if (r.ok) setUser('');
+      else setError(r.error ?? 'The sign-in failed.');
+    } catch {
+      setError('The sign-in failed.');
+    } finally {
+      setPassword(''); // never kept here either
+      setBusy(false);
+    }
+  };
+  if (ra?.signedIn) {
+    return (
+      <>
+        <div className="srow">
+          <div className="ra-account">
+            {ra.avatarUrl ? <img className="ra-avatar" src={ra.avatarUrl} alt="" /> : <span className="ra-avatar" />}
+            <div className="slabel"><b>{ra.displayName || ra.user}</b><span className="prose">{grouped(ra.points)} points · casual mode</span></div>
+          </div>
+          <button className="ghost mid" onClick={() => void api.mhf_raSignOut()}>Sign out</button>
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Achievements in games</b>
+            <span className="prose">Unlocks achievements while you play Freedom Unite (Europe). Off plays without signing in.</span>
+          </div>
+          <button className={'tog' + (ra.enabled ? ' on' : '')} role="switch" aria-checked={ra.enabled} aria-label="Achievements in games"
+            onClick={() => void api.mhf_raSetEnabled(!ra.enabled)} />
+        </div>
+      </>
+    );
+  }
+  return (
+    <div className="srow" style={{ alignItems: 'flex-start' }}>
+      <div className="slabel">
+        <b>Sign in</b>
+        <span className="prose">Casual mode. Your password is sent once to RetroAchievements and never stored. No account yet? Create one at retroachievements.org.</span>
+        {error && <span className="prose art-error" role="alert">{error}</span>}
+      </div>
+      <form className="ra-form" onSubmit={(e) => { e.preventDefault(); void signIn(); }}>
+        <input className="text-input" aria-label="RetroAchievements user name" placeholder="User name" autoComplete="username"
+          spellCheck={false} maxLength={64} value={user} disabled={busy} onChange={(e) => setUser(e.target.value)} />
+        <input className="text-input" aria-label="RetroAchievements password" placeholder="Password" type="password"
+          autoComplete="current-password" maxLength={256} value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />
+        <button className="ghost mid" type="submit" disabled={busy || !user.trim() || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      </form>
+    </div>
+  );
+}
+
+/** Home: the chosen copy's achievements, what the player unlocked first. */
+export function AchievementsCard({ state, game, onSettings }: { state: State; game: Game; onSettings: () => void }) {
+  const ra = state.retroAchievements;
+  const signedIn = Boolean(ra?.signedIn);
+  const [data, setData] = useState<RaGame | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [all, setAll] = useState(false);
+  const [played, setPlayed] = useState(0); // a game session ended: what it unlocked
+  useEffect(() => onEvent((e) => { if (e.type === 'exited') setPlayed((n) => n + 1); }), []);
+  useEffect(() => {
+    if (!signedIn) { setData(null); return; }
+    let live = true;
+    setLoading(true);
+    api.mhf_raGame(game.discId).then((r) => { if (live) setData(r); }, () => { if (live) setData({ ok: false, error: 'RetroAchievements could not be reached.' }); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [signedIn, game.discId, ra?.user, played]);
+  useEffect(() => setAll(false), [game.discId]);
+  const list = data?.ok ? [...(data.achievements ?? [])].sort((a, b) => Number(b.unlocked) - Number(a.unlocked)) : [];
+  const shown = all ? list : list.slice(0, 12);
+  return (
+    <div className="glass lift card ra-card" style={{ gap: 14 }}>
+      <span className="eyebrow">Achievements</span>
+      {!signedIn ? (
+        <>
+          <span className="muted" style={{ fontSize: 13 }}>Sign in to RetroAchievements to unlock achievements while you play (casual mode).</span>
+          <div className="row-wrap" style={{ marginTop: 'auto', gap: 10 }}>
+            <button className="ghost mid" onClick={onSettings}>Sign in</button>
+          </div>
+        </>
+      ) : loading && !data ? (
+        <span className="muted" style={{ fontSize: 13 }}>Loading achievements…</span>
+      ) : !data?.ok ? (
+        <span className="muted" style={{ fontSize: 13 }}>{data?.error ?? ''}</span>
+      ) : (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 14 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span className="stat">{data.unlocked} / {data.total}</span>
+              <span className="muted" style={{ fontSize: 13 }}>unlocked</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span className="stat">{grouped(data.points ?? 0)}</span>
+              <span className="muted" style={{ fontSize: 13 }}>of {grouped(data.pointsTotal ?? 0)} points</span>
+            </div>
+          </div>
+          <div className="ra-progress" aria-hidden="true"><span style={{ width: `${data.total ? (100 * (data.unlocked ?? 0)) / data.total : 0}%` }} /></div>
+          <div className="ra-badges">
+            {shown.map((a) => (
+              <img key={a.id} className={'ra-badge' + (a.unlocked ? '' : ' locked')} src={a.badgeUrl} alt={a.title} loading="lazy"
+                title={`${a.title} (${a.points} points)\n${a.description}${a.unlocked ? '' : '\nLocked'}`} />
+            ))}
+          </div>
+          {list.length > 12 && <button className="ghost mid" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}
+          {!ra?.enabled && <span className="muted" style={{ fontSize: 13 }}>Achievements are off in games. Turn them on in Settings.</span>}
+        </>
+      )}
+    </div>
+  );
+}

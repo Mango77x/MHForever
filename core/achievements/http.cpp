@@ -16,8 +16,9 @@
 #include <windows.h>
 #include <winhttp.h>
 #elif defined(__ANDROID__)
+#include <dlfcn.h>
 #include <jni.h>
-extern "C" void *SDL_GetAndroidJNIEnv(void); // SDL3 (linked into every game program): the JNI environment of this thread
+#include <mutex>
 #else
 #include <cerrno>
 #include <csignal>
@@ -122,9 +123,23 @@ bool threw(JNIEnv *env) {
     return true;
 }
 
+std::mutex g_jni_mutex;
+std::function<void *()> g_jni;
+
+JNIEnv *jni_env() {
+    {
+        std::lock_guard lock(g_jni_mutex);
+        if (g_jni) return static_cast<JNIEnv *>(g_jni());
+    }
+    // SDL3, in every game program: attaches the thread for as long as it lives.
+    using GetEnv = void *(*)();
+    static const auto sdl = reinterpret_cast<GetEnv>(dlsym(RTLD_DEFAULT, "SDL_GetAndroidJNIEnv"));
+    return sdl ? static_cast<JNIEnv *>(sdl()) : nullptr;
+}
+
 HttpResponse send(const std::string &user_agent, const HttpRequest &request) {
     HttpResponse out;
-    auto *env = static_cast<JNIEnv *>(SDL_GetAndroidJNIEnv());
+    auto *env = jni_env();
     if (!env || env->PushLocalFrame(32) != 0) return out;
     [&] {
         jclass url_class = env->FindClass("java/net/URL");
@@ -280,5 +295,12 @@ HttpTransport system_transport(std::string user_agent) {
         std::thread([user_agent, request, callback = std::move(callback)] { callback(send(user_agent, request)); }).detach();
     };
 }
+
+#if defined(__ANDROID__)
+void set_android_jni(std::function<void *()> env_of_this_thread) {
+    std::lock_guard lock(g_jni_mutex);
+    g_jni = std::move(env_of_this_thread);
+}
+#endif
 
 } // namespace mhf::achievements

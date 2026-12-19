@@ -1,0 +1,60 @@
+#pragma once
+
+// The player's RetroAchievements account, for the launcher (docs/21-retroachievements.md): signing in once with the
+// password, which is sent to RetroAchievements and never kept, for the login token the games use; and the achievements
+// of a copy with what the player unlocked. Blocking calls (a few seconds at most): call them off the UI's thread.
+
+#include "achievements/achievements.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace mhf::achievements {
+
+struct Account {
+    std::string user;         // as RetroAchievements spells it
+    std::string display_name; // the name it shows
+    std::string token;        // what the games sign in with; never shown
+    std::string avatar_url;
+    std::uint32_t points = 0; // softcore (casual) points
+};
+
+struct SignIn {
+    bool ok = false;
+    Account account;
+    bool refused = false; // wrong user name or password, or a token that no longer works
+    std::string error;    // why not, for the player
+};
+
+// `password` signs in with it; else `token` checks a saved sign-in (and refreshes the points). `host` empty:
+// retroachievements.org.
+SignIn sign_in(const HttpTransport &http, const std::string &host, const std::string &user, const std::string &password,
+               const std::string &token);
+
+struct AchievementEntry {
+    std::uint32_t id = 0, points = 0;
+    std::string title, description;
+    std::string badge_url, badge_locked_url;
+    float rarity = 0.0f; // percent of the game's players who have it (casual)
+    bool unlocked = false;
+};
+
+struct GameAchievements {
+    bool ok = false;
+    bool unknown_copy = false; // RetroAchievements has no set for this copy
+    std::uint32_t game_id = 0;
+    std::string title, icon_url;
+    std::vector<AchievementEntry> achievements; // the core set, in the set's order
+    std::string error;
+};
+
+// The achievements of the copy whose RetroAchievements hash is `hash` (psp_disc_hash()), with the casual unlocks of the
+// signed-in player.
+GameAchievements game_achievements(const HttpTransport &http, const std::string &host, const Account &account,
+                                   const std::string &hash);
+
+// The User-Agent the launcher sends: base_user_agent() with rcheevos' clause, as the games send it.
+std::string launcher_user_agent(std::string_view version);
+
+} // namespace mhf::achievements

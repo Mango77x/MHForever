@@ -2,6 +2,7 @@
 // hardcore), the token used and never a password, the unlock found in memory, the notices, an unknown copy and a refused
 // token. No network.
 
+#include "achievements/account.hpp"
 #include "achievements/achievements.hpp"
 #include "achievements/sounds.hpp"
 
@@ -41,10 +42,12 @@ const char *kSet = "{\"Success\":true,\"GameId\":3732,\"Title\":\"Sample Hunt\",
                    "\"Format\":\"VALUE\"}]}]}";
 const char *kUnknown = "{\"Success\":false,\"Error\":\"Unknown game\",\"Code\":\"not_found\",\"Status\":404}";
 const char *kSession = "{\"Success\":true,\"Unlocks\":[{\"ID\":102,\"When\":1234567890}],\"HardcoreUnlocks\":[]}";
+const char *kUnlocks = "{\"Success\":true,\"UserUnlocks\":[102],\"GameID\":3732,\"HardcoreMode\":false}";
 const char *kAward = "{\"Success\":true,\"Score\":0,\"SoftcoreScore\":20,\"AchievementID\":101,\"AchievementsRemaining\":0}";
 
 struct FakeServer {
     bool bad_token = false;
+    bool bad_password = false;
     bool unknown_game = false;
     std::mutex mutex;
     std::vector<HttpRequest> requests;
@@ -58,7 +61,9 @@ struct FakeServer {
             std::string body = "{\"Success\":true}";
             int status = 200;
             const std::string &p = r.post_data;
-            if (p.find("r=login2") != std::string::npos) body = bad_token ? kBadToken : kLogin, status = bad_token ? 401 : 200;
+            const bool refused = bad_token || (bad_password && p.find("&p=") != std::string::npos);
+            if (p.find("r=login2") != std::string::npos) body = refused ? kBadToken : kLogin, status = refused ? 401 : 200;
+            else if (p.find("r=unlocks") != std::string::npos) body = kUnlocks;
             else if (p.find("r=achievementsets") != std::string::npos) body = unknown_game ? kUnknown : kSet, status = unknown_game ? 404 : 200;
             else if (p.find("r=startsession") != std::string::npos) body = kSession;
             else if (p.find("r=awardachievement") != std::string::npos) body = kAward;
@@ -236,6 +241,68 @@ int main() {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         MHF_CHECK(server.seen().empty());
     }
+
+    { // The launcher's sign-in: the password once, for the token; nothing keeps the password.
+        FakeServer &server = *new FakeServer;
+        const SignIn in = sign_in(server.transport(), "", "TestHunter", "hunter-password", "");
+        MHF_CHECK(in.ok);
+        MHF_CHECK(in.account.user == "TestHunter" && in.account.token == "TOKEN123" && in.account.points == 10);
+        MHF_CHECK(in.account.avatar_url == "http://server/UserPic/TestHunter.png");
+        const auto seen = server.seen();
+        MHF_CHECK(seen.size() == 1 && seen[0].post_data.find("p=hunter-password") != std::string::npos);
+        MHF_CHECK(seen[0].url.find("hunter-password") == std::string::npos); // in the POST body, never the address
+
+        // A saved token checked (and the points brought up to date): no password sent.
+        const SignIn again = sign_in(server.transport(), "", "TestHunter", "", "TOKEN123");
+        MHF_CHECK(again.ok && again.account.token == "TOKEN123");
+        MHF_CHECK(server.seen().back().post_data.find("&p=") == std::string::npos);
+
+        // The copy's achievements with the player's casual unlocks, the core set in order, no leaderboards.
+        const GameAchievements game = game_achievements(server.transport(), "", in.account, "cfc5625956c606b5d0333033d28daffb");
+        MHF_CHECK(game.ok);
+        MHF_CHECK(game.game_id == 3732 && game.title == "Sample Hunt");
+        MHF_CHECK(game.achievements.size() == 3);
+        if (game.achievements.size() == 3) {
+            MHF_CHECK(game.achievements[0].title == "First Hunt" && !game.achievements[0].unlocked && game.achievements[0].points == 10);
+            MHF_CHECK(game.achievements[1].id == 102 && game.achievements[1].unlocked);
+            MHF_CHECK(!game.achievements[0].badge_url.empty() && !game.achievements[0].badge_locked_url.empty());
+        }
+        bool unlocks_casual = false;
+        for (const auto &r : server.seen()) {
+            if (r.post_data.find("r=unlocks") != std::string::npos) unlocks_casual = r.post_data.find("h=0") != std::string::npos;
+        }
+        MHF_CHECK(unlocks_casual);
+    }
+
+    { // A wrong password: refused, said plainly.
+        FakeServer &server = *new FakeServer;
+        server.bad_password = true;
+        const SignIn in = sign_in(server.transport(), "", "TestHunter", "wrong", "");
+        MHF_CHECK(!in.ok && in.refused);
+        MHF_CHECK(in.error.find("did not accept") != std::string::npos);
+        MHF_CHECK(in.account.token.empty());
+    }
+
+    { // A copy RetroAchievements does not know.
+        FakeServer &server = *new FakeServer;
+        server.unknown_game = true;
+        Account account;
+        account.user = "TestHunter";
+        account.token = "TOKEN123";
+        const GameAchievements game = game_achievements(server.transport(), "", account, "00000000000000000000000000000000");
+        MHF_CHECK(!game.ok && game.unknown_copy);
+    }
+
+    { // Nothing to send without a user name and a password or token.
+        FakeServer &server = *new FakeServer;
+        MHF_CHECK(!sign_in(server.transport(), "", "", "x", "").ok);
+        MHF_CHECK(!sign_in(server.transport(), "", "TestHunter", "", "").ok);
+        MHF_CHECK(server.seen().empty());
+    }
+
+    // The launcher's User-Agent: the games' with rcheevos' clause.
+    MHF_CHECK(launcher_user_agent("0.18.0").find("MHForever/0.18.0 (") == 0);
+    MHF_CHECK(launcher_user_agent("0.18.0").find("rcheevos/12.5") != std::string::npos);
 
     return mhf::test::finish("test_achievements");
 }

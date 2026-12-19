@@ -37,6 +37,11 @@ std::optional<std::filesystem::path> open_folder(void *parent, const std::string
 bool copy_to_clipboard(void *parent, const std::string &utf8);
 
 void random_bytes(std::uint8_t *out, std::size_t size);
+// A secret kept in the launcher's file (the RetroAchievements token): sealed for this user on Windows (DPAPI), so a
+// copy of the file elsewhere does not carry it. std::nullopt where there is no such store (the file is the user's own,
+// in their profile) or when it fails.
+std::optional<std::vector<std::uint8_t>> seal_secret(const std::vector<std::uint8_t> &plain);
+std::optional<std::vector<std::uint8_t>> unseal_secret(const std::vector<std::uint8_t> &sealed);
 
 // Window chrome: dark title bar and minimum size (Windows), application icon/name where supported.
 void style_window(void *window);
@@ -70,8 +75,9 @@ struct AndroidHooks {
     std::function<std::optional<std::string>(const std::filesystem::path &folder, const std::string &name)> export_folder;
     std::function<bool(const std::string &utf8)> copy_text;
     std::function<bool(const std::filesystem::path &library, const std::vector<std::string> &args,
-                       const std::filesystem::path &cwd, const std::filesystem::path &log,
-                       const std::filesystem::path &status, bool windowless, std::string &error)>
+                       const std::vector<std::pair<std::string, std::string>> &env, const std::filesystem::path &cwd,
+                       const std::filesystem::path &log, const std::filesystem::path &status, bool windowless,
+                       std::string &error)>
         start_library;
 };
 AndroidHooks &android_hooks();
@@ -80,11 +86,12 @@ AndroidHooks &android_hooks();
 class Process {
 public:
     // Starts `program` with `args` in `cwd`; stdout and stderr go to `log_file`. No console window on Windows.
-    // On Android a game program (a library of the app) is started by the app (android_hooks()).
+    // On Android a game program (a library of the app) is started by the app (android_hooks()). `env` is added to the
+    // program's environment (a secret that must not be on its command line, which other users can read).
 
     static std::optional<Process> start(const std::filesystem::path &program, const std::vector<std::string> &args,
                                         const std::filesystem::path &cwd, const std::filesystem::path &log_file,
-                                        std::string &error);
+                                        std::string &error, const std::vector<std::pair<std::string, std::string>> &env = {});
     Process(Process &&other) noexcept;
     Process &operator=(Process &&other) noexcept;
     Process(const Process &) = delete;
