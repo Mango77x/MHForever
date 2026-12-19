@@ -43,6 +43,7 @@ mh_gathering_interact = 0x09AA6D70 # (Player*, mode=2): stock gathering, validat
 # Read-only target detection; checked against EU executable consumers 0886CF78/0886CFA0.
 mh_gathering_dynamic_nodes = 0x09A4F060 # pointer; 20 dynamic nodes at +4, stride32 (corpse/tail targets)
 mh_stage_manager = 0x08A62C7C # StageManager*; static gathering lists
+mh_obj_manager = 0x08A62C5C # ObjManager*; its model memory tables start at +0x80000 (--hall-change-equipment)
 mh_stage_gathering_nodes = 0x08869570 # (StageManager*, stage id) -> static nodes, stride24, x=-1 sentinel
 mh_inventory_slot = 0x08856884 # (GameSys*, slot 0..24) -> {u16 item, u16 count}
 
@@ -218,6 +219,22 @@ mh_smithy_decoration_requires_blocks_paging  = "lobby_task.ovl 0x09AA7BDC immedi
 # --smithy-layout: the list is drawn while Info is open, and left/right pages the list instead of Info.
 mh_smithy_list_hidden_with_info              = "lobby_task.ovl 0x09A824D0 never"
 mh_smithy_create_info_takes_left_right       = "lobby_task.ovl 0x09AA2FF4 never"
+
+# --hall-change-equipment (found 2026-12-12 with PPSSPP's debugger, docs in mhfu-remake-tools' extended hall research).
+# The village and the hall share lobby_task.ovl's chest. The hall's Small Item Box refuses Change Equipment, and the
+# swap that the home chest runs loads the new pieces into model slot 1 before moving them to the player (slot 0). In an
+# online hall slot 1 holds another hunter, so the swap here uses slot 4 instead, which the hook below gives memory.
+mh_hall_box_change_equipment_gate = "lobby_task.ovl 0x09ADCD30 immediate 99" # the hall's refused entry (3) is no entry
+mh_equip_swap_unload_slot_a       = "lobby_task.ovl 0x09A7DC68 immediate 4"  # PlayerManager::unloadPlayerParts(slot)
+mh_equip_swap_unload_slot_b       = "lobby_task.ovl 0x09A7DDEC immediate 4"
+mh_equip_swap_model_slot          = "lobby_task.ovl 0x09A7DE64 immediate 4"  # PlayerManager::acquirePlayerModel(slot)
+mh_equip_swap_release_weapon_a    = "lobby_task.ovl 0x09A7DF44 immediate 4"  # PlayerManager::releasePlayerWeapon(slot)
+mh_equip_swap_release_weapon_b    = "lobby_task.ovl 0x09A7DFB4 immediate 4"
+mh_equip_swap_weapon_slot         = "lobby_task.ovl 0x09A7DFE8 immediate 4"  # ObjManager::acquirePlayerWeapon(slot)
+mh_equip_swap_copy_source         = "lobby_task.ovl 0x09A7E05C immediate 4"  # ObjManager slot copy (to 0, from slot)
+mh_equip_swap_release_slot        = "lobby_task.ovl 0x09A7E0A0 immediate 4"  # PlayerManager::releasePlayer(slot)
+mh_lobby_model_memory_set   = "lobby_task.ovl 0x09A6C7DC call" # ObjManager::setFixMemoryMap has given slots 0-3 memory
+mh_model_slots_copy         = "executable 0x08867058 call"     # ObjManager slot copy entry (a1 to, a2 from, a3 mode)
 
 # Call patches (docs/04-recompiler.md section 6), registered by --analog-camera (found 2026-11-08 in a quest with
 # PPSSPP's debugger). All three are in the camera's d-pad code, which runs only where the d-pad moves the camera.

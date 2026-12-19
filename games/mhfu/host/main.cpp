@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--hall-change-equipment]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
@@ -301,6 +301,84 @@ constexpr std::uint8_t kFastSupplyBoxFrames = 2;          // what is left of it:
 
 // Hook on mh_supply_box_update(?, Player*), before the game counts the cooldown down.
 std::atomic<bool> g_fast_supply_box{false}; // the in-game menu turns it on and off while playing
+
+// --hall-change-equipment. The hall's Small Item Box refuses Change Equipment (mh_hall_box_change_equipment_gate), and
+// the swap the home chest runs loads the new pieces into model slot 1, then trades them with the player's (slot 0). In
+// an online hall slot 1 is another hunter, whose model the swap would overwrite (the game crashed). The region map's
+// patches make the swap use slot 4, which the lobby gives no memory: on_lobby_model_memory_set gives it a block of its
+// own, the size of slot 0's, each time lobby_task has set the model memory up (village and hall alike).
+constexpr const char *kHallEquipmentPatches[] = {
+    "mh_hall_box_change_equipment_gate", "mh_equip_swap_unload_slot_a",    "mh_equip_swap_unload_slot_b",
+    "mh_equip_swap_model_slot",          "mh_equip_swap_release_weapon_a", "mh_equip_swap_release_weapon_b",
+    "mh_equip_swap_weapon_slot",         "mh_equip_swap_copy_source",      "mh_equip_swap_release_slot",
+};
+constexpr bool kHallEquipmentMapped = region::mh_obj_manager.has_value();
+// ObjManager's model memory tables, 6 slots of 8 pieces (index slot * 8 + piece).
+constexpr std::uint32_t kObjMapEntries = 0x800A8;         // {u8 load; u32 size}[48], load 1 = fixed memory
+constexpr std::uint32_t kObjResourceAddresses = 0x80258;  // u32[48]
+constexpr std::uint32_t kObjResourceSizes = 0x80318;      // u32[48]
+constexpr std::uint32_t kObjResourceStates = 0x803D8;     // u8[48], 3 = loaded
+constexpr std::uint32_t kObjResourceFiles = 0x80408;      // u16[48], FFFF = none
+constexpr std::uint32_t kModelPieces = 8;
+constexpr std::uint32_t kStagingSlot = 4;                 // the patches' slot: free in the village and the hall
+constexpr std::uint32_t kStagingBlockSize = 0x30000;      // slot 0 takes 0x29000 in the hall
+std::uint32_t g_staging_block = 0;
+
+void on_lobby_model_memory_set(Runtime &rt, Context &) {
+    if constexpr (kHallEquipmentMapped) {
+        psprecomp::GuestMemory &m = rt.memory();
+        const std::uint32_t objects = m.load32(*region::mh_obj_manager);
+        if (objects == 0 || !m.contains(objects + kObjResourceFiles, 2 * 6 * kModelPieces)) return;
+        std::uint32_t total = 0;
+        for (std::uint32_t piece = 0; piece < kModelPieces; ++piece) {
+            if (m.load8(objects + kObjMapEntries + piece * 8) != 1) return; // slot 0 not in fixed memory: not set up yet
+            total += (m.load32(objects + kObjMapEntries + piece * 8 + 4) + 63u) & ~63u;
+        }
+        if (total > kStagingBlockSize) {
+            std::fprintf(stderr, "[hall-equipment] slot 0 needs 0x%X bytes, more than the staging block\n", total);
+            return;
+        }
+        if (g_staging_block == 0) return; // reserved at start (reserve_staging_block)
+        std::uint32_t at = g_staging_block;
+        for (std::uint32_t piece = 0; piece < kModelPieces; ++piece) {
+            const std::uint32_t size = m.load32(objects + kObjMapEntries + piece * 8 + 4);
+            const std::uint32_t entry = kStagingSlot * kModelPieces + piece;
+            m.store8(objects + kObjMapEntries + entry * 8, 1);
+            m.store32(objects + kObjMapEntries + entry * 8 + 4, size);
+            m.store32(objects + kObjResourceAddresses + entry * 4, at);
+            m.store32(objects + kObjResourceSizes + entry * 4, size);
+            m.store8(objects + kObjResourceStates + entry, 0);
+            m.store16(objects + kObjResourceFiles + entry * 2, 0xFFFF);
+            at += (size + 63u) & ~63u;
+        }
+    }
+}
+
+// The staging slot's memory comes from the user partition, before the game starts and takes what is free: the game's
+// file loader leaves a buffer below 0x08800000 empty (the swap then found no weapon and crashed).
+void reserve_staging_block(Runtime &rt) {
+    const std::uint32_t free_before = rt.user_free();
+    if (const auto block = rt.allocate_user_block("hall equipment staging slot", kStagingBlockSize)) g_staging_block = *block;
+    std::fprintf(stderr, "[hall-equipment] staging slot memory at 0x%08X (user partition had 0x%X free)\n", g_staging_block,
+                 free_before);
+}
+
+// The copy's mode (a3) is set in the call's delay slot from its source slot (a2), which mh_equip_swap_copy_source made
+// 4: mode 1 is the home swap's, which trades only the pieces both slots hold.
+void on_model_slots_copy(Runtime &rt, Context &ctx) {
+    if (ctx.gpr[6] != kStagingSlot || ctx.gpr[7] != kStagingSlot) return;
+    ctx.gpr[7] = 1;
+    if (std::getenv("MHF_HALL_EQUIPMENT_DEBUG") == nullptr) return;
+    psprecomp::GuestMemory &m = rt.memory();
+    const std::uint32_t objects = ctx.gpr[4];
+    for (std::uint32_t piece = 0; piece < kModelPieces; ++piece) {
+        const std::uint32_t entry = kStagingSlot * kModelPieces + piece;
+        const std::uint32_t address = m.load32(objects + kObjResourceAddresses + entry * 4);
+        std::fprintf(stderr, "[hall-equipment] copy: slot 4 piece %u file %04X state %u at 0x%08X first word %08X\n", piece,
+                     m.load16(objects + kObjResourceFiles + entry * 2), m.load8(objects + kObjResourceStates + entry), address,
+                     m.contains(address, 4) ? m.load32(address) : 0u);
+    }
+}
 std::atomic<bool> g_sharpness_gauge{false}; // --sharpness-gauge; the in-game menu turns it on and off while playing
 
 bool village_overlay_at(const Runtime &rt, std::uint32_t address);
@@ -1287,6 +1365,7 @@ int main(int argc, char **argv) {
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
+    bool hall_change_equipment = false; // --hall-change-equipment: the hall's Small Item Box offers Change Equipment
     bool smithy_browse = false; // --smithy-browse: the smithy's lists scroll with the R or Info panel open
     bool smithy_layout = false; // --smithy-layout: with Info open, Info on the left and the list with materials on the right
     bool analog_camera = false; // --analog-camera: the right stick turns and tilts the camera by how far it is pushed
@@ -1337,6 +1416,7 @@ int main(int argc, char **argv) {
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
+        else if (a == "--hall-change-equipment") hall_change_equipment = true; // research, off by default
         else if (a == "--smithy-browse") smithy_browse = true; // enhancement, off by default
         else if (a == "--smithy-layout") smithy_layout = true; // enhancement, off by default; needs --smithy-browse
         else if (a == "--analog-camera") analog_camera = true; // enhancement, off by default
@@ -1433,6 +1513,14 @@ int main(int argc, char **argv) {
         if (kFastTransitionsMapped) runtime.kernel_idle_poll([rt = &runtime] { return hurry_transition(*rt); });
         g_fast_supply_box = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
+        if (hall_change_equipment && kHallEquipmentMapped) {
+            for (const char *patch : kHallEquipmentPatches) runtime.enable_patch(patch);
+            reserve_staging_block(runtime);
+            runtime.register_hook("mh_lobby_model_memory_set", &on_lobby_model_memory_set);
+            runtime.register_hook("mh_model_slots_copy", &on_model_slots_copy);
+        } else if (hall_change_equipment) {
+            std::fprintf(stderr, "[mhfu] --hall-change-equipment: not mapped for this release, ignored\n");
+        }
         g_gathering.language = language_pick ? options.system_language
                                : kFucomplete ? 1 : disc_product_code(options.disc_image) == "ULJM05500" ? 0 : options.system_language;
         bool gathering_icons_loaded = false;

@@ -147,6 +147,10 @@ public:
     // A block of guest memory in the kernel partition, which the game never allocates from: for host code that hands
     // the game data it reads through a pointer. std::nullopt when the partition has no room.
     [[nodiscard]] std::optional<std::uint32_t> allocate_kernel_block(const std::string &name, std::uint32_t size);
+    // A block of the user partition, for game data the game's own code loads (its file loader does not write below
+    // 0x08800000). Fails when the game has taken the partition; user_free() says how much is left.
+    [[nodiscard]] std::optional<std::uint32_t> allocate_user_block(const std::string &name, std::uint32_t size);
+    [[nodiscard]] std::uint32_t user_free() const;
     void add_hle(std::span<const HleFunction> functions);
     [[nodiscard]] const HleFunction *find_hle(std::string_view library, std::uint32_t nid) const;
 
