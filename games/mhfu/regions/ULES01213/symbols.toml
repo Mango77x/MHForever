@@ -44,6 +44,11 @@ mh_gathering_interact = 0x09AA6D70 # (Player*, mode=2): stock gathering, validat
 mh_gathering_dynamic_nodes = 0x09A4F060 # pointer; 20 dynamic nodes at +4, stride32 (corpse/tail targets)
 mh_stage_manager = 0x08A62C7C # StageManager*; static gathering lists
 mh_obj_manager = 0x08A62C5C # ObjManager*; its model memory tables start at +0x80000 (--hall-change-equipment)
+mh_game_sys_ptr = 0x089CC438 # GameSys*; the player's equipment (6 x 12 bytes, weapon first) at +0x4C0
+mh_peer_table_ptr = 0x09A0B544 # the hall's peers: count (s8) at +0xEE3, 0xC8-byte entries at +0x57C (MAC, name, look)
+mh_lobby_player_queue_ptr = 0x09B23690 # lobby_task's queue of player arrivals, departures and equipment swaps
+mh_lobby_player_leave = 0x09A7CB38 # (queue, slot): queue a departure
+mh_lobby_player_arrive = 0x09A7C9B8 # (queue, slot, peer entry + 0x20): queue an arrival
 mh_stage_gathering_nodes = 0x08869570 # (StageManager*, stage id) -> static nodes, stride24, x=-1 sentinel
 mh_inventory_slot = 0x08856884 # (GameSys*, slot 0..24) -> {u16 item, u16 count}
 
@@ -235,6 +240,7 @@ mh_equip_swap_copy_source         = "lobby_task.ovl 0x09A7E05C immediate 4"  # O
 mh_equip_swap_release_slot        = "lobby_task.ovl 0x09A7E0A0 immediate 4"  # PlayerManager::releasePlayer(slot)
 mh_lobby_model_memory_set   = "lobby_task.ovl 0x09A6C7DC call" # ObjManager::setFixMemoryMap has given slots 0-3 memory
 mh_model_slots_copy         = "executable 0x08867058 call"     # ObjManager slot copy entry (a1 to, a2 from, a3 mode)
+mh_lobby_peers_update       = "lobby_task.ovl 0x09A6DDD0 call" # each frame in the hall: a0 the lobby, its slot MACs at +0x50 + slot * 8
 
 # Call patches (docs/04-recompiler.md section 6), registered by --analog-camera (found 2026-11-08 in a quest with
 # PPSSPP's debugger). All three are in the camera's d-pad code, which runs only where the d-pad moves the camera.

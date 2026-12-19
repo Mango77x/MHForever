@@ -407,6 +407,12 @@ void Runtime::set_adhoc_room(std::string_view code) {
 
 std::string Runtime::adhoc_room() { return hle::net_state(*this).room; }
 
+void Runtime::set_adhoc_message_handler(AdhocMessageHandler handler) { hle::net_state(*this).host_handler = handler; }
+
+void Runtime::send_adhoc_message(std::vector<std::uint8_t> message) {
+    hle::net_state(*this).host_outbox.push_back(std::move(message));
+}
+
 void Runtime::set_adhoc_server(std::string_view server) {
     hle::NetState &s = hle::net_state(*this);
     const std::string text(server);

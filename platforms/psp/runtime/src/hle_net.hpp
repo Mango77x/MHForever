@@ -44,6 +44,9 @@ struct NetState {
     std::string next_server; // Runtime::set_adhoc_server, waiting for the game to be in no hall (server_pending)
     bool server_pending = false;
     adhoc::Mac mac{};
+    // Runtime::send_adhoc_message: waiting for the game's next datagram, which says the socket and port to use.
+    std::vector<std::vector<std::uint8_t>> host_outbox;
+    Runtime::AdhocMessageHandler host_handler = nullptr;
     std::int32_t discover_status = kDiscoverNone;
     std::uint32_t discover_params = 0;
     bool discover_stopping = false;

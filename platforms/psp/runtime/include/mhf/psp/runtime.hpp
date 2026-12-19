@@ -216,6 +216,13 @@ public:
     // once in the village, after the game left the hall or the quest it is in otherwise. adhoc_server() is the one
     // chosen; adhoc_server_pending() says it is still waiting.
     void set_adhoc_server(std::string_view server);
+    // Messages between game programs (not the game's own), on the game's datagram socket: they start with
+    // kAdhocMessageMagic, which no datagram of the game does. send_adhoc_message queues one for every player of the group,
+    // sent with the game's next datagram; a received one goes to the handler and never to the game.
+    using AdhocMessageHandler = void (*)(Runtime &, const std::array<std::uint8_t, 6> &source, std::span<const std::uint8_t> message);
+    static constexpr std::array<std::uint8_t, 4> kAdhocMessageMagic{'M', 'H', 'F', 'X'};
+    void set_adhoc_message_handler(AdhocMessageHandler handler);
+    void send_adhoc_message(std::vector<std::uint8_t> message);
     [[nodiscard]] std::string adhoc_server();
     [[nodiscard]] bool adhoc_server_pending();
     // Prints the PSP threads and what they wait for to stderr (debugging hangs).

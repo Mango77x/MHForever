@@ -363,11 +363,126 @@ void reserve_staging_block(Runtime &rt) {
                  free_before);
 }
 
+// The others see a hunter's equipment only from the block the game sends when the hunter enters the hall. After a swap
+// the game program sends its own message (Runtime::send_adhoc_message): the 6 equipment entries. Each receiving
+// program writes them into that hunter's peer entry and, in the lobby, has the game queue the hunter's departure and
+// arrival, which load the model again from the entry, as when someone leaves and comes back.
+constexpr std::uint32_t kGameSysEquipment = 0x4C0;   // 6 entries of 12 bytes {u8 kind, u8 piece, u16 id, ...}
+constexpr std::uint32_t kEquipmentEntries = 6, kEquipmentEntrySize = 12;
+constexpr std::uint32_t kPeerCount = 0xEE3, kPeerEntries = 0x57C, kPeerEntrySize = 0xC8, kPeerEquipment = 0x40;
+constexpr std::uint32_t kLobbySlotMacs = 0x50;       // lobby object: the MAC of each player slot, 8 bytes apart
+constexpr std::uint8_t kMessageEquipment = 'E', kMessageVersion = 1;
+constexpr std::size_t kEquipmentMessageSize = 8 + kEquipmentEntries * kEquipmentEntrySize;
+constexpr bool kHallAppearanceMapped = region::mh_game_sys_ptr && region::mh_peer_table_ptr &&
+                                       region::mh_lobby_player_queue_ptr && region::mh_lobby_player_leave &&
+                                       region::mh_lobby_player_arrive;
+std::vector<std::array<std::uint8_t, 6>> g_appearance_reloads; // hunters whose entry changed, for the lobby
+
+std::string mac_text(const std::array<std::uint8_t, 6> &mac) {
+    char text[18];
+    std::snprintf(text, sizeof text, "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    return text;
+}
+
+void send_equipment_message(Runtime &rt) {
+    if constexpr (kHallAppearanceMapped) {
+        psprecomp::GuestMemory &m = rt.memory();
+        const std::uint32_t game = m.load32(*region::mh_game_sys_ptr);
+        if (game == 0 || !m.contains(game + kGameSysEquipment, kEquipmentEntries * kEquipmentEntrySize)) return;
+        std::vector<std::uint8_t> message(kEquipmentMessageSize, 0);
+        std::copy(Runtime::kAdhocMessageMagic.begin(), Runtime::kAdhocMessageMagic.end(), message.begin());
+        message[4] = kMessageEquipment;
+        message[5] = kMessageVersion;
+        for (std::uint32_t i = 0; i < kEquipmentEntries * kEquipmentEntrySize; ++i) message[8 + i] = m.load8(game + kGameSysEquipment + i);
+        rt.send_adhoc_message(std::move(message));
+        std::fprintf(stderr, "[hall-equipment] equipment sent to the hall (weapon %04X)\n", m.load16(game + kGameSysEquipment + 2));
+    }
+}
+
+// The peer entry of `mac`, or 0.
+std::uint32_t find_peer(psprecomp::GuestMemory &m, const std::array<std::uint8_t, 6> &mac) {
+    const std::uint32_t table = m.load32(*region::mh_peer_table_ptr);
+    if (table == 0 || !m.contains(table, kPeerEntries + 4 * kPeerEntrySize)) return 0;
+    const auto count = static_cast<std::int8_t>(m.load8(table + kPeerCount));
+    for (int i = 0; i < count && i < 4; ++i) {
+        const std::uint32_t entry = table + kPeerEntries + static_cast<std::uint32_t>(i) * kPeerEntrySize;
+        bool same = true;
+        for (std::uint32_t b = 0; b < 6 && same; ++b) same = m.load8(entry + b) == mac[b];
+        if (same) return entry;
+    }
+    return 0;
+}
+
+void on_adhoc_message(Runtime &rt, const std::array<std::uint8_t, 6> &source, std::span<const std::uint8_t> message) {
+    if constexpr (kHallAppearanceMapped) {
+        if (message.size() < kEquipmentMessageSize || message[4] != kMessageEquipment || message[5] != kMessageVersion) return;
+        psprecomp::GuestMemory &m = rt.memory();
+        const std::uint32_t entry = find_peer(m, source);
+        if (entry == 0) {
+            std::fprintf(stderr, "[hall-equipment] equipment from %s, not in the hall's peers\n", mac_text(source).c_str());
+            return;
+        }
+        bool changed = false;
+        for (std::uint32_t i = 0; i < kEquipmentEntries; ++i) { // matched by piece (byte 1), whatever the order
+            const std::uint8_t *in = message.data() + 8 + i * kEquipmentEntrySize;
+            for (std::uint32_t j = 0; j < kEquipmentEntries; ++j) {
+                const std::uint32_t slot = entry + kPeerEquipment + j * kEquipmentEntrySize;
+                if (m.load8(slot + 1) != in[1]) continue;
+                for (std::uint32_t b = 0; b < kEquipmentEntrySize; ++b) {
+                    if (m.load8(slot + b) != in[b]) { m.store8(slot + b, in[b]); changed = true; }
+                }
+                break;
+            }
+        }
+        std::fprintf(stderr, "[hall-equipment] equipment from %s%s\n", mac_text(source).c_str(), changed ? ", reloading its model" : ", unchanged");
+        if (changed && std::find(g_appearance_reloads.begin(), g_appearance_reloads.end(), source) == g_appearance_reloads.end()) {
+            g_appearance_reloads.push_back(source);
+        }
+    }
+}
+
+// Each frame in the hall (a0 the lobby object): a hunter whose equipment changed leaves its slot and arrives again.
+void on_lobby_peers_update(Runtime &rt, Context &ctx) {
+    if constexpr (kHallAppearanceMapped) {
+        if (g_appearance_reloads.empty()) return;
+        psprecomp::GuestMemory &m = rt.memory();
+        const std::uint32_t lobby = ctx.gpr[4];
+        const std::uint32_t queue = m.load32(*region::mh_lobby_player_queue_ptr);
+        if (queue == 0 || !m.contains(lobby + kLobbySlotMacs, 4 * 8)) return;
+        for (auto it = g_appearance_reloads.begin(); it != g_appearance_reloads.end();) {
+            const std::uint32_t entry = find_peer(m, *it);
+            int slot = 0;
+            for (int k = 1; k < 4 && slot == 0 && entry != 0; ++k) {
+                bool same = true;
+                for (std::uint32_t b = 0; b < 6 && same; ++b) same = m.load8(lobby + kLobbySlotMacs + k * 8 + b) == (*it)[b];
+                if (same) slot = k;
+            }
+            if (slot == 0) {
+                std::fprintf(stderr, "[hall-equipment] %s has no player slot, no reload\n", mac_text(*it).c_str());
+                it = g_appearance_reloads.erase(it);
+                continue;
+            }
+            Context call = ctx;
+            call.gpr[4] = queue;
+            call.gpr[5] = static_cast<std::uint32_t>(slot);
+            rt.call(call, *region::mh_lobby_player_leave);
+            call = ctx;
+            call.gpr[4] = queue;
+            call.gpr[5] = static_cast<std::uint32_t>(slot);
+            call.gpr[6] = entry + 0x20;
+            rt.call(call, *region::mh_lobby_player_arrive);
+            std::fprintf(stderr, "[hall-equipment] %s: slot %d leaves and arrives again\n", mac_text(*it).c_str(), slot);
+            it = g_appearance_reloads.erase(it);
+        }
+    }
+}
+
 // The copy's mode (a3) is set in the call's delay slot from its source slot (a2), which mh_equip_swap_copy_source made
 // 4: mode 1 is the home swap's, which trades only the pieces both slots hold.
 void on_model_slots_copy(Runtime &rt, Context &ctx) {
     if (ctx.gpr[6] != kStagingSlot || ctx.gpr[7] != kStagingSlot) return;
     ctx.gpr[7] = 1;
+    send_equipment_message(rt);
     if (std::getenv("MHF_HALL_EQUIPMENT_DEBUG") == nullptr) return;
     psprecomp::GuestMemory &m = rt.memory();
     const std::uint32_t objects = ctx.gpr[4];
@@ -1518,6 +1633,10 @@ int main(int argc, char **argv) {
             reserve_staging_block(runtime);
             runtime.register_hook("mh_lobby_model_memory_set", &on_lobby_model_memory_set);
             runtime.register_hook("mh_model_slots_copy", &on_model_slots_copy);
+            if constexpr (kHallAppearanceMapped) {
+                runtime.set_adhoc_message_handler(&on_adhoc_message);
+                runtime.register_hook("mh_lobby_peers_update", &on_lobby_peers_update);
+            }
         } else if (hall_change_equipment) {
             std::fprintf(stderr, "[mhfu] --hall-change-equipment: not mapped for this release, ignored\n");
         }

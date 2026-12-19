@@ -170,6 +170,16 @@ void PdpSend(Runtime &rt, Context &ctx) {
             return ret(ctx, result);
         }
     }
+    // The game program's own messages (Runtime::send_adhoc_message) go out on the socket and port of the game's broadcasts.
+    if (is_broadcast(destination) && !s.host_outbox.empty()) {
+        for (const auto &message : s.host_outbox) {
+            for (const ad::Peer &peer : s.adhocctl->peers()) {
+                (void)s.sockets->pdp_send(id, peer.mac, port, message.data(), static_cast<std::uint32_t>(message.size()));
+            }
+        }
+        NET_TRACE("sent %zu game program message(s) to %zu player(s)", s.host_outbox.size(), s.adhocctl->peers().size());
+        s.host_outbox.clear();
+    }
     ret(ctx, 0);
 }
 
@@ -195,6 +205,11 @@ void PdpRecv(Runtime &rt, Context &ctx) {
     }, "sceNetAdhocPdpRecv", id);
     s.note_datagram('r', result, length);
     if (result == 0 && net_tracing_packets()) net_trace_packet("recv", static_cast<double>(rt.now_us()) / 1e6, id, buffer.data(), length);
+    if (result == 0 && s.host_handler != nullptr && length >= Runtime::kAdhocMessageMagic.size() &&
+        std::equal(Runtime::kAdhocMessageMagic.begin(), Runtime::kAdhocMessageMagic.end(), buffer.begin())) {
+        s.host_handler(rt, source, std::span<const std::uint8_t>(buffer.data(), length));
+        return ret(ctx, se::kWouldBlock); // the game program's message, not the game's: nothing for the game this time
+    }
     if (result == 0) {
         write_mac(rt, mac_address, source);
         rt.memory().store16(port_address, port);
