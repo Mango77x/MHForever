@@ -95,7 +95,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     // Hold to gather: the call patch after the game reads the pad, and the word it then changes, come together (not
     // mapped for every release: then neither).
     bool pad_updated = false;
-    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches;
+    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches, hall_patches;
     for (const auto &p : mhf::psp::recomp::region_patches(map_path)) {
         if (p.patch.name.starts_with("mh_smithy_")) {
             MHF_CHECK(p.module == "lobby_task.ovl");
@@ -103,6 +103,11 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
         } else if (p.patch.name == "mh_pad_updated") {
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             pad_updated = true;
+        } else if (p.patch.name.starts_with("mh_hall_") || p.patch.name.starts_with("mh_equip_swap_") ||
+                   p.patch.name.starts_with("mh_lobby_") || p.patch.name == "mh_model_slots_copy") {
+            // --hall-change-equipment and --hall-felyne-meal (mapped for Europe only).
+            MHF_CHECK(p.module == "lobby_task.ovl" || p.module == "executable");
+            hall_patches.insert(p.patch.name);
         } else if (p.patch.name.starts_with("mh_gathering_")) {
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             gathering_patches.insert(p.patch.name);
@@ -115,6 +120,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     MHF_CHECK(entries.contains("mh_pad_pressed"));
     MHF_CHECK(pad_updated == (entries.contains("mh_pad_pressed") && entries.at("mh_pad_pressed").has_value()));
     MHF_CHECK(smithy_patches.size() == 9);
+    MHF_CHECK(hall_patches.empty() || hall_patches.size() == 16); // all of them, or none for a release not mapped yet
     MHF_CHECK(camera_patches == (camera_mapped ? std::set<std::string>({"mh_camera_buttons_copied",
                                                                         "mh_camera_tilt_preset_chosen",
                                                                         "mh_camera_turn_buttons_test",

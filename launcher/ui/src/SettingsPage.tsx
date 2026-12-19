@@ -902,6 +902,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
         </div>
         <div className="srow">
+          <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen. Europe only for now.</span></div>
+          <Toggle on={s.hallFelyneMeal ?? false} onToggle={() => onChange({ hallFelyneMeal: !(s.hallFelyneMeal ?? false) })} label="Felyne meal in the hall" />
+        </div>
+        <div className="srow">
           <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
           <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
         </div>

@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--hall-change-equipment]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--hall-change-equipment] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
@@ -506,6 +506,143 @@ void on_model_slots_copy(Runtime &rt, Context &ctx) {
         std::fprintf(stderr, "[hall-equipment] copy: slot 4 piece %u file %04X state %u at 0x%08X first word %08X\n", piece,
                      m.load16(objects + kObjResourceFiles + entry * 2), m.load8(objects + kObjResourceStates + entry), address,
                      m.contains(address, 4) ? m.load32(address) : 0u);
+    }
+}
+
+// --hall-felyne-meal. Seated at a hall table (the seat's idle step), Triangle, which the seat leaves unused, opens the
+// Felyne Kitchen's own meal menu: the same meals for the chefs hired, the same price, paid in the menu. Ordering runs
+// what the kitchen runs after its eating scene (the rolls, the eaten flag, the effects and skills with their messages
+// in the log), without the scene, its music or its camera. game_sub.ovl, which holds the kitchen, is loaded in the hall.
+constexpr bool kHallMealMapped = region::mh_kitchen_ptr && region::mh_meal_menu_open && region::mh_meal_menu_update &&
+                                 region::mh_meal_mode_set && region::mh_meal_clear && region::mh_meal_ordered &&
+                                 region::mh_meal_roll && region::mh_meal_roll_skills && region::mh_meal_apply &&
+                                 region::mh_meal_set_eaten && region::mh_meal_eaten && region::mh_kitchen_chef_count;
+constexpr std::uint32_t kPadTriangle = 0x1000;
+struct HallMeal {
+    std::uint32_t player = 0;  // the seated local hunter while the menu is open, else 0
+    bool closed = false;       // the menu closed this frame: its last press is not the seat's
+};
+HallMeal g_hall_meal;
+
+std::uint32_t meal_call(Runtime &rt, const Context &ctx, std::uint32_t function, std::uint32_t a0 = 0, std::uint32_t a1 = 0) {
+    Context call = ctx;
+    call.gpr[4] = a0;
+    call.gpr[5] = a1;
+    rt.call(call, function);
+    return call.gpr[2];
+}
+
+// The action guide: seated, it shows "Square: Stand Up"; a second line below it, drawn the way the guide draws its
+// second lines (the hall's door), shows "Triangle: Order Food" while the hunter can still eat.
+constexpr bool kHallMealGuideMapped = region::mh_text_manager_ptr && region::mh_text_get && region::mh_guide_colon_text &&
+                                      region::mh_guide_order_food_text && region::mh_font_ptr && region::mh_font_print_at && region::mh_font_text_width &&
+                                      region::mh_guide_format && region::mh_guide_box && region::mh_guide_button;
+constexpr std::uint32_t kGuideTriangleSprite = 0x34; // the hall door's Select Destination (Square 0x35, Circle 0x32)
+constexpr std::uint32_t kGuideFrameColour = 0x801D3905;
+constexpr std::uint32_t kGuideCockpitAlpha = 0x535;  // s8 in the cockpit
+bool g_hall_meal_guide = false; // this frame's guide is the seat's Stand Up
+
+void on_hall_guide_stand_up(Runtime &rt, Context &ctx) {
+    if constexpr (kHallMealMapped && kHallMealGuideMapped) {
+        constexpr std::uint32_t kPlayerSeatStep = 0x1D5; // 2: seated, idle
+        g_hall_meal_guide = g_hall_meal.player == 0 && rt.memory().load8(ctx.gpr[19] + kPlayerSeatStep) == 2 &&
+                            meal_call(rt, ctx, *region::mh_meal_eaten) == 0 &&
+                            static_cast<std::int32_t>(meal_call(rt, ctx, *region::mh_kitchen_chef_count)) > 0;
+    }
+}
+
+void on_hall_guide_done(Runtime &rt, Context &ctx) {
+    if constexpr (kHallMealMapped && kHallMealGuideMapped) {
+        if (!g_hall_meal_guide) return;
+        g_hall_meal_guide = false;
+        psprecomp::GuestMemory &m = rt.memory();
+        const std::uint32_t texts = m.load32(*region::mh_text_manager_ptr);
+        const std::uint32_t font = m.load32(*region::mh_font_ptr);
+        const std::uint32_t cockpit = ctx.gpr[20];
+        if (texts == 0 || font == 0 || cockpit == 0) return;
+        const std::uint32_t colon = meal_call(rt, ctx, *region::mh_text_get, texts, m.load16(*region::mh_guide_colon_text));
+        const std::uint32_t order = meal_call(rt, ctx, *region::mh_text_get, texts, m.load16(*region::mh_guide_order_food_text));
+        constexpr std::uint32_t kLineY = 0x20; // the first line's frame is at 0x10, 16 high
+        Context call = ctx;
+        call.gpr[4] = font;
+        call.gpr[5] = 0x24;
+        call.gpr[6] = kLineY + 2;
+        call.gpr[7] = *region::mh_guide_format;
+        call.gpr[8] = colon;
+        call.gpr[9] = order;
+        rt.call(call, *region::mh_font_print_at);
+        call = ctx;
+        call.gpr[4] = cockpit;
+        call.gpr[5] = 0;
+        call.gpr[6] = kLineY;
+        const auto text_width = static_cast<std::int32_t>(meal_call(rt, ctx, *region::mh_font_text_width, font, order));
+        const std::int32_t width = std::max(static_cast<std::int32_t>(static_cast<std::int16_t>(ctx.gpr[18])), (text_width + 4) * 7 + 0x24);
+        call.gpr[7] = static_cast<std::uint32_t>(width);
+        call.gpr[8] = 0x10;
+        call.gpr[9] = kGuideFrameColour;
+        call.gpr[10] = 0;
+        rt.call(call, *region::mh_guide_box);
+        call = ctx;
+        call.gpr[4] = cockpit;
+        call.gpr[5] = 0x10;
+        call.gpr[6] = kLineY;
+        call.gpr[7] = kGuideTriangleSprite;
+        call.gpr[8] = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int8_t>(m.load8(cockpit + kGuideCockpitAlpha))));
+        call.gpr[9] = 0x14;
+        rt.call(call, *region::mh_guide_button);
+    }
+}
+
+// Each frame a hunter sits at a table, before the seat reads the buttons: the open menu runs here.
+void on_hall_seat_update(Runtime &rt, Context &ctx) {
+    if constexpr (kHallMealMapped) {
+        if (g_hall_meal.player == 0) return;
+        if (ctx.gpr[17] != g_hall_meal.player) return; // another hunter's seat
+        const std::uint32_t kitchen = rt.memory().load32(*region::mh_kitchen_ptr);
+        if (kitchen == 0) {
+            g_hall_meal = {};
+            return;
+        }
+        const auto result = static_cast<std::int32_t>(meal_call(rt, ctx, *region::mh_meal_menu_update, kitchen));
+        if (result == 0) return;
+        if (result == 1) { // paid: what the kitchen runs around its eating scene
+            meal_call(rt, ctx, *region::mh_meal_roll, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_ordered, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_roll_skills, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_set_eaten);
+            meal_call(rt, ctx, *region::mh_meal_apply, kitchen);
+            std::fprintf(stderr, "[hall-meal] ordered\n");
+        }
+        g_hall_meal = {};
+        g_hall_meal.closed = true;
+    }
+}
+
+// The local hunter seated, a0 its pressed buttons: Triangle opens the menu; while it is open the seat sees none.
+void on_hall_seat_buttons(Runtime &rt, Context &ctx) {
+    if constexpr (kHallMealMapped) {
+        if (g_hall_meal.player != 0 || g_hall_meal.closed) {
+            g_hall_meal.closed = false;
+            ctx.gpr[4] = 0;
+            return;
+        }
+        if ((ctx.gpr[4] & kPadTriangle) == 0) return;
+        const std::uint32_t kitchen = rt.memory().load32(*region::mh_kitchen_ptr);
+        if (kitchen == 0) return;
+        if (meal_call(rt, ctx, *region::mh_meal_eaten) != 0) {
+            std::fprintf(stderr, "[hall-meal] already eaten since the last quest\n");
+            return;
+        }
+        if (static_cast<std::int32_t>(meal_call(rt, ctx, *region::mh_kitchen_chef_count)) <= 0) {
+            std::fprintf(stderr, "[hall-meal] no chef hired\n");
+            return;
+        }
+        meal_call(rt, ctx, *region::mh_meal_mode_set, kitchen, 1);
+        meal_call(rt, ctx, *region::mh_meal_clear, kitchen);
+        meal_call(rt, ctx, *region::mh_meal_menu_open, kitchen);
+        g_hall_meal.player = ctx.gpr[17];
+        ctx.gpr[4] = 0;
+        std::fprintf(stderr, "[hall-meal] menu open\n");
     }
 }
 std::atomic<bool> g_sharpness_gauge{false}; // --sharpness-gauge; the in-game menu turns it on and off while playing
@@ -1494,6 +1631,7 @@ int main(int argc, char **argv) {
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
+    bool hall_felyne_meal = false;       // --hall-felyne-meal: Triangle at a hall table opens the Felyne Kitchen's meals
     bool hall_change_equipment = false; // --hall-change-equipment: the hall's Small Item Box offers Change Equipment
     bool smithy_browse = false; // --smithy-browse: the smithy's lists scroll with the R or Info panel open
     bool smithy_layout = false; // --smithy-layout: with Info open, Info on the left and the list with materials on the right
@@ -1546,6 +1684,7 @@ int main(int argc, char **argv) {
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
         else if (a == "--hall-change-equipment") hall_change_equipment = true; // research, off by default
+        else if (a == "--hall-felyne-meal") hall_felyne_meal = true;           // research, off by default
         else if (a == "--smithy-browse") smithy_browse = true; // enhancement, off by default
         else if (a == "--smithy-layout") smithy_layout = true; // enhancement, off by default; needs --smithy-browse
         else if (a == "--analog-camera") analog_camera = true; // enhancement, off by default
@@ -1653,6 +1792,16 @@ int main(int argc, char **argv) {
             }
         } else if (hall_change_equipment) {
             std::fprintf(stderr, "[mhfu] --hall-change-equipment: not mapped for this release, ignored\n");
+        }
+        if (hall_felyne_meal && kHallMealMapped) {
+            runtime.register_hook("mh_hall_seat_update", &on_hall_seat_update);
+            runtime.register_hook("mh_hall_seat_buttons", &on_hall_seat_buttons);
+            if constexpr (kHallMealGuideMapped) {
+                runtime.register_hook("mh_hall_guide_stand_up", &on_hall_guide_stand_up);
+                runtime.register_hook("mh_hall_guide_done", &on_hall_guide_done);
+            }
+        } else if (hall_felyne_meal) {
+            std::fprintf(stderr, "[mhfu] --hall-felyne-meal: not mapped for this release, ignored\n");
         }
         g_gathering.language = language_pick ? options.system_language
                                : kFucomplete ? 1 : disc_product_code(options.disc_image) == "ULJM05500" ? 0 : options.system_language;
