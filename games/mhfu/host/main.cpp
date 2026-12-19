@@ -325,6 +325,11 @@ constexpr std::uint32_t kModelPieces = 8;
 constexpr std::uint32_t kStagingSlot = 4;                 // the patches' slot: free in the village and the hall
 constexpr std::uint32_t kStagingBlockSize = 0x30000;      // slot 0 takes 0x29000 in the hall
 std::uint32_t g_staging_block = 0;
+// Each player slot also has 0x1A800 bytes of VRAM (ObjManager::getPlayerFixVram: base + slot * 0x1A800), which the lobby
+// sets up for slots 0-3 only: the staging slot's would be the hall's other models, whose display lists then break. It
+// gets its part in main memory instead, which the GE draws from as well.
+constexpr std::uint32_t kPlayerFixVramSize = 0x1A800;
+std::uint32_t g_staging_fix_vram = 0;
 
 // The hall's box menu takes its texts from its own list, whose Change Equipment text is drawn greyed; it gets the
 // village's, white like the other entries.
@@ -370,6 +375,11 @@ void on_lobby_model_memory_set(Runtime &rt, Context &) {
     }
 }
 
+// Before getPlayerFixVram returns v1 + v0 (in the jr's delay slot): a1 is slot * 0x1A800, v1 the lobby's VRAM base + a1.
+void on_player_fix_vram_end(Runtime &, Context &ctx) {
+    if (g_staging_fix_vram != 0 && ctx.gpr[5] == kStagingSlot * kPlayerFixVramSize) ctx.gpr[3] = g_staging_fix_vram;
+}
+
 // The staging slot's memory comes from the user partition, before the game starts and takes what is free: the game's
 // file loader leaves a buffer below 0x08800000 empty (the swap then found no weapon and crashed).
 void reserve_staging_block(Runtime &rt) {
@@ -377,6 +387,7 @@ void reserve_staging_block(Runtime &rt) {
     if (const auto block = rt.allocate_user_block("hall equipment staging slot", kStagingBlockSize)) g_staging_block = *block;
     std::fprintf(stderr, "[hall-equipment] staging slot memory at 0x%08X (user partition had 0x%X free)\n", g_staging_block,
                  free_before);
+    if (const auto block = rt.allocate_user_block("hall equipment staging slot VRAM part", kPlayerFixVramSize)) g_staging_fix_vram = *block;
 }
 
 // The others see a hunter's equipment only from the block the game sends when the hunter enters the hall. After a swap
@@ -418,28 +429,13 @@ std::string hunter_name(Runtime &rt) {
 
 constexpr bool kHallAppearanceMapped = region::mh_game_sys_ptr && region::mh_peer_table_ptr &&
                                        region::mh_lobby_player_queue_ptr && region::mh_lobby_player_leave &&
-                                       region::mh_lobby_player_arrive;
+                                       region::mh_lobby_player_arrive && region::mh_hall_local_mac;
 std::vector<std::array<std::uint8_t, 6>> g_appearance_reloads; // hunters whose entry changed, for the lobby
 
 std::string mac_text(const std::array<std::uint8_t, 6> &mac) {
     char text[18];
     std::snprintf(text, sizeof text, "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     return text;
-}
-
-void send_equipment_message(Runtime &rt) {
-    if constexpr (kHallAppearanceMapped) {
-        psprecomp::GuestMemory &m = rt.memory();
-        const std::uint32_t game = m.load32(*region::mh_game_sys_ptr);
-        if (game == 0 || !m.contains(game + kGameSysEquipment, kEquipmentEntries * kEquipmentEntrySize)) return;
-        std::vector<std::uint8_t> message(kEquipmentMessageSize, 0);
-        std::copy(Runtime::kAdhocMessageMagic.begin(), Runtime::kAdhocMessageMagic.end(), message.begin());
-        message[4] = kMessageEquipment;
-        message[5] = kMessageVersion;
-        for (std::uint32_t i = 0; i < kEquipmentEntries * kEquipmentEntrySize; ++i) message[8 + i] = m.load8(game + kGameSysEquipment + i);
-        rt.send_adhoc_message(std::move(message));
-        std::fprintf(stderr, "[hall-equipment] equipment sent to the hall (weapon %04X)\n", m.load16(game + kGameSysEquipment + 2));
-    }
 }
 
 // The peer entry of `mac`, or 0.
@@ -456,6 +452,44 @@ std::uint32_t find_peer(psprecomp::GuestMemory &m, const std::array<std::uint8_t
     return 0;
 }
 
+// Writes 6 equipment entries into a hunter's row of the peer table, matched by piece (byte 1), whatever the order.
+bool store_row_equipment(psprecomp::GuestMemory &m, std::uint32_t row, std::span<const std::uint8_t> equipment) {
+    bool changed = false;
+    for (std::uint32_t i = 0; i < kEquipmentEntries; ++i) {
+        const auto in = equipment.subspan(i * kEquipmentEntrySize, kEquipmentEntrySize);
+        for (std::uint32_t j = 0; j < kEquipmentEntries; ++j) {
+            const std::uint32_t slot = row + kPeerEquipment + j * kEquipmentEntrySize;
+            if (m.load8(slot + 1) != in[1]) continue;
+            for (std::uint32_t b = 0; b < kEquipmentEntrySize; ++b) {
+                if (m.load8(slot + b) != in[b]) { m.store8(slot + b, in[b]); changed = true; }
+            }
+            break;
+        }
+    }
+    return changed;
+}
+
+void send_equipment_message(Runtime &rt) {
+    if constexpr (kHallAppearanceMapped) {
+        psprecomp::GuestMemory &m = rt.memory();
+        const std::uint32_t game = m.load32(*region::mh_game_sys_ptr);
+        if (game == 0 || !m.contains(game + kGameSysEquipment, kEquipmentEntries * kEquipmentEntrySize)) return;
+        std::vector<std::uint8_t> message(kEquipmentMessageSize, 0);
+        std::copy(Runtime::kAdhocMessageMagic.begin(), Runtime::kAdhocMessageMagic.end(), message.begin());
+        message[4] = kMessageEquipment;
+        message[5] = kMessageVersion;
+        for (std::uint32_t i = 0; i < kEquipmentEntries * kEquipmentEntrySize; ++i) message[8 + i] = m.load8(game + kGameSysEquipment + i);
+        // A quest takes every hunter's equipment, this one's included, from the peer table, while this hunter's model
+        // stays the one the swap loaded. Left as it was on entering the hall, the row gave the new weapon the old one's
+        // class: a class with a second model (shield, second blade, quiver) then crashed the quest's first frame.
+        std::array<std::uint8_t, 6> self{};
+        m.copy_out(*region::mh_hall_local_mac, self);
+        if (const std::uint32_t row = find_peer(m, self); row != 0) store_row_equipment(m, row, std::span<const std::uint8_t>(message).subspan(8));
+        rt.send_adhoc_message(std::move(message));
+        std::fprintf(stderr, "[hall-equipment] equipment sent to the hall (weapon %04X)\n", m.load16(game + kGameSysEquipment + 2));
+    }
+}
+
 void on_adhoc_message(Runtime &rt, const std::array<std::uint8_t, 6> &source, std::span<const std::uint8_t> message) {
     if constexpr (kHallAppearanceMapped) {
         if (message.size() < kEquipmentMessageSize || message[4] != kMessageEquipment || message[5] != kMessageVersion) return;
@@ -465,18 +499,7 @@ void on_adhoc_message(Runtime &rt, const std::array<std::uint8_t, 6> &source, st
             std::fprintf(stderr, "[hall-equipment] equipment from %s, not in the hall's peers\n", mac_text(source).c_str());
             return;
         }
-        bool changed = false;
-        for (std::uint32_t i = 0; i < kEquipmentEntries; ++i) { // matched by piece (byte 1), whatever the order
-            const std::uint8_t *in = message.data() + 8 + i * kEquipmentEntrySize;
-            for (std::uint32_t j = 0; j < kEquipmentEntries; ++j) {
-                const std::uint32_t slot = entry + kPeerEquipment + j * kEquipmentEntrySize;
-                if (m.load8(slot + 1) != in[1]) continue;
-                for (std::uint32_t b = 0; b < kEquipmentEntrySize; ++b) {
-                    if (m.load8(slot + b) != in[b]) { m.store8(slot + b, in[b]); changed = true; }
-                }
-                break;
-            }
-        }
+        const bool changed = store_row_equipment(m, entry, message.subspan(8));
         std::fprintf(stderr, "[hall-equipment] equipment from %s%s\n", mac_text(source).c_str(), changed ? ", reloading its model" : ", unchanged");
         if (changed && std::find(g_appearance_reloads.begin(), g_appearance_reloads.end(), source) == g_appearance_reloads.end()) {
             g_appearance_reloads.push_back(source);
@@ -1854,6 +1877,7 @@ int main(int argc, char **argv) {
             reserve_staging_block(runtime);
             runtime.register_hook("mh_lobby_model_memory_set", &on_lobby_model_memory_set);
             runtime.register_hook("mh_model_slots_copy", &on_model_slots_copy);
+            runtime.register_hook("mh_player_fix_vram_end", &on_player_fix_vram_end);
             if constexpr (kHallAppearanceMapped) {
                 runtime.set_adhoc_message_handler(&on_adhoc_message);
                 runtime.register_hook("mh_lobby_peers_update", &on_lobby_peers_update);

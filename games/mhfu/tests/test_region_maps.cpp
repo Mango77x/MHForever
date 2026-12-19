@@ -104,7 +104,8 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             pad_updated = true;
         } else if (p.patch.name.starts_with("mh_hall_") || p.patch.name.starts_with("mh_equip_swap_") ||
-                   p.patch.name.starts_with("mh_lobby_") || p.patch.name == "mh_model_slots_copy") {
+                   p.patch.name.starts_with("mh_lobby_") || p.patch.name == "mh_model_slots_copy" ||
+                   p.patch.name == "mh_player_fix_vram_end") {
             // --hall-change-equipment and --hall-felyne-meal.
             MHF_CHECK(p.module == "lobby_task.ovl" || p.module == "executable");
             hall_patches.insert(p.patch.name);
@@ -137,7 +138,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     MHF_CHECK(entries.contains("mh_pad_pressed"));
     MHF_CHECK(pad_updated == (entries.contains("mh_pad_pressed") && entries.at("mh_pad_pressed").has_value()));
     MHF_CHECK(smithy_patches.size() == 9);
-    MHF_CHECK(hall_patches.empty() || hall_patches.size() == 16); // all of them, or none for a release not mapped yet
+    MHF_CHECK(hall_patches.empty() || hall_patches.size() == 17); // all of them, or none for a release not mapped yet
     MHF_CHECK(camera_patches == (camera_mapped ? std::set<std::string>({"mh_camera_buttons_copied",
                                                                         "mh_camera_tilt_preset_chosen",
                                                                         "mh_camera_turn_buttons_test",
