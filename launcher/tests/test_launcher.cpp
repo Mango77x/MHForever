@@ -269,6 +269,14 @@ int main(int argc, char **argv) {
         l.set_settings(transitions);
         CHECK(l.state()["settings"]["fastTransitions"].as_bool());
         // Item and equipment sets: off by default, a bool turns them on, anything else is ignored.
+        CHECK(!l.state()["settings"]["hallChat"].as_bool(true));
+        Json chat;
+        chat["hallChat"] = true;
+        l.set_settings(chat);
+        CHECK(l.state()["settings"]["hallChat"].as_bool());
+        chat["hallChat"] = "no";
+        l.set_settings(chat);
+        CHECK(l.state()["settings"]["hallChat"].as_bool());
         CHECK(!l.state()["settings"]["loadouts"].as_bool(true));
         Json loadouts;
         loadouts["loadouts"] = true;

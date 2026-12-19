@@ -41,6 +41,7 @@ struct NetState {
     bool poller_added = false;
     std::string room; // the private room (Runtime::set_adhoc_room), kept here until the library exists
     std::string server;      // the ad hoc server in use ("" none)
+    Runtime::AdhocNameSource name_source = nullptr; // Runtime::set_adhoc_name_source
     std::string next_server; // Runtime::set_adhoc_server, waiting for the game to be in no hall (server_pending)
     bool server_pending = false;
     adhoc::Mac mac{};

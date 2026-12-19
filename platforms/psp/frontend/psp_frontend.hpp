@@ -101,6 +101,9 @@ public:
         std::function<void(int)> changed; // runs on the game's thread when the player changes it
     };
     void add_game_option(GameOption option);
+    // The Gathering Hall's chat over the ad hoc server (docs/08-multiplayer.md): the T key, or the Online tab, writes a
+    // message; what the others write shows in the corner. Called again to turn it on and off while playing.
+    void offer_hall_chat(bool on);
     // A section of the in-game menu that the game fills (a game's item sets): its rows are built again each time the
     // menu is shown or refreshed, and what the player does with them goes back to the game. Everything runs on the
     // game's thread. Row ids are the section's own (0..999); a Text row's typing (the keyboard, or an on-screen keyboard

@@ -68,6 +68,12 @@ std::unique_ptr<ad::AemuLink> make_link(const NetState &s, const std::string &se
     config.host = server;
     config.product_code = o.adhoc_product_code;
     config.nickname = o.adhoc_nickname;
+    if (s.name_source != nullptr) {
+        if (std::string name = s.name_source(*s.rt); !name.empty()) {
+            std::fprintf(stderr, "[net] no nickname chosen: the game's name is used\n");
+            config.nickname = std::move(name);
+        }
+    }
     config.mac = s.mac;
     return std::make_unique<ad::AemuLink>(std::move(config));
 }
@@ -429,6 +435,16 @@ std::string Runtime::adhoc_server() {
 }
 
 bool Runtime::adhoc_server_pending() { return hle::net_state(*this).server_pending; }
+
+bool Runtime::send_adhoc_chat(const std::string &text) { return hle::net_state(*this).adhocctl->send_chat(text); }
+
+std::vector<Runtime::AdhocChat> Runtime::take_adhoc_chat() {
+    std::vector<AdhocChat> out;
+    for (adhoc::ChatMessage &m : hle::net_state(*this).adhocctl->take_chat()) out.push_back({std::move(m.nickname), std::move(m.text)});
+    return out;
+}
+
+void Runtime::set_adhoc_name_source(AdhocNameSource source) { hle::net_state(*this).name_source = source; }
 
 bool Runtime::adhoc_in_hall() { return hle::net_state(*this).adhocctl->state() == adhoc::State::Connected; }
 

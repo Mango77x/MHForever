@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--loadouts] [--hall-change-equipment] [--hall-felyne-meal]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--loadouts] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
@@ -388,6 +388,33 @@ constexpr std::uint32_t kPeerCount = 0xEE3, kPeerEntries = 0x57C, kPeerEntrySize
 constexpr std::uint32_t kLobbySlotMacs = 0x50;       // lobby object: the MAC of each player slot, 8 bytes apart
 constexpr std::uint8_t kMessageEquipment = 'E', kMessageVersion = 1;
 constexpr std::size_t kEquipmentMessageSize = 8 + kEquipmentEntries * kEquipmentEntrySize;
+// The hunter's name, for the ad hoc server when the player gave no nickname ("" when none is loaded or it is not mapped):
+// GameSys + 0x4A0, 8 UTF-16 characters.
+std::string hunter_name(Runtime &rt) {
+    std::string name;
+    if constexpr (static_cast<bool>(region::mh_game_sys_ptr)) {
+        auto &m = rt.memory();
+        const std::uint32_t at = m.load32(*region::mh_game_sys_ptr) + 0x4A0;
+        if (!m.contains(at, 16)) return name;
+        for (std::uint32_t i = 0; i < 8; ++i) {
+            const std::uint32_t c = m.load16(at + i * 2);
+            if (c == 0) break;
+            if (c < 0x20 || (c >= 0xD800 && c < 0xE000)) return {}; // not a name
+            if (c < 0x80) {
+                name.push_back(static_cast<char>(c));
+            } else if (c < 0x800) {
+                name.push_back(static_cast<char>(0xC0 | (c >> 6)));
+                name.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+            } else {
+                name.push_back(static_cast<char>(0xE0 | (c >> 12)));
+                name.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+                name.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+            }
+        }
+    }
+    return name;
+}
+
 constexpr bool kHallAppearanceMapped = region::mh_game_sys_ptr && region::mh_peer_table_ptr &&
                                        region::mh_lobby_player_queue_ptr && region::mh_lobby_player_leave &&
                                        region::mh_lobby_player_arrive;
@@ -1662,6 +1689,7 @@ int main(int argc, char **argv) {
     int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
+    bool hall_chat = false; // --hall-chat: the players of a hall write to each other (T key), over the ad hoc server
     bool loadouts = false; // --loadouts: item sets and equipment set pages from an item box's menu (loadouts.hpp)
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
     bool hall_felyne_meal = false;       // --hall-felyne-meal: Triangle at a hall table opens the Felyne Kitchen's meals
@@ -1715,6 +1743,7 @@ int main(int argc, char **argv) {
         else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
+        else if (a == "--hall-chat") hall_chat = true;               // enhancement, off by default
         else if (a == "--loadouts") loadouts = true;                 // enhancement, off by default
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
         else if (a == "--hall-change-equipment") hall_change_equipment = true; // research, off by default
@@ -1809,6 +1838,8 @@ int main(int argc, char **argv) {
         for (std::size_t i = 1; i < programs.size(); ++i) {
             runtime.add_overlay(*programs[i]);
         }
+        // Nobody chose a nickname: the others see the hunter's name, in the chat and in the hall's list.
+        if (hall_chat && options.adhoc_nickname == mhf::psp::RuntimeOptions{}.osk_default_text) runtime.set_adhoc_name_source(&hunter_name);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
         g_fast_transitions = fast_transitions;
@@ -2058,6 +2089,13 @@ int main(int argc, char **argv) {
                                           "Shortens the black and loading screens in the village, the farm, the offline hall and solo quests.",
                                           false, g_fast_transitions ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_fast_transitions = v != 0; }});
+            }
+            if (!options.adhoc_server.empty()) {
+                frontend.offer_hall_chat(hall_chat);
+                frontend.add_game_option({"hallChat", "Hall chat",
+                                          "Write to the hunters of your online hall with the T key, or from the Online tab. Their messages show in the corner.",
+                                          false, hall_chat ? 1 : 0, 0, 1, 1, "",
+                                          [&frontend](int v) { frontend.offer_hall_chat(v != 0); }});
             }
             frontend.add_game_option({"fastSupplyBox", "Fast supply box",
                                       "Shortens the delay between items taken from the supply box.",

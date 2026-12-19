@@ -101,6 +101,20 @@ int main() {
     MHF_CHECK(!alice.library.peers().empty() && alice.library.peers()[0].nickname == "Bob");
     MHF_CHECK(!alice.library.peers().empty() && alice.library.peers()[0].mac == (Mac{0x02, 0x4D, 0x48, 0x46, 0x00, 2}));
 
+    // The server's chat: to the others in the group, not back to who wrote it, the longest message whole.
+    {
+        const std::string longest = "\xC3\xA9" + std::string(kChatBytes - 2, 'x');
+        MHF_CHECK(alice.library.send_chat("On y va ?") && alice.library.send_chat(longest));
+        std::vector<ChatMessage> heard;
+        MHF_CHECK(bob.wait([&] {
+            for (auto &m : bob.library.take_chat()) heard.push_back(std::move(m));
+            return heard.size() == 2;
+        }));
+        MHF_CHECK(heard.size() == 2 && heard[0].nickname == "Alice" && heard[0].text == "On y va ?" && heard[1].text == longest);
+        (void)alice.library.poll();
+        MHF_CHECK(alice.library.take_chat().empty());
+    }
+
     // Doing nothing keeps the connection: the server drops a client that is silent for 30 s, so the pings must be doing their job.
     if (std::getenv("MHF_ADHOC_TEST_KEEPALIVE") != nullptr) {
         const auto idle_end = Clock::now() + std::chrono::seconds(45);

@@ -1,6 +1,7 @@
 #include "psp_frontend.hpp"
 
 #include "dialog_overlay.hpp"
+#include "hall_chat.hpp"
 #include "frame_pacing_report.hpp"
 #include "gl_backend.hpp"
 #include "host/keymap.hpp"
@@ -172,6 +173,13 @@ struct Frontend::Impl {
     std::atomic<bool> dialog_clicks{};                 // a dialog takes the mouse (read by Android's touch controls)
     std::uint64_t dialog_version{~0ull};
     bool dialog_visible{};
+    bool dialog_input{}; // the dialog shown takes the player's input (a toast or the chat's messages do not)
+    // The hall's chat (offer_hall_chat): the T key or the Online tab opens it; its messages share the dialogs' picture.
+    HallChat chat;
+    bool chat_offered{}, chat_on{};
+    bool chat_came{};                // a message came in this poll: the open menu shows it
+    bool chat_requested{};           // the Online tab's button: write once the menu is closed
+    std::uint32_t chat_held{};       // buttons still down from writing: the game does not get them until released
     std::thread dialog_thread;
     std::mutex dialog_mutex;
     std::condition_variable dialog_cv;
@@ -558,6 +566,11 @@ void Frontend::offer_songs(bool on, overlay::SongSpot spot) {
 }
 
 void Frontend::add_game_option(GameOption option) { impl_->game_options.push_back(std::move(option)); }
+void Frontend::offer_hall_chat(bool on) {
+    impl_->chat_offered = true;
+    impl_->chat_on = on;
+}
+
 void Frontend::add_game_section(GameSection section) { impl_->game_sections.push_back(std::move(section)); }
 void Frontend::open_game_section(const std::string &name) { impl_->section_requested = name; }
 void Frontend::refresh_game_section() { impl_->section_refresh = true; }
@@ -565,7 +578,7 @@ void Frontend::refresh_game_section() { impl_->section_refresh = true; }
 void Frontend::set_mouse_look(std::function<bool()> wanted) { impl_->mouse_look = std::move(wanted); }
 
 bool Frontend::game_input_blocked() const {
-    return impl_->menu_open || impl_->song_placing || impl_->dialog_visible || impl_->game_hint_input_latched;
+    return impl_->menu_open || impl_->song_placing || impl_->dialog_input || impl_->chat.writing() || impl_->game_hint_input_latched;
 }
 
 void Frontend::set_game_hint(std::string hint, std::vector<overlay::HintSprite> sprites) {
@@ -804,30 +817,83 @@ void show_songs(Frontend::Impl &impl, Runtime &rt) {
 
 void menu_point(const host::SdlHost::WindowRect &window, float nx, float ny, float &x, float &y);
 
-// Keys, text and the redraw of the system dialogs (mhf/psp/dialog.hpp).
+#if defined(__ANDROID__)
+constexpr bool kTouchKeyboard = true;
+#else
+constexpr bool kTouchKeyboard = false;
+#endif
+
+// A dialog that waits for the player: not a notice in the corner.
+bool takes_input(DialogView::Kind kind) { return kind != DialogView::Kind::None && kind != DialogView::Kind::Toast; }
+
+// The hall's chat: takes in what the others wrote (at every poll, the menu up or not). True when something came.
+bool receive_chat(Frontend::Impl &impl, Runtime &rt) {
+    if (!impl.chat_offered) return false;
+    bool came = false;
+    for (const Runtime::AdhocChat &m : rt.take_adhoc_chat()) {
+        if (!impl.chat_on) continue;
+        impl.chat.received(m.name, m.text, rt.now_us());
+        came = true;
+    }
+    return came;
+}
+
+void open_chat(Frontend::Impl &impl, Runtime &rt, bool key_grid) {
+    if (!impl.chat_on || rt.options().adhoc_server.empty()) return; // offline: there is nobody to write to
+    if (!rt.adhoc_in_hall()) {
+        impl.chat.notice("Enter an online Gathering Hall to chat.", rt.now_us());
+        return;
+    }
+    impl.chat.open(key_grid, rt.now_us());
+}
+
+// While the player writes: the controller's keys, sending, and what ends it (a dialog of the game's, the hall left).
+void step_chat(Frontend::Impl &impl, Runtime &rt, const ControllerState &pad) {
+    if (takes_input(current_dialog(rt).kind) || !rt.adhoc_in_hall() || !impl.chat_on) impl.chat.close();
+    impl.chat.pad(pad, rt.now_us());
+}
+
+void send_chat(Frontend::Impl &impl, Runtime &rt) {
+    const auto message = impl.chat.take_outgoing();
+    if (message && !rt.send_adhoc_chat(*message)) impl.chat.notice("Not sent: you are no longer in the hall.", rt.now_us());
+}
+
+// Keys, text and the redraw of the system dialogs (mhf/psp/dialog.hpp) and of the hall's chat.
 void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
-    const bool open = current_dialog(rt).kind != DialogView::Kind::None;
+    const bool open = takes_input(current_dialog(rt).kind);
+    const bool was_writing = impl.chat.writing();
     for (const auto &k : impl.host.take_key_events()) {
         using K = host::KeyEvent::Kind;
-        if (!open) {
+        const bool writing = impl.chat.writing();
+        if (!open && !writing) {
             if (k.kind == K::Escape) impl.menu_requested = true;
+            if (k.kind == K::Chat) open_chat(impl, rt, false);
             continue;
         }
+        const auto key = [&](DialogKey which) {
+            if (writing) impl.chat.key(which, rt.now_us());
+            else dialog_key(rt, which);
+        };
         switch (k.kind) {
-        case K::Text: dialog_text(rt, k.text); break;
-        case K::Enter: dialog_key(rt, DialogKey::Enter); break;
-        case K::Escape: dialog_key(rt, DialogKey::Escape); break;
-        case K::Backspace: dialog_key(rt, DialogKey::Backspace); break;
-        case K::Left: dialog_key(rt, DialogKey::Left); break;
-        case K::Right: dialog_key(rt, DialogKey::Right); break;
-        case K::Up: dialog_key(rt, DialogKey::Up); break;
-        case K::Down: dialog_key(rt, DialogKey::Down); break;
+        case K::Text:
+            if (writing) impl.chat.type(k.text, rt.now_us());
+            else dialog_text(rt, k.text);
+            break;
+        case K::Enter: key(DialogKey::Enter); break;
+        case K::Escape: key(DialogKey::Escape); break;
+        case K::Backspace: key(DialogKey::Backspace); break;
+        case K::Left: key(DialogKey::Left); break;
+        case K::Right: key(DialogKey::Right); break;
+        case K::Up: key(DialogKey::Up); break;
+        case K::Down: key(DialogKey::Down); break;
         case K::PrevTab:
-        case K::NextTab: break;
+        case K::NextTab:
+        case K::Chat: break;
         }
     }
     // A click or a tap on what the dialog offers.
-    const auto kind = current_dialog(rt).kind;
+    const bool chat = impl.chat.writing();
+    const auto kind = impl.chat.view(current_dialog(rt), rt.now_us()).kind;
     const bool clicks = kind == DialogView::Kind::Message || kind == DialogView::Kind::Keyboard || kind == DialogView::Kind::List;
     if (clicks != impl.dialog_clicks) {
         impl.dialog_clicks = clicks;
@@ -846,15 +912,19 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
             }
             if (kind != DialogView::Kind::Keyboard && choice >= 0) impl.dialog_targets.clear(); // answered: not twice
         }
-        if (choice >= 0) dialog_pick(rt, choice);
+        if (choice >= 0 && chat) impl.chat.pick(choice, rt.now_us());
+        else if (choice >= 0) dialog_pick(rt, choice);
     }
 #if !defined(__ANDROID__) // there the keyboard on the screen would cover the dialog's own
-    impl.host.set_text_input(dialog_wants_text(rt));
+    impl.host.set_text_input(dialog_wants_text(rt) || impl.chat.writing());
 #endif
-    const DialogView &view = current_dialog(rt);
+    if (was_writing && !impl.chat.writing()) impl.chat_held = ~0u; // what closed it (Enter is Start) is still down
+    send_chat(impl, rt);
+    const DialogView &view = impl.chat.view(current_dialog(rt), rt.now_us());
     if (view.version == impl.dialog_version) return;
     impl.dialog_version = view.version;
     impl.dialog_visible = view.kind != DialogView::Kind::None;
+    impl.dialog_input = takes_input(view.kind);
     if (!impl.dialog_thread.joinable()) {
         impl.font_directory = rt.options().font_directory;
         impl.dialog_thread = std::thread([&impl] { impl.dialog_worker(); });
@@ -870,7 +940,7 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
 enum MenuId {
     kResume = 1, kQuit, kQuitYes, kQuitNo, kMusic, kSfx, kScale, kFps, kFullscreen, kTextureFilter, kSmaa, kTexturePack, kHudSize, kSongPlace, kSongMove, kPadStick, kRestoreKeys, kRestorePad,
     kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn, kPackMipmaps, kAnisotropy, kShadow, kShadowStrength, kShadowWholeMap, kShadowQuality, kWidescreen,
-    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv, kTouchEdit
+    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv, kTouchEdit, kChatWrite
 };
 constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
@@ -1098,6 +1168,20 @@ overlay::MenuTab menu_online(const Frontend::Impl &impl) {
         tab.items.push_back(join);
     } else if (!impl.room_note.empty()) {
         tab.items.push_back(menu_item(Kind::Info, 0, impl.room_note));
+    }
+
+    // The hall's chat: its last messages, and writing one (the menu closes).
+    if (impl.chat_on) {
+        tab.items.push_back(menu_item(Kind::Heading, 0, "Hall chat"));
+        const auto &lines = impl.chat.lines();
+        for (std::size_t i = lines.size() - std::min<std::size_t>(lines.size(), 5); i < lines.size(); ++i) {
+            tab.items.push_back(menu_item(Kind::Info, 0, lines[i].name + ": " + lines[i].text));
+        }
+        overlay::MenuItem write = menu_item(Kind::Button, kChatWrite, "Write to the hall");
+        write.detail = impl.hall.in ? "Everyone in your hall sees it. On a keyboard, the T key does the same."
+                                    : "Once you are in an online Gathering Hall.";
+        write.enabled = impl.hall.in;
+        tab.items.push_back(write);
     }
 
     tab.items.push_back(menu_item(Kind::Heading, 0, ""));
@@ -1751,6 +1835,9 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
             g_android_touch_edit = true;
             return false;
 #endif
+        case kChatWrite: // the menu closes, and the player writes over the game
+            impl.chat_requested = true;
+            return false;
         case kSongMove: // the menu closes, and the songs are moved over the game
             impl.song_placing_requested = impl.songs_seen.has_value() && impl.gpu_state == 1;
             return false;
@@ -2181,7 +2268,7 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     }
     const bool friends_changed = look_at_friends(impl);
     const bool hall_changed = impl.online && look_at_hall(impl, rt);
-    if ((friends_changed || hall_changed) && impl.capture_id == 0) refresh_menu(impl); // who is online and in the hall, as it changes
+    if ((friends_changed || hall_changed || impl.chat_came) && impl.capture_id == 0) refresh_menu(impl); // who is online and in the hall, as it changes
     const bool capturing = impl.capture_id != 0; // a Controls row waits for a key or a button: nothing else acts
     std::vector<Key> keys;
     bool typed = false;
@@ -2231,7 +2318,8 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
         case K::Backspace: keys.push_back(Key::Back); break;
         case K::PrevTab: keys.push_back(Key::PrevTab); break;
         case K::NextTab: keys.push_back(Key::NextTab); break;
-        case K::Text: break;
+        case K::Text:
+        case K::Chat: break;
         }
     }
     if (typed) refresh_menu(impl);
@@ -2513,7 +2601,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
             // Mouse look holds the mouse only while the game has the input: a menu, a system dialog or moving the
             // songs lets it go (the in-game menu is used with the mouse).
             const bool look = !impl->menu_open && !impl->song_placing && impl->mouse_look && impl->mouse_look() &&
-                              current_dialog(*runtime).kind == DialogView::Kind::None;
+                              !impl->chat.writing() && !takes_input(current_dialog(*runtime).kind);
             impl->host.set_relative_mouse(look);
 #if defined(__ANDROID__)
             g_android_mouse_look = look;
@@ -2522,6 +2610,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
             // its difference see no jump when the game has the input again.
             ControllerState idle;
             impl->host.mouse_motion(idle.mouse_x, idle.mouse_y);
+            impl->chat_came = receive_chat(*impl, *runtime);
             if (impl->menu_open) {
                 set_controller_state(*runtime, idle); // the menu has the input, the game runs on without it
                 step_menu(*impl, *runtime);
@@ -2532,6 +2621,15 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 show_songs(*impl, *runtime);
             } else {
                 ControllerState state = map_input(pad);
+                if (impl->chat_requested) open_chat(*impl, *runtime, kTouchKeyboard || impl->menu_pad_used);
+                impl->chat_requested = false;
+                if (impl->chat.writing()) { // writing has the input, the game runs on without it
+                    step_chat(*impl, *runtime, state);
+                    if (!impl->chat.writing()) impl->chat_held = ~0u;
+                    state = idle;
+                }
+                impl->chat_held &= state.buttons;
+                state.buttons &= ~impl->chat_held;
                 // A held Circle that closed the menu belongs to the menu until released.
                 if (impl->game_hint_input_latched) state.buttons &= ~buttons::kCircle;
                 impl->host.mouse_motion(state.mouse_x, state.mouse_y);
@@ -2542,7 +2640,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 if (pad.guide && !impl->guide_down) impl->menu_requested = true;
                 if (!impl->section_requested.empty()) impl->menu_requested = true; // a game's hook opens one of its sections
                 impl->guide_down = pad.guide;
-                if (impl->menu_requested && current_dialog(*runtime).kind == DialogView::Kind::None) {
+                if (impl->menu_requested && !impl->chat.writing() && !takes_input(current_dialog(*runtime).kind)) {
                     set_controller_state(*runtime, idle); // nothing stays pressed while the menu is up
                     open_menu(*impl, *runtime);
                 }

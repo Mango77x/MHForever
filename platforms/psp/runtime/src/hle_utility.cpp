@@ -346,18 +346,11 @@ void osk_type(char c) {
 }
 
 void osk_action(Runtime &rt, Action a) {
-    const auto row_len = [](int r) { return static_cast<int>(kGrid[static_cast<std::size_t>(r)].size()); };
-    const auto move_row = [&](int to) {
-        const int from_len = row_len(g_kb.row), to_len = row_len(to);
-        if (from_len != to_len) g_kb.col = std::min(to_len - 1, (g_kb.col * to_len + from_len / 2) / from_len);
-        g_kb.row = to;
-    };
-    const int rows = static_cast<int>(kGrid.size());
     switch (a) {
-    case Action::Up: move_row((g_kb.row + rows - 1) % rows); break;
-    case Action::Down: move_row((g_kb.row + 1) % rows); break;
-    case Action::Left: g_kb.col = (g_kb.col + row_len(g_kb.row) - 1) % row_len(g_kb.row); break;
-    case Action::Right: g_kb.col = (g_kb.col + 1) % row_len(g_kb.row); break;
+    case Action::Up: move_on_key_grid(g_kb.row, g_kb.col, DialogKey::Up); break;
+    case Action::Down: move_on_key_grid(g_kb.row, g_kb.col, DialogKey::Down); break;
+    case Action::Left: move_on_key_grid(g_kb.row, g_kb.col, DialogKey::Left); break;
+    case Action::Right: move_on_key_grid(g_kb.row, g_kb.col, DialogKey::Right); break;
     case Action::Delete:
         if (!g_kb.text.empty()) g_kb.text.pop_back();
         break;
@@ -702,6 +695,23 @@ const DialogView &current_dialog(Runtime &rt) {
         g_toast.version = ++g_version;
     }
     return g_toast.kind != DialogView::Kind::None ? g_toast : g_view;
+}
+
+const std::vector<std::string> &dialog_key_grid() { return hle::kGrid; }
+
+void move_on_key_grid(int &row, int &col, DialogKey direction) {
+    const auto &grid = hle::kGrid;
+    const auto length = [&](int r) { return static_cast<int>(grid[static_cast<std::size_t>(r)].size()); };
+    const int rows = static_cast<int>(grid.size()), from = length(row);
+    switch (direction) {
+    case DialogKey::Left: col = (col + from - 1) % from; return;
+    case DialogKey::Right: col = (col + 1) % from; return;
+    case DialogKey::Up: row = (row + rows - 1) % rows; break;
+    case DialogKey::Down: row = (row + 1) % rows; break;
+    default: return;
+    }
+    const int to = length(row); // rows of another length: the key below or above, by its place in the row
+    if (from != to) col = std::min(to - 1, (col * to + from / 2) / from);
 }
 
 void dialog_key(Runtime &rt, DialogKey key) {

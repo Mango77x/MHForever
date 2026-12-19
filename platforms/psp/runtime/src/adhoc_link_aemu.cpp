@@ -94,6 +94,14 @@ void AemuLink::request_scan() {
     commands_.push_back(c);
 }
 
+void AemuLink::request_chat(const std::string &message) {
+    std::lock_guard lock(mutex_);
+    Command c;
+    c.kind = Command::Kind::Chat;
+    c.message = message;
+    commands_.push_back(std::move(c));
+}
+
 std::vector<LinkEvent> AemuLink::take_events() {
     std::lock_guard lock(mutex_);
     std::vector<LinkEvent> out;
@@ -177,6 +185,7 @@ void AemuLink::run() {
             case Command::Kind::Connect: status = adhocctl_connect(session, c.group.data()); break;
             case Command::Kind::Disconnect: status = adhocctl_disconnect(session); break;
             case Command::Kind::Scan: status = adhocctl_scan(session); break;
+            case Command::Kind::Chat: status = adhocctl_chat(session, c.message.c_str()); break;
             }
             // WOULD_BLOCK means no bytes were written. Retry this command before any newer one.
             if (status == ADHOCCTL_CALL_WOULDBLOCK) break;
@@ -214,7 +223,11 @@ void AemuLink::run() {
                 e.kind = LinkEvent::Kind::Disconnect;
                 e.id = event.disconnect.id;
                 break;
-            case ADHOCCTL_CLIENT_EVENT_CHAT: e.kind = LinkEvent::Kind::Chat; break;
+            case ADHOCCTL_CLIENT_EVENT_CHAT:
+                e.kind = LinkEvent::Kind::Chat;
+                e.nickname.assign(event.chat.nickname, strnlen(event.chat.nickname, sizeof(event.chat.nickname)));
+                e.message.assign(event.chat.message, strnlen(event.chat.message, 64));
+                break;
             default: lost = true; continue;
             }
             push(std::move(e));

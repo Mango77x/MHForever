@@ -212,6 +212,17 @@ public:
         std::vector<std::string> players;
     };
     [[nodiscard]] AdhocHall adhoc_hall();
+    // The ad hoc servers' chat (docs/08-multiplayer.md): a message of up to 63 bytes of UTF-8 for everyone else in the
+    // hall, PPSSPP's players too; false when in no hall. take_adhoc_chat() gives what the others wrote since the last
+    // call, as it came from the network: names and texts are not checked.
+    struct AdhocChat {
+        std::string name, text;
+    };
+    bool send_adhoc_chat(const std::string &text);
+    [[nodiscard]] std::vector<AdhocChat> take_adhoc_chat();
+    // Asked when logging in to the server: the name the others see instead of RuntimeOptions::adhoc_nickname ("" keeps it).
+    using AdhocNameSource = std::string (*)(Runtime &rt);
+    void set_adhoc_name_source(AdhocNameSource source);
     // Online play: another ad hoc server ("host" or "host:port"). It takes over as soon as that cuts nothing off: at
     // once in the village, after the game left the hall or the quest it is in otherwise. adhoc_server() is the one
     // chosen; adhoc_server_pending() says it is still waiting.
