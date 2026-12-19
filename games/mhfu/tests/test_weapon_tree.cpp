@@ -117,6 +117,10 @@ int main() {
         // The long swords' class has the great sword 2 that improves into 5.
         t.show_class(1);
         MHF_CHECK((ids(t) == Ids{2, 4, 5}));
+        // Straight to a weapon, in its own class (Improve Weapon): under its first parent.
+        MHF_CHECK(t.show_weapon(false, 4) && t.class_index() == 0 && t.current()->id == 4 && !t.current()->alias);
+        MHF_CHECK(!t.show_weapon(false, 0) && !t.show_weapon(false, 999) && t.current()->id == 4);
+        t.show_class(1);
         // Round the ends.
         t.move(-1);
         MHF_CHECK(t.current()->id == 5);

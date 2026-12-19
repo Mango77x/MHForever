@@ -222,6 +222,20 @@ void WeaponTree::show_class(std::size_t index) {
     list_rows();
 }
 
+bool WeaponTree::show_weapon(bool gunner, std::uint16_t id) {
+    const TreeTable &weapons = tables_[gunner ? 1 : 0];
+    if (id == 0 || id >= weapons.weapons.size()) return false;
+    const auto found = std::find_if(kClasses.begin(), kClasses.end(), [&](const ClassInfo &c) { return c.type == weapons.weapons[id].type; });
+    if (found == kClasses.end()) return false;
+    show_class(static_cast<std::size_t>(found - kClasses.begin()));
+    for (std::size_t k = 0; k < shown_.size(); ++k) {
+        if (rows_[shown_[k]].id != id || rows_[shown_[k]].alias) continue;
+        cursor_ = k;
+        break;
+    }
+    return true;
+}
+
 void WeaponTree::rebuild() {
     const TreeRow *row = current();
     const TreeRow was = row != nullptr ? *row : TreeRow{};

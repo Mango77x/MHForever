@@ -82,6 +82,7 @@ public:
     // What the hunter has now. Everything the smithy lists for them then counts as seen, and stays in the tree.
     void set_hunter(TreeHunter hunter);
     void show_class(std::size_t index); // in the tree's order, unfolded
+    bool show_weapon(bool gunner, std::uint16_t id); // its class, on it; false (nothing changed) if it is in none
     void rebuild();                     // after a change of the hunter, on the same weapon
 
     [[nodiscard]] std::size_t class_index() const { return class_; }

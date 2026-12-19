@@ -215,6 +215,8 @@ mh_weapon_tree_viewer        = 0x09A80C90 # (smithy) puts the weapon model away
 mh_weapon_tree_choose        = 0x09A9E8F0 # (smithy) X on the list's weapon
 mh_weapon_tree_target        = 0x09AA0188 # (smithy) X on what one improves into
 mh_weapon_tree_sound         = 0x09A76C88 # (town, event) the town's menu sounds: 0 confirm, 1 cursor, 3 back, 7 refuse
+mh_ui_sound                  = 0x0888368C # (mh_sound_manager's, 0, sound) the menus' sounds: 0x13 confirm, 0x14 back, 0x17 cursor
+mh_sound_manager             = 0x08A5DE5C # SoundManager*
 mh_weapon_tree_buttons       = 0x0884FAB0 # (GameSys) the buttons newly pressed, the d-pad repeating
 mh_weapon_tree_class         = 0x0885CD10 # (_, kind, id) a weapon's class, a shard entry's too
 mh_weapon_tree_found         = 0x0885C5C4 # (_, item) 1 once the hunter has found the item
@@ -291,6 +293,9 @@ mh_camera_aspect_culling = "executable 0x08815424 call" # the culling planes are
 # Found on 2026-12-19 by aligning the European code with the code in FUComplete, whose code has the Japanese layout: the 48 instructions around each
 # place are the same but for the addresses they hold, and every reference to a data address agrees.
 mh_pad_updated = "executable 0x0888FA68 call"
+# The box has read the buttons (v0), then draws (a0 the box).
+mh_box_buttons      = "lobby_task.ovl 0x09AD7B8C call"
+mh_box_draw         = "lobby_task.ovl 0x09AD7F80 call"
 mh_box_menu_buttons = "lobby_task.ovl 0x09AD7CAC call"
 mh_box_guide_frame  = "lobby_task.ovl 0x09AE14E0 call"
 mh_box_guide_lines  = "lobby_task.ovl 0x09AE1634 call"

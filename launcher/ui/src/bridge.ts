@@ -52,7 +52,7 @@ export interface Settings {
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting
   hallChat?: boolean; // the players of an online hall write to each other (T key)
   loadouts?: boolean; // item sets and equipment set pages from an item box's menu (SELECT)
-  weaponTree?: boolean; // the smithy's Create Weapon opens a weapon tree
+  weaponTree?: boolean; // the smithy's Create and Improve Weapon open a weapon tree
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out
   hallFelyneMeal?: boolean; // Triangle at a hall table opens the Felyne Kitchen's meals
   hallChangeEquipment?: boolean; // the hall's Small Item Box offers Change Equipment, and the others see the change

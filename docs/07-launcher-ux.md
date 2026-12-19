@@ -141,7 +141,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the game writes the choice to the controls file and the launcher keeps it. The same Game section holds **Skip intro**
   (`skipIntro`, `--skip-intro`, off by default: the boot goes from the memory stick check straight to the title screen,
   without the violence notice, the logos and the opening movie; issue #106), **Show true weapon
-  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their two sections of the in-game menu), **Smithy: weapon tree** (`weaponTree`, `--weapon-tree`, off by default; Create Weapon opens a tree of the class's weapons), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
+  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their screen, drawn with the game's windows), **Smithy: weapon tree** (`weaponTree`, `--weapon-tree`, off by default; Create and Improve Weapon open a tree of the class's weapons), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
   off by default: the supply box takes the next button 2 frames after a take-out instead of 30), **Smithy: browse
   with panels open** (`smithyBrowse`, `--smithy-browse`, off by default: the smithy's lists scroll with the materials
   or Info panel open), and under it, once that is on, **Smithy: improved layout** (`smithyLayout`, `--smithy-layout`,
@@ -271,11 +271,6 @@ a swap takes on average, which grows when the GPU cannot keep up.
   code with "Copy the room code", "Use the room code you copied" (from the clipboard) and "New room code", and a line
   that says when the change applies, and the server. The room and the server the player ends with go back to the
   launcher through the same file as the bindings (`room=`, `server=`).
-
-A game can add sections of its own (`Frontend::add_game_section`): it builds their rows each time the menu is shown,
-gets what the player does with them, and opens the menu on one of them from a hook (`open_game_section`; MHFU's item
-and equipment sets, from an item box). A Text row of such a section is typed into with the keyboard, or with an on-screen
-keyboard of letters and digits with a controller; the game gets the text once the player confirms it.
 
 ## 4. Bundled toolchain (only for model B; not needed with model A)
 

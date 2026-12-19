@@ -1,11 +1,7 @@
 #include "loadouts.hpp"
 
+#include "game_ui.hpp"
 #include "loadout_logic.hpp"
-#include "mhfu_region_data.hpp" // generated from this release's regions/<disc>/symbols.toml [data]
-
-#if defined(MHF_HAS_FRONTEND)
-#include "psp_frontend.hpp"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -14,6 +10,7 @@
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 
 namespace mhf::mhfu {
@@ -36,7 +33,6 @@ constexpr std::uint32_t kGameSysEquipmentSets = 0x47D4;  // 20 x 32 bytes
 constexpr std::uint32_t kEquipmentBoxSlots = 1000, kItemBoxSlots = 1000;
 constexpr std::uint32_t kItemRecord = 24, kItemStackOffset = 3, kItemCount = 1261;
 // The box's top menu (lobby_task's chest object, s2 at mh_box_menu_buttons): +0x34 the hall's Small Item Box.
-constexpr std::uint32_t kPadSelect = 0x0001;
 // The guide under the box's menu (mh_box_guide_frames: 10 bytes a frame, x, y, width, height, style): the top menu's
 // frame holds two lines of 16; a third one makes it 48 high.
 constexpr std::uint32_t kGuideFrameHeight = 6, kGuideLineHeight = 16, kGuideTwoLines = 32;
@@ -44,45 +40,54 @@ constexpr std::uint32_t kSelectSprite = 0x3A; // START is 0x39, the stick 0x38 (
 constexpr std::uint32_t kGuideFrameColour = 0x801D3905; // what the box's guide gives mh_guide_box
 constexpr std::int64_t kBoxSeenUs = 600'000;  // the box's menu counts as open this long after its last frame
 
-constexpr bool kMapped = region::mh_game_sys && region::mh_wiki_items && region::mh_item_box_size &&
+constexpr bool kMapped = kGameUiMapped && region::mh_game_sys && region::mh_wiki_items && region::mh_item_box_size &&
                          region::mh_font_ptr && region::mh_font_print_at && region::mh_cockpit &&
                          region::mh_menu_sprite_draw && region::mh_box_guide_frames && region::mh_box_guide_format &&
-                         region::mh_guide_box;
+                         region::mh_guide_box && region::mh_weapon_tree_buttons && region::mh_ui_sound && region::mh_sound_manager;
 
 // The text tables of the names (the menu text, games/mhfu/wiki: item names in table 1, weapons 3 and 5, armor 7 to 15).
 constexpr std::size_t kItemNames = 1, kBladeNames = 3, kGunNames = 5;
 constexpr std::array<std::size_t, 5> kArmorNames = {15, 7, 9, 11, 13}; // by kind: legs, head, chest, arms, waist
 constexpr std::array<const char *, 7> kKindNames = {"Legs", "Head", "Chest", "Arms", "Waist", "Weapon", "Weapon"};
-// The registration's parts: the weapon, then the armor in the game's kind order (legs, head, chest, arms, waist); shown
-// in the order of the game's Equipment Set screen.
-constexpr std::array<const char *, kSetParts> kPartNames = {"Weapon", "Legs", "Head", "Chest", "Arms", "Waist"};
+// The registration's parts are the weapon, then the armor in the game's kind order (legs, head, chest, arms, waist);
+// shown in the order of the game's Equipment Set screen.
 constexpr std::array<std::size_t, kSetParts> kPartsShown = {0, 2, 3, 4, 5, 1};
+
+// The menus' sounds (mh_ui_sound).
+constexpr std::uint32_t kSoundPage = 0x11, kSoundConfirm = 0x13, kSoundBack = 0x14, kSoundRefuse = 0x15, kSoundCursor = 0x17;
+
+// A block of guest memory: a box that draws nothing (it reads as open on a list it does not have), then GameUi's.
+constexpr std::uint32_t kBlockIdle = 0x00, kBlockUi = 0x80, kBlockLabel = kBlockUi + GameUi::kBlockBytes, kBlockBytes = kBlockLabel + 0x20;
+constexpr std::uint32_t kBoxSubmenu = 0x38, kBoxShown = 0x60;
+
+enum class Tab { items, equipment };
+enum class Mode { list, replace, remove, name }; // a question, or the name being written, is shown in place of the set
 
 struct State {
     std::atomic<bool> on{false};
     Runtime *rt = nullptr;
-    psp::Frontend *frontend = nullptr;
     std::filesystem::path folder;
     MenuTextLoader load_text;
     std::vector<std::vector<std::string>> text;
     bool text_loaded = false;
-    std::uint32_t label = 0; // guest copy of the guide line's text
+    std::uint32_t block = 0;
     std::uint64_t box_seen_us = 0;
-    bool box_in_hall = false;
     int box_slots = 0;       // the Item Box's open slots, from the game (100 per page)
     std::string hunter;      // the file's name: the hunter's name, as hex
     Loadouts sets;
     bool loaded = false;
-    // What the sections show: the list, or one set (its index).
-    int item_view = -1, equip_view = -1;
-    std::string item_note, equip_note;
+    // The screen.
+    bool open = false;
+    Tab tab = Tab::items;
+    Mode mode = Mode::list;
+    std::array<std::size_t, 2> cursor{}, top{}; // by tab
+    std::size_t page = 0;                       // the equipment sets' page looked at
+    std::string name;                           // being written
+    std::size_t key = 0;
+    std::string note; // what the last button did
 };
 
 State g;
-
-std::uint64_t now_us() { return g.rt != nullptr ? g.rt->now_us() : 0; }
-
-bool box_open() { return g.on && g.box_seen_us != 0 && now_us() - g.box_seen_us < static_cast<std::uint64_t>(kBoxSeenUs); }
 
 std::uint32_t game_sys() {
     if constexpr (kMapped) {
@@ -229,9 +234,8 @@ bool ensure_loaded() {
     if (g.loaded && key == g.hunter) return true;
     g.hunter = key;
     g.loaded = true;
-    g.item_view = g.equip_view = -1;
-    g.item_note.clear();
-    g.equip_note.clear();
+    g.note.clear();
+    g.cursor = g.top = {};
     std::ifstream in(file_path(), std::ios::binary);
     std::stringstream text;
     text << in.rdbuf();
@@ -249,200 +253,46 @@ bool ensure_loaded() {
         std::fprintf(stderr, "[loadouts] the save still shows page %zu (not saved after the page changed)\n", *page + 1);
         g.sets.page = *page;
         save_file();
-        g.equip_note = "The game was not saved after the page last changed: the Equipment Set menus show page " +
-                       std::to_string(*page + 1) + " again.";
+        g.note = "Not saved last time: page " + std::to_string(*page + 1) + " is back";
     }
+    g.page = g.sets.page;
     return true;
 }
 
 // --- Item sets ---
 
-std::string item_summary(const Pouch &items) {
-    std::string out;
-    int shown = 0, count = 0;
-    for (const ItemStack &s : items) {
-        if (s.item == 0) continue;
-        ++count;
-        if (shown < 4) {
-            out += (shown ? ", " : "") + item_name(s.item) + (s.count == kEndlessStack ? "" : " x" + std::to_string(s.count));
-            ++shown;
-        }
-    }
-    if (count == 0) return "Empty";
-    if (count > shown) out += ", +" + std::to_string(count - shown) + " more";
-    return out;
-}
-
-std::string item_set_title(std::size_t i) {
+std::string item_set_name(std::size_t i) {
     const ItemSet &set = g.sets.item_sets[i];
-    return std::to_string(i + 1) + ". " + (set.name.empty() ? (set.empty() ? std::string("Empty set") : "Item Set " + std::to_string(i + 1)) : set.name);
+    return !set.name.empty() ? set.name : set.empty() ? std::string() : "Item Set " + std::to_string(i + 1);
 }
 
-void save_pouch(std::size_t i) {
-    const std::uint32_t sys = game_sys();
-    if (sys == 0) return;
+int used_slots(const Pouch &pouch) {
+    return static_cast<int>(std::count_if(pouch.begin(), pouch.end(), [](const ItemStack &s) { return s.item != 0; }));
+}
+
+std::string count_of(std::size_t n, const char *one, const char *many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
+
+void save_pouch(std::uint32_t sys, std::size_t i) {
     ItemSet &set = g.sets.item_sets[i];
     set.items = clean_item_set(read_pouch(sys), stack_size);
     if (set.name.empty()) set.name = "Item Set " + std::to_string(i + 1);
     save_file();
-    int n = 0;
-    for (const ItemStack &s : set.items) n += s.item != 0;
-    g.item_note = "Saved the pouch (" + std::to_string(n) + (n == 1 ? " item" : " items") + ") as " + set.name + ".";
-    std::fprintf(stderr, "[loadouts] item set %zu saved: %d items\n", i + 1, n);
+    g.note = "The pouch is saved here";
+    std::fprintf(stderr, "[loadouts] item set %zu saved: %d items\n", i + 1, used_slots(set.items));
 }
 
-void load_set(std::size_t i) {
-    const std::uint32_t sys = game_sys();
-    if (sys == 0 || !box_open() || g.box_slots <= 0) {
-        g.item_note = "Open an item box to load a set.";
-        return;
-    }
-    const ItemSet &set = g.sets.item_sets[i];
-    const ItemSetLoad r = load_item_set(set.items, read_pouch(sys), read_box(sys), stack_size);
+void load_set(std::uint32_t sys, std::size_t i) {
+    const ItemSetLoad r = load_item_set(g.sets.item_sets[i].items, read_pouch(sys), read_box(sys), stack_size);
     write_stacks(sys + kGameSysItemBox, r.box);
     write_stacks(sys + kGameSysPouch, r.pouch);
     write_stacks(sys + kGameSysWorkingPouch, r.pouch);
-    int n = 0;
-    for (const ItemStack &s : r.pouch) n += s.item != 0;
-    std::string note = "Loaded " + (set.name.empty() ? item_set_title(i) : set.name) + ": " + std::to_string(n) + (n == 1 ? " item" : " items") + " in the pouch.";
-    if (!r.missing.empty()) {
-        note += " Not enough in the box:";
-        for (std::size_t k = 0; k < r.missing.size(); ++k)
-            note += (k ? ", " : " ") + item_name(r.missing[k].item) + " x" + std::to_string(r.missing[k].count);
-        note += ".";
-    }
-    if (!r.kept.empty()) {
-        note += " Kept in the pouch:";
-        for (std::size_t k = 0; k < r.kept.size(); ++k) note += (k ? ", " : " ") + item_name(r.kept[k].item);
-        note += stack_size(r.kept.front().item) == kEndlessStack ? " (it never goes in the box)." : " (the box is full).";
-    }
-    g.item_note = note;
-    std::fprintf(stderr, "[loadouts] item set %zu loaded: %d items, %zu short, %zu kept\n", i + 1, n, r.missing.size(), r.kept.size());
-}
-
-#if defined(MHF_HAS_FRONTEND)
-using overlay::MenuItem;
-
-MenuItem row(MenuItem::Kind kind, int id, std::string label, std::string detail = {}) {
-    MenuItem m;
-    m.kind = kind;
-    m.id = id;
-    m.label = std::move(label);
-    m.detail = std::move(detail);
-    return m;
-}
-
-// Row ids: 0-99 the sets of the list; 100 and up one set's buttons.
-enum : int { kLoad = 100, kSave, kName, kDelete, kBack, kPage, kEquipName };
-
-std::vector<MenuItem> item_rows() {
-    std::vector<MenuItem> rows;
-    if (!ensure_loaded()) {
-        rows.push_back(row(MenuItem::Kind::Info, 0, "The sets show once a hunter is loaded."));
-        return rows;
-    }
-    const std::uint32_t sys = game_sys();
-    const Pouch pouch = read_pouch(sys);
-    if (!g.item_note.empty()) rows.push_back(row(MenuItem::Kind::Info, 0, g.item_note));
-    if (g.item_view < 0) {
-        int used = 0;
-        for (const ItemStack &s : pouch) used += s.item != 0;
-        rows.push_back(row(MenuItem::Kind::Info, 0,
-                           "Pouch: " + std::to_string(used) + " of 24 slots used. Choose a set to see it, load it or save the pouch in it."));
-        for (std::size_t i = 0; i < kItemSets; ++i)
-            rows.push_back(row(MenuItem::Kind::Button, static_cast<int>(i), item_set_title(i), item_summary(g.sets.item_sets[i].items)));
-        return rows;
-    }
-    const auto i = static_cast<std::size_t>(g.item_view);
-    const ItemSet &set = g.sets.item_sets[i];
-    const std::vector<ItemStack> box = read_box(sys);
-    rows.push_back(row(MenuItem::Kind::Heading, 0, item_set_title(i)));
-    MenuItem load = row(MenuItem::Kind::Button, kLoad, "Load into the pouch",
-                        "Puts the pouch away in the Item Box, then takes this set's items out of it.");
-    load.enabled = !set.empty() && box_open();
-    rows.push_back(load);
-    rows.push_back(row(MenuItem::Kind::Button, kSave, set.empty() ? "Save the pouch here" : "Replace with the pouch",
-                       "Keeps what the pouch holds now as this set."));
-    MenuItem name = row(MenuItem::Kind::Text, kName, "Name");
-    name.text = set.name;
-    name.actions = {"Save"};
-    rows.push_back(name);
-    rows.push_back(row(MenuItem::Kind::Heading, 0, set.empty() ? "Nothing in this set yet" : "In this set"));
-    for (const ItemStack &s : set.items) {
-        if (s.item == 0) continue;
-        const int have = item_available(s.item, pouch, box, stack_size);
-        std::string line = item_name(s.item);
-        if (s.count != kEndlessStack) {
-            line += "  x" + std::to_string(s.count);
-            line += have >= s.count ? "   (" + std::to_string(have) + " in the box and pouch)" : "   (only " + std::to_string(have) + " in the box and pouch)";
-        }
-        rows.push_back(row(MenuItem::Kind::Info, 0, line));
-    }
-    if (!set.empty() || !set.name.empty()) {
-        MenuItem del = row(MenuItem::Kind::Button, kDelete, "Delete this set");
-        del.danger = true;
-        rows.push_back(del);
-    }
-    rows.push_back(row(MenuItem::Kind::Button, kBack, "Back to the sets"));
-    return rows;
-}
-
-void item_activated(int id, int) {
-    if (!ensure_loaded()) return;
-    if (g.item_view < 0) {
-        if (id >= 0 && id < static_cast<int>(kItemSets)) {
-            g.item_view = id;
-            g.item_note.clear();
-        }
-        return;
-    }
-    const auto i = static_cast<std::size_t>(g.item_view);
-    switch (id) {
-    case kLoad: load_set(i); break;
-    case kSave: save_pouch(i); break;
-    case kDelete:
-        g.sets.item_sets[i] = {};
-        save_file();
-        g.item_note = "Deleted set " + std::to_string(i + 1) + ".";
-        g.item_view = -1;
-        break;
-    case kBack:
-        g.item_view = -1;
-        g.item_note.clear();
-        break;
-    default: break;
-    }
-}
-
-void item_typed(int id, const std::string &text) {
-    if (id != kName || g.item_view < 0 || !ensure_loaded()) return;
-    g.sets.item_sets[static_cast<std::size_t>(g.item_view)].name = clean_set_name(text);
-    save_file();
-}
-
-bool item_back() {
-    if (g.item_view < 0) return false;
-    g.item_view = -1;
-    g.item_note.clear();
-    return true;
+    g.note = "In the pouch";
+    if (!r.missing.empty()) g.note += ", " + count_of(r.missing.size(), "item", "items") + " short";
+    if (!r.kept.empty()) g.note += ", " + count_of(r.kept.size(), "other item", "other items") + " kept";
+    std::fprintf(stderr, "[loadouts] item set %zu loaded: %d items, %zu short, %zu kept\n", i + 1, used_slots(r.pouch), r.missing.size(), r.kept.size());
 }
 
 // --- Equipment set pages ---
-
-std::string set_title(std::size_t page, std::size_t set) {
-    const std::string &name = g.sets.set_names[page][set];
-    return "Set " + std::to_string(page * kSetsPerPage + set + 1) + (name.empty() ? "" : "  " + name);
-}
-
-std::string set_summary(const SetRegistration &r, std::span<const EquipmentEntry> box) {
-    if (registration_empty(r)) return "Empty";
-    std::string out;
-    const std::uint16_t weapon = registration_index(r, 0);
-    out = weapon < box.size() ? piece_name(box[weapon]) : "No weapon";
-    int armor = 0;
-    for (std::size_t part = 1; part < kSetParts; ++part) armor += registration_index(r, part) < box.size();
-    return out + ", " + std::to_string(armor) + " armor " + (armor == 1 ? "piece" : "pieces");
-}
 
 // The page's sets as they are now: the game's own for the page shown, else the stored ones.
 SetRegistration page_set(std::uint32_t sys, std::size_t page, std::size_t set, std::span<const EquipmentEntry> box) {
@@ -456,13 +306,8 @@ SetRegistration page_set(std::uint32_t sys, std::size_t page, std::size_t set, s
     return restore_set(*stored, box);
 }
 
-void change_page(std::size_t page) {
-    const std::uint32_t sys = game_sys();
-    if (sys == 0 || page >= kEquipmentPages || page == g.sets.page) return;
-    if (!box_open()) {
-        g.equip_note = "Open an item box to change the page.";
-        return;
-    }
+void change_page(std::uint32_t sys, std::size_t page) {
+    if (page >= kEquipmentPages || page == g.sets.page) return;
     const std::vector<EquipmentEntry> box = read_equipment_box(sys);
     // The game's sets go away with the box entries they name; the new page's come back where their pieces are now.
     for (std::size_t s = 0; s < kSetsPerPage; ++s) {
@@ -481,111 +326,330 @@ void change_page(std::size_t page) {
     std::fprintf(stderr, "[loadouts] equipment set page %zu -> %zu (%d pieces no longer in the box)\n", g.sets.page + 1, page + 1, lost);
     g.sets.page = page;
     save_file();
-    g.equip_note = "The game's Equipment Set menus now show sets " + std::to_string(page * kSetsPerPage + 1) + " to " +
-                   std::to_string(page * kSetsPerPage + kSetsPerPage) + ". Save the game to keep this page in the save." +
-                   (lost > 0 ? " " + std::to_string(lost) + " pieces are no longer in the box: their parts are empty." : "");
+    g.note = lost > 0 ? count_of(static_cast<std::size_t>(lost), "piece is", "pieces are") + " no longer in the box" : "Save the game to keep this page";
 }
 
-std::vector<MenuItem> equip_rows() {
-    std::vector<MenuItem> rows;
-    if (!ensure_loaded()) {
-        rows.push_back(row(MenuItem::Kind::Info, 0, "The sets show once a hunter is loaded."));
-        return rows;
+// --- The screen ---
+
+// The layout (480 x 272): the sets on the left, the one under the cursor on the right.
+constexpr int kListX = 8, kListW = 168, kPanelX = kListX + kListW, kPanelW = 472 - kPanelX, kTopY = 24, kPanelH = 232;
+constexpr int kIn = kPanelX + 10, kInRight = kPanelX + kPanelW - 10, kTitleY = kTopY + 8, kRowsY = 48, kHelpY = 258;
+constexpr int kNoteY = kTopY + kPanelH - 16;
+constexpr std::size_t kRows = 12;
+constexpr int kColumnW = (kInRight - kIn) / 2;
+// What a name is written with, a row of the screen's keys each kKeyColumns; the last one is the space.
+constexpr std::string_view kKeys = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-='\".,:;!?&/() ";
+constexpr std::size_t kKeyColumns = 13, kNameMax = 20;
+static_assert(kKeys.size() % kKeyColumns == 0);
+constexpr int kKeyStep = 20, kKeysY = 104;
+
+class Screen : GameUi {
+public:
+    using GameUi::kSelect;
+
+    Screen(Runtime &rt, const Context &ctx, std::uint32_t sys) : GameUi(rt, ctx, g.block + kBlockUi), sys_(sys) {}
+
+    void input(std::uint32_t pressed);
+    void draw();
+    void sound(std::uint32_t id) {
+        if constexpr (kMapped) call(*region::mh_ui_sound, {m_.load32(*region::mh_sound_manager), 0, id});
     }
-    const std::uint32_t sys = game_sys();
-    const std::vector<EquipmentEntry> box = read_equipment_box(sys);
-    if (!g.equip_note.empty()) rows.push_back(row(MenuItem::Kind::Info, 0, g.equip_note));
-    if (g.equip_view < 0) {
-        MenuItem page = row(MenuItem::Kind::Choice, kPage, "Page");
-        for (std::size_t p = 0; p < kEquipmentPages; ++p)
-            page.options.push_back(std::to_string(p * kSetsPerPage + 1) + "-" + std::to_string(p * kSetsPerPage + kSetsPerPage));
-        page.value = static_cast<int>(g.sets.page);
-        page.detail = "The page the game's Equipment Set menus show (Change Equipment in the item box).";
-        page.enabled = box_open();
-        rows.push_back(page);
-        for (std::size_t s = 0; s < kSetsPerPage; ++s)
-            rows.push_back(row(MenuItem::Kind::Button, static_cast<int>(s), set_title(g.sets.page, s),
-                               set_summary(read_registration(sys, s), box)));
-        return rows;
+
+private:
+    [[nodiscard]] static bool items() { return g.tab == Tab::items; }
+    [[nodiscard]] static std::size_t tab() { return items() ? 0 : 1; }
+    [[nodiscard]] static std::size_t at() { return g.cursor[tab()]; }
+    [[nodiscard]] static std::string &set_name() { return items() ? g.sets.item_sets[at()].name : g.sets.set_names[g.page][at()]; }
+    [[nodiscard]] static std::string heading();
+    void name_input(std::uint32_t pressed);
+    void question_input(std::uint32_t pressed);
+    void move(std::uint32_t pressed);
+    void item_input(std::uint32_t pressed);
+    void equipment_input(std::uint32_t pressed);
+    void draw_list();
+    void draw_items();
+    void draw_equipment();
+    void draw_question();
+    void draw_name();
+    void draw_help();
+
+    std::uint32_t sys_ = 0;
+};
+
+// "~" starts one of the game's printing codes.
+std::string printable(std::string s) {
+    std::replace(s.begin(), s.end(), '~', '-');
+    return s;
+}
+
+std::string Screen::heading() {
+    const std::string name = items() ? item_set_name(at()) : set_name();
+    const std::size_t number = items() ? at() + 1 : g.page * kSetsPerPage + at() + 1;
+    return (items() ? "" : "Set ") + std::to_string(number) + (items() ? ". " : "  ") + printable(name);
+}
+
+void Screen::name_input(std::uint32_t b) {
+    const std::size_t rows = kKeys.size() / kKeyColumns, row = g.key / kKeyColumns, column = g.key % kKeyColumns;
+    if (b & kBack) {
+        g.mode = Mode::list;
+        sound(kSoundBack);
+    } else if (b & kStart) {
+        set_name() = clean_set_name(g.name);
+        save_file();
+        g.mode = Mode::list;
+        sound(kSoundConfirm);
+    } else if (b & kSquare) {
+        sound(g.name.empty() ? kSoundRefuse : kSoundBack);
+        if (!g.name.empty()) g.name.pop_back();
+    } else if (b & kConfirm) {
+        const bool room = g.name.size() < kNameMax;
+        if (room) g.name.push_back(kKeys[g.key]);
+        sound(room ? kSoundConfirm : kSoundRefuse);
+    } else if (b & (kUp | kDown | kLeft | kRight)) {
+        const std::size_t r = b & kUp ? (row + rows - 1) % rows : b & kDown ? (row + 1) % rows : row;
+        const std::size_t c = b & (kUp | kDown) ? column : (column + (b & kLeft ? kKeyColumns - 1 : 1)) % kKeyColumns;
+        g.key = r * kKeyColumns + c;
+        sound(kSoundCursor);
     }
-    const auto s = static_cast<std::size_t>(g.equip_view);
-    const SetRegistration r = read_registration(sys, s);
-    rows.push_back(row(MenuItem::Kind::Heading, 0, set_title(g.sets.page, s)));
-    MenuItem name = row(MenuItem::Kind::Text, kEquipName, "Name");
-    name.text = g.sets.set_names[g.sets.page][s];
-    name.actions = {"Save"};
-    rows.push_back(name);
-    if (registration_empty(r)) {
-        rows.push_back(row(MenuItem::Kind::Info, 0, "Empty. Register a set with Change Equipment > Reg Curr Equip or EditEquipmentSet."));
+}
+
+void Screen::question_input(std::uint32_t b) {
+    if (b & kConfirm) {
+        if (g.mode == Mode::replace) {
+            save_pouch(sys_, at());
+        } else {
+            g.sets.item_sets[at()] = {};
+            save_file();
+            g.note = "Deleted";
+        }
+        sound(kSoundConfirm);
+        g.mode = Mode::list;
+    } else if (b & kBack) {
+        sound(kSoundBack);
+        g.mode = Mode::list;
+    }
+}
+
+void Screen::move(std::uint32_t b) {
+    const std::size_t count = items() ? kItemSets : kSetsPerPage;
+    std::size_t &cursor = g.cursor[tab()];
+    if (b & kUp) cursor = (cursor + count - 1) % count;
+    else cursor = (cursor + 1) % count;
+    sound(kSoundCursor);
+}
+
+void Screen::item_input(std::uint32_t b) {
+    const ItemSet &set = g.sets.item_sets[at()];
+    if (b & (kLeft | kRight)) { // a screen of rows at a time
+        std::size_t &cursor = g.cursor[0];
+        cursor = b & kRight ? std::min(cursor + kRows, kItemSets - 1) : cursor - std::min(cursor, kRows);
+        sound(kSoundPage);
+    } else if (b & kConfirm) {
+        sound(kSoundConfirm);
+        if (set.empty()) save_pouch(sys_, at());
+        else load_set(sys_, at());
+    } else if (b & kSquare) {
+        sound(kSoundConfirm);
+        if (set.empty()) save_pouch(sys_, at());
+        else g.mode = Mode::replace;
+    } else if (b & kSelect) {
+        const bool none = set.empty() && set.name.empty();
+        sound(none ? kSoundRefuse : kSoundConfirm);
+        if (!none) g.mode = Mode::remove;
+    }
+}
+
+void Screen::equipment_input(std::uint32_t b) {
+    if (b & (kLeft | kRight)) {
+        g.page = (g.page + (b & kRight ? 1 : kEquipmentPages - 1)) % kEquipmentPages;
+        sound(kSoundPage);
+    } else if (b & kConfirm) {
+        sound(g.page == g.sets.page ? kSoundRefuse : kSoundConfirm);
+        change_page(sys_, g.page);
+    }
+}
+
+void Screen::input(std::uint32_t b) {
+    if (b == 0) return;
+    if (g.mode == Mode::name) return name_input(b);
+    if (g.mode != Mode::list) return question_input(b);
+    g.note.clear();
+    if (b & kBack) {
+        g.open = false;
+        sound(kSoundBack);
+    } else if (b & (kL | kR)) {
+        g.tab = items() ? Tab::equipment : Tab::items;
+        sound(kSoundPage);
+    } else if (b & kTriangle) {
+        g.mode = Mode::name;
+        g.name = set_name().substr(0, kNameMax);
+        g.key = 0;
+        sound(kSoundConfirm);
+    } else if (b & (kUp | kDown)) {
+        move(b);
+    } else if (items()) {
+        item_input(b);
     } else {
-        for (const std::size_t part : kPartsShown) {
-            const std::uint16_t index = registration_index(r, part);
-            std::string line = std::string(kPartNames[part]) + ": " + (index < box.size() ? piece_name(box[index]) : "Nothing");
-            if (index < box.size()) {
-                const std::string decorations = piece_decorations(box[index]);
-                if (!decorations.empty()) line += "  (" + decorations + ")";
-            }
-            rows.push_back(row(MenuItem::Kind::Info, 0, line));
-        }
-        rows.push_back(row(MenuItem::Kind::Info, 0, "Its stats and skills: Change Equipment > Equipment Set, which equips it with X."));
+        equipment_input(b);
     }
-    rows.push_back(row(MenuItem::Kind::Button, kBack, "Back to the sets"));
-    return rows;
 }
 
-void equip_activated(int id, int) {
-    if (!ensure_loaded()) return;
-    if (g.equip_view < 0) {
-        if (id >= 0 && id < static_cast<int>(kSetsPerPage)) {
-            g.equip_view = id;
-            g.equip_note.clear();
-        }
+void Screen::draw_list() {
+    const std::size_t count = items() ? kItemSets : kSetsPerPage;
+    std::size_t &top = g.top[tab()];
+    keep_shown(top, at(), kRows, count);
+    list_window(kListX, kTopY, kListW, kPanelH, kRowsY, items() ? "Pouches" : "Equipment", static_cast<int>(at() - top),
+                static_cast<std::uint32_t>(g.page), items() ? 1 : static_cast<std::uint32_t>(kEquipmentPages));
+    for (std::size_t n = 0; n < kRows && top + n < count; ++n) {
+        const std::size_t i = top + n;
+        const bool empty = items() ? g.sets.item_sets[i].empty()
+                           : g.page == g.sets.page ? registration_empty(read_registration(sys_, i)) : !g.sets.stored[g.page][i].has_value();
+        std::string name = items() ? item_set_name(i) : g.sets.set_names[g.page][i];
+        if (name.empty()) name = empty ? "-----" : "Set " + std::to_string(g.page * kSetsPerPage + i + 1);
+        const std::size_t number = items() ? i + 1 : g.page * kSetsPerPage + i + 1;
+        const int y = kRowsY + static_cast<int>(n) * kRowH, digits = items() ? 2 : 3;
+        print_right(std::to_string(number), kListX + 10 + digits * kAdvance, y, kGrey);
+        print(cut_text(printable(name), (kListW - 26) / kAdvance - digits - 1), kListX + 10 + (digits + 1) * kAdvance, y, empty ? kGrey : kWhite);
+    }
+    scroll_bar(kListX + kListW - 7, kRowsY - 2, static_cast<int>(kRows), top, count);
+}
+
+void Screen::draw_items() {
+    const ItemSet &set = g.sets.item_sets[at()];
+    if (set.empty()) {
+        print("Nothing saved here yet.", kIn, kRowsY, kGrey);
+        print(std::string(kConfirmIcon) + " keeps what your pouch holds now.", kIn, kRowsY + kRowH, kGrey);
         return;
     }
-    if (id == kBack) {
-        g.equip_view = -1;
-        g.equip_note.clear();
+    print_right(std::to_string(used_slots(set.items)) + "/" + std::to_string(kPouchSlots), kInRight, kTitleY, kWhite);
+    const Pouch pouch = read_pouch(sys_);
+    const std::vector<ItemStack> box = read_box(sys_);
+    for (std::size_t k = 0; k < kPouchSlots; ++k) { // where they go in the pouch, down then across
+        const ItemStack &s = set.items[k];
+        if (s.item == 0) continue;
+        const int x = kIn + static_cast<int>(k / kRows) * kColumnW, y = kRowsY + static_cast<int>(k % kRows) * kRowH;
+        item_icon(s.item, x, y - 1);
+        const std::string count = s.count == kEndlessStack ? "" : std::to_string(s.count);
+        const bool enough = item_available(s.item, pouch, box, stack_size) >= s.count;
+        const int count_x = x + kColumnW - 8 - static_cast<int>(count.size()) * kSmallAdvance;
+        print(cut_text(item_name(s.item), (count_x - x - kIcon - 4) / kSmallAdvance), x + kIcon + 2, y + 1, enough ? kWhite : kRed, kSmallGlyph);
+        print(count, count_x, y + 1, enough ? kYellow : kRed, kSmallGlyph);
     }
 }
 
-void equip_changed(int id, int value) {
-    if (id == kPage && ensure_loaded() && value >= 0) change_page(static_cast<std::size_t>(value));
+void Screen::draw_equipment() {
+    const std::vector<EquipmentEntry> box = read_equipment_box(sys_);
+    const SetRegistration set = page_set(sys_, g.page, at(), box);
+    if (registration_empty(set)) {
+        print("Nothing registered here yet.", kIn, kRowsY, kGrey);
+        print("Change Equipment > Reg Curr Equip", kIn, kRowsY + kRowH, kGrey);
+    } else {
+        int y = kRowsY;
+        for (const std::size_t part : kPartsShown) {
+            const std::uint16_t index = registration_index(set, part);
+            if (index < box.size() && box[index][0] != 0) {
+                const EquipmentEntry &piece = box[index];
+                piece_icon(piece[1], static_cast<std::uint16_t>(piece[2] | (piece[3] << 8)), kIn, y - 1, kIcon, false);
+                print(": " + cut_text(piece_name(piece), (kInRight - kIn - kIcon) / kAdvance - 3), kIn + kIcon + 2, y, kWhite);
+                print(cut_text(piece_decorations(piece), (kInRight - kIn - kIcon) / kSmallAdvance - 4), kIn + kIcon + 2 + 2 * kAdvance, y + 14, kGrey, kSmallGlyph);
+            } else {
+                print(": Nothing equipped", kIn + kIcon + 2, y, kGrey);
+            }
+            y += 28;
+        }
+    }
+    if (g.note.empty())
+        print(g.page == g.sets.page ? "The game shows this page" : "The game shows another page", kIn, kNoteY, kGrey, kSmallGlyph);
 }
 
-void equip_typed(int id, const std::string &text) {
-    if (id != kEquipName || g.equip_view < 0 || !ensure_loaded()) return;
-    g.sets.set_names[g.sets.page][static_cast<std::size_t>(g.equip_view)] = clean_set_name(text);
-    save_file();
+void Screen::draw_question() {
+    const bool replace = g.mode == Mode::replace;
+    print(replace ? "Replace this set with your pouch?" : "Delete this set?", kIn, kRowsY + 2 * kRowH, kWhite);
+    print(std::string(kConfirmIcon) + " Yes    " + kBackIcon + " No", kIn, kRowsY + 4 * kRowH, kWhite);
 }
 
-bool equip_back() {
-    if (g.equip_view < 0) return false;
-    g.equip_view = -1;
-    g.equip_note.clear();
-    return true;
+void Screen::draw_name() {
+    print("Name", kIn, kRowsY + 8, kYellow);
+    print(g.name + (g.name.size() < kNameMax ? "_" : ""), kIn + 6 * kAdvance, kRowsY + 8, kWhite);
+    for (std::size_t k = 0; k < kKeys.size(); ++k) {
+        const int x = kIn + 4 + static_cast<int>(k % kKeyColumns) * kKeyStep, y = kKeysY + static_cast<int>(k / kKeyColumns) * kKeyStep;
+        if (k == g.key) fill(x - 5, y - 2, 17, 18, 0x1F8A3C);
+        print(kKeys[k] == ' ' ? "_" : std::string(1, kKeys[k]), x, y, kWhite);
+    }
 }
-#endif
+
+void Screen::draw_help() {
+    const std::string confirm = kConfirmIcon, back = std::string("  ") + kBackIcon + " ";
+    std::string s;
+    if (g.mode == Mode::name) {
+        s = "~B09 Move  " + confirm + " Write  ~B03 Erase  START Done" + back + "Cancel";
+    } else if (g.mode == Mode::list && items()) {
+        const bool empty = g.sets.item_sets[at()].empty();
+        s = "~B04~B05 Equipment  " + confirm + (empty ? " Save pouch" : " Load  ~B03 Save pouch") + "  ~B02 Name" + (empty ? "" : "  SELECT Delete") + back + "Back";
+    } else if (g.mode == Mode::list) {
+        s = "~B04~B05 Items  ~B09 Page" + (g.page == g.sets.page ? "" : "  " + confirm + " Use this page") + "  ~B02 Name" + back + "Back";
+    }
+    print(s, kListX, kHelpY, kWhite, kSmallGlyph);
+}
+
+void Screen::draw() {
+    if (!begin_drawing()) return;
+    title(items() ? "Item Sets" : "Equipment Sets");
+    draw_list();
+    frame(kPanelX, kTopY, kPanelW, kPanelH);
+    print(cut_text(heading(), (kInRight - kIn) / kAdvance - 6), kIn, kTitleY, kYellow);
+    if (g.mode == Mode::name) draw_name();
+    else if (g.mode != Mode::list) draw_question();
+    else if (items()) draw_items();
+    else draw_equipment();
+    if (g.mode == Mode::list && !g.note.empty()) print(g.note, kIn, kNoteY, kGreen, kSmallGlyph);
+    draw_help();
+    end_drawing();
+}
 
 // --- Hooks ---
 
-// The box's top menu has moved its cursor (s0 the buttons pressed this frame, s2 the box): SELECT opens the sets.
+// The box has read the buttons (v0), before anything uses them: with the sets shown they are the screen's, and the menu
+// under it sees none.
+void on_box_buttons(Runtime &rt, Context &ctx) {
+    if constexpr (kMapped) {
+        const std::uint64_t now = rt.now_us();
+        const bool kept_open = g.box_seen_us != 0 && now - g.box_seen_us < static_cast<std::uint64_t>(kBoxSeenUs);
+        g.box_seen_us = now;
+        if (!g.open) return;
+        const std::uint32_t sys = game_sys();
+        if (!g.on || !kept_open || sys == 0) { // the box was closed under the screen (the hall was left)
+            g.open = false;
+            return;
+        }
+        Screen(rt, ctx, sys).input(ctx.gpr[2] & 0xFFFF);
+        ctx.gpr[2] = 0;
+    }
+}
+
+// The box's top menu has moved its cursor (s0 the buttons pressed this frame): SELECT opens the sets.
 void on_box_menu_buttons(Runtime &rt, Context &ctx) {
     if constexpr (kMapped) {
-        if (!g.on) return;
-        g.box_seen_us = rt.now_us();
-        g.box_in_hall = rt.memory().load8(ctx.gpr[18] + 0x34) != 0;
+        if (!g.on || g.open || (ctx.gpr[16] & GameUi::kSelect) == 0 || !ensure_loaded()) return;
+        const std::uint32_t sys = game_sys();
         Context call = ctx;
-        call.gpr[4] = rt.memory().load32(*region::mh_game_sys);
+        call.gpr[4] = sys;
         rt.call(call, *region::mh_item_box_size);
         g.box_slots = static_cast<std::int16_t>(call.gpr[2]);
-#if defined(MHF_HAS_FRONTEND)
-        if ((ctx.gpr[16] & kPadSelect) != 0 && g.frontend != nullptr) {
-            std::fprintf(stderr, "[loadouts] SELECT in the %s box: %d slots open\n", g.box_in_hall ? "hall's" : "home", g.box_slots);
-            g.item_view = -1;
-            g.item_note.clear();
-            g.frontend->open_game_section("Item Sets");
-        }
-#endif
+        g.open = true;
+        g.mode = Mode::list;
+        g.page = g.sets.page;
+        Screen(rt, ctx, sys).sound(kSoundConfirm);
+    }
+}
+
+// The box is about to draw (a0): the sets take its place, and it draws as a box that shows nothing.
+void on_box_draw(Runtime &rt, Context &ctx) {
+    if constexpr (kMapped) {
+        const std::uint32_t sys = game_sys();
+        if (!g.open || sys == 0) return;
+        Screen(rt, ctx, sys).draw();
+        ctx.gpr[4] = g.block + kBlockIdle;
     }
 }
 
@@ -604,13 +668,13 @@ void draw_select_line(Runtime &rt, const Context &ctx, std::int32_t x, std::int3
     if constexpr (kMapped) {
         auto &m = rt.memory();
         const std::uint32_t font = m.load32(*region::mh_font_ptr), cockpit = m.load32(*region::mh_cockpit);
-        if (font == 0 || cockpit == 0 || g.label == 0) return;
+        if (font == 0 || cockpit == 0) return;
         Context call = ctx;
         call.gpr[4] = font;
         call.gpr[5] = static_cast<std::uint32_t>(x + 0x20);
         call.gpr[6] = static_cast<std::uint32_t>(y + 1);
         call.gpr[7] = *region::mh_box_guide_format;
-        call.gpr[8] = g.label;
+        call.gpr[8] = g.block + kBlockLabel;
         rt.call(call, *region::mh_font_print_at);
         call = ctx;
         call.gpr[4] = cockpit;
@@ -658,13 +722,11 @@ void on_box_menu_drawn(Runtime &rt, Context &ctx) {
 
 bool loadouts_mapped() { return kMapped; }
 void set_loadouts(bool on) { g.on = on; }
-bool loadouts_on() { return g.on; }
 
-void attach_loadouts(Runtime &rt, psp::Frontend *frontend, std::filesystem::path folder, MenuTextLoader text, bool on) {
+void attach_loadouts(Runtime &rt, std::filesystem::path folder, MenuTextLoader text, bool on) {
     g.on = on;
     if constexpr (kMapped) {
         g.rt = &rt;
-        g.frontend = frontend;
         g.folder = std::move(folder);
         g.load_text = std::move(text);
         // The guide line's text, in the language of the game's menus as far as the PSP's language says.
@@ -672,44 +734,27 @@ void attach_loadouts(Runtime &rt, psp::Frontend *frontend, std::filesystem::path
                                                                 "Item-Sets", "Set di oggetti"};
         const int language = rt.options().system_language;
         const char *label = kLabels[static_cast<std::size_t>(language >= 0 && language < 6 ? language : 1)];
-        if (const auto block = rt.allocate_kernel_block("loadouts guide", 32)) {
-            g.label = *block;
-            for (std::uint32_t i = 0; i < 32; ++i) rt.memory().store8(g.label + i, 0);
-            for (std::uint32_t i = 0; label[i] != 0 && i < 31; ++i) rt.memory().store8(g.label + i, static_cast<std::uint8_t>(label[i]));
+        const auto block = rt.allocate_kernel_block("loadouts", kBlockBytes);
+        if (!block) {
+            std::fprintf(stderr, "[loadouts] no memory for them: off\n");
+            return;
         }
+        g.block = *block;
+        auto &m = rt.memory();
+        for (std::uint32_t i = 0; i < kBlockBytes; ++i) m.store8(g.block + i, 0);
+        for (std::uint32_t i = 0; label[i] != 0 && i < 31; ++i) m.store8(g.block + kBlockLabel + i, static_cast<std::uint8_t>(label[i]));
+        m.store8(g.block + kBlockIdle + kBoxShown, 1);
+        m.store8(g.block + kBlockIdle + kBoxSubmenu, 0xFF); // neither the top menu nor a submenu
+        GameUi::set_up(rt, g.block + kBlockUi);
+        rt.register_hook("mh_box_buttons", &on_box_buttons);
+        rt.register_hook("mh_box_draw", &on_box_draw);
         rt.register_hook("mh_box_menu_buttons", &on_box_menu_buttons);
         rt.register_hook("mh_box_guide_frame", &on_box_guide_frame);
         rt.register_hook("mh_box_guide_lines", &on_box_guide_lines);
         rt.register_hook("mh_box_menu_drawn", &on_box_menu_drawn);
-#if defined(MHF_HAS_FRONTEND)
-        if (frontend != nullptr) {
-            psp::Frontend::GameSection items;
-            items.name = "Item Sets";
-            items.subtitle = "Pouches kept for later. From an item box, a set fills the pouch with what the box has.";
-            items.shown = [] { return box_open(); };
-            items.rows = item_rows;
-            items.activated = item_activated;
-            items.typed = item_typed;
-            items.back = item_back;
-            frontend->add_game_section(std::move(items));
-            psp::Frontend::GameSection equip;
-            equip.name = "Equipment Sets";
-            equip.subtitle = "Names and five pages of 20 for the game's own equipment sets.";
-            equip.shown = [] { return box_open(); };
-            equip.rows = equip_rows;
-            equip.activated = equip_activated;
-            equip.changed = equip_changed;
-            equip.typed = equip_typed;
-            equip.back = equip_back;
-            frontend->add_game_section(std::move(equip));
-        }
-#else
-        (void)frontend;
-#endif
         if (on) std::fprintf(stderr, "[loadouts] item sets and equipment set pages on (SELECT in an item box's menu)\n");
     } else {
         (void)rt;
-        (void)frontend;
         (void)folder;
         (void)text;
     }

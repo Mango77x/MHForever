@@ -1,6 +1,6 @@
 #include "weapon_tree.hpp"
 
-#include "mhfu_region_data.hpp" // generated from this release's regions/<disc>/symbols.toml [data]
+#include "game_ui.hpp"
 #include "weapon_tree_logic.hpp"
 
 #include <algorithm>
@@ -9,7 +9,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -28,21 +27,19 @@ using psp::Context;
 using psp::Runtime;
 
 constexpr bool kMapped =
-    region::mh_game_sys && region::mh_cockpit && region::mh_font_ptr && region::mh_wiki_recipes_blade &&
+    kGameUiMapped && region::mh_game_sys && region::mh_wiki_recipes_blade &&
     region::mh_wiki_recipes_gun && region::mh_wiki_weapon_upgrades && region::mh_wiki_blade_weapons &&
     region::mh_wiki_gun_weapons && region::mh_wiki_weapon_model_classes && region::mh_wiki_attack_multipliers &&
     region::mh_weapon_tree_smithy_task && region::mh_weapon_tree_list && region::mh_weapon_tree_viewer &&
     region::mh_weapon_tree_choose && region::mh_weapon_tree_target && region::mh_weapon_tree_sound &&
     region::mh_weapon_tree_buttons && region::mh_weapon_tree_class && region::mh_weapon_tree_found &&
     region::mh_weapon_tree_rank_open && region::mh_weapon_tree_blade_name && region::mh_weapon_tree_gun_name &&
-    region::mh_weapon_tree_item_name && region::mh_weapon_tree_fill && region::mh_weapon_tree_print &&
-    region::mh_weapon_tree_box && region::mh_weapon_tree_item_icon && region::mh_weapon_tree_weapon_icon &&
-    region::mh_weapon_tree_title_bar && region::mh_weapon_tree_frame && region::mh_weapon_tree_zenny &&
-    region::mh_weapon_tree_pages && region::mh_weapon_tree_gauge && region::mh_weapon_tree_slots &&
+    region::mh_weapon_tree_item_name && region::mh_weapon_tree_zenny &&
+    region::mh_weapon_tree_gauge && region::mh_weapon_tree_slots &&
     region::mh_weapon_tree_rarity_colour && region::mh_weapon_tree_card && region::mh_weapon_tree_card_pages &&
     region::mh_weapon_tree_material && region::mh_weapon_tree_keep && region::mh_weapon_tree_hold &&
     region::mh_weapon_tree_read && region::mh_weapon_tree_scale && region::mh_weapon_tree_restore &&
-    region::mh_weapon_tree_keen && region::mh_weapon_tree_special && region::mh_weapon_tree_duals && region::mh_confirm_button;
+    region::mh_weapon_tree_keen && region::mh_weapon_tree_special && region::mh_weapon_tree_duals;
 
 // GameSys (the save from +0x4A0).
 constexpr std::uint32_t kSysName = 0x4A0, kSysEquipment = 0x548, kSysItemBox = 0x3428, kSysPouch = 0x43C8,
@@ -67,27 +64,18 @@ constexpr std::uint8_t kStepMenu2 = 2, kStepList = 6, kStepTargets = 7, kStepAsk
 constexpr std::uint32_t kFlagBox = 4, kFlagAsking = 8, kFlagSkills = 16;
 constexpr std::uint32_t kListRowBytes = 16, kListRows = 8;
 
-// The cockpit (the HUD and the menus' drawing) and the text printer.
-constexpr std::uint32_t kHudHunter = 0x530, kHudLayer = 0x534;
-constexpr std::uint32_t kPrinterGlyphW = 0x12C, kPrinterGlyphH = 0x12D, kPrinterColour = 0x12E, kPrinterLayer = 0x12F;
-constexpr std::uint8_t kTreeLayer = 13, kTreeTextLayer = 4; // over the smithy, under the game's cards
+constexpr std::uint32_t kHudHunter = 0x530; // the cockpit's hunter
+constexpr std::uint32_t kPrinterGlyphW = 0x12C, kPrinterGlyphH = 0x12D, kPrinterColour = 0x12E; // the text printer's
 
-constexpr std::uint32_t kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80, kL = 0x100, kR = 0x200, kTriangle = 0x1000,
-                        kCircle = 0x2000, kCross = 0x4000, kSquare = 0x8000;
-// Cross confirms and Circle goes back in the West, the other way round in Japan.
-constexpr bool kCrossConfirms = region::mh_confirm_button.value_or(kCross) == kCross;
-constexpr std::uint32_t kConfirm = kCrossConfirms ? kCross : kCircle, kBack = kCrossConfirms ? kCircle : kCross;
 constexpr std::uint32_t kSoundConfirm = 0, kSoundCursor = 1, kSoundBack = 3, kSoundRefuse = 7;
 
 // A block of guest memory for what the game's routines read through pointers.
 constexpr std::uint32_t kBlockBytes = 0x200;
 constexpr std::uint32_t kBlockIdle = 0x00;   // a smithy that does nothing and draws nothing
-constexpr std::uint32_t kBlockList = 0x80;   // the list window
-constexpr std::uint32_t kBlockFormat = 0xC0; // "%s"
 constexpr std::uint32_t kBlockPiece = 0xD0;  // a weapon as a box slot has it
 constexpr std::uint32_t kBlockValues = 0xE0; // three s16
-constexpr std::uint32_t kBlockLine = 0x100;
-constexpr std::size_t kLineBytes = 128;
+constexpr std::uint32_t kBlockUi = 0x100;    // GameUi's
+static_assert(kBlockUi + GameUi::kBlockBytes <= kBlockBytes);
 
 struct State {
     std::atomic<bool> on{false};
@@ -107,20 +95,14 @@ struct State {
 };
 State g;
 
-// The text colours of the game.
-constexpr std::uint8_t kWhite = 0, kElementGreen = 3, kYellow = 5, kGrey = 10, kRed = 19, kGreen = 20;
-
 // The layout (480 x 272) is the Create screen's, with a wider list for the tree.
-constexpr int kTitleX = 220, kTitleW = 140, kTitleH = 24;
-constexpr int kListRight = 472, kListY = 24, kListH = 232, kPagesX = 410, kRowsY = 48, kRowH = 16, kRows = 12;
-constexpr int kIndent = 10, kIcon = 16, kNameGap = 18, kNameRight = kListRight - 12;
+constexpr int kListRight = 472, kListY = 24, kListH = 232, kRowsY = 48, kRows = 12;
+constexpr int kIndent = 10, kNameGap = 18, kNameRight = kListRight - 12;
 constexpr int kInfoX = 8, kInfoW = 208, kInfoIn = kInfoX + 8, kInfoRight = kInfoX + kInfoW - 8;
 constexpr int kCostY = kListY + kListH - 26, kHelpY = 258;
 constexpr int kMoreW = 240, kCardH = 126, kTakesH = 104, kTakesY = kListY + kListH - kTakesH;
 constexpr std::uint32_t kCardSize = 2; // 240 x 126
-constexpr int kAdvance = 7;            // a column of the 14-point font
-constexpr std::uint8_t kGlyph = 14, kSmallGlyph = 12;
-constexpr std::uint32_t kLineColour = 0x8A7C60, kThumbColour = 0xE8E0D0, kTrackColour = 0x302C26;
+constexpr std::uint32_t kLineColour = 0x8A7C60;
 constexpr std::uint32_t kEnoughColour = 0x3CC83C, kShortColour = 0xD23C3C;
 
 constexpr std::uint32_t kElements = 8;
@@ -129,12 +111,14 @@ constexpr std::array<std::uint16_t, kElements> kElementFlags = {0x10, 0x20, 0x40
 constexpr std::uint32_t kSpecialAffinity = 8;
 
 // One frame of the smithy, from one of the hooks: the game's memory and its routines.
-class Screen {
+class Screen : GameUi {
 public:
-    Screen(Runtime &rt, const Context &ctx, std::uint32_t object) : rt_(rt), m_(rt.memory()), ctx_(ctx), object_(object) {}
+    using GameUi::kConfirm;
+
+    Screen(Runtime &rt, const Context &ctx, std::uint32_t object) : GameUi(rt, ctx, g.block + kBlockUi), object_(object) {}
 
     bool ready();
-    void open_tree();
+    void open_tree(bool improve);
     void input(std::uint32_t pressed);
     void draw();
     void made();
@@ -146,7 +130,7 @@ public:
         return running() && m_.load8(object_ + kScreen) != kScreenDecorations && m_.load8(object_ + kStep) == kStepMenu2 &&
                m_.load8(object_ + kMenu1) == 0;
     }
-    [[nodiscard]] bool on_create() { return m_.load8(object_ + kMenu2) == 0; }
+    [[nodiscard]] bool on_improve() { return m_.load8(object_ + kMenu2) == 1; }
     // The smithy's steps, making a weapon, have gone back to a list (an upgrade's: to the box or the menu).
     [[nodiscard]] bool back_at_list() {
         const std::uint8_t step = m_.load8(object_ + kStep);
@@ -155,25 +139,6 @@ public:
     void run_smithy() { call(*region::mh_weapon_tree_smithy_task, {object_}); }
 
 private:
-    // The game's calls take eight arguments in registers and a ninth on the stack.
-    std::uint32_t call(std::uint32_t address, std::initializer_list<std::uint32_t> args) {
-        Context c = ctx_;
-        std::uint32_t k = 0;
-        for (const std::uint32_t a : args) {
-            if (k < 8) {
-                c.gpr[4 + k] = a;
-            } else {
-                c.gpr[29] -= 16;
-                m_.store32(c.gpr[29], a);
-            }
-            ++k;
-        }
-        for (; k < 8; ++k) c.gpr[4 + k] = 0;
-        rt_.call(c, address);
-        return c.gpr[2];
-    }
-    static std::uint32_t u(int v) { return static_cast<std::uint32_t>(v); }
-
     std::string text(std::uint32_t address);
     std::array<TreeTable, 2> read_tables();
     TreeHunter read_hunter();
@@ -189,15 +154,7 @@ private:
     bool point_at(std::uint16_t id, int entry);
     bool ask(int way);
 
-    void fill(int x, int y, int w, int h, std::uint32_t rgb);
-    void print(const std::string &s, int x, int y, std::uint8_t colour, std::uint8_t size = kGlyph);
-    void print_right(const std::string &s, int right, int y, std::uint8_t colour) {
-        print(s, right - static_cast<int>(s.size()) * kAdvance, y, colour);
-    }
-    void panel(std::uint32_t what, int x, int y, int w, int h) { call(what, {hud_, u(x), u(y), u(w), u(h), 0xFF}); }
-    void weapon_icon(std::uint16_t id, int x, int y, int size, bool dim) {
-        call(*region::mh_weapon_tree_weapon_icon, {hud_, kind(), id, u(x), u(y), u(size), u(size), 0xFF, dim ? 1u : 0u});
-    }
+    void weapon_icon(std::uint16_t id, int x, int y, int size, bool dim) { piece_icon(kind(), id, x, y, size, dim); }
     void draw_top();
     void draw_list();
     void draw_connectors(std::size_t row, int y);
@@ -210,10 +167,7 @@ private:
     void draw_more();
     void draw_help();
 
-    Runtime &rt_;
-    psprecomp::GuestMemory &m_;
-    const Context &ctx_;
-    std::uint32_t object_ = 0, sys_ = 0, hud_ = 0, printer_ = 0;
+    std::uint32_t object_ = 0, sys_ = 0;
     int list_x_ = 0, card_y_ = 0;
 };
 
@@ -341,7 +295,8 @@ void Screen::save_seen() {
     if (!out) std::fprintf(stderr, "[weapon-tree] the weapons seen could not be written in %s\n", g.folder.string().c_str());
 }
 
-void Screen::open_tree() {
+// From Improve Weapon it opens on the weapon the hunter holds.
+void Screen::open_tree(bool improve) {
     g.open = true;
     g.info = false;
     g.note = nullptr;
@@ -349,6 +304,14 @@ void Screen::open_tree() {
     g.tree.set_tables(read_tables());
     load_seen();
     refresh();
+    if (improve) {
+        const std::uint32_t held = sys_ + kSysEquipment + m_.load16(sys_ + kSysEquippedWeapon) % kBoxSlots * kEquipmentBytes;
+        const std::uint8_t held_kind = m_.load8(held + 1);
+        if (m_.load8(held) != 0 && (held_kind == kKindBlade || held_kind == kKindGun) && g.tree.show_weapon(held_kind == kKindGun, m_.load16(held + 2))) {
+            g.klass = g.tree.class_index();
+            return;
+        }
+    }
     g.tree.show_class(g.klass);
 }
 
@@ -521,38 +484,8 @@ void Screen::input(std::uint32_t b) {
 
 // --- Drawing ---
 
-void Screen::fill(int x, int y, int w, int h, std::uint32_t rgb) {
-    if (w > 0 && h > 0) call(*region::mh_weapon_tree_fill, {hud_, u(x), u(y), u(w), u(h), rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF, 0xFF});
-}
-
-// The print reads the game's codes: ~C05 a colour, ~B02 a button's icon.
-void Screen::print(const std::string &s, int x, int y, std::uint8_t colour, std::uint8_t size) {
-    std::string line = s.substr(0, kLineBytes - 6);
-    if (line.find("~C") != std::string::npos) line += "~C00";
-    for (std::uint32_t i = 0; i <= line.size(); ++i) m_.store8(g.block + kBlockLine + i, i < line.size() ? static_cast<std::uint8_t>(line[i]) : std::uint8_t{0});
-    m_.store8(printer_ + kPrinterGlyphW, size);
-    m_.store8(printer_ + kPrinterGlyphH, size);
-    m_.store8(printer_ + kPrinterColour, colour);
-    call(*region::mh_weapon_tree_print, {printer_, u(x), u(y), g.block + kBlockFormat, g.block + kBlockLine});
-}
-
-// At most `room` columns of UTF-8 text: a character of three bytes or more is two columns wide.
-std::string cut(const std::string &s, int room) {
-    std::size_t at = 0;
-    while (at < s.size()) {
-        const auto c = static_cast<unsigned char>(s[at]);
-        const std::size_t bytes = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
-        room -= bytes < 3 ? 1 : 2;
-        if (room < 0 || at + bytes > s.size()) break;
-        at += bytes;
-    }
-    return s.substr(0, at);
-}
-
 void Screen::draw_top() {
-    panel(*region::mh_weapon_tree_title_bar, kTitleX, 0, kTitleW, kTitleH);
-    const std::string title = "Weapon Tree";
-    print(title, kTitleX + (kTitleW - static_cast<int>(title.size()) * kAdvance) / 2, 5, kWhite);
+    title("Weapon Tree");
     call(*region::mh_weapon_tree_zenny, {hud_});
 }
 
@@ -572,22 +505,9 @@ void Screen::draw_connectors(std::size_t r, int y) {
 void Screen::draw_list() {
     const WeaponTree &tree = g.tree;
     const std::size_t count = tree.shown().size(), cursor = tree.cursor();
-    if (cursor < g.top) g.top = cursor;
-    if (cursor >= g.top + kRows) g.top = cursor - kRows + 1;
-    g.top = count <= kRows ? 0 : std::min(g.top, count - kRows);
-    // The game's list window: its rectangle, text, rows and names, then where its title and cursor bar go.
-    const int width = kListRight - list_x_, title_x = list_x_ + 8, title_y = kListY + 8;
-    const std::uint32_t at = g.block + kBlockList;
-    const auto half = [&](std::uint32_t offset, int v) { m_.store16(at + offset, static_cast<std::uint16_t>(v)); };
-    half(0, list_x_), half(2, kListY), half(4, width), half(6, kListH);
-    m_.store8(at + 8, kGlyph), m_.store8(at + 9, kGlyph), m_.store8(at + 10, 0), m_.store8(at + 11, 6);
-    half(12, list_x_ + 32), half(14, kRowsY), half(16, kRowH), half(18, 8);
-    m_.store32(at + 20, 0), m_.store32(at + 24, 0xCC00C040);
-    half(28, list_x_ + 8), half(30, kRowsY - 2), half(32, width - 16), half(34, kRowH + 2);
-    half(36, title_x), half(38, title_y);
-    call(*region::mh_weapon_tree_box, {hud_, at, 0, count != 0 ? static_cast<std::uint32_t>(cursor - g.top) : 0xFFFFFFFFu, 0xFF});
-    print(tree.class_name(), title_x, title_y, kYellow);
-    call(*region::mh_weapon_tree_pages, {hud_, u(kPagesX), u(title_y), static_cast<std::uint32_t>(tree.class_index()), kClassCount});
+    keep_shown(g.top, cursor, kRows, count);
+    list_window(list_x_, kListY, kListRight - list_x_, kListH, kRowsY, tree.class_name(), count != 0 ? static_cast<int>(cursor - g.top) : -1,
+                static_cast<std::uint32_t>(tree.class_index()), kClassCount);
     if (count == 0) {
         print("No weapons", list_x_ + 10, kRowsY, kGrey);
         return;
@@ -601,16 +521,11 @@ void Screen::draw_list() {
         // Green in the box, white when the hunter can make it now, grey otherwise, as the game greys its lists.
         const std::uint8_t colour = row.alias ? kGrey : row.owned ? kGreen : row.can_improve || row.can_create ? kWhite : kGrey;
         const bool folded = tree.folded(row);
-        std::string name = cut(tree.name(row.id), (kNameRight - (x + kNameGap)) / kAdvance - (folded ? 2 : 0));
+        std::string name = cut_text(tree.name(row.id), (kNameRight - (x + kNameGap)) / kAdvance - (folded ? 2 : 0));
         if (folded) name += " ~C05+";
         print(name, x + kNameGap, y, colour);
     }
-    if (count > kRows) {
-        const int track = kRows * kRowH, x = kListRight - 7, rows = static_cast<int>(count);
-        const int thumb = std::max(8, track * kRows / rows);
-        fill(x, kRowsY - 2, 2, track, kTrackColour);
-        fill(x, kRowsY - 2 + (track - thumb) * static_cast<int>(g.top) / (rows - kRows), 2, thumb, kThumbColour);
-    }
+    scroll_bar(kListRight - 7, kRowsY - 2, kRows, g.top, count);
 }
 
 // The materials as their icons, each with a mark: green when the pouch and the box hold enough, red when short.
@@ -619,7 +534,7 @@ void Screen::draw_materials(const TreeMaterials &materials) {
     for (std::size_t k = materials.size(); k-- > 0;) {
         const TreeMaterial &m = materials[k];
         if (m.item == 0) continue;
-        call(*region::mh_weapon_tree_item_icon, {hud_, m.item, u(x), u(kCostY - 1), u(kIcon), u(kIcon), 0, 0xFF});
+        item_icon(m.item, x, kCostY - 1);
         fill(x, kCostY - 1, 5, 5, 0x101010);
         fill(x + 1, kCostY, 3, 3, g.tree.have(m.item) >= m.amount ? kEnoughColour : kShortColour);
         x -= 22;
@@ -640,7 +555,7 @@ void Screen::draw_head(std::uint16_t id, int right) {
     std::snprintf(tint, sizeof tint, "~C%02u", call(*region::mh_weapon_tree_rarity_colour, {hud_, rarity - 1}) % 100u);
     card_y_ = kListY + 8;
     weapon_icon(id, kInfoIn, card_y_, 24, false);
-    print(": " + std::string(tint) + cut(shard ? "??????" : g.tree.name(id), (right - kInfoIn - 28) / kAdvance - 2), kInfoIn + 28, card_y_ + 4, kYellow);
+    print(": " + std::string(tint) + cut_text(shard ? "??????" : g.tree.name(id), (right - kInfoIn - 28) / kAdvance - 2), kInfoIn + 28, card_y_ + 4, kYellow);
     card_y_ += 32;
     print("Attack:", kInfoIn, card_y_, kYellow);
     std::string attack = "???";
@@ -696,7 +611,7 @@ void Screen::draw_attributes(std::uint16_t id, std::uint32_t hunter) {
 
 // The window on the left: the weapon's card, and what X takes at its bottom.
 void Screen::draw_info() {
-    panel(*region::mh_weapon_tree_frame, kInfoX, kListY, kInfoW, kListH);
+    frame(kInfoX, kListY, kInfoW, kListH);
     const TreeRow *row = g.tree.current();
     if (row == nullptr) return;
     const std::uint16_t id = row->id;
@@ -731,13 +646,13 @@ void Screen::draw_more() {
     const TreeRow &row = *g.tree.current();
     const std::uint16_t id = row.id;
     if (g.tree.is_shard(id)) {
-        panel(*region::mh_weapon_tree_frame, kInfoX, kListY, kMoreW, kCardH);
+        frame(kInfoX, kListY, kMoreW, kCardH);
         draw_head(id, kInfoX + kMoreW - 8);
     } else if (m_.load32(hud_ + kHudHunter) != 0) {
         g.page = std::min(g.page, info_pages(id) - 1);
         call(*region::mh_weapon_tree_card, {hud_, piece(id), u(kInfoX), u(kListY), g.page, 0, kCardSize});
     }
-    panel(*region::mh_weapon_tree_frame, kInfoX, kTakesY, kMoreW, kTakesH);
+    frame(kInfoX, kTakesY, kMoreW, kTakesH);
     const int way = g.tree.way(), right = kInfoX + kMoreW - 12;
     int y = kTakesY + 10;
     draw_cost(id, way, y);
@@ -757,27 +672,20 @@ void Screen::draw_more() {
 void Screen::draw_help() {
     const TreeRow *row = g.tree.current();
     std::string s = !g.info || row == nullptr ? "~B09 Move" : info_pages(row->id) > 1 ? "~B09 Page, weapon" : "~B09 Weapon";
-    s += std::string("  ~B04~B05 Class  ") + (kCrossConfirms ? "~B01" : "~B00") + " Make";
+    s += std::string("  ~B04~B05 Class  ") + kConfirmIcon + " Make";
     if (row != nullptr) {
         const int way = g.tree.way(), next = g.tree.other_way();
         if (next != way)
             s += next == WeaponTree::kImprove ? "  ~B02 Improve" : next == WeaponTree::kUpgrade ? "  ~B02 Upgrade" : way < 0 ? "  ~B02 Create" : "  ~B02 Materials";
     }
     if (!g.info) s += "  ~B03 Info";
-    s += std::string("  ") + (kCrossConfirms ? "~B00" : "~B01") + " Back";
+    s += std::string("  ") + kBackIcon + " Back";
     print(s, kInfoX, kHelpY, kWhite, kSmallGlyph);
 }
 
 // On the tree's layers of the cockpit and the printer, whose state is put back after.
 void Screen::draw() {
-    hud_ = m_.load32(*region::mh_cockpit);
-    printer_ = m_.load32(*region::mh_font_ptr);
-    if (!m_.contains(hud_, kHudLayer + 1) || !m_.contains(printer_, kPrinterLayer + 1)) return;
-    const std::uint8_t layer = m_.load8(hud_ + kHudLayer);
-    std::array<std::uint8_t, 4> printer{};
-    for (std::uint32_t i = 0; i < printer.size(); ++i) printer[i] = m_.load8(printer_ + kPrinterGlyphW + i);
-    m_.store8(hud_ + kHudLayer, kTreeLayer);
-    m_.store8(printer_ + kPrinterLayer, kTreeTextLayer);
+    if (!begin_drawing()) return;
     const bool more = g.info && g.tree.current() != nullptr;
     list_x_ = kInfoX + (more ? kMoreW : kInfoW);
     draw_top();
@@ -785,8 +693,7 @@ void Screen::draw() {
     if (more) draw_more();
     else draw_info();
     draw_help();
-    m_.store8(hud_ + kHudLayer, layer);
-    for (std::uint32_t i = 0; i < printer.size(); ++i) m_.store8(printer_ + kPrinterGlyphW + i, printer[i]);
+    end_drawing();
 }
 
 // --- The hooks ---
@@ -815,9 +722,9 @@ void on_smithy(Runtime &rt, Context &ctx) {
         }
         if (g.open) {
             screen.input(screen.buttons());
-        } else if (screen.on_create() && (screen.buttons() & kConfirm) != 0) {
+        } else if ((screen.buttons() & Screen::kConfirm) != 0) {
             screen.sound(kSoundConfirm);
-            screen.open_tree();
+            screen.open_tree(screen.on_improve());
         } else {
             return;
         }
@@ -855,12 +762,11 @@ void attach_weapon_tree(Runtime &rt, std::filesystem::path folder, std::function
         for (std::uint32_t i = 0; i < kBlockBytes; ++i) m.store8(g.block + i, 0);
         m.store8(g.block + kBlockIdle + kTask, kTaskIdle);
         m.store8(g.block + kBlockIdle + kHidden, kHiddenAll);
-        m.store8(g.block + kBlockFormat, '%');
-        m.store8(g.block + kBlockFormat + 1, 's');
+        GameUi::set_up(rt, g.block + kBlockUi);
         rt.register_hook("mh_weapon_tree_smithy", &on_smithy);
         rt.register_hook("mh_weapon_tree_draw", &on_smithy_draw);
         rt.register_hook("mh_weapon_tree_draw_over", &on_smithy_draw);
-        if (on) std::fprintf(stderr, "[weapon-tree] on (the smithy's Create Weapon)\n");
+        if (on) std::fprintf(stderr, "[weapon-tree] on (the smithy's Create Weapon and Improve Weapon)\n");
     } else {
         (void)rt;
         (void)folder;

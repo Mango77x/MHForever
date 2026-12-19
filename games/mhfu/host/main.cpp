@@ -1692,7 +1692,7 @@ int main(int argc, char **argv) {
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
     bool hall_chat = false; // --hall-chat: the players of a hall write to each other (T key), over the ad hoc server
     bool loadouts = false; // --loadouts: item sets and equipment set pages from an item box's menu (loadouts.hpp)
-    bool weapon_tree = false; // --weapon-tree: the smithy's Create Weapon opens a weapon tree (weapon_tree.hpp)
+    bool weapon_tree = false; // --weapon-tree: the smithy's Create and Improve Weapon open a weapon tree (weapon_tree.hpp)
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
     bool hall_felyne_meal = false;       // --hall-felyne-meal: Triangle at a hall table opens the Felyne Kitchen's meals
     bool hall_change_equipment = false; // --hall-change-equipment: the hall's Small Item Box offers Change Equipment
@@ -2079,7 +2079,7 @@ int main(int argc, char **argv) {
                 mhf::mhfu::attach_weapon_tree(runtime, options.memstick_root / "MHForever" / "weapon-tree",
                                               [] { return g_true_weapon_values.load(); }, weapon_tree);
                 frontend.add_game_option({"weaponTree", "Smithy: weapon tree",
-                                          "Create Weapon shows a class's weapons as a tree, each under the one it improves from.",
+                                          "Create and Improve Weapon show a class's weapons as a tree, each under the one it improves from.",
                                           false, weapon_tree ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_weapon_tree(v != 0); }});
             }
@@ -2088,7 +2088,7 @@ int main(int argc, char **argv) {
                 const std::filesystem::path iso_path = options.disc_image;
                 const std::string exe_path = exe;
                 const int language = options.system_language;
-                mhf::mhfu::attach_loadouts(runtime, &frontend, options.memstick_root / "MHForever" / "loadouts",
+                mhf::mhfu::attach_loadouts(runtime, options.memstick_root / "MHForever" / "loadouts",
                     [iso_path, exe_path, language]() { return read_menu_text(iso_path, exe_path, language); }, loadouts);
                 frontend.add_game_option({"loadouts", "Item and equipment sets",
                                           "SELECT in an item box's menu: item sets for the pouch, names and five pages for the equipment sets.",

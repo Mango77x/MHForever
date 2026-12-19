@@ -105,15 +105,15 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
             pad_updated = true;
         } else if (p.patch.name.starts_with("mh_hall_") || p.patch.name.starts_with("mh_equip_swap_") ||
                    p.patch.name.starts_with("mh_lobby_") || p.patch.name == "mh_model_slots_copy") {
-            // --hall-change-equipment and --hall-felyne-meal (mapped for Europe only).
+            // --hall-change-equipment and --hall-felyne-meal.
             MHF_CHECK(p.module == "lobby_task.ovl" || p.module == "executable");
             hall_patches.insert(p.patch.name);
         } else if (p.patch.name.starts_with("mh_box_")) {
-            // --loadouts: the item box's top menu and its guide (mapped for Europe only).
+            // --loadouts: the item box's top menu and its guide.
             MHF_CHECK(p.module == "lobby_task.ovl" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             box_patches.insert(p.patch.name);
         } else if (p.patch.name.starts_with("mh_weapon_tree_")) {
-            // --weapon-tree: the smithy's task and its drawing (mapped for Europe only).
+            // --weapon-tree: the smithy's task and its drawing.
             MHF_CHECK(p.module == "lobby_task.ovl" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             tree_patches.insert(p.patch.name);
         } else if (p.patch.name.starts_with("mh_gathering_")) {
@@ -126,7 +126,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     }
     MHF_CHECK(gathering_patches == std::set<std::string>{"mh_gathering_prompt_update"});
     MHF_CHECK(box_patches.empty() ||
-              box_patches == std::set<std::string>({"mh_box_menu_buttons", "mh_box_guide_frame", "mh_box_guide_lines", "mh_box_menu_drawn"}));
+              box_patches == std::set<std::string>({"mh_box_buttons", "mh_box_draw", "mh_box_menu_buttons", "mh_box_guide_frame", "mh_box_guide_lines", "mh_box_menu_drawn"}));
     MHF_CHECK(tree_patches.empty() ||
               tree_patches == std::set<std::string>({"mh_weapon_tree_smithy", "mh_weapon_tree_draw", "mh_weapon_tree_draw_over"}));
     // Its patches come with its addresses.
@@ -150,18 +150,19 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
                               "mh_pad_input", "mh_draw_done"}) {
         MHF_CHECK(entries.contains(table) && entries.at(table).has_value());
     }
-    // --fast-transitions: its four addresses come together (mapped for Europe only).
+    // --fast-transitions: its four addresses come together.
     std::size_t transition_entries = 0;
     for (const char *name : {"mh_frame_started", "mh_frame_vblanks", "mh_fade_task", "mh_file_system"}) {
         if (entries.contains(name) && entries.at(name).has_value()) ++transition_entries;
     }
     MHF_CHECK(transition_entries == 0 || transition_entries == 4);
-    // --loadouts: its addresses come together too (mapped for Europe only).
+    // --loadouts: its addresses come together too.
     std::size_t loadout_entries = 0;
-    for (const char *name : {"mh_item_box_size", "mh_menu_sprite_draw", "mh_box_guide_frames", "mh_box_guide_format"}) {
+    for (const char *name : {"mh_item_box_size", "mh_menu_sprite_draw", "mh_box_guide_frames", "mh_box_guide_format", "mh_ui_sound",
+                             "mh_sound_manager"}) {
         if (entries.contains(name) && entries.at(name).has_value()) ++loadout_entries;
     }
-    MHF_CHECK(loadout_entries == 0 || loadout_entries == 4);
+    MHF_CHECK(loadout_entries == 0 || loadout_entries == 6);
     MHF_CHECK(entries.contains("mh_smithy_create_info_setup") && entries.at("mh_smithy_create_info_setup").has_value());
     MHF_CHECK(entries.contains("mh_smithy_improve_info_setup") && entries.at("mh_smithy_improve_info_setup").has_value());
 }

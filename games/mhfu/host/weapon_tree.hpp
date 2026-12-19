@@ -1,8 +1,8 @@
 #pragma once
 
 // The smithy's weapon tree (docs/06-mhfu-module.md, "Weapon tree"; --weapon-tree, an enhancement off by default). Create
-// Weapon, under the village smithy's Weaponcraft, opens a tree of a class's weapons in place of the game's list: each
-// weapon under the one it improves from, with what making it takes. X makes it through the smithy's own "make this?".
+// Weapon and Improve Weapon, under the village smithy's Weaponcraft, open a tree of a class's weapons in place of the
+// game's lists (Improve Weapon on the weapon equipped): each weapon under the one it improves from, with what making it takes. X makes it through the smithy's own "make this?".
 // Everything is drawn with the game's own windows, icons and text.
 //
 // Ported from Whetstone's weapon tree by vallode (https://github.com/vallode/mhfu-blacksmith, GPL-3.0-or-later: see
