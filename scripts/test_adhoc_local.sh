@@ -24,6 +24,9 @@ git -C "$temp" checkout -q --detach FETCH_HEAD
     cd "$temp/server_cpp"
     bash build_linux.sh
     sed -i 's/::FFFF:0.0.0.0/::FFFF:127.0.0.1/' config.json
+    # The server relays no chat by default, and the test checks it.
+    sed -i 's/"adhocctl_enable_chat":false/"adhocctl_enable_chat":true/' config.json
+    grep -q '"adhocctl_enable_chat":true' config.json
 )
 (cd "$temp/server_cpp" && exec ./aemu_postoffice) > "$temp/relay.log" 2>&1 &
 relay_pid=$!

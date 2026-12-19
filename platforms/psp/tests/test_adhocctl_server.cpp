@@ -5,6 +5,7 @@
 // socket and a connecting one, and the end of the stream when one side closes.
 //
 // Needs a server, so it only runs when MHF_ADHOC_TEST_SERVER is set ("host" or "host:port"); otherwise CTest reports it as skipped.
+// The server must relay chat ("adhocctl_enable_chat" in aemu_postoffice's config.json, off by default).
 // Not part of the game data tests: it uses made-up product codes and nicknames.
 
 #include "adhoc_link_aemu.hpp"
@@ -104,12 +105,19 @@ int main() {
     // The server's chat: to the others in the group, not back to who wrote it, the longest message whole.
     {
         const std::string longest = "\xC3\xA9" + std::string(kChatBytes - 2, 'x');
-        MHF_CHECK(alice.library.send_chat("On y va ?") && alice.library.send_chat(longest));
         std::vector<ChatMessage> heard;
-        MHF_CHECK(bob.wait([&] {
-            for (auto &m : bob.library.take_chat()) heard.push_back(std::move(m));
-            return heard.size() == 2;
-        }));
+        const auto hears = [&](std::size_t count) {
+            return bob.wait([&] {
+                for (auto &m : bob.library.take_chat()) heard.push_back(std::move(m));
+                return heard.size() == count;
+            });
+        };
+        MHF_CHECK(alice.library.send_chat("On y va ?"));
+        MHF_CHECK(hears(1));
+        // The server takes one message a second from a player, and answers a faster one with a message of its own.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        MHF_CHECK(alice.library.send_chat(longest));
+        MHF_CHECK(hears(2));
         MHF_CHECK(heard.size() == 2 && heard[0].nickname == "Alice" && heard[0].text == "On y va ?" && heard[1].text == longest);
         (void)alice.library.poll();
         MHF_CHECK(alice.library.take_chat().empty());

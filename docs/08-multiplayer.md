@@ -210,6 +210,9 @@ The game takes no part in it.
   on-screen keyboard.
 - **Reading:** messages show in the top right corner, under "Game saved", the newest four for 8 seconds each. While
   writing they stay; the Online tab lists the last five.
+- **The server decides:** aemu's reference server relays chat only with `adhocctl_enable_chat` (off by default), and takes one
+  message a second from a player (`adhocctl_chat_min_interval_ms`). Otherwise only the writer gets a line, from "Server", that says
+  why ("Chat is disabled").
 - **Limits:** 63 bytes of UTF-8 (an accented letter takes two). What comes from the network is cut to that, and loses
   control characters, broken sequences and direction marks before it is drawn (`clean_chat_text`).
 - **Names** are the nicknames sent at login. When the player chose none, the hunter's name is sent instead.
