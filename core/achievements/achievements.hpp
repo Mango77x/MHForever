@@ -66,12 +66,16 @@ struct Notice {
         problem,      // signing in failed, or the server keeps failing
         offline,      // the server cannot be reached: unlocks wait
         online,       // back online
+        challenge,    // a challenge achievement is under way (it unlocks if the player keeps it up)
+        progress,     // an achievement moved closer (`detail`: rcheevos' "3/10" or "45%"): a small indicator, not a card
+        progress_done, // the progress indicator goes away
     };
     Kind kind = Kind::unlocked;
     std::string eyebrow; // a small line above the title ("Achievement unlocked")
     std::string title;
     std::string detail;
-    Badge badge; // empty: no picture
+    Badge badge;     // empty: no picture
+    int seconds = 5; // how long a card stays up
 };
 
 struct Options {

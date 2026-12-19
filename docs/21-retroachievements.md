@@ -28,7 +28,21 @@ casual mode with no approval. RetroAchievements does not endorse MHForever; neve
 | HTTPS | `core/achievements/http.cpp` | The system's stack: WinHTTP (Windows), the system's `curl` (Linux, post data through a pipe), `java.net.HttpURLConnection` through JNI (Android). One thread per request. |
 | PSP glue | `platforms/psp/runtime/src/achievements.cpp` | The disc hash and the memory view; installs the runtime's frame hook. |
 | Frame | `sceDisplaySetFrameBuf` (`hle_display.cpp`) | `Runtime::run_frame_hook()` calls `rc_client_do_frame` once per presented frame, as PPSSPP does at each flip, so frame counts in the sets mean what their authors tested. |
-| Notices | `Frontend::post_notice` | A card in the top right corner with the badge, queued, five seconds each, while the game has the input (OpenGL renderer only, as the friends' notices). |
+| Notices | `Frontend::post_notice`, `Frontend::set_indicator` | The top right corner, while the game has the input (OpenGL renderer only, as the friends' notices): cards with the badge, queued, and a small progress indicator under them. |
+
+### What the player sees
+
+| When | Shown |
+| --- | --- |
+| The game starts | A card: the game, "N of M achievements unlocked · A of B points", 6 s. Or "No achievements for this copy", or why it could not sign in. |
+| An achievement unlocks | A card: "Achievement unlocked · N points", its badge, title and description, 5 s. |
+| An achievement moves closer (a measured one) | The indicator: its badge, rcheevos' "3/10" (or "45%") and its name, while rcheevos shows it (about 2 s after the last change). Drawn at most ten times a second. |
+| A challenge starts | A card: "Challenge under way", 4 s. PPSSPP keeps a small icon up until it ends; a lasting icon would hide the hunting horn's songs, so not for now. |
+| Every achievement is unlocked | A card: "Completed · N achievements, P points", 10 s. |
+| The connection drops or comes back | "Offline" (unlocks wait and are sent later) and "Back online". |
+
+The session pings the server while the game runs (rcheevos: 30 s after it starts, then every two minutes, with the set's rich presence when it has
+one), so the player's profile shows what they are playing. No sound plays yet.
 
 ### Memory
 

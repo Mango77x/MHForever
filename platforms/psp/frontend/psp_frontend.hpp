@@ -62,8 +62,17 @@ public:
         std::string eyebrow, title, detail;
         int icon_size = 0;
         std::vector<std::uint32_t> icon;
+        int seconds = 5;
     };
     void post_notice(OverlayNotice notice);
+    // A small indicator in the same corner (under the card when one is up): a picture, a short bold text ("3/10") and a
+    // name. It stays until set again or hidden (std::nullopt), for a few seconds at most. From any thread.
+    struct OverlayIndicator {
+        std::string text, name;
+        int icon_size = 0;
+        std::vector<std::uint32_t> icon;
+    };
+    void set_indicator(std::optional<OverlayIndicator> indicator);
     // A texture pack (frontend/texture_pack.hpp): its folder, and the release being played ("ULES01213"), which
     // chooses the pack's ini; `mipmaps` makes mip levels for its images that ship none, and `anisotropy` (1: off, 2, 4,
     // 8 or 16) filters them (gl_backend.hpp, LiveSettings). Before attach(). The Video tab of the in-game menu then

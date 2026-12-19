@@ -1414,6 +1414,8 @@ int main(int argc, char **argv) {
         // RetroAchievements' notices (casual mode, when the launcher signed the player in): over the game in a window, in
         // the log otherwise.
         std::function<void(mhf::achievements::Notice)> achievement_notice = [](mhf::achievements::Notice n) {
+            using Kind = mhf::achievements::Notice::Kind;
+            if (n.kind == Kind::progress || n.kind == Kind::progress_done) return; // too frequent for the log
             std::fprintf(stderr, "[achievements] %s | %s | %s\n", n.eyebrow.c_str(), n.title.c_str(), n.detail.c_str());
         };
 #if defined(MHF_HAS_FRONTEND)
@@ -1428,8 +1430,19 @@ int main(int argc, char **argv) {
             frontend.set_controls_file(controls_file);
             frontend.set_friends_files(friends_file, friend_actions_file);
             achievement_notice = [fe = &frontend, log = achievement_notice](mhf::achievements::Notice n) {
+                using Kind = mhf::achievements::Notice::Kind;
+                if (n.kind == Kind::progress) {
+                    fe->set_indicator(mhf::psp::Frontend::OverlayIndicator{std::move(n.detail), std::move(n.title), n.badge.size,
+                                                                           std::move(n.badge.pixels)});
+                    return;
+                }
+                if (n.kind == Kind::progress_done) {
+                    fe->set_indicator(std::nullopt);
+                    return;
+                }
                 log(n);
-                fe->post_notice({std::move(n.eyebrow), std::move(n.title), std::move(n.detail), n.badge.size, std::move(n.badge.pixels)});
+                fe->post_notice({std::move(n.eyebrow), std::move(n.title), std::move(n.detail), n.badge.size, std::move(n.badge.pixels),
+                                 n.seconds});
             };
             if (!texture_pack.empty()) frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             frontend.set_shadow_textures({std::begin(kShadowAirTextures), std::end(kShadowAirTextures)},

@@ -24,6 +24,7 @@ extern "C" {
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <map>
 #include <mutex>
 #include <utility>
 
@@ -86,8 +87,18 @@ Badge decode_badge(const std::string &png) {
     return badge;
 }
 
+// 1500 -> "1,500"
+std::string grouped(std::uint32_t n) {
+    std::string digits = std::to_string(n), out;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        if (i > 0 && (digits.size() - i) % 3 == 0) out += ',';
+        out += digits[i];
+    }
+    return out;
+}
+
 std::string plural(std::uint32_t n, const char *one, const char *many) {
-    return std::to_string(n) + " " + (n == 1 ? one : many);
+    return grouped(n) + " " + (n == 1 ? one : many);
 }
 
 } // namespace
@@ -100,6 +111,11 @@ struct Session::State : std::enable_shared_from_this<State> {
     std::recursive_mutex alive_mutex;
     bool alive = true;
     std::atomic<bool> ready{false};
+    // Badges already fetched, by address: a progress indicator shows its badge again and again.
+    std::mutex badge_mutex;
+    std::map<std::string, Badge> badges;
+    // Counts the progress notices (shown or hidden): a badge that comes late is shown only on the latest one.
+    std::atomic<std::uint64_t> progress_count{0};
 
     void log(const std::string &line) const {
         if (!options.log) return;
@@ -114,18 +130,36 @@ struct Session::State : std::enable_shared_from_this<State> {
         if (alive && options.notify) options.notify(std::move(notice));
     }
 
-    // Fetches a badge, then shows the notice with it (or without it, when it cannot be fetched).
-    void notify_with_badge(Notice notice, const char *url) {
+    // Shows the notice with its badge: at once when the badge was fetched before, otherwise once it is fetched (or
+    // without it, when it cannot be). `wait` false: at once in any case (progress indicators, which must not come after
+    // the one that hides them), and again with the badge when it comes while that notice is still the latest.
+    void notify_with_badge(Notice notice, const char *url, bool wait = true) {
         if (!url || !*url || !options.http) {
             notify(std::move(notice));
             return;
         }
+        const std::string key = url;
+        {
+            std::lock_guard lock(badge_mutex);
+            if (const auto it = badges.find(key); it != badges.end()) {
+                notice.badge = it->second;
+                notify(std::move(notice));
+                return;
+            }
+        }
+        const std::uint64_t count = progress_count.load();
+        if (!wait) notify(notice);
         std::weak_ptr<State> weak = weak_from_this();
-        options.http(HttpRequest{url, {}, {}}, [weak, notice = std::move(notice)](HttpResponse response) mutable {
+        options.http(HttpRequest{url, {}, {}}, [weak, key, wait, count, notice = std::move(notice)](HttpResponse response) mutable {
             const auto self = weak.lock();
             if (!self) return;
             if (response.status == 200) notice.badge = decode_badge(response.body);
-            self->notify(std::move(notice));
+            {
+                std::lock_guard lock(self->badge_mutex);
+                if (self->badges.size() >= 256) self->badges.clear(); // a long session: start over rather than grow
+                self->badges[key] = notice.badge;
+            }
+            if (wait || (!notice.badge.pixels.empty() && self->progress_count.load() == count)) self->notify(std::move(notice));
         });
     }
 
@@ -141,8 +175,10 @@ struct Session::State : std::enable_shared_from_this<State> {
             n.title = game && game->title ? game->title : "Achievements on";
             n.detail = summary.num_core_achievements == 0
                            ? std::string("This game has no achievements yet.")
-                           : std::to_string(summary.num_unlocked_achievements) + " of " +
-                                 plural(summary.num_core_achievements, "achievement", "achievements") + " unlocked.";
+                           : grouped(summary.num_unlocked_achievements) + " of " +
+                                 plural(summary.num_core_achievements, "achievement", "achievements") + " unlocked \xC2\xB7 " +
+                                 grouped(summary.points_unlocked) + " of " + plural(summary.points_core, "point", "points") + ".";
+            n.seconds = 6;
             log("game loaded: " + n.title + ", " + std::to_string(summary.num_unlocked_achievements) + "/" +
                 std::to_string(summary.num_core_achievements) + " unlocked");
             notify_with_badge(std::move(n), game ? game->badge_url : nullptr);
@@ -176,7 +212,7 @@ struct Session::State : std::enable_shared_from_this<State> {
             n.title = "Could not sign in";
             n.detail = result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN
                            ? std::string("Sign in again in the launcher's settings.")
-                           : (error && *error ? std::string(error) : std::string("The server could not be reached."));
+                           : std::string("RetroAchievements could not be reached: no achievements this time.");
             notify(std::move(n));
             return;
         }
@@ -207,10 +243,14 @@ struct Session::State : std::enable_shared_from_this<State> {
             const rc_client_game_t *game = rc_client_get_game_info(client);
             Notice n;
             n.kind = Notice::Kind::completed;
-            n.eyebrow = "RetroAchievements";
+            rc_client_user_game_summary_t summary{};
+            rc_client_get_user_game_summary(client, &summary);
+            n.eyebrow = "Completed \xC2\xB7 " + plural(summary.num_core_achievements, "achievement", "achievements") + ", " +
+                        plural(summary.points_core, "point", "points");
             n.title = e.type == RC_CLIENT_EVENT_SUBSET_COMPLETED && e.subset && e.subset->title ? e.subset->title
                                                                                                  : (game && game->title ? game->title : "");
             n.detail = "Every achievement unlocked. Well hunted!";
+            n.seconds = 10;
             log("completed: " + n.title);
             notify_with_badge(std::move(n), game ? game->badge_url : nullptr);
             return;
@@ -241,7 +281,36 @@ struct Session::State : std::enable_shared_from_this<State> {
             notify(std::move(n));
             return;
         }
-        default: return; // leaderboards are hardcore only and never active; progress and challenge indicators: not shown
+        case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW: {
+            if (!e.achievement) return;
+            Notice n;
+            n.kind = Notice::Kind::challenge;
+            n.eyebrow = "Challenge under way \xC2\xB7 " + plural(e.achievement->points, "point", "points");
+            n.title = e.achievement->title ? e.achievement->title : "";
+            n.detail = e.achievement->description ? e.achievement->description : "";
+            n.seconds = 4;
+            notify_with_badge(std::move(n), e.achievement->badge_url);
+            return;
+        }
+        case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_SHOW:
+        case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_UPDATE: {
+            if (!e.achievement) return;
+            Notice n;
+            n.kind = Notice::Kind::progress;
+            n.title = e.achievement->title ? e.achievement->title : "";
+            n.detail = e.achievement->measured_progress;
+            ++progress_count;
+            notify_with_badge(std::move(n), e.achievement->badge_url, false);
+            return;
+        }
+        case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_HIDE: {
+            ++progress_count;
+            Notice n;
+            n.kind = Notice::Kind::progress_done;
+            notify(std::move(n));
+            return;
+        }
+        default: return; // leaderboards are hardcore only and never active
         }
     }
 };

@@ -22,7 +22,8 @@ const char *kLogin = "{\"Success\":true,\"User\":\"TestHunter\",\"AvatarUrl\":\"
                      "\"Token\":\"TOKEN123\",\"Score\":0,\"SoftcoreScore\":10,\"Messages\":0}";
 const char *kBadToken = "{\"Success\":false,\"Error\":\"Invalid user/token combination.\",\"Code\":\"invalid_credentials\","
                         "\"Status\":401}";
-// One set with one achievement: the byte at RetroAchievements address 0x10 becomes 5.
+// One set: the byte at RetroAchievements address 0x10 becomes 5; one unlocked before; the byte at 0x14 counts up to 4
+// (a measured achievement, with progress).
 const char *kSet = "{\"Success\":true,\"GameId\":3732,\"Title\":\"Sample Hunt\",\"ConsoleId\":41,"
                    "\"ImageIconUrl\":\"http://server/Images/000001.png\",\"RichPresenceGameId\":3732,\"RichPresencePatch\":\"\","
                    "\"Sets\":[{\"AchievementSetId\":1,\"GameId\":3732,\"Title\":null,\"Type\":\"core\","
@@ -30,7 +31,9 @@ const char *kSet = "{\"Success\":true,\"GameId\":3732,\"Title\":\"Sample Hunt\",
                    "{\"ID\":101,\"Title\":\"First Hunt\",\"Description\":\"The byte becomes five\",\"Flags\":3,\"Points\":10,"
                    "\"MemAddr\":\"0xH0010=5\",\"Author\":\"Someone\",\"BadgeName\":\"00101\",\"Created\":1,\"Modified\":1},"
                    "{\"ID\":102,\"Title\":\"Already Done\",\"Description\":\"Unlocked before\",\"Flags\":3,\"Points\":5,"
-                   "\"MemAddr\":\"0xH0011=1\",\"Author\":\"Someone\",\"BadgeName\":\"00102\",\"Created\":1,\"Modified\":1}],"
+                   "\"MemAddr\":\"0xH0011=1\",\"Author\":\"Someone\",\"BadgeName\":\"00102\",\"Created\":1,\"Modified\":1},"
+                   "{\"ID\":103,\"Title\":\"Four Carves\",\"Description\":\"Count to four\",\"Flags\":3,\"Points\":5,"
+                   "\"MemAddr\":\"M:0xH0014=4\",\"Author\":\"Someone\",\"BadgeName\":\"00103\",\"Created\":1,\"Modified\":1}],"
                    "\"Leaderboards\":[{\"ID\":7,\"Title\":\"Fastest\",\"Description\":\"\",\"Mem\":\"STA:0xH0012=1::CAN:0=1::SUB:0xH0012=2::VAL:0xH0013\","
                    "\"Format\":\"VALUE\"}]}]}";
 const char *kUnknown = "{\"Success\":false,\"Error\":\"Unknown game\",\"Code\":\"not_found\",\"Status\":404}";
@@ -139,7 +142,7 @@ int main() {
         MHF_CHECK(wait_for([&] { return notices.has(Notice::Kind::game_ready); }));
         const Notice ready = notices.get(Notice::Kind::game_ready);
         MHF_CHECK(ready.title == "Sample Hunt");
-        MHF_CHECK(ready.detail == "1 of 2 achievements unlocked.");
+        MHF_CHECK(ready.detail == "1 of 3 achievements unlocked \xC2\xB7 5 of 20 points.");
 
         for (int i = 0; i < 3; ++i) session.do_frame(); // false first: the achievement becomes active
         memory[0x10] = 5;
@@ -152,6 +155,15 @@ int main() {
         MHF_CHECK(unlocked.title == "First Hunt");
         MHF_CHECK(unlocked.detail == "The byte becomes five");
         MHF_CHECK(unlocked.eyebrow.find("10 points") != std::string::npos);
+        // Progress: the measured value moves, a progress notice with rcheevos' text ("1/4", then "2/4").
+        memory[0x14] = 1;
+        session.do_frame();
+        memory[0x14] = 2;
+        session.do_frame();
+        MHF_CHECK(wait_for([&] { return notices.has(Notice::Kind::progress); }, &session));
+        const Notice progress = notices.get(Notice::Kind::progress);
+        MHF_CHECK(progress.title == "Four Carves");
+        MHF_CHECK(progress.detail == "1/4" || progress.detail == "2/4");
         MHF_CHECK(wait_for([&] {
             for (const auto &r : server.seen()) {
                 if (r.post_data.find("r=awardachievement") != std::string::npos) return true;

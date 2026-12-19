@@ -431,6 +431,17 @@ int main() {
         MHF_CHECK(renderer.render_badge_notice("RetroAchievements", "No achievements for this copy", "Not recognised.", nullptr, 0,
                                                960, 544, plain));
         MHF_CHECK((plain[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);
+        // The corner: the card and a progress indicator under it; the indicator alone takes the card's place.
+        MenuRenderer::CornerCard card{"Achievement unlocked", "First Hunt", "Hunt your first monster.", badge.data(), 16, true};
+        MenuRenderer::CornerIndicator progress{"3/10", "Four Carves", badge.data(), 16};
+        std::vector<std::uint32_t> both, alone;
+        MHF_CHECK(renderer.render_corner(&card, &progress, 960, 544, both));
+        MHF_CHECK((both[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);  // the card
+        MHF_CHECK((both[static_cast<std::size_t>(130 * 960 + 900)] >> 24u) != 0); // the indicator under it (y 55..75)
+        MHF_CHECK(renderer.render_corner(nullptr, &progress, 960, 544, alone));
+        MHF_CHECK((alone[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);  // at the top
+        MHF_CHECK((alone[static_cast<std::size_t>(130 * 960 + 900)] >> 24u) == 0); // nothing under it
+        MHF_CHECK(alone[static_cast<std::size_t>(400 * 960 + 480)] == 0u);
     }
     // The hunting horn's songs: a card at its anchor (here its bottom left corner), the rest of the picture clear.
     {
