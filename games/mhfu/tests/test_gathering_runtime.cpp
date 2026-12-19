@@ -347,6 +347,36 @@ int main() {
         localized.update(rt, ctx);
         MHF_CHECK(localized.hint(rt) == "○  Gather");
     }
+    if constexpr (region::mh_farm_control && region::mh_lobby_player_arrive && region::mh_pad_pressed) {
+        const auto lobby_begin = std::min(overlay_begin, *region::mh_lobby_player_arrive);
+        const auto lobby_end = std::max(overlay_end, *region::mh_lobby_player_arrive + 4);
+        const Program lobby{"synthetic_ovl_lobby_task", 0, 0, {}, {}, lobby_begin, lobby_end, 72, {}};
+        rt.add_overlay(lobby);
+        MHF_CHECK(rt.activate_overlay(72));
+        MHF_CHECK(rt.active_overlay_at(*region::mh_farm_control) == nullptr);
+        constexpr std::uint32_t control = 0x0889a000, spot = 0x0889b000;
+        m.store32(*region::mh_farm_control, control);
+        m.store32(manager + 0x0c, player);
+        m.store32(player + 0x554, spot);
+        m.store16(spot + 2, std::uint16_t{15});
+        m.store8(sys + 0x6A238 + 8, std::uint8_t{1});
+        m.store16(player + 0x298, std::uint16_t{0});
+        m.store32(*region::mh_pad_pressed, std::uint32_t{0});
+        mhf::mhfu::Gathering farm;
+        farm.hold_to_gather = true;
+        ControllerState square{};
+        square.buttons = 0x8000;
+        set_controller_state(rt, square);
+        farm.pad_updated(rt);
+        m.store8(player + 0x298, std::uint8_t{8});
+        farm.pad_updated(rt);
+        MHF_CHECK(m.load32(*region::mh_pad_pressed) == 0);
+        m.store8(player + 0x298, std::uint8_t{0});
+        farm.pad_updated(rt);
+        MHF_CHECK(m.load32(*region::mh_pad_pressed) == square.buttons);
+        MHF_CHECK(rt.activate_overlay(71));
+    }
+
     // Raw controller input must not leak into gameplay during a system dialog.
     m.store32(manager + 0x0c, player);
     set_controller_state(rt, {});

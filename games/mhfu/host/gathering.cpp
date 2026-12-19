@@ -287,9 +287,10 @@ std::uint32_t Gathering::farm_press(psp::Runtime &rt) {
     const bool square = (psp::controller_state(rt).buttons & kSquare) != 0;
     const bool pressed = square && !farm_held_;
     farm_held_ = square;
-    if constexpr (region::mh_farm_control && region::mh_game_sys && region::mh_player_manager) {
+    if constexpr (region::mh_farm_control && region::mh_game_sys && region::mh_player_manager &&
+                  region::mh_lobby_player_arrive) {
         if (!hold_to_gather || !square) return 0;
-        const auto *overlay = rt.active_overlay_at(*region::mh_farm_control);
+        const auto *overlay = rt.active_overlay_at(*region::mh_lobby_player_arrive);
         if (!overlay || !std::string_view(overlay->name).ends_with("_ovl_lobby_task")) return 0;
         if ((input_blocked && input_blocked()) || psp::current_dialog(rt).kind != psp::DialogView::Kind::None) return 0;
         auto &m = rt.memory();
