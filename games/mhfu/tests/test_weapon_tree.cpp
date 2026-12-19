@@ -117,10 +117,20 @@ int main() {
         // The long swords' class has the great sword 2 that improves into 5.
         t.show_class(1);
         MHF_CHECK((ids(t) == Ids{2, 4, 5}));
-        // Straight to a weapon, in its own class (Improve Weapon): under its first parent.
-        MHF_CHECK(t.show_weapon(false, 4) && t.class_index() == 0 && t.current()->id == 4 && !t.current()->alias);
-        MHF_CHECK(!t.show_weapon(false, 0) && !t.show_weapon(false, 999) && t.current()->id == 4);
+        // One weapon's line (Improve Weapon): what it comes from without the other branches, then what it improves into,
+        // in another class too.
+        MHF_CHECK(t.show_line(false, 2) && t.class_index() == 0 && t.line() == 2 && t.current()->id == 2);
+        MHF_CHECK((ids(t) == Ids{1, 2, 4, 5}) && t.rows()[1].last && t.rows()[2].depth == 2);
+        t.move(1);
+        MHF_CHECK(t.parent() == 2);
+        t.rebuild();
+        MHF_CHECK((ids(t) == Ids{1, 2, 4, 5}) && t.current()->id == 4);
+        // Of two weapons it improves from, one; what comes next is only what is revealed.
+        MHF_CHECK(t.show_line(false, 4) && (ids(t) == Ids{1, 2, 4}) && t.current()->id == 4);
+        MHF_CHECK(t.show_line(false, 5) && t.class_index() == 1 && (ids(t) == Ids{1, 2, 5}));
+        MHF_CHECK(!t.show_line(false, 0) && !t.show_line(false, 999) && t.line() == 5);
         t.show_class(1);
+        MHF_CHECK(t.line() == 0 && (ids(t) == Ids{2, 4, 5}));
         // Round the ends.
         t.move(-1);
         MHF_CHECK(t.current()->id == 5);

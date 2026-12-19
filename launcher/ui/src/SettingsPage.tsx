@@ -902,7 +902,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
         </div>
         <div className="srow">
-          <div className="slabel"><b>Smithy: weapon tree</b><span>Create and Improve Weapon show a class's weapons as a tree, each under the one it improves from, with what it takes and what you can make now.</span></div>
+          <div className="slabel"><b>Smithy: weapon tree</b><span>Create Weapon shows a class's weapons as a tree, each under the one it improves from, with what it takes and what you can make now. Improve Weapon shows one weapon's line: what it comes from and what it improves into.</span></div>
           <Toggle on={s.weaponTree ?? false} onToggle={() => onChange({ weaponTree: !(s.weaponTree ?? false) })} label="Smithy: weapon tree" />
         </div>
         <div className="srow">

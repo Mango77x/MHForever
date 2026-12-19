@@ -90,6 +90,7 @@ struct State {
     bool info = false;                      // the game's info window is shown, in place of the card
     std::uint32_t page = 0;                 // its page
     std::size_t klass = 0, top = 0;
+    int slot = -1; // Improve Weapon's: the box slot of the weapon whose line is shown; -1 with the whole tree
     const char *note = nullptr; // why X did nothing, until a button is pressed
     std::array<std::uint8_t, kMenuEnd - kMenuFrom> menu{};
 };
@@ -143,6 +144,10 @@ private:
     std::array<TreeTable, 2> read_tables();
     TreeHunter read_hunter();
     void refresh();
+    bool show_slot(int slot);
+    bool step_slot(int step);
+    [[nodiscard]] std::vector<int> weapon_slots();
+    void print_owned(int right, int y);
     void load_seen();
     void save_seen();
 
@@ -295,7 +300,42 @@ void Screen::save_seen() {
     if (!out) std::fprintf(stderr, "[weapon-tree] the weapons seen could not be written in %s\n", g.folder.string().c_str());
 }
 
-// From Improve Weapon it opens on the weapon the hunter holds.
+// --- Improve Weapon: one weapon of the box at a time ---
+
+std::vector<int> Screen::weapon_slots() {
+    std::vector<int> slots;
+    for (std::uint32_t k = 0; k < kBoxSlots; ++k) {
+        const std::uint32_t at = sys_ + kSysEquipment + k * kEquipmentBytes;
+        const std::uint8_t piece_kind = m_.load8(at + 1);
+        if (m_.load8(at) != 0 && (piece_kind == kKindBlade || piece_kind == kKindGun)) slots.push_back(static_cast<int>(k));
+    }
+    return slots;
+}
+
+bool Screen::show_slot(int slot) {
+    const std::uint32_t at = sys_ + kSysEquipment + static_cast<std::uint32_t>(slot) * kEquipmentBytes;
+    const std::uint8_t piece_kind = m_.load8(at + 1);
+    if (m_.load8(at) == 0 || (piece_kind != kKindBlade && piece_kind != kKindGun)) return false;
+    if (!g.tree.show_line(piece_kind == kKindGun, m_.load16(at + 2))) return false;
+    g.slot = slot;
+    g.top = 0;
+    return true;
+}
+
+// The next weapon of the box, or the one before, round the ends.
+bool Screen::step_slot(int step) {
+    const std::vector<int> slots = weapon_slots();
+    const int n = static_cast<int>(slots.size());
+    int at = static_cast<int>(std::lower_bound(slots.begin(), slots.end(), g.slot) - slots.begin());
+    if (step > 0 && at < n && slots[static_cast<std::size_t>(at)] != g.slot) --at; // its slot is empty now
+    for (int tried = 0; tried < n; ++tried) {
+        at = ((at + step) % n + n) % n;
+        if (show_slot(slots[static_cast<std::size_t>(at)])) return true;
+    }
+    return false;
+}
+
+// From Improve Weapon it opens on the line of the weapon the hunter holds.
 void Screen::open_tree(bool improve) {
     g.open = true;
     g.info = false;
@@ -304,14 +344,8 @@ void Screen::open_tree(bool improve) {
     g.tree.set_tables(read_tables());
     load_seen();
     refresh();
-    if (improve) {
-        const std::uint32_t held = sys_ + kSysEquipment + m_.load16(sys_ + kSysEquippedWeapon) % kBoxSlots * kEquipmentBytes;
-        const std::uint8_t held_kind = m_.load8(held + 1);
-        if (m_.load8(held) != 0 && (held_kind == kKindBlade || held_kind == kKindGun) && g.tree.show_weapon(held_kind == kKindGun, m_.load16(held + 2))) {
-            g.klass = g.tree.class_index();
-            return;
-        }
-    }
+    g.slot = -1;
+    if (improve && (show_slot(static_cast<int>(m_.load16(sys_ + kSysEquippedWeapon) % kBoxSlots)) || step_slot(1))) return;
     g.tree.show_class(g.klass);
 }
 
@@ -382,7 +416,9 @@ bool Screen::ask(int way) {
     static constexpr std::array<std::uint8_t, kClassCount> kClassRows = {0, 4, 2, 3, 1, 4, 1, 0, 2, 3, 4}; // of Create's class list
     const std::uint16_t id = g.tree.current()->id;
     const bool improve = way == WeaponTree::kImprove, upgrade = way == WeaponTree::kUpgrade;
-    const int slot = improve ? slot_of(g.tree.parent()) : upgrade ? slot_of(id) : 0;
+    // Of two of the same weapon, the one whose line is shown.
+    const bool shown = g.tree.line() != 0 && (improve ? g.tree.parent() : id) == g.tree.line();
+    const int slot = shown && (improve || upgrade) ? g.slot : improve ? slot_of(g.tree.parent()) : upgrade ? slot_of(id) : 0;
     if (slot < 0) return false;
     copy_menu(false);
     const auto flag = [&](std::uint32_t off, std::uint32_t on) { m_.store32(object_ + kFlags, (m_.load32(object_ + kFlags) & ~off) | on); };
@@ -427,7 +463,10 @@ void Screen::made() {
     g.making = g.upgrading = false;
     copy_menu(true);
     refresh();
-    g.tree.rebuild();
+    const std::uint32_t at = sys_ + kSysEquipment + static_cast<std::uint32_t>(std::max(0, g.slot)) * kEquipmentBytes;
+    const bool same = g.slot < 0 || (m_.load8(at) != 0 && m_.load8(at + 1) == kind() && m_.load16(at + 2) == g.tree.line());
+    if (same) g.tree.rebuild();
+    else if (!show_slot(g.slot) && !step_slot(1)) g.slot = -1, g.tree.show_class(g.klass); // improved: the new weapon's line
 }
 
 void Screen::input(std::uint32_t b) {
@@ -441,6 +480,10 @@ void Screen::input(std::uint32_t b) {
     }
     if (b & (kL | kR)) {
         refresh();
+        if (g.slot >= 0) {
+            sound(step_slot((b & kR) ? 1 : -1) ? kSoundCursor : kSoundRefuse);
+            return;
+        }
         g.klass = (g.klass + ((b & kR) ? 1 : kTreeClasses - 1)) % kTreeClasses;
         g.top = 0;
         tree.show_class(g.klass);
@@ -506,8 +549,13 @@ void Screen::draw_list() {
     const WeaponTree &tree = g.tree;
     const std::size_t count = tree.shown().size(), cursor = tree.cursor();
     keep_shown(g.top, cursor, kRows, count);
-    list_window(list_x_, kListY, kListRight - list_x_, kListH, kRowsY, tree.class_name(), count != 0 ? static_cast<int>(cursor - g.top) : -1,
-                static_cast<std::uint32_t>(tree.class_index()), kClassCount);
+    auto page = static_cast<std::uint32_t>(tree.class_index()), pages = kClassCount;
+    if (g.slot >= 0) { // the weapon's place among the box's
+        const std::vector<int> slots = weapon_slots();
+        page = static_cast<std::uint32_t>(std::lower_bound(slots.begin(), slots.end(), g.slot) - slots.begin());
+        pages = static_cast<std::uint32_t>(slots.size());
+    }
+    list_window(list_x_, kListY, kListRight - list_x_, kListH, kRowsY, tree.class_name(), count != 0 ? static_cast<int>(cursor - g.top) : -1, page, pages);
     if (count == 0) {
         print("No weapons", list_x_ + 10, kRowsY, kGrey);
         return;
@@ -518,8 +566,8 @@ void Screen::draw_list() {
         const int y = kRowsY + static_cast<int>(n) * kRowH, x = list_x_ + 10 + row.depth * kIndent;
         draw_connectors(r, y);
         weapon_icon(row.id, x, y - 1, kIcon, row.alias);
-        // Green in the box, white when the hunter can make it now, grey otherwise, as the game greys its lists.
-        const std::uint8_t colour = row.alias ? kGrey : row.owned ? kGreen : row.can_improve || row.can_create ? kWhite : kGrey;
+        // Yellow for the weapon whose line it is, green in the box, white when the hunter can make it now, grey otherwise, as the game greys its lists.
+        const std::uint8_t colour = row.alias ? kGrey : row.id == tree.line() ? kYellow : row.owned ? kGreen : row.can_improve || row.can_create ? kWhite : kGrey;
         const bool folded = tree.folded(row);
         std::string name = cut_text(tree.name(row.id), (kNameRight - (x + kNameGap)) / kAdvance - (folded ? 2 : 0));
         if (folded) name += " ~C05+";
@@ -609,6 +657,12 @@ void Screen::draw_attributes(std::uint16_t id, std::uint32_t hunter) {
     card_y_ += kRowH;
 }
 
+// The weapon whose line is shown is one slot's: the one the hunter holds, or another.
+void Screen::print_owned(int right, int y) {
+    const bool held = g.slot >= 0 && g.tree.current()->id == g.tree.line() && m_.load16(sys_ + kSysEquippedWeapon) == g.slot;
+    print_right(held ? "Equipped" : "In your box", right, y, kGreen);
+}
+
 // The window on the left: the weapon's card, and what X takes at its bottom.
 void Screen::draw_info() {
     frame(kInfoX, kListY, kInfoW, kListH);
@@ -630,7 +684,7 @@ void Screen::draw_info() {
         print("Rarity:", kInfoIn, card_y_, kYellow);
         print(std::to_string(rarity), kInfoIn + 8 * kAdvance, card_y_,
               static_cast<std::uint8_t>(call(*region::mh_weapon_tree_rarity_colour, {hud_, rarity - 1})));
-        if (row->owned) print_right("In your box", kInfoRight, card_y_, kGreen);
+        if (row->owned) print_owned(kInfoRight, card_y_);
         card_y_ += kRowH;
         print("Slots:", kInfoIn, card_y_, kYellow);
         call(*region::mh_weapon_tree_slots, {hud_, piece(id), u(kInfoIn), u(card_y_)});
@@ -657,7 +711,7 @@ void Screen::draw_more() {
     int y = kTakesY + 10;
     draw_cost(id, way, y);
     if (g.note != nullptr) print_right(g.note, right, y, kRed);
-    else if (row.owned) print_right("In your box", right, y, kGreen);
+    else if (row.owned) print_owned(right, y);
     y += kRowH + 6;
     for (const TreeMaterial &m : g.tree.materials(id, way)) {
         if (m.item == 0) continue;
@@ -672,7 +726,7 @@ void Screen::draw_more() {
 void Screen::draw_help() {
     const TreeRow *row = g.tree.current();
     std::string s = !g.info || row == nullptr ? "~B09 Move" : info_pages(row->id) > 1 ? "~B09 Page, weapon" : "~B09 Weapon";
-    s += std::string("  ~B04~B05 Class  ") + kConfirmIcon + " Make";
+    s += std::string(g.slot >= 0 ? "  ~B04~B05 Weapon  " : "  ~B04~B05 Class  ") + kConfirmIcon + " Make";
     if (row != nullptr) {
         const int way = g.tree.way(), next = g.tree.other_way();
         if (next != way)

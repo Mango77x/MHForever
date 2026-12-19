@@ -2079,7 +2079,7 @@ int main(int argc, char **argv) {
                 mhf::mhfu::attach_weapon_tree(runtime, options.memstick_root / "MHForever" / "weapon-tree",
                                               [] { return g_true_weapon_values.load(); }, weapon_tree);
                 frontend.add_game_option({"weaponTree", "Smithy: weapon tree",
-                                          "Create and Improve Weapon show a class's weapons as a tree, each under the one it improves from.",
+                                          "Create Weapon shows a class's weapons as a tree; Improve Weapon, what one weapon comes from and improves into.",
                                           false, weapon_tree ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_weapon_tree(v != 0); }});
             }

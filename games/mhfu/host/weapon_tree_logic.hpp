@@ -82,7 +82,10 @@ public:
     // What the hunter has now. Everything the smithy lists for them then counts as seen, and stays in the tree.
     void set_hunter(TreeHunter hunter);
     void show_class(std::size_t index); // in the tree's order, unfolded
-    bool show_weapon(bool gunner, std::uint16_t id); // its class, on it; false (nothing changed) if it is in none
+    // One weapon's line only, on it: from the weapon it is first made from down to it, with no other branch, then all it
+    // improves into. False (nothing changed) if the weapon is in no class. show_class goes back to the whole tree.
+    bool show_line(bool gunner, std::uint16_t id);
+    [[nodiscard]] std::uint16_t line() const { return line_; } // its weapon; 0 with the whole tree
     void rebuild();                     // after a change of the hunter, on the same weapon
 
     [[nodiscard]] std::size_t class_index() const { return class_; }
@@ -140,7 +143,10 @@ private:
     [[nodiscard]] TreeRow make_row(std::uint16_t id, std::size_t depth) const;
     void mark_below(std::uint16_t id);
     void visit(std::uint16_t id, std::size_t depth, From from);
+    [[nodiscard]] std::vector<std::uint16_t> ancestors(std::uint16_t id) const;
     void build();
+    void build_line();
+    void lay_out();
     void list_rows();
 
     std::array<TreeTable, 2> tables_;
@@ -152,6 +158,7 @@ private:
     std::vector<TreeRow> rows_;
     std::vector<std::size_t> shown_;
     std::size_t cursor_ = 0;
+    std::uint16_t line_ = 0;
     int picked_ = kNoWay;
     std::set<std::uint16_t> folded_, has_parent_, from_owned_;
     std::set<std::uint16_t> placed_, below_; // while it is built

@@ -1,6 +1,7 @@
 #include "weapon_tree_logic.hpp"
 
 #include <algorithm>
+#include <map>
 #include <sstream>
 
 // Ported from Whetstone's weapon tree: see weapon_tree_logic.hpp.
@@ -97,7 +98,7 @@ bool WeaponTree::bowgun_owned(std::uint16_t id) const {
 std::vector<std::uint16_t> WeaponTree::children(std::uint16_t id) const {
     std::vector<std::uint16_t> out;
     for (const std::uint16_t t : weapon(id).into)
-        if (in_tree(t)) out.push_back(t);
+        if (line_ != 0 ? exists(t) : in_tree(t)) out.push_back(t); // a line may go on in another class
     return out;
 }
 
@@ -178,6 +179,7 @@ void WeaponTree::build() {
             if (owned(id)) from_owned_.insert(t);
         }
     }
+    if (line_ != 0) return build_line();
     // The roots: the class's that improve from nothing, the sibling's that improve into one of the class's; by rarity,
     // the class's own that lead nowhere last.
     std::vector<std::uint16_t> roots;
@@ -194,6 +196,44 @@ void WeaponTree::build() {
     for (const std::uint16_t id : roots) visit(id, 0, From::root);
     for (const TreeCreate &entry : table().creates)
         if (is_shard(entry.id) && entry.shard_class == type_ && revealed(entry.id)) rows_.push_back(make_row(entry.id, 0));
+    lay_out();
+}
+
+// What a weapon improves from, the first weapon of all first: the shortest way up, for one with several.
+std::vector<std::uint16_t> WeaponTree::ancestors(std::uint16_t id) const {
+    std::vector<std::uint16_t> order = {id};
+    std::map<std::uint16_t, std::uint16_t> below = {{id, std::uint16_t{0}}}; // each weapon met, and what it led to
+    std::uint16_t top = id;
+    for (std::size_t n = 0; n < order.size(); ++n) {
+        top = order[n];
+        if (!has_parent_.contains(top)) break;
+        for (std::uint16_t from = 1; from < table().weapons.size(); ++from) {
+            if (!exists(from) || below.contains(from)) continue;
+            const auto &into = weapon(from).into;
+            if (std::find(into.begin(), into.end(), top) == into.end()) continue;
+            below[from] = top;
+            order.push_back(from);
+        }
+    }
+    std::vector<std::uint16_t> out;
+    for (std::uint16_t at = top; at != id; at = below[at]) out.push_back(at);
+    return out;
+}
+
+// What led to the weapon is shown whether revealed or not: the hunter has had it made.
+void WeaponTree::build_line() {
+    std::size_t depth = 0;
+    for (const std::uint16_t id : ancestors(line_)) {
+        placed_.insert(id);
+        rows_.push_back(make_row(id, depth++));
+    }
+    placed_.insert(line_);
+    rows_.push_back(make_row(line_, depth));
+    for (const std::uint16_t c : children(line_)) visit(c, depth + 1, From::row);
+    lay_out();
+}
+
+void WeaponTree::lay_out() {
     for (std::size_t r = 0; r < rows_.size(); ++r) {
         std::size_t k = r + 1;
         while (k < rows_.size() && rows_[k].depth > rows_[r].depth) ++k;
@@ -214,6 +254,7 @@ void WeaponTree::list_rows() {
 }
 
 void WeaponTree::show_class(std::size_t index) {
+    line_ = 0;
     class_ = index % kTreeClasses;
     cursor_ = 0;
     picked_ = kNoWay;
@@ -222,17 +263,19 @@ void WeaponTree::show_class(std::size_t index) {
     list_rows();
 }
 
-bool WeaponTree::show_weapon(bool gunner, std::uint16_t id) {
+bool WeaponTree::show_line(bool gunner, std::uint16_t id) {
     const TreeTable &weapons = tables_[gunner ? 1 : 0];
     if (id == 0 || id >= weapons.weapons.size()) return false;
     const auto found = std::find_if(kClasses.begin(), kClasses.end(), [&](const ClassInfo &c) { return c.type == weapons.weapons[id].type; });
     if (found == kClasses.end()) return false;
-    show_class(static_cast<std::size_t>(found - kClasses.begin()));
-    for (std::size_t k = 0; k < shown_.size(); ++k) {
-        if (rows_[shown_[k]].id != id || rows_[shown_[k]].alias) continue;
-        cursor_ = k;
-        break;
-    }
+    class_ = static_cast<std::size_t>(found - kClasses.begin());
+    line_ = id;
+    picked_ = kNoWay;
+    folded_.clear();
+    build();
+    list_rows();
+    const auto on = std::find_if(shown_.begin(), shown_.end(), [&](std::size_t r) { return rows_[r].id == id; });
+    cursor_ = static_cast<std::size_t>(on - shown_.begin());
     return true;
 }
 

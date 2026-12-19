@@ -303,9 +303,12 @@ entries; with these features it was neither built nor run.
 https://github.com/vallode/mhfu-blacksmith, `packages/whetstone`, GPL-3.0-or-later; `THIRD_PARTY.md`), which injects it
 in the PSP's game; its signatures found the routines named `mh_weapon_tree_*` in the region map.
 
-- **In the game.** Create Weapon and Improve Weapon, under the smithy's Weaponcraft, open the tree, Improve Weapon on the
-  weapon equipped; either way it makes a weapon whichever way it can be made. Up and down move, left and right fold and unfold, L and R change the class, Square shows the game's info window with what the
-  weapon takes by name, Triangle goes to another way to make it (create, improve, other materials, a bowgun's upgrades),
+- **In the game.** Create Weapon and Improve Weapon, under the smithy's Weaponcraft, open the tree. Create Weapon shows a
+  whole class, and L and R change it. Improve Weapon shows one weapon's line, the equipped one's first: the weapons it
+  comes from (the shortest way up when there are several, shown even when not revealed) without their other branches, the
+  weapon in yellow, then all it improves into, in other classes too; L and R go through the box's weapons, and once
+  improved the new weapon's line is shown. Either way a weapon is made whichever way it can be. Up and down move, left and
+  right fold and unfold, Square shows the game's info window with what the weapon takes by name, Triangle goes to another way to make it (create, improve, other materials, a bowgun's upgrades),
   Circle goes back. Green is in the box, white can be made now, grey cannot.
 - **What is shown.** Only what the smithy has listed for the hunter or what a weapon of theirs improves into, so the tree
   tells nothing the game has not. Whetstone keeps that in its own save data; here it is a file per hunter on the memory
