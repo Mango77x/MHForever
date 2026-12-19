@@ -35,14 +35,18 @@ casual mode with no approval. RetroAchievements does not endorse MHForever; neve
 | When | Shown |
 | --- | --- |
 | The game starts | A card: the game, "N of M achievements unlocked · A of B points", 6 s. Or "No achievements for this copy", or why it could not sign in. |
-| An achievement unlocks | A card: "Achievement unlocked · N points", its badge, title and description, 5 s. |
+| An achievement unlocks | A card: "Achievement unlocked · N points", its badge, title and description, 5 s, and a chime. |
 | An achievement moves closer (a measured one) | The indicator: its badge, rcheevos' "3/10" (or "45%") and its name, while rcheevos shows it (about 2 s after the last change). Drawn at most ten times a second. |
 | A challenge starts | A card: "Challenge under way", 4 s. PPSSPP keeps a small icon up until it ends; a lasting icon would hide the hunting horn's songs, so not for now. |
-| Every achievement is unlocked | A card: "Completed · N achievements, P points", 10 s. |
+| Every achievement is unlocked | A card: "Completed · N achievements, P points", 10 s, and a longer chime. |
 | The connection drops or comes back | "Offline" (unlocks wait and are sent later) and "Back online". |
 
 The session pings the server while the game runs (rcheevos: 30 s after it starts, then every two minutes, with the set's rich presence when it has
-one), so the player's profile shows what they are playing. No sound plays yet.
+one), so the player's profile shows what they are playing.
+
+A chime plays with an unlock (two bell notes) and with the completed set (four), mixed over the game's own sound at the
+"Sound effects" volume (`Frontend::play_sound`). Both are made in code (`core/achievements/sounds.cpp`), no recorded
+samples.
 
 ### Memory
 

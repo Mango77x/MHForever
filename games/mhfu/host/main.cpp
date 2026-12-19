@@ -27,6 +27,7 @@
 #include "texture_pack.hpp"
 #include "mhf/psp/abi.hpp"
 #include "mhf/psp/achievements.hpp"
+#include "achievements/sounds.hpp"
 #include "mhf/psp/frame_dump.hpp"
 #include "mhf/psp/generated.hpp"
 #include "mhf/psp/host.hpp"
@@ -1441,6 +1442,11 @@ int main(int argc, char **argv) {
                     return;
                 }
                 log(n);
+                // A chime with the card (as PPSSPP does): made once, shared by every play.
+                static const auto unlock = std::make_shared<const std::vector<std::int16_t>>(mhf::achievements::unlock_sound());
+                static const auto completion = std::make_shared<const std::vector<std::int16_t>>(mhf::achievements::completion_sound());
+                if (n.kind == Kind::unlocked) fe->play_sound(unlock);
+                if (n.kind == Kind::completed) fe->play_sound(completion);
                 fe->post_notice({std::move(n.eyebrow), std::move(n.title), std::move(n.detail), n.badge.size, std::move(n.badge.pixels),
                                  n.seconds});
             };

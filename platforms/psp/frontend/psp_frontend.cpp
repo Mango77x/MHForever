@@ -106,6 +106,14 @@ struct Frontend::Impl {
     MenuPad menu_pad;
     std::vector<std::uint32_t> soft_menu; // software path: the menu's picture, 480x272
     int music_volume{100}, sfx_volume{100};
+    // play_sound(): the sounds playing over the game's own, and how far each is (sounds_mutex).
+    struct HostSound {
+        std::shared_ptr<const std::vector<std::int16_t>> samples;
+        std::size_t at = 0; // in samples (two per frame)
+    };
+    std::mutex sounds_mutex;
+    std::vector<HostSound> sounds;
+    std::atomic<bool> any_sound{false};
     host::KeyBindings keys; // what the Controls tab edits; the host reads them on every poll
     host::PadBindings pad;
     int capture_id{};       // the Controls row waiting for a key or a button, 0 when none
@@ -628,6 +636,14 @@ void Frontend::post_notice(OverlayNotice notice) {
     if (impl_->notice_queue.size() < 16) impl_->notice_queue.push_back(std::move(n)); // a flood keeps the first ones
 }
 
+void Frontend::play_sound(std::shared_ptr<const std::vector<std::int16_t>> stereo) {
+    if (!stereo || stereo->empty()) return;
+    std::lock_guard lock(impl_->sounds_mutex);
+    if (impl_->sounds.size() >= 4) impl_->sounds.erase(impl_->sounds.begin()); // a burst keeps the newest
+    impl_->sounds.push_back({std::move(stereo), 0});
+    impl_->any_sound = true;
+}
+
 void Frontend::set_indicator(std::optional<OverlayIndicator> indicator) {
     std::optional<Impl::Indicator> next;
     if (indicator) {
@@ -781,6 +797,25 @@ void watch_friends(Frontend::Impl &impl, Runtime &rt) {
     impl.card = std::move(notice);
     impl.corner_dirty = true;
     (void)rt;
+}
+
+// Adds the sounds of play_sound() to the game's mixed output, at the sound effects volume.
+void mix_host_sounds(Frontend::Impl &impl, std::int16_t *out, std::size_t frames) {
+    std::lock_guard lock(impl.sounds_mutex);
+    const int volume = std::clamp(impl.sfx_volume, 0, 100);
+    for (auto &s : impl.sounds) {
+        const auto &v = *s.samples;
+        const std::size_t n = std::min(frames * 2, v.size() - s.at);
+        if (volume > 0) {
+            for (std::size_t i = 0; i < n; ++i) {
+                const std::int32_t mixed = out[i] + v[s.at + i] * volume / 100;
+                out[i] = static_cast<std::int16_t>(std::clamp(mixed, -32768, 32767));
+            }
+        }
+        s.at += n;
+    }
+    std::erase_if(impl.sounds, [](const Frontend::Impl::HostSound &s) { return s.at >= s.samples->size(); });
+    impl.any_sound = !impl.sounds.empty();
 }
 
 // While the game runs (no menu): the corner. The next card posted with post_notice() once the one shown (a friend's,
@@ -2559,6 +2594,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 }
                 std::vector<std::int16_t> mixed(frames * 2);
                 const std::size_t produced = mix_audio(*runtime, mixed.data(), frames);
+                if (produced > 0 && impl->any_sound) mix_host_sounds(*impl, mixed.data(), produced);
                 if (produced > 0) impl->host.queue_audio(mixed.data(), produced);
             }
         }

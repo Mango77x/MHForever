@@ -73,6 +73,9 @@ public:
         std::vector<std::uint32_t> icon;
     };
     void set_indicator(std::optional<OverlayIndicator> indicator);
+    // Plays a short sound over the game's own (interleaved stereo 16-bit at 44.1 kHz, the mixer's rate), at the sound
+    // effects volume; several can play at once. From any thread. RetroAchievements' unlock chime uses it.
+    void play_sound(std::shared_ptr<const std::vector<std::int16_t>> stereo);
     // A texture pack (frontend/texture_pack.hpp): its folder, and the release being played ("ULES01213"), which
     // chooses the pack's ini; `mipmaps` makes mip levels for its images that ship none, and `anisotropy` (1: off, 2, 4,
     // 8 or 16) filters them (gl_backend.hpp, LiveSettings). Before attach(). The Video tab of the in-game menu then

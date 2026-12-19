@@ -3,10 +3,13 @@
 // token. No network.
 
 #include "achievements/achievements.hpp"
+#include "achievements/sounds.hpp"
 
 #include "check.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -122,6 +125,15 @@ Options options(FakeServer &server, Notices &notices, std::vector<std::uint8_t> 
 } // namespace
 
 int main() {
+    // The chimes: stereo at 44.1 kHz, about as long as said, loud enough to hear over the game but with room left, and
+    // silent at the end (no click).
+    for (const auto &[sound, seconds] : {std::pair{unlock_sound(), 0.9}, std::pair{completion_sound(), 2.0}}) {
+        MHF_CHECK(sound.size() == static_cast<std::size_t>(seconds * 44100) * 2);
+        int peak = 0;
+        for (const std::int16_t v : sound) peak = std::max(peak, std::abs(static_cast<int>(v)));
+        MHF_CHECK(peak > 6000 && peak < 20000);
+        MHF_CHECK(std::abs(static_cast<int>(sound[sound.size() - 1])) < 50 && std::abs(static_cast<int>(sound[sound.size() - 2])) < 50);
+    }
     // The disc hash is MD5 of PARAM.SFO followed by EBOOT.BIN: MD5("abc").
     MHF_CHECK(psp_disc_hash({'a'}, {'b', 'c'}) == "900150983cd24fb0d6963f7d28e17f72");
     // The User-Agent RetroAchievements parses: our name, our version, the OS in parentheses, no "/" in the name.

@@ -30,7 +30,7 @@ endif()
 mhf_target_warnings(mhf_link)
 
 # RetroAchievements in casual mode (docs/21-retroachievements.md): rcheevos and the system's HTTPS stack.
-add_library(mhf_achievements STATIC achievements/achievements.cpp achievements/http.cpp)
+add_library(mhf_achievements STATIC achievements/achievements.cpp achievements/http.cpp achievements/sounds.cpp)
 target_include_directories(mhf_achievements PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE ${PROJECT_SOURCE_DIR}/third_party/rcheevos/src) # rhash/md5.h, rcheevos' own MD5 for the disc hash
 target_link_libraries(mhf_achievements PRIVATE mhf_rcheevos mhf_stb_image)
