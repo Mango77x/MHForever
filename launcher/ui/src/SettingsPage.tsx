@@ -902,6 +902,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
         </div>
         <div className="srow">
+          <div className="slabel"><b>Smithy: weapon tree</b><span>Create Weapon shows a class's weapons as a tree, each under the one it improves from, with what it takes and what you can make now. Europe only.</span></div>
+          <Toggle on={s.weaponTree ?? false} onToggle={() => onChange({ weaponTree: !(s.weaponTree ?? false) })} label="Smithy: weapon tree" />
+        </div>
+        <div className="srow">
           <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
           <Toggle on={s.hallChat ?? false} onToggle={() => onChange({ hallChat: !(s.hallChat ?? false) })} label="Hall chat" />
         </div>

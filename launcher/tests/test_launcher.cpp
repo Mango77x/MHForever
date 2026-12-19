@@ -277,6 +277,14 @@ int main(int argc, char **argv) {
         chat["hallChat"] = "no";
         l.set_settings(chat);
         CHECK(l.state()["settings"]["hallChat"].as_bool());
+        CHECK(!l.state()["settings"]["weaponTree"].as_bool(true));
+        Json weapon_tree;
+        weapon_tree["weaponTree"] = true;
+        l.set_settings(weapon_tree);
+        CHECK(l.state()["settings"]["weaponTree"].as_bool());
+        weapon_tree["weaponTree"] = "no";
+        l.set_settings(weapon_tree);
+        CHECK(l.state()["settings"]["weaponTree"].as_bool());
         CHECK(!l.state()["settings"]["loadouts"].as_bool(true));
         Json loadouts;
         loadouts["loadouts"] = true;

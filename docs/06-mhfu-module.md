@@ -239,6 +239,7 @@ local `research/` notes (`research/README.md`).
 | Fast transitions | Prototype (EU) | Going between the village, the house, the farm, the kitchen, the offline hall and the Training School, and between a solo quest's zones, takes the game tens of frames behind a black or "Now Loading" screen, one step of the loading a frame, at 30 frames a second; the files are read at once. `--fast-transitions` (launcher setting and in-game menu, off by default) runs those frames without waiting: while the fade is held black (`mh_fade_task`) or the loading screen is on (`mh_file_system`), and every thread waits, the vblank handler is run as the second vblank of the frame, and the pad read's own vblank wait ends at once. Some loadings (kitchen, farm, hall) first wait about half a second for the music to stop on the sound threads' clock: outside quests the hurried frames keep 3 ms apart after the first 40 (at most 600), so that wait does not use up the allowance; in a quest at most 150 frames, back to back. The fades to and from black in the village (16 frames each, all of "Select destination"'s wait from a door) are shortened instead, the fade's step moving on by 4 a frame, since the hunter already answers the stick behind them. Measured 2026-12-17 (Windows, no drawing): kitchen 2.01 to 0.68 s, offline hall 1.41 to 0.60 s, farm 1.64 to 0.61 s, Training School 1.65 to 0.11 s, house door 1.13 to 0.01 s; in quests (player log) zone changes about 0.1 s. `MHF_TRANSITION_TRACE` logs the fade's state; game.log gets a `[transition]` line for each covered screen. Only with the village, Training School or quest overlay in memory, never in an online hall |
 | Hall chat | Prototype | `--hall-chat` (launcher setting, off by default): the players of an online hall write to each other, T key or the Online tab, over the ad hoc server's own chat; the game takes no part in it (`08-multiplayer.md` §4.4b) |
 | Item and equipment sets | Prototype (EU) | `--loadouts` (launcher setting, off by default): SELECT in an item box's top menu (home, kitchen, hall; a third guide line drawn with the game's own frame, font and SELECT sprite) opens two sections of the in-game menu. Item sets: 40 named copies of the pouch; loading one puts the pouch away in the Item Box and takes the set out of it, as many as the box has, in the set's own slots (see "Item sets and equipment set pages" below). Equipment sets: the game already has 20 (Change Equipment > Equipment Set, with stats and skills, equipped with X; EditEquipmentSet and Reg Curr Equip make them); the section names them and gives them five pages of 20, the game showing one page at a time. |
+| Smithy: weapon tree | Prototype (EU) | `--weapon-tree` (launcher and in-game setting, off by default): Create Weapon, under the village smithy's Weaponcraft, opens a tree of a class's weapons, each under the one it improves from; X makes one through the smithy's own question (see "Weapon tree" below). Ported from Whetstone (vallode, GPL-3.0-or-later). |
 | Fast supply box | Done (EU, US, JP) | Taking an item out of the supply box sets a 30-frame cooldown in the Player (+0x55E), and the box ignores every button until it runs out (found 2026-11-05 with PPSSPP's debugger). `--fast-supply-box` (launcher setting) hooks `mh_supply_box_update` and cuts what is left of it to 2 frames before the game counts it down. Online, a take-out also waits for the box's answer behind its own flag, which the hook leaves alone. The item box at home was not checked |
 | Smithy: browse with panels open | Done (EU, US, JP) | The smithy's lists (create weapon or armor, improve, decorations) ignore the d-pad while the R panel (materials) or Info is open (found 2026-11-05 with PPSSPP's debugger). `--smithy-browse` (launcher setting) switches on seven instruction patches that take those tests away, and rebuilds the Info panel with the game's own function when the cursor moves under it (the R panel follows by itself) |
 | Smithy: improved layout | Done (EU, US, JP; needs browsing) | With Info open, Info moves to the left column (over the weapon model, which is drawn into an empty rectangle, its box, the question box and the help bar, moved off screen), the list stays visible (a patch) with the materials panel under it without its item header (the panel function, which draws the materials or Info, is called once more with the materials flag set), the d-pad's left/right pages the list (a patch) and the left stick turns Info's pages. `--smithy-layout` (launcher setting under browsing) changes the village overlay's layout tables when Info opens and puts them back when it closes |
@@ -285,6 +286,32 @@ player's original ISO. No extraction or distributed artwork is needed. Text fall
 Spanish, German and Italian, following the configured language; stock JP defaults to Japanese, FUComplete to English,
 and “Ask” keeps the host default. Inspired by Lunng's [Gathering Nodes mod](https://www.nexusmods.com/monsterhunterfreedomunite/mods/26)
 and [source](https://github.com/pggkun/mhfu_gathering_nodes).
+
+### Weapon tree
+
+`--weapon-tree` (European release; host code in `games/mhfu/host/weapon_tree.cpp`, the logic without the game in
+`weapon_tree_logic.cpp`, `test_mhfu_weapon_tree`). Ported 2026-12-18 from Whetstone's weapon tree (vallode,
+https://github.com/vallode/mhfu-blacksmith, `packages/whetstone`, GPL-3.0-or-later; `THIRD_PARTY.md`), which injects it
+in the PSP's game; its signatures found the routines named `mh_weapon_tree_*` in the region map.
+
+- **In the game.** Create Weapon, under the smithy's Weaponcraft, opens the tree; Improve Weapon stays the game's. Up and
+  down move, left and right fold and unfold, L and R change the class, Square shows the game's info window with what the
+  weapon takes by name, Triangle goes to another way to make it (create, improve, other materials, a bowgun's upgrades),
+  Circle goes back. Green is in the box, white can be made now, grey cannot.
+- **What is shown.** Only what the smithy has listed for the hunter or what a weapon of theirs improves into, so the tree
+  tells nothing the game has not. Whetstone keeps that in its own save data; here it is a file per hunter on the memory
+  stick (`MHForever/weapon-tree`), and the save is not touched. Its marks for new weapons are not ported.
+- **Taking the smithy's place.** No game function is replaced. The town calls the smithy's task with the smithy in a0
+  (`mh_weapon_tree_smithy`, a call patch before that call): while the tree is shown the hook gives it an idle smithy
+  instead, a block of the kernel partition whose state (+0x20) is none of the task's, so it does nothing. The steps' two
+  drawing functions get the same block on the frame the steps go back to their list (step 0 and +0x29 = 4: they draw
+  nothing), so that list never flashes under the tree.
+- **Making a weapon.** X fills the smithy's fields as its menus would (class, list, cursor), calls its own functions for X
+  on the list, and leaves it on its step 8, "make this?": the game takes the zenny and the materials, gives the weapon and
+  asks whether to equip it. The fields are put back after.
+- **The tables.** Each create entry is at `mh_wiki_recipes_blade` + 2 + 26 x entry (u8 kind, u8 listing, u16 id, four u16
+  material and amount, four u8 keys); the gunner's follow, and the smithy's lists count both as one table. Ids from 1501
+  are the Ancient and Rusted shards', whose weapon the game draws when it makes it.
 
 ### Item sets and equipment set pages
 

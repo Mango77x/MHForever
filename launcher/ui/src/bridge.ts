@@ -52,6 +52,7 @@ export interface Settings {
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting
   hallChat?: boolean; // the players of an online hall write to each other (T key)
   loadouts?: boolean; // item sets and equipment set pages from an item box's menu (SELECT)
+  weaponTree?: boolean; // the smithy's Create Weapon opens a weapon tree
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out
   hallFelyneMeal?: boolean; // Triangle at a hall table opens the Felyne Kitchen's meals
   hallChangeEquipment?: boolean; // the hall's Small Item Box offers Change Equipment, and the others see the change
@@ -385,7 +386,7 @@ function simulated(): Native {
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, loadouts: false, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
+      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, loadouts: false, weaponTree: false, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true,
