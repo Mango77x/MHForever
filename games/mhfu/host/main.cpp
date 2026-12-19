@@ -324,9 +324,23 @@ constexpr std::uint32_t kStagingSlot = 4;                 // the patches' slot: 
 constexpr std::uint32_t kStagingBlockSize = 0x30000;      // slot 0 takes 0x29000 in the hall
 std::uint32_t g_staging_block = 0;
 
+// The hall's box menu takes its texts from its own list, whose Change Equipment text is drawn greyed; it gets the
+// village's, white like the other entries.
+void show_hall_change_equipment(psprecomp::GuestMemory &m) {
+    if constexpr (region::mh_box_menu_texts_village.has_value() && region::mh_box_menu_texts_hall.has_value()) {
+        constexpr std::uint32_t kChangeEquipmentEntry = 3 * 2;
+        const std::uint32_t village = *region::mh_box_menu_texts_village + kChangeEquipmentEntry;
+        const std::uint32_t hall = *region::mh_box_menu_texts_hall + kChangeEquipmentEntry;
+        if (!m.contains(village, 2) || !m.contains(hall, 2)) return;
+        const std::uint16_t text = m.load16(village);
+        if (m.load16(hall) != text) m.store16(hall, text);
+    }
+}
+
 void on_lobby_model_memory_set(Runtime &rt, Context &) {
     if constexpr (kHallEquipmentMapped) {
         psprecomp::GuestMemory &m = rt.memory();
+        show_hall_change_equipment(m);
         const std::uint32_t objects = m.load32(*region::mh_obj_manager);
         if (objects == 0 || !m.contains(objects + kObjResourceFiles, 2 * 6 * kModelPieces)) return;
         std::uint32_t total = 0;

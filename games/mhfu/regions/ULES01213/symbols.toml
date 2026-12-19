@@ -49,6 +49,8 @@ mh_peer_table_ptr = 0x09A0B544 # the hall's peers: count (s8) at +0xEE3, 0xC8-by
 mh_lobby_player_queue_ptr = 0x09B23690 # lobby_task's queue of player arrivals, departures and equipment swaps
 mh_lobby_player_leave = 0x09A7CB38 # (queue, slot): queue a departure
 mh_lobby_player_arrive = 0x09A7C9B8 # (queue, slot, peer entry + 0x20): queue an arrival
+mh_box_menu_texts_village = 0x09B05058 # lobby_task: the box menu's text ids (u16 x 6) at home
+mh_box_menu_texts_hall = 0x09B05068 # the same in the hall, where Change Equipment's text (entry 3) is the greyed one
 mh_stage_gathering_nodes = 0x08869570 # (StageManager*, stage id) -> static nodes, stride24, x=-1 sentinel
 mh_inventory_slot = 0x08856884 # (GameSys*, slot 0..24) -> {u16 item, u16 count}
 
