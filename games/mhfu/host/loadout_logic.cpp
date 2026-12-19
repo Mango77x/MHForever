@@ -233,6 +233,14 @@ std::string rest_of_line(const std::string &line, int fields) {
 
 } // namespace
 
+std::optional<std::size_t> unsaved_page(const Loadouts &loadouts, const PageSets &current) {
+    if (std::ranges::none_of(current, [](const auto &s) { return s.has_value(); })) return std::nullopt;
+    if (loadouts.stored[loadouts.page] == current) return std::nullopt;
+    for (std::size_t p = 0; p < kEquipmentPages; ++p)
+        if (p != loadouts.page && loadouts.stored[p] == current) return p;
+    return std::nullopt;
+}
+
 std::string format_loadouts(const Loadouts &l) {
     std::ostringstream out;
     out << "mhforever-loadouts 1\n";

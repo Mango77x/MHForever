@@ -41,11 +41,13 @@ constexpr std::uint32_t kPadSelect = 0x0001;
 // frame holds two lines of 16; a third one makes it 48 high.
 constexpr std::uint32_t kGuideFrameHeight = 6, kGuideLineHeight = 16, kGuideTwoLines = 32;
 constexpr std::uint32_t kSelectSprite = 0x3A; // START is 0x39, the stick 0x38 (the sprites of the game's menus)
+constexpr std::uint32_t kGuideFrameColour = 0x801D3905; // what the box's guide gives mh_guide_box
 constexpr std::int64_t kBoxSeenUs = 600'000;  // the box's menu counts as open this long after its last frame
 
 constexpr bool kMapped = region::mh_game_sys && region::mh_wiki_items && region::mh_item_box_size &&
                          region::mh_font_ptr && region::mh_font_print_at && region::mh_cockpit &&
-                         region::mh_menu_sprite_draw && region::mh_box_guide_frames && region::mh_box_guide_format;
+                         region::mh_menu_sprite_draw && region::mh_box_guide_frames && region::mh_box_guide_format &&
+                         region::mh_guide_box;
 
 // The text tables of the names (the menu text, games/mhfu/wiki: item names in table 1, weapons 3 and 5, armor 7 to 15).
 constexpr std::size_t kItemNames = 1, kBladeNames = 3, kGunNames = 5;
@@ -235,6 +237,21 @@ bool ensure_loaded() {
     text << in.rdbuf();
     g.sets = parse_loadouts(text.str());
     std::fprintf(stderr, "[loadouts] hunter %s: page %zu\n", g.hunter.substr(0, 16).c_str(), g.sets.page + 1);
+    // The game was not saved after the page last changed: its sets are still the page before. Go back to that page,
+    // so the next change keeps those sets as theirs (and not as the page the file names).
+    const std::vector<EquipmentEntry> box = read_equipment_box(sys);
+    PageSets current{};
+    for (std::size_t s = 0; s < kSetsPerPage; ++s) {
+        const SetRegistration r = read_registration(sys, s);
+        if (!registration_empty(r)) current[s] = store_set(r, box);
+    }
+    if (const auto page = unsaved_page(g.sets, current)) {
+        std::fprintf(stderr, "[loadouts] the save still shows page %zu (not saved after the page changed)\n", *page + 1);
+        g.sets.page = *page;
+        save_file();
+        g.equip_note = "The game was not saved after the page last changed: the Equipment Set menus show page " +
+                       std::to_string(*page + 1) + " again.";
+    }
     return true;
 }
 
@@ -455,10 +472,11 @@ void change_page(std::size_t page) {
     int lost = 0;
     for (std::size_t s = 0; s < kSetsPerPage; ++s) {
         int missing = 0;
-        write_registration(sys, s, page_set(sys, page, s, box));
+        const SetRegistration r = page_set(sys, page, s, box);
+        write_registration(sys, s, r);
         (void)restore_set(g.sets.stored[page][s].value_or(StoredSet{}), box, &missing);
         lost += g.sets.stored[page][s] ? missing : 0;
-        g.sets.stored[page][s].reset();
+        g.sets.stored[page][s] = registration_empty(r) ? std::nullopt : std::optional<StoredSet>(store_set(r, box));
     }
     std::fprintf(stderr, "[loadouts] equipment set page %zu -> %zu (%d pieces no longer in the box)\n", g.sets.page + 1, page + 1, lost);
     g.sets.page = page;
@@ -581,26 +599,58 @@ void on_box_guide_frame(Runtime &rt, Context &ctx) {
     }
 }
 
-// The top menu's guide has drawn its two lines (s0 its frame record): "SELECT: Item Sets" goes under them.
-void on_box_guide_lines(Runtime &rt, Context &ctx) {
+// "SELECT: Item Sets", a guide line whose frame's top left is at (x, y): the button 10 in, the text after it.
+void draw_select_line(Runtime &rt, const Context &ctx, std::int32_t x, std::int32_t y) {
     if constexpr (kMapped) {
         auto &m = rt.memory();
-        const std::uint32_t frame = ctx.gpr[16], font = m.load32(*region::mh_font_ptr), cockpit = m.load32(*region::mh_cockpit);
-        if (!g.on || !m.contains(frame, 10) || font == 0 || cockpit == 0 || g.label == 0) return;
-        const auto x = static_cast<std::int16_t>(m.load16(frame)), y = static_cast<std::int16_t>(m.load16(frame + 2));
+        const std::uint32_t font = m.load32(*region::mh_font_ptr), cockpit = m.load32(*region::mh_cockpit);
+        if (font == 0 || cockpit == 0 || g.label == 0) return;
         Context call = ctx;
         call.gpr[4] = font;
         call.gpr[5] = static_cast<std::uint32_t>(x + 0x20);
-        call.gpr[6] = static_cast<std::uint32_t>(y + 0x21);
+        call.gpr[6] = static_cast<std::uint32_t>(y + 1);
         call.gpr[7] = *region::mh_box_guide_format;
         call.gpr[8] = g.label;
         rt.call(call, *region::mh_font_print_at);
         call = ctx;
         call.gpr[4] = cockpit;
         call.gpr[5] = static_cast<std::uint32_t>(x + 0xA) & 0xFFFF;
-        call.gpr[6] = static_cast<std::uint32_t>(y + 0x20) & 0xFFFF;
+        call.gpr[6] = static_cast<std::uint32_t>(y) & 0xFFFF;
         call.gpr[7] = kSelectSprite;
         rt.call(call, *region::mh_menu_sprite_draw);
+    }
+}
+
+// The top menu's guide has drawn its two lines (s0 its frame record): "SELECT: Item Sets" goes under them.
+void on_box_guide_lines(Runtime &rt, Context &ctx) {
+    if constexpr (kMapped) {
+        auto &m = rt.memory();
+        const std::uint32_t frame = ctx.gpr[16];
+        if (!g.on || !m.contains(frame, 10)) return;
+        const auto x = static_cast<std::int16_t>(m.load16(frame)), y = static_cast<std::int16_t>(m.load16(frame + 2));
+        draw_select_line(rt, ctx, x, y + 2 * static_cast<std::int32_t>(kGuideLineHeight));
+    }
+}
+
+// The top menu is drawn (s0 the box). The hall's Small Item Box draws no guide: its one line gets a frame of its own,
+// where the home box's guide is (its first frame of mh_box_guide_frames), drawn as the game draws that one.
+void on_box_menu_drawn(Runtime &rt, Context &ctx) {
+    if constexpr (kMapped) {
+        auto &m = rt.memory();
+        const std::uint32_t box = ctx.gpr[16], frame = *region::mh_box_guide_frames, cockpit = m.load32(*region::mh_cockpit);
+        if (!g.on || !m.contains(box + 0x34, 1) || m.load8(box + 0x34) == 0 || !m.contains(frame, 10) || cockpit == 0) return;
+        if (m.load8(box + 0x38) != 0) return; // a submenu is open
+        const auto x = static_cast<std::int16_t>(m.load16(frame)), y = static_cast<std::int16_t>(m.load16(frame + 2));
+        Context call = ctx;
+        call.gpr[4] = cockpit;
+        call.gpr[5] = static_cast<std::uint32_t>(x);
+        call.gpr[6] = static_cast<std::uint32_t>(y);
+        call.gpr[7] = m.load16(frame + 4);
+        call.gpr[8] = kGuideLineHeight;
+        call.gpr[9] = kGuideFrameColour;
+        call.gpr[10] = m.load8(frame + 8);
+        rt.call(call, *region::mh_guide_box);
+        draw_select_line(rt, ctx, x, y);
     }
 }
 
@@ -630,6 +680,7 @@ void attach_loadouts(Runtime &rt, psp::Frontend *frontend, std::filesystem::path
         rt.register_hook("mh_box_menu_buttons", &on_box_menu_buttons);
         rt.register_hook("mh_box_guide_frame", &on_box_guide_frame);
         rt.register_hook("mh_box_guide_lines", &on_box_guide_lines);
+        rt.register_hook("mh_box_menu_drawn", &on_box_menu_drawn);
 #if defined(MHF_HAS_FRONTEND)
         if (frontend != nullptr) {
             psp::Frontend::GameSection items;

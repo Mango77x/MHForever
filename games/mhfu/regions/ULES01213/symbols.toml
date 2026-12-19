@@ -81,6 +81,7 @@ mh_item_box_size     = 0x08850EC4 # (GameSys*) the Item Box's open slots: 100 pe
 mh_menu_sprite_draw  = 0x0882A9DC # (cockpit, x, y, sprite) a sprite of the game's menus (START 0x39, SELECT 0x3A)
 mh_box_guide_frames  = 0x09B0AFC0 # lobby_task: the item box guide's frames, 10 bytes each (x, y, width, height, style)
 mh_box_guide_format  = 0x09B0AE20 # lobby_task: "%s", the box guide's lines
+# mh_guide_box draws the guide's frames too (colour 0x801D3905, style 0x80).
 
 mh_language_screen_stage = 0x08B21704 # u32, boot scene counter: 7 while the language screen waits (docs/06-mhfu-module.md §8)
 mh_overlay_region_bases = 0x089CBA70 # u32[6], region base address per group
@@ -261,6 +262,8 @@ mh_smithy_create_info_takes_left_right       = "lobby_task.ovl 0x09AA2FF4 never"
 mh_box_menu_buttons = "lobby_task.ovl 0x09ADCD14 call"
 mh_box_guide_frame  = "lobby_task.ovl 0x09AE66A8 call"
 mh_box_guide_lines  = "lobby_task.ovl 0x09AE67FC call"
+# ... and once the top menu is drawn (s0 the box): the hall's draws no guide, so its line is drawn there.
+mh_box_menu_drawn   = "lobby_task.ovl 0x09AE6684 call"
 
 # --hall-change-equipment (found 2026-12-12 with PPSSPP's debugger, docs in mhfu-remake-tools' extended hall research).
 # The village and the hall share lobby_task.ovl's chest. The hall's Small Item Box refuses Change Equipment, and the

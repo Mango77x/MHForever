@@ -63,6 +63,7 @@ inline constexpr std::uint16_t kNoBoxIndex = 0xFFFF; // a part the set leaves em
 struct StoredSet {
     SetRegistration registration{};
     std::array<EquipmentEntry, kSetParts> pieces{};
+    bool operator==(const StoredSet &) const = default;
 };
 
 std::uint16_t registration_index(const SetRegistration &set, std::size_t part);
@@ -96,10 +97,18 @@ struct ItemSet {
 struct Loadouts {
     std::array<ItemSet, kItemSets> item_sets{};
     std::array<std::array<std::string, kSetsPerPage>, kEquipmentPages> set_names{};
-    // The pages the game does not show; the shown page's sets are the game's own (in its save).
+    // Every page's sets as they were last put away or brought back. The shown page's sets are the game's own (in its
+    // save): its copy here is what the game showed when the page came up, kept to notice a save that was not saved.
     std::array<std::array<std::optional<StoredSet>, kSetsPerPage>, kEquipmentPages> stored{};
     std::size_t page = 0; // the page the game shows
 };
+
+using PageSets = std::array<std::optional<StoredSet>, kSetsPerPage>;
+
+// The page the game's sets really are, when the game was not saved after the page changed: `current` (the game's 20
+// sets now) is exactly another page's copy, and not the shown page's. nullopt when the sets are the shown page's, are
+// all empty, or match no page.
+std::optional<std::size_t> unsaved_page(const Loadouts &loadouts, const PageSets &current);
 
 std::string format_loadouts(const Loadouts &loadouts);
 Loadouts parse_loadouts(const std::string &text);

@@ -303,13 +303,17 @@ with the user's save); host code in `games/mhfu/host/loadouts.cpp`, the logic wi
   of the box's last slots as the game does; what the box cannot take stays in the pouch, and nothing is lost.
 - **The item box's top menu** (lobby_task): `mh_box_menu_buttons` runs each frame after the cursor moved (s0 the
   buttons pressed); its guide (0x09AE6698, `mh_box_guide_frame` / `mh_box_guide_lines`) draws "Rotate" and "Menu OFF"
-  in a frame of `mh_box_guide_frames`, made 48 high for the third line.
+  in a frame of `mh_box_guide_frames`, made 48 high for the third line. The hall's Small Item Box draws no guide: after
+  its top menu is drawn (`mh_box_menu_drawn`, s0 the box, `+0x34` isHall) the SELECT line gets a frame of its own, in
+  the place and colour of the home box's guide.
 - **Pages of equipment sets** swap the 20 registrations. A page put away keeps the box entry each part named, and finds
   the piece again when it comes back (the box may have been sorted or the piece sold: then the part is left empty).
+  The file keeps a copy of every page, the shown one as it came up: when the game was not saved after the page
+  changed, its sets are still another page's copy, and the file goes back to that page (`unsaved_page`).
 - The sets live in `<memory stick>/MHForever/loadouts/hunter-<name in hex>.txt` (format in `loadout_logic.hpp`); the
   save holds only the game's own 20 sets of the page shown.
 - Not done: the sets' names in the game's own Equipment Set screen (it shows "Set N"), the hall's and the kitchen's
-  boxes untested, other releases unmapped.
+  boxes untested in the game (the home box was), other releases unmapped.
 
 ## 10. Specific risks
 

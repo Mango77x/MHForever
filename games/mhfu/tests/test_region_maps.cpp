@@ -122,7 +122,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     }
     MHF_CHECK(gathering_patches == std::set<std::string>{"mh_gathering_prompt_update"});
     MHF_CHECK(box_patches.empty() ||
-              box_patches == std::set<std::string>({"mh_box_menu_buttons", "mh_box_guide_frame", "mh_box_guide_lines"}));
+              box_patches == std::set<std::string>({"mh_box_menu_buttons", "mh_box_guide_frame", "mh_box_guide_lines", "mh_box_menu_drawn"}));
     MHF_CHECK(entries.contains("mh_pad_pressed"));
     MHF_CHECK(pad_updated == (entries.contains("mh_pad_pressed") && entries.at("mh_pad_pressed").has_value()));
     MHF_CHECK(smithy_patches.size() == 9);

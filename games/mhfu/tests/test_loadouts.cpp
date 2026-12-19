@@ -124,5 +124,19 @@ int main() {
     MHF_CHECK(again.stored[1][4] && again.stored[1][4]->registration == stored.registration &&
               again.stored[1][4]->pieces == stored.pieces);
     MHF_CHECK(clean_set_name("  Hi\tthere  ") == "Hithere");
+
+    // A save not saved after the page changed still holds the page before: its sets are found by their copy.
+    Loadouts pages;
+    pages.page = 1;
+    pages.stored[0][0] = stored;
+    PageSets now{};
+    MHF_CHECK(!unsaved_page(pages, now)); // nothing registered
+    now[0] = stored;
+    MHF_CHECK(unsaved_page(pages, now) == std::optional<std::size_t>(0));
+    pages.stored[1] = now; // the shown page's own copy: the save was saved
+    MHF_CHECK(!unsaved_page(pages, now));
+    pages.stored[1] = PageSets{};
+    now[1] = stored; // edited since: no page matches
+    MHF_CHECK(!unsaved_page(pages, now));
     return mhf::test::finish("mhfu_loadouts");
 }
