@@ -19,6 +19,8 @@ constexpr std::uint32_t kPlayerPosition = 0x200, kPlayerArea = 0x29A, kPlayerRea
 constexpr std::uint32_t kPlayerActionGroup = 0x298, kPlayerAction = 0x299, kPlayerSelectedItem = 0x648;
 constexpr std::uint32_t kPlayerStance = 0x410; // u8: kWeaponDrawn while the weapon is out (the game's own test before Circle uses a spot)
 constexpr std::uint8_t kWeaponDrawn = 0x08;
+constexpr std::uint32_t kPlayerActionPhase = 0x1D5;
+constexpr std::uint32_t kPlayerNoItems = 0x641; // u8: not 0 while the game refuses to use an item, so a tool too
 constexpr std::uint32_t kNodeId = 16, kNodeRemaining = 18, kNodeType = 20;
 constexpr std::uint32_t kDynamicNodes = 20, kDynamicNodeSize = 32, kStaticNodeSize = 24;
 constexpr std::uint32_t kInventorySlots = 25, kCircle = 0x2000, kSquare = 0x8000;
@@ -207,20 +209,25 @@ void Gathering::update(psp::Runtime &rt, psp::Context &ctx) {
         for (std::uint32_t i = 0; i < kInventorySlots; ++i)
             items[i] = {m.load16(bag + 4u * i), m.load16(bag + 4u * i + 2)};
         const auto decision = decide_gathering({index, type, items, remaining == 0, carving});
+        // interact() starts the action from any state, so the game's own conditions are checked here: the weapon sheathed
+        // and the hunter free to act, not thrown by a monster or getting up.
+        const bool sheathed = (m.load8(player + kPlayerStance) & kWeaponDrawn) == 0;
+        const bool ready = sheathed && gathering_allowed(m.load8(player + kPlayerActionGroup), m.load8(player + kPlayerAction),
+                                                         m.load8(player + kPlayerActionPhase));
         // Holding Circle: a new press each time the action the last one started has ended. With automatic tools the
         // pickaxe or bug net is chosen for it as for a real press (below); anything else is a press for the game.
         bool repeat = false;
         if (hold_to_gather) {
-            const bool sheathed = (m.load8(player + kPlayerStance) & kWeaponDrawn) == 0;
-            repeat = repeat_.update({circle, pressed, decision.available, sheathed, m.load8(player + kPlayerAction)});
+            // Between two repeats the hunter is not ready yet, which only pauses the hold; the first press must count.
+            repeat = repeat_.update({circle, pressed, decision.available, sheathed && (ready || !pressed), m.load8(player + kPlayerAction)});
             give_press_ = repeat && !(automatic_tools && decision.tool_slot);
         }
-        visual_active_ = decision.kind != GatheringKind::none;
+        visual_active_ = ready && decision.kind != GatheringKind::none;
         kind_ = decision.kind;
         unavailable_ = !decision.available;
         button_ = decision.available && (kind_ == GatheringKind::gather || kind_ == GatheringKind::carve ||
                                          (automatic_tools && decision.tool_slot.has_value()));
-        if (indicators) {
+        if (indicators && ready) {
             const auto &text = kHints[language >= 0 && static_cast<std::size_t>(language) < kHints.size()
                                          ? static_cast<std::size_t>(language) : 1u];
             if (decision.kind == GatheringKind::mining)
@@ -242,8 +249,7 @@ void Gathering::update(psp::Runtime &rt, psp::Context &ctx) {
                 hint_ = "○  " + hint_;
         }
         if (!automatic_tools || !(pressed || repeat) || !decision.tool_slot || !decision.available) return;
-        const auto action = m.load8(player + kPlayerAction);
-        if (action == kMiningAction || action == kBugAction) return;
+        if (!ready || m.load8(player + kPlayerNoItems) != 0) return;
         const auto previous_slot = m.load16(player + kPlayerSelectedItem);
         m.store16(player + kPlayerSelectedItem, *decision.tool_slot);
         auto interact = ctx;

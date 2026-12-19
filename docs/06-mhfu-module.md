@@ -253,7 +253,9 @@ local `research/` notes (`research/README.md`).
 The optional **Gathering assistance** switch enables nearby gathering, mining, bug-catching and monster/tail carving
 indicators together with automatic pickaxe/bug-net selection on Circle. It is off by default; the launcher and in-game
 Game tab keep the same setting for the next launch. EU, US, JP and FUComplete are supported through their region maps.
-Exhausted spots and missing tools show a red X; nothing appears away from targets. Tool consumption stays with the game,
+Exhausted spots and missing tools show a red X; nothing appears away from targets, with the weapon out, or while the
+hunter cannot gather (thrown by a monster, lying down, getting up, already gathering). Starting the action directly
+skips the game's own conditions, so `gathering_allowed` lists the actions whose handlers reach its gathering call. Tool consumption stays with the game,
 and the previous item is restored after the action unless the selection changed. The independent native flags remain
 `--gathering-indicators` and `--auto-gathering-tools`.
 

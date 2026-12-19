@@ -377,6 +377,50 @@ int main() {
         MHF_CHECK(rt.activate_overlay(71));
     }
 
+    // Thrown by a monster, getting up or with the weapon out: no hint, and Circle starts nothing, held or not.
+    {
+        static_target = true;
+        probed_type = 3;
+        m.store16(nodes + 20, std::uint16_t{3});
+        m.store16(nodes + 18, std::uint16_t{255});
+        m.store16(bag + 8, std::uint16_t{0x91});
+        m.store16(bag + 10, std::uint16_t{2});
+        m.store32(manager + 0x0c, player);
+        m.store16(player + 0x648, std::uint16_t{4});
+        const auto before = actions;
+        mhf::mhfu::Gathering thrown;
+        thrown.indicators = thrown.automatic_tools = thrown.hold_to_gather = true;
+        const auto state = [&](int group, int action, int stance, int phase = 0) {
+            m.store8(player + 0x298, static_cast<std::uint8_t>(group));
+            m.store8(player + 0x299, static_cast<std::uint8_t>(action));
+            m.store8(player + 0x410, static_cast<std::uint8_t>(stance));
+            m.store8(player + 0x1D5, static_cast<std::uint8_t>(phase));
+        };
+        const auto press = [&] {
+            set_controller_state(rt, {});
+            thrown.update(rt, ctx);
+            set_controller_state(rt, pad);
+            thrown.update(rt, ctx);
+        };
+        for (const auto &[group, action, stance, phase] : {std::array{1, 0, 0, 0}, {0, 0x10, 0, 0}, {0, 0, 8, 0}, {0, 8, 0, 1}}) {
+            state(group, action, stance, phase);
+            press();
+            MHF_CHECK(actions == before && thrown.hint(rt).empty() && m.load16(player + 0x648) == 4);
+            state(0, 0, 0); // up again with Circle still held: that press was not for the spot
+            for (int i = 0; i < 100; ++i) thrown.update(rt, ctx);
+            MHF_CHECK(actions == before && !thrown.hint(rt).empty());
+        }
+        m.store8(player + 0x641, std::uint8_t{1});
+        press();
+        MHF_CHECK(actions == before);
+        m.store8(player + 0x641, std::uint8_t{0});
+        press();
+        MHF_CHECK(actions == before + 1);
+        state(0, 0, 0);
+        set_controller_state(rt, {});
+        thrown.update(rt, ctx);
+    }
+
     // Raw controller input must not leak into gameplay during a system dialog.
     m.store32(manager + 0x0c, player);
     set_controller_state(rt, {});
@@ -390,6 +434,6 @@ int main() {
     const auto probes_before = probes;
     set_controller_state(rt, pad);
     g.update(rt, ctx);
-    MHF_CHECK(probes == probes_before && actions == actions_before_dialog && g.hint(rt).empty());
+    MHF_CHECK(probes == probes_before && actions == actions_before_dialog + 1 && g.hint(rt).empty());
     return mhf::test::finish("test_gathering_runtime");
 }
