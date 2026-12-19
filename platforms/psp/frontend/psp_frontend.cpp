@@ -212,6 +212,7 @@ struct Frontend::Impl {
     bool hud_size_changed{}; // the Video tab changed the HUD's size: the controls file keeps it
     bool widescreen_known{}; // widescreen came from the launcher or the Video tab changed it: the controls file keeps it
     bool smaa_known{}; // SMAA came from the launcher or the Video tab changed it: the controls file keeps it
+    bool fps_counter_offered{}; // set_fps_counter: the Video tab turns it on and off, and the controls file keeps it
     bool pack_filter_changed{}; // the Video tab changed the texture pack's mipmaps or anisotropic filtering: kept too
     bool shadows_known{}; // the shadows' settings came from the launcher or the Video tab changed them: the controls file keeps them
     // The game supports them (it called set_widescreen / set_shadows: camera hooks, zones): only then does the Video tab
@@ -538,6 +539,11 @@ void Frontend::set_widescreen(bool on) {
 void Frontend::set_smaa(bool on) {
     impl_->live.smaa = on;
     impl_->smaa_known = true;
+}
+
+void Frontend::set_fps_counter(bool on) {
+    impl_->live.fps_counter = on;
+    impl_->fps_counter_offered = true;
 }
 
 float Frontend::game_aspect() const { return impl_->live.wide_aspect.load(std::memory_order_relaxed); }
@@ -930,7 +936,7 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
 enum MenuId {
     kResume = 1, kQuit, kQuitYes, kQuitNo, kMusic, kSfx, kScale, kFps, kFullscreen, kTextureFilter, kSmaa, kTexturePack, kHudSize, kSongPlace, kSongMove, kPadStick, kRestoreKeys, kRestorePad,
     kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn, kPackMipmaps, kAnisotropy, kShadow, kShadowStrength, kShadowWholeMap, kShadowQuality, kWidescreen,
-    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv, kTouchEdit, kChatWrite
+    kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv, kTouchEdit, kChatWrite, kFpsCounter
 };
 constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
@@ -1282,6 +1288,11 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
 #endif
                                       tex_filter, smaa},
                            "Changes apply immediately."};
+    if (impl.gpu_state == 1 && !impl.vulkan && impl.fps_counter_offered) { // the OpenGL renderer draws it
+        overlay::MenuItem counter = menu_item(Kind::Toggle, kFpsCounter, "FPS counter", impl.live.fps_counter ? 1 : 0);
+        counter.detail = "Frames shown per second, in the top right corner.";
+        video.items.push_back(counter);
+    }
     if (impl.gpu_state == 1 && impl.widescreen_offered) { // the GPU renderer stretches the picture; the software one draws the PSP's screen as it is
         overlay::MenuItem wide = menu_item(Kind::Toggle, kWidescreen, "Widescreen", impl.live.widescreen ? 1 : 0);
         wide.detail = "Fills wide windows and screens with a wider view.";
@@ -1402,6 +1413,7 @@ void save_controls(const Frontend::Impl &impl) {
         if (impl.hud_size_changed) out << "hud-size=" << impl.live.hud_size.load() << "\n";
         if (impl.widescreen_known) out << "option.widescreen=" << (impl.live.widescreen ? "true" : "false") << "\n";
         if (impl.smaa_known) out << "option.smaa=" << (impl.live.smaa ? "true" : "false") << "\n";
+        if (impl.fps_counter_offered) out << "option.fpsCounter=" << (impl.live.fps_counter ? "true" : "false") << "\n";
         if (impl.texture_filter_changed) {
             out << "option.textureFilter=" << texture_filter_name(impl.live.texture_filter.load()) << "\n";
         }
@@ -1800,6 +1812,10 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
         case kSmaa:
             impl.live.smaa = e.value != 0;
             impl.smaa_known = true;
+            save_controls(impl);
+            break;
+        case kFpsCounter:
+            impl.live.fps_counter = e.value != 0;
             save_controls(impl);
             break;
         case kTexturePack:
@@ -2381,6 +2397,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
         impl->gpu_state = 2; // the software renderer draws, Vulkan shows its picture (issue #216: the GE's drawing follows)
     } else if (impl->gpu && impl->open) {
         set_gpu_backend_factory(rt, [impl, runtime]() -> std::unique_ptr<gpu::Backend> {
+            impl->live.font_folder = runtime->options().font_directory;
             auto backend = make_gl_backend(static_cast<SDL_Window *>(impl->host.window_handle()), impl->render_scale,
                                            runtime->memory(), impl->texture_filter, &impl->overlay, impl->target_fps,
                                            &impl->live);

@@ -36,6 +36,7 @@ export interface Settings {
   fullscreen: boolean;
   textureFilter?: TextureFilter; // 'auto' (game default), 'linear' (bilinear 3D), or 'nearest' (pixelated 3D/2D)
   smoothTextures?: boolean; // legacy mirror of textureFilter === 'linear'
+  fpsCounter?: boolean; // Freedom Unite: frames shown per second, in the top right corner
   smaa?: boolean; // SMAA 1x anti-aliasing on 3D scenes
   packMipmaps?: boolean; // texture packs: mip levels made for images that ship none (softer at a distance, no shimmer)
   anisotropy?: number; // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
@@ -386,7 +387,7 @@ function simulated(): Native {
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, loadouts: false, weaponTree: false, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
+      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, loadouts: false, weaponTree: false, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true,

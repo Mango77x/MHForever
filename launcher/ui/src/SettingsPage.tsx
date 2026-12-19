@@ -818,6 +818,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
+        {enhanced && <div className="srow">
+          <div className="slabel"><b>FPS counter</b><span>Shows the frames per second in the top right corner of the game.</span></div>
+          <Toggle on={s.fpsCounter ?? false} onToggle={() => onChange({ fpsCounter: !(s.fpsCounter ?? false) })} label="FPS counter" />
+        </div>}
         {state.platform !== 'android' && <div className="srow">
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />

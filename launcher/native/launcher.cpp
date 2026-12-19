@@ -398,6 +398,7 @@ Json default_settings() {
     s["wholeMapShadows"] = true;   // the scenery casts as well as the hunter and monsters
     s["shadowQuality"] = 0;        // 0 low, 1 medium, 2 high: the size of the shadow map
     s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
+    s["fpsCounter"] = false; // Freedom Unite: frames shown per second, in the top right corner
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
     s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
@@ -1517,7 +1518,7 @@ void Launcher::import_game_controls() {
                 // the launcher's own names. Only these settings; apply_settings checks each value.
                 static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
-                                                                    "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
+                                                                    "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
                                                                     "shadowDarkness", "widescreen", "screenLayout", "cornerSize",
                                                                     "renderScale", "integerScale", "screenFilter", "controlsHintSeen"};
@@ -1898,7 +1899,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "loadouts", "weaponTree", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "loadouts", "weaponTree", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -2697,6 +2698,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     if (s["hallChat"].as_bool()) plan.args.push_back("--hall-chat");
     if (s["loadouts"].as_bool()) plan.args.push_back("--loadouts");
     if (s["weaponTree"].as_bool()) plan.args.push_back("--weapon-tree");
+    if (s["fpsCounter"].as_bool()) plan.args.push_back("--fps-counter");
     if (s["fastSupplyBox"].as_bool()) plan.args.push_back("--fast-supply-box");
     if (s["hallChangeEquipment"].as_bool()) plan.args.push_back("--hall-change-equipment");
     if (s["hallFelyneMeal"].as_bool()) plan.args.push_back("--hall-felyne-meal");

@@ -156,6 +156,7 @@ Done too: true weapon values in menus, attack and element without the display mu
 launcher setting; `06-mhfu-module.md` §9).
 Done too: a fast supply box, the box takes the next button 2 frames after a take-out instead of 30 (`--fast-supply-box`,
 launcher setting; `06-mhfu-module.md` §9).
+Done too: an fps counter in the top right corner (`--fps-counter`, launcher setting; `07-launcher-ux.md`).
 Done too: a sharpness gauge, how much of the current sharpness colour is left darkened on the game's own blade, in
 steps of 5 % (`--sharpness-gauge`, launcher setting; `06-mhfu-module.md` §9).
 Prototype: item and equipment sets (`--loadouts`, launcher setting): SELECT in an item box's menu, 40 named item sets

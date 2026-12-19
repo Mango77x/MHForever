@@ -74,6 +74,9 @@ public:
     // SMAA 1x anti-aliasing (gl_backend.hpp, LiveSettings): smooths jagged 3D edges without blurring textures.
     // Before attach(); the Video tab turns it on and off while playing.
     void set_smaa(bool on);
+    // The fps counter in the top right corner (gl_backend.hpp, LiveSettings): the Video tab offers it once this is
+    // called, before attach(), and turns it on and off while playing.
+    void set_fps_counter(bool on);
     // The shape the game should draw its 3D at (width over height), 0 while widescreen does not apply. Read by the
     // game program's camera hooks.
     [[nodiscard]] float game_aspect() const;
