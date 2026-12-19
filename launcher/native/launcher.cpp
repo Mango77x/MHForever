@@ -413,8 +413,8 @@ Json default_settings() {
     s["loadouts"] = false; // item sets and equipment set pages from an item box's menu (SELECT)
     s["weaponTree"] = false; // the smithy's Create Weapon opens a weapon tree
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
-    s["hallFelyneMeal"] = false; // Triangle at a hall table orders a Felyne Kitchen meal (Europe only for now)
-    s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment (Europe only for now)
+    s["hallFelyneMeal"] = false; // Triangle at a hall table orders a Felyne Kitchen meal
+    s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment
     s["sharpnessGauge"] = false; // how much of the sharpness colour is left, shown on the blade
     s["smithyBrowse"] = false; // the smithy's lists scroll with the R (materials) or Info panel open
     s["smithyLayout"] = false; // and with Info open, Info on the left, the list and its materials on the right

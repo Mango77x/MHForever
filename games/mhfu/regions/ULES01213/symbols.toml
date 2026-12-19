@@ -272,6 +272,11 @@ mh_weapon_tree_keen          = 0x08822990 # (hud, hunter) whether what they hold
 mh_weapon_tree_special       = 0x088DA398 # (hunter, 8) the affinity, with their skills
 mh_weapon_tree_duals         = 0x08979758 # 15 x 10 bytes: weapon id, then two of u16 flag, u16 value
 
+# What differs between releases besides the addresses (2026-12-19).
+mh_confirm_button = 0x4000 # the pad button that confirms in the menus, Cross (0x4000) or Circle (0x2000); the other one cancels
+mh_loading_screen_on = 0x2930C # offset in FileSys of the u8 set while the "Now Loading" screen is drawn
+mh_task_overlay_code = 0x09A5F400 # in the code of whichever task overlay is loaded (the village, a quest, the Training School)
+
 [offsets]
 system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN file id per group (0xFFFF = none)
 

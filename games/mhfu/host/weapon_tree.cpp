@@ -42,7 +42,7 @@ constexpr bool kMapped =
     region::mh_weapon_tree_rarity_colour && region::mh_weapon_tree_card && region::mh_weapon_tree_card_pages &&
     region::mh_weapon_tree_material && region::mh_weapon_tree_keep && region::mh_weapon_tree_hold &&
     region::mh_weapon_tree_read && region::mh_weapon_tree_scale && region::mh_weapon_tree_restore &&
-    region::mh_weapon_tree_keen && region::mh_weapon_tree_special && region::mh_weapon_tree_duals;
+    region::mh_weapon_tree_keen && region::mh_weapon_tree_special && region::mh_weapon_tree_duals && region::mh_confirm_button;
 
 // GameSys (the save from +0x4A0).
 constexpr std::uint32_t kSysName = 0x4A0, kSysEquipment = 0x548, kSysItemBox = 0x3428, kSysPouch = 0x43C8,
@@ -74,6 +74,9 @@ constexpr std::uint8_t kTreeLayer = 13, kTreeTextLayer = 4; // over the smithy, 
 
 constexpr std::uint32_t kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80, kL = 0x100, kR = 0x200, kTriangle = 0x1000,
                         kCircle = 0x2000, kCross = 0x4000, kSquare = 0x8000;
+// Cross confirms and Circle goes back in the West, the other way round in Japan.
+constexpr bool kCrossConfirms = region::mh_confirm_button.value_or(kCross) == kCross;
+constexpr std::uint32_t kConfirm = kCrossConfirms ? kCross : kCircle, kBack = kCrossConfirms ? kCircle : kCross;
 constexpr std::uint32_t kSoundConfirm = 0, kSoundCursor = 1, kSoundBack = 3, kSoundRefuse = 7;
 
 // A block of guest memory for what the game's routines read through pointers.
@@ -467,7 +470,7 @@ void Screen::made() {
 void Screen::input(std::uint32_t b) {
     WeaponTree &tree = g.tree;
     if (b != 0) g.note = nullptr;
-    if (b & (kCircle | (g.info ? kSquare : 0))) {
+    if (b & (kBack | (g.info ? kSquare : 0))) {
         sound(kSoundBack);
         if (g.info) g.info = false;
         else g.open = false;
@@ -483,7 +486,7 @@ void Screen::input(std::uint32_t b) {
     }
     const TreeRow *row = tree.current();
     if (row == nullptr) return;
-    if (b & kCross) {
+    if (b & kConfirm) {
         const int way = tree.way();
         if (tree.can_make(way) && ask(way)) {
             sound(kSoundConfirm);
@@ -754,14 +757,14 @@ void Screen::draw_more() {
 void Screen::draw_help() {
     const TreeRow *row = g.tree.current();
     std::string s = !g.info || row == nullptr ? "~B09 Move" : info_pages(row->id) > 1 ? "~B09 Page, weapon" : "~B09 Weapon";
-    s += "  ~B04~B05 Class  ~B01 Make";
+    s += std::string("  ~B04~B05 Class  ") + (kCrossConfirms ? "~B01" : "~B00") + " Make";
     if (row != nullptr) {
         const int way = g.tree.way(), next = g.tree.other_way();
         if (next != way)
             s += next == WeaponTree::kImprove ? "  ~B02 Improve" : next == WeaponTree::kUpgrade ? "  ~B02 Upgrade" : way < 0 ? "  ~B02 Create" : "  ~B02 Materials";
     }
     if (!g.info) s += "  ~B03 Info";
-    s += "  ~B00 Back";
+    s += std::string("  ") + (kCrossConfirms ? "~B00" : "~B01") + " Back";
     print(s, kInfoX, kHelpY, kWhite, kSmallGlyph);
 }
 
@@ -812,7 +815,7 @@ void on_smithy(Runtime &rt, Context &ctx) {
         }
         if (g.open) {
             screen.input(screen.buttons());
-        } else if (screen.on_create() && (screen.buttons() & kCross) != 0) {
+        } else if (screen.on_create() && (screen.buttons() & kConfirm) != 0) {
             screen.sound(kSoundConfirm);
             screen.open_tree();
         } else {

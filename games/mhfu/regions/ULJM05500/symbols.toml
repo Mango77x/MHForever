@@ -35,6 +35,9 @@ mh_smithy_improve_list_update = 0x09A9F8F8 # (List*): the improve list, once per
 mh_smithy_panel_draw          = 0x09A7ED60 # (List*): the panel the list shows (details, materials or Info)
 mh_smithy_model_update        = 0x09AB2060 # (Model*): the smithy's weapon model; the left stick turns it
 
+# Found on 2026-12-19 by aligning the European code with the code in FUComplete, whose code has the Japanese layout: the 48 instructions around each
+# place are the same but for the addresses they hold, and every reference to a data address agrees.
+
 [data]
 # Original icon atlases in DATA.BIN (same images in stock 2nd G and FUComplete v1.4.0).
 mh_gathering_hud_file = 18 # HUD atlas is image 1
@@ -163,6 +166,91 @@ mh_wiki_item_icon_file     = 5323
 mh_wiki_text_ja            = 15
 mh_wiki_quest_one_language = 1 # a quest's text: slot 0 alone, in the menu text's language
 
+# Found on 2026-12-19 by aligning the European code with the code in FUComplete, whose code has the Japanese layout: the 48 instructions around each
+# place are the same but for the addresses they hold, and every reference to a data address agrees.
+mh_obj_manager = 0x08A5DD2C # ObjManager*; its model memory tables start at +0x80000 (--hall-change-equipment)
+mh_game_sys_ptr = 0x089C7508 # GameSys*; the player's equipment (6 x 12 bytes, weapon first) at +0x4C0
+mh_peer_table_ptr = 0x09A07284 # the hall's peers: count (s8) at +0xEE3, 0xC8-byte entries at +0x57C (MAC, name, look)
+mh_lobby_player_queue_ptr = 0x09B1E308 # lobby_task's queue of player arrivals, departures and equipment swaps
+mh_lobby_player_leave = 0x09A77DA8 # (queue, slot): queue a departure
+mh_lobby_player_arrive = 0x09A77C28 # (queue, slot, peer entry + 0x20): queue an arrival
+mh_box_menu_texts_village = 0x09AFFD98 # lobby_task: the box menu's text ids (u16 x 6) at home
+mh_kitchen_ptr = 0x09CF6818 # game_sub: the Felyne Kitchen object (its meal menu at +0x70), set in the hall too
+mh_meal_menu_open = 0x09C17D70 # (kitchen) the meal menu starts: Meal A, Meal B, Today's Meals, the price
+mh_meal_menu_update = 0x09C17DB8 # (kitchen) each frame: reads the pad and draws; 1 ordered (paid), -1 left, 0 open
+mh_meal_mode_set = 0x09C17370 # (kitchen, mode) what the Order Food task sets before the menu (mode 1)
+mh_meal_clear = 0x09C172B0 # (kitchen) clears the eating flags before the menu
+mh_meal_ordered = 0x09C172A0 # (kitchen) marks the meal ordered
+mh_meal_roll = 0x09C19488 # (kitchen) the random pick after paying
+mh_meal_roll_skills = 0x09C18D38 # (kitchen) which chefs' skills come out
+mh_meal_apply = 0x09C198F0 # (kitchen) the meal's effects and skills, with their messages in the log
+mh_meal_set_eaten = 0x09C16B20 # () GameSys: the hunter has eaten until the next quest
+mh_meal_eaten = 0x09C16B08 # () whether the hunter has eaten since the last quest
+mh_kitchen_chef_count = 0x09C17220 # () the chefs hired; the menu offers meals for 1 to 5 of them
+mh_text_manager_ptr = 0x09B1D9E8 # lobby_task: the text manager, whose text get (mh_text_get) gives a text id's string
+mh_text_get = 0x09A769C8 # (manager, id) the string of a text id
+mh_guide_colon_text = 0x09AFFB20 # u16 text id of the ":" before each action guide's text
+mh_guide_order_food_text = 0x09AFFF88 # u16 text id of "Order Food" (the kitchen's guide)
+mh_font_ptr = 0x08A5E278 # SystemFont*
+mh_font_text_width = 0x08890908 # SystemFont: a string's width, which the guide makes its frame's ((w + 4) * 7 + 0x24)
+mh_font_print_at = 0x08890F34 # SystemFont::printfUtf8(x, y, format, ...)
+mh_guide_format = 0x0893875C # "%s%s": the guide's ":" and its text
+mh_guide_box = 0x08838B84 # (cockpit, 0, y, width, height, colour, 0) a guide line's frame
+mh_guide_button = 0x08838E88 # (cockpit, x, y, button sprite, alpha, ?) a guide line's button
+mh_box_menu_texts_hall = 0x09AFFDA8 # the same in the hall, where Change Equipment's text (entry 3) is the greyed one
+mh_item_box_size     = 0x08850E08 # (GameSys*) the Item Box's open slots: 100 per page the hunter has
+mh_menu_sprite_draw  = 0x0882B078 # (cockpit, x, y, sprite) a sprite of the game's menus (START 0x39, SELECT 0x3A)
+mh_box_guide_frames  = 0x09B05C90 # lobby_task: the item box guide's frames, 10 bytes each (x, y, width, height, style)
+mh_box_guide_format  = 0x09B05B50 # lobby_task: "%s", the box guide's lines
+mh_sharpness_bars       = 0x08976738 # u32[11]: a pointer per weapon class
+mh_pad_pressed           = 0x08A5DD3C # u32: the buttons pressed this frame (held, and not the frame before); the Player copies it
+mh_farm_control          = 0x09B1D9E8 # u32 in lobby_task's data: the village's control state (u32 mode at +0, s16 at +0x1A; Square uses a Pokke Farm spot only while both are 0)
+mh_frame_started         = 0x08A5DD14 # u8: the vblank handler has started the frame; 0 while the main thread waits for one
+mh_frame_vblanks         = 0x08A5DD18 # u32: vblanks since the last frame started; the handler starts one at 2
+mh_fade_task             = 0x089C70EC # FadeTask*: the fade over the whole screen
+mh_file_system           = 0x089C7504 # FileSys*: holds the "Now Loading" screen's switch
+mh_weapon_tree_smithy_task   = 0x09A9C9B0 # (smithy) its task, each frame
+mh_weapon_tree_list          = 0x09A9D3A0 # (smithy) fills Create's or Improve's list
+mh_weapon_tree_viewer        = 0x09A80C90 # (smithy) puts the weapon model away
+mh_weapon_tree_choose        = 0x09A9E8F0 # (smithy) X on the list's weapon
+mh_weapon_tree_target        = 0x09AA0188 # (smithy) X on what one improves into
+mh_weapon_tree_sound         = 0x09A76C88 # (town, event) the town's menu sounds: 0 confirm, 1 cursor, 3 back, 7 refuse
+mh_weapon_tree_buttons       = 0x0884FAB0 # (GameSys) the buttons newly pressed, the d-pad repeating
+mh_weapon_tree_class         = 0x0885CD10 # (_, kind, id) a weapon's class, a shard entry's too
+mh_weapon_tree_found         = 0x0885C5C4 # (_, item) 1 once the hunter has found the item
+mh_weapon_tree_rank_open     = 0x088579A0 # (GameSys, 14) whether the smithy makes G rank's
+mh_weapon_tree_item_name     = 0x08851448 # (_, id) names in the menu text
+mh_weapon_tree_blade_name    = 0x08851460
+mh_weapon_tree_gun_name      = 0x0885148C
+mh_weapon_tree_fill          = 0x0882DB20 # (hud, x, y, width, height, r, g, b, alpha)
+mh_weapon_tree_print         = 0x08891B68 # (font, x, y, format, ...) reads the ~C colour and ~B button codes
+mh_weapon_tree_box           = 0x0882F7C4 # (hud, list, title, cursor, alpha, names) a list window
+mh_weapon_tree_item_icon     = 0x0882E504 # (hud, item, x, y, width, height, _, alpha)
+mh_weapon_tree_weapon_icon   = 0x08831460 # (hud, kind, id, x, y, width, height, alpha, dim)
+mh_weapon_tree_title_bar     = 0x088311F0 # (hud, x, y, width, height, alpha)
+mh_weapon_tree_frame         = 0x0882DEE4 # (hud, x, y, width, height, alpha)
+mh_weapon_tree_zenny         = 0x0883E490 # (hud) the zenny box
+mh_weapon_tree_pages         = 0x08837D7C # (hud, x, y, page, pages) "1/11"
+mh_weapon_tree_gauge         = 0x088218F4 # (hud, hunter, piece, x, y) the sharpness gauge, with the hunter's skills
+mh_weapon_tree_slots         = 0x0882323C # (hud, piece, x, y, plain)
+mh_weapon_tree_rarity_colour = 0x088305E4 # (_, rarity - 1) its text colour
+mh_weapon_tree_card          = 0x088302BC # (hud, piece, x, y, page, other, size) the Info window
+mh_weapon_tree_card_pages    = 0x0883062C # (hud, piece) how many pages it has
+mh_weapon_tree_material      = 0x088380DC # (hud, x, y, item, amount) a material's line, with what the hunter has
+mh_weapon_tree_keep          = 0x08822104 # (hud, hunter) keeps the hunter's equipment while a weapon is tried
+mh_weapon_tree_hold          = 0x08822284 # (hud, hunter, piece)
+mh_weapon_tree_restore       = 0x08822198 # (hud, hunter)
+mh_weapon_tree_read          = 0x088239CC # (hud, hunter, piece, &element, &element code, &defence)
+mh_weapon_tree_scale         = 0x088DD088 # (hunter, flag, value) a dual-element weapon's value with their skills
+mh_weapon_tree_keen          = 0x08823214 # (hud, hunter) whether what they hold has an affinity to show
+mh_weapon_tree_special       = 0x088DCCE0 # (hunter, 8) the affinity, with their skills
+mh_weapon_tree_duals         = 0x08976C54 # 15 x 10 bytes: weapon id, then two of u16 flag, u16 value
+
+# What differs between releases besides the addresses (2026-12-19).
+mh_confirm_button = 0x2000 # the pad button that confirms in the menus, Cross (0x4000) or Circle (0x2000); the other one cancels
+mh_loading_screen_on = 0x2920C # offset in FileSys of the u8 set while the "Now Loading" screen is drawn
+mh_task_overlay_code = 0x09A5A780 # in the code of whichever task overlay is loaded (the village, a quest, the Training School)
+
 [offsets]
 system_active_overlays  = 0x00F7A3C0 # u16[6] inside System, active DATA.BIN file id per group (0xFFFF = none)
 
@@ -198,3 +286,30 @@ mh_camera_aspect_reset = "executable 0x08813984 call" # a camera is set up again
 # The camera's update makes its culling planes (camera + 3408..3471, in view space) right before this: the
 # game draws a character or a prop only inside them (found 2026-11-12, an NPC vanishing at the edges in 32:9).
 mh_camera_aspect_culling = "executable 0x08815424 call" # the culling planes are made (s0 is the camera)
+
+# Found on 2026-12-19 by aligning the European code with the code in FUComplete, whose code has the Japanese layout: the 48 instructions around each
+# place are the same but for the addresses they hold, and every reference to a data address agrees.
+mh_pad_updated = "executable 0x0888FA68 call"
+mh_box_menu_buttons = "lobby_task.ovl 0x09AD7CAC call"
+mh_box_guide_frame  = "lobby_task.ovl 0x09AE14E0 call"
+mh_box_guide_lines  = "lobby_task.ovl 0x09AE1634 call"
+mh_box_menu_drawn   = "lobby_task.ovl 0x09AE14BC call"
+mh_weapon_tree_smithy    = "lobby_task.ovl 0x09A75E0C call"
+mh_weapon_tree_draw      = "lobby_task.ovl 0x09A9D358 call"
+mh_weapon_tree_draw_over = "lobby_task.ovl 0x09A9D364 call"
+mh_hall_box_change_equipment_gate = "lobby_task.ovl 0x09AD7CC8 immediate 99" # the hall's refused entry (3) is no entry
+mh_equip_swap_unload_slot_a       = "lobby_task.ovl 0x09A78ED8 immediate 4"  # PlayerManager::unloadPlayerParts(slot)
+mh_equip_swap_unload_slot_b       = "lobby_task.ovl 0x09A7905C immediate 4"
+mh_equip_swap_model_slot          = "lobby_task.ovl 0x09A790D4 immediate 4"  # PlayerManager::acquirePlayerModel(slot)
+mh_equip_swap_release_weapon_a    = "lobby_task.ovl 0x09A791B4 immediate 4"  # PlayerManager::releasePlayerWeapon(slot)
+mh_equip_swap_release_weapon_b    = "lobby_task.ovl 0x09A79224 immediate 4"
+mh_equip_swap_weapon_slot         = "lobby_task.ovl 0x09A79258 immediate 4"  # ObjManager::acquirePlayerWeapon(slot)
+mh_equip_swap_copy_source         = "lobby_task.ovl 0x09A792CC immediate 4"  # ObjManager slot copy (to 0, from slot)
+mh_equip_swap_release_slot        = "lobby_task.ovl 0x09A79310 immediate 4"  # PlayerManager::releasePlayer(slot)
+mh_lobby_model_memory_set   = "lobby_task.ovl 0x09A67A64 call" # ObjManager::setFixMemoryMap has given slots 0-3 memory
+mh_model_slots_copy         = "executable 0x08867050 call"     # ObjManager slot copy entry (a1 to, a2 from, a3 mode)
+mh_hall_seat_update         = "lobby_task.ovl 0x09AA703C call" # a hunter seated at a hall table, each frame (s1 the Player)
+mh_hall_guide_stand_up      = "executable 0x08836CA0 call"     # the action guide has printed Stand Up (s3 the Player, s4 the cockpit)
+mh_hall_guide_done          = "executable 0x088375CC call"     # the action guide is drawn (s2 its frame's width)
+mh_hall_seat_buttons        = "lobby_task.ovl 0x09AA7078 call" # the local hunter seated: a0 its pressed buttons (Square stands up)
+mh_lobby_peers_update       = "lobby_task.ovl 0x09A69058 call" # each frame in the hall: a0 the lobby, its slot MACs at +0x50 + slot * 8
