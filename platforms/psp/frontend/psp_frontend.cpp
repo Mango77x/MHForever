@@ -200,6 +200,12 @@ struct Frontend::Impl {
     bool songs_offered{}; // offer_songs: the Game tab turns them on and off
     bool songs_on{true};  // and they are on
     std::vector<Frontend::GameOption> game_options; // add_game_option: the Game tab's options of the game
+    std::vector<Frontend::GameSection> game_sections; // add_game_section: sections the game fills
+    std::string section_requested;  // open_game_section: the menu opens on it at the next poll
+    bool section_refresh{};         // refresh_game_section: build the menu again at the next poll
+    int section_typing_id{};        // the menu id of the section's Text row being typed into (0: none)
+    std::string section_typed;      // what has been typed there
+    bool section_keyboard{};        // its on-screen keyboard is up (controller)
     std::function<bool()> mouse_look;               // set_mouse_look
     bool hud_size_changed{}; // the Video tab changed the HUD's size: the controls file keeps it
     bool widescreen_known{}; // widescreen came from the launcher or the Video tab changed it: the controls file keeps it
@@ -552,6 +558,9 @@ void Frontend::offer_songs(bool on, overlay::SongSpot spot) {
 }
 
 void Frontend::add_game_option(GameOption option) { impl_->game_options.push_back(std::move(option)); }
+void Frontend::add_game_section(GameSection section) { impl_->game_sections.push_back(std::move(section)); }
+void Frontend::open_game_section(const std::string &name) { impl_->section_requested = name; }
+void Frontend::refresh_game_section() { impl_->section_refresh = true; }
 
 void Frontend::set_mouse_look(std::function<bool()> wanted) { impl_->mouse_look = std::move(wanted); }
 
@@ -970,6 +979,8 @@ void menu_heading(overlay::MenuView &v, const Frontend::Impl &impl) {
     const std::size_t dash = impl.title.find(" - ");
     v.subtitle = dash == std::string::npos ? std::string() : impl.title.substr(dash + 3);
     if (impl.capture_id != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
+    else if (impl.section_keyboard) v.hint = "A types  |  B stops typing  |  Done keeps the name";
+    else if (impl.section_typing_id != 0) v.hint = "Type the name  |  Enter keeps it  |  Esc stops typing";
     else if (impl.code_keyboard) v.hint = "A types  |  B closes the keyboard  |  Join when the code is complete";
     else if (impl.code_typing) v.hint = "Type the code  |  Enter joins  |  Esc stops typing";
     else if (impl.menu_pad_used) v.hint = "A choose  |  B back  |  LB RB sections";
@@ -1103,6 +1114,35 @@ overlay::MenuTab menu_online(const Frontend::Impl &impl) {
         server.options.push_back(impl.server);
     }
     tab.items.push_back(server);
+    return tab;
+}
+
+// The sections the game fills (add_game_section): their rows' ids are moved to kSectionBase + 1000 * section + id, and
+// the Text row being typed into shows what is typed so far (with its on-screen keyboard for a controller).
+constexpr int kSectionBase = 6000, kSectionIds = 1000;
+constexpr std::string_view kNameKeys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+";
+constexpr int kNameSpace = static_cast<int>(kNameKeys.size()), kNameDelete = kNameSpace + 1, kNameDone = kNameDelete + 1;
+
+std::optional<overlay::MenuTab> menu_game_section(const Frontend::Impl &impl, std::size_t index) {
+    const Frontend::GameSection &section = impl.game_sections[index];
+    if (section.shown && !section.shown()) return std::nullopt;
+    overlay::MenuTab tab{section.name, section.rows ? section.rows() : std::vector<overlay::MenuItem>{}, section.subtitle};
+    for (overlay::MenuItem &row : tab.items) {
+        if (row.kind == overlay::MenuItem::Kind::Heading || row.kind == overlay::MenuItem::Kind::Info) continue;
+        row.id = kSectionBase + kSectionIds * static_cast<int>(index) + std::clamp(row.id, 0, kSectionIds - 1);
+        if (row.kind != overlay::MenuItem::Kind::Text) continue;
+        const bool typing = row.id == impl.section_typing_id;
+        row.value = typing ? 1 : 0;
+        if (typing) row.text = impl.section_typed;
+        if (row.placeholder.empty()) row.placeholder = impl.menu_pad_used ? "Press A to type a name" : "Select to type a name";
+        if (typing && impl.section_keyboard) {
+            for (const char c : kNameKeys) row.keys.emplace_back(1, c);
+            row.keys.emplace_back("Space");
+            row.keys.emplace_back("Delete");
+            row.keys.emplace_back("Done");
+            row.key_columns = 10;
+        }
+    }
     return tab;
 }
 
@@ -1290,6 +1330,9 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     controls.items.push_back(menu_item(Kind::Button, kRestorePad, "Restore controller defaults"));
     v.tabs = {game, audio, video, controls};
     if (impl.online) v.tabs.push_back(menu_online(impl));
+    for (std::size_t i = 0; i < impl.game_sections.size(); ++i) {
+        if (auto tab = menu_game_section(impl, i)) v.tabs.push_back(std::move(*tab));
+    }
     return v;
 }
 
@@ -1359,6 +1402,15 @@ void apply_volumes(Frontend::Impl &impl, Runtime &rt) {
 
 // Shows the menu's main view again.
 void show_main(Frontend::Impl &impl) { impl.menu.set(menu_main(impl)); }
+
+// Shows a section of the game's, its first row selected: the menu keeps the section of the view it had by name, so a
+// view of that section alone goes first.
+void show_section(Frontend::Impl &impl, const std::string &name) {
+    overlay::MenuView only;
+    only.tabs = {overlay::MenuTab{name, {}, ""}};
+    impl.menu.set(std::move(only));
+    impl.menu.set(menu_main(impl));
+}
 
 // Builds the view shown again (its hints follow the keyboard or the controller).
 void refresh_menu(Frontend::Impl &impl) {
@@ -1546,8 +1598,96 @@ void handle_capture(Frontend::Impl &impl) {
     }
 }
 
+// A section's row from its menu id: the section and the game's own id, std::nullopt for any other row.
+std::optional<std::pair<std::size_t, int>> section_row(const Frontend::Impl &impl, int id) {
+    if (id < kSectionBase) return std::nullopt;
+    const auto index = static_cast<std::size_t>((id - kSectionBase) / kSectionIds);
+    if (index >= impl.game_sections.size()) return std::nullopt;
+    return std::pair{index, (id - kSectionBase) % kSectionIds};
+}
+
+void stop_section_typing(Frontend::Impl &impl) {
+    impl.section_typing_id = 0;
+    impl.section_keyboard = false;
+    impl.section_typed.clear();
+    impl.host.set_text_input(false);
+}
+
+// Typing into a section's Text row starts with what it shows (the name it has).
+void start_section_typing(Frontend::Impl &impl, int id, bool keyboard) {
+    const auto &rows = impl.menu.view().items();
+    const auto row = std::find_if(rows.begin(), rows.end(), [&](const overlay::MenuItem &m) { return m.id == id; });
+    impl.section_typing_id = id;
+    impl.section_keyboard = keyboard;
+    impl.section_typed = row != rows.end() ? row->text : std::string();
+    impl.host.set_text_input(true);
+}
+
+// The player confirmed what they typed: the game gets it, and the menu shows what the game made of it.
+void finish_section_typing(Frontend::Impl &impl) {
+    const auto row = section_row(impl, impl.section_typing_id);
+    const std::string text = impl.section_typed;
+    stop_section_typing(impl);
+    if (row && impl.game_sections[row->first].typed) impl.game_sections[row->first].typed(row->second, text);
+}
+
+void type_section_char(Frontend::Impl &impl, char c) {
+    const auto row = section_row(impl, impl.section_typing_id);
+    const std::size_t limit = row ? impl.game_sections[row->first].max_text : 24;
+    if (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7E || impl.section_typed.size() >= limit) return;
+    impl.section_typed.push_back(c);
+}
+
+// The section on show, when it is one of the game's.
+Frontend::GameSection *shown_section(Frontend::Impl &impl) {
+    const overlay::MenuView &v = impl.menu.view();
+    if (v.tab < 0 || v.tab >= static_cast<int>(v.tabs.size())) return nullptr;
+    for (Frontend::GameSection &section : impl.game_sections) {
+        if (section.name == v.tabs[static_cast<std::size_t>(v.tab)].name) return &section;
+    }
+    return nullptr;
+}
+
 // What the menu reported (a key, a click, a drag). False once the menu should close.
 bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &e) {
+    if (e.kind != overlay::Menu::Event::Kind::Back && e.kind != overlay::Menu::Event::Kind::None) {
+        if (const auto row = section_row(impl, e.id)) {
+            Frontend::GameSection &section = impl.game_sections[row->first];
+            const auto &rows = impl.menu.view().items();
+            const auto item = std::find_if(rows.begin(), rows.end(), [&](const overlay::MenuItem &m) { return m.id == e.id; });
+            const bool text_row = item != rows.end() && item->kind == overlay::MenuItem::Kind::Text;
+            if (e.kind == overlay::Menu::Event::Kind::Key) {
+                if (e.value == kNameDone) finish_section_typing(impl);
+                else if (e.value == kNameDelete) {
+                    if (!impl.section_typed.empty()) impl.section_typed.pop_back();
+                } else if (e.value == kNameSpace) type_section_char(impl, ' ');
+                else if (e.value >= 0 && e.value < kNameSpace) type_section_char(impl, kNameKeys[static_cast<std::size_t>(e.value)]);
+            } else if (e.kind == overlay::Menu::Event::Kind::Activated && text_row && e.action < 0) {
+                if (impl.section_typing_id == e.id) finish_section_typing(impl);
+                else start_section_typing(impl, e.id, impl.menu_pad_used && !impl.menu.view().pointer);
+            } else if (e.kind == overlay::Menu::Event::Kind::Activated && text_row && impl.section_typing_id == e.id) {
+                finish_section_typing(impl); // its action (Save) confirms what is typed
+            } else if (e.kind == overlay::Menu::Event::Kind::Activated) {
+                if (impl.section_typing_id != 0) stop_section_typing(impl);
+                if (section.activated) section.activated(row->second, e.action);
+            } else if (e.kind == overlay::Menu::Event::Kind::Changed) {
+                if (section.changed) section.changed(row->second, e.value);
+            }
+            refresh_menu(impl);
+            return true;
+        }
+    }
+    if (e.kind == overlay::Menu::Event::Kind::Back) {
+        if (impl.section_typing_id != 0) {
+            stop_section_typing(impl);
+            refresh_menu(impl);
+            return true;
+        }
+        if (Frontend::GameSection *section = shown_section(impl); section && section->back && section->back()) {
+            refresh_menu(impl);
+            return true;
+        }
+    }
     switch (e.kind) {
     case overlay::Menu::Event::Kind::Back:
         if (impl.code_typing || impl.code_keyboard) {
@@ -1873,6 +2013,9 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.server = rt.adhoc_server();
     impl.code_keyboard = false;
     impl.code_typing = false;
+    impl.section_typing_id = 0;
+    impl.section_keyboard = false;
+    impl.section_refresh = false;
     if (impl.online) {
         impl.room = rt.adhoc_room();
         if (!impl.room.empty()) impl.last_room = impl.room;
@@ -1885,6 +2028,8 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.hall_looked = {};
     if (impl.online) look_at_hall(impl, rt);
     impl.menu.set(menu_main(impl));
+    if (!impl.section_requested.empty()) show_section(impl, impl.section_requested);
+    impl.section_requested.clear();
     impl.menu_open = true;
     {
         std::lock_guard lock(impl.overlay.mutex);
@@ -1912,6 +2057,8 @@ void close_menu(Frontend::Impl &impl) {
     impl.host.set_text_input(false);
     impl.code_typing = false;
     impl.code_keyboard = false;
+    impl.section_typing_id = 0;
+    impl.section_keyboard = false;
     impl.capture_id = 0;
     impl.host.set_capture(false);
     impl.game_hint_input_latched = impl.host.input().east;
@@ -2022,6 +2169,14 @@ void step_song_placing(Frontend::Impl &impl) {
 bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     using Key = overlay::Menu::Key;
     bool open = true;
+    if (!impl.section_requested.empty()) { // the game asks for one of its sections while the menu is up
+        show_section(impl, impl.section_requested);
+        impl.section_requested.clear();
+    }
+    if (impl.section_refresh) {
+        impl.section_refresh = false;
+        refresh_menu(impl);
+    }
     const bool friends_changed = look_at_friends(impl);
     const bool hall_changed = impl.online && look_at_hall(impl, rt);
     if ((friends_changed || hall_changed) && impl.capture_id == 0) refresh_menu(impl); // who is online and in the hall, as it changes
@@ -2031,6 +2186,22 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     for (const auto &k : impl.host.take_key_events()) {
         if (capturing) continue;
         using K = host::KeyEvent::Kind;
+        if (impl.section_typing_id != 0) { // typing into a section's Text row: Enter keeps it, Esc stops
+            if (k.kind == K::Text) {
+                for (const char c : k.text) type_section_char(impl, c);
+                typed = true;
+            } else if (k.kind == K::Backspace) {
+                if (!impl.section_typed.empty()) impl.section_typed.pop_back();
+                typed = true;
+            } else if (k.kind == K::Enter) {
+                finish_section_typing(impl);
+                typed = true;
+            } else if (k.kind == K::Escape) {
+                stop_section_typing(impl);
+                typed = true;
+            }
+            continue;
+        }
         if (impl.code_typing || impl.code_keyboard) { // typing a room code: the keyboard writes, Enter joins, Esc stops
             if (k.kind == K::Text) {
                 for (const char raw : k.text) {
@@ -2367,6 +2538,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 watch_friends(*impl, *runtime);
                 show_songs(*impl, *runtime);
                 if (pad.guide && !impl->guide_down) impl->menu_requested = true;
+                if (!impl->section_requested.empty()) impl->menu_requested = true; // a game's hook opens one of its sections
                 impl->guide_down = pad.guide;
                 if (impl->menu_requested && current_dialog(*runtime).kind == DialogView::Kind::None) {
                     set_controller_state(*runtime, idle); // nothing stays pressed while the menu is up

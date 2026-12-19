@@ -4,6 +4,7 @@
 // mixed audio. Used by the game executables and the homebrew runner when a window is wanted.
 
 #include "mhf/psp/runtime.hpp"
+#include "overlay/menu.hpp"
 #include "overlay/song_panel.hpp"
 #include "texture_filter.hpp"
 
@@ -100,6 +101,25 @@ public:
         std::function<void(int)> changed; // runs on the game's thread when the player changes it
     };
     void add_game_option(GameOption option);
+    // A section of the in-game menu that the game fills (a game's item sets): its rows are built again each time the
+    // menu is shown or refreshed, and what the player does with them goes back to the game. Everything runs on the
+    // game's thread. Row ids are the section's own (0..999); a Text row's typing (the keyboard, or an on-screen keyboard
+    // with a controller) is the frontend's, which hands the game the text once the player confirms it.
+    struct GameSection {
+        std::string name, subtitle;
+        std::function<bool()> shown;                               // the section is in the menu while this says so
+        std::function<std::vector<overlay::MenuItem>()> rows;
+        std::function<void(int id, int action)> activated;         // a button (action -1) or one of a row's actions
+        std::function<void(int id, int value)> changed;            // a Choice, a Toggle or a Slider
+        std::function<void(int id, const std::string &text)> typed; // a Text row's text, confirmed
+        std::function<bool()> back;                                // Back pressed in the section: true if it used it
+        std::size_t max_text = 24;                                 // characters a Text row takes
+    };
+    void add_game_section(GameSection section);
+    // Opens the in-game menu on the section of that name at the next poll (a game's hook asks for it), or builds it
+    // again while the menu is up (the game changed what it shows).
+    void open_game_section(const std::string &name);
+    void refresh_game_section();
     // The hunting horn's songs (overlay/song_panel.hpp), from the `extra` poll: shown at their place while the game draws
     // its quest HUD and no menu, system dialog or notice is up; std::nullopt (no horn, not in a quest) hides them. Only
     // the OpenGL renderer finds the quest HUD, so the software renderer never shows them.

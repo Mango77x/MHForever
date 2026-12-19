@@ -75,6 +75,12 @@ mh_guide_button = 0x08838E0C # (cockpit, x, y, button sprite, alpha, ?) a guide 
 mh_box_menu_texts_hall = 0x09B05068 # the same in the hall, where Change Equipment's text (entry 3) is the greyed one
 mh_stage_gathering_nodes = 0x08869570 # (StageManager*, stage id) -> static nodes, stride24, x=-1 sentinel
 mh_inventory_slot = 0x08856884 # (GameSys*, slot 0..24) -> {u16 item, u16 count}
+# Item sets and equipment set pages (--loadouts; found 2026-12-18 by disassembly, the item code checked against the
+# decompilation's ItemManager).
+mh_item_box_size     = 0x08850EC4 # (GameSys*) the Item Box's open slots: 100 per page the hunter has
+mh_menu_sprite_draw  = 0x0882A9DC # (cockpit, x, y, sprite) a sprite of the game's menus (START 0x39, SELECT 0x3A)
+mh_box_guide_frames  = 0x09B0AFC0 # lobby_task: the item box guide's frames, 10 bytes each (x, y, width, height, style)
+mh_box_guide_format  = 0x09B0AE20 # lobby_task: "%s", the box guide's lines
 
 mh_language_screen_stage = 0x08B21704 # u32, boot scene counter: 7 while the language screen waits (docs/06-mhfu-module.md §8)
 mh_overlay_region_bases = 0x089CBA70 # u32[6], region base address per group
@@ -248,6 +254,13 @@ mh_smithy_decoration_requires_blocks_paging  = "lobby_task.ovl 0x09AA7BDC immedi
 # --smithy-layout: the list is drawn while Info is open, and left/right pages the list instead of Info.
 mh_smithy_list_hidden_with_info              = "lobby_task.ovl 0x09A824D0 never"
 mh_smithy_create_info_takes_left_right       = "lobby_task.ovl 0x09AA2FF4 never"
+
+# --loadouts (found 2026-12-18 by disassembly): the item box's top menu, each frame, after its cursor has moved (s0 the
+# buttons pressed, s2 the box, +0x34 the hall's); its guide before the frame is drawn (s1 the guide: 0 the top menu's)
+# and once the top menu's two lines are drawn (s0 the frame's record).
+mh_box_menu_buttons = "lobby_task.ovl 0x09ADCD14 call"
+mh_box_guide_frame  = "lobby_task.ovl 0x09AE66A8 call"
+mh_box_guide_lines  = "lobby_task.ovl 0x09AE67FC call"
 
 # --hall-change-equipment (found 2026-12-12 with PPSSPP's debugger, docs in mhfu-remake-tools' extended hall research).
 # The village and the hall share lobby_task.ovl's chest. The hall's Small Item Box refuses Change Equipment, and the

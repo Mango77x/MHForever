@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--hall-change-equipment] [--hall-felyne-meal]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--loadouts] [--hall-change-equipment] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
@@ -54,6 +54,7 @@
 #if defined(MHF_HAS_FRONTEND)
 #include "horn_songs.hpp"
 #include "sharpness.hpp"
+#include "loadouts.hpp"
 #include "psp_frontend.hpp"
 #include "shadow_textures.hpp"
 #endif
@@ -1478,6 +1479,37 @@ std::string window_title(const std::filesystem::path &disc_image) {
 
 // --extract-wiki: the game wiki's data from the player's own copy (games/mhfu/wiki, docs/17-wiki.md), written to `out`
 // for the launcher. Runs before anything else starts and exits: no window, no game.
+// The game's menu text in the language its menus use (the PSP's, in the European release): the tables of names the
+// item and equipment sets show. Empty when it cannot be read.
+std::vector<std::vector<std::string>> read_menu_text(const std::filesystem::path &iso_path, const std::string &exe_path, int language) {
+    std::optional<std::uint32_t> file = region::mh_wiki_text_en;
+    if (language == 2 && region::mh_wiki_text_fr) file = region::mh_wiki_text_fr;
+    else if (language == 3 && region::mh_wiki_text_es) file = region::mh_wiki_text_es;
+    else if (language == 4 && region::mh_wiki_text_de) file = region::mh_wiki_text_de;
+    else if (language == 5 && region::mh_wiki_text_it) file = region::mh_wiki_text_it;
+    if (!file) return {};
+    try {
+        std::ifstream in(exe_path, std::ios::binary | std::ios::ate);
+        if (!in || in.tellg() <= 0 || in.tellg() > 64 * 1024 * 1024) return {};
+        std::vector<std::uint8_t> exe(static_cast<std::size_t>(in.tellg()));
+        in.seekg(0);
+        if (!in.read(reinterpret_cast<char *>(exe.data()), static_cast<std::streamsize>(exe.size()))) return {};
+        mhf::psp::IsoImage iso(iso_path);
+        const auto entry = iso.find("/PSP_GAME/USRDIR/DATA.BIN");
+        if (!entry) return {};
+        const auto data = mhf::mhfu::DataBin::open(
+            [&](std::uint64_t offset, std::size_t size) { return iso.read_file(*entry, offset, size); }, entry->size,
+            mhf::mhfu::find_substitution_table_candidates(exe));
+        if (!data || *file >= data->files().size() || data->files()[*file].size > 4u * 1024 * 1024) return {};
+        auto tables = mhf::mhfu::wiki::parse_text(data->read(*file));
+        std::fprintf(stderr, "[loadouts] the menu text: %zu tables\n", tables.size());
+        return tables;
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "[loadouts] the menu text could not be read: %s\n", e.what());
+        return {};
+    }
+}
+
 int extract_wiki(const std::filesystem::path &iso_path, const std::string &exe_path, const std::filesystem::path &out) {
     namespace wiki = mhf::mhfu::wiki;
     wiki::Layout layout;
@@ -1630,6 +1662,7 @@ int main(int argc, char **argv) {
     int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
+    bool loadouts = false; // --loadouts: item sets and equipment set pages from an item box's menu (loadouts.hpp)
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
     bool hall_felyne_meal = false;       // --hall-felyne-meal: Triangle at a hall table opens the Felyne Kitchen's meals
     bool hall_change_equipment = false; // --hall-change-equipment: the hall's Small Item Box offers Change Equipment
@@ -1682,6 +1715,7 @@ int main(int argc, char **argv) {
         else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
+        else if (a == "--loadouts") loadouts = true;                 // enhancement, off by default
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
         else if (a == "--hall-change-equipment") hall_change_equipment = true; // research, off by default
         else if (a == "--hall-felyne-meal") hall_felyne_meal = true;           // research, off by default
@@ -2006,6 +2040,18 @@ int main(int argc, char **argv) {
                 frontend.add_game_option({"sharpnessGauge", "Sharpness gauge",
                                           "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
                                           g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; }});
+            }
+            if (mhf::mhfu::loadouts_mapped()) {
+                // The names the sets show come from the game's menu text in DATA.BIN, read when first needed.
+                const std::filesystem::path iso_path = options.disc_image;
+                const std::string exe_path = exe;
+                const int language = options.system_language;
+                mhf::mhfu::attach_loadouts(runtime, &frontend, options.memstick_root / "MHForever" / "loadouts",
+                    [iso_path, exe_path, language]() { return read_menu_text(iso_path, exe_path, language); }, loadouts);
+                frontend.add_game_option({"loadouts", "Item and equipment sets",
+                                          "SELECT in an item box's menu: item sets for the pouch, names and five pages for the equipment sets.",
+                                          false, loadouts ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { mhf::mhfu::set_loadouts(v != 0); }});
             }
             if (kFastTransitionsMapped) {
                 frontend.add_game_option({"fastTransitions", "Fast transitions",
