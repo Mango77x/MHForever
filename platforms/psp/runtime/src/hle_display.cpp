@@ -98,6 +98,7 @@ void DisplaySetFrameBuf(Runtime &rt, Context &ctx) {
     d.pixel_format = arg(ctx, 2);
     ++d.frames;
     rt.note_frame();
+    rt.run_frame_hook();
     ge_present(rt, d.framebuffer, d.stride, d.pixel_format);
     ret(ctx, 0);
 }

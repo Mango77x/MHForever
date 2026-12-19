@@ -885,6 +885,33 @@ bool MenuRenderer::render_notice(const std::string &title, const std::string &de
     return d.font_ok();
 }
 
+bool MenuRenderer::render_badge_notice(const std::string &eyebrow, const std::string &title, const std::string &detail,
+                                       const std::uint32_t *icon, int icon_size, int width, int height,
+                                       std::vector<std::uint32_t> &pixels) {
+    Impl &d = *impl_;
+    d.begin(pixels, width, height, static_cast<float>(height) / Impl::kH);
+    const bool picture = icon != nullptr && icon_size > 0;
+    const float pic = 28.0f, h = 40.0f, y = 10.0f;
+    const float text_left = picture ? 8.0f + pic + 8.0f : 22.0f;
+    const float text_w = std::max({d.measure(eyebrow, 4.6f), d.measure(title, 6.2f, true), d.measure(detail, 5.0f)});
+    const float w = std::min(Impl::kW - 40.0f, text_left + text_w + 12.0f);
+    const float x = Impl::kW - w - 10.0f; // the top right corner
+    const float fit_w = w - text_left - 8.0f;
+    d.rrect(x, y + 1.5f, w, h, 7.0f, kBlack, 0.35f); // a soft shadow
+    d.rrect(x, y, w, h, 7.0f, kPanel, 0.94f);
+    d.rrect(x, y, w, h, 7.0f, kAccent, 0.7f, 0.6f);
+    if (picture) {
+        d.image(x + 8.0f, y + (h - pic) * 0.5f, pic, icon, icon_size);
+    } else {
+        d.rrect(x + 9.0f, y + 16.5f, 7.0f, 7.0f, 3.5f, kGreen, 1.0f);
+    }
+    d.text(x + text_left, y + 11.5f, d.fit(eyebrow, 4.6f, fit_w), 4.6f, kWarm, 0.95f);
+    d.text(x + text_left, y + 22.5f, d.fit(title, 6.2f, fit_w), 6.2f, kText, 1.0f, true);
+    d.text(x + text_left, y + 32.5f, d.fit(detail, 5.0f, fit_w), 5.0f, kSoft, 1.0f);
+    d.end();
+    return d.font_ok();
+}
+
 namespace {
 
 // The song panel's look, in the style of the game's hunting horn books: a dark see-through page in an orange notched

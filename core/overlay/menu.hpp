@@ -180,6 +180,10 @@ public:
     // under it, the rest transparent (a friend came into the player's room, for instance).
     bool render_notice(const std::string &title, const std::string &detail, int width, int height,
                        std::vector<std::uint32_t> &pixels);
+    // The same card, taller, with a small line above the title and a square picture on its left (`icon`, `icon_size` x
+    // `icon_size` premultiplied RGBA; none: a dot): an achievement unlocked, for instance.
+    bool render_badge_notice(const std::string &eyebrow, const std::string &title, const std::string &detail,
+                             const std::uint32_t *icon, int icon_size, int width, int height, std::vector<std::uint32_t> &pixels);
 
     // The hunting horn's songs (song_panel.hpp) at `width` x `height` pixels: a card placed so that the point
     // (`align_x`, `align_y`) of it (0 left or top, 1 right or bottom) is at logical (`x`, `y`), the rest transparent. The

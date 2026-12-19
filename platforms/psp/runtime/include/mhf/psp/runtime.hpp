@@ -177,6 +177,12 @@ public:
     // Host integration without exposing the kernel: a hook polled by the scheduler, the time base, and a way for
     // the host to end the program from that hook.
     void kernel_host_poll(std::function<void()> poll);
+    // Called on the game's thread each time the game presents a frame (sceDisplaySetFrameBuf), as an emulator's flip:
+    // RetroAchievements checks the game's memory there (core/achievements). Set before run().
+    void set_frame_hook(std::function<void()> hook) { frame_hook_ = std::move(hook); }
+    void run_frame_hook() {
+        if (frame_hook_) frame_hook_();
+    }
     [[nodiscard]] std::uint64_t now_us() const;
     // Makes the PSP's clock lose `us` microseconds of real time, so that a pause of the host (a menu over the paused
     // game) is not seen by the program as a long stall.
@@ -225,6 +231,7 @@ private:
     std::thread ticker_;                 // raises abi::interrupt_pending every few milliseconds
     std::atomic<bool> ticker_stop_{false};
     std::atomic<std::uint64_t> frames_{0};
+    std::function<void()> frame_hook_;
     std::atomic<std::uint64_t> imports_{0};
     std::atomic<const char *> last_import_{nullptr};
     std::vector<FunctionEntry> functions_; // sorted by address (main modules)

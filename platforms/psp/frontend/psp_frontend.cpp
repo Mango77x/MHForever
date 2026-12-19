@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <deque>
 #include <cstdio>
 #include <cstdlib>
 
@@ -180,8 +181,12 @@ struct Frontend::Impl {
     // line, or an empty title to take it down; shown for a few seconds while no menu or system dialog is up.
     struct Notice {
         std::string title, detail;
+        std::string eyebrow;             // with an eyebrow or a picture: the taller card (render_badge_notice)
+        int icon_size = 0;
+        std::vector<std::uint32_t> icon;
     };
     std::optional<Notice> notice_pending;
+    std::deque<Notice> notice_queue; // post_notice(): notices waiting their turn (dialog_mutex)
     std::chrono::steady_clock::time_point notice_until{};
     bool notice_shown{};
     std::vector<std::string> in_my_room; // the keys of the friends playing in the player's room, last time looked
@@ -251,7 +256,13 @@ struct Frontend::Impl {
                     std::vector<std::uint32_t> pixels;
                     if (!notice.title.empty()) {
                         if (!menu_renderer) menu_renderer = std::make_unique<overlay::MenuRenderer>(font_directory);
-                        menu_renderer->render_notice(notice.title, notice.detail, width, height, pixels);
+                        if (!notice.eyebrow.empty() || notice.icon_size > 0) {
+                            menu_renderer->render_badge_notice(notice.eyebrow, notice.title, notice.detail,
+                                                               notice.icon_size > 0 ? notice.icon.data() : nullptr,
+                                                               notice.icon_size, width, height, pixels);
+                        } else {
+                            menu_renderer->render_notice(notice.title, notice.detail, width, height, pixels);
+                        }
                     }
                     std::lock_guard overlay_lock(overlay.mutex);
                     // A menu or a dialog that came meanwhile keeps the screen, and taking the notice down leaves
@@ -578,6 +589,20 @@ void Frontend::set_friends_files(const std::string &friends, const std::string &
     impl_->friend_actions_file = std::filesystem::path(actions);
 }
 
+void Frontend::post_notice(OverlayNotice notice) {
+    Impl::Notice n;
+    n.eyebrow = std::move(notice.eyebrow);
+    n.title = std::move(notice.title);
+    n.detail = std::move(notice.detail);
+    if (notice.icon_size > 0 && notice.icon.size() == static_cast<std::size_t>(notice.icon_size) * static_cast<std::size_t>(notice.icon_size)) {
+        n.icon_size = notice.icon_size;
+        n.icon = std::move(notice.icon);
+    }
+    if (n.title.empty()) return;
+    std::lock_guard lock(impl_->dialog_mutex);
+    if (impl_->notice_queue.size() < 16) impl_->notice_queue.push_back(std::move(n)); // a flood keeps the first ones
+}
+
 template <typename KeyBindings, typename PadBindings>
 void Frontend::set_bindings(const KeyBindings &keys, const PadBindings &pad) {
     impl_->keys = keys;
@@ -715,6 +740,28 @@ void watch_friends(Frontend::Impl &impl, Runtime &rt) {
     }
     impl.notice_shown = true;
     impl.notice_until = now + std::chrono::seconds(5);
+    if (!impl.dialog_thread.joinable()) {
+        impl.font_directory = rt.options().font_directory;
+        impl.dialog_thread = std::thread([&impl] { impl.dialog_worker(); });
+    }
+    std::lock_guard lock(impl.dialog_mutex);
+    impl.notice_pending = std::move(notice);
+    impl.dialog_cv.notify_one();
+}
+
+// While the game runs (no menu): the next notice posted with post_notice(), once the one shown (a friend's, or the one
+// before) is down. watch_friends() takes each down when its time is up.
+void show_posted_notices(Frontend::Impl &impl, Runtime &rt) {
+    if (impl.notice_shown || impl.gpu_state != 1 || impl.dialog_visible) return;
+    Frontend::Impl::Notice notice;
+    {
+        std::lock_guard lock(impl.dialog_mutex);
+        if (impl.notice_queue.empty()) return;
+        notice = std::move(impl.notice_queue.front());
+        impl.notice_queue.pop_front();
+    }
+    impl.notice_shown = true;
+    impl.notice_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     if (!impl.dialog_thread.joinable()) {
         impl.font_directory = rt.options().font_directory;
         impl.dialog_thread = std::thread([&impl] { impl.dialog_worker(); });
@@ -2365,6 +2412,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 set_controller_state(*runtime, state);
                 update_dialogs(*impl, *runtime);
                 watch_friends(*impl, *runtime);
+                show_posted_notices(*impl, *runtime);
                 show_songs(*impl, *runtime);
                 if (pad.guide && !impl->guide_down) impl->menu_requested = true;
                 impl->guide_down = pad.guide;

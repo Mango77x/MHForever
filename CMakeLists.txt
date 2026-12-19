@@ -72,6 +72,7 @@ add_subdirectory(third_party/xxhash)
 add_subdirectory(third_party/cityhash)
 add_subdirectory(third_party/smaa)
 add_subdirectory(third_party/pokke_save_crypto)
+add_subdirectory(third_party/rcheevos)
 # FFmpeg decodes the movies (H.264 + ATRAC3/ATRAC3+) and the game's music; by default it is built with the project
 # (cmake/ffmpeg.cmake, docs/02-architecture.md section 9).
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ffmpeg.cmake)

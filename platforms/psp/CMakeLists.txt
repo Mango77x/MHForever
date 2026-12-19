@@ -99,6 +99,11 @@ if(MHF_WITH_SDL)
     mhf_target_warnings(mhf_psp_frontend)
 endif()
 
+# RetroAchievements for PSP games (docs/21-retroachievements.md): the PSP's memory and disc hash for core/achievements.
+add_library(mhf_psp_achievements STATIC runtime/src/achievements.cpp)
+target_link_libraries(mhf_psp_achievements PUBLIC mhf_psp_runtime mhf_achievements PRIVATE mhf_psp_tools mhf_core)
+mhf_target_warnings(mhf_psp_achievements)
+
 add_library(mhf_psp INTERFACE)
 target_link_libraries(mhf_psp INTERFACE psprecomp_core mhf_core mhf_psp_tools mhf_psp_runtime)
 

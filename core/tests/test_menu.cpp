@@ -417,6 +417,21 @@ int main() {
         MHF_CHECK((notice[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);    // the card
         MHF_CHECK(notice[static_cast<std::size_t>(400 * 960 + 480)] == 0u && notice[0] == 0u); // the game shows through
     }
+    // An achievement's notice: the taller card with its badge on the left (here a red square), the rest clear.
+    {
+        std::vector<std::uint32_t> notice;
+        const std::vector<std::uint32_t> badge(16 * 16, 0xFF0000FFu); // opaque red, R in the low byte
+        MHF_CHECK(renderer.render_badge_notice("Achievement unlocked \xC2\xB7 10 points", "First Hunt", "Hunt your first monster.",
+                                               badge.data(), 16, 960, 544, notice));
+        MHF_CHECK(notice.size() == 960u * 544u);
+        MHF_CHECK((notice[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0); // the card
+        MHF_CHECK(std::any_of(notice.begin(), notice.end(), [](std::uint32_t p) { return p == 0xFF0000FFu; })); // the badge
+        MHF_CHECK(notice[static_cast<std::size_t>(400 * 960 + 480)] == 0u && notice[0] == 0u);
+        std::vector<std::uint32_t> plain;
+        MHF_CHECK(renderer.render_badge_notice("RetroAchievements", "No achievements for this copy", "Not recognised.", nullptr, 0,
+                                               960, 544, plain));
+        MHF_CHECK((plain[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);
+    }
     // The hunting horn's songs: a card at its anchor (here its bottom left corner), the rest of the picture clear.
     {
         SongPanel songs;
