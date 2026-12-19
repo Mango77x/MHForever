@@ -202,7 +202,7 @@ showing anyone's IP address to friends. Details: `14-rooms-and-friends.md` §4.
 ### 4.4b The hall's chat
 `--hall-chat` (launcher setting `hallChat`, the Game tab's "Hall chat", off by default; Freedom Unite) uses the ad hoc
 servers' own chat message (opcode 7 of the control protocol, which PPSSPP's chat uses too): the server passes it to
-everyone else in the group, so to the whole hall, an extended one included, and to nobody outside it or its private room.
+everyone else in the group, so to the whole hall, and to nobody outside it or its private room.
 The game takes no part in it.
 - **Writing:** the T key (by its place on the keyboard, unless the player bound it to a button) opens a text field over
   the game; Enter sends, Esc cancels. The game runs on without input, and what closed the field is kept from it until

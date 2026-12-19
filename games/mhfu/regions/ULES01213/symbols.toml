@@ -320,7 +320,7 @@ mh_weapon_tree_smithy    = "lobby_task.ovl 0x09A7AB84 call"
 mh_weapon_tree_draw      = "lobby_task.ovl 0x09AA23C0 call"
 mh_weapon_tree_draw_over = "lobby_task.ovl 0x09AA23CC call"
 
-# --hall-change-equipment (found 2026-12-12 with PPSSPP's debugger, docs in mhfu-remake-tools' extended hall research).
+# --hall-change-equipment (found 2026-12-12 with PPSSPP's debugger).
 # The village and the hall share lobby_task.ovl's chest. The hall's Small Item Box refuses Change Equipment, and the
 # swap that the home chest runs loads the new pieces into model slot 1 before moving them to the player (slot 0). In an
 # online hall slot 1 holds another hunter, so the swap here uses slot 4 instead, which the hook below gives memory.
