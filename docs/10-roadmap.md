@@ -158,6 +158,9 @@ Done too: a fast supply box, the box takes the next button 2 frames after a take
 launcher setting; `06-mhfu-module.md` §9).
 Done too: a sharpness gauge, how much of the current sharpness colour is left darkened on the game's own blade, in
 steps of 5 % (`--sharpness-gauge`, launcher setting; `06-mhfu-module.md` §9). EU only so far.
+Prototype: item and equipment sets (`--loadouts`, launcher setting): SELECT in an item box's menu, 40 named item sets
+that fill the pouch from the Item Box, and names and five pages of 20 for the game's own equipment sets
+(`06-mhfu-module.md` §9, "Item sets and equipment set pages"). EU only so far.
 Done too: the smithy's lists scroll with the materials (R) or Info panel open, the panel following the highlighted item
 (`--smithy-browse`, launcher setting; the first instruction patches, `04-recompiler.md` §6; `06-mhfu-module.md` §9).
 Done too: an improved smithy layout, Info on the left with the list and its materials on the right while Info is open

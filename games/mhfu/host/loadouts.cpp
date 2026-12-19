@@ -51,8 +51,10 @@ constexpr bool kMapped = region::mh_game_sys && region::mh_wiki_items && region:
 constexpr std::size_t kItemNames = 1, kBladeNames = 3, kGunNames = 5;
 constexpr std::array<std::size_t, 5> kArmorNames = {15, 7, 9, 11, 13}; // by kind: legs, head, chest, arms, waist
 constexpr std::array<const char *, 7> kKindNames = {"Legs", "Head", "Chest", "Arms", "Waist", "Weapon", "Weapon"};
-// The registration's parts: the weapon, then head, chest, arms, waist, legs (the game's Equipment Set screen order).
-constexpr std::array<const char *, kSetParts> kPartNames = {"Weapon", "Head", "Chest", "Arms", "Waist", "Legs"};
+// The registration's parts: the weapon, then the armor in the game's kind order (legs, head, chest, arms, waist); shown
+// in the order of the game's Equipment Set screen.
+constexpr std::array<const char *, kSetParts> kPartNames = {"Weapon", "Legs", "Head", "Chest", "Arms", "Waist"};
+constexpr std::array<std::size_t, kSetParts> kPartsShown = {0, 2, 3, 4, 5, 1};
 
 struct State {
     std::atomic<bool> on{false};
@@ -498,7 +500,7 @@ std::vector<MenuItem> equip_rows() {
     if (registration_empty(r)) {
         rows.push_back(row(MenuItem::Kind::Info, 0, "Empty. Register a set with Change Equipment > Reg Curr Equip or EditEquipmentSet."));
     } else {
-        for (std::size_t part = 0; part < kSetParts; ++part) {
+        for (const std::size_t part : kPartsShown) {
             const std::uint16_t index = registration_index(r, part);
             std::string line = std::string(kPartNames[part]) + ": " + (index < box.size() ? piece_name(box[index]) : "Nothing");
             if (index < box.size()) {

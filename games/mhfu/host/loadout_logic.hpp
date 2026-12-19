@@ -51,10 +51,11 @@ int item_available(std::uint16_t item, const Pouch &pouch, std::span<const ItemS
 Pouch clean_item_set(const Pouch &pouch, const StackSize &stack);
 
 // An equipment box entry (12 bytes: u8 present, u8 kind, u16 id, u16 upgrades, u16 decorations[3]) and an equipment
-// set registration (32 bytes: u16 weapon index, u16 armor indices[5], u32 colours[5]), as the save holds them.
+// set registration (32 bytes: u16 weapon index, u16 armor indices[5] by kind: legs, head, chest, arms, waist, then u32
+// colours[5]), as the save holds them.
 using EquipmentEntry = std::array<std::uint8_t, 12>;
 using SetRegistration = std::array<std::uint8_t, 32>;
-inline constexpr std::size_t kSetParts = 6;          // the weapon, then head, chest, arms, waist and legs
+inline constexpr std::size_t kSetParts = 6;          // the weapon, then legs, head, chest, arms and waist
 inline constexpr std::uint16_t kNoBoxIndex = 0xFFFF; // a part the set leaves empty
 
 // A set kept outside the game while its page is not the one the game shows: the registration, and the box entry each

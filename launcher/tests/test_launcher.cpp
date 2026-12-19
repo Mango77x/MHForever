@@ -268,6 +268,15 @@ int main(int argc, char **argv) {
         transitions["fastTransitions"] = "no";
         l.set_settings(transitions);
         CHECK(l.state()["settings"]["fastTransitions"].as_bool());
+        // Item and equipment sets: off by default, a bool turns them on, anything else is ignored.
+        CHECK(!l.state()["settings"]["loadouts"].as_bool(true));
+        Json loadouts;
+        loadouts["loadouts"] = true;
+        l.set_settings(loadouts);
+        CHECK(l.state()["settings"]["loadouts"].as_bool());
+        loadouts["loadouts"] = "no";
+        l.set_settings(loadouts);
+        CHECK(l.state()["settings"]["loadouts"].as_bool());
         // Smithy browsing: off by default, a bool turns it on, anything else is ignored.
         CHECK(!l.state()["settings"]["smithyBrowse"].as_bool(true));
         Json smithy;

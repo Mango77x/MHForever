@@ -1611,6 +1611,8 @@ void stop_section_typing(Frontend::Impl &impl) {
     impl.section_keyboard = false;
     impl.section_typed.clear();
     impl.host.set_text_input(false);
+    // The key that ended it may be a pad button too (Enter is START by default): it must not also act in the menu.
+    impl.menu_pad.accept = impl.menu_pad.back = true;
 }
 
 // Typing into a section's Text row starts with what it shows (the name it has).
