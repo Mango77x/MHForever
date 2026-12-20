@@ -63,7 +63,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   pseudonym, identity seed, settings, library, stats. Adding a copy reads PARAM.SFO (`platforms/psp/tools/param_sfo`)
   and compares size + SHA-1 with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
   data only). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
-  `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--true-weapon-values`, `--fast-supply-box`, `--fast-transitions`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records that copy's play time and
+  `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--fps-counter`, `--true-weapon-values`, `--fast-supply-box`, `--fast-transitions`, `--loadouts`, `--weapon-tree`, `--hall-chat`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records that copy's play time and
   sessions. The game also needs the prepared executable: the installer produces it (below); developer builds can instead use
   `../exe/<DISC_ID>_EBOOT.BIN` (or one next to the ISO), checked against `dev_executable` in region.toml.
 - **Friend code**: the first 80 bits of SHA-256 of the player's Nostr public key, which is derived from a random identity
@@ -141,7 +141,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the game writes the choice to the controls file and the launcher keeps it. The same Game section holds **Skip intro**
   (`skipIntro`, `--skip-intro`, off by default: the boot goes from the memory stick check straight to the title screen,
   without the violence notice, the logos and the opening movie; issue #106), **Show true weapon
-  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
+  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their screen, drawn with the game's windows), **Smithy: weapon tree** (`weaponTree`, `--weapon-tree`, off by default; Create and Improve Weapon open a tree of the class's weapons), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
   off by default: the supply box takes the next button 2 frames after a take-out instead of 30), **Smithy: browse
   with panels open** (`smithyBrowse`, `--smithy-browse`, off by default: the smithy's lists scroll with the materials
   or Info panel open), and under it, once that is on, **Smithy: improved layout** (`smithyLayout`, `--smithy-layout`,
@@ -229,8 +229,12 @@ times, so the monitor's scanout and the game's simulation rate are separate meas
 holds the speed back: the CPU time of the game's thread and of the drawing thread, each as a share of one core, and how long
 a swap takes on average, which grows when the GPU cannot keep up.
 
+**FPS counter** (`fpsCounter`, `--fps-counter`, Freedom Unite, off by default): the pictures put on the window per second,
+in-between ones included, in the window's top right corner, worked out again every half second (`fps_counter.hpp`). The
+OpenGL renderer draws it with the picture; it is hidden while the in-game menu is open.
+
 - Sections: **Game** (back to the game, quit with a confirmation), **Audio** (music, sound effects), **Video** (internal
-  resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, texture filtering, anti-aliasing (SMAA), texture pack, HUD scale), **Controls**, and **Online** when a server
+  resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, texture filtering, anti-aliasing (SMAA), fps counter (Freedom Unite), texture pack, HUD scale), **Controls**, and **Online** when a server
   is set. Since 2026-11-09 the Game section also changes, while playing, the enhancements whose hooks read a switch every
   time (`Frontend::add_game_option`): true weapon values (not for FUComplete, which has its own), fast supply box, the
   sharpness gauge, gathering assistance, hold to gather, the analog camera with its turn and tilt speeds and the mouse camera with its sensitivity, and the hunting horn songs on or off. The controls file

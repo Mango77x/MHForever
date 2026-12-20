@@ -9,12 +9,14 @@
 
 #include "gl_backend.hpp"
 #include "gl_shaders.hpp"
+#include "fps_counter.hpp"
 #include "frame_matching.hpp"
 #include "shadow_geometry.hpp"
 #include "sharpness_blade.hpp"
 #include "smaa_shaders.hpp"
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
+#include "overlay/painter.hpp"
 #include "mhf/psp/font_glyphs.hpp"
 #include "mhf/psp/host_threads.hpp"
 
@@ -1106,6 +1108,8 @@ private:
     // starting at presented frame MHF_GL_DUMP_FROM (default 0).
     void dump_window(int w, int h);
     void draw_overlay();
+    void draw_fps(int window_w, int window_h);
+    void draw_over(GLuint texture, float alpha);
 
     SDL_Window *window_;
     SDL_GLContext context_{};
@@ -1174,6 +1178,13 @@ private:
     std::uint64_t overlay_generation_{~0ull};
     bool overlay_visible_{};
     std::uint64_t overlay_shown_at_{}; // SDL ticks (ms) when it appeared, for the fade-in
+    // The fps counter: its figure, and its picture, drawn again when the figure or the window's size changes.
+    FpsCounter fps_;
+    std::unique_ptr<overlay::Painter> fps_painter_;
+    std::vector<std::uint32_t> fps_pixels_;
+    GLuint fps_texture_{};
+    int fps_drawn_{-1}, fps_w_{}, fps_h_{};
+    float fps_scale_{};
     Gl gl_;
     // Batches wait here and are sent to the GPU together (submit): one upload of vertices for many of them, where one for
     // each took most of a phone's frame. What changes a texture or a target they draw with, or reads what they draw, sends
@@ -1709,6 +1720,7 @@ bool GlBackend::init() {
     overlay_alpha_ = uniform(overlay_program_, "u_alpha");
     overlay_uv_max_ = uniform(overlay_program_, "u_uv_max");
     gl_.GenTextures(1, &overlay_texture_);
+    gl_.GenTextures(1, &fps_texture_);
     u_.target = uniform(draw_program_, "u_target");
     u_.uv_xform = uniform(draw_program_, "u_uv_xform");
     u_.tex_enable = uniform(draw_program_, "u_tex_enable");
@@ -5973,11 +5985,14 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
         }
         gl_.Viewport((window_w - w) / 2, (window_h - h) / 2, w, h);
         draw_overlay();
+        if (!live_->fps_counter) fps_.reset();
+        else if (!menu) draw_fps(window_w, window_h);
     }
     dump_window(window_w, window_h);
     const auto swap_start = std::chrono::steady_clock::now();
     const bool swapped = SDL_GL_SwapWindow(window_);
     const auto swap_end = std::chrono::steady_clock::now();
+    if (swapped && !redraw_only_ && live_->fps_counter) fps_.shown(swap_end);
     const auto swap_us = std::chrono::duration<double, std::micro>(swap_end - swap_start).count();
     const auto show_us = std::chrono::duration<double, std::micro>(swap_end - show_start).count();
     if (!menu && !redraw_only_ && live_->frame_pacing.active()) {
@@ -7580,16 +7595,55 @@ void GlBackend::draw_overlay() {
     if (!overlay_visible_) return;
     const float t = static_cast<float>(SDL_GetTicks() - overlay_shown_at_) / 150.0f;
     const float alpha = std::clamp(t, 0.0f, 1.0f);
+    draw_over(overlay_texture_, alpha * (2.0f - alpha)); // ease out
+}
+
+// The fps counter, white with a black outline as the game's own text, in the window's top right corner: in the black
+// bars when there are some, at the same place whatever the game shows.
+void GlBackend::draw_fps(int window_w, int window_h) {
+    // Of the PSP's 480 x 272: above the figures the game has in that corner (the zenny in its shops), from y 9 down.
+    constexpr int kWidth = 44, kHeight = 10;
+    constexpr float kSize = 7.5f, kMargin = 4.0f, kTop = 1.5f, kOutline = 0.6f;
+    const int value = fps_.value();
+    const float scale = std::min(static_cast<float>(window_w) / 480.0f, static_cast<float>(window_h) / 272.0f);
+    if (value < 0 || scale <= 0.0f) return;
+    if (value != fps_drawn_ || scale != fps_scale_) {
+        if (!fps_painter_) fps_painter_ = std::make_unique<overlay::Painter>(live_->font_folder);
+        fps_drawn_ = value;
+        fps_scale_ = scale;
+        fps_w_ = static_cast<int>(std::ceil(kWidth * scale));
+        fps_h_ = static_cast<int>(std::ceil(kHeight * scale));
+        overlay::Painter &p = *fps_painter_;
+        const std::string text = std::to_string(value) + " FPS";
+        p.begin(fps_pixels_, fps_w_, fps_h_, scale);
+        const float x = kWidth - kMargin - p.measure(text, kSize, true), y = kTop + kSize * 0.75f;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+                if (dx != 0 || dy != 0)
+                    p.text(x + static_cast<float>(dx) * kOutline, y + static_cast<float>(dy) * kOutline, text, kSize, overlay::kBlack, 0.8f, true);
+        p.text(x, y, text, kSize, overlay::kWhite, 1.0f, true);
+        p.end();
+        gl_.ActiveTexture(GL_TEXTURE0);
+        gl_.BindTexture(GL_TEXTURE_2D, fps_texture_);
+        gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, fps_w_, fps_h_, 0, GL_RGBA, GL_UNSIGNED_BYTE, fps_pixels_.data());
+    }
+    gl_.Viewport(window_w - fps_w_, window_h - fps_h_, fps_w_, fps_h_);
+    draw_over(fps_texture_, 1.0f);
+}
+
+// Blends a picture (premultiplied) over the window, filling the viewport.
+void GlBackend::draw_over(GLuint texture, float alpha) {
     gl_.Disable(GL_DEPTH_TEST);
     gl_.Enable(GL_BLEND);
     gl_.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
     gl_.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     gl_.UseProgram(overlay_program_);
     gl_.Uniform1i(overlay_tex_, 0);
-    gl_.Uniform1f(overlay_alpha_, alpha * (2.0f - alpha)); // ease out
+    gl_.Uniform1f(overlay_alpha_, alpha);
     gl_.Uniform2f(overlay_uv_max_, 1.0f, 1.0f);
     gl_.ActiveTexture(GL_TEXTURE0);
-    gl_.BindTexture(GL_TEXTURE_2D, overlay_texture_);
+    gl_.BindTexture(GL_TEXTURE_2D, texture);
     set_texture_params(true, true, true);
     gl_.BindVertexArray(empty_vao_);
     gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);

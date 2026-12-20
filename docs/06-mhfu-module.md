@@ -235,8 +235,13 @@ local `research/` notes (`research/README.md`).
 | True weapon values | Done (EU, US, JP) | Menus show attack and element without the display multipliers (`--true-weapon-values`, launcher setting). Data writes on every host poll, the element ones only where the loaded language's format is (checked in every language of the three releases, 2026-11-02); damage is untouched |
 | Skip intro | Done (EU, US, JP, FUComplete) | `--skip-intro` (launcher setting, off by default; issue #106). The `demo_task` overlay runs the start-up screens one after another: memory stick check, violence notice (EU and US), company logo, audio logo, opening movie, title screen. Each screen, when it ends, names the next by a record {0, -1, screen, 0} in the overlay's data, and the game has its own shortcut from the memory stick check to the title screen. The region map names two of those words (`mh_intro_first_scene`, the screen after the memory stick check; `mh_intro_title_scene`, the shortcut's title screen; EU 0x09A61BB8 and 0x09A61BA8). When `demo_task` loads (`mh_overlay_prepare`), the host copies the second into the first, only if both hold such records of that overlay. The language screen, the memory stick check and the title screen stay; left alone at the title, the game still plays the logos and the movie as its attract loop, as the original does. The skipped screens also load the game's sounds: the first screen after the memory stick check loads the sound effects, one set a frame, and the company logo the sound banks, one a frame, each through a step function of `demo_sub.ovl` that reports when it is done (`mh_intro_sound_sets`, `mh_intro_sound_banks`, both taking the object at `mh_intro_sub`). Without them the title and the menus were silent (0.13.0, reported on Discord). The title screen (`mh_intro_title_screen`, hooked) now takes those steps itself while skip intro is on, in the same order, until both are done; it takes about a second. The opening movie's horn tune at the title stays skipped with the movie, as when the movie is skipped with Start |
 | Hunting horn songs | Done | The songs the hunter's horn can play, over the quest HUD (`--horn-songs`, launcher setting): the game's own tables give the horn's notes and the songs (`horn_songs.cpp`), the notes just played light up the song under way and the next note, and a song whose effect is on turns green (the player's effect timers). Hidden while one of the game's own menus is open (its `Cockpit_menu_chk` test). Placed next to the horn's note sheet by default, at three other places, or dragged anywhere from the in-game menu's Game tab (`--horn-songs-place`). The names are the game's own messages for the songs' effects, from the quest text in the language the game runs in (UTF-8 in all six languages of the three releases, checked in their quest text files; English names when that text cannot be read) |
-| Sharpness gauge | Done (EU) | How much of the current sharpness colour is left, shown on the blade of the game's own gauge: the part worn away is darkened from the tip, in steps of 5 % (`--sharpness-gauge`, launcher setting, in-game Game tab). Logic in `sharpness_logic.cpp` (tested without game data), reading in `sharpness.cpp`. The OpenGL renderer draws it on the game's own blade (`platforms/psp/frontend/sharpness_blade.hpp`): the game draws the blade as a white sprite tinted with the colour, at (60,32)-(104,40) in the quest HUD's layer, then its outline over it; right after that sprite the renderer draws it again, cut to the worn part and darkened, with a light edge where what is left ends. The blade's columns are read from the texture actually drawn, so a texture pack whose blade is smaller (KHD) is followed, and the pieces are placed with the sprite (HUD size, widescreen). Not with the software renderer. Mapped for ULES01213 (`mh_sharpness_bars`); the sprite's place was measured with `MHF_HUD_LOG`. Other releases: until their region map names `mh_sharpness_bars` the game program does not offer it |
-| Fast transitions | Prototype (EU) | Going between the village, the house, the farm, the kitchen, the offline hall and the Training School, and between a solo quest's zones, takes the game tens of frames behind a black or "Now Loading" screen, one step of the loading a frame, at 30 frames a second; the files are read at once. `--fast-transitions` (launcher setting and in-game menu, off by default) runs those frames without waiting: while the fade is held black (`mh_fade_task`) or the loading screen is on (`mh_file_system`), and every thread waits, the vblank handler is run as the second vblank of the frame, and the pad read's own vblank wait ends at once. Some loadings (kitchen, farm, hall) first wait about half a second for the music to stop on the sound threads' clock: outside quests the hurried frames keep 3 ms apart after the first 40 (at most 600), so that wait does not use up the allowance; in a quest at most 150 frames, back to back. The fades to and from black in the village (16 frames each, all of "Select destination"'s wait from a door) are shortened instead, the fade's step moving on by 4 a frame, since the hunter already answers the stick behind them. Measured 2026-12-17 (Windows, no drawing): kitchen 2.01 to 0.68 s, offline hall 1.41 to 0.60 s, farm 1.64 to 0.61 s, Training School 1.65 to 0.11 s, house door 1.13 to 0.01 s; in quests (player log) zone changes about 0.1 s. `MHF_TRANSITION_TRACE` logs the fade's state; game.log gets a `[transition]` line for each covered screen. Only with the village, Training School or quest overlay in memory, never in an online hall |
+| Sharpness gauge | Done (EU, US, JP, FUComplete) | How much of the current sharpness colour is left, shown on the blade of the game's own gauge: the part worn away is darkened from the tip, in steps of 5 % (`--sharpness-gauge`, launcher setting, in-game Game tab). Logic in `sharpness_logic.cpp` (tested without game data), reading in `sharpness.cpp`. The OpenGL renderer draws it on the game's own blade (`platforms/psp/frontend/sharpness_blade.hpp`): the game draws the blade as a white sprite tinted with the colour, at (60,32)-(104,40) in the quest HUD's layer, then its outline over it; right after that sprite the renderer draws it again, cut to the worn part and darkened, with a light edge where what is left ends. The blade's columns are read from the texture actually drawn, so a texture pack whose blade is smaller (KHD) is followed, and the pieces are placed with the sprite (HUD size, widescreen). Not with the software renderer. Mapped in every release (`mh_sharpness_bars`); the sprite's place was measured with `MHF_HUD_LOG` |
+| Fast transitions | Prototype (EU, US, JP, FUComplete) | Going between the village, the house, the farm, the kitchen, the offline hall and the Training School, and between a solo quest's zones, takes the game tens of frames behind a black or "Now Loading" screen, one step of the loading a frame, at 30 frames a second; the files are read at once. `--fast-transitions` (launcher setting and in-game menu, off by default) runs those frames without waiting: while the fade is held black (`mh_fade_task`) or the loading screen is on (`mh_file_system`), and every thread waits, the vblank handler is run as the second vblank of the frame, and the pad read's own vblank wait ends at once. Some loadings (kitchen, farm, hall) first wait about half a second for the music to stop on the sound threads' clock: outside quests the hurried frames keep 3 ms apart after the first 40 (at most 600), so that wait does not use up the allowance; in a quest at most 150 frames, back to back. The fades to and from black in the village (16 frames each, all of "Select destination"'s wait from a door) are shortened instead, the fade's step moving on by 4 a frame, since the hunter already answers the stick behind them. Measured 2026-12-17 (Windows, no drawing): kitchen 2.01 to 0.68 s, offline hall 1.41 to 0.60 s, farm 1.64 to 0.61 s, Training School 1.65 to 0.11 s, house door 1.13 to 0.01 s; in quests (player log) zone changes about 0.1 s. `MHF_TRANSITION_TRACE` logs the fade's state; game.log gets a `[transition]` line for each covered screen. Only with the village, Training School or quest overlay in memory, never in an online hall |
+| Hall chat | Prototype | `--hall-chat` (launcher setting, off by default): the players of an online hall write to each other, T key or the Online tab, over the ad hoc server's own chat; the game takes no part in it (`08-multiplayer.md` §4.4b) |
+| Hall: change equipment | Prototype (EU, US, JP, FUComplete) | `--hall-change-equipment` (launcher setting, off by default): the Gathering Hall's Small Item Box offers Change Equipment. The swap loads the new pieces into model slot 4, which gets memory of its own, instead of slot 1, another hunter's. The hunter's own row of the peer table follows, and a message of the game program's (`Runtime::send_adhoc_message`) tells the others, who reload that hunter's model; they need the option too. |
+| Hall: Felyne meal | Prototype (EU, US, JP, FUComplete) | `--hall-felyne-meal` (launcher setting, off by default): seated at a hall table, Triangle opens the Felyne Kitchen's own meal menu, at the same price and with the same effects, without the eating scene. |
+| Item and equipment sets | Prototype (EU, US, JP, FUComplete) | `--loadouts` (launcher setting, off by default): SELECT in an item box's top menu (home, kitchen, hall; a third guide line drawn with the game's own frame, font and SELECT sprite) opens a screen drawn with the game's own windows, font and icons, L and R between its two lists. Item sets: 40 named copies of the pouch; loading one puts the pouch away in the Item Box and takes the set out of it, as many as the box has, in the set's own slots (see "Item sets and equipment set pages" below). Equipment sets: the game already has 20 (Change Equipment > Equipment Set, with stats and skills, equipped with X; EditEquipmentSet and Reg Curr Equip make them); the screen names them and gives them five pages of 20, the game showing one page at a time. |
+| Smithy: weapon tree | Prototype (EU, US, JP, FUComplete) | `--weapon-tree` (launcher and in-game setting, off by default): Create Weapon and Improve Weapon, under the village smithy's Weaponcraft, open a tree of a class's weapons, each under the one it improves from; X makes one through the smithy's own question (see "Weapon tree" below). Ported from Whetstone (vallode, GPL-3.0-or-later). |
 | Fast supply box | Done (EU, US, JP) | Taking an item out of the supply box sets a 30-frame cooldown in the Player (+0x55E), and the box ignores every button until it runs out (found 2026-11-05 with PPSSPP's debugger). `--fast-supply-box` (launcher setting) hooks `mh_supply_box_update` and cuts what is left of it to 2 frames before the game counts it down. Online, a take-out also waits for the box's answer behind its own flag, which the hook leaves alone. The item box at home was not checked |
 | Smithy: browse with panels open | Done (EU, US, JP) | The smithy's lists (create weapon or armor, improve, decorations) ignore the d-pad while the R panel (materials) or Info is open (found 2026-11-05 with PPSSPP's debugger). `--smithy-browse` (launcher setting) switches on seven instruction patches that take those tests away, and rebuilds the Info panel with the game's own function when the cursor moves under it (the R panel follows by itself) |
 | Smithy: improved layout | Done (EU, US, JP; needs browsing) | With Info open, Info moves to the left column (over the weapon model, which is drawn into an empty rectangle, its box, the question box and the help bar, moved off screen), the list stays visible (a patch) with the materials panel under it without its item header (the panel function, which draws the materials or Info, is called once more with the materials flag set), the d-pad's left/right pages the list (a patch) and the left stick turns Info's pages. `--smithy-layout` (launcher setting under browsing) changes the village overlay's layout tables when Info opens and puts them back when it closes |
@@ -251,7 +256,9 @@ local `research/` notes (`research/README.md`).
 The optional **Gathering assistance** switch enables nearby gathering, mining, bug-catching and monster/tail carving
 indicators together with automatic pickaxe/bug-net selection on Circle. It is off by default; the launcher and in-game
 Game tab keep the same setting for the next launch. EU, US, JP and FUComplete are supported through their region maps.
-Exhausted spots and missing tools show a red X; nothing appears away from targets. Tool consumption stays with the game,
+Exhausted spots and missing tools show a red X; nothing appears away from targets, with the weapon out, or while the
+hunter cannot gather (thrown by a monster, lying down, getting up, already gathering). Starting the action directly
+skips the game's own conditions, so `gathering_allowed` lists the actions whose handlers reach its gathering call. Tool consumption stays with the game,
 and the previous item is restored after the action unless the selection changed. The independent native flags remain
 `--gathering-indicators` and `--auto-gathering-tools`.
 
@@ -264,8 +271,8 @@ right after the game reads the pad. It only repeats with the weapon sheathed (th
 spot) and while the target can still be used, and gives up if the game does not take it within two seconds. A message
 on screen ("... obtained"), an action not yet over or a target the probe does not see for a moment pauses the hold
 instead of ending it, since the hunter passes through them between two carves or two strikes of the pickaxe. With
-automatic tools, the pickaxe or bug net is chosen for each repeat as for a press. Mapped for EU (ULES01213), checked in
-a quest with PPSSPP's debugger; other releases do not offer it until their maps name both symbols.
+automatic tools, the pickaxe or bug net is chosen for each repeat as for a press. Mapped in every release; checked
+in a quest in EU, US and FUComplete.
 At Pokke Farm the same switch works with Square, the farm's gathering button (`Gathering::farm_press`, at the same call
 patch, so the press goes into the frame it is decided in). The village overlay sets the spot the hunter stands at
 (Player+0x554, a 24-byte record: type u16 at +2, id u16 at +0x16); the farm's state in GameSys (+0x6A238) holds how many
@@ -273,14 +280,92 @@ spots of each kind are open and the items each one still has, which `farm_spot_a
 it gathers (types 15, 16, 17, 18 and 20; exits, ladders, fishing and the Felyne are left alone). A press is only given
 while the village control state (`mh_farm_control`) is free, as the game requires. A gathering sets the hunter's action
 group (u8 at +0x298, 8) and step (u8 at +0x299: 0 mining, 1 bugs, 2 and 3 the level-based spots, 8 the field); mining's
-step is 0 like standing still, so the hold follows both bytes (`farm_action`). EU only (2026-12-07, a three-item
-field emptied in one hold in PPSSPP).
+step is 0 like standing still, so the hold follows both bytes (`farm_action`). Found in EU (2026-12-07, a
+three-item field emptied in one hold in PPSSPP), mapped in every release since 2026-12-19.
 
 Icons load when assistance is first enabled, directly from the selected texture pack with per-atlas fallback to the
 player's original ISO. No extraction or distributed artwork is needed. Text fallback supports Japanese, English, French,
 Spanish, German and Italian, following the configured language; stock JP defaults to Japanese, FUComplete to English,
 and “Ask” keeps the host default. Inspired by Lunng's [Gathering Nodes mod](https://www.nexusmods.com/monsterhunterfreedomunite/mods/26)
 and [source](https://github.com/pggkun/mhfu_gathering_nodes).
+
+### The other releases
+
+The symbols of the sharpness gauge, fast transitions, sets, weapon tree, hold to gather, hall equipment change and Felyne meal were found in US, JP and
+FUComplete on 2026-12-19 by matching EU's code around each use. Three values differ by more than their address, and are in each map:
+`mh_confirm_button` (Cross in EU and US, Circle in JP and FUComplete: the weapon tree's buttons and help icons follow it),
+`mh_loading_screen_on` (the "Now Loading" flag's offset) and `mh_task_overlay_code` (where the overlays' code starts). US and
+FUComplete were played; JP has FUComplete's layout and the same map
+entries; with these features it was neither built nor run.
+
+### Weapon tree
+
+`--weapon-tree` (every release; host code in `games/mhfu/host/weapon_tree.cpp`, the logic without the game in
+`weapon_tree_logic.cpp`, `test_mhfu_weapon_tree`). Ported 2026-12-18 from Whetstone's weapon tree (vallode,
+https://github.com/vallode/mhfu-blacksmith, `packages/whetstone`, GPL-3.0-or-later; `THIRD_PARTY.md`), which injects it
+in the PSP's game; its signatures found the routines named `mh_weapon_tree_*` in the region map.
+
+- **In the game.** Create Weapon and Improve Weapon, under the smithy's Weaponcraft, open the tree. Create Weapon shows a
+  whole class, and L and R change it. Improve Weapon shows one weapon's line, the equipped one's first: the weapons it
+  comes from (the shortest way up when there are several, shown even when not revealed) without their other branches, the
+  weapon in yellow, then all it improves into, in other classes too; L and R go through the box's weapons, and once
+  improved the new weapon's line is shown. Either way a weapon is made whichever way it can be. Up and down move, left and
+  right fold and unfold, Square shows the game's info window with what the weapon takes by name, Triangle goes to another way to make it (create, improve, other materials, a bowgun's upgrades),
+  Circle goes back. Green is in the box, white can be made now, grey cannot.
+- **What is shown.** Only what the smithy has listed for the hunter or what a weapon of theirs improves into, so the tree
+  tells nothing the game has not. Whetstone keeps that in its own save data; here it is a file per hunter on the memory
+  stick (`MHForever/weapon-tree`), and the save is not touched. Its marks for new weapons are not ported.
+- **Taking the smithy's place.** No game function is replaced. The town calls the smithy's task with the smithy in a0
+  (`mh_weapon_tree_smithy`, a call patch before that call): while the tree is shown the hook gives it an idle smithy
+  instead, a block of the kernel partition whose state (+0x20) is none of the task's, so it does nothing. The steps' two
+  drawing functions get the same block on the frame the steps go back to their list (step 0 and +0x29 = 4: they draw
+  nothing), so that list never flashes under the tree.
+- **Making a weapon.** X fills the smithy's fields as its menus would (class, list, cursor), calls its own functions for X
+  on the list, and leaves it on its step 8, "make this?": the game takes the zenny and the materials, gives the weapon and
+  asks whether to equip it. The fields are put back after.
+- **The tables.** Each create entry is at `mh_wiki_recipes_blade` + 2 + 26 x entry (u8 kind, u8 listing, u16 id, four u16
+  material and amount, four u8 keys); the gunner's follow, and the smithy's lists count both as one table. Ids from 1501
+  are the Ancient and Rusted shards', whose weapon the game draws when it makes it.
+
+### Item sets and equipment set pages
+
+Found 2026-12-18 in the European release (disassembly, the decompilation's `UserData` and `ItemManager`, and the game run
+with the user's save); host code in `games/mhfu/host/loadouts.cpp`, the logic without the game in `loadout_logic.cpp`
+(`test_mhfu_loadouts`).
+
+- **The save** (`GameSys` + 0x4A0 is the decompilation's `UserData`): the equipment box at +0x548 (1000 entries of 12 bytes:
+  u8 present, u8 kind, u16 id, u16 upgrades, u16 decorations[3] as item ids; kinds 0 legs, 1 head, 2 chest, 3 arms,
+  4 waist, 5 blademaster, 6 gunner), the Item Box at +0x3428 (1000 `{u16 item, s16 count}`, of which
+  `mh_item_box_size` says how many are open: 100 per page), the pouch at +0x43C8 (24 entries) and the 20 equipment sets
+  at +0x47D4 (32 bytes: u16 weapon index, u16 armor indices by kind, 0xFFFF for none, then u32 colours[5]).
+- **Two pouches.** The game works with a second copy of the pouch at +0x6AEA6 (`mh_inventory_slot`; the item box's
+  menus and quests use it) and copies it to the save's at times (0x088D8900, and back at 0x088D893C). Writing only the
+  save's copy changes nothing on screen: the sets read the working copy and write both.
+- **The game's rules**, from its item code: a pouch slot holds up to the item's stack size (`mh_wiki_items` + 3), a box
+  slot up to 99, an item may take several box slots, and items whose stack size is 255 (Normal S Lv1, No Coating) never
+  go into the box. Loading a set puts the pouch into the box (on the item's stacks first), then takes each set item out
+  of the box's last slots as the game does; what the box cannot take stays in the pouch, and nothing is lost.
+- **The item box's top menu** (lobby_task): `mh_box_menu_buttons` runs each frame after the cursor moved (s0 the
+  buttons pressed); its guide (0x09AE6698, `mh_box_guide_frame` / `mh_box_guide_lines`) draws "Rotate" and "Menu OFF"
+  in a frame of `mh_box_guide_frames`, made 48 high for the third line. The hall's Small Item Box draws no guide: after
+  its top menu is drawn (`mh_box_menu_drawn`, s0 the box, `+0x34` isHall) the SELECT line gets a frame of its own, in
+  the place and colour of the home box's guide.
+- **The screen** is drawn by calling the game's routines (`game_ui.cpp`, shared with the weapon tree). The box's task reads
+  the buttons once a frame (`mh_box_buttons`, v0) and draws last (`mh_box_draw`, a0 the box): while the sets are shown the
+  first hook takes the buttons and leaves the box none, and the second draws the sets and hands the box's drawing a block
+  of the kernel partition that reads as a box with nothing open. Sounds are the menus' own (`mh_ui_sound`). Left and right
+  only look at a page of equipment sets; the confirm button gives it to the game. Names are written on a grid of
+  characters.
+- **Pages of equipment sets** swap the 20 registrations. A page put away keeps the box entry each part named, and finds
+  the piece again when it comes back (the box may have been sorted or the piece sold: then the part is left empty).
+  The file keeps a copy of every page, the shown one as it came up: when the game was not saved after the page
+  changed, its sets are still another page's copy, and the file goes back to that page (`unsaved_page`).
+- The sets live in `<memory stick>/MHForever/loadouts/hunter-<name in hex>.txt` (format in `loadout_logic.hpp`); the
+  save holds only the game's own 20 sets of the page shown.
+- Not done: the sets' names in the game's own Equipment Set screen (it shows "Set N"), the kitchen's box
+  untested in the game (the home's and the hall's were).
+- Mapped in every release (2026-12-19). The screen was checked in the game on EU, US and FUComplete: an item
+  set saved, named and loaded, and the pages changed there and back; on US and FUComplete with a registered equipment set.
 
 ## 10. Specific risks
 

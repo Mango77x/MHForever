@@ -38,6 +38,14 @@ struct SdlHost::Impl {
     double mouse_x = 0.0, mouse_y = 0.0; // the held mouse's motion, added up (set_relative_mouse)
 };
 
+namespace {
+bool is_bound(const KeyScancodes &k, SDL_Scancode code) {
+    const SDL_Scancode all[] = {k.south, k.east, k.west, k.north, k.left_shoulder, k.right_shoulder, k.start, k.select,
+                                k.up, k.down, k.left, k.right, k.stick_up, k.stick_down, k.stick_left, k.stick_right};
+    return std::find(std::begin(all), std::end(all), code) != std::end(all);
+}
+} // namespace
+
 SdlHost::SdlHost() : impl_(std::make_unique<Impl>()) {}
 
 SdlHost::~SdlHost() {
@@ -254,6 +262,10 @@ bool SdlHost::poll() {
             if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT) != 0)) {
                 toggle_fullscreen();
                 break;
+            }
+            if (e.key.scancode == SDL_SCANCODE_T && !e.key.repeat && !impl_->text_input &&
+                (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0 && !is_bound(impl_->bindings, SDL_SCANCODE_T)) {
+                impl_->keys.push_back({KeyEvent::Kind::Chat, {}});
             }
             switch (e.key.key) {
             case SDLK_RETURN:

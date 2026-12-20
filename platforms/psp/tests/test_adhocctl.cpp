@@ -25,6 +25,7 @@ public:
     void request_connect(const GroupName &group) override { connects.push_back(group); }
     void request_disconnect() override { ++disconnects; }
     void request_scan() override { ++scans; }
+    void request_chat(const std::string &message) override { chats.push_back(message); }
     std::vector<LinkEvent> take_events() override {
         std::vector<LinkEvent> out;
         out.swap(queued);
@@ -39,6 +40,7 @@ public:
     }
 
     std::vector<GroupName> connects;
+    std::vector<std::string> chats;
     int disconnects = 0, scans = 0;
     bool up = true;
     std::vector<LinkEvent> queued;
@@ -424,6 +426,32 @@ int main() {
         MHF_CHECK(c.groups().size() == 1 && c.groups()[0].name == group("MHPSP000") && c.groups()[0].leader == mac(2));
         MHF_CHECK(c.connect(group("MHPSP000")) == 0);
         MHF_CHECK(link.connects.size() == 1 && link.connects[0] == private_name("K7QF29XM", group("MHPSP000")));
+    }
+
+    // The server's chat: only in a group, at most what the protocol's field holds, and no event for the game.
+    {
+        FakeLink link;
+        Adhocctl c(&link);
+        MHF_CHECK(c.init() == 0);
+        const auto hear = [&](const char *name, const char *text) {
+            auto &e = link.say(LinkEvent::Kind::Chat);
+            e.nickname = name;
+            e.message = text;
+        };
+        hear("Early", "nobody is in a hall");
+        MHF_CHECK(c.poll().empty() && c.take_chat().empty() && !c.send_chat("hello"));
+        MHF_CHECK(c.connect(group("MHP2Q001")) == 0);
+        link.say(LinkEvent::Kind::LeaderMac).mac = mac(1);
+        (void)c.poll();
+        MHF_CHECK(c.send_chat("hello") && !c.send_chat("") && c.send_chat(std::string(100, 'x')));
+        MHF_CHECK(link.chats.size() == 2 && link.chats[0] == "hello" && link.chats[1].size() == kChatBytes);
+        hear("Ana", "hi");
+        MHF_CHECK(c.poll().empty());
+        const auto heard = c.take_chat();
+        MHF_CHECK(heard.size() == 1 && heard[0].nickname == "Ana" && heard[0].text == "hi" && c.take_chat().empty());
+        for (int i = 0; i < 200; ++i) hear("Ana", "again");
+        (void)c.poll();
+        MHF_CHECK(c.take_chat().size() == 64);
     }
 
     // Group names in logs: Freedom Unite's halls as they are, the Japanese release's Shift-JIS bytes in hex.

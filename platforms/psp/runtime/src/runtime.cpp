@@ -161,6 +161,14 @@ void Runtime::enable_patch(std::string name) { patches_[std::move(name)] = true;
 
 bool Runtime::patch_enabled(std::string_view name) const { return patches_.contains(std::string(name)); }
 
+std::optional<std::uint32_t> Runtime::allocate_user_block(const std::string &name, std::uint32_t size) {
+    const auto block = kernel_->sysmem().allocate(2, name, SysMem::Placement::High, size);
+    if (!block) return std::nullopt;
+    return block->address;
+}
+
+std::uint32_t Runtime::user_free() const { return kernel_->sysmem().max_free(2); }
+
 std::optional<std::uint32_t> Runtime::allocate_kernel_block(const std::string &name, std::uint32_t size) {
     const auto block = kernel_->sysmem().allocate(1, name, SysMem::Placement::High, size);
     if (!block) return std::nullopt;

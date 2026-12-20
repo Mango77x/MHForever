@@ -80,6 +80,27 @@ struct DialogOverlay::Impl : overlay::Painter {
         }
     }
 
+    // The end of `str` that fits: what is typed stays in sight with its caret.
+    std::string tail(const std::string &str, float size, float max_width) const {
+        std::size_t from = 0;
+        while (from < str.size() && measure(str.substr(from), size) > max_width) {
+            do ++from;
+            while (from < str.size() && (static_cast<unsigned char>(str[from]) & 0xC0) == 0x80);
+        }
+        return str.substr(from);
+    }
+
+    // A text field with what is typed, its caret and how much of it is used.
+    void text_field(float x, float y, float w, const DialogView &v) {
+        rrect(x, y, w, 24.0f, 7.0f, kBlack, 0.35f);
+        rrect(x, y, w, 24.0f, 7.0f, kAccent, 0.7f, 0.8f);
+        const std::string counter = std::to_string(v.text.size()) + " / " + std::to_string(v.max_length);
+        const float cw = measure(counter, 8.0f);
+        text(x + w - 10.0f - cw, y + 15.5f, counter, 8.0f, kDim);
+        const float tw = text(x + 10.0f, y + 16.5f, tail(v.text, 12.5f, w - 32.0f - cw), 12.5f, kText);
+        rrect(x + 11.0f + tw, y + 5.5f, 1.4f, 13.0f, 0.7f, kAccent, 1.0f); // caret
+    }
+
     // ------------------------------------------------------------ dialogs
     void draw_message(const DialogView &v) {
         const float w = 300.0f, pad = 18.0f;
@@ -129,13 +150,7 @@ struct DialogOverlay::Impl : overlay::Painter {
         text(x + pad, cy + 11.0f, fit(v.title, 12.5f, grid_w), 12.5f, kText, 1.0f, true);
         cy += 19.0f;
         // Text field.
-        rrect(x + pad, cy, grid_w, 24.0f, 7.0f, kBlack, 0.35f);
-        rrect(x + pad, cy, grid_w, 24.0f, 7.0f, kAccent, 0.7f, 0.8f);
-        const std::string counter = std::to_string(v.text.size()) + " / " + std::to_string(v.max_length);
-        const float cw = measure(counter, 8.0f);
-        text(x + pad + grid_w - 10.0f - cw, cy + 15.5f, counter, 8.0f, kDim);
-        const float tw = text(x + pad + 10.0f, cy + 16.5f, v.text, 12.5f, kText);
-        rrect(x + pad + 11.0f + tw, cy + 5.5f, 1.4f, 13.0f, 0.7f, kAccent, 1.0f); // caret
+        text_field(x + pad, cy, grid_w, v);
         cy += 26.0f + 9.0f;
         // Key grid.
         for (std::size_t r = 0; r < v.grid.size(); ++r) {
@@ -220,6 +235,36 @@ struct DialogOverlay::Impl : overlay::Painter {
         text(x + 24.0f, y + (v.message.empty() ? 17.5f : 17.0f), fit(v.title, 10.0f, w - 34.0f), 10.0f, kText, 1.0f, true);
         if (!v.message.empty()) text(x + 24.0f, y + 30.0f, fit(v.message, 8.5f, w - 34.0f), 8.5f, kDim);
     }
+
+    // The hall's chat in the corner, from `y` down: a card for each message, the newest last.
+    void draw_chat_lines(const DialogView &v, float y) {
+        const float w = 176.0f, x = 480.0f - 12.0f - w;
+        for (const DialogView::ChatLine &line : v.chat) {
+            const auto lines = wrap(line.text, 9.0f, w - 34.0f);
+            const float h = 23.0f + static_cast<float>(lines.size()) * 11.0f;
+            rrect(x, y + 2.0f, w, h, 10.0f, kBlack, 0.35f);
+            rrect(x, y, w, h, 10.0f, kPanelTop, 0.94f, 0.0f, &kPanelBottom);
+            rrect(x, y, w, h, 10.0f, kWhite, 0.09f, 0.6f);
+            rrect(x + 11.5f, y + 10.0f, 4.0f, 4.0f, 2.0f, line.own ? kDim : kAccent, 1.0f);
+            text(x + 24.0f, y + 15.0f, fit(line.name, 9.0f, w - 34.0f), 9.0f, line.own ? kDim : kAccent, 1.0f, true);
+            float ty = y + 27.0f;
+            for (const auto &str : lines) {
+                text(x + 24.0f, ty, str, 9.0f, kText);
+                ty += 11.0f;
+            }
+            y += h + 4.0f;
+        }
+    }
+
+    // Writing to the hall with a keyboard: a text field at the bottom, the game in full view.
+    void draw_chat(const DialogView &v) {
+        draw_chat_lines(v, 12.0f);
+        const float w = 400.0f, h = 46.0f, x = (480.0f - w) * 0.5f, y = 272.0f - 10.0f - h;
+        panel(x, y, w, h, false);
+        text_field(x + 8.0f, y + 7.0f, w - 16.0f, v);
+        text(x + 12.0f, y + 40.5f, v.title, 8.0f, kDim);
+        text(x + w - 12.0f - measure(v.hint, 8.0f), y + 40.5f, v.hint, 8.0f, kDim);
+    }
 };
 
 DialogOverlay::DialogOverlay(const std::filesystem::path &font_directory)
@@ -237,7 +282,7 @@ bool DialogOverlay::render(const DialogView &view, int width, int height, std::v
     Impl &d = *impl_;
     using Kind = DialogView::Kind;
     constexpr std::uint32_t kBackdrop = 140u << 24; // 55% black, rounded to 8-bit alpha.
-    const bool dimmed = view.kind != Kind::None && view.kind != Kind::Toast;
+    const bool dimmed = view.kind != Kind::None && view.kind != Kind::Toast && view.kind != Kind::Chat;
     d.begin(pixels, width, height, static_cast<float>(height) / 272.0f, dimmed ? kBackdrop : 0u);
     d.targets.clear();
     switch (view.kind) {
@@ -245,7 +290,13 @@ bool DialogOverlay::render(const DialogView &view, int width, int height, std::v
     case Kind::Keyboard: d.draw_keyboard(view); break;
     case Kind::List: d.draw_list(view); break;
     case Kind::Progress: d.draw_progress(view); break;
-    case Kind::Toast: d.draw_toast(view); break;
+    case Kind::Toast: {
+        const bool notice = !view.title.empty();
+        if (notice) d.draw_toast(view);
+        d.draw_chat_lines(view, !notice ? 12.0f : view.message.empty() ? 44.0f : 56.0f);
+        break;
+    }
+    case Kind::Chat: d.draw_chat(view); break;
     case Kind::None: break;
     }
     d.end();

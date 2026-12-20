@@ -95,7 +95,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     // Hold to gather: the call patch after the game reads the pad, and the word it then changes, come together (not
     // mapped for every release: then neither).
     bool pad_updated = false;
-    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches;
+    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches, hall_patches, box_patches, tree_patches;
     for (const auto &p : mhf::psp::recomp::region_patches(map_path)) {
         if (p.patch.name.starts_with("mh_smithy_")) {
             MHF_CHECK(p.module == "lobby_task.ovl");
@@ -103,6 +103,20 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
         } else if (p.patch.name == "mh_pad_updated") {
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             pad_updated = true;
+        } else if (p.patch.name.starts_with("mh_hall_") || p.patch.name.starts_with("mh_equip_swap_") ||
+                   p.patch.name.starts_with("mh_lobby_") || p.patch.name == "mh_model_slots_copy" ||
+                   p.patch.name == "mh_player_fix_vram_end") {
+            // --hall-change-equipment and --hall-felyne-meal.
+            MHF_CHECK(p.module == "lobby_task.ovl" || p.module == "executable");
+            hall_patches.insert(p.patch.name);
+        } else if (p.patch.name.starts_with("mh_box_")) {
+            // --loadouts: the item box's top menu and its guide.
+            MHF_CHECK(p.module == "lobby_task.ovl" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
+            box_patches.insert(p.patch.name);
+        } else if (p.patch.name.starts_with("mh_weapon_tree_")) {
+            // --weapon-tree: the smithy's task and its drawing.
+            MHF_CHECK(p.module == "lobby_task.ovl" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
+            tree_patches.insert(p.patch.name);
         } else if (p.patch.name.starts_with("mh_gathering_")) {
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             gathering_patches.insert(p.patch.name);
@@ -112,9 +126,19 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
         }
     }
     MHF_CHECK(gathering_patches == std::set<std::string>{"mh_gathering_prompt_update"});
+    MHF_CHECK(box_patches.empty() ||
+              box_patches == std::set<std::string>({"mh_box_buttons", "mh_box_draw", "mh_box_menu_buttons", "mh_box_guide_frame", "mh_box_guide_lines", "mh_box_menu_drawn"}));
+    MHF_CHECK(tree_patches.empty() ||
+              tree_patches == std::set<std::string>({"mh_weapon_tree_smithy", "mh_weapon_tree_draw", "mh_weapon_tree_draw_over"}));
+    // Its patches come with its addresses.
+    std::size_t tree_entries = 0;
+    for (const auto &[name, value] : entries)
+        if (name.starts_with("mh_weapon_tree_") && value.has_value()) ++tree_entries;
+    MHF_CHECK(tree_entries == (tree_patches.empty() ? 0 : 36));
     MHF_CHECK(entries.contains("mh_pad_pressed"));
     MHF_CHECK(pad_updated == (entries.contains("mh_pad_pressed") && entries.at("mh_pad_pressed").has_value()));
     MHF_CHECK(smithy_patches.size() == 9);
+    MHF_CHECK(hall_patches.empty() || hall_patches.size() == 17); // all of them, or none for a release not mapped yet
     MHF_CHECK(camera_patches == (camera_mapped ? std::set<std::string>({"mh_camera_buttons_copied",
                                                                         "mh_camera_tilt_preset_chosen",
                                                                         "mh_camera_turn_buttons_test",
@@ -127,12 +151,19 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
                               "mh_pad_input", "mh_draw_done"}) {
         MHF_CHECK(entries.contains(table) && entries.at(table).has_value());
     }
-    // --fast-transitions: its four addresses come together (mapped for Europe only).
+    // --fast-transitions: its four addresses come together.
     std::size_t transition_entries = 0;
     for (const char *name : {"mh_frame_started", "mh_frame_vblanks", "mh_fade_task", "mh_file_system"}) {
         if (entries.contains(name) && entries.at(name).has_value()) ++transition_entries;
     }
     MHF_CHECK(transition_entries == 0 || transition_entries == 4);
+    // --loadouts: its addresses come together too.
+    std::size_t loadout_entries = 0;
+    for (const char *name : {"mh_item_box_size", "mh_menu_sprite_draw", "mh_box_guide_frames", "mh_box_guide_format", "mh_ui_sound",
+                             "mh_sound_manager"}) {
+        if (entries.contains(name) && entries.at(name).has_value()) ++loadout_entries;
+    }
+    MHF_CHECK(loadout_entries == 0 || loadout_entries == 6);
     MHF_CHECK(entries.contains("mh_smithy_create_info_setup") && entries.at("mh_smithy_create_info_setup").has_value());
     MHF_CHECK(entries.contains("mh_smithy_improve_info_setup") && entries.at("mh_smithy_improve_info_setup").has_value());
 }

@@ -147,6 +147,10 @@ public:
     // A block of guest memory in the kernel partition, which the game never allocates from: for host code that hands
     // the game data it reads through a pointer. std::nullopt when the partition has no room.
     [[nodiscard]] std::optional<std::uint32_t> allocate_kernel_block(const std::string &name, std::uint32_t size);
+    // A block of the user partition, for game data the game's own code loads (its file loader does not write below
+    // 0x08800000). Fails when the game has taken the partition; user_free() says how much is left.
+    [[nodiscard]] std::optional<std::uint32_t> allocate_user_block(const std::string &name, std::uint32_t size);
+    [[nodiscard]] std::uint32_t user_free() const;
     void add_hle(std::span<const HleFunction> functions);
     [[nodiscard]] const HleFunction *find_hle(std::string_view library, std::uint32_t nid) const;
 
@@ -208,10 +212,28 @@ public:
         std::vector<std::string> players;
     };
     [[nodiscard]] AdhocHall adhoc_hall();
+    // The ad hoc servers' chat (docs/08-multiplayer.md): a message of up to 63 bytes of UTF-8 for everyone else in the
+    // hall, PPSSPP's players too; false when in no hall. take_adhoc_chat() gives what the others wrote since the last
+    // call, as it came from the network: names and texts are not checked.
+    struct AdhocChat {
+        std::string name, text;
+    };
+    bool send_adhoc_chat(const std::string &text);
+    [[nodiscard]] std::vector<AdhocChat> take_adhoc_chat();
+    // Asked when logging in to the server: the name the others see instead of RuntimeOptions::adhoc_nickname ("" keeps it).
+    using AdhocNameSource = std::string (*)(Runtime &rt);
+    void set_adhoc_name_source(AdhocNameSource source);
     // Online play: another ad hoc server ("host" or "host:port"). It takes over as soon as that cuts nothing off: at
     // once in the village, after the game left the hall or the quest it is in otherwise. adhoc_server() is the one
     // chosen; adhoc_server_pending() says it is still waiting.
     void set_adhoc_server(std::string_view server);
+    // Messages between game programs (not the game's own), on the game's datagram socket: they start with
+    // kAdhocMessageMagic, which no datagram of the game does. send_adhoc_message queues one for every player of the group,
+    // sent with the game's next datagram; a received one goes to the handler and never to the game.
+    using AdhocMessageHandler = void (*)(Runtime &, const std::array<std::uint8_t, 6> &source, std::span<const std::uint8_t> message);
+    static constexpr std::array<std::uint8_t, 4> kAdhocMessageMagic{'M', 'H', 'F', 'X'};
+    void set_adhoc_message_handler(AdhocMessageHandler handler);
+    void send_adhoc_message(std::vector<std::uint8_t> message);
     [[nodiscard]] std::string adhoc_server();
     [[nodiscard]] bool adhoc_server_pending();
     // Prints the PSP threads and what they wait for to stderr (debugging hangs).

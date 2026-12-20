@@ -59,6 +59,8 @@ adhocctl_call_status adhocctl_disconnect(void *) {
     return ADHOCCTL_CALL_SUCCESS;
 }
 
+adhocctl_call_status adhocctl_chat(void *, const char *) { return ADHOCCTL_CALL_SUCCESS; }
+
 adhocctl_call_status adhocctl_ping(void *) { return ADHOCCTL_CALL_SUCCESS; }
 
 void adhocctl_get_event(void *, adhocctl_event *event) { event->type = ADHOCCTL_CLIENT_EVENT_WOULD_BLOCK; }

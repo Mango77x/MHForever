@@ -32,6 +32,7 @@ public:
     void request_connect(const GroupName &group) override;
     void request_disconnect() override;
     void request_scan() override;
+    void request_chat(const std::string &message) override;
     std::vector<LinkEvent> take_events() override;
     [[nodiscard]] bool online() const override { return online_; }
 
@@ -43,8 +44,9 @@ public:
 
 private:
     struct Command {
-        enum class Kind { Connect, Disconnect, Scan } kind = Kind::Scan;
+        enum class Kind { Connect, Disconnect, Scan, Chat } kind = Kind::Scan;
         GroupName group{};
+        std::string message; // Chat
     };
     void run();
     bool open_session(void *&session);

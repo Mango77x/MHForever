@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -89,6 +90,10 @@ struct LiveSettings {
     // the frontend at every poll: 0 while off, with the software renderer or in a window no wider than 480:272.
     std::atomic<bool> widescreen{false};
     std::atomic<float> wide_aspect{0.0f};
+    // The fps counter in the window's top right corner (fps_counter.hpp), on or off while the game runs; not over the
+    // in-game menu. Its font's folder is set before the backend is made.
+    std::atomic<bool> fps_counter{false};
+    std::filesystem::path font_folder;
     // The sharpness gauge (enhancement): how much of the weapon's current sharpness colour is left, 0..1, or below 0 for
     // none. The game draws the blade of its gauge white, tinted with the colour; the backend draws that same piece again
     // over it, darkened from where what is left ends to the tip (gl_backend.cpp, sharpness_overlay), so the darkening
