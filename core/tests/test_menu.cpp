@@ -417,6 +417,32 @@ int main() {
         MHF_CHECK((notice[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);    // the card
         MHF_CHECK(notice[static_cast<std::size_t>(400 * 960 + 480)] == 0u && notice[0] == 0u); // the game shows through
     }
+    // An achievement's notice: the taller card with its badge on the left (here a red square), the rest clear.
+    {
+        std::vector<std::uint32_t> notice;
+        const std::vector<std::uint32_t> badge(16 * 16, 0xFF0000FFu); // opaque red, R in the low byte
+        MHF_CHECK(renderer.render_badge_notice("Achievement unlocked \xC2\xB7 10 points", "First Hunt", "Hunt your first monster.",
+                                               badge.data(), 16, 960, 544, notice));
+        MHF_CHECK(notice.size() == 960u * 544u);
+        MHF_CHECK((notice[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0); // the card
+        MHF_CHECK(std::any_of(notice.begin(), notice.end(), [](std::uint32_t p) { return p == 0xFF0000FFu; })); // the badge
+        MHF_CHECK(notice[static_cast<std::size_t>(400 * 960 + 480)] == 0u && notice[0] == 0u);
+        std::vector<std::uint32_t> plain;
+        MHF_CHECK(renderer.render_badge_notice("RetroAchievements", "No achievements for this copy", "Not recognised.", nullptr, 0,
+                                               960, 544, plain));
+        MHF_CHECK((plain[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);
+        // The corner: the card and a progress indicator under it; the indicator alone takes the card's place.
+        MenuRenderer::CornerCard card{"Achievement unlocked", "First Hunt", "Hunt your first monster.", badge.data(), 16, true};
+        MenuRenderer::CornerIndicator progress{"3/10", "Four Carves", badge.data(), 16};
+        std::vector<std::uint32_t> both, alone;
+        MHF_CHECK(renderer.render_corner(&card, &progress, 960, 544, both));
+        MHF_CHECK((both[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);  // the card
+        MHF_CHECK((both[static_cast<std::size_t>(130 * 960 + 900)] >> 24u) != 0); // the indicator under it (y 55..75)
+        MHF_CHECK(renderer.render_corner(nullptr, &progress, 960, 544, alone));
+        MHF_CHECK((alone[static_cast<std::size_t>(40 * 960 + 900)] >> 24u) != 0);  // at the top
+        MHF_CHECK((alone[static_cast<std::size_t>(130 * 960 + 900)] >> 24u) == 0); // nothing under it
+        MHF_CHECK(alone[static_cast<std::size_t>(400 * 960 + 480)] == 0u);
+    }
     // The hunting horn's songs: a card at its anchor (here its bottom left corner), the rest of the picture clear.
     {
         SongPanel songs;

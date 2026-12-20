@@ -869,18 +869,96 @@ bool MenuRenderer::render(const MenuView &view, int scale, std::vector<std::uint
     return render(view, width(scale), height(scale), pixels, backdrop);
 }
 
-bool MenuRenderer::render_notice(const std::string &title, const std::string &detail, int width, int height,
-                                 std::vector<std::uint32_t> &pixels) {
-    Impl &d = *impl_;
-    d.begin(pixels, width, height, static_cast<float>(height) / Impl::kH);
-    const float w = std::min(Impl::kW - 40.0f, std::max(d.measure(title, 6.2f, true), d.measure(detail, 5.0f)) + 40.0f);
-    const float x = Impl::kW - w - 10.0f, y = 10.0f, h = 30.0f; // the top right corner
+namespace {
+
+// The corner's pieces (render_notice, render_badge_notice, render_corner), drawn at the top right corner from `y`.
+// Each returns its height.
+constexpr float kCornerW = 480.0f; // the canvas' logical width (MenuRenderer::Impl::kW)
+float corner_card(Painter &d, const std::string &title, const std::string &detail, float y) {
+    const float w = std::min(kCornerW - 40.0f, std::max(d.measure(title, 6.2f, true), d.measure(detail, 5.0f)) + 40.0f);
+    const float x = kCornerW - w - 10.0f, h = 30.0f;
     d.rrect(x, y + 1.5f, w, h, 7.0f, kBlack, 0.35f); // a soft shadow
     d.rrect(x, y, w, h, 7.0f, kPanel, 0.94f);
     d.rrect(x, y, w, h, 7.0f, kAccent, 0.7f, 0.6f);
     d.rrect(x + 9.0f, y + 11.0f, 7.0f, 7.0f, 3.5f, kGreen, 1.0f);
     d.text(x + 22.0f, y + 13.0f, d.fit(title, 6.2f, w - 30.0f), 6.2f, kText, 1.0f, true);
     d.text(x + 22.0f, y + 22.5f, d.fit(detail, 5.0f, w - 30.0f), 5.0f, kSoft, 1.0f);
+    return h;
+}
+
+float corner_badge_card(Painter &d, const std::string &eyebrow, const std::string &title, const std::string &detail,
+                        const std::uint32_t *icon, int icon_size, float y) {
+    const bool picture = icon != nullptr && icon_size > 0;
+    const float pic = 28.0f, h = 40.0f;
+    const float text_left = picture ? 8.0f + pic + 8.0f : 22.0f;
+    const float text_w = std::max({d.measure(eyebrow, 4.6f), d.measure(title, 6.2f, true), d.measure(detail, 5.0f)});
+    const float w = std::min(kCornerW - 40.0f, text_left + text_w + 12.0f);
+    const float x = kCornerW - w - 10.0f;
+    const float fit_w = w - text_left - 8.0f;
+    d.rrect(x, y + 1.5f, w, h, 7.0f, kBlack, 0.35f); // a soft shadow
+    d.rrect(x, y, w, h, 7.0f, kPanel, 0.94f);
+    d.rrect(x, y, w, h, 7.0f, kAccent, 0.7f, 0.6f);
+    if (picture) {
+        d.image(x + 8.0f, y + (h - pic) * 0.5f, pic, icon, icon_size);
+    } else {
+        d.rrect(x + 9.0f, y + 16.5f, 7.0f, 7.0f, 3.5f, kGreen, 1.0f);
+    }
+    d.text(x + text_left, y + 11.5f, d.fit(eyebrow, 4.6f, fit_w), 4.6f, kWarm, 0.95f);
+    d.text(x + text_left, y + 22.5f, d.fit(title, 6.2f, fit_w), 6.2f, kText, 1.0f, true);
+    d.text(x + text_left, y + 32.5f, d.fit(detail, 5.0f, fit_w), 5.0f, kSoft, 1.0f);
+    return h;
+}
+
+// A pill: the picture, the bold text, the name in a softer colour.
+float corner_indicator(Painter &d, const MenuRenderer::CornerIndicator &ind, float y) {
+    const bool picture = ind.icon != nullptr && ind.icon_size > 0;
+    const float h = 20.0f, pic = 14.0f;
+    const float left = picture ? 5.0f + pic + 6.0f : 10.0f;
+    const float text_w = d.measure(ind.text, 6.0f, true);
+    const float name_w = std::min(d.measure(ind.name, 4.8f), 150.0f);
+    const float w = left + text_w + (ind.name.empty() ? 0.0f : 6.0f + name_w) + 9.0f;
+    const float x = kCornerW - w - 10.0f;
+    d.rrect(x, y + 1.2f, w, h, 6.0f, kBlack, 0.3f);
+    d.rrect(x, y, w, h, 6.0f, kPanel, 0.94f);
+    d.rrect(x, y, w, h, 6.0f, kAccent, 0.55f, 0.6f);
+    if (picture) d.image(x + 5.0f, y + (h - pic) * 0.5f, pic, ind.icon, ind.icon_size);
+    d.text(x + left, y + 13.2f, ind.text, 6.0f, kText, 1.0f, true);
+    if (!ind.name.empty()) d.text(x + left + text_w + 6.0f, y + 12.8f, d.fit(ind.name, 4.8f, name_w), 4.8f, kSoft, 1.0f);
+    return h;
+}
+
+} // namespace
+
+bool MenuRenderer::render_notice(const std::string &title, const std::string &detail, int width, int height,
+                                 std::vector<std::uint32_t> &pixels) {
+    Impl &d = *impl_;
+    d.begin(pixels, width, height, static_cast<float>(height) / Impl::kH);
+    corner_card(d, title, detail, 10.0f);
+    d.end();
+    return d.font_ok();
+}
+
+bool MenuRenderer::render_badge_notice(const std::string &eyebrow, const std::string &title, const std::string &detail,
+                                       const std::uint32_t *icon, int icon_size, int width, int height,
+                                       std::vector<std::uint32_t> &pixels) {
+    Impl &d = *impl_;
+    d.begin(pixels, width, height, static_cast<float>(height) / Impl::kH);
+    corner_badge_card(d, eyebrow, title, detail, icon, icon_size, 10.0f);
+    d.end();
+    return d.font_ok();
+}
+
+bool MenuRenderer::render_corner(const CornerCard *card, const CornerIndicator *indicator, int width, int height,
+                                 std::vector<std::uint32_t> &pixels) {
+    Impl &d = *impl_;
+    d.begin(pixels, width, height, static_cast<float>(height) / Impl::kH);
+    float y = 10.0f;
+    if (card) {
+        y += (card->badge ? corner_badge_card(d, card->eyebrow, card->title, card->detail, card->icon, card->icon_size, y)
+                          : corner_card(d, card->title, card->detail, y)) +
+             5.0f;
+    }
+    if (indicator) corner_indicator(d, *indicator, y);
     d.end();
     return d.font_ok();
 }

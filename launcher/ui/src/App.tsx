@@ -67,7 +67,7 @@ function Steps({ items, current }: { items: string[]; current: number }) {
 
 export default function App() {
   const [state, setState] = useState<State | null>(null);
-  const [openOnline, setOpenOnline] = useState(false);
+  const [openSection, setOpenSection] = useState<'' | 'online' | 'achievements'>(''); // Settings opens there
   const [screen, setScreen] = useState<Screen>('home');
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -167,7 +167,7 @@ export default function App() {
 
   if (!state) return <div className="app"><div className="aurora" /></div>;
 
-  const go = (s: Screen, online = false) => { setOpenOnline(online); setScreen(s); setProfileOpen(false); };
+  const go = (s: Screen, section: '' | 'online' | 'achievements' = '') => { setOpenSection(section); setScreen(s); setProfileOpen(false); };
   const setSettings = (s: Partial<Settings>) => {
     setState({ ...state, settings: { ...state.settings, ...s } });
     api.mhf_setSettings(s).then(setState);
@@ -321,7 +321,9 @@ export default function App() {
                         <span className="avatar" style={{ width: 52, height: 52, borderRadius: 16, fontSize: 20 }}>{state.pseudonym.slice(0, 1).toUpperCase()}</span>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                           <span style={{ fontFamily: 'var(--display)', fontWeight: 700, fontSize: 19 }}>{state.pseudonym}</span>
-                          <span className="muted" style={{ fontSize: 13 }}>Local identity · no account</span>
+                          <span className="muted" style={{ fontSize: 13 }}>{state.retroAchievements?.signedIn
+                            ? `RetroAchievements · ${state.retroAchievements.displayName || state.retroAchievements.user}`
+                            : 'Local identity · no account'}</span>
                         </div>
                       </div>
                       <span className="eyebrow" style={{ fontSize: 12 }}>Your friend code</span>
@@ -362,14 +364,14 @@ export default function App() {
                     setState(updated);
                     if (selectedGame(updated)?.discId !== discId) throw new Error('Game selection failed');
                   }}
-                  onOnlineSettings={() => go('settings', true)} onRoom={(adhocRoom, adhocServer) => setSettings(adhocServer ? { adhocRoom, adhocServer } : { adhocRoom })}
+                  onOnlineSettings={() => go('settings', 'online')} onAccountSettings={() => go('settings', 'achievements')} onRoom={(adhocRoom, adhocServer) => setSettings(adhocServer ? { adhocRoom, adhocServer } : { adhocRoom })}
                   onCopy={(text, label) => api.mhf_copyText(text).then((ok) => say(ok ? `${label} copied` : 'Clipboard unavailable'), () => say('Clipboard unavailable'))} />
               )}
               {screen === 'library' && <Library android={android} games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
               {screen === 'wiki' && <WikiPage games={state.games} selectedDisc={state.selectedDisc} />}
               {screen === 'settings' && (
                 <SettingsPage
-                  openOnline={openOnline}
+                  openSection={openSection}
                   state={state}
                   onChange={setSettings}
                   onGameArt={setGameArt}

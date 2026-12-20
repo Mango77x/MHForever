@@ -25,7 +25,7 @@ public class ToolService extends Service {
             int code = -1;
             try {
                 System.load(library); // SDL's JNI_OnLoad registers its functions, nativeRunMain among them
-                GameRun.prepare(cwd, log);
+                GameRun.prepare(cwd, log, intent.getStringArrayExtra(GameRun.ENV));
                 code = SDLActivity.nativeRunMain(library, "SDL_main", args != null ? args : new String[0]);
             } catch (Throwable t) {
                 Log.e("MHForever", "the tool failed", t);

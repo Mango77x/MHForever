@@ -21,8 +21,10 @@
 #endif
 #include <windows.h>
 #include <bcrypt.h>
+#include <dpapi.h>
 #include <commdlg.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <shobjidl.h>
 #else
 #include <fcntl.h>
@@ -222,6 +224,28 @@ void random_bytes(std::uint8_t *out, std::size_t size) {
     BCryptGenRandom(nullptr, out, static_cast<ULONG>(size), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
 }
 
+namespace {
+std::optional<std::vector<std::uint8_t>> dpapi(const std::vector<std::uint8_t> &in, bool seal) {
+    DATA_BLOB from{static_cast<DWORD>(in.size()), const_cast<BYTE *>(in.data())}, to{};
+    const BOOL ok = seal ? CryptProtectData(&from, L"MHForever", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &to)
+                         : CryptUnprotectData(&from, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &to);
+    if (!ok) return std::nullopt;
+    std::vector<std::uint8_t> out(to.pbData, to.pbData + to.cbData);
+    SecureZeroMemory(to.pbData, to.cbData);
+    LocalFree(to.pbData);
+    return out;
+}
+} // namespace
+
+std::optional<std::vector<std::uint8_t>> seal_secret(const std::vector<std::uint8_t> &plain) { return dpapi(plain, true); }
+std::optional<std::vector<std::uint8_t>> unseal_secret(const std::vector<std::uint8_t> &sealed) { return dpapi(sealed, false); }
+
+bool open_in_browser(const std::string &url) {
+    if (url.rfind("https://", 0) != 0) return false;
+    const HINSTANCE r = ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(r) > 32; // ShellExecute's own success test
+}
+
 bool game_mode() { return false; }
 void show_window(void *, bool) {}
 
@@ -244,7 +268,26 @@ void show_error(const std::string &title, const std::string &message) {
 }
 
 std::optional<Process> Process::start(const fs::path &program, const std::vector<std::string> &args, const fs::path &cwd,
-                                      const fs::path &log_file, std::string &error) {
+                                      const fs::path &log_file, std::string &error,
+                                      const std::vector<std::pair<std::string, std::string>> &env) {
+    // With `env`: this process's environment with those names set (an environment block: NAME=VALUE\0...\0\0).
+    std::wstring block;
+    if (!env.empty()) {
+        std::vector<std::wstring> names;
+        for (const auto &[name, value] : env) names.push_back(widen(name) + L"=");
+        if (wchar_t *all = GetEnvironmentStringsW()) {
+            for (const wchar_t *e = all; *e != L'\0'; e += wcslen(e) + 1) {
+                const std::wstring entry = e;
+                const bool replaced = std::any_of(names.begin(), names.end(), [&](const std::wstring &n) {
+                    return entry.size() >= n.size() && _wcsnicmp(entry.c_str(), n.c_str(), n.size()) == 0;
+                });
+                if (!replaced) block += entry + L'\0';
+            }
+            FreeEnvironmentStringsW(all);
+        }
+        for (const auto &[name, value] : env) block += widen(name) + L"=" + widen(value) + L'\0';
+        block += L'\0';
+    }
     std::wstring cmd = quote(program.wstring());
     for (const auto &a : args) cmd += L" " + quote(widen(a));
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
@@ -259,8 +302,9 @@ std::optional<Process> Process::start(const fs::path &program, const std::vector
         si.hStdError = log;
     }
     PROCESS_INFORMATION pi{};
-    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, log != INVALID_HANDLE_VALUE, CREATE_NO_WINDOW,
-                                   nullptr, cwd.wstring().c_str(), &si, &pi);
+    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, log != INVALID_HANDLE_VALUE,
+                                   CREATE_NO_WINDOW | (block.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT),
+                                   block.empty() ? nullptr : block.data(), cwd.wstring().c_str(), &si, &pi);
     if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
     if (!ok) {
         error = "Windows could not start " + to_utf8(program.filename()) + " (error " + std::to_string(GetLastError()) + ").";
@@ -413,6 +457,84 @@ bool copy_to_clipboard(void *, const std::string &) { return false; }
 bool finish_save(const fs::path &) { return true; } // the file was written where the player chose
 #endif
 
+std::optional<std::vector<std::uint8_t>> seal_secret(const std::vector<std::uint8_t> &) { return std::nullopt; }
+std::optional<std::vector<std::uint8_t>> unseal_secret(const std::vector<std::uint8_t> &) { return std::nullopt; }
+
+namespace {
+// The environment of a program the launcher starts: the window's, with what the launcher's first program
+// (starter_linux.cpp) changed put back as it came (MHF_RESTORE_ENV lists the names changed, MHF_SYSTEM_<name> holds each
+// one's value; absent: it was not set), then `extra`. Built before fork(), because the child of a program with threads
+// may not allocate.
+std::vector<std::string> child_environment(const std::vector<std::pair<std::string, std::string>> &extra) {
+    std::vector<std::string> env_store;
+    std::vector<std::string> changed;
+    if (const char *list = std::getenv("MHF_RESTORE_ENV")) {
+        const std::string names = list;
+        for (std::size_t start = 0; start < names.size();) {
+            const auto end = std::min(names.find(':', start), names.size());
+            if (end > start) changed.push_back(names.substr(start, end - start));
+            start = end + 1;
+        }
+    }
+    for (char **e = environ; e != nullptr && *e != nullptr; ++e) {
+        const std::string entry = *e;
+        const std::string name = entry.substr(0, entry.find('='));
+        if (name == "MHF_RESTORE_ENV" || std::find(changed.begin(), changed.end(), name) != changed.end()) continue;
+        if (std::any_of(extra.begin(), extra.end(), [&](const auto &v) { return v.first == name; })) continue; // set below
+        const std::string saved = "MHF_SYSTEM_";
+        if (name.rfind(saved, 0) == 0 &&
+            std::find(changed.begin(), changed.end(), name.substr(saved.size())) != changed.end()) {
+            env_store.push_back(entry.substr(saved.size()));
+        } else {
+            env_store.push_back(entry);
+        }
+    }
+    for (const auto &[name, value] : extra) env_store.push_back(name + "=" + value);
+    return env_store;
+}
+} // namespace
+
+#if defined(__ANDROID__)
+bool open_in_browser(const std::string &) { return false; } // the page opens links itself (MainActivity)
+#else
+bool open_in_browser(const std::string &url) {
+    if (url.rfind("https://", 0) != 0) return false;
+    // xdg-open (the desktop's default browser) from PATH, with the system's environment: the bundled WebKitGTK's
+    // libraries must not reach the browser.
+    std::string opener;
+    if (const char *path = std::getenv("PATH")) {
+        const std::string dirs = path;
+        for (std::size_t start = 0; start <= dirs.size() && opener.empty();) {
+            const auto end = std::min(dirs.find(':', start), dirs.size());
+            const fs::path candidate = fs::path(dirs.substr(start, end - start)) / "xdg-open";
+            if (end > start && access(candidate.c_str(), X_OK) == 0) opener = candidate.string();
+            start = end + 1;
+        }
+    }
+    if (opener.empty()) return false;
+    std::vector<std::string> env_store = child_environment({});
+    std::vector<char *> envp;
+    for (auto &e : env_store) envp.push_back(e.data());
+    envp.push_back(nullptr);
+    std::string arg = url;
+    char *argv[] = {opener.data(), arg.data(), nullptr};
+    // Two forks: xdg-open is the grandchild, so it is never left a zombie of the launcher's.
+    const pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        setsid();
+        if (fork() == 0) {
+            execve(argv[0], argv, envp.data());
+            _exit(127);
+        }
+        _exit(0);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+#endif
+
 void random_bytes(std::uint8_t *out, std::size_t size) {
     std::ifstream urandom("/dev/urandom", std::ios::binary);
     if (urandom) urandom.read(reinterpret_cast<char *>(out), static_cast<std::streamsize>(size));
@@ -533,7 +655,8 @@ std::optional<int> Process::android_poll() {
 #endif
 
 std::optional<Process> Process::start(const fs::path &program, const std::vector<std::string> &args, const fs::path &cwd,
-                                      const fs::path &log_file, std::string &error) {
+                                      const fs::path &log_file, std::string &error,
+                                      const std::vector<std::pair<std::string, std::string>> &env) {
 #if defined(__ANDROID__)
     if (program.extension() == ".so") {
         if (!android_hooks().start_library) {
@@ -554,7 +677,7 @@ std::optional<Process> Process::start(const fs::path &program, const std::vector
             return std::nullopt;
         }
         p.started_ms_ = now_ms();
-        if (!android_hooks().start_library(program, args, cwd, log_file, p.status_, windowless, error)) return std::nullopt;
+        if (!android_hooks().start_library(program, args, env, cwd, log_file, p.status_, windowless, error)) return std::nullopt;
         return p;
     }
 #endif
@@ -570,30 +693,8 @@ std::optional<Process> Process::start(const fs::path &program, const std::vector
 
     // The launcher's first program (starter_linux.cpp) may have changed the window's environment (the bundled WebKitGTK's
     // libraries first in LD_LIBRARY_PATH, Steam's runtime out of it): the programs started from here get it back as it
-    // came. MHF_RESTORE_ENV lists the names changed; MHF_SYSTEM_<name> holds each one's value (absent: it was not set).
-    // Built before fork(), because the child of a program with threads may not allocate.
-    std::vector<std::string> env_store;
-    std::vector<std::string> changed;
-    if (const char *list = std::getenv("MHF_RESTORE_ENV")) {
-        const std::string names = list;
-        for (std::size_t start = 0; start < names.size();) {
-            const auto end = std::min(names.find(':', start), names.size());
-            if (end > start) changed.push_back(names.substr(start, end - start));
-            start = end + 1;
-        }
-    }
-    for (char **e = environ; e != nullptr && *e != nullptr; ++e) {
-        const std::string entry = *e;
-        const std::string name = entry.substr(0, entry.find('='));
-        if (name == "MHF_RESTORE_ENV" || std::find(changed.begin(), changed.end(), name) != changed.end()) continue;
-        const std::string saved = "MHF_SYSTEM_";
-        if (name.rfind(saved, 0) == 0 &&
-            std::find(changed.begin(), changed.end(), name.substr(saved.size())) != changed.end()) {
-            env_store.push_back(entry.substr(saved.size()));
-        } else {
-            env_store.push_back(entry);
-        }
-    }
+    // came (child_environment).
+    std::vector<std::string> env_store = child_environment(env);
     std::vector<char *> envp;
     for (auto &e : env_store) envp.push_back(e.data());
     envp.push_back(nullptr);

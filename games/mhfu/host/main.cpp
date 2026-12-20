@@ -26,6 +26,7 @@
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
 #include "mhf/psp/abi.hpp"
+#include "mhf/psp/achievements.hpp"
 #include "mhf/psp/frame_dump.hpp"
 #include "mhf/psp/generated.hpp"
 #include "mhf/psp/host.hpp"
@@ -54,6 +55,7 @@
 #if defined(MHF_HAS_FRONTEND)
 #include "horn_songs.hpp"
 #include "sharpness.hpp"
+#include "achievement_notices.hpp"
 #include "loadouts.hpp"
 #include "weapon_tree.hpp"
 #include "psp_frontend.hpp"
@@ -2030,6 +2032,9 @@ int main(int argc, char **argv) {
                 if (previous) previous();
             };
         }
+        // RetroAchievements' notices (casual mode, when the launcher signed the player in): over the game in a window, in
+        // the log otherwise.
+        std::function<void(mhf::achievements::Notice)> achievement_notice = mhf::psp::achievement_log_notices();
 #if defined(MHF_HAS_FRONTEND)
         mhf::psp::Frontend frontend;
         if (!frontend.set_renderer(renderer)) {
@@ -2041,6 +2046,7 @@ int main(int argc, char **argv) {
         if (window && frontend.open(window_title(options.disc_image).c_str(), false, 2, !software, render_scale, fullscreen, filter_mode, target_fps, keyboard, controller)) {
             frontend.set_controls_file(controls_file);
             frontend.set_friends_files(friends_file, friend_actions_file);
+            achievement_notice = mhf::psp::achievement_window_notices(frontend);
             if (!texture_pack.empty()) frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             frontend.set_shadow_textures({std::begin(kShadowAirTextures), std::end(kShadowAirTextures)},
                                          {std::begin(kShadowSolidTextures), std::end(kShadowSolidTextures)},
@@ -2197,6 +2203,7 @@ int main(int argc, char **argv) {
         if (window) std::fprintf(stderr, "[mhfu] built without the SDL frontend; running headless\n");
         if (extra) runtime.kernel_host_poll(extra);
 #endif
+        const auto achievements = mhf::psp::start_achievements(runtime, options.disc_image, achievement_notice);
         return runtime.run(*programs[0], "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN");
     } catch (const std::exception &e) {
         std::fprintf(stderr, "error: %s\n", e.what());

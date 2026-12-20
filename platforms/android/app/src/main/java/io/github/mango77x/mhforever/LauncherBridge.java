@@ -302,12 +302,13 @@ final class LauncherBridge {
     }
 
     // Starts a game program: GameActivity, or ToolService without a window. Null when it started, else why not.
-    String startLibrary(String library, String[] args, String cwd, String log, String status, boolean windowless) {
+    String startLibrary(String library, String[] args, String[] env, String cwd, String log, String status, boolean windowless) {
         MainActivity a = activity;
         if (a == null) return "The launcher is closing.";
         Intent i = new Intent(a, windowless ? ToolService.class : GameActivity.class);
         i.putExtra(GameRun.LIBRARY, library);
         i.putExtra(GameRun.ARGS, args);
+        i.putExtra(GameRun.ENV, env);
         i.putExtra(GameRun.CWD, cwd);
         i.putExtra(GameRun.LOG, log);
         i.putExtra(GameRun.STATUS, status);

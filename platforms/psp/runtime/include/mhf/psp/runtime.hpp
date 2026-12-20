@@ -181,6 +181,12 @@ public:
     // Host integration without exposing the kernel: a hook polled by the scheduler, the time base, and a way for
     // the host to end the program from that hook.
     void kernel_host_poll(std::function<void()> poll);
+    // Called on the game's thread each time the game presents a frame (sceDisplaySetFrameBuf), as an emulator's flip:
+    // RetroAchievements checks the game's memory there (core/achievements). Set before run().
+    void set_frame_hook(std::function<void()> hook) { frame_hook_ = std::move(hook); }
+    void run_frame_hook() {
+        if (frame_hook_) frame_hook_();
+    }
     // Polled by the scheduler when every thread waits, before it sleeps: true when it gave one something to do.
     void kernel_idle_poll(std::function<bool()> poll);
     // Only from kernel_idle_poll, a vblank before its time: runs the program's vblank handlers, or ends the threads'
@@ -253,6 +259,7 @@ private:
     std::thread ticker_;                 // raises abi::interrupt_pending every few milliseconds
     std::atomic<bool> ticker_stop_{false};
     std::atomic<std::uint64_t> frames_{0};
+    std::function<void()> frame_hook_;
     std::atomic<std::uint64_t> imports_{0};
     std::atomic<const char *> last_import_{nullptr};
     std::vector<FunctionEntry> functions_; // sorted by address (main modules)

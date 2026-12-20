@@ -29,7 +29,26 @@ if(WIN32)
 endif()
 mhf_target_warnings(mhf_link)
 
+# RetroAchievements in casual mode (docs/21-retroachievements.md): rcheevos and the system's HTTPS stack.
+add_library(mhf_achievements STATIC achievements/achievements.cpp achievements/http.cpp achievements/sounds.cpp achievements/account.cpp)
+target_include_directories(mhf_achievements PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+    PRIVATE ${PROJECT_SOURCE_DIR}/third_party/rcheevos/src) # rhash/md5.h, rcheevos' own MD5 for the disc hash
+target_link_libraries(mhf_achievements PRIVATE mhf_rcheevos mhf_stb_image)
+if(WIN32)
+    target_link_libraries(mhf_achievements PRIVATE winhttp)
+elseif(NOT ANDROID)
+    find_package(Threads REQUIRED)
+    target_link_libraries(mhf_achievements PRIVATE Threads::Threads)
+endif()
+mhf_target_warnings(mhf_achievements)
+
 if(MHF_BUILD_TESTS)
+    add_executable(test_achievements tests/test_achievements.cpp)
+    target_include_directories(test_achievements PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_achievements PRIVATE mhf_achievements)
+    mhf_target_warnings(test_achievements)
+    add_test(NAME achievements_casual COMMAND test_achievements)
+
     add_executable(test_link tests/test_link.cpp)
     target_include_directories(test_link PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_link PRIVATE mhf_link)

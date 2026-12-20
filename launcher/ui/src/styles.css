@@ -525,3 +525,29 @@ button { -webkit-tap-highlight-color: transparent; }
 .invite-preview dt { color: var(--ink-2); }
 .invite-preview dd { margin: 0; overflow-wrap: anywhere; }
 .invite-preview p { margin: 0; }
+
+/* ------------------------------------------------------------------ RetroAchievements */
+
+.ra-account { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 200px; }
+.ra-avatar { width: 48px; height: 48px; border-radius: 14px; flex: none; object-fit: cover; background: rgba(255, 236, 210, 0.08); }
+.ra-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ra-form .text-input { width: 190px; }
+.ra-progress { height: 6px; border-radius: 999px; background: rgba(255, 236, 210, 0.12); overflow: hidden; }
+.ra-progress span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.6s var(--spring); }
+.ra-badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 8px; }
+.ra-badge { width: 100%; aspect-ratio: 1; border-radius: 9px; object-fit: cover; background: rgba(0, 0, 0, 0.3); }
+.ra-badge-button { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 9px; display: block;
+  transition: transform 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease; }
+.ra-badge-button.locked { opacity: 0.55; }
+.ra-badge-button .ra-badge { display: block; }
+.ra-badge-button:hover, .ra-badge-button:focus-visible { transform: scale(1.14); opacity: 1; position: relative; z-index: 1;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); }
+.ra-badge-button:focus-visible { outline: 2px solid var(--accent, #f5a742); outline-offset: 2px; }
+.ra-badge-button:active { transform: scale(1.06); }
+@media (prefers-reduced-motion: reduce) { .ra-badge-button { transition: none; } }
+.ra-subset { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ra-subset-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.ra-subset-name { font-weight: 700; }
+.ra-logo { width: auto; flex: none; display: block; }
+.ra-heading, .ra-eyebrow { display: flex; align-items: center; gap: 8px; }
+.ra-eyebrow { gap: 7px; }

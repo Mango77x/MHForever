@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <deque>
 #include <cstdio>
 #include <cstdlib>
 
@@ -106,6 +107,14 @@ struct Frontend::Impl {
     MenuPad menu_pad;
     std::vector<std::uint32_t> soft_menu; // software path: the menu's picture, 480x272
     int music_volume{100}, sfx_volume{100};
+    // play_sound(): the sounds playing over the game's own, and how far each is (sounds_mutex).
+    struct HostSound {
+        std::shared_ptr<const std::vector<std::int16_t>> samples;
+        std::size_t at = 0; // in samples (two per frame)
+    };
+    std::mutex sounds_mutex;
+    std::vector<HostSound> sounds;
+    std::atomic<bool> any_sound{false};
     host::KeyBindings keys; // what the Controls tab edits; the host reads them on every poll
     host::PadBindings pad;
     int capture_id{};       // the Controls row waiting for a key or a button, 0 when none
@@ -184,14 +193,33 @@ struct Frontend::Impl {
     std::mutex dialog_mutex;
     std::condition_variable dialog_cv;
     std::optional<DialogView> dialog_pending;
-    // A notice over the game (friends who came into the player's room or left it), drawn by the worker: a title and a
-    // line, or an empty title to take it down; shown for a few seconds while no menu or system dialog is up.
+    // The top right corner over the game, drawn by the worker: a card (friends who came into the player's room or left
+    // it, RetroAchievements) and a small indicator under it (an achievement's progress), either one or both; nothing
+    // takes it down. Shown while no menu or system dialog is up.
+    struct Indicator {
+        std::string text, name;
+        int icon_size = 0;
+        std::vector<std::uint32_t> icon;
+    };
     struct Notice {
         std::string title, detail;
+        std::string eyebrow;             // with an eyebrow or a picture: the taller card (render_badge_notice)
+        int icon_size = 0;
+        std::vector<std::uint32_t> icon;
+        int seconds = 5;
+        std::optional<Indicator> indicator; // what the worker draws under the card
     };
     std::optional<Notice> notice_pending;
+    std::deque<Notice> notice_queue; // post_notice(): cards waiting their turn (dialog_mutex)
+    // set_indicator(): the latest indicator asked for, not shown yet (dialog_mutex)
+    std::optional<std::optional<Indicator>> indicator_posted;
+    // On the game's thread: what the corner shows.
+    std::optional<Notice> card;               // its title is never empty
     std::chrono::steady_clock::time_point notice_until{};
-    bool notice_shown{};
+    std::optional<Indicator> indicator;
+    std::chrono::steady_clock::time_point indicator_until{}, indicator_drawn{};
+    bool corner_dirty{};                      // the corner changed: draw it again
+    bool notice_shown{};                      // the corner holds the overlay (a card or an indicator)
     std::vector<std::string> in_my_room; // the keys of the friends playing in the player's room, last time looked
     // The hunting horn's songs (set_song_panel), drawn by the worker at the player's place while the quest HUD is up.
     // Only the newest matters: `songs` from the host, `songs_shown` what the worker was last asked to show (std::nullopt:
@@ -258,14 +286,29 @@ struct Frontend::Impl {
                     const int width = overlay_pixel_w, height = overlay_pixel_h;
                     lock.unlock();
                     std::vector<std::uint32_t> pixels;
-                    if (!notice.title.empty()) {
+                    const bool down = notice.title.empty() && !notice.indicator;
+                    if (!down) {
                         if (!menu_renderer) menu_renderer = std::make_unique<overlay::MenuRenderer>(font_directory);
-                        menu_renderer->render_notice(notice.title, notice.detail, width, height, pixels);
+                        overlay::MenuRenderer::CornerCard face;
+                        face.eyebrow = notice.eyebrow;
+                        face.title = notice.title;
+                        face.detail = notice.detail;
+                        face.icon = notice.icon_size > 0 ? notice.icon.data() : nullptr;
+                        face.icon_size = notice.icon_size;
+                        face.badge = !notice.eyebrow.empty() || notice.icon_size > 0;
+                        overlay::MenuRenderer::CornerIndicator ind;
+                        if (notice.indicator) {
+                            ind.text = notice.indicator->text;
+                            ind.name = notice.indicator->name;
+                            ind.icon = notice.indicator->icon_size > 0 ? notice.indicator->icon.data() : nullptr;
+                            ind.icon_size = notice.indicator->icon_size;
+                        }
+                        menu_renderer->render_corner(notice.title.empty() ? nullptr : &face, notice.indicator ? &ind : nullptr,
+                                                     width, height, pixels);
                     }
                     std::lock_guard overlay_lock(overlay.mutex);
                     // A menu or a dialog that came meanwhile keeps the screen, and taking the notice down leaves
                     // whatever replaced it.
-                    const bool down = notice.title.empty();
                     if (!menu_open && !dialog_visible && (!down || overlay_owner == OverlayOwner::notice)) {
                         overlay.pixels = std::move(pixels);
                         overlay.width = width;
@@ -596,6 +639,45 @@ void Frontend::set_friends_files(const std::string &friends, const std::string &
     impl_->friend_actions_file = std::filesystem::path(actions);
 }
 
+void Frontend::post_notice(OverlayNotice notice) {
+    Impl::Notice n;
+    n.eyebrow = std::move(notice.eyebrow);
+    n.title = std::move(notice.title);
+    n.detail = std::move(notice.detail);
+    if (notice.icon_size > 0 && notice.icon.size() == static_cast<std::size_t>(notice.icon_size) * static_cast<std::size_t>(notice.icon_size)) {
+        n.icon_size = notice.icon_size;
+        n.icon = std::move(notice.icon);
+    }
+    n.seconds = std::clamp(notice.seconds, 1, 30);
+    if (n.title.empty()) return;
+    std::lock_guard lock(impl_->dialog_mutex);
+    if (impl_->notice_queue.size() < 16) impl_->notice_queue.push_back(std::move(n)); // a flood keeps the first ones
+}
+
+void Frontend::play_sound(std::shared_ptr<const std::vector<std::int16_t>> stereo) {
+    if (!stereo || stereo->empty()) return;
+    std::lock_guard lock(impl_->sounds_mutex);
+    if (impl_->sounds.size() >= 4) impl_->sounds.erase(impl_->sounds.begin()); // a burst keeps the newest
+    impl_->sounds.push_back({std::move(stereo), 0});
+    impl_->any_sound = true;
+}
+
+void Frontend::set_indicator(std::optional<OverlayIndicator> indicator) {
+    std::optional<Impl::Indicator> next;
+    if (indicator) {
+        next = Impl::Indicator{}; // not emplace(): clang sees Indicator, a member of the incomplete Impl, as not constructible
+        next->text = std::move(indicator->text);
+        next->name = std::move(indicator->name);
+        if (indicator->icon_size > 0 &&
+            indicator->icon.size() == static_cast<std::size_t>(indicator->icon_size) * static_cast<std::size_t>(indicator->icon_size)) {
+            next->icon_size = indicator->icon_size;
+            next->icon = std::move(indicator->icon);
+        }
+    }
+    std::lock_guard lock(impl_->dialog_mutex);
+    impl_->indicator_posted = std::move(next); // only the latest counts
+}
+
 template <typename KeyBindings, typename PadBindings>
 void Frontend::set_bindings(const KeyBindings &keys, const PadBindings &pad) {
     impl_->keys = keys;
@@ -686,11 +768,9 @@ bool look_at_friends(Frontend::Impl &impl);
 // Gathering Hall. The friends are the launcher's (look_at_friends); the room and the server are the game's own.
 void watch_friends(Frontend::Impl &impl, Runtime &rt) {
     const auto now = std::chrono::steady_clock::now();
-    if (impl.notice_shown && now >= impl.notice_until) {
-        impl.notice_shown = false;
-        std::lock_guard lock(impl.dialog_mutex);
-        impl.notice_pending = Frontend::Impl::Notice{};
-        impl.dialog_cv.notify_one();
+    if (impl.card && now >= impl.notice_until) {
+        impl.card.reset();
+        impl.corner_dirty = true; // show_corner() draws what is left
     }
     const bool changed = look_at_friends(impl);
     const std::string room = rt.adhoc_room(), server = rt.adhoc_server();
@@ -731,14 +811,81 @@ void watch_friends(Frontend::Impl &impl, Runtime &rt) {
         notice.title = names_of(left) + " left your room";
         notice.detail = "Private room " + format_adhoc_room_code(room) + ".";
     }
-    impl.notice_shown = true;
     impl.notice_until = now + std::chrono::seconds(5);
+    impl.card = std::move(notice);
+    impl.corner_dirty = true;
+    (void)rt;
+}
+
+// Adds the sounds of play_sound() to the game's mixed output, at the sound effects volume.
+void mix_host_sounds(Frontend::Impl &impl, std::int16_t *out, std::size_t frames) {
+    std::lock_guard lock(impl.sounds_mutex);
+    const int volume = std::clamp(impl.sfx_volume, 0, 100);
+    for (auto &s : impl.sounds) {
+        const auto &v = *s.samples;
+        const std::size_t n = std::min(frames * 2, v.size() - s.at);
+        if (volume > 0) {
+            for (std::size_t i = 0; i < n; ++i) {
+                const std::int32_t mixed = out[i] + v[s.at + i] * volume / 100;
+                out[i] = static_cast<std::int16_t>(std::clamp(mixed, -32768, 32767));
+            }
+        }
+        s.at += n;
+    }
+    std::erase_if(impl.sounds, [](const Frontend::Impl::HostSound &s) { return s.at >= s.samples->size(); });
+    impl.any_sound = !impl.sounds.empty();
+}
+
+// While the game runs (no menu): the corner. The next card posted with post_notice() once the one shown (a friend's,
+// or the one before) is down (watch_friends() takes each down when its time is up), and the latest indicator. Drawn
+// again when it changes; an indicator that changes often is drawn at most ten times a second.
+void show_corner(Frontend::Impl &impl, Runtime &rt) {
+    using clock = std::chrono::steady_clock;
+    const auto now = clock::now();
+    if (impl.gpu_state != 1 || impl.dialog_visible) return;
+    bool indicator_changed = false;
+    {
+        std::lock_guard lock(impl.dialog_mutex);
+        if (!impl.card && !impl.notice_queue.empty()) {
+            impl.card = std::move(impl.notice_queue.front());
+            impl.notice_queue.pop_front();
+            impl.notice_until = now + std::chrono::seconds(impl.card->seconds);
+            impl.corner_dirty = true;
+        }
+        if (impl.indicator_posted) {
+            impl.indicator = std::move(*impl.indicator_posted);
+            impl.indicator_posted.reset();
+            impl.indicator_until = now + std::chrono::seconds(4); // its hide may never come (the game closed a scene)
+            indicator_changed = true;
+        }
+    }
+    if (impl.indicator && now >= impl.indicator_until) {
+        impl.indicator.reset();
+        indicator_changed = true;
+    }
+    if (indicator_changed) {
+        // An indicator that goes away, or the first one, is drawn at once; updates wait their turn.
+        if (!impl.indicator || !impl.notice_shown || now - impl.indicator_drawn >= std::chrono::milliseconds(100)) {
+            impl.corner_dirty = true;
+        } else {
+            std::lock_guard lock(impl.dialog_mutex);
+            if (!impl.indicator_posted) impl.indicator_posted = impl.indicator; // look again at the next poll
+            return;
+        }
+    }
+    if (!impl.corner_dirty) return;
+    impl.corner_dirty = false;
+    impl.indicator_drawn = now;
+    Frontend::Impl::Notice picture = impl.card ? *impl.card : Frontend::Impl::Notice{};
+    picture.indicator = impl.indicator;
+    impl.notice_shown = impl.card.has_value() || impl.indicator.has_value();
     if (!impl.dialog_thread.joinable()) {
+        if (!impl.notice_shown) return;
         impl.font_directory = rt.options().font_directory;
         impl.dialog_thread = std::thread([&impl] { impl.dialog_worker(); });
     }
     std::lock_guard lock(impl.dialog_mutex);
-    impl.notice_pending = std::move(notice);
+    impl.notice_pending = std::move(picture);
     impl.dialog_cv.notify_one();
 }
 
@@ -2479,6 +2626,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 set_controller_state(*runtime, state);
                 update_dialogs(*impl, *runtime);
                 watch_friends(*impl, *runtime);
+                show_corner(*impl, *runtime);
                 show_songs(*impl, *runtime);
                 if (pad.guide && !impl->guide_down) impl->menu_requested = true;
                 impl->guide_down = pad.guide;
@@ -2560,6 +2708,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 }
                 std::vector<std::int16_t> mixed(frames * 2);
                 const std::size_t produced = mix_audio(*runtime, mixed.data(), frames);
+                if (produced > 0 && impl->any_sound) mix_host_sounds(*impl, mixed.data(), produced);
                 if (produced > 0) impl->host.queue_audio(mixed.data(), produced);
             }
         }

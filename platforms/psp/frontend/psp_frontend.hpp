@@ -54,6 +54,28 @@ public:
     // Friends in the Online tab (docs/14-rooms-and-friends.md section 4.3): the launcher keeps `friends` current while the
     // game runs; what the player does with them (invite, dismiss an invite) goes to `actions`.
     void set_friends_files(const std::string &friends, const std::string &actions);
+    // A notice over the game, from any thread: a card in the top right corner with a small line, a title, a line under
+    // it and a square picture (`icon`: `icon_size` x `icon_size` premultiplied RGBA, R in the low byte; none: a dot).
+    // Notices wait their turn and each shows for a few seconds while the game has the input (no menu or system dialog).
+    // Only the OpenGL renderer draws them, as the friends' notices. RetroAchievements' unlocks use it.
+    struct OverlayNotice {
+        std::string eyebrow, title, detail;
+        int icon_size = 0;
+        std::vector<std::uint32_t> icon;
+        int seconds = 5;
+    };
+    void post_notice(OverlayNotice notice);
+    // A small indicator in the same corner (under the card when one is up): a picture, a short bold text ("3/10") and a
+    // name. It stays until set again or hidden (std::nullopt), for a few seconds at most. From any thread.
+    struct OverlayIndicator {
+        std::string text, name;
+        int icon_size = 0;
+        std::vector<std::uint32_t> icon;
+    };
+    void set_indicator(std::optional<OverlayIndicator> indicator);
+    // Plays a short sound over the game's own (interleaved stereo 16-bit at 44.1 kHz, the mixer's rate), at the sound
+    // effects volume; several can play at once. From any thread. RetroAchievements' unlock chime uses it.
+    void play_sound(std::shared_ptr<const std::vector<std::int16_t>> stereo);
     // A texture pack (frontend/texture_pack.hpp): its folder, and the release being played ("ULES01213"), which
     // chooses the pack's ini; `mipmaps` makes mip levels for its images that ship none, and `anisotropy` (1: off, 2, 4,
     // 8 or 16) filters them (gl_backend.hpp, LiveSettings). Before attach(). The Video tab of the in-game menu then

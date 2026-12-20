@@ -180,6 +180,26 @@ public:
     // under it, the rest transparent (a friend came into the player's room, for instance).
     bool render_notice(const std::string &title, const std::string &detail, int width, int height,
                        std::vector<std::uint32_t> &pixels);
+    // The same card, taller, with a small line above the title and a square picture on its left (`icon`, `icon_size` x
+    // `icon_size` premultiplied RGBA; none: a dot): an achievement unlocked, for instance.
+    bool render_badge_notice(const std::string &eyebrow, const std::string &title, const std::string &detail,
+                             const std::uint32_t *icon, int icon_size, int width, int height, std::vector<std::uint32_t> &pixels);
+    // The top right corner as a whole: a card (either look above: `badge` false is render_notice's) and a small
+    // indicator under it, or in its place without a card: a picture, a short bold text ("3/10") and a name (an
+    // achievement's progress). Either may be missing; the rest is transparent.
+    struct CornerCard {
+        std::string eyebrow, title, detail;
+        const std::uint32_t *icon = nullptr;
+        int icon_size = 0;
+        bool badge = true;
+    };
+    struct CornerIndicator {
+        std::string text, name;
+        const std::uint32_t *icon = nullptr;
+        int icon_size = 0;
+    };
+    bool render_corner(const CornerCard *card, const CornerIndicator *indicator, int width, int height,
+                       std::vector<std::uint32_t> &pixels);
 
     // The hunting horn's songs (song_panel.hpp) at `width` x `height` pixels: a card placed so that the point
     // (`align_x`, `align_y`) of it (0 left or top, 1 right or bottom) is at logical (`x`, `y`), the rest transparent. The

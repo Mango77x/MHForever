@@ -8,6 +8,7 @@ import { hours, lastPlayed, resolutions } from './format';
 import { formatRoomCode, newRoomCode } from './rooms';
 import { copyEdition, editionName, formatInvite, readInvite, sharesHalls } from './roomInvite';
 import { rise } from './rise';
+import { AchievementsCard } from './RetroAchievements';
 
 type Props = {
   state: State;
@@ -16,12 +17,13 @@ type Props = {
   onLocateExecutable: () => void;
   onSettings: () => void;
   onOnlineSettings: () => void;
+  onAccountSettings: () => void; // Settings, where the player signs in to RetroAchievements
   onRoom: (code: string, server?: string) => void; // '' for the public halls
   onSelectCopy: (discId: string) => Promise<void>;
   onCopy: (text: string, label: string) => void;
 };
 
-export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings }: Omit<Props, 'onOnlineSettings' | 'onRoom' | 'onCopy' | 'onSelectCopy'>) {
+export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings }: Omit<Props, 'onOnlineSettings' | 'onAccountSettings' | 'onRoom' | 'onCopy' | 'onSelectCopy'>) {
   const [m, setM] = useState({ x: 0, y: 0 });
   const game = selectedGame(state);
   const useCustomArt = state.settings.useCustomArt ?? true;
@@ -274,6 +276,10 @@ export function Home(props: Props) {
             )}
           </div>
         </div>
+        {(() => {
+          const game = selectedGame(state);
+          return game?.achievements ? <AchievementsCard state={state} game={game} onSettings={props.onAccountSettings} /> : null;
+        })()}
       </motion.div>
     </>
   );

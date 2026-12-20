@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 final class GameRun {
     static final String LIBRARY = "library";
     static final String ARGS = "args";
+    static final String ENV = "env"; // NAME=VALUE pairs for the program's environment (the RetroAchievements sign-in)
     static final String CWD = "cwd";
     static final String LOG = "log";
     static final String STATUS = "status";
@@ -21,10 +22,16 @@ final class GameRun {
     private GameRun() {}
 
     // platforms/android/sdl_main.c changes to MHF_CWD and sends the output to MHF_LOG before the game's main().
-    static void prepare(String cwd, String log) {
+    static void prepare(String cwd, String log, String[] env) {
         try {
             Os.setenv("MHF_CWD", cwd != null ? cwd : "", true);
             Os.setenv("MHF_LOG", log != null ? log : "", true);
+            if (env != null) {
+                for (String pair : env) {
+                    int eq = pair.indexOf('=');
+                    if (eq > 0) Os.setenv(pair.substring(0, eq), pair.substring(eq + 1), true);
+                }
+            }
         } catch (ErrnoException e) {
             Log.w("MHForever", "setenv", e);
         }

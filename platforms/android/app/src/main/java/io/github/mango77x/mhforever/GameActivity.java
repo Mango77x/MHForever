@@ -51,7 +51,8 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void main() {
-        GameRun.prepare(extra(GameRun.CWD), extra(GameRun.LOG));
+        Intent i = getIntent();
+        GameRun.prepare(extra(GameRun.CWD), extra(GameRun.LOG), i != null ? i.getStringArrayExtra(GameRun.ENV) : null);
         int code = SDLActivity.nativeRunMain(getMainSharedObject(), getMainFunction(), getArguments());
         GameRun.finish(extra(GameRun.STATUS), code);
     }

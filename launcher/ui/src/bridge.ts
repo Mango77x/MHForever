@@ -28,7 +28,54 @@ export interface Game {
   verification: Verification;
   supported: boolean;
   platform?: string; // 'psp' (a disc image) or '3ds' (a cartridge image, started with the 3DS runtime)
+  achievements?: boolean; // its program signs in to RetroAchievements (which copies have a set is theirs to say)
   stats?: Stats; // this copy's own play time
+}
+
+// The player's RetroAchievements account (Settings), never with its token.
+export interface RaAccount {
+  signedIn: boolean;
+  user: string;
+  displayName: string;
+  avatarUrl: string;
+  points: number; // casual (softcore) points: what MHForever's unlocks add to
+  pointsHardcore?: number; // hardcore points, earned elsewhere
+  enabled: boolean; // achievements in games
+}
+
+// A copy's achievements with the player's unlocks (Home).
+export interface RaAchievement {
+  id: number;
+  set?: number; // in RaGame.sets
+  title: string;
+  description: string;
+  points: number;
+  badgeUrl: string; // the locked picture while it is locked
+  unlocked: boolean;
+  rarity: number;
+}
+// One set of a copy's achievements: the game's own (core) or a subset loaded with it (Guild Master...).
+export interface RaSet {
+  title: string;
+  iconUrl: string;
+  core: boolean;
+  unlocked: number;
+  total: number;
+  points: number;
+  pointsTotal: number;
+}
+export interface RaGame {
+  ok: boolean;
+  sets?: RaSet[]; // the core set first
+  error?: string;
+  unknownCopy?: boolean;
+  title?: string;
+  iconUrl?: string;
+  unlocked?: number;
+  total?: number;
+  points?: number;
+  pointsTotal?: number;
+  achievements?: RaAchievement[];
 }
 
 export interface Settings {
@@ -168,6 +215,7 @@ export interface State {
   texturePackInstalled: boolean; // the shown copy's texture pack is MHForever's copy of it (removing it deletes it)
   texturePackMissing?: boolean; // its folder is gone
   fdxData?: boolean; // the shown copy's saves hold Freedom DX's FDXDAT folder
+  retroAchievements?: RaAccount;
 }
 
 // What a texture pack in a chosen folder holds for the shown copy of the game (Game settings > Texture pack), before
@@ -350,6 +398,12 @@ type Native = {
   // The wiki of the chosen copy of a game: 'building' starts reading it from the copy (a 'wiki' event says when it is done).
   mhf_getWiki(gameId: string): Promise<WikiReply>;
   mhf_rebuildWiki(gameId: string): Promise<WikiReply>; // reads it again from the copy
+  // RetroAchievements: each sends a state event when done. The password is sent once and never kept.
+  mhf_raSignIn(user: string, password: string): Promise<{ ok: boolean; error?: string; refused?: boolean }>;
+  mhf_raSignOut(): Promise<State>;
+  mhf_raSetEnabled(on: boolean): Promise<State>;
+  mhf_raGame(discId: string): Promise<RaGame>;
+  mhf_raOpenAchievement(id: number): Promise<{ opened: boolean }>; // its page on retroachievements.org, in the browser
 };
 
 const listeners = new Set<(e: LauncherEvent) => void>();
@@ -402,8 +456,10 @@ function simulated(): Native {
     savesFolder: 'C:\\Users\\Hunter\\Documents\\MHForever\\saves',
     savesFolderCustom: false,
     texturePackInstalled: false,
+    retroAchievements: { signedIn: false, user: '', displayName: '', avatarUrl: '', points: 0, enabled: true },
   };
   const copy = () => JSON.parse(JSON.stringify(state)) as State;
+  const raBadge = (hue: number, on: boolean) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="8" fill="hsl(${hue},${on ? 60 : 0}%,${on ? 45 : 25}%)"/><circle cx="32" cy="32" r="16" fill="hsl(${hue},${on ? 70 : 0}%,${on ? 70 : 40}%)"/></svg>`)}`;
   return {
     async mhf_getState() { return copy(); },
     async mhf_setSettings(s) { Object.assign(state.settings, s); return copy(); },
@@ -449,6 +505,35 @@ function simulated(): Native {
       return { started: true };
     },
     async mhf_setPseudonym(n) { state.pseudonym = n; return copy(); },
+    async mhf_raSignIn(user, password) {
+      await new Promise((r) => setTimeout(r, 600));
+      if (password !== 'hunter') return { ok: false, refused: true, error: 'RetroAchievements did not accept this user name and password.' };
+      state.retroAchievements = { signedIn: true, user, displayName: user, avatarUrl: raBadge(30, true), points: 1240, enabled: true };
+      emit({ type: 'state', state: copy() });
+      return { ok: true };
+    },
+    async mhf_raSignOut() { state.retroAchievements = { signedIn: false, user: '', displayName: '', avatarUrl: '', points: 0, enabled: true }; emit({ type: 'state', state: copy() }); return copy(); },
+    async mhf_raSetEnabled(on) { if (state.retroAchievements) state.retroAchievements.enabled = on; emit({ type: 'state', state: copy() }); return copy(); },
+    async mhf_raOpenAchievement(id) { window.open(`https://retroachievements.org/achievement/${id}`, '_blank'); return { opened: true }; },
+    async mhf_raGame() {
+      await new Promise((r) => setTimeout(r, 500));
+      const achievements = Array.from({ length: 30 }, (_, i) => ({
+        id: 1000 + i, title: `Achievement ${i + 1}`, description: 'Something to do in the game.', points: [5, 10, 25][i % 3],
+        badgeUrl: raBadge((i * 37) % 360, i % 4 === 0), unlocked: i % 4 === 0, rarity: 50 - i,
+      }));
+      const subset = Array.from({ length: 8 }, (_, i) => ({
+        id: 2000 + i, set: 1, title: `Subset achievement ${i + 1}`, description: 'Something harder.', points: 10,
+        badgeUrl: raBadge((i * 53) % 360, i < 2), unlocked: i < 2, rarity: 10,
+      }));
+      const count = (list: typeof achievements, core: boolean, title: string) => {
+        const won = list.filter((a) => a.unlocked);
+        return { title, iconUrl: '', core, unlocked: won.length, total: list.length,
+          points: won.reduce((n, a) => n + a.points, 0), pointsTotal: list.reduce((n, a) => n + a.points, 0) };
+      };
+      const sets = [count(achievements, true, 'Monster Hunter Freedom Unite'), count(subset, false, 'Guild Master')];
+      const { unlocked, total, points, pointsTotal } = sets[0];
+      return { ok: true, title: 'Monster Hunter Freedom Unite', unlocked, total, points, pointsTotal, sets, achievements: [...achievements.map((a) => ({ ...a, set: 0 })), ...subset] };
+    },
     async mhf_addGame() {
       let p = 0;
       const file = 'ULES01213.iso';
