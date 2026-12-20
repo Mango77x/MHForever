@@ -254,6 +254,8 @@ mh_weapon_tree_duals         = 0x08976C54 # 15 x 10 bytes: weapon id, then two o
 
 # What differs between releases besides the addresses (2026-12-19).
 mh_confirm_button = 0x2000 # the pad button that confirms in the menus, Cross (0x4000) or Circle (0x2000); the other one cancels
+mh_key_quest_print = 0x0889144C # font, x, y, shadow colour, text colour, text, shadow x, shadow y
+
 mh_quest_return_timer_offset = 0x710 # in the quest object, frames left before the return to the village
 mh_loading_screen_on = 0x2920C # offset in FileSys of the u8 set while the "Now Loading" screen is drawn
 mh_task_overlay_code = 0x09A5A780 # in the code of whichever task overlay is loaded (the village, a quest, the Training School)
@@ -298,6 +300,8 @@ mh_camera_aspect_culling = "executable 0x08815424 call" # the culling planes are
 # place are the same but for the addresses they hold, and every reference to a data address agrees.
 mh_pad_updated = "executable 0x0888FA68 call"
 # --quest-return (found 2026-12-20): the return countdown and the quest's Start menu (the village has another one).
+mh_key_quest_title = "lobby_task.ovl 0x09A87DC8 call" # the counter draws the quest title, s4 the quest header
+
 mh_quest_return_countdown  = "executable 0x0886B48C call" # before the countdown's step, s1 the quest object
 mh_quest_return_menu_draw  = "executable 0x08819A10 call" # before an entry's text is drawn, s2 its row, a3 its colour, v0 its label
 mh_quest_return_menu_input = "executable 0x08848DF4 call" # the cursor has moved, s1 the Cockpit, s0 the buttons

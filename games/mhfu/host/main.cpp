@@ -22,6 +22,7 @@
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
 #include "data_bin.hpp"
+#include "key_quests.hpp"
 #include "quest_return.hpp"
 #include "wiki_extract.hpp"
 #include "texture_images.hpp"
@@ -1870,6 +1871,7 @@ int main(int argc, char **argv) {
     try {
         Runtime runtime{options};
         runtime.load_elf(exe);
+        mhf::mhfu::attach_key_quests(runtime);
         mhf::mhfu::attach_quest_return(runtime);
         mhf::mhfu::set_quest_return(quest_return);
         read_display_multipliers(runtime);
