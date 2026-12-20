@@ -13,7 +13,7 @@ import { setNavigationPaused } from './gamepad';
 import { groupTitles3ds, keyGroups, keyLabel, labels3ds, reservedKeys, reservedKeys3ds } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 import { rise } from './rise';
-import { RetroAchievementsSection } from './RetroAchievements';
+import { RaLogo, RetroAchievementsSection } from './RetroAchievements';
 
 // The languages every regional disc of the game offers. '' leaves the choice to the game's own language screen, which is
 // what the original shows at every start; picking one makes the game boot in that language and answer its screen
@@ -564,7 +564,7 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
         </div>
       </motion.div>
       <motion.div className="glass section" {...rise(0.19)}>
-        <h3 ref={achievementsHeading} tabIndex={-1}>RetroAchievements</h3>
+        <h3 ref={achievementsHeading} tabIndex={-1} className="ra-heading"><RaLogo size={17} />RetroAchievements</h3>
         <RetroAchievementsSection state={state} />
       </motion.div>
       <motion.div className="glass section" {...rise(0.2)}>

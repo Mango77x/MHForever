@@ -6,6 +6,15 @@ import { api, onEvent, type Game, type RaAchievement, type RaGame, type State } 
 
 const grouped = (n: number) => Math.round(n).toLocaleString('en-US');
 
+// RetroAchievements' "RA" mark, from their own server as the badges are (not shipped with MHForever); hidden when it
+// cannot be loaded (offline). It names the service the section is about, nothing more.
+const kLogo = 'https://static.retroachievements.org/assets/images/ra-icon.webp';
+export function RaLogo({ size }: { size: number }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return <img className="ra-logo" src={kLogo} alt="" aria-hidden="true" style={{ height: size }} onError={() => setFailed(true)} />;
+}
+
 // The account's points as RetroAchievements counts them: hardcore and casual apart. MHForever's unlocks are casual.
 const accountPoints = (hardcore: number, casual: number) =>
   hardcore > 0 ? `${grouped(hardcore)} hardcore points · ${grouped(casual)} casual points` : `${grouped(casual)} casual points`;
@@ -104,7 +113,7 @@ export function AchievementsCard({ state, game, onSettings }: { state: State; ga
   );
   return (
     <div className="glass lift card ra-card" style={{ gap: 14 }}>
-      <span className="eyebrow">Achievements</span>
+      <span className="eyebrow ra-eyebrow"><RaLogo size={13} />Achievements</span>
       {!signedIn ? (
         <>
           <span className="muted" style={{ fontSize: 13 }}>Sign in to RetroAchievements to unlock achievements while you play (casual mode).</span>

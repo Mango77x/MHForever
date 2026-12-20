@@ -540,3 +540,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .ra-subset { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .ra-subset-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 .ra-subset-name { font-weight: 700; }
+.ra-logo { width: auto; flex: none; display: block; }
+.ra-heading, .ra-eyebrow { display: flex; align-items: center; gap: 8px; }
+.ra-eyebrow { gap: 7px; }

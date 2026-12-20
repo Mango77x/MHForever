@@ -107,6 +107,13 @@ achievements, 5,020 points), Multiplayer (128, 1,345 points) and Guild Master (4
 bonus sets. The core set also carries RetroAchievements' "Warning: Unknown Emulator" (id 101000001, 0 points, shown
 unlocked) until MHForever is registered: rcheevos leaves it out of its counts, and so does the launcher's list.
 
+### The RA mark
+
+The Settings section and the Home card show RetroAchievements' "RA" mark next to their titles, to name the service
+they are about. It is loaded from RetroAchievements' own server (`static.retroachievements.org`), as the badges are, and
+is not shipped with MHForever; without a connection it is simply left out. It says nothing about RetroAchievements
+endorsing MHForever, and nothing near it may.
+
 ## Checking without an account
 
 `MHF_RA_HOST=http://127.0.0.1:<port>` points the session at another server (rcheevos' `rc_client_set_host`). A small
