@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -155,6 +156,13 @@ Options options(FakeServer &server, Notices &notices, std::vector<std::uint8_t> 
 
 } // namespace
 
+// A fake server that lives until the program ends: answers still on their way when a block ends may send one more
+// request to it. Kept from a global, so that LeakSanitizer sees it as reachable rather than leaked.
+FakeServer &kept_server() {
+    static auto *servers = new std::vector<std::unique_ptr<FakeServer>>;
+    return *servers->emplace_back(std::make_unique<FakeServer>());
+}
+
 int main() {
     // The chimes: stereo at 44.1 kHz, about as long as said, loud enough to hear over the game but with room left, and
     // silent at the end (no click).
@@ -172,8 +180,8 @@ int main() {
     MHF_CHECK(base.rfind("MHForever/0.18.0 (", 0) == 0 && base.back() == ')');
 
     {
-        // Never freed: answers still on their way when a block ends may send one more request to it.
-        FakeServer &server = *new FakeServer;
+        // Never freed (kept_server): answers still on their way when a block ends may send one more request to it.
+        FakeServer &server = kept_server();
         Notices notices;
         std::vector<std::uint8_t> memory(0x100, 0);
         Session session(options(server, notices, memory));
@@ -246,8 +254,8 @@ int main() {
     }
 
     { // A copy RetroAchievements does not know: a notice, and nothing is checked.
-        // Never freed: answers still on their way when a block ends may send one more request to it.
-        FakeServer &server = *new FakeServer;
+        // Never freed (kept_server): answers still on their way when a block ends may send one more request to it.
+        FakeServer &server = kept_server();
         server.unknown_game = true;
         Notices notices;
         std::vector<std::uint8_t> memory(0x100, 0);
@@ -257,8 +265,8 @@ int main() {
     }
 
     { // A token the server refuses: sign in again in the launcher.
-        // Never freed: answers still on their way when a block ends may send one more request to it.
-        FakeServer &server = *new FakeServer;
+        // Never freed (kept_server): answers still on their way when a block ends may send one more request to it.
+        FakeServer &server = kept_server();
         server.bad_token = true;
         Notices notices;
         std::vector<std::uint8_t> memory(0x100, 0);
@@ -269,8 +277,8 @@ int main() {
     }
 
     { // Without a token nothing is sent.
-        // Never freed: answers still on their way when a block ends may send one more request to it.
-        FakeServer &server = *new FakeServer;
+        // Never freed (kept_server): answers still on their way when a block ends may send one more request to it.
+        FakeServer &server = kept_server();
         Notices notices;
         std::vector<std::uint8_t> memory(0x100, 0);
         Options o = options(server, notices, memory);
@@ -281,7 +289,7 @@ int main() {
     }
 
     { // The launcher's sign-in: the password once, for the token; nothing keeps the password.
-        FakeServer &server = *new FakeServer;
+        FakeServer &server = kept_server();
         const SignIn in = sign_in(server.transport(), "", "TestHunter", "hunter-password", "");
         MHF_CHECK(in.ok);
         MHF_CHECK(in.account.user == "TestHunter" && in.account.token == "TOKEN123" && in.account.points == 10);
@@ -326,7 +334,7 @@ int main() {
     }
 
     { // A wrong password: refused, said plainly.
-        FakeServer &server = *new FakeServer;
+        FakeServer &server = kept_server();
         server.bad_password = true;
         const SignIn in = sign_in(server.transport(), "", "TestHunter", "wrong", "");
         MHF_CHECK(!in.ok && in.refused);
@@ -335,7 +343,7 @@ int main() {
     }
 
     { // A copy RetroAchievements does not know.
-        FakeServer &server = *new FakeServer;
+        FakeServer &server = kept_server();
         server.unknown_game = true;
         Account account;
         account.user = "TestHunter";
@@ -345,7 +353,7 @@ int main() {
     }
 
     { // Nothing to send without a user name and a password or token.
-        FakeServer &server = *new FakeServer;
+        FakeServer &server = kept_server();
         MHF_CHECK(!sign_in(server.transport(), "", "", "x", "").ok);
         MHF_CHECK(!sign_in(server.transport(), "", "TestHunter", "", "").ok);
         MHF_CHECK(server.seen().empty());

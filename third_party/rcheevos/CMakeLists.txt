@@ -18,9 +18,10 @@ if(MSVC)
 else()
     target_compile_options(mhf_rcheevos PRIVATE -w)
     if(MHF_SANITIZE)
-        # rcheevos walks empty lists as items + count with items null and count 0 (src/rcheevos/memref.c): defined in
-        # practice, but UBSan's pointer-overflow check stops on it. Only that check is left out, and only here.
-        target_compile_options(mhf_rcheevos PRIVATE -fno-sanitize=pointer-overflow)
+        # rcheevos sizes its allocations in a first pass over a null buffer (RC_ALLOC_WITH_TRAILING, src/rcheevos) and
+        # walks empty lists from a null pointer: its design, which UBSan stops on. UBSan is left out for this library
+        # only; AddressSanitizer still checks it.
+        target_compile_options(mhf_rcheevos PRIVATE -fno-sanitize=undefined)
     endif()
 endif()
 set_target_properties(mhf_rcheevos PROPERTIES POSITION_INDEPENDENT_CODE ON)
