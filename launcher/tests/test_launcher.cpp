@@ -285,6 +285,14 @@ int main(int argc, char **argv) {
         weapon_tree["weaponTree"] = "no";
         l.set_settings(weapon_tree);
         CHECK(l.state()["settings"]["weaponTree"].as_bool());
+        CHECK(!l.state()["settings"]["questReturn"].as_bool(true));
+        Json quest_return;
+        quest_return["questReturn"] = true;
+        l.set_settings(quest_return);
+        CHECK(l.state()["settings"]["questReturn"].as_bool());
+        quest_return["questReturn"] = "no";
+        l.set_settings(quest_return);
+        CHECK(l.state()["settings"]["questReturn"].as_bool());
         CHECK(!l.state()["settings"]["fpsCounter"].as_bool(true));
         Json fps_counter;
         fps_counter["fpsCounter"] = true;

@@ -98,6 +98,7 @@ export interface Settings {
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting
+  questReturn?: boolean; // "Return from Quest" in the Start menu once a solo quest is done
   hallChat?: boolean; // the players of an online hall write to each other (T key)
   loadouts?: boolean; // item sets and equipment set pages from an item box's menu (SELECT)
   weaponTree?: boolean; // the smithy's Create and Improve Weapon open a weapon tree
@@ -441,7 +442,7 @@ function simulated(): Native {
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, loadouts: false, weaponTree: false, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
+      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, loadouts: false, weaponTree: false, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true,

@@ -24,7 +24,7 @@ namespace {
 #endif
 
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
-constexpr const char *kBoolSettings[] = {"fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "loadouts", "weaponTree", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
+constexpr const char *kBoolSettings[] = {"fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "loadouts", "weaponTree", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
                                          "smithyBrowse", "smithyLayout", "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork"};
 constexpr const char *kNumberSettings[] = {"scale", "fps", "hudSize", "musicVolume", "sfxVolume",
@@ -41,7 +41,7 @@ void usage() {
                  "  --install <image.iso> [--in-place | --copy]   add your copy of the game (once)\n"
                  "  --list                                        your copies and their settings\n"
                  "  --set <name>=<value>... [--disc <disc id>]    change a copy's settings\n"
-                 "        fullscreen, smoothTextures, smaa, fpsCounter, packMipmaps, trueWeaponValues, fastSupplyBox, fastTransitions, loadouts, weaponTree, hallChat, hallChangeEquipment, hallFelyneMeal, sharpnessGauge,\n"
+                 "        fullscreen, smoothTextures, smaa, fpsCounter, packMipmaps, trueWeaponValues, fastSupplyBox, fastTransitions, questReturn, loadouts, weaponTree, hallChat, hallChangeEquipment, hallFelyneMeal, sharpnessGauge,\n"
                  "        smithyBrowse, smithyLayout, holdToGather, projectedShadows, wholeMapShadows, widescreen, useCustomArt,\n"
                  "        showGameIcon, autoFetchArtwork: true or false\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"

@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--loadouts] [--weapon-tree] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--loadouts] [--weapon-tree] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
@@ -22,6 +22,7 @@
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
 #include "data_bin.hpp"
+#include "quest_return.hpp"
 #include "wiki_extract.hpp"
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
@@ -1720,6 +1721,7 @@ int main(int argc, char **argv) {
     bool projected_shadows = false, whole_map_shadows = true;
     int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
+    bool quest_return = false; // --quest-return: "Return from Quest" in the Start menu once a solo quest is done
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
     bool hall_chat = false; // --hall-chat: the players of a hall write to each other (T key), over the ad hoc server
     bool loadouts = false; // --loadouts: item sets and equipment set pages from an item box's menu (loadouts.hpp)
@@ -1776,6 +1778,7 @@ int main(int argc, char **argv) {
         else if (a == "--shadow-quality" && i + 1 < argc) shadow_quality = std::clamp(std::stoi(argv[++i]), 0, 2);
         else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
+        else if (a == "--quest-return") quest_return = true; // enhancement, off by default
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
         else if (a == "--hall-chat") hall_chat = true;               // enhancement, off by default
         else if (a == "--loadouts") loadouts = true;                 // enhancement, off by default
@@ -1867,6 +1870,8 @@ int main(int argc, char **argv) {
     try {
         Runtime runtime{options};
         runtime.load_elf(exe);
+        mhf::mhfu::attach_quest_return(runtime);
+        mhf::mhfu::set_quest_return(quest_return);
         read_display_multipliers(runtime);
         g_true_weapon_values = true_weapon_values;
         const auto programs = mhf::psp::generated::mhfu_programs();
@@ -2138,6 +2143,12 @@ int main(int argc, char **argv) {
                                           "Shortens the black and loading screens in the village, the farm, the offline hall and solo quests.",
                                           false, g_fast_transitions ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_fast_transitions = v != 0; }});
+            }
+            if (mhf::mhfu::kQuestReturnMapped) {
+                frontend.add_game_option({"questReturn", "Return from Quest",
+                                          "Once a solo quest is done, the Start menu's last entry goes to the rewards without the wait.",
+                                          false, quest_return ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { mhf::mhfu::set_quest_return(v != 0); }});
             }
             if (!options.adhoc_server.empty()) {
                 frontend.offer_hall_chat(hall_chat);
