@@ -1380,7 +1380,11 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         if (!shown) continue;
         overlay::MenuItem row = menu_item(o.slider ? Kind::Slider : Kind::Toggle, kGameOptionBase + static_cast<int>(i), o.label, o.value);
         row.detail = o.detail;
-        if (o.slider) {
+        if (o.slider && !o.choices.empty()) {
+            row.kind = Kind::Choice;
+            row.value = o.choice_index();
+            for (const auto &choice : o.choices) row.options.push_back(choice.label);
+        } else if (o.slider) {
             row.min = o.min;
             row.max = o.max;
             row.step = o.step;
@@ -1939,7 +1943,8 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
     case overlay::Menu::Event::Kind::Changed:
         if (e.id >= kGameOptionBase && e.id < kGameOptionBase + static_cast<int>(impl.game_options.size())) {
             Frontend::GameOption &o = impl.game_options[static_cast<std::size_t>(e.id - kGameOptionBase)];
-            o.value = o.slider ? std::clamp(e.value, o.min, o.max) : (e.value != 0 ? 1 : 0);
+            if (o.slider && !o.choices.empty()) o.value = o.choice_value(e.value);
+            else o.value = o.slider ? std::clamp(e.value, o.min, o.max) : (e.value != 0 ? 1 : 0);
             if (o.changed) o.changed(o.value);
             save_controls(impl); // the launcher keeps it for the next time
             if (!o.slider) refresh_menu(impl); // rows shown with this switch come and go

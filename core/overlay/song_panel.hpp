@@ -51,11 +51,24 @@ inline std::optional<SongSpot> parse_song_spot(std::string_view text) {
     return spot;
 }
 
+class Painter;
+
 // A game-provided square sprite. Pixels are premultiplied RGBA8; coordinates use the 480x272 canvas.
 struct HintSprite {
     float x{}, y{}, size{}, alpha = 1.0f;
     int source_size{};
     std::shared_ptr<const std::vector<std::uint32_t>> pixels;
+    // Optional pixel-aligned layout for a sequence starting at this sprite.
+    // The overlay worker gets immutable input, never a view of live game state.
+    // Return the number drawn, or zero to use the ordinary square sprite.
+    struct Group {
+        using Draw = int (*)(Painter &, const std::vector<HintSprite> &, std::size_t, int, int, float);
+        Draw draw{};
+        int count{};
+        float anchor_x{};
+        unsigned flags{};
+        bool operator==(const Group &) const = default;
+    } group{};
     bool operator==(const HintSprite &) const = default;
 };
 
