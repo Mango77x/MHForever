@@ -89,6 +89,23 @@ linked: those copies get "No achievements for this copy".
 - **Android**: the launcher has no SDL, so it gives the HTTPS code its own JNI environment
   (`achievements::set_android_jni`); the games keep using SDL's, found at run time.
 
+### Subsets
+
+RetroAchievements has two subsets for Freedom Unite, each a game of its own with its own hash in the hash library:
+**Guild Master** (game 44728) and **Multiplayer** (45079). The copy's own hash asks `achievementsets` for its sets: the
+core set and the bonus subsets RetroAchievements attaches to it come together, and rcheevos runs them all (a specialty
+or exclusive subset would need its own hash, which no player's copy has). So:
+
+- **In the game**: the game card counts the core set and names the subsets in its eyebrow ("casual mode · 2 subsets";
+  each subset's counts go to the log). An unlock card names its subset ("Achievement unlocked · Guild Master ·
+  25 points"). Finishing a subset gives a "Subset completed" card with that subset's counts and picture.
+- **In the launcher**: the Home card shows the core set at the top and a row per subset (unlocked of total, points, a
+  bar); "Show all" shows every set's badges. A subset's unlocks are asked for with its own game id (`unlocks&g=44728`).
+
+Which of the two RetroAchievements sends for the European copy, and their contents, is checked only with a token: the
+public API (`gameslist`, `hashlibrary`) gives their ids and hashes, not their type. Until a real sign-in, the code
+follows what the server sends.
+
 ## Checking without an account
 
 `MHF_RA_HOST=http://127.0.0.1:<port>` points the session at another server (rcheevos' `rc_client_set_host`). A small

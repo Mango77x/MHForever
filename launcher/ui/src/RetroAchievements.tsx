@@ -2,7 +2,7 @@
 // achievements on Home. The password goes to RetroAchievements once and is never kept; the launcher keeps the login
 // token and never gives it to this page.
 import { useEffect, useState } from 'react';
-import { api, onEvent, type Game, type RaGame, type State } from './bridge';
+import { api, onEvent, type Game, type RaAchievement, type RaGame, type State } from './bridge';
 
 const grouped = (n: number) => Math.round(n).toLocaleString('en-US');
 
@@ -84,8 +84,20 @@ export function AchievementsCard({ state, game, onSettings }: { state: State; ga
     return () => { live = false; };
   }, [signedIn, game.discId, ra?.user, played]);
   useEffect(() => setAll(false), [game.discId]);
-  const list = data?.ok ? [...(data.achievements ?? [])].sort((a, b) => Number(b.unlocked) - Number(a.unlocked)) : [];
-  const shown = all ? list : list.slice(0, 12);
+  // By set (the game's own first, then its subsets), what the player unlocked first in each.
+  const sets = data?.ok ? (data.sets ?? []) : [];
+  const bySet = sets.map((_, i) => (data?.achievements ?? []).filter((a) => (a.set ?? 0) === i)
+    .sort((a, b) => Number(b.unlocked) - Number(a.unlocked)));
+  const core = bySet[0] ?? (data?.ok ? data.achievements ?? [] : []);
+  const total = bySet.reduce((n, l) => n + l.length, 0);
+  const badges = (list: RaAchievement[]) => (
+    <div className="ra-badges">
+      {list.map((a) => (
+        <img key={a.id} className={'ra-badge' + (a.unlocked ? '' : ' locked')} src={a.badgeUrl} alt={a.title} loading="lazy"
+          title={`${a.title} (${a.points} points)\n${a.description}${a.unlocked ? '' : '\nLocked'}`} />
+      ))}
+    </div>
+  );
   return (
     <div className="glass lift card ra-card" style={{ gap: 14 }}>
       <span className="eyebrow">Achievements</span>
@@ -113,13 +125,18 @@ export function AchievementsCard({ state, game, onSettings }: { state: State; ga
             </div>
           </div>
           <div className="ra-progress" aria-hidden="true"><span style={{ width: `${data.total ? (100 * (data.unlocked ?? 0)) / data.total : 0}%` }} /></div>
-          <div className="ra-badges">
-            {shown.map((a) => (
-              <img key={a.id} className={'ra-badge' + (a.unlocked ? '' : ' locked')} src={a.badgeUrl} alt={a.title} loading="lazy"
-                title={`${a.title} (${a.points} points)\n${a.description}${a.unlocked ? '' : '\nLocked'}`} />
-            ))}
-          </div>
-          {list.length > 12 && <button className="ghost mid" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}
+          {badges(all ? core : core.slice(0, 12))}
+          {sets.slice(1).map((set, i) => (
+            <div className="ra-subset" key={set.title + i}>
+              <div className="ra-subset-head">
+                <span className="ra-subset-name">{set.title}</span>
+                <span className="muted">{set.unlocked} / {set.total} · {grouped(set.points)} of {grouped(set.pointsTotal)} points</span>
+              </div>
+              <div className="ra-progress" aria-hidden="true"><span style={{ width: `${set.total ? (100 * set.unlocked) / set.total : 0}%` }} /></div>
+              {all && badges(bySet[i + 1] ?? [])}
+            </div>
+          ))}
+          {total > Math.min(core.length, 12) && <button className="ghost mid" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${total}`}</button>}
           {!ra?.enabled && <span className="muted" style={{ fontSize: 13 }}>Achievements are off in games. Turn them on in Settings.</span>}
         </>
       )}

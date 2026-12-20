@@ -154,11 +154,25 @@ GameAchievements game_achievements(const HttpTransport &http, const std::string 
     out.icon_url = sets.image_url ? sets.image_url : "";
     for (std::uint32_t i = 0; i < sets.num_sets; ++i) {
         const auto &set = sets.sets[i];
-        if (set.type != RC_ACHIEVEMENT_SET_TYPE_CORE) continue; // subsets: later, with their own heading
+        AchievementSet info;
+        info.id = set.id;
+        info.game_id = set.game_id ? set.game_id : out.game_id;
+        info.core = set.type == RC_ACHIEVEMENT_SET_TYPE_CORE;
+        info.title = info.core || !set.title || !*set.title ? out.title : set.title;
+        info.icon_url = set.image_url ? set.image_url : "";
+        // The core set first, as rcheevos orders them.
+        const auto at = info.core ? out.sets.begin() : out.sets.end();
+        const std::size_t index = static_cast<std::size_t>(at - out.sets.begin());
+        if (info.core) {
+            for (auto &e : out.achievements) ++e.set;
+        }
+        out.sets.insert(at, info);
+        std::vector<AchievementEntry> mine;
         for (std::uint32_t k = 0; k < set.num_achievements; ++k) {
             const auto &a = set.achievements[k];
-            if (a.category != RC_ACHIEVEMENT_CATEGORY_CORE) continue;
+            if (a.category != RC_ACHIEVEMENT_CATEGORY_CORE) continue; // unofficial ones are not shown
             AchievementEntry e;
+            e.set = index;
             e.id = a.id;
             e.points = a.points;
             e.title = a.title ? a.title : "";
@@ -166,36 +180,42 @@ GameAchievements game_achievements(const HttpTransport &http, const std::string 
             e.badge_url = a.badge_url ? a.badge_url : "";
             e.badge_locked_url = a.badge_locked_url ? a.badge_locked_url : "";
             e.rarity = a.rarity;
-            out.achievements.push_back(std::move(e));
+            mine.push_back(std::move(e));
         }
+        out.achievements.insert(info.core ? out.achievements.begin() : out.achievements.end(), mine.begin(), mine.end());
     }
     rc_api_destroy_fetch_game_sets_response(&sets);
 
-    // What the player unlocked, casual mode.
-    rc_api_fetch_user_unlocks_request_t unlock_params{};
-    unlock_params.username = account.user.c_str();
-    unlock_params.api_token = account.token.c_str();
-    unlock_params.game_id = out.game_id;
-    unlock_params.hardcore = 0;
-    Request unlock_req;
-    if (rc_api_init_fetch_user_unlocks_request_hosted(&unlock_req.request, &unlock_params, host_of(host, h)) != RC_OK) {
-        out.error = "The request could not be prepared.";
-        return out;
-    }
-    const HttpResponse unlock_r = send(http, unlock_req.request);
-    if (unlock_r.status <= 0) {
-        out.error = kUnreachable;
-        return out;
-    }
-    rc_api_fetch_user_unlocks_response_t unlocks{};
-    const rc_api_server_response_t s2 = server_response(unlock_r);
-    if (rc_api_process_fetch_user_unlocks_server_response(&unlocks, &s2) != RC_OK || !unlocks.response.succeeded) {
-        out.error = unlocks.response.error_message && *unlocks.response.error_message ? unlocks.response.error_message : kUnreachable;
+    // What the player unlocked, casual mode: each set's RetroAchievements game on its own.
+    std::set<std::uint32_t> got;
+    std::set<std::uint32_t> asked;
+    for (const auto &set : out.sets) {
+        if (!asked.insert(set.game_id).second) continue;
+        rc_api_fetch_user_unlocks_request_t unlock_params{};
+        unlock_params.username = account.user.c_str();
+        unlock_params.api_token = account.token.c_str();
+        unlock_params.game_id = set.game_id;
+        unlock_params.hardcore = 0;
+        Request unlock_req;
+        if (rc_api_init_fetch_user_unlocks_request_hosted(&unlock_req.request, &unlock_params, host_of(host, h)) != RC_OK) {
+            out.error = "The request could not be prepared.";
+            return out;
+        }
+        const HttpResponse unlock_r = send(http, unlock_req.request);
+        if (unlock_r.status <= 0) {
+            out.error = kUnreachable;
+            return out;
+        }
+        rc_api_fetch_user_unlocks_response_t unlocks{};
+        const rc_api_server_response_t s2 = server_response(unlock_r);
+        if (rc_api_process_fetch_user_unlocks_server_response(&unlocks, &s2) != RC_OK || !unlocks.response.succeeded) {
+            out.error = unlocks.response.error_message && *unlocks.response.error_message ? unlocks.response.error_message : kUnreachable;
+            rc_api_destroy_fetch_user_unlocks_response(&unlocks);
+            return out;
+        }
+        got.insert(unlocks.achievement_ids, unlocks.achievement_ids + unlocks.num_achievement_ids);
         rc_api_destroy_fetch_user_unlocks_response(&unlocks);
-        return out;
     }
-    const std::set<std::uint32_t> got(unlocks.achievement_ids, unlocks.achievement_ids + unlocks.num_achievement_ids);
-    rc_api_destroy_fetch_user_unlocks_response(&unlocks);
     for (auto &e : out.achievements) e.unlocked = got.count(e.id) != 0;
     out.ok = true;
     return out;

@@ -32,7 +32,16 @@ struct SignIn {
 SignIn sign_in(const HttpTransport &http, const std::string &host, const std::string &user, const std::string &password,
                const std::string &token);
 
+struct AchievementSet {
+    std::uint32_t id = 0;      // the achievement set
+    std::uint32_t game_id = 0; // its RetroAchievements game (a subset has its own), for its unlocks
+    std::string title;         // the game's title for the core set, else the subset's ("Guild Master")
+    std::string icon_url;
+    bool core = false;
+};
+
 struct AchievementEntry {
+    std::size_t set = 0; // in GameAchievements::sets
     std::uint32_t id = 0, points = 0;
     std::string title, description;
     std::string badge_url, badge_locked_url;
@@ -45,12 +54,13 @@ struct GameAchievements {
     bool unknown_copy = false; // RetroAchievements has no set for this copy
     std::uint32_t game_id = 0;
     std::string title, icon_url;
-    std::vector<AchievementEntry> achievements; // the core set, in the set's order
+    std::vector<AchievementSet> sets;           // the core set first, then the subsets the copy brings (bonus sets)
+    std::vector<AchievementEntry> achievements; // every set's, in the sets' order
     std::string error;
 };
 
 // The achievements of the copy whose RetroAchievements hash is `hash` (psp_disc_hash()), with the casual unlocks of the
-// signed-in player.
+// signed-in player: the core set and the subsets RetroAchievements loads with it, as the games load them.
 GameAchievements game_achievements(const HttpTransport &http, const std::string &host, const Account &account,
                                    const std::string &hash);
 

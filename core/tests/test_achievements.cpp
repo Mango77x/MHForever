@@ -39,10 +39,17 @@ const char *kSet = "{\"Success\":true,\"GameId\":3732,\"Title\":\"Sample Hunt\",
                    "{\"ID\":103,\"Title\":\"Four Carves\",\"Description\":\"Count to four\",\"Flags\":3,\"Points\":5,"
                    "\"MemAddr\":\"M:0xH0014=4\",\"Author\":\"Someone\",\"BadgeName\":\"00103\",\"Created\":1,\"Modified\":1}],"
                    "\"Leaderboards\":[{\"ID\":7,\"Title\":\"Fastest\",\"Description\":\"\",\"Mem\":\"STA:0xH0012=1::CAN:0=1::SUB:0xH0012=2::VAL:0xH0013\","
-                   "\"Format\":\"VALUE\"}]}]}";
+                   "\"Format\":\"VALUE\"}]},"
+                   // A bonus subset, loaded with the core set (its own RetroAchievements game, 44728).
+                   "{\"AchievementSetId\":2,\"GameId\":44728,\"Title\":\"Guild Master\",\"Type\":\"bonus\","
+                   "\"ImageIconUrl\":\"http://server/Images/000002.png\",\"Achievements\":["
+                   "{\"ID\":201,\"Title\":\"Guild Test\",\"Description\":\"The byte at 0x16 becomes one\",\"Flags\":3,"
+                   "\"Points\":25,\"MemAddr\":\"0xH0016=1\",\"Author\":\"Someone\",\"BadgeName\":\"00201\",\"Created\":1,"
+                   "\"Modified\":1}],\"Leaderboards\":[]}]}";
 const char *kUnknown = "{\"Success\":false,\"Error\":\"Unknown game\",\"Code\":\"not_found\",\"Status\":404}";
 const char *kSession = "{\"Success\":true,\"Unlocks\":[{\"ID\":102,\"When\":1234567890}],\"HardcoreUnlocks\":[]}";
 const char *kUnlocks = "{\"Success\":true,\"UserUnlocks\":[102],\"GameID\":3732,\"HardcoreMode\":false}";
+const char *kSubsetUnlocks = "{\"Success\":true,\"UserUnlocks\":[201],\"GameID\":44728,\"HardcoreMode\":false}";
 const char *kAward = "{\"Success\":true,\"Score\":0,\"SoftcoreScore\":20,\"AchievementID\":101,\"AchievementsRemaining\":0}";
 
 struct FakeServer {
@@ -63,10 +70,13 @@ struct FakeServer {
             const std::string &p = r.post_data;
             const bool refused = bad_token || (bad_password && p.find("&p=") != std::string::npos);
             if (p.find("r=login2") != std::string::npos) body = refused ? kBadToken : kLogin, status = refused ? 401 : 200;
-            else if (p.find("r=unlocks") != std::string::npos) body = kUnlocks;
+            else if (p.find("r=unlocks") != std::string::npos) body = p.find("g=44728") != std::string::npos ? kSubsetUnlocks : kUnlocks;
             else if (p.find("r=achievementsets") != std::string::npos) body = unknown_game ? kUnknown : kSet, status = unknown_game ? 404 : 200;
             else if (p.find("r=startsession") != std::string::npos) body = kSession;
-            else if (p.find("r=awardachievement") != std::string::npos) body = kAward;
+            else if (p.find("r=awardachievement") != std::string::npos) {
+                body = kAward; // answered for the achievement asked (the subset's is the last of its set)
+                if (p.find("a=201") != std::string::npos) body.replace(body.find("101"), 3, "201");
+            }
             else if (r.post_data.empty()) body.clear(), status = 404; // a badge: none here, the notice comes without it
             // Answered on another thread, as the system transport does.
             std::thread([done, status, body] { done(HttpResponse{status, body}); }).detach();
@@ -91,6 +101,20 @@ struct Notices {
             if (n.kind == kind) return true;
         }
         return false;
+    }
+    bool has_title(const std::string &title) {
+        std::lock_guard lock(mutex);
+        for (const auto &n : list) {
+            if (n.title == title) return true;
+        }
+        return false;
+    }
+    Notice by_title(const std::string &title) {
+        std::lock_guard lock(mutex);
+        for (const auto &n : list) {
+            if (n.title == title) return n;
+        }
+        return {};
     }
     Notice get(Notice::Kind kind) {
         std::lock_guard lock(mutex);
@@ -159,7 +183,8 @@ int main() {
         MHF_CHECK(wait_for([&] { return notices.has(Notice::Kind::game_ready); }));
         const Notice ready = notices.get(Notice::Kind::game_ready);
         MHF_CHECK(ready.title == "Sample Hunt");
-        MHF_CHECK(ready.detail == "1 of 3 achievements unlocked \xC2\xB7 5 of 20 points.");
+        MHF_CHECK(ready.detail == "1 of 3 achievements unlocked \xC2\xB7 5 of 20 points."); // the core set's
+        MHF_CHECK(ready.eyebrow.find("1 subset") != std::string::npos);
 
         for (int i = 0; i < 3; ++i) session.do_frame(); // false first: the achievement becomes active
         memory[0x10] = 5;
@@ -187,6 +212,17 @@ int main() {
             }
             return false;
         }, &session));
+
+        // The subset's achievement unlocks like the others, its card naming the subset; then the subset is complete.
+        memory[0x16] = 1;
+        session.do_frame();
+        MHF_CHECK(wait_for([&] { return notices.has_title("Guild Test"); }, &session));
+        MHF_CHECK(notices.by_title("Guild Test").eyebrow.find("Guild Master") != std::string::npos);
+        MHF_CHECK(notices.by_title("Guild Test").eyebrow.find("25 points") != std::string::npos);
+        // rcheevos raises the completion at the frame after the award's answer (the game runs a frame each 1/30 s).
+        MHF_CHECK(wait_for([&] { session.do_frame(); return notices.has_title("Guild Master"); }, &session));
+        MHF_CHECK(notices.by_title("Guild Master").eyebrow.find("Subset completed") == 0);
+        MHF_CHECK(notices.by_title("Guild Master").eyebrow.find("1 achievement, 25 points") != std::string::npos);
 
         bool login_with_token = false, award = false, any_password = false, any_hardcore = false, any_leaderboard = false;
         for (const auto &r : server.seen()) {
@@ -261,16 +297,28 @@ int main() {
         const GameAchievements game = game_achievements(server.transport(), "", in.account, "cfc5625956c606b5d0333033d28daffb");
         MHF_CHECK(game.ok);
         MHF_CHECK(game.game_id == 3732 && game.title == "Sample Hunt");
-        MHF_CHECK(game.achievements.size() == 3);
-        if (game.achievements.size() == 3) {
+        MHF_CHECK(game.achievements.size() == 4);
+        MHF_CHECK(game.sets.size() == 2);
+        if (game.sets.size() == 2) {
+            MHF_CHECK(game.sets[0].core && game.sets[0].title == "Sample Hunt" && game.sets[0].game_id == 3732);
+            MHF_CHECK(!game.sets[1].core && game.sets[1].title == "Guild Master" && game.sets[1].game_id == 44728);
+        }
+        if (game.achievements.size() == 4) {
+            MHF_CHECK(game.achievements[3].id == 201 && game.achievements[3].set == 1);
+            MHF_CHECK(game.achievements[3].unlocked); // the subset's own unlocks, from its own game
+            MHF_CHECK(game.achievements[0].set == 0);
             MHF_CHECK(game.achievements[0].title == "First Hunt" && !game.achievements[0].unlocked && game.achievements[0].points == 10);
             MHF_CHECK(game.achievements[1].id == 102 && game.achievements[1].unlocked);
             MHF_CHECK(!game.achievements[0].badge_url.empty() && !game.achievements[0].badge_locked_url.empty());
         }
-        bool unlocks_casual = false;
+        int unlock_requests = 0;
+        bool unlocks_casual = true;
         for (const auto &r : server.seen()) {
-            if (r.post_data.find("r=unlocks") != std::string::npos) unlocks_casual = r.post_data.find("h=0") != std::string::npos;
+            if (r.post_data.find("r=unlocks") == std::string::npos) continue;
+            ++unlock_requests;
+            unlocks_casual = unlocks_casual && r.post_data.find("h=0") != std::string::npos;
         }
+        MHF_CHECK(unlock_requests == 2); // the core set's game and the subset's
         MHF_CHECK(unlocks_casual);
     }
 

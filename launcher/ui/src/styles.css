@@ -537,3 +537,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .ra-badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 8px; }
 .ra-badge { width: 100%; aspect-ratio: 1; border-radius: 9px; object-fit: cover; background: rgba(0, 0, 0, 0.3); }
 .ra-badge.locked { opacity: 0.55; }
+.ra-subset { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ra-subset-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.ra-subset-name { font-weight: 700; }

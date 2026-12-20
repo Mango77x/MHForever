@@ -25,6 +25,7 @@ extern "C" {
 #include <atomic>
 #include <cstdio>
 #include <map>
+#include <vector>
 #include <mutex>
 #include <utility>
 
@@ -116,6 +117,35 @@ struct Session::State : std::enable_shared_from_this<State> {
     std::map<std::string, Badge> badges;
     // Counts the progress notices (shown or hidden): a badge that comes late is shown only on the latest one.
     std::atomic<std::uint64_t> progress_count{0};
+    // The subsets loaded with the core set (bonus sets, which the copy's own hash brings): the title of each
+    // achievement's subset, for the unlock card. Core achievements are not in it.
+    std::mutex subset_mutex;
+    std::map<std::uint32_t, std::string> subset_of;
+
+    // Fills subset_of; returns the subsets other than the core set.
+    std::vector<const rc_client_subset_t *> learn_subsets() {
+        std::vector<const rc_client_subset_t *> extra;
+        rc_client_subset_list_t *subsets = rc_client_create_subset_list(client);
+        if (!subsets) return extra;
+        const std::uint32_t core = subsets->num_subsets > 0 ? subsets->subsets[0]->id : 0;
+        for (std::uint32_t i = 1; i < subsets->num_subsets; ++i) extra.push_back(subsets->subsets[i]);
+        std::map<std::uint32_t, std::string> names;
+        if (rc_client_achievement_list_t *list = rc_client_create_achievement_list(
+                client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE)) {
+            for (std::uint32_t b = 0; b < list->num_buckets; ++b) {
+                const auto &bucket = list->buckets[b];
+                if (bucket.subset_id == 0 || bucket.subset_id == core) continue;
+                const rc_client_subset_t *info = rc_client_get_subset_info(client, bucket.subset_id);
+                if (!info || !info->title) continue;
+                for (std::uint32_t a = 0; a < bucket.num_achievements; ++a) names[bucket.achievements[a]->id] = info->title;
+            }
+            rc_client_destroy_achievement_list(list);
+        }
+        rc_client_destroy_subset_list(subsets);
+        std::lock_guard lock(subset_mutex);
+        subset_of = std::move(names);
+        return extra;
+    }
 
     void log(const std::string &line) const {
         if (!options.log) return;
@@ -168,10 +198,18 @@ struct Session::State : std::enable_shared_from_this<State> {
             const rc_client_game_t *game = rc_client_get_game_info(client);
             rc_client_user_game_summary_t summary{};
             rc_client_get_user_game_summary(client, &summary);
+            const auto subsets = learn_subsets();
             ready = true;
             Notice n;
             n.kind = Notice::Kind::game_ready;
             n.eyebrow = "RetroAchievements \xC2\xB7 casual mode";
+            if (!subsets.empty()) n.eyebrow += " \xC2\xB7 " + plural(static_cast<std::uint32_t>(subsets.size()), "subset", "subsets");
+            for (const rc_client_subset_t *sub : subsets) {
+                rc_client_user_game_summary_t ss{};
+                rc_client_get_user_subset_summary(client, sub->id, &ss);
+                log(std::string("subset: ") + (sub->title ? sub->title : "?") + ", " + std::to_string(ss.num_unlocked_achievements) +
+                    "/" + std::to_string(ss.num_core_achievements) + " unlocked");
+            }
             n.title = game && game->title ? game->title : "Achievements on";
             n.detail = summary.num_core_achievements == 0
                            ? std::string("This game has no achievements yet.")
@@ -231,7 +269,12 @@ struct Session::State : std::enable_shared_from_this<State> {
             if (!e.achievement) return;
             Notice n;
             n.kind = Notice::Kind::unlocked;
-            n.eyebrow = "Achievement unlocked \xC2\xB7 " + plural(e.achievement->points, "point", "points");
+            n.eyebrow = "Achievement unlocked \xC2\xB7 ";
+            {
+                std::lock_guard lock(subset_mutex);
+                if (const auto it = subset_of.find(e.achievement->id); it != subset_of.end()) n.eyebrow += it->second + " \xC2\xB7 ";
+            }
+            n.eyebrow += plural(e.achievement->points, "point", "points");
             n.title = e.achievement->title ? e.achievement->title : "";
             n.detail = e.achievement->description ? e.achievement->description : "";
             log("unlocked: " + n.title + " (" + std::to_string(e.achievement->id) + ")");
@@ -243,16 +286,22 @@ struct Session::State : std::enable_shared_from_this<State> {
             const rc_client_game_t *game = rc_client_get_game_info(client);
             Notice n;
             n.kind = Notice::Kind::completed;
+            // The core set (the game) or one of its subsets, each with its own counts and picture.
+            const bool subset = e.type == RC_CLIENT_EVENT_SUBSET_COMPLETED && e.subset;
             rc_client_user_game_summary_t summary{};
-            rc_client_get_user_game_summary(client, &summary);
-            n.eyebrow = "Completed \xC2\xB7 " + plural(summary.num_core_achievements, "achievement", "achievements") + ", " +
+            if (subset) {
+                rc_client_get_user_subset_summary(client, e.subset->id, &summary);
+            } else {
+                rc_client_get_user_game_summary(client, &summary);
+            }
+            n.eyebrow = std::string(subset ? "Subset completed" : "Completed") + " \xC2\xB7 " +
+                        plural(summary.num_core_achievements, "achievement", "achievements") + ", " +
                         plural(summary.points_core, "point", "points");
-            n.title = e.type == RC_CLIENT_EVENT_SUBSET_COMPLETED && e.subset && e.subset->title ? e.subset->title
-                                                                                                 : (game && game->title ? game->title : "");
+            n.title = subset && e.subset->title ? e.subset->title : (game && game->title ? game->title : "");
             n.detail = "Every achievement unlocked. Well hunted!";
             n.seconds = 10;
             log("completed: " + n.title);
-            notify_with_badge(std::move(n), game ? game->badge_url : nullptr);
+            notify_with_badge(std::move(n), subset && e.subset->badge_url ? e.subset->badge_url : (game ? game->badge_url : nullptr));
             return;
         }
         case RC_CLIENT_EVENT_SERVER_ERROR:

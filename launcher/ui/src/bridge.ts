@@ -45,6 +45,7 @@ export interface RaAccount {
 // A copy's achievements with the player's unlocks (Home).
 export interface RaAchievement {
   id: number;
+  set?: number; // in RaGame.sets
   title: string;
   description: string;
   points: number;
@@ -52,8 +53,19 @@ export interface RaAchievement {
   unlocked: boolean;
   rarity: number;
 }
+// One set of a copy's achievements: the game's own (core) or a subset loaded with it (Guild Master...).
+export interface RaSet {
+  title: string;
+  iconUrl: string;
+  core: boolean;
+  unlocked: number;
+  total: number;
+  points: number;
+  pointsTotal: number;
+}
 export interface RaGame {
   ok: boolean;
+  sets?: RaSet[]; // the core set first
   error?: string;
   unknownCopy?: boolean;
   title?: string;
@@ -499,9 +511,18 @@ function simulated(): Native {
         id: 1000 + i, title: `Achievement ${i + 1}`, description: 'Something to do in the game.', points: [5, 10, 25][i % 3],
         badgeUrl: raBadge((i * 37) % 360, i % 4 === 0), unlocked: i % 4 === 0, rarity: 50 - i,
       }));
-      const won = achievements.filter((a) => a.unlocked);
-      return { ok: true, title: 'Monster Hunter Freedom Unite', unlocked: won.length, total: achievements.length,
-        points: won.reduce((n, a) => n + a.points, 0), pointsTotal: achievements.reduce((n, a) => n + a.points, 0), achievements };
+      const subset = Array.from({ length: 8 }, (_, i) => ({
+        id: 2000 + i, set: 1, title: `Subset achievement ${i + 1}`, description: 'Something harder.', points: 10,
+        badgeUrl: raBadge((i * 53) % 360, i < 2), unlocked: i < 2, rarity: 10,
+      }));
+      const count = (list: typeof achievements, core: boolean, title: string) => {
+        const won = list.filter((a) => a.unlocked);
+        return { title, iconUrl: '', core, unlocked: won.length, total: list.length,
+          points: won.reduce((n, a) => n + a.points, 0), pointsTotal: list.reduce((n, a) => n + a.points, 0) };
+      };
+      const sets = [count(achievements, true, 'Monster Hunter Freedom Unite'), count(subset, false, 'Guild Master')];
+      const { unlocked, total, points, pointsTotal } = sets[0];
+      return { ok: true, title: 'Monster Hunter Freedom Unite', unlocked, total, points, pointsTotal, sets, achievements: [...achievements.map((a) => ({ ...a, set: 0 })), ...subset] };
     },
     async mhf_addGame() {
       let p = 0;

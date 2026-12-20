@@ -1557,11 +1557,16 @@ Json Launcher::ra_game(const std::string &disc_id) {
     r["ok"] = true;
     r["title"] = game.title;
     r["iconUrl"] = game.icon_url;
+    // Each set's counts; the top-level ones are the core set's (the game's own), as RetroAchievements counts them.
+    struct Counts {
+        double unlocked = 0, total = 0, points = 0, points_total = 0;
+    };
+    std::vector<Counts> counts(game.sets.size());
     Json list(Json::Array{});
-    double unlocked = 0, points = 0, points_total = 0;
     for (const auto &a : game.achievements) {
         Json e;
         e["id"] = static_cast<double>(a.id);
+        e["set"] = static_cast<double>(a.set);
         e["title"] = a.title;
         e["description"] = a.description;
         e["points"] = static_cast<double>(a.points);
@@ -1569,17 +1574,34 @@ Json Launcher::ra_game(const std::string &disc_id) {
         e["unlocked"] = a.unlocked;
         e["rarity"] = static_cast<double>(a.rarity);
         list.array().push_back(std::move(e));
-        points_total += a.points;
+        if (a.set >= counts.size()) continue;
+        Counts &c = counts[a.set];
+        ++c.total;
+        c.points_total += a.points;
         if (a.unlocked) {
-            ++unlocked;
-            points += a.points;
+            ++c.unlocked;
+            c.points += a.points;
         }
     }
+    Json sets(Json::Array{});
+    for (std::size_t i = 0; i < game.sets.size(); ++i) {
+        Json set;
+        set["title"] = game.sets[i].title;
+        set["iconUrl"] = game.sets[i].icon_url;
+        set["core"] = game.sets[i].core;
+        set["unlocked"] = counts[i].unlocked;
+        set["total"] = counts[i].total;
+        set["points"] = counts[i].points;
+        set["pointsTotal"] = counts[i].points_total;
+        sets.array().push_back(std::move(set));
+    }
+    const Counts core = counts.empty() ? Counts{} : counts[0];
     r["achievements"] = list;
-    r["unlocked"] = unlocked;
-    r["total"] = static_cast<double>(game.achievements.size());
-    r["points"] = points;
-    r["pointsTotal"] = points_total;
+    r["sets"] = sets;
+    r["unlocked"] = core.unlocked;
+    r["total"] = core.total;
+    r["points"] = core.points;
+    r["pointsTotal"] = core.points_total;
     // The account's points may have changed while the player played: a token check brings them.
     const auto check = mhf::achievements::sign_in(ra_http(), ra_host(), account.user, {}, account.token);
     if (check.ok) {
