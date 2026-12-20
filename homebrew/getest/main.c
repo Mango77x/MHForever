@@ -168,6 +168,41 @@ int main(void) {
     sceGuDrawBufferList(GU_PSM_8888, (void *)0, 512);
     scissor(0, 0, 479, 271);
 
+    // Depth (through mode, z as given; the depth buffer was cleared to 0): yellow at z 0x8000, then magenta at z 0x4000
+    // over its right half and on past it, then white at z 0xC000 in the middle, all with GEQUAL: the magenta loses where
+    // the yellow is and wins past it, the white wins.
+    sceGuEnable(GU_DEPTH_TEST);
+    sceGuDepthFunc(GU_GEQUAL);
+    sceGuDepthMask(GU_FALSE); // GU_FALSE: depth is written
+    struct ColorVertex *d = sceGuGetMemory(6 * sizeof(struct ColorVertex));
+    d[0] = (struct ColorVertex){0xFF00FFFF, 100, 230, 0x8000};
+    d[1] = (struct ColorVertex){0xFF00FFFF, 140, 260, 0x8000};
+    d[2] = (struct ColorVertex){0xFFFF00FF, 120, 230, 0x4000};
+    d[3] = (struct ColorVertex){0xFFFF00FF, 160, 260, 0x4000};
+    d[4] = (struct ColorVertex){0xFFFFFFFF, 128, 230, 0xC000};
+    d[5] = (struct ColorVertex){0xFFFFFFFF, 136, 260, 0xC000};
+    sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 6, 0, d);
+    sceGuDisable(GU_DEPTH_TEST);
+
+    // Alpha test GREATER 0x80: a sprite with alpha 0x40 is not drawn, one with 0xC0 is (without blending).
+    sceGuEnable(GU_ALPHA_TEST);
+    sceGuAlphaFunc(GU_GREATER, 0x80, 0xFF);
+    struct ColorVertex *at = sceGuGetMemory(4 * sizeof(struct ColorVertex));
+    at[0] = (struct ColorVertex){0x40FFFFFF, 170, 230, 0};
+    at[1] = (struct ColorVertex){0x40FFFFFF, 190, 250, 0};
+    at[2] = (struct ColorVertex){0xC0FFFF00, 200, 230, 0};
+    at[3] = (struct ColorVertex){0xC0FFFF00, 220, 250, 0};
+    sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 4, 0, at);
+    sceGuDisable(GU_ALPHA_TEST);
+
+    // Scissor x 300..319, y 230..249 (both ends included) around a larger gray sprite.
+    scissor(300, 230, 319, 249);
+    struct ColorVertex *sc = sceGuGetMemory(2 * sizeof(struct ColorVertex));
+    sc[0] = (struct ColorVertex){0xFF808080, 290, 225, 0};
+    sc[1] = (struct ColorVertex){0xFF808080, 330, 260, 0};
+    sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, sc);
+    scissor(0, 0, 479, 271);
+
     // A transformed, perspective-projected triangle in front of the camera, centered on screen.
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
@@ -217,6 +252,17 @@ int main(void) {
     check_pixel("palette loaded again index 2", 42, 238, 0xFFFFFF00, 0);
     check_pixel("palette 8-bit 565", 54, 238, 0xFF0000FF, 0);
     check_pixel("palette 8-bit 565 index 5", 62, 238, 0xFF00FF00, 0);
+    check_pixel("depth test fails", 124, 245, 0xFF00FFFF, 0);
+    check_pixel("depth test passes", 150, 245, 0xFFFF00FF, 0);
+    check_pixel("depth test nearer", 132, 245, 0xFFFFFFFF, 0);
+    check_pixel("alpha test fails", 180, 240, 0xFF402010, 0);
+    check_pixel("alpha test passes", 210, 240, 0xFFFFFF00, 0);
+    check_pixel("scissor inside", 310, 240, 0xFF808080, 0);
+    check_pixel("scissor last column", 319, 240, 0xFF808080, 0);
+    check_pixel("scissor last row", 310, 249, 0xFF808080, 0);
+    check_pixel("scissor right", 320, 240, 0xFF402010, 0);
+    check_pixel("scissor left", 299, 240, 0xFF402010, 0);
+    check_pixel("scissor below", 310, 250, 0xFF402010, 0);
     // 565: R in bits 0-4, G 5-10, B 11-15. 4444: R G B A a nibble each from the bottom; A (stencil) is not compared.
     check_value("framebuffer 565", 3 * 16 + 3, copied_565[3 * 16 + 3], 0x001F, 0xFFFF);
     check_value("framebuffer 565", 3 * 16 + 12, copied_565[3 * 16 + 12], 0x07E0, 0xFFFF);
