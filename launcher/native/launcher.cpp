@@ -1489,6 +1489,7 @@ Json Launcher::ra_sign_in(const std::string &user, const std::string &password) 
     ra["displayName"] = result.account.display_name;
     ra["avatarUrl"] = result.account.avatar_url;
     ra["points"] = static_cast<double>(result.account.points);
+    ra["pointsHardcore"] = static_cast<double>(result.account.points_hardcore);
     ra["token"] = seal_token(result.account.token);
     const Json &before = std::as_const(data_)["retroAchievements"];
     ra["enabled"] = before.is_object() ? before["enabled"].as_bool(true) : true;
@@ -1608,6 +1609,7 @@ Json Launcher::ra_game(const std::string &disc_id) {
         std::lock_guard lock(mutex_);
         if (std::as_const(data_)["retroAchievements"].is_object()) {
             data_["retroAchievements"]["points"] = static_cast<double>(check.account.points);
+            data_["retroAchievements"]["pointsHardcore"] = static_cast<double>(check.account.points_hardcore);
             data_["retroAchievements"]["avatarUrl"] = check.account.avatar_url;
             save();
         }
@@ -1637,6 +1639,7 @@ Json Launcher::state() {
         out["displayName"] = ra["displayName"].as_string();
         out["avatarUrl"] = ra["avatarUrl"].as_string();
         out["points"] = ra["points"].as_number();
+        out["pointsHardcore"] = ra["pointsHardcore"].as_number();
         out["enabled"] = ra.is_object() ? ra["enabled"].as_bool(true) : true;
         s["retroAchievements"] = out;
     }

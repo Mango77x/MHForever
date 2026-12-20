@@ -6,6 +6,10 @@ import { api, onEvent, type Game, type RaAchievement, type RaGame, type State } 
 
 const grouped = (n: number) => Math.round(n).toLocaleString('en-US');
 
+// The account's points as RetroAchievements counts them: hardcore and casual apart. MHForever's unlocks are casual.
+const accountPoints = (hardcore: number, casual: number) =>
+  hardcore > 0 ? `${grouped(hardcore)} hardcore points · ${grouped(casual)} casual points` : `${grouped(casual)} casual points`;
+
 /** Settings: sign in, the account, achievements in games on or off, sign out. */
 export function RetroAchievementsSection({ state }: { state: State }) {
   const ra = state.retroAchievements;
@@ -34,7 +38,7 @@ export function RetroAchievementsSection({ state }: { state: State }) {
         <div className="srow">
           <div className="ra-account">
             {ra.avatarUrl ? <img className="ra-avatar" src={ra.avatarUrl} alt="" /> : <span className="ra-avatar" />}
-            <div className="slabel"><b>{ra.displayName || ra.user}</b><span className="prose">{grouped(ra.points)} points · casual mode</span></div>
+            <div className="slabel"><b>{ra.displayName || ra.user}</b><span className="prose">{accountPoints(ra.pointsHardcore ?? 0, ra.points)}</span></div>
           </div>
           <button className="ghost mid" onClick={() => void api.mhf_raSignOut()}>Sign out</button>
         </div>

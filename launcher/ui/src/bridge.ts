@@ -38,7 +38,8 @@ export interface RaAccount {
   user: string;
   displayName: string;
   avatarUrl: string;
-  points: number; // casual points
+  points: number; // casual (softcore) points: what MHForever's unlocks add to
+  pointsHardcore?: number; // hardcore points, earned elsewhere
   enabled: boolean; // achievements in games
 }
 

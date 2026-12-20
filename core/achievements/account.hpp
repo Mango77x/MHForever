@@ -17,7 +17,8 @@ struct Account {
     std::string display_name; // the name it shows
     std::string token;        // what the games sign in with; never shown
     std::string avatar_url;
-    std::uint32_t points = 0; // softcore (casual) points
+    std::uint32_t points = 0;          // softcore (casual) points: what MHForever's unlocks add to
+    std::uint32_t points_hardcore = 0; // hardcore points, earned elsewhere (RetroPoints are not in the sign-in answer)
 };
 
 struct SignIn {

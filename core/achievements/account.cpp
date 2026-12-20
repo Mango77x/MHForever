@@ -107,6 +107,7 @@ SignIn sign_in(const HttpTransport &http, const std::string &host, const std::st
         out.account.token = login.api_token;
         out.account.avatar_url = login.avatar_url ? login.avatar_url : "";
         out.account.points = login.score_softcore;
+        out.account.points_hardcore = login.score;
     } else {
         out.refused = result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN || result == RC_ACCESS_DENIED ||
                       r.status == 401 || r.status == 403;

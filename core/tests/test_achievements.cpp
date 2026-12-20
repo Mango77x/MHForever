@@ -23,7 +23,7 @@ using namespace mhf::achievements;
 namespace {
 
 const char *kLogin = "{\"Success\":true,\"User\":\"TestHunter\",\"AvatarUrl\":\"http://server/UserPic/TestHunter.png\","
-                     "\"Token\":\"TOKEN123\",\"Score\":0,\"SoftcoreScore\":10,\"Messages\":0}";
+                     "\"Token\":\"TOKEN123\",\"Score\":760,\"SoftcoreScore\":10,\"Messages\":0}";
 const char *kBadToken = "{\"Success\":false,\"Error\":\"Invalid user/token combination.\",\"Code\":\"invalid_credentials\","
                         "\"Status\":401}";
 // One set: the byte at RetroAchievements address 0x10 becomes 5; one unlocked before; the byte at 0x14 counts up to 4
@@ -285,6 +285,7 @@ int main() {
         const SignIn in = sign_in(server.transport(), "", "TestHunter", "hunter-password", "");
         MHF_CHECK(in.ok);
         MHF_CHECK(in.account.user == "TestHunter" && in.account.token == "TOKEN123" && in.account.points == 10);
+        MHF_CHECK(in.account.points_hardcore == 760); // hardcore points earned elsewhere, kept apart
         MHF_CHECK(in.account.avatar_url == "http://server/UserPic/TestHunter.png");
         const auto seen = server.seen();
         MHF_CHECK(seen.size() == 1 && seen[0].post_data.find("p=hunter-password") != std::string::npos);
