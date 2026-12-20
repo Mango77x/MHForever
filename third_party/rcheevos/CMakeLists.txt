@@ -17,5 +17,10 @@ if(MSVC)
     target_compile_definitions(mhf_rcheevos PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     target_compile_options(mhf_rcheevos PRIVATE -w)
+    if(MHF_SANITIZE)
+        # rcheevos walks empty lists as items + count with items null and count 0 (src/rcheevos/memref.c): defined in
+        # practice, but UBSan's pointer-overflow check stops on it. Only that check is left out, and only here.
+        target_compile_options(mhf_rcheevos PRIVATE -fno-sanitize=pointer-overflow)
+    endif()
 endif()
 set_target_properties(mhf_rcheevos PROPERTIES POSITION_INDEPENDENT_CODE ON)
