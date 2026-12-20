@@ -3,6 +3,7 @@
 #include "game_ui.hpp"
 
 #include <array>
+#include <atomic>
 #include <string_view>
 
 namespace mhf::mhfu {
@@ -25,6 +26,7 @@ static_assert([] {
 }());
 
 std::uint32_t labels = 0;
+std::atomic<bool> enabled{false};
 
 std::uint32_t language(psprecomp::GuestMemory &mem) {
     if constexpr (region::mh_key_quest_language_sys.has_value() && region::mh_key_quest_language_offset.has_value()) {
@@ -39,6 +41,7 @@ std::uint32_t language(psprecomp::GuestMemory &mem) {
 }
 
 void on_quest_title(psp::Runtime &rt, psp::Context &ctx) {
+    if (!enabled) return;
     auto &mem = rt.memory();
     const auto quest = ctx.gpr[20]; // the selected quest's header in the counter's details screen
     const auto counter = ctx.gpr[21];
@@ -65,6 +68,8 @@ void on_quest_title(psp::Runtime &rt, psp::Context &ctx) {
 }
 
 } // namespace
+
+void set_key_quests(bool on) { enabled = on; }
 
 void attach_key_quests(psp::Runtime &rt) {
     if (!region::mh_key_quest_print) return;

@@ -913,6 +913,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
         </div>
         <div className="srow">
+          <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
+          <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
+        </div>
+        <div className="srow">
           <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
           <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
         </div>

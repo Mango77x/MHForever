@@ -300,6 +300,14 @@ int main(int argc, char **argv) {
         quest_return["questReturn"] = "no";
         l.set_settings(quest_return);
         CHECK(l.state()["settings"]["questReturn"].as_bool());
+        CHECK(!l.state()["settings"]["keyQuests"].as_bool(true));
+        Json key_quests;
+        key_quests["keyQuests"] = true;
+        l.set_settings(key_quests);
+        CHECK(l.state()["settings"]["keyQuests"].as_bool());
+        key_quests["keyQuests"] = "no";
+        l.set_settings(key_quests);
+        CHECK(l.state()["settings"]["keyQuests"].as_bool());
         CHECK(!l.state()["settings"]["fpsCounter"].as_bool(true));
         Json fps_counter;
         fps_counter["fpsCounter"] = true;

@@ -161,6 +161,7 @@ Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portab
 and the launcher's sign-in (0.19.0; `21-retroachievements.md`).
 Done too: "Return from Quest" in the Start menu, to the rewards without the wait once a solo quest is done
 (`--quest-return`, launcher setting; `06-mhfu-module.md` §9).
+Done too: labels on the key quests at the quest counters (`--key-quests`, launcher setting; `06-mhfu-module.md` §9).
 Done too: an fps counter in the top right corner (`--fps-counter`, launcher setting; `07-launcher-ux.md`).
 Done too: a sharpness gauge, how much of the current sharpness colour is left darkened on the game's own blade, in
 steps of 5 % (`--sharpness-gauge`, launcher setting; `06-mhfu-module.md` §9).
