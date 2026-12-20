@@ -665,7 +665,7 @@ void Frontend::play_sound(std::shared_ptr<const std::vector<std::int16_t>> stere
 void Frontend::set_indicator(std::optional<OverlayIndicator> indicator) {
     std::optional<Impl::Indicator> next;
     if (indicator) {
-        next.emplace();
+        next = Impl::Indicator{}; // not emplace(): clang sees Indicator, a member of the incomplete Impl, as not constructible
         next->text = std::move(indicator->text);
         next->name = std::move(indicator->name);
         if (indicator->icon_size > 0 &&
