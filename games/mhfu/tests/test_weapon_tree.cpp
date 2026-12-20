@@ -131,6 +131,19 @@ int main() {
         MHF_CHECK(!t.show_line(false, 0) && !t.show_line(false, 999) && t.line() == 5);
         t.show_class(1);
         MHF_CHECK(t.line() == 0 && (ids(t) == Ids{2, 4, 5}));
+        // Every weapon, revealed or not: the line to its end, and the whole class. What is seen does not change.
+        const auto seen = t.seen();
+        t.set_show_all(true);
+        MHF_CHECK(t.show_line(false, 2) && (ids(t) == Ids{1, 2, 4, 5, 6}) && t.rows()[4].depth == 3);
+        MHF_CHECK(t.show_line(false, 1) && (ids(t) == Ids{1, 2, 4, 5, 6, 3, 4}) && t.current()->id == 1);
+        t.show_class(0);
+        MHF_CHECK((ids(t) == Ids{1, 2, 4, 5, 6, 3, 4, 7, 50}));
+        while (t.current()->id != 6) t.move(1);
+        MHF_CHECK(!t.can_make(t.way()) && t.way() == WeaponTree::kImprove && t.parent() == 5);
+        t.set_show_all(false);
+        t.rebuild();
+        MHF_CHECK((ids(t) == Ids{1, 2, 4, 5, 3, 4}) && t.seen() == seen);
+        t.show_class(1);
         // Round the ends.
         t.move(-1);
         MHF_CHECK(t.current()->id == 5);

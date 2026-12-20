@@ -414,7 +414,7 @@ Json default_settings() {
     s["questReturn"] = false; // "Return from Quest" in the Start menu once a solo quest is done
     s["hallChat"] = false; // the players of an online hall write to each other (T key)
     s["loadouts"] = false; // item sets and equipment set pages from an item box's menu (SELECT)
-    s["weaponTree"] = false; // the smithy's Create and Improve Weapon open a weapon tree
+    s["weaponTree"] = 0; // the smithy's weapon tree: 0 off, 1 the weapons the hunter has discovered, 2 every weapon
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
     s["hallFelyneMeal"] = false; // Triangle at a hall table orders a Felyne Kitchen meal
     s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment
@@ -1185,11 +1185,18 @@ void Launcher::load() {
         settings["textureFilter"] = settings["smoothTextures"].as_bool() ? "linear" : "auto";
         changed = true;
     }
+    const auto migrate_weapon_tree = [&changed](Json &s) { // it was a switch: on showed what the hunter has discovered
+        if (!s["weaponTree"].is_bool()) return;
+        s["weaponTree"] = s["weaponTree"].as_bool() ? 1 : 0;
+        changed = true;
+    };
+    migrate_weapon_tree(settings);
     data_["settings"] = settings;
     if (data_["settings"].object().erase("useGameImage") != 0) changed = true; // the old automatic-picture switch
     if (!data_["gameSettings"].is_object()) data_["gameSettings"] = Json(Json::Object{});
     for (auto &[disc, gs] : data_["gameSettings"].object()) {
         (void)disc;
+        if (gs.is_object() && gs.has("weaponTree")) migrate_weapon_tree(gs);
         if (gs.is_object() && !gs.has("textureFilter") && gs["smoothTextures"].is_bool()) {
             gs["textureFilter"] = gs["smoothTextures"].as_bool() ? "linear" : "auto";
             changed = true;
@@ -2132,12 +2139,14 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "loadouts", "weaponTree", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
         if (partial[key].is_bool()) s[key] = partial[key];
     }
+    num("weaponTree", 0, 2);
+    if (partial["weaponTree"].is_bool()) s["weaponTree"] = partial["weaponTree"].as_bool() ? 1 : 0; // a game from before it was a choice
     num("fucCamera", 1, 5);
     num("fdxDosBonus", 0, 2);
     num("fdxFov", 0, 255);
@@ -2931,7 +2940,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     if (s["questReturn"].as_bool()) plan.args.push_back("--quest-return");
     if (s["hallChat"].as_bool()) plan.args.push_back("--hall-chat");
     if (s["loadouts"].as_bool()) plan.args.push_back("--loadouts");
-    if (s["weaponTree"].as_bool()) plan.args.push_back("--weapon-tree");
+    if (const double tree = s["weaponTree"].as_number(); tree != 0) plan.args.push_back(tree == 1 ? "--weapon-tree" : "--weapon-tree-all");
     if (s["fpsCounter"].as_bool()) plan.args.push_back("--fps-counter");
     if (s["fastSupplyBox"].as_bool()) plan.args.push_back("--fast-supply-box");
     if (s["hallChangeEquipment"].as_bool()) plan.args.push_back("--hall-change-equipment");

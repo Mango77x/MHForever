@@ -115,7 +115,7 @@ public:
 
     // An option of the game the Game tab changes while playing (an enhancement whose hook reads it every time). The
     // controls file keeps its value for the launcher as "option.<setting>=true|false" (a switch) or "=<number>" (a
-    // slider), where <setting> is the launcher's name for it.
+    // slider, or the place of a choice), where <setting> is the launcher's name for it.
     struct GameOption {
         std::string setting; // "fastSupplyBox"
         std::string label, detail;
@@ -123,6 +123,7 @@ public:
         int value = 0, min = 0, max = 1, step = 1;
         std::string shown_with; // the setting of a switch that must be on for this row to show ("analogCamera")
         std::function<void(int)> changed; // runs on the game's thread when the player changes it
+        std::vector<std::string> choices{}; // a choice instead: `value` is an index into these names
     };
     void add_game_option(GameOption option);
     // The Gathering Hall's chat over the ad hoc server (docs/08-multiplayer.md): the T key, or the Online tab, writes a

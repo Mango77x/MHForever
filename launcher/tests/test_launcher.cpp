@@ -277,14 +277,21 @@ int main(int argc, char **argv) {
         chat["hallChat"] = "no";
         l.set_settings(chat);
         CHECK(l.state()["settings"]["hallChat"].as_bool());
-        CHECK(!l.state()["settings"]["weaponTree"].as_bool(true));
+        // The weapon tree: 0 off (the default), 1 the weapons discovered, 2 every weapon; the switch it was still counts.
+        CHECK(l.state()["settings"]["weaponTree"].as_number(-1) == 0);
         Json weapon_tree;
-        weapon_tree["weaponTree"] = true;
+        weapon_tree["weaponTree"] = 2;
         l.set_settings(weapon_tree);
-        CHECK(l.state()["settings"]["weaponTree"].as_bool());
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 2);
         weapon_tree["weaponTree"] = "no";
         l.set_settings(weapon_tree);
-        CHECK(l.state()["settings"]["weaponTree"].as_bool());
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 2);
+        weapon_tree["weaponTree"] = true;
+        l.set_settings(weapon_tree);
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 1);
+        weapon_tree["weaponTree"] = 9;
+        l.set_settings(weapon_tree);
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 2);
         CHECK(!l.state()["settings"]["questReturn"].as_bool(true));
         Json quest_return;
         quest_return["questReturn"] = true;
@@ -667,6 +674,9 @@ int main(int argc, char **argv) {
         l.import_game_controls();
         CHECK(l.state()["settings"]["textureFilter"].as_string() == "nearest");
         CHECK(l.state()["settings"]["smaa"].as_bool());
+        std::ofstream(l.controls_file()) << "option.weaponTree=1\n"; // what the in-game menu chose
+        l.import_game_controls();
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 1);
         std::ofstream(l.controls_file()) << "option.smaa=false\n";
         l.import_game_controls();
         CHECK(!l.state()["settings"]["smaa"].as_bool(true));
@@ -708,12 +718,13 @@ int main(int argc, char **argv) {
             std::ofstream(copy_dir / "launcher.json")
                 << R"({"games": [{"discId": "ULES01213", "isoPath": ")" << img.generic_string()
                 << R"("}, {"discId": "ULJM05500-FUC", "isoPath": ")" << img.generic_string()
-                << R"("}], "gameSettings": {"ULJM05500-FUC": {"smoothTextures": true}}})";
+                << R"("}], "gameSettings": {"ULJM05500-FUC": {"smoothTextures": true, "weaponTree": true}}})";
             Launcher l(copy_dir, copy_dir);
             CHECK(l.select_game("ULES01213"));
             CHECK(l.state()["settings"]["textureFilter"].as_string() == "auto");
             CHECK(l.select_game("ULJM05500-FUC"));
             CHECK(l.state()["settings"]["textureFilter"].as_string() == "linear");
+            CHECK(l.state()["settings"]["weaponTree"].as_number() == 1); // the switch it was: what the hunter discovered
         }
     }
 

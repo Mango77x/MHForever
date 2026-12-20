@@ -79,6 +79,7 @@ static_assert(kBlockUi + GameUi::kBlockBytes <= kBlockBytes);
 
 struct State {
     std::atomic<bool> on{false};
+    std::atomic<bool> all{false}; // every weapon, not only those discovered
     std::filesystem::path folder;
     std::function<bool()> true_values;
     std::uint32_t block = 0;
@@ -123,6 +124,7 @@ public:
     void input(std::uint32_t pressed);
     void draw();
     void made();
+    void change_mode();
     std::uint32_t buttons() { return call(*region::mh_weapon_tree_buttons, {sys_}) & 0xFFFF; }
     void sound(std::uint32_t id) { call(*region::mh_weapon_tree_sound, {object_ - kTownSmithy, id}); }
     [[nodiscard]] bool running() { return m_.load8(object_ + kTask) == kTaskRunning; }
@@ -279,6 +281,13 @@ void Screen::refresh() {
     save_seen();
 }
 
+// The in-game menu changed what is shown while the tree is open.
+void Screen::change_mode() {
+    g.tree.set_show_all(g.all);
+    refresh();
+    g.tree.rebuild();
+}
+
 void Screen::load_seen() {
     static constexpr char digits[] = "0123456789abcdef";
     std::string key;
@@ -331,6 +340,7 @@ bool Screen::open_tree(int slot) {
     g.note = nullptr;
     g.top = 0;
     g.tree.set_tables(read_tables());
+    g.tree.set_show_all(g.all);
     load_seen();
     refresh();
     g.slot = -1;
@@ -769,6 +779,7 @@ void on_smithy(Runtime &rt, Context &ctx) {
             return;
         }
         if (g.open) {
+            if (g.tree.show_all() != g.all) screen.change_mode();
             screen.input(screen.buttons());
         } else {
             if ((screen.buttons() & Screen::kConfirm) == 0) return;
@@ -793,10 +804,13 @@ void on_smithy_draw(Runtime &rt, Context &ctx) {
 } // namespace
 
 bool weapon_tree_mapped() { return kMapped; }
-void set_weapon_tree(bool on) { g.on = on; }
+void set_weapon_tree(WeaponTreeMode mode) {
+    if (mode != WeaponTreeMode::off) g.all = mode == WeaponTreeMode::all; // an open tree stays as it is when turned off
+    g.on = mode != WeaponTreeMode::off;
+}
 
-void attach_weapon_tree(Runtime &rt, std::filesystem::path folder, std::function<bool()> true_values, bool on) {
-    g.on = on;
+void attach_weapon_tree(Runtime &rt, std::filesystem::path folder, std::function<bool()> true_values, WeaponTreeMode mode) {
+    set_weapon_tree(mode);
     if constexpr (kMapped) {
         g.folder = std::move(folder);
         g.true_values = std::move(true_values);
@@ -814,7 +828,7 @@ void attach_weapon_tree(Runtime &rt, std::filesystem::path folder, std::function
         rt.register_hook("mh_weapon_tree_smithy", &on_smithy);
         rt.register_hook("mh_weapon_tree_draw", &on_smithy_draw);
         rt.register_hook("mh_weapon_tree_draw_over", &on_smithy_draw);
-        if (on) std::fprintf(stderr, "[weapon-tree] on (the smithy's Create Weapon and Improve Weapon)\n");
+        if (g.on) std::fprintf(stderr, "[weapon-tree] on (%s)\n", g.all ? "every weapon" : "the weapons discovered");
     } else {
         (void)rt;
         (void)folder;

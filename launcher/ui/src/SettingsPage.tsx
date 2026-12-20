@@ -60,6 +60,8 @@ function Volume({ id, label, value, onCommit }: { id: string; label: string; val
   );
 }
 
+const weaponTrees = ['Off', 'Discovered only', 'Show all']; // the setting is the place in this list
+
 // A setting in percent between `min` and `max`, in steps of `step`, with its help line.
 function PercentSlider({ id, label, help, min, max, step, value, onCommit }: {
   id: string; label: string; help: string; min: number; max: number; step: number; value: number; onCommit: (v: number) => void;
@@ -915,8 +917,13 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
         </div>
         <div className="srow">
-          <div className="slabel"><b>Smithy: weapon tree</b><span>Create Weapon shows a class's weapon tree and its required materials. In Improve Weapon, choose a weapon from the equipment box to see its tree.</span></div>
-          <Toggle on={s.weaponTree ?? false} onToggle={() => onChange({ weaponTree: !(s.weaponTree ?? false) })} label="Smithy: weapon tree" />
+          <div className="slabel"><b>Smithy: weapon tree</b><span>Create Weapon shows a class's weapon tree and its required materials. In Improve Weapon, choose a weapon from the equipment box to see its tree. Show only the weapons you have discovered, or all of them.</span></div>
+          <div className="seg wide" role="radiogroup" aria-label="Smithy: weapon tree" style={{ '--n': weaponTrees.length } as CSSProperties}>
+            <span className="pill" style={{ transform: `translateX(${(s.weaponTree ?? 0) * 100}%)` }} />
+            {weaponTrees.map((name, n) => (
+              <button key={name} className={(s.weaponTree ?? 0) === n ? 'on' : ''} role="radio" aria-checked={(s.weaponTree ?? 0) === n} onClick={() => onChange({ weaponTree: n })}>{name}</button>
+            ))}
+          </div>
         </div>
         <div className="srow">
           <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
