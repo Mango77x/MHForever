@@ -95,7 +95,7 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
   the game's own screen at every start.
 - [ ] Launcher: signed updates.
 - [x] Windows zip with `scripts/package_release.py`; v0.1.0 published (2026-10-19), and a release every few days since
-      (v0.18.0 on 2026-12-17). What each one brought is in the GitHub Releases' notes.
+      (v0.19.0 on 2026-12-20). What each one brought is in the GitHub Releases' notes.
 - [x] Linux release (2026-10-22): portable `MHForever-<version>-linux-x64.tar.gz` from
       `scripts/package_release.py --platform linux` (programs, fonts, licenses, `dist/PLAYER_README_LINUX.txt`), embedded
       application icon, and a `cmake --install` layout with the desktop entry and the icon. CI builds and packages the layout
@@ -157,6 +157,8 @@ Done too: true weapon values in menus, attack and element without the display mu
 launcher setting; `06-mhfu-module.md` §9).
 Done too: a fast supply box, the box takes the next button 2 frames after a take-out instead of 30 (`--fast-supply-box`,
 launcher setting; `06-mhfu-module.md` §9).
+Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd, with RetroAchievements' own sets
+and the launcher's sign-in (0.19.0; `21-retroachievements.md`).
 Done too: an fps counter in the top right corner (`--fps-counter`, launcher setting; `07-launcher-ux.md`).
 Done too: a sharpness gauge, how much of the current sharpness colour is left darkened on the game's own blade, in
 steps of 5 % (`--sharpness-gauge`, launcher setting; `06-mhfu-module.md` §9).
@@ -197,15 +199,15 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       Freedom DX (0.12.0), with frame interpolation up to 180 fps; online play in the hall and in quests, on every
       release (0.13.1).
 - [x] Freedom 2 (`games/mhf2`, `18-mhf2-module.md`): the European and North American releases, with widescreen and frame
-      interpolation (0.15.0). Next release: online play, in the hall and in quests. Pending: the Japanese release.
+      interpolation (0.15.0); online play in the hall and in quests (0.18.0). Pending: the Japanese release.
 - [ ] 4 Ultimate and 4G (3DS, `games/mh4u`): native, on 3dsrecomp's generated code and our own 3DS runtime; the plan and
       its milestones are in `15-mh4u-plan.md`. A preview since 0.14.0, offline: the European 1.0 (0.14.0), the North
-      American 1.0 (0.14.1) and the Japanese 4G, Rev 1 (0.15.0). Next release: the 1.1 update of both.
+      American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), and the 1.1 update of the first two (0.18.0).
       Pending: hunting together and Android.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
 - [x] Portable 3rd (PSP, `games/mhp3`, `20-mhp3-module.md`): the Japanese release, also with the English fan patch, with
-      widescreen and frame interpolation; quests, rewards and saving work. Next release:
-      online play, in the hall and in quests.
+      widescreen and frame interpolation; quests, rewards and saving work (0.17.0); online play in the hall and in quests
+      (0.18.0).
 - [ ] Later: Generations (3DS), and PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable.
 
 ## Backlog / ideas

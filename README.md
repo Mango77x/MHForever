@@ -60,7 +60,9 @@ If you enjoy the project and would like to support its continued development, yo
 - **HD texture packs** made for PPSSPP (such as KHD), one per copy of the game. None is included.
 - **Projected shadows**, **HUD scale** down to 50%, and optional extras for Freedom Unite: the analog, mouse and touch
   cameras, hold to gather, gathering indicators, a sharpness gauge, the hunting horn's songs, a fast supply box, true weapon
-  values and more.
+  values, item and equipment sets, a weapon tree in the smithy, fast transitions, chat in the online hall and more.
+- **RetroAchievements** in casual mode for Freedom Unite, Freedom and Portable 3rd, on the copies RetroAchievements
+  lists: sign in from the launcher's Settings; the achievements unlock as you play.
 - **Game wiki** (Freedom Unite): items, weapons, armor, monsters, drops and quests, read from your own copy.
 - **Online play** in every PSP game (Freedom, Freedom 2, Freedom Unite and Portable 3rd) on the PSP ad hoc servers PPSSPP
   uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code and friends added by code.
@@ -134,8 +136,9 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **[LeWonkie](https://github.com/LeWonkie)**, for dozens of pull requests that made MHForever steadier and faster: the
   online play (#196, #198, #203), saving (#197), invitations and privacy in the launcher (#181), the frame pacing
   measurement (#170, #194) and a long run of performance work.
-- **[Skadi92](https://github.com/Skadi92)**, for the game wiki (pull request #220), the sharpness gauge (#222) and hold to
-  gather (#226).
+- **[Skadi92](https://github.com/Skadi92)**, for the game wiki (pull request #220), the sharpness gauge (#222), hold to
+  gather (#226), fast transitions (#258), and the item and equipment sets, the smithy's weapon tree, the hall chat and the
+  other Freedom Unite options of #261.
 - **[Yusepp](https://github.com/Yusepp)**, for the gathering assistance: the indicators and the automatic tools (pull
   request #126).
 - **[renan-me86](https://github.com/renan-me86)**, for the texture filters and SMAA (pull request #168) and the SteamGridDB
