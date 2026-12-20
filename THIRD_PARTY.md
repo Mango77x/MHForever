@@ -66,3 +66,11 @@ the services and the cartridge format. Those files are our own implementation an
 Never include: Sony PGF fonts, firmware, game assets. The executable preparation module (`launcher/native/install/`) is ours; its decryption comes from
 `third_party/ppsspp_prx/`. The installer decrypts the player's own disc at install time, so no decrypted game code is stored here. The runtime's scePauth uses
 it too, on data the running game asks to open; nothing of it is stored.
+
+## Damage display references
+
+The Freedom Unite host draws its own Classic numerals and uses the bundled Liberation Sans font for Modern.
+Timing and hit placement follow [MHGU Damage Numbers](https://github.com/PurplefinNeptuna/mhgu-damage-numbers)
+(Copyright 2026 PurplefinNeptuna, GPL-3.0-or-later). Classic's size progression is adapted from
+[Portable 3rd Damage Numbers](https://github.com/Kurogami2134/mhp3rd_dmg_numbers) by Kurogami2134
+(`src/prints.asm`, GPLv3). Neither project is a runtime dependency.
