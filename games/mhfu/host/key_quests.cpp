@@ -10,6 +10,7 @@ namespace {
 
 namespace region = psp::generated::mhfu_region_data;
 constexpr std::uint32_t kQuestFlags = 0, kQuestNumber = 0x18, kKeyQuest = 1u << 26;
+constexpr std::uint32_t kDetailsPage = 0x6A; // page zero has the reward line and space for the label
 constexpr std::uint32_t kFontSize = 0x12C; // the adjacent width and height bytes
 constexpr std::uint8_t kLabelSize = 10;
 constexpr std::uint32_t kLabelX = 378, kLabelBelowTitle = 20; // to the right of the reward amount
@@ -40,8 +41,10 @@ std::uint32_t language(psprecomp::GuestMemory &mem) {
 void on_quest_title(psp::Runtime &rt, psp::Context &ctx) {
     auto &mem = rt.memory();
     const auto quest = ctx.gpr[20]; // the selected quest's header in the counter's details screen
+    const auto counter = ctx.gpr[21];
     const auto font = ctx.gpr[4];
-    if (!quest || !mem.contains(quest, kQuestNumber + 2) ||
+    if (!counter || !mem.contains(counter, kDetailsPage + 1) || mem.load8(counter + kDetailsPage) != 0 ||
+        !quest || !mem.contains(quest, kQuestNumber + 2) ||
         (mem.load32(quest + kQuestFlags) & kKeyQuest) == 0 ||
         !font || !mem.contains(font, kFontSize + 2)) return;
     const auto number = mem.load16(quest + kQuestNumber);
