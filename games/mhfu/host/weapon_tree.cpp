@@ -119,7 +119,7 @@ public:
     Screen(Runtime &rt, const Context &ctx, std::uint32_t object) : GameUi(rt, ctx, g.block + kBlockUi), object_(object) {}
 
     bool ready();
-    void open_tree(bool improve);
+    bool open_tree(int slot);
     void input(std::uint32_t pressed);
     void draw();
     void made();
@@ -131,7 +131,12 @@ public:
         return running() && m_.load8(object_ + kScreen) != kScreenDecorations && m_.load8(object_ + kStep) == kStepMenu2 &&
                m_.load8(object_ + kMenu1) == 0;
     }
-    [[nodiscard]] bool on_improve() { return m_.load8(object_ + kMenu2) == 1; }
+    [[nodiscard]] bool at_create_menu() { return at_weaponcraft() && m_.load8(object_ + kMenu2) == 0; }
+    [[nodiscard]] bool at_improve_box() {
+        return running() && m_.load8(object_ + kStep) == kStepList && m_.load8(object_ + kMenu1) == 0 &&
+               m_.load8(object_ + kMenu2) == 1 && (m_.load32(object_ + kFlags) & kFlagBox) != 0;
+    }
+    [[nodiscard]] int selected_weapon_slot();
     // The smithy's steps, making a weapon, have gone back to a list (an upgrade's: to the box or the menu).
     [[nodiscard]] bool back_at_list() {
         const std::uint8_t step = m_.load8(object_ + kStep);
@@ -145,8 +150,6 @@ private:
     TreeHunter read_hunter();
     void refresh();
     bool show_slot(int slot);
-    bool step_slot(int step);
-    [[nodiscard]] std::vector<int> weapon_slots();
     void print_owned(int right, int y);
     void load_seen();
     void save_seen();
@@ -156,6 +159,7 @@ private:
     std::uint32_t info_pages(std::uint16_t id);
     int slot_of(std::uint16_t id);
     void copy_menu(bool put_back);
+    void restore_menu();
     bool point_at(std::uint16_t id, int entry);
     bool ask(int way);
 
@@ -302,17 +306,17 @@ void Screen::save_seen() {
 
 // --- Improve Weapon: one weapon of the box at a time ---
 
-std::vector<int> Screen::weapon_slots() {
-    std::vector<int> slots;
-    for (std::uint32_t k = 0; k < kBoxSlots; ++k) {
-        const std::uint32_t at = sys_ + kSysEquipment + k * kEquipmentBytes;
-        const std::uint8_t piece_kind = m_.load8(at + 1);
-        if (m_.load8(at) != 0 && (piece_kind == kKindBlade || piece_kind == kKindGun)) slots.push_back(static_cast<int>(k));
-    }
-    return slots;
+int Screen::selected_weapon_slot() {
+    // The box cursor is an absolute equipment slot, including on later pages and across empty cells.
+    const auto slot = m_.load32(object_ + kCursor);
+    if (slot >= kBoxSlots || slot >= m_.load32(object_ + kCount)) return -1;
+    const auto row = m_.load32(object_ + kList) + slot * kListRowBytes;
+    if (!m_.contains(row, kListRowBytes) || m_.load16(row + 8) != 0) return -1;
+    return static_cast<int>(slot);
 }
 
 bool Screen::show_slot(int slot) {
+    if (slot < 0 || static_cast<std::uint32_t>(slot) >= kBoxSlots) return false;
     const std::uint32_t at = sys_ + kSysEquipment + static_cast<std::uint32_t>(slot) * kEquipmentBytes;
     const std::uint8_t piece_kind = m_.load8(at + 1);
     if (m_.load8(at) == 0 || (piece_kind != kKindBlade && piece_kind != kKindGun)) return false;
@@ -322,22 +326,7 @@ bool Screen::show_slot(int slot) {
     return true;
 }
 
-// The next weapon of the box, or the one before, round the ends.
-bool Screen::step_slot(int step) {
-    const std::vector<int> slots = weapon_slots();
-    const int n = static_cast<int>(slots.size());
-    int at = static_cast<int>(std::lower_bound(slots.begin(), slots.end(), g.slot) - slots.begin());
-    if (step > 0 && at < n && slots[static_cast<std::size_t>(at)] != g.slot) --at; // its slot is empty now
-    for (int tried = 0; tried < n; ++tried) {
-        at = ((at + step) % n + n) % n;
-        if (show_slot(slots[static_cast<std::size_t>(at)])) return true;
-    }
-    return false;
-}
-
-// From Improve Weapon it opens on the line of the weapon the hunter holds.
-void Screen::open_tree(bool improve) {
-    g.open = true;
+bool Screen::open_tree(int slot) {
     g.info = false;
     g.note = nullptr;
     g.top = 0;
@@ -345,8 +334,9 @@ void Screen::open_tree(bool improve) {
     load_seen();
     refresh();
     g.slot = -1;
-    if (improve && (show_slot(static_cast<int>(m_.load16(sys_ + kSysEquippedWeapon) % kBoxSlots)) || step_slot(1))) return;
-    g.tree.show_class(g.klass);
+    if (slot < 0) g.tree.show_class(g.klass);
+    g.open = slot < 0 || show_slot(slot);
+    return g.open;
 }
 
 // --- Making a weapon ---
@@ -389,6 +379,14 @@ void Screen::copy_menu(bool put_back) {
         if (put_back) m_.store8(object_ + k, g.menu[k - kMenuFrom]);
         else g.menu[k - kMenuFrom] = m_.load8(object_ + k);
     }
+}
+
+void Screen::restore_menu() {
+    copy_menu(true);
+    if (!at_improve_box()) return;
+    // The crafting steps reuse the box's row buffer. Rebuild it from the current equipment in the same box view.
+    call(*region::mh_weapon_tree_list, {object_});
+    copy_menu(true); // The list builder also resets the cursor and page.
 }
 
 // Puts the smithy's list on a weapon (of a create entry, if that is 0 or more); false if it cannot be picked.
@@ -447,7 +445,7 @@ bool Screen::ask(int way) {
         return true;
     }
     if (!point_at(id, way)) {
-        copy_menu(true);
+        restore_menu();
         return false;
     }
     call(improve ? *region::mh_weapon_tree_target : *region::mh_weapon_tree_choose, {object_});
@@ -461,12 +459,12 @@ bool Screen::ask(int way) {
 // The smithy is done with it (made, or No): back to the tree.
 void Screen::made() {
     g.making = g.upgrading = false;
-    copy_menu(true);
+    restore_menu();
     refresh();
     const std::uint32_t at = sys_ + kSysEquipment + static_cast<std::uint32_t>(std::max(0, g.slot)) * kEquipmentBytes;
     const bool same = g.slot < 0 || (m_.load8(at) != 0 && m_.load8(at + 1) == kind() && m_.load16(at + 2) == g.tree.line());
     if (same) g.tree.rebuild();
-    else if (!show_slot(g.slot) && !step_slot(1)) g.slot = -1, g.tree.show_class(g.klass); // improved: the new weapon's line
+    else if (!show_slot(g.slot)) g.open = false;
 }
 
 void Screen::input(std::uint32_t b) {
@@ -479,11 +477,8 @@ void Screen::input(std::uint32_t b) {
         return;
     }
     if (b & (kL | kR)) {
+        if (g.slot >= 0) return;
         refresh();
-        if (g.slot >= 0) {
-            sound(step_slot((b & kR) ? 1 : -1) ? kSoundCursor : kSoundRefuse);
-            return;
-        }
         g.klass = (g.klass + ((b & kR) ? 1 : kTreeClasses - 1)) % kTreeClasses;
         g.top = 0;
         tree.show_class(g.klass);
@@ -549,13 +544,9 @@ void Screen::draw_list() {
     const WeaponTree &tree = g.tree;
     const std::size_t count = tree.shown().size(), cursor = tree.cursor();
     keep_shown(g.top, cursor, kRows, count);
-    auto page = static_cast<std::uint32_t>(tree.class_index()), pages = kClassCount;
-    if (g.slot >= 0) { // the weapon's place among the box's
-        const std::vector<int> slots = weapon_slots();
-        page = static_cast<std::uint32_t>(std::lower_bound(slots.begin(), slots.end(), g.slot) - slots.begin());
-        pages = static_cast<std::uint32_t>(slots.size());
-    }
-    list_window(list_x_, kListY, kListRight - list_x_, kListH, kRowsY, tree.class_name(), count != 0 ? static_cast<int>(cursor - g.top) : -1, page, pages);
+    list_window(list_x_, kListY, kListRight - list_x_, kListH, kRowsY, tree.class_name(),
+                count != 0 ? static_cast<int>(cursor - g.top) : -1, static_cast<std::uint32_t>(tree.class_index()),
+                g.slot >= 0 ? 1 : kClassCount);
     if (count == 0) {
         print("No weapons", list_x_ + 10, kRowsY, kGrey);
         return;
@@ -726,7 +717,8 @@ void Screen::draw_more() {
 void Screen::draw_help() {
     const TreeRow *row = g.tree.current();
     std::string s = !g.info || row == nullptr ? "~B09 Move" : info_pages(row->id) > 1 ? "~B09 Page, weapon" : "~B09 Weapon";
-    s += std::string(g.slot >= 0 ? "  ~B04~B05 Weapon  " : "  ~B04~B05 Class  ") + kConfirmIcon + " Make";
+    if (g.slot < 0) s += "  ~B04~B05 Class";
+    s += std::string("  ") + kConfirmIcon + " Make";
     if (row != nullptr) {
         const int way = g.tree.way(), next = g.tree.other_way();
         if (next != way)
@@ -766,24 +758,26 @@ void on_smithy(Runtime &rt, Context &ctx) {
                 g.open = g.making = g.upgrading = false;
             } else if (screen.back_at_list()) {
                 screen.made();
-                screen.draw();
+                if (g.open) screen.draw();
             }
             return;
         }
-        if (!screen.at_weaponcraft()) {
+        const bool at_create = screen.at_create_menu();
+        const bool at_box = screen.at_improve_box();
+        if (!at_create && !at_box) {
             g.open = false;
             return;
         }
         if (g.open) {
             screen.input(screen.buttons());
-        } else if ((screen.buttons() & Screen::kConfirm) != 0) {
-            screen.sound(kSoundConfirm);
-            screen.open_tree(screen.on_improve());
         } else {
-            return;
+            if ((screen.buttons() & Screen::kConfirm) == 0) return;
+            const int slot = at_box ? screen.selected_weapon_slot() : -1;
+            if ((at_box && slot < 0) || !screen.open_tree(slot)) return;
+            screen.sound(kSoundConfirm);
         }
         // On the frame it closes too: the smithy's menu is back on the next.
-        if (!g.making) screen.draw();
+        if (g.open && !g.making) screen.draw();
         ctx.gpr[4] = g.block + kBlockIdle;
     }
 }

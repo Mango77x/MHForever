@@ -242,7 +242,7 @@ local `research/` notes (`research/README.md`).
 | Hall: change equipment | Prototype (EU, US, JP, FUComplete) | `--hall-change-equipment` (launcher setting, off by default): the Gathering Hall's Small Item Box offers Change Equipment. The swap loads the new pieces into model slot 4, which gets memory of its own, instead of slot 1, another hunter's. The hunter's own row of the peer table follows, and a message of the game program's (`Runtime::send_adhoc_message`) tells the others, who reload that hunter's model; they need the option too. |
 | Hall: Felyne meal | Prototype (EU, US, JP, FUComplete) | `--hall-felyne-meal` (launcher setting, off by default): seated at a hall table, Triangle opens the Felyne Kitchen's own meal menu, at the same price and with the same effects, without the eating scene. |
 | Item and equipment sets | Prototype (EU, US, JP, FUComplete) | `--loadouts` (launcher setting, off by default): SELECT in an item box's top menu (home, kitchen, hall; a third guide line drawn with the game's own frame, font and SELECT sprite) opens a screen drawn with the game's own windows, font and icons, L and R between its two lists. Item sets: 40 named copies of the pouch; loading one puts the pouch away in the Item Box and takes the set out of it, as many as the box has, in the set's own slots (see "Item sets and equipment set pages" below). Equipment sets: the game already has 20 (Change Equipment > Equipment Set, with stats and skills, equipped with X; EditEquipmentSet and Reg Curr Equip make them); the screen names them and gives them five pages of 20, the game showing one page at a time. |
-| Smithy: weapon tree | Prototype (EU, US, JP, FUComplete) | `--weapon-tree` (launcher and in-game setting, off by default): Create Weapon and Improve Weapon, under the village smithy's Weaponcraft, open a tree of a class's weapons, each under the one it improves from; X makes one through the smithy's own question (see "Weapon tree" below). Ported from Whetstone (vallode, GPL-3.0-or-later). |
+| Smithy: weapon tree | Prototype (EU, US, JP, FUComplete) | `--weapon-tree` (launcher and in-game setting, off by default). Create Weapon opens a class's tree. Improve Weapon opens the equipment box, where you can select a weapon to see its tree. X makes one through the smithy's own question. Ported from Whetstone (vallode, GPL-3.0-or-later). |
 | Fast supply box | Done (EU, US, JP) | Taking an item out of the supply box sets a 30-frame cooldown in the Player (+0x55E), and the box ignores every button until it runs out (found 2026-11-05 with PPSSPP's debugger). `--fast-supply-box` (launcher setting) hooks `mh_supply_box_update` and cuts what is left of it to 2 frames before the game counts it down. Online, a take-out also waits for the box's answer behind its own flag, which the hook leaves alone. The item box at home was not checked |
 | Smithy: browse with panels open | Done (EU, US, JP) | The smithy's lists (create weapon or armor, improve, decorations) ignore the d-pad while the R panel (materials) or Info is open (found 2026-11-05 with PPSSPP's debugger). `--smithy-browse` (launcher setting) switches on seven instruction patches that take those tests away, and rebuilds the Info panel with the game's own function when the cursor moves under it (the R panel follows by itself) |
 | Smithy: improved layout | Done (EU, US, JP; needs browsing) | With Info open, Info moves to the left column (over the weapon model, which is drawn into an empty rectangle, its box, the question box and the help bar, moved off screen), the list stays visible (a patch) with the materials panel under it without its item header (the panel function, which draws the materials or Info, is called once more with the materials flag set), the d-pad's left/right pages the list (a patch) and the left stick turns Info's pages. `--smithy-layout` (launcher setting under browsing) changes the village overlay's layout tables when Info opens and puts them back when it closes |
@@ -306,11 +306,10 @@ entries; with these features it was neither built nor run.
 https://github.com/vallode/mhfu-blacksmith, `packages/whetstone`, GPL-3.0-or-later; `THIRD_PARTY.md`), which injects it
 in the PSP's game; its signatures found the routines named `mh_weapon_tree_*` in the region map.
 
-- **In the game.** Create Weapon and Improve Weapon, under the smithy's Weaponcraft, open the tree. Create Weapon shows a
-  whole class, and L and R change it. Improve Weapon shows one weapon's line, the equipped one's first: the weapons it
-  comes from (the shortest way up when there are several, shown even when not revealed) without their other branches, the
-  weapon in yellow, then all it improves into, in other classes too; L and R go through the box's weapons, and once
-  improved the new weapon's line is shown. Either way a weapon is made whichever way it can be. Up and down move, left and
+- **In the game.** Create Weapon shows a whole class, and L and R change it. Improve Weapon opens the equipment box. Select
+  an eligible weapon with X to see the weapons it comes from and what it improves into. The selected weapon appears in yellow.
+  Circle returns to the same box page and slot to choose another weapon. After an improvement, the tree follows the
+  improved weapon. Up and down move, left and
   right fold and unfold, Square shows the game's info window with what the weapon takes by name, Triangle goes to another way to make it (create, improve, other materials, a bowgun's upgrades),
   Circle goes back. Green is in the box, white can be made now, grey cannot.
 - **What is shown.** Only what the smithy has listed for the hunter or what a weapon of theirs improves into, so the tree
@@ -356,7 +355,7 @@ with the user's save); host code in `games/mhfu/host/loadouts.cpp`, the logic wi
   first hook takes the buttons and leaves the box none, and the second draws the sets and hands the box's drawing a block
   of the kernel partition that reads as a box with nothing open. Sounds are the menus' own (`mh_ui_sound`). Left and right
   only look at a page of equipment sets; the confirm button gives it to the game. Names are written on a grid of
-  characters.
+  characters. The field starts empty for both item and equipment sets. The saved name changes when you confirm.
 - **Pages of equipment sets** swap the 20 registrations. A page put away keeps the box entry each part named, and finds
   the piece again when it comes back (the box may have been sorted or the piece sold: then the part is left empty).
   The file keeps a copy of every page, the shown one as it came up: when the game was not saved after the page
