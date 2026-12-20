@@ -43,6 +43,10 @@ void random_bytes(std::uint8_t *out, std::size_t size);
 std::optional<std::vector<std::uint8_t>> seal_secret(const std::vector<std::uint8_t> &plain);
 std::optional<std::vector<std::uint8_t>> unseal_secret(const std::vector<std::uint8_t> &sealed);
 
+// Opens an https:// address in the system's browser (the one already open, or the default). False when it cannot, and
+// on Android, where the page opens links itself (MainActivity).
+bool open_in_browser(const std::string &url);
+
 // Window chrome: dark title bar and minimum size (Windows), application icon/name where supported.
 void style_window(void *window);
 void show_error(const std::string &title, const std::string &message);

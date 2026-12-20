@@ -638,6 +638,20 @@ void on_ra_set_enabled(const char *id, const Json &args) {
 }
 
 // [discId] -> Launcher::ra_game, then a state event (the account's points).
+// [achievementId] -> {opened}: that achievement's page on retroachievements.org in the system's browser. Only a
+// number is taken, so the page can open nothing else.
+void on_ra_open_achievement(const char *id, const Json &args) {
+    const double n = args.as_array().empty() ? 0.0 : args.as_array()[0].as_number();
+    bool opened = false;
+    if (n >= 1 && n < 4294967296.0 && n == static_cast<double>(static_cast<std::uint64_t>(n))) {
+        opened = platform::open_in_browser("https://retroachievements.org/achievement/" +
+                                           std::to_string(static_cast<std::uint64_t>(n)));
+    }
+    Json out;
+    out["opened"] = opened;
+    reply(id, out);
+}
+
 void on_ra_game(const char *id, const Json &args) {
     const std::string disc = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
     std::thread([call = std::string(id), disc] {
@@ -904,6 +918,7 @@ const std::vector<Binding> &bindings() {
         {"mhf_raSignOut", on_ra_sign_out},
         {"mhf_raSetEnabled", on_ra_set_enabled},
         {"mhf_raGame", on_ra_game},
+        {"mhf_raOpenAchievement", on_ra_open_achievement},
         {"mhf_getWiki", on_get_wiki},
         {"mhf_rebuildWiki", on_rebuild_wiki},
     };

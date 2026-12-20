@@ -396,6 +396,7 @@ type Native = {
   mhf_raSignOut(): Promise<State>;
   mhf_raSetEnabled(on: boolean): Promise<State>;
   mhf_raGame(discId: string): Promise<RaGame>;
+  mhf_raOpenAchievement(id: number): Promise<{ opened: boolean }>; // its page on retroachievements.org, in the browser
 };
 
 const listeners = new Set<(e: LauncherEvent) => void>();
@@ -506,6 +507,7 @@ function simulated(): Native {
     },
     async mhf_raSignOut() { state.retroAchievements = { signedIn: false, user: '', displayName: '', avatarUrl: '', points: 0, enabled: true }; emit({ type: 'state', state: copy() }); return copy(); },
     async mhf_raSetEnabled(on) { if (state.retroAchievements) state.retroAchievements.enabled = on; emit({ type: 'state', state: copy() }); return copy(); },
+    async mhf_raOpenAchievement(id) { window.open(`https://retroachievements.org/achievement/${id}`, '_blank'); return { opened: true }; },
     async mhf_raGame() {
       await new Promise((r) => setTimeout(r, 500));
       const achievements = Array.from({ length: 30 }, (_, i) => ({

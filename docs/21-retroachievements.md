@@ -107,6 +107,14 @@ achievements, 5,020 points), Multiplayer (128, 1,345 points) and Guild Master (4
 bonus sets. The core set also carries RetroAchievements' "Warning: Unknown Emulator" (id 101000001, 0 points, shown
 unlocked) until MHForever is registered: rcheevos leaves it out of its counts, and so does the launcher's list.
 
+### Badges
+
+A badge on the Home card grows a little under the mouse (or keyboard focus) and, clicked, opens that achievement's page
+on retroachievements.org (`/achievement/<id>`) in the system's browser: `mhf_raOpenAchievement` takes only the number,
+so the page cannot open any other address. Windows asks the shell (`ShellExecuteW`); Linux and the Deck run `xdg-open`
+with the system's environment (the bundled WebKitGTK's libraries do not reach the browser); on Android the page follows
+the link and the app hands it to the browser (MainActivity).
+
 ### The RA mark
 
 The Settings section and the Home card show RetroAchievements' "RA" mark next to their titles, to name the service

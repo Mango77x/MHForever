@@ -80,6 +80,16 @@ export function RetroAchievementsSection({ state }: { state: State }) {
 }
 
 /** Home: the chosen copy's achievements, what the player unlocked first. */
+// An achievement's page on retroachievements.org, in the player's browser. Android's app opens a link the page follows
+// in the browser (MainActivity); elsewhere the launcher asks the system.
+function openAchievement(state: State, id: number) {
+  if (state.platform === 'android') {
+    window.location.href = `https://retroachievements.org/achievement/${id}`;
+    return;
+  }
+  api.mhf_raOpenAchievement(id);
+}
+
 export function AchievementsCard({ state, game, onSettings }: { state: State; game: Game; onSettings: () => void }) {
   const ra = state.retroAchievements;
   const signedIn = Boolean(ra?.signedIn);
@@ -106,8 +116,11 @@ export function AchievementsCard({ state, game, onSettings }: { state: State; ga
   const badges = (list: RaAchievement[]) => (
     <div className="ra-badges">
       {list.map((a) => (
-        <img key={a.id} className={'ra-badge' + (a.unlocked ? '' : ' locked')} src={a.badgeUrl} alt={a.title} loading="lazy"
-          title={`${a.title} (${a.points} points)\n${a.description}${a.unlocked ? '' : '\nLocked'}`} />
+        <button key={a.id} type="button" className={'ra-badge-button' + (a.unlocked ? '' : ' locked')}
+          onClick={() => openAchievement(state, a.id)} aria-label={`${a.title}: open on RetroAchievements`}
+          title={`${a.title} (${a.points} points)\n${a.description}${a.unlocked ? '' : '\nLocked'}`}>
+          <img className="ra-badge" src={a.badgeUrl} alt="" loading="lazy" />
+        </button>
       ))}
     </div>
   );
