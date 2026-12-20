@@ -114,6 +114,10 @@ bool SdlHost::create_window(const HostOptions &options) {
         flags |= SDL_WINDOW_VULKAN; // the renderer makes its own instance and surface (vulkan_window)
     } else {
         flags |= SDL_WINDOW_OPENGL;
+#if defined(__APPLE__)
+        // The drawing thread must be able to release its Cocoa context while the main thread joins it.
+        SDL_SetHint(SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH, "1");
+#endif
 #if defined(MHF_GLES)
         // OpenGL ES 3.0 (Android): the renderer's shaders are rewritten for it as they are compiled.
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
