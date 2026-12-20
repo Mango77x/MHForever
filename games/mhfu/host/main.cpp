@@ -5,6 +5,7 @@
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
 //             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--loadouts] [--weapon-tree] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
+//             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
 //             [--mouse-camera [--mouse-camera-speed 25-300]]
@@ -59,6 +60,7 @@
 #include "loadouts.hpp"
 #include "weapon_tree.hpp"
 #include "psp_frontend.hpp"
+#include "damage/hud.hpp"
 #include "shadow_textures.hpp"
 #endif
 #include <cstdlib>
@@ -98,6 +100,10 @@ namespace region = mhf::psp::generated::mhfu_region_data;
 mhf::mhfu::Gathering g_gathering;
 void on_gathering_update(Runtime &rt, Context &ctx) { g_gathering.update(rt, ctx); }
 void on_pad_updated(Runtime &rt, Context &) { g_gathering.pad_updated(rt); }
+
+#if defined(MHF_HAS_FRONTEND)
+mhf::mhfu::damage::Hud g_damage;
+#endif
 
 bool g_log_overlays = true;
 
@@ -291,6 +297,9 @@ void skip_intro(Runtime &rt) {
 void on_overlay_prepare(Runtime &rt, Context &ctx) {
     const std::uint32_t image = ctx.gpr[4];
     const auto overlay_id = static_cast<std::int32_t>(rt.memory().load32(image + 4));
+#if defined(MHF_HAS_FRONTEND)
+    g_damage.clear();
+#endif
     const bool ok = rt.activate_overlay(overlay_id);
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhfu] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
@@ -1751,6 +1760,14 @@ int main(int argc, char **argv) {
         else if (a == "--dump-from" && i + 1 < argc) dump_from = std::stod(argv[++i]);
         else if (a == "--seconds" && i + 1 < argc) seconds = std::stod(argv[++i]);
         else if (a == "--window") window = true;
+#if defined(MHF_HAS_FRONTEND)
+        else if (a == "--damage-numbers") g_damage.enabled = true;
+        else if (a == "--damage-only-mine") g_damage.tuning.only_mine = 1;
+        else if (a == "--damage-style" && i + 1 < argc) g_damage.tuning.style = std::clamp(std::stoi(argv[++i]), 0, 1);
+        else if (a == "--damage-size" && i + 1 < argc) g_damage.tuning.size = std::clamp(std::stoi(argv[++i]), 30, 300);
+        else if (a == "--damage-duration" && i + 1 < argc) g_damage.tuning.duration_ms = std::clamp(std::stoi(argv[++i]), 400, 2000);
+        else if (a == "--damage-spread" && i + 1 < argc) g_damage.tuning.spread = std::clamp(std::stoi(argv[++i]), 0, 200);
+#endif
         else if (a == "--software") software = true;
         else if (a == "--renderer" && i + 1 < argc) renderer = argv[++i];
         else if (a == "--scale" && i + 1 < argc) render_scale = std::clamp(std::stoi(argv[++i]), 1, 10);
@@ -1871,6 +1888,12 @@ int main(int argc, char **argv) {
         // Nobody chose a nickname: the others see the hunter's name, in the chat and in the hall's list.
         if (hall_chat && options.adhoc_nickname == mhf::psp::RuntimeOptions{}.osk_default_text) runtime.set_adhoc_name_source(&hunter_name);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
+#if defined(MHF_HAS_FRONTEND)
+        if (window && g_damage.mapped()) {
+            g_damage.local_hunter = &local_player;
+            mhf::mhfu::damage::register_hooks<g_damage>(runtime);
+        }
+#endif
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
         g_fast_transitions = fast_transitions;
         if (kFastTransitionsMapped) runtime.kernel_idle_poll([rt = &runtime] { return hurry_transition(*rt); });
@@ -2068,16 +2091,22 @@ int main(int argc, char **argv) {
             frontend.offer_songs(horn_songs, mhf::overlay::parse_song_spot(horn_songs_place).value_or(mhf::overlay::SongSpot{}));
             // The sharpness gauge (sharpness.hpp), read with them; the Game tab turns it on and off.
             g_sharpness_gauge = sharpness_gauge;
+            if (g_damage.mapped()) {
+                for (auto &option : g_damage.options()) frontend.add_game_option(std::move(option));
+            }
             extra = [&frontend, rt = &runtime, songs = mhf::mhfu::HornSongs{}, read_at = std::uint64_t{0},
                      previous = std::move(extra)]() mutable {
-                if (const std::uint64_t now = rt->now_us(); now - read_at >= 50'000) {
+                const std::uint64_t now = rt->now_us();
+                const bool refresh = now < read_at || now - read_at >= 50'000;
+                if (refresh) {
                     read_at = now;
                     frontend.set_song_panel(songs.read(*rt));
                     frontend.set_sharpness(g_sharpness_gauge ? mhf::mhfu::SharpnessGaugeReader{}.read(*rt) : std::nullopt);
                     auto sprites = g_gathering.sprites(*rt);
                     auto text = sprites.empty() ? g_gathering.hint(*rt) : std::string{};
-                    frontend.set_game_hint(std::move(text), std::move(sprites));
+                    g_damage.set_hints(std::move(text), std::move(sprites));
                 }
+                if (refresh || g_damage.due(now)) g_damage.refresh(frontend, *rt, now);
                 if (previous) previous();
             };
             if (region::mh_gathering_probe && region::mh_gathering_interact) {
