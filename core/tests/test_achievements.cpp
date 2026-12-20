@@ -36,6 +36,8 @@ const char *kSet = "{\"Success\":true,\"GameId\":3732,\"Title\":\"Sample Hunt\",
                    "\"MemAddr\":\"0xH0010=5\",\"Author\":\"Someone\",\"BadgeName\":\"00101\",\"Created\":1,\"Modified\":1},"
                    "{\"ID\":102,\"Title\":\"Already Done\",\"Description\":\"Unlocked before\",\"Flags\":3,\"Points\":5,"
                    "\"MemAddr\":\"0xH0011=1\",\"Author\":\"Someone\",\"BadgeName\":\"00102\",\"Created\":1,\"Modified\":1},"
+                   "{\"ID\":101000001,\"Title\":\"Warning: Unknown Emulator\",\"Description\":\"Hardcore unlocks cannot be earned using this emulator.\","
+                   "\"Flags\":3,\"Points\":0,\"MemAddr\":\"1=1.1.\",\"Author\":\"\",\"BadgeName\":\"00000\",\"Created\":1,\"Modified\":1},"
                    "{\"ID\":103,\"Title\":\"Four Carves\",\"Description\":\"Count to four\",\"Flags\":3,\"Points\":5,"
                    "\"MemAddr\":\"M:0xH0014=4\",\"Author\":\"Someone\",\"BadgeName\":\"00103\",\"Created\":1,\"Modified\":1}],"
                    "\"Leaderboards\":[{\"ID\":7,\"Title\":\"Fastest\",\"Description\":\"\",\"Mem\":\"STA:0xH0012=1::CAN:0=1::SUB:0xH0012=2::VAL:0xH0013\","
@@ -48,7 +50,7 @@ const char *kSet = "{\"Success\":true,\"GameId\":3732,\"Title\":\"Sample Hunt\",
                    "\"Modified\":1}],\"Leaderboards\":[]}]}";
 const char *kUnknown = "{\"Success\":false,\"Error\":\"Unknown game\",\"Code\":\"not_found\",\"Status\":404}";
 const char *kSession = "{\"Success\":true,\"Unlocks\":[{\"ID\":102,\"When\":1234567890}],\"HardcoreUnlocks\":[]}";
-const char *kUnlocks = "{\"Success\":true,\"UserUnlocks\":[102],\"GameID\":3732,\"HardcoreMode\":false}";
+const char *kUnlocks = "{\"Success\":true,\"UserUnlocks\":[102,101000001],\"GameID\":3732,\"HardcoreMode\":false}";
 const char *kSubsetUnlocks = "{\"Success\":true,\"UserUnlocks\":[201],\"GameID\":44728,\"HardcoreMode\":false}";
 const char *kAward = "{\"Success\":true,\"Score\":0,\"SoftcoreScore\":20,\"AchievementID\":101,\"AchievementsRemaining\":0}";
 

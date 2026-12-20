@@ -102,9 +102,10 @@ or exclusive subset would need its own hash, which no player's copy has). So:
 - **In the launcher**: the Home card shows the core set at the top and a row per subset (unlocked of total, points, a
   bar); "Show all" shows every set's badges. A subset's unlocks are asked for with its own game id (`unlocks&g=44728`).
 
-Which of the two RetroAchievements sends for the European copy, and their contents, is checked only with a token: the
-public API (`gameslist`, `hashlibrary`) gives their ids and hashes, not their type. Until a real sign-in, the code
-follows what the server sends.
+Checked with a real account (2026-12-20): for the European copy RetroAchievements sends all three, the core set (242
+achievements, 5,020 points), Multiplayer (128, 1,345 points) and Guild Master (41, 1,000 points), both subsets as
+bonus sets. The core set also carries RetroAchievements' "Warning: Unknown Emulator" (id 101000001, 0 points, shown
+unlocked) until MHForever is registered: rcheevos leaves it out of its counts, and so does the launcher's list.
 
 ## Checking without an account
 

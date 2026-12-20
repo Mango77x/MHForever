@@ -58,6 +58,8 @@ const rc_api_host_t *host_of(const std::string &host, rc_api_host_t &storage) {
     return &storage;
 }
 
+constexpr std::uint32_t kWarningAchievement = 101000001; // rcheevos' RC_CLIENT_ACHIEVEMENT_WARNING_ID
+
 const char *kUnreachable = "RetroAchievements could not be reached. Check the connection and try again.";
 
 } // namespace
@@ -171,6 +173,9 @@ GameAchievements game_achievements(const HttpTransport &http, const std::string 
         for (std::uint32_t k = 0; k < set.num_achievements; ++k) {
             const auto &a = set.achievements[k];
             if (a.category != RC_ACHIEVEMENT_CATEGORY_CORE) continue; // unofficial ones are not shown
+            // RetroAchievements' "Warning: Unknown Emulator" (hardcore cannot be earned with an unregistered client): not
+            // an achievement of the game, and rcheevos leaves it out of its counts too.
+            if (a.id == kWarningAchievement) continue;
             AchievementEntry e;
             e.set = index;
             e.id = a.id;
