@@ -50,9 +50,15 @@ endif()
 
 # mhf_psp_copy_fonts(<target>): puts the free fonts used by sceLibFont next to the executable, in fonts/, and the HD
 # text drawn from them (assets/hd-text, a texture pack the GL frontend draws with or without the player's) in
-# fonts/hd-text/.
+# fonts/hd-text/. Programs of one folder share one copy: when each made its own, two at once could fail the build.
 function(mhf_psp_copy_fonts target)
-    add_custom_command(TARGET ${target} POST_BUILD
+    string(MD5 folder "${CMAKE_CURRENT_BINARY_DIR}")
+    set(fonts mhf_fonts_${folder})
+    if(TARGET ${fonts})
+        add_dependencies(${target} ${fonts})
+        return()
+    endif()
+    add_custom_target(${fonts}
         COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>/fonts
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${PROJECT_SOURCE_DIR}/third_party/fonts/liberation-sans/LiberationSans-Regular.ttf
@@ -65,6 +71,7 @@ function(mhf_psp_copy_fonts target)
         COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${PROJECT_SOURCE_DIR}/assets/hd-text
                 $<TARGET_FILE_DIR:${target}>/fonts/hd-text
         VERBATIM)
+    add_dependencies(${target} ${fonts})
 endfunction()
 
 # mhf_add_recompiled_program(<name> ELF <path> [PARTS <n>] [MAIN <source>])

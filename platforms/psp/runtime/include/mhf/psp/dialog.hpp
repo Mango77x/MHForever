@@ -19,7 +19,8 @@ struct DialogView {
         Progress, // "Saving..." while a save/load runs; no input
         Keyboard, // on-screen keyboard (OSK)
         List,     // save slots to choose from
-        Toast,    // small corner notice (autosave/autoload), no input
+        Toast,    // small corner notice (autosave/autoload) and the hall's chat under it, no input
+        Chat,     // the chat's text field at the bottom, the conversation in the corner
     };
     Kind kind = Kind::None;
     std::string title;
@@ -41,6 +42,13 @@ struct DialogView {
     };
     std::vector<Item> items;
 
+    // Toast and Chat: the hall's chat, the newest last.
+    struct ChatLine {
+        std::string name, text;
+        bool own = false; // the player wrote it
+    };
+    std::vector<ChatLine> chat;
+
     std::string hint;      // input hint line
     std::uint64_t version = 0; // changes whenever anything above changes
 };
@@ -56,6 +64,9 @@ void dialog_text(Runtime &rt, const std::string &utf8);
 // on-screen keyboard as kDialogKeyRow * row + column.
 constexpr int kDialogKeyRow = 64;
 void dialog_pick(Runtime &rt, int choice);
+// The on-screen keyboard's rows of keys (DialogView::grid), and a step of the D-pad over them.
+[[nodiscard]] const std::vector<std::string> &dialog_key_grid();
+void move_on_key_grid(int &row, int &col, DialogKey direction);
 // Whether the frontend should collect typed text (the on-screen keyboard is open).
 [[nodiscard]] bool dialog_wants_text(Runtime &rt);
 

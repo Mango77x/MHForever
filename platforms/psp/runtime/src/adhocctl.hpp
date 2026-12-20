@@ -39,7 +39,8 @@ struct LinkEvent {
     GroupName group{};       // Scan
     Mac mac{};               // Scan: the group's leader; Connect: the peer; LeaderMac: our group's leader
     std::uint32_t id{};      // Connect, Disconnect: the server's identifier for the peer
-    std::string nickname;    // Connect
+    std::string nickname;    // Connect; Chat: who wrote it
+    std::string message;     // Chat, as it came (not checked)
 };
 
 // The connection to an ad hoc server, from the point of view of the control library. Calls never block.
@@ -49,11 +50,16 @@ public:
     virtual void request_connect(const GroupName &group) = 0;
     virtual void request_disconnect() = 0;
     virtual void request_scan() = 0;
+    // A chat message (up to kChatBytes bytes) for everyone else in the group.
+    virtual void request_chat(const std::string &message) = 0;
     // Everything that arrived since the last call.
     virtual std::vector<LinkEvent> take_events() = 0;
     // Logged in to the server (false while connecting, and after the server was lost).
     [[nodiscard]] virtual bool online() const = 0;
 };
+
+// What a chat message holds: the protocol's field is 64 bytes with its terminator.
+inline constexpr std::size_t kChatBytes = 63;
 
 // sceNetAdhocctl error codes the library returns.
 namespace error {
@@ -91,6 +97,10 @@ struct ScanGroup {
     Mac leader{};
 };
 
+struct ChatMessage {
+    std::string nickname, text; // as they came
+};
+
 struct Handler {
     int id{};
     std::uint32_t function{};
@@ -125,6 +135,11 @@ public:
 
     // Takes in what the link reported. Returns the events the handlers are to be called with, in order.
     [[nodiscard]] std::vector<Notification> poll();
+
+    // The ad hoc servers' chat, which the PSP's library does not have: to everyone in the group (false when in none),
+    // and what the others wrote since the last call. The server does not send a message back to who wrote it.
+    [[nodiscard]] bool send_chat(const std::string &message);
+    [[nodiscard]] std::vector<ChatMessage> take_chat();
 
     [[nodiscard]] State state() const noexcept { return state_; }
     [[nodiscard]] const std::vector<Peer> &peers() const noexcept { return peers_; }
@@ -161,6 +176,8 @@ private:
     Mac leader_{};
     bool connecting_ = false;
     bool discard_scan_ = false; // drain an invalidated or cancelled request through ScanComplete
+    std::vector<ChatMessage> chat_; // not taken yet, the newest kMaxChat
+    static constexpr std::size_t kMaxChat = 64;
     std::vector<Notification> pending_; // events raised by calls, delivered by the next poll
 };
 

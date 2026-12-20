@@ -427,17 +427,18 @@ interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measur
   480x272 picture (with the in-game menu and the dialogs blended in, as the software path does), with nearest
   filtering, as the 2D renderer of SDL did.
 - *The GE's core drawing* (`frontend/vk_backend.*`, 2026-12-11; built in steps, used only with `MHF_VK_DRAW=1` until
-  it is complete): the OpenGL renderer's model, ported. Every framebuffer drawn to is a color image at `--scale N`, up
-  to 48, the least recently used dropped; primitives are batched by draw state into one ubershader
-  (`vk_shaders/draw.*`: texture function, fog) and pipelines keyed by the color mask (the rest is dynamic state or push
-  constants). Textures and palettes are decoded on the CPU and cached by parameters, their content checked once per flip
-  and after each palette load. A framebuffer the GE has drawn is shown from its render target, any other (movies,
-  loading screens) from guest memory. Render targets stay in the `GENERAL` layout with full barriers between passes:
-  simple, and cheap on the GPUs measured so far, to be refined where measurements show it. Not yet: blending, write
-  masks, depth, the alpha test and the scissor (the next step), then block transfers, render to texture, the screen
-  copy games read and the dialogs and the menu over the picture. Debugging: `MHF_VK_DUMP=<dir>` (+
-  `MHF_VK_DUMP_EVERY=n`) writes the pictures shown as PPM, like `MHF_GL_DUMP`; `MHF_VK_READBACK=1` copies drawn targets
-  back into VRAM after every list, for tests.
+  it is complete): the OpenGL renderer's model, ported. Every framebuffer drawn to is a color and depth image at
+  `--scale N`, up to 48, the least recently used dropped; primitives are batched by draw state into one ubershader
+  (`vk_shaders/draw.*`: texture function, fog, alpha test, depth range) and pipelines keyed by blending, color mask and
+  depth test (the rest is dynamic state or push constants), so a scene needs a handful of pipelines;
+  `MHF_VK_PIPELINE_CACHE=<file>` keeps them between runs. Textures and palettes are decoded on the CPU and cached by
+  parameters, their content checked once per flip and after each palette load. A framebuffer the GE has drawn is shown
+  from its render target, any other (movies, loading screens) from guest memory. Render targets stay in the `GENERAL`
+  layout with full barriers between passes: simple, and cheap on the GPUs measured so far, to be refined where
+  measurements show it. Not yet (the next step): block transfers, render to texture, the screen copy games read and the
+  dialogs and the menu over the picture. Same gaps as OpenGL besides: stencil, color test, logic ops. Debugging:
+  `MHF_VK_DUMP=<dir>` (+ `MHF_VK_DUMP_EVERY=n`) writes the pictures shown as PPM, like `MHF_GL_DUMP`;
+  `MHF_VK_READBACK=1` copies drawn targets back into VRAM after every list, for tests.
 - *Shaders*: GLSL in `frontend/vk_shaders/`, compiled to SPIR-V by `frontend/vk_shaders/generate.py` (glslangValidator)
   into `frontend/vk_shaders.inc`, which is checked in, so the build needs no shader compiler. The file records the
   SHA-256 of every source and the glslang version: `psp_vk_shaders` fails when a source changed without running the
@@ -445,9 +446,9 @@ interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measur
 - Tests (label `vulkan`; lavapipe in CI, skipped without Vulkan): `psp_vk_present` shows a picture through the swapchain
   of a hidden window and reads it back pixel for pixel, also letterboxed after the window is resized;
   `homebrew_getest_vulkan` runs the GE test with its pictures shown through Vulkan, and `homebrew_getest_vulkan_draw`
-  through the Vulkan renderer (`MHF_VK_DRAW=1`, `MHF_VK_READBACK=1`), where for now the blending and the block transfer
-  checks must fail and all others pass; `homebrew_getest_vulkan_fallback` (no loader),
-  `homebrew_getest_vulkan_no_driver` (a loader without a driver) and `homebrew_getest_vulkan_no_device`
+  through the Vulkan renderer (`MHF_VK_DRAW=1`, `MHF_VK_READBACK=1`), where for now the block transfer check must
+  fail and all others pass; `homebrew_getest_vulkan_fallback` (no loader), `homebrew_getest_vulkan_no_driver` (a loader
+  without a driver) and `homebrew_getest_vulkan_no_device`
   (`MHF_VULKAN_DEVICE` names no device, so the window made for Vulkan is made again) must fall back to OpenGL.
 
 Remaining components for a fuller hardware backend (Vulkan or extending this one):

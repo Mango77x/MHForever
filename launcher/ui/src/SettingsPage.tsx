@@ -823,6 +823,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
+        {enhanced && <div className="srow">
+          <div className="slabel"><b>FPS counter</b><span>Shows the frames per second in the top right corner of the game.</span></div>
+          <Toggle on={s.fpsCounter ?? false} onToggle={() => onChange({ fpsCounter: !(s.fpsCounter ?? false) })} label="FPS counter" />
+        </div>}
         {state.platform !== 'android' && <div className="srow">
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
@@ -897,6 +901,30 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         <div className="srow">
           <div className="slabel"><b>Fast supply box</b><span>Shortens the delay between items taken from the supply box.</span></div>
           <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall, the Training School and solo quests.</span></div>
+          <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
+          <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Smithy: weapon tree</b><span>Create Weapon shows a class's weapons as a tree, each under the one it improves from, with what it takes and what you can make now. Improve Weapon shows one weapon's line: what it comes from and what it improves into.</span></div>
+          <Toggle on={s.weaponTree ?? false} onToggle={() => onChange({ weaponTree: !(s.weaponTree ?? false) })} label="Smithy: weapon tree" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
+          <Toggle on={s.hallChat ?? false} onToggle={() => onChange({ hallChat: !(s.hallChat ?? false) })} label="Hall chat" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
+          <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>
+          <Toggle on={s.hallFelyneMeal ?? false} onToggle={() => onChange({ hallFelyneMeal: !(s.hallFelyneMeal ?? false) })} label="Felyne meal in the hall" />
         </div>
         <div className="srow">
           <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>

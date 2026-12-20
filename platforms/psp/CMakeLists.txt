@@ -56,7 +56,7 @@ if(MHF_WITH_SDL)
             set(_mhf_frontend_vk frontend/vk_backend.cpp frontend/vk_context.cpp frontend/vk_present.cpp)
         endif()
     endif()
-    add_library(mhf_psp_frontend STATIC frontend/psp_frontend.cpp frontend/gl_backend.cpp frontend/dialog_overlay.cpp
+    add_library(mhf_psp_frontend STATIC frontend/psp_frontend.cpp frontend/gl_backend.cpp frontend/dialog_overlay.cpp frontend/hall_chat.cpp
                 ${_mhf_frontend_vk})
     target_include_directories(mhf_psp_frontend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend
                                PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
@@ -168,6 +168,10 @@ if(MHF_BUILD_TESTS)
     target_include_directories(test_frame_pacing_capture PRIVATE frontend ${PROJECT_SOURCE_DIR}/tests/support)
     mhf_target_warnings(test_frame_pacing_capture)
     add_test(NAME psp_frame_pacing_capture COMMAND test_frame_pacing_capture)
+    add_executable(test_fps_counter tests/test_fps_counter.cpp)
+    target_include_directories(test_fps_counter PRIVATE frontend ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_fps_counter)
+    add_test(NAME psp_fps_counter COMMAND test_fps_counter)
 
     add_executable(test_shadow_geometry tests/test_shadow_geometry.cpp)
     target_include_directories(test_shadow_geometry PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
@@ -273,6 +277,12 @@ if(MHF_BUILD_TESTS)
                      -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gl_shaders_glslang_check
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_gl_shaders_glslang.cmake)
     endif()
+
+    add_executable(test_hall_chat tests/test_hall_chat.cpp frontend/hall_chat.cpp)
+    target_include_directories(test_hall_chat PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+    target_link_libraries(test_hall_chat PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_hall_chat)
+    add_test(NAME psp_hall_chat COMMAND test_hall_chat)
 
     add_executable(test_adhocctl tests/test_adhocctl.cpp)
     target_include_directories(test_adhocctl PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)

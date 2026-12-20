@@ -347,6 +347,80 @@ int main() {
         localized.update(rt, ctx);
         MHF_CHECK(localized.hint(rt) == "○  Gather");
     }
+    if constexpr (region::mh_farm_control && region::mh_lobby_player_arrive && region::mh_pad_pressed) {
+        const auto lobby_begin = std::min(overlay_begin, *region::mh_lobby_player_arrive);
+        const auto lobby_end = std::max(overlay_end, *region::mh_lobby_player_arrive + 4);
+        const Program lobby{"synthetic_ovl_lobby_task", 0, 0, {}, {}, lobby_begin, lobby_end, 72, {}};
+        rt.add_overlay(lobby);
+        MHF_CHECK(rt.activate_overlay(72));
+        MHF_CHECK(rt.active_overlay_at(*region::mh_farm_control) == nullptr);
+        constexpr std::uint32_t control = 0x0889a000, spot = 0x0889b000;
+        m.store32(*region::mh_farm_control, control);
+        m.store32(manager + 0x0c, player);
+        m.store32(player + 0x554, spot);
+        m.store16(spot + 2, std::uint16_t{15});
+        m.store8(sys + 0x6A238 + 8, std::uint8_t{1});
+        m.store16(player + 0x298, std::uint16_t{0});
+        m.store32(*region::mh_pad_pressed, std::uint32_t{0});
+        mhf::mhfu::Gathering farm;
+        farm.hold_to_gather = true;
+        ControllerState square{};
+        square.buttons = 0x8000;
+        set_controller_state(rt, square);
+        farm.pad_updated(rt);
+        m.store8(player + 0x298, std::uint8_t{8});
+        farm.pad_updated(rt);
+        MHF_CHECK(m.load32(*region::mh_pad_pressed) == 0);
+        m.store8(player + 0x298, std::uint8_t{0});
+        farm.pad_updated(rt);
+        MHF_CHECK(m.load32(*region::mh_pad_pressed) == square.buttons);
+        MHF_CHECK(rt.activate_overlay(71));
+    }
+
+    // Thrown by a monster, getting up or with the weapon out: no hint, and Circle starts nothing, held or not.
+    {
+        static_target = true;
+        probed_type = 3;
+        m.store16(nodes + 20, std::uint16_t{3});
+        m.store16(nodes + 18, std::uint16_t{255});
+        m.store16(bag + 8, std::uint16_t{0x91});
+        m.store16(bag + 10, std::uint16_t{2});
+        m.store32(manager + 0x0c, player);
+        m.store16(player + 0x648, std::uint16_t{4});
+        const auto before = actions;
+        mhf::mhfu::Gathering thrown;
+        thrown.indicators = thrown.automatic_tools = thrown.hold_to_gather = true;
+        const auto state = [&](int group, int action, int stance, int phase = 0) {
+            m.store8(player + 0x298, static_cast<std::uint8_t>(group));
+            m.store8(player + 0x299, static_cast<std::uint8_t>(action));
+            m.store8(player + 0x410, static_cast<std::uint8_t>(stance));
+            m.store8(player + 0x1D5, static_cast<std::uint8_t>(phase));
+        };
+        const auto press = [&] {
+            set_controller_state(rt, {});
+            thrown.update(rt, ctx);
+            set_controller_state(rt, pad);
+            thrown.update(rt, ctx);
+        };
+        for (const auto &[group, action, stance, phase] : {std::array{1, 0, 0, 0}, {0, 0x10, 0, 0}, {0, 0, 8, 0}, {0, 8, 0, 1}}) {
+            state(group, action, stance, phase);
+            press();
+            MHF_CHECK(actions == before && thrown.hint(rt).empty() && m.load16(player + 0x648) == 4);
+            state(0, 0, 0); // up again with Circle still held: that press was not for the spot
+            for (int i = 0; i < 100; ++i) thrown.update(rt, ctx);
+            MHF_CHECK(actions == before && !thrown.hint(rt).empty());
+        }
+        m.store8(player + 0x641, std::uint8_t{1});
+        press();
+        MHF_CHECK(actions == before);
+        m.store8(player + 0x641, std::uint8_t{0});
+        press();
+        MHF_CHECK(actions == before + 1);
+        state(0, 0, 0);
+        set_controller_state(rt, {});
+        thrown.update(rt, ctx);
+    }
+
     // Raw controller input must not leak into gameplay during a system dialog.
     m.store32(manager + 0x0c, player);
     set_controller_state(rt, {});
@@ -360,6 +434,6 @@ int main() {
     const auto probes_before = probes;
     set_controller_state(rt, pad);
     g.update(rt, ctx);
-    MHF_CHECK(probes == probes_before && actions == actions_before_dialog && g.hint(rt).empty());
+    MHF_CHECK(probes == probes_before && actions == actions_before_dialog + 1 && g.hint(rt).empty());
     return mhf::test::finish("test_gathering_runtime");
 }

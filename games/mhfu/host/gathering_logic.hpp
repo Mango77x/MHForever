@@ -23,6 +23,11 @@ struct GatheringDecision {
 };
 GatheringDecision decide_gathering(const GatheringInput &input);
 
+// Whether the game itself takes a press on a spot from what the hunter is doing: standing, walking, running, crouched...
+// but not thrown in the air, lying down, getting up, rolling or already gathering. The action group is the u8 at +0x298,
+// the action the u8 at +0x299 and its phase the u8 at +0x1D5 (crouching down is 0 and 1, crouched is 2).
+bool gathering_allowed(std::uint8_t group, std::uint8_t action, std::uint8_t phase);
+
 // Hold to gather: while Circle stays held after a press that started gathering, carving, mining or catching bugs, the
 // game is given a new press each time that action ends, until the spot is used up or Circle is let go. The game starts
 // the action as it does for a press, with its own animation.

@@ -26,6 +26,20 @@ GatheringDecision decide_gathering(const GatheringInput &in) {
     return out;
 }
 
+bool gathering_allowed(std::uint8_t group, std::uint8_t action, std::uint8_t phase) {
+    if (group != 0) return false;
+    // The group 0 actions whose handlers reach the game's own gathering call (game_task, EU).
+    switch (action) {
+    case 0x08: case 0x1D: // crouching
+        return phase == 2;
+    case 0x00: case 0x01: case 0x03: case 0x07: case 0x12: case 0x13: case 0x1A: case 0x1F: case 0x20: case 0x22:
+    case 0x24: case 0x2C: case 0x3B: case 0x3D: case 0x3F: case 0x45: case 0x46: case 0x49: case 0x74: case 0x76:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool GatheringRepeat::update(const GatheringHold &in) {
     if (!in.held) {
         state_ = State::idle;

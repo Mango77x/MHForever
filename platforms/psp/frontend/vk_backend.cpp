@@ -9,8 +9,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -26,20 +28,25 @@ namespace {
 
 // GE registers used here (see platforms/psp/gpu/ge.cpp).
 enum Reg : std::uint32_t {
-    kVertexType = 0x12, kTextureMapEnable = 0x1E, kFogEnable = 0x1F, kShadeMode = 0x50,
+    kVertexType = 0x12, kTextureMapEnable = 0x1E, kFogEnable = 0x1F, kAlphaBlendEnable = 0x21,
+    kAlphaTestEnable = 0x22, kZTestEnable = 0x23, kStencilTestEnable = 0x24, kShadeMode = 0x50,
     kFramebufPtr = 0x9C, kFramebufWidth = 0x9D, kTexAddr0 = 0xA0, kTexBufWidth0 = 0xA8, kClutAddr = 0xB0,
     kClutAddrUpper = 0xB1, kTexSize0 = 0xB8, kTexMode = 0xC2, kTexFormat = 0xC3, kClutFormat = 0xC5,
     kTexFilter = 0xC6, kTexWrap = 0xC7, kTexFunc = 0xC9, kTexEnvColor = 0xCA, kFogColor = 0xCF,
-    kFramebufPixFormat = 0xD2, kClearMode = 0xD3, kScissor2 = 0xD5,
+    kFramebufPixFormat = 0xD2, kClearMode = 0xD3, kScissor1 = 0xD4, kScissor2 = 0xD5, kMinZ = 0xD6, kMaxZ = 0xD7,
+    kAlphaTest = 0xDB, kZTest = 0xDE, kBlendMode = 0xDF, kBlendFixedA = 0xE0, kBlendFixedB = 0xE1,
+    kZWriteDisable = 0xE7, kMaskRgb = 0xE8, kMaskAlpha = 0xE9,
 };
 
 // The registers that change how a primitive is drawn; a draw with the same values joins the batch before it.
-constexpr std::array<std::uint32_t, 22> kStateRegs = {
-    kVertexType, kTextureMapEnable, kFogEnable, kShadeMode, kFramebufPtr, kFramebufWidth, kTexAddr0, kTexBufWidth0,
-    kClutAddr, kClutAddrUpper, kTexSize0, kTexMode, kTexFormat, kClutFormat, kTexFilter, kTexWrap, kTexFunc,
-    kTexEnvColor, kFogColor, kFramebufPixFormat, kClearMode, kScissor2,
+constexpr std::array<std::uint32_t, 36> kStateRegs = {
+    kVertexType, kTextureMapEnable, kFogEnable, kAlphaBlendEnable, kAlphaTestEnable, kZTestEnable,
+    kStencilTestEnable, kShadeMode, kFramebufPtr, kFramebufWidth, kTexAddr0, kTexBufWidth0, kClutAddr,
+    kClutAddrUpper, kTexSize0, kTexMode, kTexFormat, kClutFormat, kTexFilter, kTexWrap, kTexFunc, kTexEnvColor,
+    kFogColor, kFramebufPixFormat, kClearMode, kScissor1, kScissor2, kMinZ, kMaxZ, kAlphaTest, kZTest, kBlendMode,
+    kBlendFixedA, kBlendFixedB, kZWriteDisable, kMaskRgb,
 };
-using DrawKey = std::array<std::uint32_t, kStateRegs.size() + 1>;
+using DrawKey = std::array<std::uint32_t, kStateRegs.size() + 2>;
 
 constexpr int kFrames = 3; // command buffers in flight
 constexpr VkDeviceSize kArenaChunk = 8u << 20u;
@@ -58,13 +65,15 @@ static_assert(sizeof(GpuVertex) == 36);
 // Matches the push constants of vk_shaders/draw.*.
 struct DrawConstants {
     float uv_xform[4];
-    float target[4]; // x, y
+    float target[2];
+    float zrange[2];
     float env[4];
     float fog_color[4];
     std::int32_t tex[4];   // enable, function, rgba, doubled
-    std::int32_t misc[4];  // clear, fog
+    std::int32_t misc[4];  // clear, fog, zrange, alpha function
+    std::int32_t alpha[4]; // reference, mask
 };
-static_assert(sizeof(DrawConstants) == 96);
+static_assert(sizeof(DrawConstants) == 112);
 
 std::uint8_t to_byte(float v) { return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 255.0f) + 0.5f); }
 
@@ -108,10 +117,34 @@ void pack_pixel(const std::uint8_t *p, std::uint32_t format, std::uint8_t *out) 
     std::memcpy(out, &v, 2);
 }
 
+VkBlendFactor blend_factor(std::uint32_t f, bool source_side, std::uint32_t fixed, bool &uses_constant) {
+    switch (f) {
+    case 0: return source_side ? VK_BLEND_FACTOR_DST_COLOR : VK_BLEND_FACTOR_SRC_COLOR;
+    case 1: return source_side ? VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR : VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+    case 2: return VK_BLEND_FACTOR_SRC_ALPHA;
+    case 3: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    case 4: return VK_BLEND_FACTOR_DST_ALPHA;
+    case 5: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    case 6: return VK_BLEND_FACTOR_SRC_ALPHA;           // 2 * src alpha: approximated, as the OpenGL renderer does
+    case 7: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; // 1 - 2 * src alpha: approximated
+    case 8: return VK_BLEND_FACTOR_DST_ALPHA;
+    case 9: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    default:
+        if ((fixed & 0xFFFFFFu) == 0xFFFFFFu) return VK_BLEND_FACTOR_ONE;
+        if ((fixed & 0xFFFFFFu) == 0) return VK_BLEND_FACTOR_ZERO;
+        uses_constant = true;
+        return VK_BLEND_FACTOR_CONSTANT_COLOR;
+    }
+}
+
 // What a draw pipeline is made for; the rest is dynamic state or push constants.
 struct PipelineKey {
-    std::uint8_t write_mask{0xF};
-    [[nodiscard]] std::uint64_t packed() const { return write_mask; }
+    std::uint8_t blend{}, src{}, dst{}, op{}, write_mask{0xF}, depth_test{}, depth_compare{}, depth_write{};
+    [[nodiscard]] std::uint64_t packed() const {
+        return std::uint64_t{blend} | std::uint64_t{src} << 8u | std::uint64_t{dst} << 16u | std::uint64_t{op} << 24u |
+               std::uint64_t{write_mask} << 32u | std::uint64_t{depth_test} << 40u |
+               std::uint64_t{depth_compare} << 48u | std::uint64_t{depth_write} << 56u;
+    }
 };
 
 using Clock = std::chrono::steady_clock;
@@ -206,7 +239,7 @@ private:
     };
     struct Target {
         std::uint32_t address{}, stride{}, width{}, height{}, format{};
-        Image color;
+        Image color, depth;
         VkFramebuffer framebuffer{};
         std::uint64_t last_draw{}, last_use{};
         bool cannot_grow{}; // it could not be made taller: drawn into at the height it has
@@ -225,6 +258,8 @@ private:
         bool textured{};
         bool through{};
         PipelineKey pipeline;
+        float blend_constant[4]{};
+        VkRect2D scissor{};
         DrawConstants constants{};
         std::uint32_t sampler{};
     };
@@ -240,6 +275,7 @@ private:
 
     bool create_pipelines();
     VkPipeline pipeline_for(const PipelineKey &key);
+    void save_pipeline_cache(bool now);
     VkPipeline make_pipeline(const PipelineKey &key);
     VkDescriptorSet descriptor_for(VkImageView view, VkSampler sampler);
 
@@ -275,10 +311,15 @@ private:
     LiveSettings own_live_;
     LiveSettings *live_;
 
+    VkFormat depth_format_{};
     VkRenderPass target_pass_{};
     VkDescriptorSetLayout set_layout_{};
     VkPipelineLayout draw_layout_{};
     VkShaderModule draw_vs_{}, draw_fs_{};
+    VkPipelineCache cache_{};
+    std::string cache_path_;
+    bool cache_dirty_{};
+    Clock::time_point cache_saved_{};
     std::unordered_map<std::uint64_t, VkPipeline> pipelines_;
     std::array<VkSampler, 8> samplers_{}; // linear 1, clamp s 2, clamp t 4
     std::array<Frame, kFrames> frames_{};
@@ -457,6 +498,16 @@ VulkanBackend::Slice VulkanBackend::allocate(VkDeviceSize size, VkDeviceSize ali
 // ---------------------------------------------------------------- set-up
 
 bool VulkanBackend::init() {
+    for (const VkFormat f : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM}) {
+        if (c_->format_supports(f, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+            depth_format_ = f;
+            break;
+        }
+    }
+    if (depth_format_ == VK_FORMAT_UNDEFINED) {
+        std::fprintf(stderr, "[vulkan] no depth format\n");
+        return false;
+    }
     for (Frame &f : frames_) {
         auto pool = vk::make<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
         pool.queueFamilyIndex = c_->queue_family;
@@ -495,7 +546,8 @@ bool VulkanBackend::init() {
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     api_.vkCmdClearColorImage(f.main, fallback_texture_.image, VK_IMAGE_LAYOUT_GENERAL, &white, 1, &range);
     barrier(f.main);
-    std::fprintf(stderr, "[vulkan] renderer ready: scale %d%s\n", scale_, presenter_ != nullptr ? "" : ", off screen");
+    std::fprintf(stderr, "[vulkan] renderer ready: scale %d, depth format %d%s\n", scale_, static_cast<int>(depth_format_),
+                 presenter_ != nullptr ? "" : ", off screen");
     return true;
 }
 
@@ -507,6 +559,7 @@ VulkanBackend::~VulkanBackend() {
     for (auto &[address, rt] : targets_) {
         if (rt.framebuffer != VK_NULL_HANDLE) api_.vkDestroyFramebuffer(dev_, rt.framebuffer, nullptr);
         destroy_image(rt.color);
+        destroy_image(rt.depth);
     }
     targets_.clear();
     for (Frame &f : frames_) {
@@ -527,6 +580,8 @@ VulkanBackend::~VulkanBackend() {
     for (VkShaderModule m : {draw_vs_, draw_fs_}) {
         if (m != VK_NULL_HANDLE) api_.vkDestroyShaderModule(dev_, m, nullptr);
     }
+    save_pipeline_cache(true);
+    if (cache_ != VK_NULL_HANDLE) api_.vkDestroyPipelineCache(dev_, cache_, nullptr);
     if (draw_layout_ != VK_NULL_HANDLE) api_.vkDestroyPipelineLayout(dev_, draw_layout_, nullptr);
     if (set_layout_ != VK_NULL_HANDLE) api_.vkDestroyDescriptorSetLayout(dev_, set_layout_, nullptr);
     if (target_pass_ != VK_NULL_HANDLE) api_.vkDestroyRenderPass(dev_, target_pass_, nullptr);
@@ -560,7 +615,7 @@ bool VulkanBackend::create_pipelines() {
     if (!layout(sizeof(DrawConstants), draw_layout_)) return false;
 
     // Render targets stay in the GENERAL layout, so that drawing, sampling and copies need only barriers between them.
-    VkAttachmentDescription attachments[1]{};
+    VkAttachmentDescription attachments[2]{};
     attachments[0].format = kColorFormat;
     attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
     attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
@@ -568,17 +623,50 @@ bool VulkanBackend::create_pipelines() {
     attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     attachments[0].initialLayout = attachments[0].finalLayout = VK_IMAGE_LAYOUT_GENERAL;
-    VkAttachmentReference color_ref{0, VK_IMAGE_LAYOUT_GENERAL};
+    attachments[1] = attachments[0];
+    attachments[1].format = depth_format_;
+    VkAttachmentReference color_ref{0, VK_IMAGE_LAYOUT_GENERAL}, depth_ref{1, VK_IMAGE_LAYOUT_GENERAL};
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &color_ref;
+    subpass.pDepthStencilAttachment = &depth_ref;
     auto pass = vk::make<VkRenderPassCreateInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
-    pass.attachmentCount = 1;
+    pass.attachmentCount = 2;
     pass.pAttachments = attachments;
     pass.subpassCount = 1;
     pass.pSubpasses = &subpass;
     if (!vk::check(api_.vkCreateRenderPass(dev_, &pass, nullptr, &target_pass_), "vkCreateRenderPass")) return false;
+
+    // Pipelines compiled in earlier runs (MHF_VK_PIPELINE_CACHE=<file>), used only when the file's header names this
+    // driver and device; the driver checks the rest.
+    auto cache = vk::make<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
+    std::vector<char> data;
+    if (const char *path = std::getenv("MHF_VK_PIPELINE_CACHE")) {
+        cache_path_ = path;
+        if (std::FILE *f = std::fopen(path, "rb")) {
+            char chunk[65536];
+            for (std::size_t n; (n = std::fread(chunk, 1, sizeof chunk, f)) > 0;) data.insert(data.end(), chunk, chunk + n);
+            std::fclose(f);
+        }
+        VkPipelineCacheHeaderVersionOne header{};
+        if (data.size() >= sizeof header) std::memcpy(&header, data.data(), sizeof header);
+        const VkPhysicalDeviceProperties &device = c_->properties;
+        if (data.size() < sizeof header || header.headerSize < sizeof header || header.headerSize > data.size() ||
+            header.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || header.vendorID != device.vendorID ||
+            header.deviceID != device.deviceID ||
+            std::memcmp(header.pipelineCacheUUID, device.pipelineCacheUUID, VK_UUID_SIZE) != 0) {
+            data.clear(); // another driver's, or not a cache at all: start empty
+        }
+    }
+    cache.initialDataSize = data.size();
+    cache.pInitialData = data.empty() ? nullptr : data.data();
+    if (api_.vkCreatePipelineCache(dev_, &cache, nullptr, &cache_) != VK_SUCCESS) {
+        cache.initialDataSize = 0;
+        cache.pInitialData = nullptr;
+        if (api_.vkCreatePipelineCache(dev_, &cache, nullptr, &cache_) != VK_SUCCESS) cache_ = VK_NULL_HANDLE;
+    }
+    if (!data.empty()) std::fprintf(stderr, "[vulkan] pipeline cache: %zu bytes from %s\n", data.size(), cache_path_.c_str());
     return true;
 }
 
@@ -605,20 +693,38 @@ VkPipeline VulkanBackend::make_pipeline(const PipelineKey &key) {
     viewport.viewportCount = 1;
     viewport.scissorCount = 1;
     auto raster = vk::make<VkPipelineRasterizationStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO);
+    raster.depthClampEnable = c_->features.depthClamp ? VK_TRUE : VK_FALSE; // as GL_DEPTH_CLAMP
     raster.polygonMode = VK_POLYGON_MODE_FILL;
     raster.cullMode = VK_CULL_MODE_NONE;
     raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1.0f;
     auto multisample = vk::make<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    auto depth = vk::make<VkPipelineDepthStencilStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
+    static constexpr VkCompareOp compares[8] = {VK_COMPARE_OP_NEVER, VK_COMPARE_OP_ALWAYS, VK_COMPARE_OP_EQUAL,
+                                                VK_COMPARE_OP_NOT_EQUAL, VK_COMPARE_OP_LESS, VK_COMPARE_OP_LESS_OR_EQUAL,
+                                                VK_COMPARE_OP_GREATER, VK_COMPARE_OP_GREATER_OR_EQUAL};
+    depth.depthTestEnable = key.depth_test;
+    depth.depthWriteEnable = key.depth_write;
+    depth.depthCompareOp = compares[key.depth_compare & 7u];
+    static constexpr VkBlendOp ops[6] = {VK_BLEND_OP_ADD, VK_BLEND_OP_SUBTRACT, VK_BLEND_OP_REVERSE_SUBTRACT,
+                                         VK_BLEND_OP_MIN, VK_BLEND_OP_MAX, VK_BLEND_OP_MAX};
     VkPipelineColorBlendAttachmentState blend{};
+    blend.blendEnable = key.blend;
+    blend.srcColorBlendFactor = static_cast<VkBlendFactor>(key.src);
+    blend.dstColorBlendFactor = static_cast<VkBlendFactor>(key.dst);
+    blend.colorBlendOp = ops[std::min<std::uint32_t>(key.op, 5u)];
+    // The source alpha is written as it is (the PSP keeps no blended alpha).
+    blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    blend.alphaBlendOp = VK_BLEND_OP_ADD;
     blend.colorWriteMask = key.write_mask;
     auto blending = vk::make<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
     blending.attachmentCount = 1;
     blending.pAttachments = &blend;
-    const VkDynamicState dynamic_states[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    const VkDynamicState dynamic_states[3] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS};
     auto dynamic = vk::make<VkPipelineDynamicStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
-    dynamic.dynamicStateCount = 2;
+    dynamic.dynamicStateCount = 3;
     dynamic.pDynamicStates = dynamic_states;
     auto info = vk::make<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
     info.stageCount = 2;
@@ -628,12 +734,13 @@ VkPipeline VulkanBackend::make_pipeline(const PipelineKey &key) {
     info.pViewportState = &viewport;
     info.pRasterizationState = &raster;
     info.pMultisampleState = &multisample;
+    info.pDepthStencilState = &depth;
     info.pColorBlendState = &blending;
     info.pDynamicState = &dynamic;
     info.layout = draw_layout_;
     info.renderPass = target_pass_;
     VkPipeline p{};
-    if (!vk::check(api_.vkCreateGraphicsPipelines(dev_, VK_NULL_HANDLE, 1, &info, nullptr, &p), "vkCreateGraphicsPipelines")) {
+    if (!vk::check(api_.vkCreateGraphicsPipelines(dev_, cache_, 1, &info, nullptr, &p), "vkCreateGraphicsPipelines")) {
         return VK_NULL_HANDLE;
     }
     return p;
@@ -647,7 +754,30 @@ VkPipeline VulkanBackend::pipeline_for(const PipelineKey &key) {
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
     if (ms > 20.0) std::fprintf(stderr, "[vulkan] pipeline %zu took %.0f ms\n", pipelines_.size() + 1, ms);
     pipelines_.emplace(packed, p);
+    cache_dirty_ = true;
     return p;
+}
+
+// Writes the pipeline cache when new pipelines were made, at most every few seconds (a program that is killed never
+// runs its destructors).
+void VulkanBackend::save_pipeline_cache(bool now) {
+    if (cache_path_.empty() || cache_ == VK_NULL_HANDLE || !cache_dirty_) return;
+    if (!now && Clock::now() - cache_saved_ < std::chrono::seconds(5)) return;
+    cache_saved_ = Clock::now();
+    std::size_t size = 0;
+    if (api_.vkGetPipelineCacheData(dev_, cache_, &size, nullptr) != VK_SUCCESS || size == 0) return;
+    std::vector<char> data(size);
+    if (api_.vkGetPipelineCacheData(dev_, cache_, &size, data.data()) != VK_SUCCESS) return; // grew meanwhile: next time
+    const std::string temp = cache_path_ + ".tmp";
+    std::FILE *f = std::fopen(temp.c_str(), "wb");
+    if (f == nullptr) return;
+    const bool written = std::fwrite(data.data(), 1, size, f) == size;
+    std::error_code error;
+    if (std::fclose(f) == 0 && written) {
+        std::filesystem::rename(temp, cache_path_, error); // replaces the old file, also on Windows
+        if (!error) cache_dirty_ = false;
+    }
+    if (cache_dirty_) std::filesystem::remove(temp, error);
 }
 
 VkDescriptorSet VulkanBackend::descriptor_for(VkImageView view, VkSampler sampler) {
@@ -801,30 +931,41 @@ bool VulkanBackend::allocate_target(Target &rt, std::uint32_t height) {
     const std::uint32_t w = rt.width * s, h = height * s;
     const std::uint32_t most = c_->properties.limits.maxImageDimension2D;
     if (w > most || h > most) return false;
-    Image color;
+    Image color, depth;
     if (!create_image(w, h, kColorFormat,
                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                           VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                      VK_IMAGE_ASPECT_COLOR_BIT, color)) {
+                      VK_IMAGE_ASPECT_COLOR_BIT, color) ||
+        !create_image(w, h, depth_format_,
+                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                          VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                      VK_IMAGE_ASPECT_DEPTH_BIT, depth)) {
+        destroy_image(color);
         return false;
     }
+    VkImageView views[2] = {color.view, depth.view};
     auto fb = vk::make<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
     fb.renderPass = target_pass_;
-    fb.attachmentCount = 1;
-    fb.pAttachments = &color.view;
+    fb.attachmentCount = 2;
+    fb.pAttachments = views;
     fb.width = w;
     fb.height = h;
     fb.layers = 1;
     VkFramebuffer framebuffer{};
     if (!vk::check(api_.vkCreateFramebuffer(dev_, &fb, nullptr, &framebuffer), "vkCreateFramebuffer")) {
         destroy_image(color);
+        destroy_image(depth);
         return false;
     }
     VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
     initialize_layout(cmd, color.image, VK_IMAGE_ASPECT_COLOR_BIT);
+    initialize_layout(cmd, depth.image, VK_IMAGE_ASPECT_DEPTH_BIT);
     const VkClearColorValue black{};
+    const VkClearDepthStencilValue far{1.0f, 0};
     const VkImageSubresourceRange color_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    const VkImageSubresourceRange depth_range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
     api_.vkCmdClearColorImage(cmd, color.image, VK_IMAGE_LAYOUT_GENERAL, &black, 1, &color_range);
+    api_.vkCmdClearDepthStencilImage(cmd, depth.image, VK_IMAGE_LAYOUT_GENERAL, &far, 1, &depth_range);
     if (rt.framebuffer != VK_NULL_HANDLE) {
         // Keep what was drawn so far when a target grows.
         barrier(cmd);
@@ -834,10 +975,13 @@ bool VulkanBackend::allocate_target(Target &rt, std::uint32_t height) {
         copy.dstSubresource = copy.srcSubresource;
         copy.extent = {w, old_h, 1};
         api_.vkCmdCopyImage(cmd, rt.color.image, VK_IMAGE_LAYOUT_GENERAL, color.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+        copy.srcSubresource.aspectMask = copy.dstSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        api_.vkCmdCopyImage(cmd, rt.depth.image, VK_IMAGE_LAYOUT_GENERAL, depth.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
         destroy_target(rt);
     }
     barrier(cmd);
     rt.color = color;
+    rt.depth = depth;
     rt.framebuffer = framebuffer;
     rt.height = height;
     return true;
@@ -851,6 +995,7 @@ void VulkanBackend::destroy_target(Target &rt) {
         rt.framebuffer = VK_NULL_HANDLE;
     }
     discard_image(rt.color);
+    discard_image(rt.depth);
 }
 
 VulkanBackend::Target &VulkanBackend::target_for(std::uint32_t address, std::uint32_t stride, std::uint32_t format,
@@ -967,6 +1112,7 @@ void VulkanBackend::prepare(const gpu::Ge &ge) {
     DrawKey key{};
     for (std::size_t i = 0; i < kStateRegs.size(); ++i) key[i] = ge.reg(kStateRegs[i]);
     key[kStateRegs.size()] = static_cast<std::uint32_t>(ge.clut_generation());
+    key[kStateRegs.size() + 1] = ge.reg(kMaskAlpha);
     if (have_state_ && key == state_key_ && current_ != nullptr) return;
     draw_batch();
     state_key_ = key;
@@ -980,7 +1126,8 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     const std::uint32_t fb = R(kFramebufPtr) & 0x1FFFF0u;
     const std::uint32_t stride = R(kFramebufWidth) & 0x7FCu;
     const std::uint32_t format = R(kFramebufPixFormat) & 3u;
-    const std::uint32_t sy2 = (R(kScissor2) >> 10u) & 0x3FFu; // the scissor's bottom: how high the target must be
+    const std::uint32_t sx1 = R(kScissor1) & 0x3FFu, sy1 = (R(kScissor1) >> 10u) & 0x3FFu;
+    const std::uint32_t sx2 = R(kScissor2) & 0x3FFu, sy2 = (R(kScissor2) >> 10u) & 0x3FFu;
     Target &rt = target_for(fb, stride == 0 ? 512u : stride, format, sy2 + 1u);
     current_ = &rt;
     rt.last_draw = frame_;
@@ -1006,6 +1153,15 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     }
     s.textured = textured;
 
+    // Scissor, in the target's pixels at the internal resolution.
+    const std::uint32_t sc = static_cast<std::uint32_t>(scale_);
+    const std::uint32_t x2 = std::min(sx2, rt.width - 1u), y2 = std::min(sy2, rt.height - 1u);
+    if (sx1 > x2 || sy1 > y2) {
+        s.scissor = {{0, 0}, {0, 0}};
+    } else {
+        s.scissor = {{static_cast<std::int32_t>(sx1 * sc), static_cast<std::int32_t>(sy1 * sc)},
+                     {(x2 - sx1 + 1u) * sc, (y2 - sy1 + 1u) * sc}};
+    }
     k.target[0] = static_cast<float>(rt.width);
     k.target[1] = static_cast<float>(rt.height);
     k.misc[0] = clear ? 1 : 0;
@@ -1014,8 +1170,13 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     PipelineKey &p = s.pipeline;
     if (clear) {
         const std::uint32_t cm = R(kClearMode);
-        const bool rgb = (cm & 0x100u) != 0, alpha = (cm & 0x200u) != 0;
+        const bool rgb = (cm & 0x100u) != 0, alpha = (cm & 0x200u) != 0, depth = (cm & 0x400u) != 0;
+        p.blend = 0;
         p.write_mask = static_cast<std::uint8_t>((rgb ? 7u : 0u) | (alpha ? 8u : 0u));
+        p.depth_test = 1;
+        p.depth_compare = 1; // always
+        p.depth_write = depth ? 1 : 0;
+        k.misc[3] = 1;
         setup_ = s;
         return;
     }
@@ -1026,6 +1187,47 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
     unpack_rgb(R(kTexEnvColor), k.env);
     k.misc[1] = !through_ && (R(kFogEnable) & 1u) != 0 ? 1 : 0;
     unpack_rgb(R(kFogColor), k.fog_color);
+    if ((R(kAlphaTestEnable) & 1u) != 0) {
+        const std::uint32_t at = R(kAlphaTest);
+        k.misc[3] = static_cast<std::int32_t>(at & 7u);
+        k.alpha[0] = static_cast<std::int32_t>((at >> 8u) & 0xFFu);
+        k.alpha[1] = static_cast<std::int32_t>((at >> 16u) & 0xFFu);
+    } else {
+        k.misc[3] = 1;
+    }
+    const std::uint32_t minz = R(kMinZ) & 0xFFFFu, maxz = R(kMaxZ) & 0xFFFFu;
+    k.misc[2] = !through_ && maxz != 0 && (minz != 0 || maxz != 0xFFFFu) ? 1 : 0;
+    k.zrange[0] = static_cast<float>(minz);
+    k.zrange[1] = static_cast<float>(maxz);
+
+    if ((R(kZTestEnable) & 1u) != 0) {
+        p.depth_test = 1;
+        p.depth_compare = static_cast<std::uint8_t>(R(kZTest) & 7u);
+        p.depth_write = (R(kZWriteDisable) & 1u) == 0 ? 1 : 0;
+    }
+    if ((R(kAlphaBlendEnable) & 1u) != 0) {
+        const std::uint32_t mode = R(kBlendMode);
+        bool constant_a = false, constant_b = false;
+        const std::uint32_t fix_a = R(kBlendFixedA), fix_b = R(kBlendFixedB);
+        const VkBlendFactor src = blend_factor(mode & 0xFu, true, fix_a, constant_a);
+        VkBlendFactor dst = blend_factor((mode >> 4u) & 0xFu, false, fix_b, constant_b);
+        std::uint32_t constant = constant_a ? fix_a : fix_b;
+        if (constant_a && constant_b && (fix_a & 0xFFFFFFu) != (fix_b & 0xFFFFFFu)) {
+            // One constant color only: B = 1 - A is the usual case.
+            dst = VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+            constant = fix_a;
+        }
+        unpack_rgb(constant, s.blend_constant);
+        p.blend = 1;
+        p.src = static_cast<std::uint8_t>(src);
+        p.dst = static_cast<std::uint8_t>(dst);
+        p.op = static_cast<std::uint8_t>(std::min<std::uint32_t>((mode >> 8u) & 0xFu, 5u));
+    }
+    // Write masks (a channel is written unless every bit of it is masked).
+    const std::uint32_t mask = R(kMaskRgb);
+    const bool keep_alpha = (R(kStencilTestEnable) & 1u) != 0 || (R(kMaskAlpha) & 0xFFu) == 0xFFu;
+    p.write_mask = static_cast<std::uint8_t>(((mask & 0xFFu) != 0xFFu ? 1u : 0u) | (((mask >> 8u) & 0xFFu) != 0xFFu ? 2u : 0u) |
+                                             (((mask >> 16u) & 0xFFu) != 0xFFu ? 4u : 0u) | (!keep_alpha ? 8u : 0u));
     setup_ = s;
 }
 
@@ -1065,8 +1267,11 @@ void VulkanBackend::draw_batch() {
     api_.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     const VkViewport viewport{0.0f, 0.0f, static_cast<float>(rt.color.width), static_cast<float>(rt.color.height), 0.0f, 1.0f};
     api_.vkCmdSetViewport(cmd, 0, 1, &viewport);
-    const VkRect2D scissor{{0, 0}, {rt.color.width, rt.color.height}}; // the GE's scissor is not applied yet
+    VkRect2D scissor = setup_.scissor;
+    scissor.extent.width = std::min<std::uint32_t>(scissor.extent.width, rt.color.width - std::min<std::uint32_t>(rt.color.width, scissor.offset.x));
+    scissor.extent.height = std::min<std::uint32_t>(scissor.extent.height, rt.color.height - std::min<std::uint32_t>(rt.color.height, scissor.offset.y));
     api_.vkCmdSetScissor(cmd, 0, 1, &scissor);
+    api_.vkCmdSetBlendConstants(cmd, setup_.blend_constant);
     api_.vkCmdPushConstants(cmd, draw_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                             sizeof(DrawConstants), &setup_.constants);
     api_.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, draw_layout_, 0, 1, &set, 0, nullptr);
@@ -1259,6 +1464,7 @@ void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
 
 void VulkanBackend::finish_flip() {
     ++frame_;
+    save_pipeline_cache(false);
     // Textures unused for 600 flips are dropped, every 256 flips.
     if ((frame_ & 255u) == 0) {
         for (auto i = textures_.begin(); i != textures_.end();) {

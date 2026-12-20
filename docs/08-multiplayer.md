@@ -199,7 +199,28 @@ showing anyone's IP address to friends. Details: `14-rooms-and-friends.md` §4.
   invites, the current room and who is in it, and the server. Room and server change while playing, taking effect only
   when that cuts nobody off (`14-rooms-and-friends.md` §3.4). A notice says when friends come into the player's room.
 
+### 4.4b The hall's chat
+`--hall-chat` (launcher setting `hallChat`, the Game tab's "Hall chat", off by default; Freedom Unite) uses the ad hoc
+servers' own chat message (opcode 7 of the control protocol, which PPSSPP's chat uses too): the server passes it to
+everyone else in the group, so to the whole hall, and to nobody outside it or its private room.
+The game takes no part in it.
+- **Writing:** the T key (by its place on the keyboard, unless the player bound it to a button) opens a text field over
+  the game; Enter sends, Esc cancels. The game runs on without input, and what closed the field is kept from it until
+  released (Enter is also Start). With a controller, the Online tab's "Write to the hall" opens the system dialogs'
+  on-screen keyboard.
+- **Reading:** messages show in the top right corner, under "Game saved", the newest four for 8 seconds each. While
+  writing they stay; the Online tab lists the last five.
+- **The server decides:** aemu's reference server relays chat only with `adhocctl_enable_chat` (off by default), and takes one
+  message a second from a player (`adhocctl_chat_min_interval_ms`). Otherwise only the writer gets a line, from "Server", that says
+  why ("Chat is disabled").
+- **Limits:** 63 bytes of UTF-8 (an accented letter takes two). What comes from the network is cut to that, and loses
+  control characters, broken sequences and direction marks before it is drawn (`clean_chat_text`).
+- **Names** are the nicknames sent at login. When the player chose none, the hunter's name is sent instead.
+- The horn's songs and the gathering hint give way while a message shows, as for any notice.
+- Code: `platforms/psp/frontend/hall_chat.cpp` (no network, no window; `psp_hall_chat`), `Runtime::send_adhoc_chat`.
+
 ### 4.5 Privacy
+- The server's operator can read the hall's chat (it is not encrypted; aemu's server logs every message).
 - Settings → Online → “Share my server and room with friends” controls automatic location sharing for every game.
   Turning it off sends empty server and room fields in new presence updates. Friends still see the game being played.
   Explicit invitations still carry the destination. Previously shared codes remain usable; create a new room to change codes.
@@ -269,6 +290,7 @@ datagrams were sent and read; `=2` also dumps the start of every datagram. `BUIL
 | 2026-12-17 | Portable 3rd: a private room with a Japanese and an English copy, and a third player without the code | the two meet in their own hall, the third is alone in the public one |
 | 2026-12-17 | Freedom 2: EU and NA in a private room on a local server: the same quest steps | works at 30 fps |
 | 2026-12-17 | Windows with Linux (WSL), in a private room on a local server: Portable 3rd in the hall, Freedom 2 (EU with NA) in the hall and in a quest | works at 30 fps |
+| 2026-12-18 | hall chat: two copies on a local server, both ways, accents, with the menu open | works; not tried in a quest, with PPSSPP or on a public server |
 
 ## 7. Open work
 

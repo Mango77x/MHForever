@@ -96,6 +96,9 @@ public:
     // SMAA 1x anti-aliasing (gl_backend.hpp, LiveSettings): smooths jagged 3D edges without blurring textures.
     // Before attach(); the Video tab turns it on and off while playing.
     void set_smaa(bool on);
+    // The fps counter in the top right corner (gl_backend.hpp, LiveSettings): the Video tab offers it once this is
+    // called, before attach(), and turns it on and off while playing.
+    void set_fps_counter(bool on);
     // The shape the game should draw its 3D at (width over height), 0 while widescreen does not apply. Read by the
     // game program's camera hooks.
     [[nodiscard]] float game_aspect() const;
@@ -122,6 +125,9 @@ public:
         std::function<void(int)> changed; // runs on the game's thread when the player changes it
     };
     void add_game_option(GameOption option);
+    // The Gathering Hall's chat over the ad hoc server (docs/08-multiplayer.md): the T key, or the Online tab, writes a
+    // message; what the others write shows in the corner. Called again to turn it on and off while playing.
+    void offer_hall_chat(bool on);
     // The hunting horn's songs (overlay/song_panel.hpp), from the `extra` poll: shown at their place while the game draws
     // its quest HUD and no menu, system dialog or notice is up; std::nullopt (no horn, not in a quest) hides them. Only
     // the OpenGL renderer finds the quest HUD, so the software renderer never shows them.

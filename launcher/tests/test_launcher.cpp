@@ -259,6 +259,48 @@ int main(int argc, char **argv) {
         fast_box["fastSupplyBox"] = "no";
         l.set_settings(fast_box);
         CHECK(l.state()["settings"]["fastSupplyBox"].as_bool());
+        // Fast transitions: off by default, a bool turns it on, anything else is ignored.
+        CHECK(!l.state()["settings"]["fastTransitions"].as_bool(true));
+        Json transitions;
+        transitions["fastTransitions"] = true;
+        l.set_settings(transitions);
+        CHECK(l.state()["settings"]["fastTransitions"].as_bool());
+        transitions["fastTransitions"] = "no";
+        l.set_settings(transitions);
+        CHECK(l.state()["settings"]["fastTransitions"].as_bool());
+        // Item and equipment sets: off by default, a bool turns them on, anything else is ignored.
+        CHECK(!l.state()["settings"]["hallChat"].as_bool(true));
+        Json chat;
+        chat["hallChat"] = true;
+        l.set_settings(chat);
+        CHECK(l.state()["settings"]["hallChat"].as_bool());
+        chat["hallChat"] = "no";
+        l.set_settings(chat);
+        CHECK(l.state()["settings"]["hallChat"].as_bool());
+        CHECK(!l.state()["settings"]["weaponTree"].as_bool(true));
+        Json weapon_tree;
+        weapon_tree["weaponTree"] = true;
+        l.set_settings(weapon_tree);
+        CHECK(l.state()["settings"]["weaponTree"].as_bool());
+        weapon_tree["weaponTree"] = "no";
+        l.set_settings(weapon_tree);
+        CHECK(l.state()["settings"]["weaponTree"].as_bool());
+        CHECK(!l.state()["settings"]["fpsCounter"].as_bool(true));
+        Json fps_counter;
+        fps_counter["fpsCounter"] = true;
+        l.set_settings(fps_counter);
+        CHECK(l.state()["settings"]["fpsCounter"].as_bool());
+        fps_counter["fpsCounter"] = "no";
+        l.set_settings(fps_counter);
+        CHECK(l.state()["settings"]["fpsCounter"].as_bool());
+        CHECK(!l.state()["settings"]["loadouts"].as_bool(true));
+        Json loadouts;
+        loadouts["loadouts"] = true;
+        l.set_settings(loadouts);
+        CHECK(l.state()["settings"]["loadouts"].as_bool());
+        loadouts["loadouts"] = "no";
+        l.set_settings(loadouts);
+        CHECK(l.state()["settings"]["loadouts"].as_bool());
         // Smithy browsing: off by default, a bool turns it on, anything else is ignored.
         CHECK(!l.state()["settings"]["smithyBrowse"].as_bool(true));
         Json smithy;

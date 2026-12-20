@@ -48,8 +48,9 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
       (2026-10-17; known gaps in `05` §6).
 - [ ] Vulkan backend (experimental and opt-in, OpenGL stays the default; issue #216). Done: `--renderer vulkan` with the fallback to OpenGL,
       device and swapchain through SDL3, the software renderer's picture shown through Vulkan, lavapipe tests
-      (2026-12-11); the GE's core drawing so far, behind `MHF_VK_DRAW=1`: targets, vertices, textures and CLUT, fog.
-      Next: blending, depth, alpha test and scissor, then block transfers, render to texture and read back (`05` §6).
+      (2026-12-11); the GE's core drawing so far, behind `MHF_VK_DRAW=1`: targets, vertices, textures and CLUT, fog,
+      blending, depth, alpha test, scissor. Next: block transfers, render to texture and read back, with the dialogs and
+      the menu over the picture (`05` §6).
 - [x] Developer build of the game: `games/mhfu/tools/prepare.py` + `-DMHF_MHFU_GENERATED=...` → `mhfu` executable that
       reads the ISO directly (2026-10-16).
 - [x] `sceLibFont` over a free font (Liberation Sans + stb_truetype); menu and dialog text render (2026-10-16).
@@ -156,8 +157,12 @@ Done too: true weapon values in menus, attack and element without the display mu
 launcher setting; `06-mhfu-module.md` §9).
 Done too: a fast supply box, the box takes the next button 2 frames after a take-out instead of 30 (`--fast-supply-box`,
 launcher setting; `06-mhfu-module.md` §9).
+Done too: an fps counter in the top right corner (`--fps-counter`, launcher setting; `07-launcher-ux.md`).
 Done too: a sharpness gauge, how much of the current sharpness colour is left darkened on the game's own blade, in
-steps of 5 % (`--sharpness-gauge`, launcher setting; `06-mhfu-module.md` §9). EU only so far.
+steps of 5 % (`--sharpness-gauge`, launcher setting; `06-mhfu-module.md` §9).
+Prototype: item and equipment sets (`--loadouts`, launcher setting): SELECT in an item box's menu, 40 named item sets
+that fill the pouch from the Item Box, and names and five pages of 20 for the game's own equipment sets
+(`06-mhfu-module.md` §9, "Item sets and equipment set pages").
 Done too: the smithy's lists scroll with the materials (R) or Info panel open, the panel following the highlighted item
 (`--smithy-browse`, launcher setting; the first instruction patches, `04-recompiler.md` §6; `06-mhfu-module.md` §9).
 Done too: an improved smithy layout, Info on the left with the list and its materials on the right while Info is open
@@ -165,7 +170,7 @@ Done too: an improved smithy layout, Info on the left with the list and its mate
 Done too: optional gathering indicators and automatic tools for EU, US, JP and FUComplete, kept by the launcher
 (`gatheringAssistance`, `--gathering-indicators`, `--auto-gathering-tools`; `06-mhfu-module.md` §9).
 Done too: hold to gather, Circle held in a quest (Square at Pokke Farm) gathering until the spot is used up
-(`holdToGather`, `--hold-to-gather`, launcher setting; `06-mhfu-module.md` §9). EU only so far.
+(`holdToGather`, `--hold-to-gather`, launcher setting; `06-mhfu-module.md` §9).
 Done too: skipping the start-up screens, the boot going from the memory stick check straight to the title screen
 (`skipIntro`, `--skip-intro`, launcher setting; issue #106; `06-mhfu-module.md` §9).
 Done too: the hunting horn's songs over the quest HUD, from the game's own tables, with the song being played and the songs

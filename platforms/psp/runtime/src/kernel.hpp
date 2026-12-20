@@ -202,6 +202,12 @@ public:
     // Host hook called by the scheduler on every iteration (input, presentation), always on the host thread's own stack:
     // Android refuses calls into Java from any other, and SDL makes some as it handles events. May be empty.
     std::function<void()> host_poll;
+    // Runs when every thread waits, before the scheduler sleeps. True: it gave a thread something to do, look again.
+    std::function<bool()> idle_poll;
+    // Calls the enabled vblank handlers now. The vblank clock itself (service_interrupts) is left alone.
+    void run_vblank_handlers();
+    // Ends every wait for the next vblank now. False: no thread was in one.
+    bool wake_vblank_waiters();
 
     [[nodiscard]] const std::map<int, std::unique_ptr<Thread>> &threads() const noexcept { return threads_; }
 

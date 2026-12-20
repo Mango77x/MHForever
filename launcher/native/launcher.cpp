@@ -399,6 +399,7 @@ Json default_settings() {
     s["wholeMapShadows"] = true;   // the scenery casts as well as the hunter and monsters
     s["shadowQuality"] = 0;        // 0 low, 1 medium, 2 high: the size of the shadow map
     s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
+    s["fpsCounter"] = false; // Freedom Unite: frames shown per second, in the top right corner
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
     s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
@@ -409,7 +410,13 @@ Json default_settings() {
     s["controlsHintSeen"] = false; // 4U: the kick and target camera notice was shown once; the game's Controls list them
     s["widescreen"] = false; // the 3D fills a window wider than the PSP's screen (the in-game menu changes it too)
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
+    s["fastTransitions"] = false; // the black and loading screens outside quests run without waiting
+    s["hallChat"] = false; // the players of an online hall write to each other (T key)
+    s["loadouts"] = false; // item sets and equipment set pages from an item box's menu (SELECT)
+    s["weaponTree"] = false; // the smithy's Create and Improve Weapon open a weapon tree
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
+    s["hallFelyneMeal"] = false; // Triangle at a hall table orders a Felyne Kitchen meal
+    s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment
     s["sharpnessGauge"] = false; // how much of the sharpness colour is left, shown on the blade
     s["smithyBrowse"] = false; // the smithy's lists scroll with the R (materials) or Info panel open
     s["smithyLayout"] = false; // and with Info open, Info on the left, the list and its materials on the right
@@ -1741,9 +1748,9 @@ void Launcher::import_game_controls() {
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
-                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "analogCamera",
+                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
-                                                                    "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "packMipmaps", "anisotropy",
+                                                                    "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
                                                                     "shadowDarkness", "widescreen", "screenLayout", "cornerSize",
                                                                     "renderScale", "integerScale", "screenFilter", "controlsHintSeen"};
@@ -2124,7 +2131,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "loadouts", "weaponTree", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -2919,7 +2926,14 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     } else if (s["trueWeaponValues"].as_bool()) {
         plan.args.push_back("--true-weapon-values");
     }
+    if (s["fastTransitions"].as_bool()) plan.args.push_back("--fast-transitions");
+    if (s["hallChat"].as_bool()) plan.args.push_back("--hall-chat");
+    if (s["loadouts"].as_bool()) plan.args.push_back("--loadouts");
+    if (s["weaponTree"].as_bool()) plan.args.push_back("--weapon-tree");
+    if (s["fpsCounter"].as_bool()) plan.args.push_back("--fps-counter");
     if (s["fastSupplyBox"].as_bool()) plan.args.push_back("--fast-supply-box");
+    if (s["hallChangeEquipment"].as_bool()) plan.args.push_back("--hall-change-equipment");
+    if (s["hallFelyneMeal"].as_bool()) plan.args.push_back("--hall-felyne-meal");
     if (s["sharpnessGauge"].as_bool()) plan.args.push_back("--sharpness-gauge");
     if (s["smithyBrowse"].as_bool()) {
         plan.args.push_back("--smithy-browse");
