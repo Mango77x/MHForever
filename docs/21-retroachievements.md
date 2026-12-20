@@ -154,7 +154,8 @@ the Home card and a launch can be checked in the real window.
 - The launcher's list is a card of badges with their names on hover; a full page with descriptions and rarity is not
   done.
 - Freedom and Portable 3rd: checked headless on Windows against the local server (each set's own copy hash, a test
-  achievement on the disc serial); not played with a real account, nor on Linux and Android.
+  achievement on the disc serial), and Portable 3rd's English patch played with a real account on Windows (an unlock and
+  its casual points, 2026-12-20). Not played on Linux and Android.
 - Notices under the Vulkan and software renderers.
 - Cards during a video: in a window run of Portable 3rd (2026-12-20) the opening video showed black and an unlock
   raised during it was never seen; past the video, in the menus, the cards show. Not looked into yet.
