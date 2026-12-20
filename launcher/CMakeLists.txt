@@ -332,12 +332,39 @@ endif()
 if(APPLE)
     target_sources(mhf_launcher PRIVATE native/platform_mac.mm)
     set_source_files_properties(native/platform_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    find_program(MHF_ICONUTIL iconutil REQUIRED)
+    set(_iconset "${CMAKE_CURRENT_BINARY_DIR}/MHForever.iconset")
+    set(_icns "${CMAKE_CURRENT_BINARY_DIR}/MHForever.icns")
+    set(_icon_files)
+    set(_icon_commands)
+    foreach(size 16 32 128 256 512)
+        set(png "${PROJECT_SOURCE_DIR}/assets/branding/icon-${size}.png")
+        list(APPEND _icon_files "${png}")
+        list(APPEND _icon_commands COMMAND ${CMAKE_COMMAND} -E copy "${png}" "${_iconset}/icon_${size}x${size}.png")
+        if(size LESS 512)
+            math(EXPR retina "${size} * 2")
+            set(png "${PROJECT_SOURCE_DIR}/assets/branding/icon-${retina}.png")
+            list(APPEND _icon_files "${png}")
+            list(APPEND _icon_commands COMMAND ${CMAKE_COMMAND} -E copy "${png}" "${_iconset}/icon_${size}x${size}@2x.png")
+        endif()
+    endforeach()
+    add_custom_command(
+        OUTPUT "${_icns}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_iconset}"
+        ${_icon_commands}
+        COMMAND "${MHF_ICONUTIL}" --convert icns --output "${_icns}" "${_iconset}"
+        DEPENDS ${_icon_files}
+        VERBATIM)
+    set_source_files_properties("${_icns}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(mhf_launcher PRIVATE "${_icns}")
     set_target_properties(mhf_launcher PROPERTIES
         OBJCXX_STANDARD 20
         OBJCXX_STANDARD_REQUIRED ON
         MACOSX_BUNDLE ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.macos-bundle"
         MACOSX_BUNDLE_GUI_IDENTIFIER "org.mhforever.launcher"
         MACOSX_BUNDLE_BUNDLE_NAME "MHForever"
+        MACOSX_BUNDLE_ICON_FILE "MHForever.icns"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
 endif()
