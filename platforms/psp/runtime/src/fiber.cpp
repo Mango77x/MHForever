@@ -1,3 +1,8 @@
+#if defined(__APPLE__) && !defined(_XOPEN_SOURCE)
+// Darwin's SDK exposes the POSIX context APIs only with X/Open declarations enabled.
+#define _XOPEN_SOURCE 700
+#endif
+
 #include "fiber.hpp"
 
 #include <cstdint>
