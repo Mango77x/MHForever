@@ -565,11 +565,13 @@ void on_model_slots_copy(Runtime &rt, Context &ctx) {
 
 // --hall-felyne-meal. Seated at a hall table (the seat's idle step), Triangle, which the seat leaves unused, opens the
 // Felyne Kitchen's own meal menu: the same meals for the chefs hired, the same price, paid in the menu. Ordering runs
-// what the kitchen runs after its eating scene (the rolls, the eaten flag, the effects and skills with their messages
-// in the log), without the scene, its music or its camera. game_sub.ovl, which holds the kitchen, is loaded in the hall.
+// what the kitchen runs around its eating scene (the rolls, which meal the two ingredients make, the effects and skills
+// with their messages in the log, the eaten flag), without the scene, its music or its camera. game_sub.ovl, which holds the
+// kitchen, is loaded in the hall.
 constexpr bool kHallMealMapped = region::mh_kitchen_ptr && region::mh_meal_menu_open && region::mh_meal_menu_update &&
                                  region::mh_meal_mode_set && region::mh_meal_clear && region::mh_meal_ordered &&
-                                 region::mh_meal_roll && region::mh_meal_roll_skills && region::mh_meal_apply &&
+                                 region::mh_meal_roll && region::mh_meal_roll_skills && region::mh_meal_start_skills &&
+                                 region::mh_meal_combine && region::mh_meal_apply && region::mh_meal_clear_skills &&
                                  region::mh_meal_set_eaten && region::mh_meal_eaten && region::mh_kitchen_chef_count;
 constexpr std::uint32_t kPadTriangle = 0x1000;
 struct HallMeal {
@@ -663,8 +665,11 @@ void on_hall_seat_update(Runtime &rt, Context &ctx) {
             meal_call(rt, ctx, *region::mh_meal_roll, kitchen);
             meal_call(rt, ctx, *region::mh_meal_ordered, kitchen);
             meal_call(rt, ctx, *region::mh_meal_roll_skills, kitchen);
-            meal_call(rt, ctx, *region::mh_meal_set_eaten);
+            meal_call(rt, ctx, *region::mh_meal_start_skills, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_combine, kitchen);
             meal_call(rt, ctx, *region::mh_meal_apply, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_clear_skills, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_set_eaten);
             std::fprintf(stderr, "[hall-meal] ordered\n");
         }
         g_hall_meal = {};
