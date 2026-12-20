@@ -44,6 +44,8 @@ fs::path user_data_dir() {
 #if defined(_WIN32)
     if (const auto appdata = env_path("APPDATA")) return *appdata / kAppName;
     if (const auto profile = env_path("USERPROFILE")) return *profile / "AppData" / "Roaming" / kAppName;
+#elif defined(__APPLE__)
+    if (const auto home = env_path("HOME")) return *home / "Library" / "Application Support" / kAppName;
 #else
     if (const auto xdg = env_path("XDG_DATA_HOME")) return *xdg / kAppName;
     if (const auto home = env_path("HOME")) return *home / ".local" / "share" / kAppName;

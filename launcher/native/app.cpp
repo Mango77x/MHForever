@@ -688,7 +688,7 @@ void on_mods(const char *id, const Json &args) {
 
 void on_pick_executable(const char *id, const Json &) {
     if (const auto file = platform::open_file(native_window(), "Locate the decrypted executable or the recompiled code (developer build)",
-                                              "Executables and libraries", {"*.BIN", "*.bin", "*.elf", "*.prx", "*.dll", "*.so"})) {
+                                              "Executables and libraries", {"*.BIN", "*.bin", "*.elf", "*.prx", "*.dll", "*.so", "*.dylib"})) {
         g_app.launcher->set_executable(*file);
     }
     reply(id, g_app.launcher->state());

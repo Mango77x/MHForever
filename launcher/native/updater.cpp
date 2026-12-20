@@ -110,6 +110,8 @@ std::string run(const fs::path &program, const std::vector<std::string> &args, c
 std::string archive_suffix() {
 #if defined(_WIN32)
     return "windows-x64.zip";
+#elif defined(__APPLE__)
+    return "macos-arm64.zip";
 #else
     return "linux-x64.tar.gz";
 #endif

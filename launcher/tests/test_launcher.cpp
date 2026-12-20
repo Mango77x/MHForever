@@ -1521,7 +1521,12 @@ int main(int argc, char **argv) {
         std::ofstream(base / "app" / program) << "eu program";
         const auto plan = l.plan_launch("mhfu");
         CHECK(plan.program == base / "app" / program);
-        CHECK(plan.cwd == base / "app" && plan.log == base / "app" / "game.log");
+        CHECK(plan.cwd == base / "app");
+#if defined(__APPLE__)
+        CHECK(plan.log == data / "game.log");
+#else
+        CHECK(plan.log == base / "app" / "game.log");
+#endif
         CHECK(plan.error.find("app folder") == std::string::npos); // what is still missing is the decrypted executable
         CHECK(platform::install_dir_of(base / "app") == base / "app"); // no launcher above: not a release's app folder
         std::ofstream(base / launcher) << "launcher";
@@ -2465,6 +2470,8 @@ int main(int argc, char **argv) {
         CHECK(l.disc_id_for("mh4u") == "CTR-P-BFGP");
 #if defined(_WIN32)
         const std::string program = "mhf_3ds_play.exe", library = "0004000000126100.dll";
+#elif defined(__APPLE__)
+        const std::string program = "mhf_3ds_play", library = "0004000000126100.dylib";
 #else
         const std::string program = "mhf_3ds_play", library = "0004000000126100.so";
 #endif
@@ -2671,6 +2678,8 @@ int main(int argc, char **argv) {
         const fs::path base = dir / "cartridge", data = base / "data", code = base / "code";
 #if defined(_WIN32)
         const std::string suffix = ".dll";
+#elif defined(__APPLE__)
+        const std::string suffix = ".dylib";
 #else
         const std::string suffix = ".so";
 #endif
@@ -2758,6 +2767,8 @@ int main(int argc, char **argv) {
         };
 #if defined(_WIN32)
         const std::string library = "0004000E00126100.dll";
+#elif defined(__APPLE__)
+        const std::string library = "0004000E00126100.dylib";
 #else
         const std::string library = "0004000E00126100.so";
 #endif
