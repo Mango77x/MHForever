@@ -53,7 +53,7 @@ export function RetroAchievementsSection({ state }: { state: State }) {
         </div>
         <div className="srow">
           <div className="slabel"><b>Achievements in games</b>
-            <span className="prose">Unlocks achievements while you play Freedom Unite (Europe). Off plays without signing in.</span>
+            <span className="prose">Unlocks achievements while you play Freedom, Freedom Unite and Portable 3rd, on the copies RetroAchievements lists. Off plays without signing in.</span>
           </div>
           <button className={'tog' + (ra.enabled ? ' on' : '')} role="switch" aria-checked={ra.enabled} aria-label="Achievements in games"
             onClick={() => void api.mhf_raSetEnabled(!ra.enabled)} />

@@ -31,6 +31,7 @@ casual mode with no approval. RetroAchievements does not endorse MHForever; neve
 | Frame | `sceDisplaySetFrameBuf` (`hle_display.cpp`) | `Runtime::run_frame_hook()` calls `rc_client_do_frame` once per presented frame, as PPSSPP does at each flip, so frame counts in the sets mean what their authors tested. |
 | Account | `core/achievements/account.*` | For the launcher: the sign-in (`login2`, the password once or the saved token) and a copy's achievements with the player's casual unlocks (`achievementsets`, `unlocks` with `h=0`). Same User-Agent as the games. |
 | Launcher | `launcher/native/launcher.cpp` (`ra_*`), `launcher/ui/src/RetroAchievements.tsx` | Settings > RetroAchievements signs in and out and turns achievements in games on or off; Home shows the chosen copy's achievements. |
+| Games | `games/mhfu`, `games/mhf1`, `games/mhp3` (`host/main.cpp`) | Each calls `start_achievements` before it runs the game, with `achievement_window_notices` (`platforms/psp/frontend/achievement_notices.hpp`: cards, chime, indicator) in a window or `achievement_log_notices` headless. |
 | Notices | `Frontend::post_notice`, `Frontend::set_indicator` | The top right corner, while the game has the input (OpenGL renderer only, as the friends' notices): cards with the badge, queued, and a small progress indicator under them. |
 
 ### What the player sees
@@ -61,15 +62,32 @@ Checked for Freedom Unite (EU), 2026-12-19: the set's 545 public code notes (RA 
 inside the executable's image (0x08804000-0x09D65480, mostly `.bss`) or the fixed overlay areas (0x09A5F200,
 0x09C19000, 0x09D1A180, 0x09D63000). None depends on where the HLE allocator puts heap blocks.
 
+Checked for Freedom (EU) and Portable 3rd, 2026-12-20, the same way:
+
+- **Freedom** (RA game 3591): 279 notes, all inside the executable's image (0x08804000-0x09AF9A80).
+- **Portable 3rd** (RA game 17976): 1,796 notes. The ones marked `{PSP}` (and the disc serial at 0x08966C5C) are inside
+  the executable's image (0x08804000-0x09E7DD80); the ones marked `{PS3}` (0x09F4FCAC and up) are the HD Ver.'s, which
+  has 64 MB and lays memory out differently. The set reads the serial to tell them apart.
+
 ### Disc hash
 
 MD5 of `PSP_GAME/PARAM.SFO` followed by `PSP_GAME/SYSDIR/EBOOT.BIN`, the files as they are on the disc (the encrypted
 executable). `achievements_disc_hash` reads them with our ISO reader, so it works with the same images the runtime plays.
 
-Hashes RetroAchievements links (checked 2026-12-19 with the public hash library): Freedom Unite only the European disc
-(`cfc5625956c606b5d0333033d28daffb`, ULES01213); Freedom only the European disc
-(`992f8ff9a1ef465d55c136454a9f2085`, ULES00318). The US Freedom Unite (PSN), Portable 2nd G and FUComplete are not
-linked: those copies get "No achievements for this copy".
+Hashes RetroAchievements links (checked 2026-12-19 with the public hash library, and against the copies on 2026-12-20):
+
+| Game | Copy | Hash | RA game |
+| --- | --- | --- | --- |
+| Freedom Unite | Europe, ULES01213 | `cfc5625956c606b5d0333033d28daffb` | 3732, with the Guild Master and Multiplayer subsets |
+| Freedom | Europe, ULES00318 | `992f8ff9a1ef465d55c136454a9f2085` | 3591 |
+| Portable 3rd | Japan, ULJM05800, and the same disc with the English patch | `8b9e9a82fe447607cf3c07d6852e21b1` | 17976, with the Multiplayer subset |
+
+The English patch changes only `USRDIR/DATA.BIN`, so the Japanese copy and the English one have the same hash, the one
+RetroAchievements calls "TMO v5". Other copies are not linked and get "No achievements for this copy": Freedom Unite
+US (PSN), Portable 2nd G and FUComplete, Freedom US and Japan and Freedom DX (its executable is patched), Freedom 2 (RA
+game 3730 has no achievements). Portable 3rd HD Ver. (`f169d84a13732812d75a1d02dea3341c`) is linked, but MHForever
+does not play the HD Ver. yet. RetroAchievements' other hashes for Freedom Unite (`e3ca28ba...`, `0818485f...`) are
+European copies it uses to open each subset on its own; the European disc already brings both.
 
 ### The launcher
 
@@ -82,7 +100,8 @@ linked: those copies get "No achievements for this copy".
 - **Launch**: when signed in and on, the launch plan adds `MHF_RA_USER` and `MHF_RA_TOKEN` to the program's
   environment (`LaunchPlan::env`): an environment block on Windows, the `envp` of the spawn on Linux, an Intent extra
   that `GameRun.prepare` sets with `Os.setenv` on Android. Off, the game plays without signing in.
-- **Home**: an Achievements card for the games that support them: unlocked of total, points, a bar, and the badges
+- **Home**: an Achievements card for the games that support them (Freedom, Freedom Unite and Portable 3rd, any copy;
+  the card says when RetroAchievements has no set for it): unlocked of total, points, a bar, and the badges
   (unlocked first, the locked ones in RetroAchievements' grey version). It is loaded again when a game session ends,
   with a token check that brings the account's points up to date. The disc hash is computed once per copy and kept as
   `raHash` in its record.
@@ -134,5 +153,8 @@ the Home card and a launch can be checked in the real window.
 
 - The launcher's list is a card of badges with their names on hover; a full page with descriptions and rarity is not
   done.
-- Freedom (EU) uses the same code; it needs its host to call `start_achievements` and a run on each platform.
+- Freedom and Portable 3rd: checked headless on Windows against the local server (each set's own copy hash, a test
+  achievement on the disc serial); not played with a real account, nor on Linux and Android.
 - Notices under the Vulkan and software renderers.
+- Cards during a video: in a window run of Portable 3rd (2026-12-20) the opening video showed black and an unlock
+  raised during it was never seen; past the video, in the menus, the cards show. Not looked into yet.

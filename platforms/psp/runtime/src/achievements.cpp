@@ -58,6 +58,14 @@ std::uint32_t achievements_read(Runtime &rt, std::uint32_t address, std::uint8_t
     return n;
 }
 
+std::function<void(achievements::Notice)> achievement_log_notices() {
+    return [](achievements::Notice n) {
+        using Kind = achievements::Notice::Kind;
+        if (n.kind == Kind::progress || n.kind == Kind::progress_done) return; // too frequent for the log
+        std::fprintf(stderr, "[achievements] %s | %s | %s\n", n.eyebrow.c_str(), n.title.c_str(), n.detail.c_str());
+    };
+}
+
 std::unique_ptr<achievements::Session> start_achievements(Runtime &rt, const std::filesystem::path &disc_image,
                                                           std::function<void(achievements::Notice)> notify) {
     achievements::Options o;

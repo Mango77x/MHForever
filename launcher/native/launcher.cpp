@@ -1430,9 +1430,13 @@ const mhf::achievements::HttpTransport &ra_http() {
     return http;
 }
 
-// The games whose programs sign in to RetroAchievements (docs/21-retroachievements.md). Which copies have a set is
-// RetroAchievements' to say, by the copy's hash.
-bool ra_supported(const CatalogEntry &e) { return std::string_view(e.game) == "mhfu"; }
+// The games whose programs sign in to RetroAchievements (docs/21-retroachievements.md): Freedom, Freedom Unite and
+// Portable 3rd, the PSP games RetroAchievements has sets for. Which copies have a set is RetroAchievements' to say, by
+// the copy's hash (a copy it does not list is told so on the card).
+bool ra_supported(const CatalogEntry &e) {
+    const std::string_view game = e.game;
+    return game == "mhfu" || game == "mhf1" || game == "mhp3";
+}
 
 // "sealed:<base64>" where the system can seal it for the user (Windows), else "plain:<token>".
 std::string seal_token(const std::string &token) {

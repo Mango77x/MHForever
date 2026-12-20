@@ -25,6 +25,9 @@ std::uint32_t achievements_read(Runtime &rt, std::uint32_t address, std::uint8_t
 // (MHF_RA_USER, MHF_RA_TOKEN; cleared once read, so nothing the game starts inherits them), MHF_RA_HOST names another
 // server for local checks. Installs the runtime's frame hook. Returns nothing (and does nothing) when the player is not
 // signed in or the image cannot be read. `notify` gets the notices from any thread.
+// Notices in the log only (headless runs, or a window that did not open): one line per card, no progress.
+std::function<void(achievements::Notice)> achievement_log_notices();
+
 std::unique_ptr<achievements::Session> start_achievements(Runtime &rt, const std::filesystem::path &disc_image,
                                                           std::function<void(achievements::Notice)> notify);
 
