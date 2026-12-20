@@ -552,17 +552,32 @@ void Kernel::service_from_thread() {
     preempt_if_needed();
 }
 
+void Kernel::run_vblank_handlers() {
+    for (const auto &[sub, h] : vblank_handlers) {
+        if (h.enabled && h.handler != 0) {
+            call_from_interrupt(h.handler, {static_cast<std::uint32_t>(sub), h.argument});
+        }
+    }
+}
+
+bool Kernel::wake_vblank_waiters() {
+    bool any = false;
+    for (auto &[uid, t] : threads_) {
+        if (t->state == ThreadState::Waiting && t->wait_type == WaitType::Vblank) {
+            wake(*t, 0);
+            any = true;
+        }
+    }
+    return any;
+}
+
 void Kernel::service_interrupts() {
     const std::uint64_t now = now_us();
     // Vblank: once per 59.94 Hz frame.
     const std::uint64_t vblank = now / 16683u;
     if (vblank != last_vblank_) {
         last_vblank_ = vblank;
-        for (const auto &[sub, h] : vblank_handlers) {
-            if (h.enabled && h.handler != 0) {
-                call_from_interrupt(h.handler, {static_cast<std::uint32_t>(sub), h.argument});
-            }
-        }
+        run_vblank_handlers();
     }
     // Virtual timers.
     for (auto &[uid, t] : vtimers) {
@@ -628,6 +643,7 @@ int Kernel::run_scheduler() {
         wake_timeouts();
         Thread *next = pick_ready();
         if (next == nullptr) {
+            if (idle_poll && idle_poll()) continue;
             std::uint64_t earliest = next_interrupt_time();
             bool any_alive = false;
             for (const auto &[uid, t] : threads_) {

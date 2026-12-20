@@ -127,6 +127,12 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
                               "mh_pad_input", "mh_draw_done"}) {
         MHF_CHECK(entries.contains(table) && entries.at(table).has_value());
     }
+    // --fast-transitions: its four addresses come together (mapped for Europe only).
+    std::size_t transition_entries = 0;
+    for (const char *name : {"mh_frame_started", "mh_frame_vblanks", "mh_fade_task", "mh_file_system"}) {
+        if (entries.contains(name) && entries.at(name).has_value()) ++transition_entries;
+    }
+    MHF_CHECK(transition_entries == 0 || transition_entries == 4);
     MHF_CHECK(entries.contains("mh_smithy_create_info_setup") && entries.at("mh_smithy_create_info_setup").has_value());
     MHF_CHECK(entries.contains("mh_smithy_improve_info_setup") && entries.at("mh_smithy_improve_info_setup").has_value());
 }

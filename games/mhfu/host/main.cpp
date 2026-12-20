@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
@@ -60,6 +60,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <chrono>
 #include <optional>
 #include <span>
 #include <string>
@@ -302,6 +303,10 @@ constexpr std::uint8_t kFastSupplyBoxFrames = 2;          // what is left of it:
 std::atomic<bool> g_fast_supply_box{false}; // the in-game menu turns it on and off while playing
 std::atomic<bool> g_sharpness_gauge{false}; // --sharpness-gauge; the in-game menu turns it on and off while playing
 
+bool village_overlay_at(const Runtime &rt, std::uint32_t address);
+bool quest_overlay_at(const Runtime &rt, std::uint32_t address);
+bool training_overlay_at(const Runtime &rt, std::uint32_t address);
+
 // The game's wait for its draw-done flag (region map mh_draw_wait): it reads the flag in a loop until an interrupt (a
 // finished display list) sets it, which kept a core busy for as long as the drawing took and slowed busy scenes on
 // machines with few cores, the projected shadows most. Hooked at its start: the host sleeps until an interrupt may be
@@ -315,6 +320,141 @@ void on_draw_wait([[maybe_unused]] Runtime &rt, Context &) {
             mhf::psp::abi::service_interrupts(rt);
         }
     }
+}
+
+// --fast-transitions. Going from one place to another (village, house, farm, kitchen, offline hall, Training School), or
+// between a solo quest's zones, takes the game tens of frames on a black or "Now Loading" screen, one step of the loading a frame, at 30 frames a second; the files themselves
+// are read at once. While such a screen hides everything, the frames follow each other without waiting: their number, so
+// everything the game counts in frames, stays the same. The sound threads keep their own clock.
+// The game's vblank handler starts a frame on every second vblank, and only when the main thread asked for one (the
+// frame flag is 0). When every thread waits and it has, the handler is run at once as that second vblank.
+std::atomic<bool> g_fast_transitions{false}; // the in-game menu turns it on and off while playing
+constexpr bool kFastTransitionsMapped = region::mh_frame_started && region::mh_frame_vblanks && region::mh_fade_task &&
+                                        region::mh_file_system;
+constexpr std::uint32_t kTaskOverlayCode = 0x09A5F400;  // in the code of whichever is loaded: the village, a quest, the Training School
+constexpr std::uint32_t kFadeState = 0x1C;         // FadeTask: u32, 3 = the screen is held covered
+constexpr std::uint32_t kFadeHeld = 3;
+constexpr std::uint32_t kFadeColour = 0x2C;        // FadeTask: u8 r, g, b, alpha
+constexpr std::uint32_t kLoadingScreenOn = 0x2930C; // FileSys: u8, the "Now Loading" screen is drawn
+constexpr unsigned kFastTransitionFrames = 150;    // at most for one screen (5 s of the game's time): never run away
+// Some loadings (the kitchen, the farm, the hall) first wait for the music to stop, about half a second on the sound
+// threads' own clock. Frames that follow each other at once used up the whole allowance there, and the loading itself
+// then went at 30 a second: in the village the frames keep a few milliseconds apart, with room for that wait.
+constexpr unsigned kFastVillageFrames = 600;
+constexpr unsigned kFastVillageAtOnce = 40; // the house's doors take 34: they never wait for the music
+constexpr std::uint64_t kFastVillageFrameUs = 3000;
+
+// The screen shows nothing of the game: black, or "Now Loading".
+bool transition_screen(const psprecomp::GuestMemory &memory) {
+    if constexpr (kFastTransitionsMapped) {
+        const std::uint32_t files = memory.load32(*region::mh_file_system);
+        if (files != 0 && memory.contains(files + kLoadingScreenOn) && memory.load8(files + kLoadingScreenOn) != 0) return true;
+        const std::uint32_t fade = memory.load32(*region::mh_fade_task);
+        return fade != 0 && memory.contains(fade + kFadeColour + 3) && memory.load32(fade + kFadeState) == kFadeHeld &&
+               memory.load32(fade + kFadeColour) == 0xFF000000u;
+    }
+    return false;
+}
+
+// The fades to black (FadeTask state 2) and back (1) take 16 frames each, all of the wait of "Select destination" in the
+// village. The hunter already answers the stick behind them, so the game must keep its speed: the fade's own step count
+// moves on instead, and it ends in a quarter of the frames. The last step is left to the game, which ends the fade.
+constexpr std::uint32_t kFadeFrames = 0x24; // FadeTask: u16, how many frames the fade takes
+constexpr std::uint32_t kFadeStep = 0x26;   // FadeTask: u16, the frames done
+constexpr std::uint16_t kFadeStepsSkipped = 3;
+void shorten_black_fade(psprecomp::GuestMemory &memory) {
+    if constexpr (kFastTransitionsMapped) {
+        static std::uint32_t seen_state = 0;
+        static std::uint16_t seen_step = 0;
+        const std::uint32_t fade = memory.load32(*region::mh_fade_task);
+        if (fade == 0 || !memory.contains(fade + kFadeColour + 3)) return;
+        const std::uint32_t state = memory.load32(fade + kFadeState);
+        if ((state != 1 && state != 2) || (memory.load32(fade + kFadeColour) & 0x00FFFFFFu) != 0) {
+            seen_state = 0;
+            return;
+        }
+        const std::uint16_t frames = memory.load16(fade + kFadeFrames), step = memory.load16(fade + kFadeStep);
+        if (state == seen_state && step == seen_step) return; // the same frame: the scheduler polls many times in one
+        seen_state = state;
+        seen_step = step;
+        if (frames < 2 || step == 0 || step + 1 >= frames) return;
+        seen_step = static_cast<std::uint16_t>(std::min<unsigned>(step + kFadeStepsSkipped, frames - 1u));
+        memory.store16(fade + kFadeStep, seen_step);
+    }
+}
+
+// How long each covered screen lasted, in real time, for game.log: "[transition] quest 0.42 s, 38 frames hurried".
+void log_transition(Runtime &rt, bool covered, const char *place, bool online, unsigned hurried) {
+    using Clock = std::chrono::steady_clock;
+    static std::optional<Clock::time_point> since;
+    static const char *where = "";
+    static bool with_others = false;
+    static unsigned hurried_frames = 0;
+    if (covered) {
+        if (!since) {
+            since = Clock::now();
+            hurried_frames = 0;
+        }
+        where = place;
+        with_others = online;
+        hurried_frames = std::max(hurried_frames, hurried);
+    } else if (since) {
+        const double seconds = std::chrono::duration<double>(Clock::now() - *since).count();
+        since.reset();
+        std::fprintf(stderr, "[transition] t=%.2f s, %s%s: covered %.2f s, %u frames hurried (option %s)\n",
+                     static_cast<double>(rt.now_us()) / 1e6, where, with_others ? " online" : "", seconds, hurried_frames,
+                     g_fast_transitions.load() ? "on" : "off");
+    }
+}
+
+// The scheduler's idle poll: every thread waits.
+bool hurry_transition([[maybe_unused]] Runtime &rt) {
+    if constexpr (kFastTransitionsMapped) {
+        static unsigned frames = 0;
+        psprecomp::GuestMemory &memory = rt.memory();
+        if (static const bool trace = std::getenv("MHF_TRANSITION_TRACE") != nullptr; trace) { // research: the fade's state
+            static std::array<std::uint32_t, 8> last{};
+            const std::uint32_t fade = memory.load32(*region::mh_fade_task), files = memory.load32(*region::mh_file_system);
+            std::array<std::uint32_t, 8> now{};
+            if (fade != 0 && memory.contains(fade + 0x40)) for (std::uint32_t i = 0; i < 6; ++i) now[i] = memory.load32(fade + 0x18 + 4 * i);
+            if (files != 0 && memory.contains(files + kLoadingScreenOn)) now[6] = memory.load8(files + kLoadingScreenOn);
+            if (now != last) {
+                last = now;
+                std::fprintf(stderr, "[fade] t=%.3f +18 %08X %08X %08X %08X %08X %08X loading %u\n",
+                             static_cast<double>(rt.now_us()) / 1e6, now[0], now[1], now[2], now[3], now[4], now[5], now[6]);
+            }
+        }
+        const bool covered = transition_screen(memory);
+        const bool village = village_overlay_at(rt, kTaskOverlayCode) ||
+                             training_overlay_at(rt, kTaskOverlayCode);
+        if (!covered) {
+            if (village && g_fast_transitions.load() && !rt.adhoc_in_hall()) shorten_black_fade(memory);
+            log_transition(rt, false, "", false, 0);
+            frames = 0;
+            return false;
+        }
+        const bool quest = !village && quest_overlay_at(rt, kTaskOverlayCode);
+        const bool online = rt.adhoc_in_hall();
+        log_transition(rt, true, village ? "village" : quest ? "quest" : "other", online, frames);
+        if (!g_fast_transitions.load()) return false;
+        // Other players see this one's frames: never with them.
+        if ((!village && !quest) || online) {
+            frames = 0;
+            return false;
+        }
+        if (frames >= (quest ? kFastTransitionFrames : kFastVillageFrames)) return false;
+        // Each frame also waits for a vblank of its own, after its drawing.
+        if (memory.load8(*region::mh_frame_started) != 0) return rt.wake_vblank_waiters();
+        static std::uint64_t last_frame = 0;
+        const std::uint64_t now = rt.now_us();
+        if (!quest && frames >= kFastVillageAtOnce && now - last_frame < kFastVillageFrameUs) return false;
+        last_frame = now;
+        ++frames;
+        memory.store32(*region::mh_frame_vblanks, 1);
+        rt.run_vblank_handlers();
+        return memory.load8(*region::mh_frame_started) != 0;
+    }
+    return false;
 }
 
 void on_supply_box_update(Runtime &rt, Context &ctx) {
@@ -350,6 +490,18 @@ SmithyInfoState g_smithy_create_info, g_smithy_improve_info;
 bool village_overlay_at(const Runtime &rt, std::uint32_t address) {
     const mhf::psp::Program *overlay = rt.active_overlay_at(address);
     return overlay != nullptr && std::string_view(overlay->name).ends_with("_ovl_lobby_task");
+}
+
+// The same for a quest's overlay, which takes the village's place in memory.
+bool quest_overlay_at(const Runtime &rt, std::uint32_t address) {
+    const mhf::psp::Program *overlay = rt.active_overlay_at(address);
+    return overlay != nullptr && std::string_view(overlay->name).ends_with("_ovl_game_task");
+}
+
+// The same for the Training School's menu.
+bool training_overlay_at(const Runtime &rt, std::uint32_t address) {
+    const mhf::psp::Program *overlay = rt.active_overlay_at(address);
+    return overlay != nullptr && std::string_view(overlay->name).ends_with("_ovl_arcade_task");
 }
 
 // When Info is open and the cursor has moved since the panel was built, build it again with the game's own function
@@ -1133,6 +1285,7 @@ int main(int argc, char **argv) {
     bool projected_shadows = false, whole_map_shadows = true;
     int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
+    bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
     bool smithy_browse = false; // --smithy-browse: the smithy's lists scroll with the R or Info panel open
     bool smithy_layout = false; // --smithy-layout: with Info open, Info on the left and the list with materials on the right
@@ -1182,6 +1335,7 @@ int main(int argc, char **argv) {
         else if (a == "--shadow-quality" && i + 1 < argc) shadow_quality = std::clamp(std::stoi(argv[++i]), 0, 2);
         else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
+        else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
         else if (a == "--smithy-browse") smithy_browse = true; // enhancement, off by default
         else if (a == "--smithy-layout") smithy_layout = true; // enhancement, off by default; needs --smithy-browse
@@ -1275,6 +1429,8 @@ int main(int argc, char **argv) {
         }
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
+        g_fast_transitions = fast_transitions;
+        if (kFastTransitionsMapped) runtime.kernel_idle_poll([rt = &runtime] { return hurry_transition(*rt); });
         g_fast_supply_box = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
         g_gathering.language = language_pick ? options.system_language
@@ -1480,6 +1636,12 @@ int main(int argc, char **argv) {
                 frontend.add_game_option({"sharpnessGauge", "Sharpness gauge",
                                           "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
                                           g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; }});
+            }
+            if (kFastTransitionsMapped) {
+                frontend.add_game_option({"fastTransitions", "Fast transitions",
+                                          "Shortens the black and loading screens in the village, the farm, the offline hall and solo quests.",
+                                          false, g_fast_transitions ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { g_fast_transitions = v != 0; }});
             }
             frontend.add_game_option({"fastSupplyBox", "Fast supply box",
                                       "Shortens the delay between items taken from the supply box.",
