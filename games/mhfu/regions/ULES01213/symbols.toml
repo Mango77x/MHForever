@@ -33,6 +33,9 @@ mh_smithy_panel_draw          = 0x09A83BD8 # (List*): the panel the list shows (
 mh_smithy_model_update        = 0x09AB70C8 # (Model*): the smithy's weapon model; the left stick turns it
 
 [data]
+# Quest camera and return site of the specific combat call in game_sub.ovl.
+mh_damage_camera     = 0x09998D30
+mh_damage_hit_return = 0x09C44DA8
 # Original icon atlases in DATA.BIN: first Western language has the same icon layout as the other languages.
 mh_gathering_hud_file = 30 # HUD atlas is image 1
 mh_gathering_items_file = 5355 # item atlas is image 0
@@ -295,6 +298,10 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # move (and paging) while the R panel is open (a test of flag 0x20; immediate 0 never finds it set) and while
 # Info is open (a branch on the Info level, never taken).
 [patches]
+# Observe the flag check at entry (filter by the caller above) and HP immediately before the store.
+# Both call patches preserve the game instruction, even when the option is disabled.
+mh_damage_contact = "game_task.ovl 0x09B67628 call"
+mh_damage_write   = "game_task.ovl 0x09AC79D4 call"
 mh_gathering_prompt_update = "executable 0x08845CE4 call"
 # Hold to gather (found 2026-12-07 with PPSSPP's debugger): the game has just read the pad and worked out mh_pad_pressed,
 # and nothing has read it yet this frame.

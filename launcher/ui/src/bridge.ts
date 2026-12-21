@@ -106,6 +106,12 @@ export interface Settings {
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out
   hallFelyneMeal?: boolean; // Triangle at a hall table opens the Felyne Kitchen's meals
   hallChangeEquipment?: boolean; // the hall's Small Item Box offers Change Equipment, and the others see the change
+  damageNumbers?: boolean; // floating quest HUD for Freedom Unite
+  damageOnlyMine?: boolean;
+  damageStyle?: number;
+  damageSize?: number;
+  damageDuration?: number;
+  damageSpread?: number;
   sharpnessGauge?: boolean; // how much of the sharpness colour is left, shown on the blade
   smithyBrowse?: boolean; // the smithy's lists scroll with the R (materials) or Info panel open
   smithyLayout?: boolean; // and with Info open, Info on the left, the list and its materials on the right

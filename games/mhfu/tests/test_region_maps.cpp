@@ -94,12 +94,31 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     // makes its culling planes, in every release.
     // Hold to gather: the call patch after the game reads the pad, and the word it then changes, come together (not
     // mapped for every release: then neither).
+    // Patches must be inside the named overlay's code. Several unrelated
+    // overlays can occupy these addresses, and the two regions load separately.
+    const auto overlays = mhf::psp::recomp::toml::parse_file(map_path.parent_path() / "overlays.toml");
+    const auto in_overlay = [&](const char *name, std::uint32_t address) {
+        for (const auto &row : overlays.table_arrays.at("overlay")) {
+            if (row.at("name") != name) continue;
+            const auto base = mhf::psp::recomp::toml::to_integer(row.at("load_address")) + 64u; // MWo3 header
+            const auto size = mhf::psp::recomp::toml::to_integer(row.at("text_size"));
+            return address % 4 == 0 && base <= address && address < base + size;
+        }
+        return false;
+    };
+    std::set<std::string> damage_patches;
+    std::set<std::uint32_t> damage_addresses;
     bool pad_updated = false, key_quest_title = false;
     std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches, hall_patches, box_patches, tree_patches, return_patches;
     for (const auto &p : mhf::psp::recomp::region_patches(map_path)) {
         if (p.patch.name.starts_with("mh_smithy_")) {
             MHF_CHECK(p.module == "lobby_task.ovl");
             smithy_patches.insert(p.patch.name);
+        } else if (p.patch.name.starts_with("mh_damage_")) {
+            MHF_CHECK(p.module == "game_task.ovl" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
+            MHF_CHECK(in_overlay("game_task.ovl", p.address));
+            MHF_CHECK(damage_addresses.insert(p.address).second);
+            damage_patches.insert(p.patch.name);
         } else if (p.patch.name == "mh_pad_updated") {
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             pad_updated = true;
@@ -147,6 +166,11 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     for (const auto &[name, value] : entries)
         if (name.starts_with("mh_weapon_tree_") && value.has_value()) ++tree_entries;
     MHF_CHECK(tree_entries == (tree_patches.empty() ? 0 : 36));
+    MHF_CHECK(damage_patches == std::set<std::string>({"mh_damage_contact", "mh_damage_write"}));
+    for (const char *name : {"mh_damage_camera", "mh_damage_hit_return"})
+        MHF_CHECK(entries.contains(name) && entries.at(name).value_or(0) != 0);
+    if (entries.contains("mh_damage_hit_return"))
+        MHF_CHECK(in_overlay("game_sub.ovl", entries.at("mh_damage_hit_return").value_or(0) - 8u));
     MHF_CHECK(entries.contains("mh_pad_pressed"));
     MHF_CHECK(pad_updated == (entries.contains("mh_pad_pressed") && entries.at("mh_pad_pressed").has_value()));
     MHF_CHECK(smithy_patches.size() == 9);

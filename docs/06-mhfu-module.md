@@ -369,6 +369,41 @@ with the user's save); host code in `games/mhfu/host/loadouts.cpp`, the logic wi
 - Mapped in every release (2026-12-19). The screen was checked in the game on EU, US and FUComplete: an item
   set saved, named and loaded, and the pages changed there and back; on US and FUComplete with a registered equipment set.
 
+### Damage numbers
+
+The Game tab's **Damage numbers** switch is off by default. In a quest the host shows how much HP a monster
+actually lost. A lethal hit is capped at the HP remaining. **Only my damage** keeps losses attributed entirely to the
+local hunter. It can hide a real player hit when several attackers contributed or the source is unknown.
+
+All four releases use the same implementation in `games/mhfu/host/damage/`. Each map supplies the camera,
+the return address of the relevant call in `game_sub.ovl` and two call patches in `game_task.ovl`.
+Run the module's prepare step for the correct release after
+adding them, even if a generated game already exists. `mh_damage_contact` samples the hit zone, affinity flags,
+attacker and part totals only for the mapped return site in the active `game_sub` overlay. `mh_damage_write` observes
+the health store before it executes. Neither callback writes game state. The host matches contacts to the same
+target and starting HP within 250 ms, checking part totals and quest scaling before accepting the attribution.
+Without a match it can still show a plain HP loss when the filter is off. Mixed critical signs or hit zones lose
+their respective marker. A hit zone of at least 0.45 selects the weak-point colour independently of the critical roll.
+The damage amount alone never sets either indicator.
+
+Classic is the default style. It draws low-resolution digits with yellow weak points and lines for criticals.
+Modern uses orange for weak points and stars for criticals. Both styles place positive markers above and negative markers below,
+share a motion curve and use the existing quest HUD. `mhfu_damage_<disc>` tests synthetic contacts, ownership, visibility,
+animation and rendering with the bundled font. `mhfu_region_maps` checks that the call patches and
+return sites are inside the expected overlays on all four discs.
+
+The US hook sites use Pokee's contact observation and the HP write identified by pggkun. EU uses the same
+relative locations within its two quest overlays. The Japanese and FUComplete maps use their shared layout.
+The camera locations follow the main camera in the widescreen implementation and the per-release game data
+layout. To verify a release on hardware, check that hits follow the camera, coloured indicators and ownership
+are preserved on scaled quests and a change of area clears pending hits. Synthetic tests cannot confirm these
+addresses in a running quest.
+
+Research references include [Pokee](https://github.com/LocalBBQ/Pokee-MHFU_Recomp) for attacker attribution,
+[tclamb's 2nd G research](https://github.com/tclamb/mhp2g-decomp) for overlay and player locations and
+[pggkun's PSP display](https://github.com/pggkun/mhfu_damage_numbers) for critical flags. See
+[the visual references](../THIRD_PARTY.md#damage-display-references) for timing and size progression.
+
 ## 10. Specific risks
 
 - System fonts: FU imports `sceLibFont` → free replacement fonts with compatible metrics (no PGF).

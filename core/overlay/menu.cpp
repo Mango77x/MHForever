@@ -1066,7 +1066,17 @@ bool MenuRenderer::render_song_panel(const SongPanel &panel, float at_x, float a
             y += kSongRow;
         }
     }
-    for (const auto &sprite : panel.hint_sprites) {
+    const auto &sprites = panel.hint_sprites;
+    for (std::size_t i = 0; i < sprites.size(); ++i) {
+        const auto &sprite = sprites[i];
+        if (sprite.group.draw && sprite.group.count > 0 &&
+            static_cast<std::size_t>(sprite.group.count) <= sprites.size() - i) {
+            const int drawn = sprite.group.draw(d, sprites, i, width, height, (canvas_w - 480.f) * .5f);
+            if (drawn > 0 && drawn <= sprite.group.count) {
+                i += static_cast<std::size_t>(drawn - 1);
+                continue;
+            }
+        }
         if (sprite.source_size <= 0 || sprite.source_size > 1024 || !sprite.pixels ||
             sprite.pixels->size() != static_cast<std::size_t>(sprite.source_size) * sprite.source_size) continue;
         d.image(sprite.x + (canvas_w - 480.0f) * 0.5f, sprite.y, sprite.size,

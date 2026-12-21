@@ -62,8 +62,9 @@ function Volume({ id, label, value, onCommit }: { id: string; label: string; val
 
 const weaponTrees = ['Off', 'Discovered only', 'Show all']; // the setting is the place in this list
 
-// A setting in percent between `min` and `max`, in steps of `step`, with its help line.
-function PercentSlider({ id, label, help, min, max, step, value, onCommit }: {
+// A numeric setting with its unit and help line.
+function NumericSlider({ id, label, help, min, max, step, value, onCommit, unit = '%' }: {
+  unit?: string;
   id: string; label: string; help: string; min: number; max: number; step: number; value: number; onCommit: (v: number) => void;
 }) {
   const [v, setV] = useState(value);
@@ -83,7 +84,7 @@ function PercentSlider({ id, label, help, min, max, step, value, onCommit }: {
           style={{ ['--v' as string]: `${((v - min) / (max - min)) * 100}%` }}
           onChange={(e) => { const n = Number(e.target.value); setV(n); onCommit(n); }}
         />
-        <output htmlFor={id} style={{ width: 52 }}>{v}%</output>
+        <output htmlFor={id} style={{ width: unit === '%' ? 52 : 82 }}>{v}{unit}</output>
       </div>
     </div>
   );
@@ -735,6 +736,9 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
   );
 }
 
+// The saved value is independent of a style's position in the menu.
+const damageStyles = [{ name: 'Classic', value: 1 }, { name: 'Modern', value: 0 }] as const;
+
 export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, onLocateExecutable, onState, say, onBack }: Omit<Props, 'onPseudonym' | 'onCopyCode' | 'onGameArt' | 'padMode'> & {
   onState: (s: State) => void;
   say: (text: string) => void;
@@ -743,6 +747,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
   const fucomplete = game?.discId === 'ULJM05500-FUC'; // FUComplete's own options apply
+  const damageStyleIndex = Math.max(0, damageStyles.findIndex((style) => style.value === s.damageStyle));
   // Freedom Unite's own enhancements (widescreen, HUD scale, the Game section); Freedom 2 has its widescreen. Frame
   // interpolation is the frontend's and works for every game.
   const enhanced = !game || game.id === 'mhfu';
@@ -790,7 +795,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               ))}
             </div>
           </div>
-          <PercentSlider id="corner-size" label="Small screen size" help="The small screen and the map and target panels during quests." min={50} max={150} step={10}
+          <NumericSlider id="corner-size" label="Small screen size" help="The small screen and the map and target panels during quests." min={50} max={150} step={10}
             value={s.cornerSize ?? 100} onCommit={(v) => onChange({ cornerSize: v })} />
           <div className="srow">
             <div className="slabel"><b>Integer scaling</b><span>Shows the screens at whole multiples of the 3DS's size, so fullscreen is pixel for pixel.</span></div>
@@ -945,6 +950,31 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
           <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
         </div>
+        {game?.id === 'mhfu' && <>
+          <div className="srow">
+            <div className="slabel"><b>Damage numbers</b><span>Show HP lost per hit during quests.</span></div>
+            <Toggle on={s.damageNumbers ?? false} onToggle={() => onChange({ damageNumbers: !s.damageNumbers })} label="Damage numbers" />
+          </div>
+          {s.damageNumbers && <>
+            <div className="srow">
+              <div className="slabel"><b>Only my damage</b><span>Hide Felyne hits, other hunters' hits and hits with no confirmed source.</span></div>
+              <Toggle on={s.damageOnlyMine ?? false} onToggle={() => onChange({ damageOnlyMine: !s.damageOnlyMine })} label="Only my damage" />
+            </div>
+            <div className="srow">
+              <div className="slabel"><b>Number style</b></div>
+              <div className="seg wide" role="radiogroup" aria-label="Number style" style={{ '--n': damageStyles.length } as CSSProperties}>
+                <span className="pill" style={{ transform: `translateX(${damageStyleIndex * 100}%)` }} />
+                {damageStyles.map(({ name, value }, i) => (
+                  <button key={name} className={damageStyleIndex === i ? 'on' : ''} role="radio" aria-checked={damageStyleIndex === i}
+                    onClick={() => onChange({ damageStyle: value })}>{name}</button>
+                ))}
+              </div>
+            </div>
+            <NumericSlider id="damage-size" label="Number size" help="Scale both styles." min={30} max={300} step={5} value={s.damageSize ?? 100} onCommit={(v) => onChange({ damageSize: v })} />
+            <NumericSlider id="damage-duration" label="Duration" help="How long each hit stays visible." unit=" ms" min={400} max={2000} step={100} value={s.damageDuration ?? 900} onCommit={(v) => onChange({ damageDuration: v })} />
+            <NumericSlider id="damage-spread" label="Spread" help="Separate nearby hits. At 0 they can overlap." min={0} max={200} step={10} value={s.damageSpread ?? 80} onCommit={(v) => onChange({ damageSpread: v })} />
+          </>}
+        </>}
         <div className="srow">
           <div className="slabel"><b>Smithy: browse with panels open</b><span>Keeps the smithy list scrollable while the materials or Info panel is open.</span></div>
           <Toggle on={s.smithyBrowse ?? false} onToggle={() => onChange({ smithyBrowse: !(s.smithyBrowse ?? false) })} label="Smithy: browse with panels open" />
@@ -961,14 +991,14 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         </div>
         {s.analogCamera && (
           <>
-            <PercentSlider id="camera-turn-speed" label="Analog camera turn speed" help="Turn speed at full stick deflection. 100% matches the D-pad." min={50} max={200} step={10} value={s.analogCameraTurnSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTurnSpeed: v })} />
-            <PercentSlider id="camera-tilt-speed" label="Analog camera tilt speed" help="Tilt speed at full stick deflection." min={50} max={200} step={10} value={s.analogCameraTiltSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTiltSpeed: v })} />
+            <NumericSlider id="camera-turn-speed" label="Analog camera turn speed" help="Turn speed at full stick deflection. 100% matches the D-pad." min={50} max={200} step={10} value={s.analogCameraTurnSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTurnSpeed: v })} />
+            <NumericSlider id="camera-tilt-speed" label="Analog camera tilt speed" help="Tilt speed at full stick deflection." min={50} max={200} step={10} value={s.analogCameraTiltSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTiltSpeed: v })} />
             <div className="srow">
               <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android ? 'Drag on the right side of the screen to turn the camera and to aim the bow and bowguns.' : 'The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.'}</span></div>
               <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
             </div>
             {s.mouseCamera && (
-              <PercentSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
+              <NumericSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
             )}
           </>
         )}

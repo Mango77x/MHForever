@@ -1406,17 +1406,23 @@ int main(int argc, char **argv) {
         Json change;
         change["scale"] = 2;
         change["musicVolume"] = 30;
+        change["damageNumbers"] = true;
+        change["damageStyle"] = 0; // Modern
         change["copyImage"] = true; // the launcher's own setting, shared by every copy
         two.set_settings(change);
         CHECK(two.state()["settings"]["scale"].as_number() == 2);
         CHECK(two.select_game("ULES01213"));
         CHECK(two.state()["settings"]["scale"].as_number() == eu_scale);
         CHECK(two.state()["settings"]["musicVolume"].as_number() == 100);
+        CHECK(!two.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(two.state()["settings"]["damageStyle"].as_number() == 1); // Classic
         CHECK(two.state()["settings"]["copyImage"].as_bool());
         CHECK(two.select_game("ULUS10391"));
         CHECK(two.state()["settings"]["scale"].as_number() == 2 && two.state()["settings"]["musicVolume"].as_number() == 30);
         Launcher again(base, data); // survives a restart
         CHECK(again.state()["selectedDisc"].as_string() == "ULUS10391");
+        CHECK(again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(again.state()["settings"]["damageStyle"].as_number() == 0);
         again.remove_game("ULUS10391"); // one copy only: the other region stays
         CHECK(again.state()["games"].as_array().size() == 1 && again.state()["selectedDisc"].as_string() == "ULES01213");
     }
@@ -1527,6 +1533,36 @@ int main(int argc, char **argv) {
             std::ofstream(fuc::save_folder(stick) / "CONFIG.BIN", std::ios::binary) << std::string(64, '\0');
         }
         Launcher l(base, data);
+        // The game menu and launcher must agree on all four editions.
+        CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(l.state()["settings"]["damageStyle"].as_number() == 1);
+        const auto initial = l.plan_launch("mhfu");
+        const auto style = std::find(initial.args.begin(), initial.args.end(), "--damage-style");
+        CHECK(style != initial.args.end() && style + 1 != initial.args.end() && *(style + 1) == "1");
+        CHECK(std::find(initial.args.begin(), initial.args.end(), "--damage-numbers") == initial.args.end());
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\n"
+            "option.damageStyle=0\noption.damageSize=79\noption.damageDuration=9999\noption.damageSpread=-10\n";
+        l.import_game_controls();
+        {
+            Launcher restored(base, data);
+            const auto damage = restored.plan_launch("mhfu");
+            CHECK(damage.error.empty());
+            const auto &args = damage.args;
+            CHECK(std::find(args.begin(), args.end(), "--damage-numbers") != args.end());
+            CHECK(std::find(args.begin(), args.end(), "--damage-only-mine") != args.end());
+            const auto check_number = [&](const char *key, const char *value) {
+                const auto it = std::find(args.begin(), args.end(), key);
+                CHECK(it != args.end() && it + 1 != args.end() && *(it + 1) == value);
+            };
+            check_number("--damage-style", "0");
+            check_number("--damage-size", "80");
+            check_number("--damage-duration", "2000");
+            check_number("--damage-spread", "0");
+        }
+        std::ofstream(l.controls_file()) << "option.damageNumbers=false\noption.damageStyle=1\n";
+        l.import_game_controls();
+        CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(l.state()["settings"]["damageStyle"].as_number() == 1);
         for (bool enabled : {false, true, false}) {
             Json gathering;
             gathering["gatheringAssistance"] = enabled;
@@ -1588,7 +1624,11 @@ int main(int argc, char **argv) {
         std::ofstream(data / "launcher.json") << "{\"games\":[{\"discId\":\"" << disc << "\",\"isoPath\":\""
                                               << image.generic_string() << "\"}]}";
         Launcher l(base, data);
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageStyle=1\n";
+        l.import_game_controls();
+        CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
         const auto plan = l.plan_launch("mhp3");
+        for (const auto &arg : plan.args) CHECK(!arg.starts_with("--damage-"));
         CHECK(plan.error.empty());
         const auto stick = std::find(plan.args.begin(), plan.args.end(), "--memstick");
         CHECK(stick != plan.args.end() && stick + 1 != plan.args.end() && fs::path(*(stick + 1)).filename() == "ULJM05800");

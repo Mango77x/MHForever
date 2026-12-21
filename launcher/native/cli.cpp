@@ -24,10 +24,12 @@ namespace {
 #endif
 
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
-constexpr const char *kBoolSettings[] = {"fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
+constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine",
+                                         "fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
                                          "smithyBrowse", "smithyLayout", "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork"};
-constexpr const char *kNumberSettings[] = {"scale", "fps", "hudSize", "musicVolume", "sfxVolume",
+constexpr const char *kNumberSettings[] = {"damageStyle", "damageSize", "damageDuration", "damageSpread",
+                                           "scale", "fps", "hudSize", "musicVolume", "sfxVolume",
                                            "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
                                            "shadowQuality", "shadowDarkness", "renderScale", "weaponTree"};
 
@@ -44,6 +46,8 @@ void usage() {
                  "        fullscreen, smoothTextures, smaa, fpsCounter, packMipmaps, trueWeaponValues, fastSupplyBox, fastTransitions, questReturn, keyQuests, loadouts, hallChat, hallChangeEquipment, hallFelyneMeal, sharpnessGauge,\n"
                  "        smithyBrowse, smithyLayout, holdToGather, projectedShadows, wholeMapShadows, widescreen, useCustomArt,\n"
                  "        showGameIcon, autoFetchArtwork: true or false\n"
+                 "        Freedom Unite: damageNumbers and damageOnlyMine true or false, damageStyle 1 (Classic, default) or 0 (Modern),\n"
+                 "        damageSize 30-300, damageDuration 400-2000, damageSpread 0-200\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
                  "        textureFilter: auto, linear or nearest\n"
                  "        scale 1-10, fps 30-180, hudSize 50-100, musicVolume 0-100, sfxVolume 0-100,\n"

@@ -419,6 +419,12 @@ Json default_settings() {
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
     s["hallFelyneMeal"] = false; // Triangle at a hall table orders a Felyne Kitchen meal
     s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment
+    s["damageNumbers"] = false; // opt in per Freedom Unite copy
+    s["damageOnlyMine"] = false;
+    s["damageStyle"] = 1; // Classic (1) is first in the menu. Modern keeps its saved value (0).
+    s["damageSize"] = 100;
+    s["damageDuration"] = 900;
+    s["damageSpread"] = 80;
     s["sharpnessGauge"] = false; // how much of the sharpness colour is left, shown on the blade
     s["smithyBrowse"] = false; // the smithy's lists scroll with the R (materials) or Info panel open
     s["smithyLayout"] = false; // and with Info open, Info on the left, the list and its materials on the right
@@ -1757,7 +1763,9 @@ void Launcher::import_game_controls() {
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
-                static constexpr std::string_view kGameOptions[] = {"gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera",
+                static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
+                                                                    "damageSize", "damageDuration", "damageSpread",
+                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
@@ -2148,6 +2156,18 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     num("weaponTree", 0, 2);
     if (partial["weaponTree"].is_bool()) s["weaponTree"] = partial["weaponTree"].as_bool() ? 1 : 0; // a game from before it was a choice
+    if (const auto *game = entry_for(disc_id); game && std::string_view(game->game) == "mhfu") {
+        for (const char *key : {"damageNumbers", "damageOnlyMine"})
+            if (partial[key].is_bool()) s[key] = partial[key];
+        const auto slider = [&](const char *key, double step, double lo, double hi) {
+            if (partial[key].is_number())
+                s[key] = std::clamp(std::round(partial[key].as_number() / step) * step, lo, hi);
+        };
+        slider("damageStyle", 1, 0, 1);
+        slider("damageSize", 5, 30, 300);
+        slider("damageDuration", 100, 400, 2000);
+        slider("damageSpread", 10, 0, 200);
+    }
     num("fucCamera", 1, 5);
     num("fdxDosBonus", 0, 2);
     num("fdxFov", 0, 255);
@@ -2892,6 +2912,20 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     if (s["hudSize"].is_number() && s["hudSize"].as_number() < 100) {
         plan.args.push_back("--hud-size");
         plan.args.push_back(num("hudSize"));
+    }
+    if (std::string_view(entry->game) == "mhfu") {
+        // The same optional HUD for every Freedom Unite release, saved per copy.
+        if (s["damageNumbers"].as_bool()) plan.args.push_back("--damage-numbers");
+        if (s["damageOnlyMine"].as_bool()) plan.args.push_back("--damage-only-mine");
+        for (const auto &[key, flag] : {std::pair{"damageStyle", "--damage-style"},
+                                        std::pair{"damageSize", "--damage-size"},
+                                        std::pair{"damageDuration", "--damage-duration"},
+                                        std::pair{"damageSpread", "--damage-spread"}}) {
+            if (s[key].is_number()) {
+                plan.args.push_back(flag);
+                plan.args.push_back(num(key));
+            }
+        }
     }
     const bool fucomplete = std::string_view(entry->edition) == "fuc";
     if (fucomplete) {

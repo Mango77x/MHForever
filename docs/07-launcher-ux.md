@@ -276,6 +276,21 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   that says when the change applies, and the server. The room and the server the player ends with go back to the
   launcher through the same file as the bindings (`room=`, `server=`).
 
+### Freedom Unite damage display
+
+The launcher and the in-game Game tab offer the same per-copy settings for Europe, North America, Japan and FUComplete. Turning on
+**Damage numbers** reveals the other controls. The launcher reads changes on return from the game. It sends
+the saved preferences on the next launch, including the style and sliders when the master switch is off.
+
+| Setting | Default | Game argument |
+| --- | --- | --- |
+| Damage numbers | Off | `--damage-numbers` |
+| Only my damage | Off | `--damage-only-mine` |
+| Number style | Classic | `--damage-style` (1 Classic, 0 Modern) |
+| Number size | 100% | `--damage-size` (30–300 in steps of 5) |
+| Duration | 900 ms | `--damage-duration` (400–2000 in steps of 100) |
+| Spread | 80% | `--damage-spread` (0–200 in steps of 10) |
+
 ## 4. Bundled toolchain (only for model B; not needed with model A)
 
 | Option | Approx. size | Pros | Cons |

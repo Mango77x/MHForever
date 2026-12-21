@@ -41,6 +41,9 @@ mh_smithy_model_update        = 0x09AB71C8 # (Model*): the smithy's weapon model
 # place are the same but for the addresses they hold, and every reference to a data address agrees.
 
 [data]
+# Quest camera and return site of the specific combat call in game_sub.ovl.
+mh_damage_camera     = 0x09998E70
+mh_damage_hit_return = 0x09C44EA8
 # Original icon atlases in DATA.BIN: first Western language has the same icon layout as the other languages.
 mh_gathering_hud_file = 30 # HUD atlas is image 1
 mh_gathering_items_file = 5355 # item atlas is image 0
@@ -284,6 +287,10 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # move (and paging) while the R panel is open (a test of flag 0x20; immediate 0 never finds it set) and while
 # Info is open (a branch on the Info level, never taken).
 [patches]
+# Observe the flag check at entry (filter by the caller above) and HP immediately before the store.
+# Both call patches preserve the game instruction, even when the option is disabled.
+mh_damage_contact = "game_task.ovl 0x09B67728 call"
+mh_damage_write   = "game_task.ovl 0x09AC7AD4 call"
 mh_gathering_prompt_update = "executable 0x08845CE4 call"
 
 mh_smithy_create_requires_blocks_up_down     = "lobby_task.ovl 0x09AA303C immediate 0"
