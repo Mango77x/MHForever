@@ -18,10 +18,14 @@ namespace mhf::mhfu {
 // Whether this release maps what the tree needs (games/mhfu/regions/<disc>/symbols.toml).
 [[nodiscard]] bool weapon_tree_mapped();
 
+// What the tree shows: nothing (the game's own lists), the weapons the hunter has discovered, or every weapon. The
+// launcher and the in-game menu keep it as this number.
+enum class WeaponTreeMode { off = 0, discovered = 1, all = 2 };
+
 // Registers the hooks. `folder` is where the weapons each hunter has seen are kept (a file per hunter); `true_values`
 // says whether the menus show element values as they are stored. The hooks stay in while the tree is off: the in-game
-// menu turns it on and off while playing.
-void attach_weapon_tree(psp::Runtime &rt, std::filesystem::path folder, std::function<bool()> true_values, bool on);
-void set_weapon_tree(bool on);
+// menu changes the mode while playing.
+void attach_weapon_tree(psp::Runtime &rt, std::filesystem::path folder, std::function<bool()> true_values, WeaponTreeMode mode);
+void set_weapon_tree(WeaponTreeMode mode);
 
 } // namespace mhf::mhfu
