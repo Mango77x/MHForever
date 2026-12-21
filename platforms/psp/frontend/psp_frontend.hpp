@@ -115,7 +115,7 @@ public:
 
     // An option of the game the Game tab changes while playing (an enhancement whose hook reads it every time). The
     // controls file keeps its value for the launcher as "option.<setting>=true|false" (a switch) or "=<number>" (a
-    // slider), where <setting> is the launcher's name for it.
+    // slider, or the place of a choice), where <setting> is the launcher's name for it.
     struct GameOption {
         std::string setting; // "fastSupplyBox"
         std::string label, detail;
@@ -123,7 +123,8 @@ public:
         int value = 0, min = 0, max = 1, step = 1;
         std::string shown_with; // the setting of a switch that must be on for this row to show ("analogCamera")
         std::function<void(int)> changed; // runs on the game's thread when the player changes it
-        // Named choices keep the same stored values even if their display order changes.
+        // A choice instead of a switch or slider: `value` is one of these values, shown by its name. Named choices keep
+        // the same stored values even if their display order changes.
         struct Choice { int value; std::string label; };
         std::vector<Choice> choices{};
         int choice_index() const {

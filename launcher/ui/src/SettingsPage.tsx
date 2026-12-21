@@ -60,6 +60,8 @@ function Volume({ id, label, value, onCommit }: { id: string; label: string; val
   );
 }
 
+const weaponTrees = ['Off', 'Discovered only', 'Show all']; // the setting is the place in this list
+
 // A numeric setting with its unit and help line.
 function NumericSlider({ id, label, help, min, max, step, value, onCommit, unit = '%' }: {
   unit?: string;
@@ -912,12 +914,25 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
         </div>
         <div className="srow">
+          <div className="slabel"><b>Return from Quest</b><span>Once a solo quest is done, the last entry of the Start menu goes to the rewards without the wait.</span></div>
+          <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
+          <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
+        </div>
+        <div className="srow">
           <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
           <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
         </div>
         <div className="srow">
-          <div className="slabel"><b>Smithy: weapon tree</b><span>Create Weapon shows a class's weapons as a tree, each under the one it improves from, with what it takes and what you can make now. Improve Weapon shows one weapon's line: what it comes from and what it improves into.</span></div>
-          <Toggle on={s.weaponTree ?? false} onToggle={() => onChange({ weaponTree: !(s.weaponTree ?? false) })} label="Smithy: weapon tree" />
+          <div className="slabel"><b>Smithy: weapon tree</b><span>Create Weapon shows a class's weapon tree and its required materials. In Improve Weapon, choose a weapon from the equipment box to see its tree. Show only the weapons you have discovered, or all of them.</span></div>
+          <div className="seg wide" role="radiogroup" aria-label="Smithy: weapon tree" style={{ '--n': weaponTrees.length } as CSSProperties}>
+            <span className="pill" style={{ transform: `translateX(${(s.weaponTree ?? 0) * 100}%)` }} />
+            {weaponTrees.map((name, n) => (
+              <button key={name} className={(s.weaponTree ?? 0) === n ? 'on' : ''} role="radio" aria-checked={(s.weaponTree ?? 0) === n} onClick={() => onChange({ weaponTree: n })}>{name}</button>
+            ))}
+          </div>
         </div>
         <div className="srow">
           <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>

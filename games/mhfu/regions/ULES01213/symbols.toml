@@ -62,7 +62,10 @@ mh_meal_clear = 0x09C1C030 # (kitchen) clears the eating flags before the menu
 mh_meal_ordered = 0x09C1C020 # (kitchen) marks the meal ordered
 mh_meal_roll = 0x09C1E2F0 # (kitchen) the random pick after paying
 mh_meal_roll_skills = 0x09C1DBA0 # (kitchen) which chefs' skills come out
+mh_meal_start_skills = 0x09C1DDD0 # (kitchen) turns on the skills that came out; mh_meal_apply only teaches those turned on
+mh_meal_combine = 0x09C1D620 # (kitchen) which of the meals the two ingredients make; left out, every meal is Meat and Meat
 mh_meal_apply = 0x09C1E758 # (kitchen) the meal's effects and skills, with their messages in the log
+mh_meal_clear_skills = 0x09C1C1C0 # (kitchen) turns the chefs' skills off again once the meal is over
 mh_meal_set_eaten = 0x09C1B8A0 # () GameSys: the hunter has eaten until the next quest
 mh_meal_eaten = 0x09C1B888 # () whether the hunter has eaten since the last quest
 mh_kitchen_chef_count = 0x09C1BFA0 # () the chefs hired; the menu offers meals for 1 to 5 of them
@@ -280,6 +283,11 @@ mh_weapon_tree_duals         = 0x08979758 # 15 x 10 bytes: weapon id, then two o
 
 # What differs between releases besides the addresses (2026-12-19).
 mh_confirm_button = 0x4000 # the pad button that confirms in the menus, Cross (0x4000) or Circle (0x2000); the other one cancels
+mh_key_quest_print = 0x0889198C # font, x, y, shadow colour, text colour, text, shadow x, shadow y
+mh_key_quest_language_sys = 0x08A631A0 # pointer to the object holding the selected quest text language
+mh_key_quest_language_offset = 0xF7A574 # u32 language index in the quest text tables
+
+mh_quest_return_timer_offset = 0x710 # in the quest object, frames left before the return to the village
 mh_loading_screen_on = 0x2930C # offset in FileSys of the u8 set while the "Now Loading" screen is drawn
 mh_task_overlay_code = 0x09A5F400 # in the code of whichever task overlay is loaded (the village, a quest, the Training School)
 
@@ -298,6 +306,12 @@ mh_gathering_prompt_update = "executable 0x08845CE4 call"
 # Hold to gather (found 2026-12-07 with PPSSPP's debugger): the game has just read the pad and worked out mh_pad_pressed,
 # and nothing has read it yet this frame.
 mh_pad_updated = "executable 0x0888FD64 call"
+# --quest-return (found 2026-12-20): the return countdown and the quest's Start menu (the village has another one).
+mh_key_quest_title = "lobby_task.ovl 0x09A8CD7C call" # the counter draws the quest title, s4 the quest header
+
+mh_quest_return_countdown  = "executable 0x0886B494 call" # before the countdown's step, s1 the quest object
+mh_quest_return_menu_draw  = "executable 0x08818F30 call" # before an entry's text is drawn, s2 its row, a3 its colour, v0 its label
+mh_quest_return_menu_input = "executable 0x08848E44 call" # the cursor has moved, s1 the Cockpit, s0 the buttons
 
 mh_smithy_create_requires_blocks_up_down     = "lobby_task.ovl 0x09AA2F3C immediate 0"
 mh_smithy_create_requires_blocks_paging      = "lobby_task.ovl 0x09AA3000 immediate 0"
