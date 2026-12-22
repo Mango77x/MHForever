@@ -47,6 +47,10 @@ std::string base_user_agent(std::string_view version);
 // they are on the disc (rcheevos' rc_hash, "Game Identification" in RetroAchievements' developer docs). Lowercase hex.
 std::string psp_disc_hash(const std::vector<std::uint8_t> &param_sfo, const std::vector<std::uint8_t> &eboot);
 
+// The RetroAchievements hash of a PlayStation 2 disc: MD5 of the boot file's name as SYSTEM.CNF gives it
+// ("SLPM_662.80", without the device and the version) followed by that file. Lowercase hex.
+std::string ps2_disc_hash(std::string_view boot_file, const std::vector<std::uint8_t> &program);
+
 #if defined(__ANDROID__)
 // Android: how the HTTPS requests get the JNI environment of their thread. The games have SDL's
 // (SDL_GetAndroidJNIEnv, found at run time); the launcher, which has no SDL, gives its own.
@@ -55,6 +59,7 @@ void set_android_jni(std::function<void *()> env_of_this_thread);
 
 // rcheevos' console ids that the programs use.
 inline constexpr std::uint32_t kConsolePsp = 41;
+inline constexpr std::uint32_t kConsolePs2 = 21;
 
 // A square picture (an achievement's badge, the game's icon): premultiplied RGBA, R in the low byte, as the overlay draws.
 struct Badge {

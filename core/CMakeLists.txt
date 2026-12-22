@@ -89,6 +89,11 @@ if(MHF_WITH_SDL)
     target_link_libraries(mhf_core_host PUBLIC SDL3::SDL3-static mhf_core)
     mhf_target_warnings(mhf_core_host)
 
+    # The in-game menu of the consoles that show their picture themselves (platforms/3ds, platforms/ps2).
+    add_library(mhf_game_menu STATIC host/game_menu.cpp)
+    target_link_libraries(mhf_game_menu PUBLIC mhf_core_host mhf_overlay)
+    mhf_target_warnings(mhf_game_menu)
+
     if(MHF_BUILD_TESTS)
         add_executable(test_keymap tests/test_keymap.cpp)
         target_include_directories(test_keymap PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)

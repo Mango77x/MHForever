@@ -175,6 +175,7 @@ int main() {
     }
     // The disc hash is MD5 of PARAM.SFO followed by EBOOT.BIN: MD5("abc").
     MHF_CHECK(psp_disc_hash({'a'}, {'b', 'c'}) == "900150983cd24fb0d6963f7d28e17f72");
+    MHF_CHECK(ps2_disc_hash("a", {'b', 'c'}) == "900150983cd24fb0d6963f7d28e17f72");
     // The User-Agent RetroAchievements parses: our name, our version, the OS in parentheses, no "/" in the name.
     const std::string base = base_user_agent("0.18.0");
     MHF_CHECK(base.rfind("MHForever/0.18.0 (", 0) == 0 && base.back() == ')');

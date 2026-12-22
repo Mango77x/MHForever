@@ -49,11 +49,9 @@ std::string base_user_agent(std::string_view version) {
     return "MHForever/" + v + " (" + os + ")";
 }
 
-std::string psp_disc_hash(const std::vector<std::uint8_t> &param_sfo, const std::vector<std::uint8_t> &eboot) {
-    md5_state_t md5;
-    md5_init(&md5);
-    if (!param_sfo.empty()) md5_append(&md5, param_sfo.data(), static_cast<int>(param_sfo.size()));
-    if (!eboot.empty()) md5_append(&md5, eboot.data(), static_cast<int>(eboot.size()));
+namespace {
+
+std::string finish_hash(md5_state_t &md5) {
     md5_byte_t digest[16];
     md5_finish(&md5, digest);
     static constexpr char kHex[] = "0123456789abcdef";
@@ -63,6 +61,24 @@ std::string psp_disc_hash(const std::vector<std::uint8_t> &param_sfo, const std:
         out += kHex[b & 15];
     }
     return out;
+}
+
+} // namespace
+
+std::string psp_disc_hash(const std::vector<std::uint8_t> &param_sfo, const std::vector<std::uint8_t> &eboot) {
+    md5_state_t md5;
+    md5_init(&md5);
+    if (!param_sfo.empty()) md5_append(&md5, param_sfo.data(), static_cast<int>(param_sfo.size()));
+    if (!eboot.empty()) md5_append(&md5, eboot.data(), static_cast<int>(eboot.size()));
+    return finish_hash(md5);
+}
+
+std::string ps2_disc_hash(std::string_view boot_file, const std::vector<std::uint8_t> &program) {
+    md5_state_t md5;
+    md5_init(&md5);
+    md5_append(&md5, reinterpret_cast<const md5_byte_t *>(boot_file.data()), static_cast<int>(boot_file.size()));
+    if (!program.empty()) md5_append(&md5, program.data(), static_cast<int>(program.size()));
+    return finish_hash(md5);
 }
 
 namespace {
