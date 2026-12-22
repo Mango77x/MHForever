@@ -182,7 +182,7 @@ std::vector<Notification> Adhocctl::poll() {
     for (const LinkEvent &e : link_->take_events()) {
         switch (e.kind) {
         case LinkEvent::Kind::Scan: {
-            if (state_ != State::Scanning || discard_scan_) break;
+            if (state_ != State::Scanning || discard_scan_ || scan_in_progress_.size() >= kMaxGroups) break;
             if (room_.empty()) {
                 scan_in_progress_.push_back({e.group, e.mac});
                 break;
@@ -213,8 +213,8 @@ std::vector<Notification> Adhocctl::poll() {
             // A peer of our group (the server says it for every member already there, and for each one that joins).
             if (!connecting_ && state_ != State::Connected) break;
             const auto it = std::find_if(peers_.begin(), peers_.end(), [&](const Peer &p) { return p.mac == e.mac; });
-            if (it == peers_.end()) peers_.push_back({e.mac, e.nickname, e.id});
-            else *it = {e.mac, e.nickname, e.id};
+            if (it != peers_.end()) *it = {e.mac, e.nickname, e.id};
+            else if (peers_.size() < kMaxPeers) peers_.push_back({e.mac, e.nickname, e.id});
             break;
         }
         case LinkEvent::Kind::LeaderMac:

@@ -24,6 +24,9 @@ public:
         Mac mac{};
     };
 
+    // Events kept for a game that does not ask for them; what the server says beyond waits in the connection.
+    static constexpr std::size_t kMaxQueued = 4096;
+
     explicit AemuLink(Config config);
     ~AemuLink() override;
     AemuLink(const AemuLink &) = delete;

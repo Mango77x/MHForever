@@ -273,27 +273,31 @@ std::uint32_t Sockets::pdp_recv(int id, Mac &source, std::uint16_t &port, std::u
         start_pdp_login(*s);
         return sockerr::kWouldBlock;
     }
-    const int next = ::pdp_peek_next_size(handle);
-    if (next == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
-        void *dead = s->handle.exchange(nullptr);
-        if (dead != nullptr) ::pdp_delete(dead);
-        start_pdp_login(*s);
-        return sockerr::kWouldBlock;
+    // An empty datagram holds nothing a game could want and is passed over: the peek for the next one's size says 0 for it as
+    // for none, so waiting on that would keep everything behind it from ever arriving.
+    for (int empty = 0; empty < 64; ++empty) {
+        int received = static_cast<int>(length);
+        int from_port = 0;
+        char mac[6] = {};
+        const int result = ::pdp_recv(handle, mac, &from_port, reinterpret_cast<char *>(buffer), &received, true);
+        if (result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
+            void *dead = s->handle.exchange(nullptr);
+            if (dead != nullptr) ::pdp_delete(dead);
+            start_pdp_login(*s);
+            return sockerr::kWouldBlock;
+        }
+        if (result == AEMU_POSTOFFICE_CLIENT_SESSION_DATA_TRUNC) {
+            length = static_cast<std::uint32_t>(received);
+            return sockerr::kNotEnoughSpace;
+        }
+        if (result != AEMU_POSTOFFICE_CLIENT_OK) return sockerr::kWouldBlock;
+        if (received == 0) continue;
+        std::memcpy(source.data(), mac, 6);
+        port = from_wire(from_port);
+        length = static_cast<std::uint32_t>(received);
+        return 0;
     }
-    if (next <= 0) return sockerr::kWouldBlock;
-    if (static_cast<std::uint32_t>(next) > length) {
-        length = static_cast<std::uint32_t>(next);
-        return sockerr::kNotEnoughSpace;
-    }
-    int received = static_cast<int>(length);
-    int from_port = 0;
-    char mac[6] = {};
-    const int result = ::pdp_recv(handle, mac, &from_port, reinterpret_cast<char *>(buffer), &received, true);
-    if (result != AEMU_POSTOFFICE_CLIENT_OK) return sockerr::kWouldBlock;
-    std::memcpy(source.data(), mac, 6);
-    port = from_wire(from_port);
-    length = static_cast<std::uint32_t>(received);
-    return 0;
+    return sockerr::kWouldBlock;
 }
 
 // ---------------------------------------------------------------- PTP
