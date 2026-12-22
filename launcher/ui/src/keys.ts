@@ -73,6 +73,9 @@ export const reservedKeys3ds: Record<string, string> = {
   Mouse2: 'it turns the camera.',
 };
 
+// A PS2 game: its controller has two buttons on each shoulder, and the triggers are L2 and R2.
+export const labelsPs2: Record<string, string> = { left_shoulder: 'L1', right_shoulder: 'R1' };
+
 const namedKeys: Record<string, string> = {
   ArrowUp: '↑',
   ArrowDown: '↓',

@@ -4,7 +4,7 @@ import { selectedGame, type State } from './bridge';
 import { HeroScenery, gameAccent, heroBorderColor, heroSky, useImageAccent } from './GameArt';
 import { useGameArt } from './gameArtCache';
 import { AlertIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, SlidersIcon } from './icons';
-import { hours, lastPlayed, resolutions } from './format';
+import { hours, lastPlayed, resolutions, resolutionsPs2 } from './format';
 import { formatRoomCode, newRoomCode } from './rooms';
 import { copyEdition, editionName, formatInvite, readInvite, sharesHalls } from './roomInvite';
 import { rise } from './rise';
@@ -72,8 +72,8 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
             <div className="row-wrap" role="group" aria-label="Launch settings" style={{ gap: 8 }}>
               {game.platform !== '3ds' && (
                 <>
-                  <span className="chip">Internal resolution · {resolutions[state.settings.scale - 1]}</span>
-                  <span className="chip">{state.settings.fps} FPS target</span>
+                  <span className="chip">Internal resolution · {(game.platform === 'ps2' ? resolutionsPs2 : resolutions)[state.settings.scale - 1]}</span>
+                  {game.platform !== 'ps2' && <span className="chip">{state.settings.fps} FPS target</span>}
                 </>
               )}
               {state.platform !== 'android' && <span className="chip">{state.settings.fullscreen ? 'Fullscreen' : 'Windowed'}</span>}
@@ -250,7 +250,7 @@ export function Home(props: Props) {
     <>
       <Hero {...props} />
       <motion.div className="cards" {...rise(0.16)}>
-        {selectedGame(state)?.platform === '3ds' ? (
+        {['3ds', 'ps2'].includes(selectedGame(state)?.platform ?? '') ? (
           <div className="glass lift card" style={{ gap: 14 }}>
             <span className="eyebrow">Play with friends</span>
             <span className="muted" style={{ fontSize: 13 }}>Online play is not available for this game yet.</span>

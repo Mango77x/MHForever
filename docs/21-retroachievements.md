@@ -100,7 +100,7 @@ European copies it uses to open each subset on its own; the European disc alread
 - **Launch**: when signed in and on, the launch plan adds `MHF_RA_USER` and `MHF_RA_TOKEN` to the program's
   environment (`LaunchPlan::env`): an environment block on Windows, the `envp` of the spawn on Linux, an Intent extra
   that `GameRun.prepare` sets with `Os.setenv` on Android. Off, the game plays without signing in.
-- **Home**: an Achievements card for the games that support them (Freedom, Freedom Unite and Portable 3rd, any copy;
+- **Home**: an Achievements card for the games that support them (Freedom, Freedom Unite, Portable 3rd and Dos, any copy;
   the card says when RetroAchievements has no set for it): unlocked of total, points, a bar, and the badges
   (unlocked first, the locked ones in RetroAchievements' grey version). It is loaded again when a game session ends,
   with a token check that brings the account's points up to date. The disc hash is computed once per copy and kept as

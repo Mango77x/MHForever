@@ -24,7 +24,7 @@ option(MHF_VULKAN "Build the Vulkan renderer next to OpenGL (experimental, opt-i
 option(MHF_BUILD_LAUNCHER "Build the launcher (needs Node.js to build its UI; WebKitGTK on Linux)" ON)
 option(MHF_WARNINGS_AS_ERRORS "Treat warnings in our own code as errors" OFF)
 option(MHF_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
-set(MHF_GAMES "mhfu;mhf1;mhf2;mhp3" CACHE STRING "Semicolon-separated list of game modules to build")
+set(MHF_GAMES "mhfu;mhf1;mhf2;mhp3;mhdos" CACHE STRING "Semicolon-separated list of game modules to build")
 
 # Floating-point semantics must match across platforms (docs/04-recompiler.md §9).
 if(MSVC)
@@ -84,6 +84,7 @@ add_subdirectory(third_party/aemu_postoffice)
 add_subdirectory(core)
 add_subdirectory(platforms/psp)
 add_subdirectory(platforms/3ds)
+add_subdirectory(platforms/ps2)
 foreach(game IN LISTS MHF_GAMES)
     add_subdirectory(games/${game})
 endforeach()

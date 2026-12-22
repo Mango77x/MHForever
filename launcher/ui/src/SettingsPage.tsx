@@ -8,9 +8,9 @@ import { OnlineSettings } from './OnlineSettings';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
-import { anisotropyLevels, frameRates, hudSizes, renderScales3ds, resolutions, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
+import { anisotropyLevels, frameRates, hudSizes, renderScales3ds, resolutions, resolutionsPs2, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
 import { setNavigationPaused } from './gamepad';
-import { groupTitles3ds, keyGroups, keyLabel, labels3ds, reservedKeys, reservedKeys3ds } from './keys';
+import { groupTitles3ds, keyGroups, keyLabel, labels3ds, labelsPs2, reservedKeys, reservedKeys3ds, type KeyAction } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 import { rise } from './rise';
 import { RaLogo, RetroAchievementsSection } from './RetroAchievements';
@@ -195,13 +195,15 @@ function ExportSaves({ gameId }: { gameId: string | undefined }) {
 
 // Keyboard bindings: click a key and press the one you want. Two buttons can never share a key (the other one takes
 // the key this one had), Backspace leaves a button without a key, Esc cancels (docs/07-launcher-ux.md section 5).
-function KeyboardControls({ keys, defaults, onChange, is3ds = false }: {
+function KeyboardControls({ keys, defaults, onChange, is3ds = false, isPs2 = false }: {
   keys: Record<string, string>;
   defaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
   is3ds?: boolean;
+  isPs2?: boolean;
 }) {
   const reserved = is3ds ? reservedKeys3ds : reservedKeys;
+  const buttonName = (action: KeyAction) => (is3ds ? labels3ds : isPs2 ? labelsPs2 : {} as Record<string, string>)[action.id] ?? action.label;
   const [capturing, setCapturing] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const latest = useRef({ keys, onChange });
@@ -298,10 +300,10 @@ function KeyboardControls({ keys, defaults, onChange, is3ds = false }: {
                 <button
                   key={action.id}
                   className={'keycap' + (listening ? ' listening' : '') + (code ? '' : ' unset')}
-                  aria-label={`${is3ds ? labels3ds[action.id] ?? action.label : action.label}: ${listening ? 'press a key' : keyLabel(code)}`}
+                  aria-label={`${buttonName(action)}: ${listening ? 'press a key' : keyLabel(code)}`}
                   onClick={() => { setNotice(''); setCapturing(listening ? null : action.id); }}
                 >
-                  <span className="keycap-name">{is3ds ? labels3ds[action.id] ?? action.label : action.label}</span>
+                  <span className="keycap-name">{buttonName(action)}</span>
                   <span className="keycap-key">{listening ? 'Press a key or click…' : keyLabel(code)}</span>
                 </button>
               );
@@ -316,13 +318,15 @@ function KeyboardControls({ keys, defaults, onChange, is3ds = false }: {
 // Controller bindings: click a button and press the one you want on the controller. Two buttons never share a source (the
 // other one takes the source this one had), Backspace or Delete on the keyboard leaves a button empty, Esc cancels. The
 // controller's own navigation is paused while recording (docs/07-launcher-ux.md section 5).
-function PadControls({ pad, defaults, onChange, is3ds = false }: {
+function PadControls({ pad, defaults, onChange, is3ds = false, isPs2 = false }: {
   pad: Record<string, string>;
   defaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
   is3ds?: boolean;
+  isPs2?: boolean;
 }) {
   const [capturing, setCapturing] = useState<string | null>(null);
+  const buttonName = (action: KeyAction) => (is3ds ? labels3ds : isPs2 ? labelsPs2 : {} as Record<string, string>)[action.id] ?? action.label;
   const [connected, setConnected] = useState(false);
   const latest = useRef({ pad, onChange });
   latest.current = { pad, onChange };
@@ -404,10 +408,10 @@ function PadControls({ pad, defaults, onChange, is3ds = false }: {
                 <button
                   key={action.id}
                   className={'keycap' + (listening ? ' listening' : '') + (value ? '' : ' unset')}
-                  aria-label={`${is3ds ? labels3ds[action.id] ?? action.label : action.label}: ${listening ? 'press a button' : padLabel(value)}`}
+                  aria-label={`${buttonName(action)}: ${listening ? 'press a button' : padLabel(value)}`}
                   onClick={() => setCapturing(listening ? null : action.id)}
                 >
-                  <span className="keycap-name">{is3ds ? labels3ds[action.id] ?? action.label : action.label}</span>
+                  <span className="keycap-name">{buttonName(action)}</span>
                   <span className="keycap-key">{listening ? 'Press a button…' : padLabel(value)}</span>
                 </button>
               );
@@ -429,13 +433,14 @@ function PadControls({ pad, defaults, onChange, is3ds = false }: {
   );
 }
 
-function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false }: {
+function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false, isPs2 = false }: {
   keys: Record<string, string>;
   pad: Record<string, string>;
   keyDefaults: Record<string, string>;
   padDefaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
   is3ds?: boolean;
+  isPs2?: boolean;
 }) {
   const [device, setDevice] = useState<'keyboard' | 'controller'>('keyboard');
   const options = [['keyboard', 'Keyboard'], ['controller', 'Controller']] as const;
@@ -456,8 +461,8 @@ function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false
           : 'Kick: click the left stick. Target camera: click the right stick.'}</span></div>
       </div>}
       {device === 'keyboard'
-        ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} is3ds={is3ds} />
-        : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} is3ds={is3ds} />}
+        ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />
+        : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />}
     </>
   );
 }
@@ -736,6 +741,16 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
   );
 }
 
+// The analog camera's speeds, under its switch.
+function CameraSpeeds({ s, onChange }: { s: Settings; onChange: (s: Partial<Settings>) => void }) {
+  return (
+    <>
+      <NumericSlider id="camera-turn-speed" label="Analog camera turn speed" help="Turn speed at full stick deflection. 100% matches the D-pad." min={50} max={200} step={10} value={s.analogCameraTurnSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTurnSpeed: v })} />
+      <NumericSlider id="camera-tilt-speed" label="Analog camera tilt speed" help="Tilt speed at full stick deflection." min={50} max={200} step={10} value={s.analogCameraTiltSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTiltSpeed: v })} />
+    </>
+  );
+}
+
 // The saved value is independent of a style's position in the menu.
 const damageStyles = [{ name: 'Classic', value: 1 }, { name: 'Modern', value: 0 }] as const;
 
@@ -754,6 +769,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
+  const isPs2 = game?.platform === 'ps2'; // on the PS2 runtime, which has its own list too
+  const isPsp = !is3ds && !isPs2;
   const [updating, setUpdating] = useState(false); // the game's update is being checked and its code prepared
   const android = state.platform === 'android';
   return (
@@ -813,7 +830,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
         </>}
         {!is3ds && <div className="srow">
-          <div className="slabel"><b>Internal resolution</b><span>{resolutions[s.scale - 1]}{s.scale === 4 ? ' (recommended)' : ''}</span></div>
+          <div className="slabel"><b>Internal resolution</b><span>{(isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1]}{s.scale === 4 ? ' (recommended)' : ''}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Internal resolution" style={{ '--n': resolutions.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${(s.scale - 1) * 100}%)` }} />
             {resolutions.map((_, i) => i + 1).map((n) => (
@@ -821,7 +838,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
-        {!is3ds && <div className="srow">
+        {isPsp && <div className="srow">
           <div className="slabel"><b>Frame rate</b><span>{s.fps === 30 ? 'Original frame rate.' : `${s.fps} fps with interpolated frames. Experimental.`}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': frameRates.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${Math.max(0, frameRates.indexOf(s.fps)) * 100}%)` }} />
@@ -838,7 +855,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
         </div>}
-        {(widescreen || is3ds) && <div className="srow">
+        {(widescreen || is3ds || isPs2) && <div className="srow">
           <div className="slabel"><b>Widescreen</b><span>{is3ds ? 'Widens the top screen to 16:9.' : 'Fills wide windows and screens with a wider view.'}</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />
         </div>}
@@ -862,11 +879,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           );
         })()}
-        {!is3ds && <div className="srow">
+        {isPsp && <div className="srow">
           <div className="slabel"><b>Anti-aliasing (SMAA)</b><span>Smooths jagged 3D edges without blurring textures.</span></div>
           <Toggle on={!!s.smaa} onToggle={() => onChange({ smaa: !s.smaa })} label="Anti-aliasing (SMAA)" />
         </div>}
-        {!is3ds && <div className="srow">
+        {isPsp && <div className="srow">
           <div className="slabel">
             <b>Text font</b>
             <span>{s.textFontName ? `${s.textFontName}. Large fonts may overlap.` : 'Default font with HD text. Choose a .ttf or .otf file to use your own.'}</span>
@@ -991,8 +1008,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         </div>
         {s.analogCamera && (
           <>
-            <NumericSlider id="camera-turn-speed" label="Analog camera turn speed" help="Turn speed at full stick deflection. 100% matches the D-pad." min={50} max={200} step={10} value={s.analogCameraTurnSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTurnSpeed: v })} />
-            <NumericSlider id="camera-tilt-speed" label="Analog camera tilt speed" help="Tilt speed at full stick deflection." min={50} max={200} step={10} value={s.analogCameraTiltSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTiltSpeed: v })} />
+            <CameraSpeeds s={s} onChange={onChange} />
             <div className="srow">
               <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android ? 'Drag on the right side of the screen to turn the camera and to aim the bow and bowguns.' : 'The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.'}</span></div>
               <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
@@ -1049,6 +1065,18 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           })}>Remove update</button>}
         </div>
       </motion.div>}
+      {isPs2 && <motion.div className="glass section" {...rise(0.07)}>
+        <h3>Game</h3>
+        <div className="srow">
+          <div className="slabel"><b>PSP controls</b><span>Attack with Triangle and Circle. The right stick turns the camera.</span></div>
+          <Toggle on={!!s.pspControls} onToggle={() => onChange({ pspControls: !s.pspControls })} label="PSP controls" />
+        </div>
+        {s.pspControls && <div className="srow">
+          <div className="slabel"><b>Analog camera</b><span>The right stick turns and tilts the camera in proportion to how far it is pushed.</span></div>
+          <Toggle on={s.analogCamera ?? false} onToggle={() => onChange({ analogCamera: !(s.analogCamera ?? false) })} label="Analog camera" />
+        </div>}
+        {s.pspControls && s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
+      </motion.div>}
       {is3ds && game && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Texture pack</h3>
         <div className="srow">
@@ -1058,7 +1086,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
         </div>
       </motion.div>}
-      {!is3ds && <motion.div className="glass section" {...rise(0.07)}>
+      {isPsp && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Texture pack</h3>
         <TexturePackSection state={state} onState={onState} say={say} toggle={(p) => <Toggle {...p} />} />
         {s.texturePack && s.texturePackEnabled && (
@@ -1100,7 +1128,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         <h3>FUComplete</h3>
         <FucOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
       </motion.div>}
-      {game?.market !== 'JP' && !is3ds && <motion.div className="glass section" {...rise(0.07)}>
+      {game?.market !== 'JP' && isPsp && <motion.div className="glass section" {...rise(0.07)}>
         <h3>Language</h3>
         <div className="srow">
           <div className="slabel">
@@ -1122,16 +1150,19 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
       </motion.div>}
       <motion.div className="glass section" {...rise(0.08)}>
         <h3>Controls</h3>
-        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} is3ds={is3ds} />
+        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />
+        {isPs2 && <div className="srow">
+          <div className="slabel"><b>Also</b><span>Z and C are L2 and R2, F and T are L3 and R3, and the numeric keypad is the right stick. Esc opens the menu. On a controller, the triggers and stick clicks.</span></div>
+        </div>}
         {is3ds && <div className="srow">
           <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
         </div>}
       </motion.div>
-      {is3ds && <motion.div className="glass section" {...rise(0.12)}>
+      {!isPsp && <motion.div className="glass section" {...rise(0.12)}>
         <h3>Audio</h3>
         <Volume id="vol-all" label="Volume" value={s.volume ?? 100} onCommit={(v) => onChange({ volume: v })} />
       </motion.div>}
-      {!is3ds && <motion.div className="glass section" {...rise(0.12)}>
+      {isPsp && <motion.div className="glass section" {...rise(0.12)}>
         <h3>Audio</h3>
         <Volume id="vol-music" label="Music" value={s.musicVolume} onCommit={(v) => onChange({ musicVolume: v })} />
         <Volume id="vol-sfx" label="Sound effects" value={s.sfxVolume} onCommit={(v) => onChange({ sfxVolume: v })} />
@@ -1142,11 +1173,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="srow">
             <div className="slabel">
               <b>Saved in</b>
-              <span className="path">{is3ds ? copySavesPath(state.savesFolder, game.discId) : copySavesPath(state.savesFolder, game.savesId ?? game.discId, 'PSP', 'SAVEDATA')}</span>
+              <span className="path">{!isPsp ? copySavesPath(state.savesFolder, game.savesId ?? game.discId) : copySavesPath(state.savesFolder, game.savesId ?? game.discId, 'PSP', 'SAVEDATA')}</span>
             </div>
           </div>
         )}
-        {!is3ds && <ImportSaves gameId={game?.supported ? game.id : undefined} />}
+        {isPsp && <ImportSaves gameId={game?.supported ? game.id : undefined} />}
         {android && <ExportSaves gameId={game?.supported ? game.id : undefined} />}
       </motion.div>
       <motion.div className="glass section" {...rise(0.24)}>
@@ -1158,7 +1189,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             {game && <button className="ghost mid danger" onClick={() => onRemoveCopy(game.discId)}>Remove</button>}
           </div>
         </div>
-        {!android && <div className="srow">
+        {!android && !isPs2 && <div className="srow">
           <div className="slabel">
             <b>{is3ds ? 'Recompiled code (developer build)' : 'Decrypted executable (developer build)'}</b>
             <span>{state.executable.found ? state.executable.path : 'Not found'}</span>

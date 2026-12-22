@@ -26,12 +26,12 @@ namespace {
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
 constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine",
                                          "fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
-                                         "smithyBrowse", "smithyLayout", "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
+                                         "smithyBrowse", "smithyLayout", "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork"};
 constexpr const char *kNumberSettings[] = {"damageStyle", "damageSize", "damageDuration", "damageSpread",
                                            "scale", "fps", "hudSize", "musicVolume", "sfxVolume",
                                            "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
-                                           "shadowQuality", "shadowDarkness", "renderScale", "weaponTree"};
+                                           "shadowQuality", "shadowDarkness", "renderScale", "weaponTree", "volume"};
 
 bool is_launcher_only_setting(const std::string &name) {
     return name == "useCustomArt" || name == "showGameIcon" || name == "autoFetchArtwork" || name == "steamGridDbApiKey";
@@ -53,6 +53,7 @@ void usage() {
                  "        scale 1-10, fps 30-180, hudSize 50-100, musicVolume 0-100, sfxVolume 0-100,\n"
                  "        anisotropy 1 (off), 2, 4, 8 or 16 (texture packs), shadowQuality 0-2, shadowDarkness 0-100,\n"
                  "        weaponTree 0 (off), 1 (the weapons discovered) or 2 (every weapon),\n"
+                 "        Dos: pspControls true or false, volume 0-100 (4 Ultimate's too)\n"
                  "        renderScale 1-8, or 0 to match the display (4 Ultimate; scale is its window's size)\n"
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"
                  "  --texture-pack <folder> | on | off [--disc <id>]\n"
@@ -65,7 +66,7 @@ void usage() {
                  "ULES01213 (Europe), ULUS10391 (North America), ULJM05500 (Japan) or ULJM05500-FUC (FUComplete) for\n"
                  "Freedom Unite, or ULES00318 (Europe), ULUS10084 (North America), ULJM05066 (Japan) or ULES00318-FDX\n"
                  "(Freedom DX) for Freedom, or ULES00851 (Europe) or ULUS10266 (North America) for Freedom 2, or\n"
-                 "ULJM05800 (Japan) or ULJM05800-EN (English patch) for Portable 3rd, picks another.\n");
+                 "ULJM05800 (Japan) or ULJM05800-EN (English patch) for Portable 3rd, or SLPM-66280-EN (English patch) for Dos, picks another.\n");
 }
 
 bool contains(const char *const *list, std::size_t count, const std::string &name) {

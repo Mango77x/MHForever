@@ -242,6 +242,7 @@ constexpr const char *kLibrarySuffix = ".so";
 #endif
 
 bool is_3ds(const CatalogEntry &e) { return std::string_view(e.platform) == "3ds"; }
+bool is_ps2(const CatalogEntry &e) { return std::string_view(e.platform) == "ps2"; }
 
 // The file name of a 3DS title's recompiled code: its title id, as the code generator names it (0004000000126100.dll).
 // The game with its update is other code, named by the update's title id.
@@ -357,10 +358,19 @@ bool is_launcher_setting(const std::string &key) {
            key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "friendRelays";
 }
 
-// What a copy of a game uses: its own settings, over what the launcher.json "settings" hold (the values every copy started
-// from, and what a launcher.json from before the per-copy settings has).
-Json settings_for(const Json &data, const std::string &disc_id) {
+// What a copy's settings start as: what the launcher.json "settings" hold. A PlayStation 2 game starts with its wide view.
+Json starting_settings(const Json &data, const std::string &disc_id) {
     Json s = data["settings"];
+    for (const auto &entry : catalog()) {
+        if (is_ps2(entry) && entry.disc_id == disc_id) s["widescreen"] = true;
+    }
+    return s;
+}
+
+// What a copy of a game uses: its own settings, over what it started from (a launcher.json from before the per-copy
+// settings has only that).
+Json settings_for(const Json &data, const std::string &disc_id) {
+    Json s = starting_settings(data, disc_id);
     const Json &own = data["gameSettings"][disc_id];
     if (own.is_object()) {
         for (const auto &[k, v] : own.as_object()) s[k] = v;
@@ -453,7 +463,8 @@ Json default_settings() {
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
-    s["volume"] = 100; // 3DS: the whole sound, music and effects together (the 3DS runtime mixes them as the console does)
+    s["pspControls"] = false; // Dos: attacks on Triangle and Circle, the camera on the right stick
+    s["volume"] = 100; // 3DS and PS2: the whole sound, music and effects together (their runtimes mix them as the console does)
     // The language the game speaks and reads: empty keeps the game's own language screen at every start, and one of
     // the languages of the disc makes the game start in it (the game's screen is answered, see `--language` in
     // docs/06-mhfu-module.md). The regional releases offer their own set, so anything else is ignored.
@@ -652,7 +663,7 @@ namespace {
 Json &own_settings(Json &data, const std::string &disc_id) {
     Json &all = data["gameSettings"];
     if (!all[disc_id].is_object()) {
-        Json seed = data["settings"];
+        Json seed = starting_settings(data, disc_id);
         if (seed.is_object()) {
             for (const auto &[k, v] : data["settings"].as_object()) {
                 if (is_launcher_setting(k)) seed.object().erase(k);
@@ -1382,6 +1393,8 @@ fs::path Launcher::find_executable(const CatalogEntry &entry, bool updated) {
         }
         return {};
     }
+    // A PS2 disc's own program needs no preparing: the game's program reads it from the image.
+    if (is_ps2(entry)) return (library_dir_.empty() ? programs_dir() : library_dir_) / game_program_name(entry);
     const std::string configured = data_["executablePath"].as_string();
     if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
     candidates.push_back(install::executable_path(data_dir_, entry.disc_id)); // prepared by the installer
@@ -1453,11 +1466,11 @@ const mhf::achievements::HttpTransport &ra_http() {
 }
 
 // The games whose programs sign in to RetroAchievements (docs/21-retroachievements.md): Freedom, Freedom Unite and
-// Portable 3rd, the PSP games RetroAchievements has sets for. Which copies have a set is RetroAchievements' to say, by
+// Portable 3rd, the PSP games RetroAchievements has sets for, and Dos. Which copies have a set is RetroAchievements' to say, by
 // the copy's hash (a copy it does not list is told so on the card).
 bool ra_supported(const CatalogEntry &e) {
     const std::string_view game = e.game;
-    return game == "mhfu" || game == "mhf1" || game == "mhp3";
+    return game == "mhfu" || game == "mhf1" || game == "mhp3" || game == "mhdos";
 }
 
 // "sealed:<base64>" where the system can seal it for the user (Windows), else "plain:<token>".
@@ -1488,6 +1501,38 @@ std::string psp_ra_hash(const fs::path &iso_path) {
         const auto eboot = iso.find("/PSP_GAME/SYSDIR/EBOOT.BIN");
         if (!sfo || !eboot) return {};
         return mhf::achievements::psp_disc_hash(iso.read_file(*sfo, 0, sfo->size), iso.read_file(*eboot, 0, eboot->size));
+    } catch (const std::exception &) {
+        return {};
+    }
+}
+
+// The name of the program a PS2 disc boots, from its SYSTEM.CNF ("BOOT2 = cdrom0:\\SLPM_662.80;1" is "SLPM_662.80").
+// Empty when the image is not a PS2 disc.
+std::string ps2_boot_file(psp::IsoImage &image) {
+    const auto config = image.find("/SYSTEM.CNF");
+    if (!config || config->size > 4096) return {};
+    const auto bytes = image.read_file(*config, 0, config->size);
+    std::istringstream lines(std::string(bytes.begin(), bytes.end()));
+    for (std::string line; std::getline(lines, line);) {
+        if (line.rfind("BOOT2", 0) != 0) continue;
+        const auto device = line.find(':');
+        if (device == std::string::npos) return {};
+        const std::string name = line.substr(device + 1, line.find(';', device) - device - 1);
+        const auto start = name.find_first_not_of("\\/");
+        const auto end = name.find_last_not_of(" \r");
+        return start == std::string::npos ? std::string() : name.substr(start, end - start + 1);
+    }
+    return {};
+}
+
+// The RetroAchievements hash of a PS2 disc image, empty when it cannot be read.
+std::string ps2_ra_hash(const fs::path &iso_path) {
+    try {
+        mhf::psp::IsoImage iso(iso_path);
+        const std::string boot = ps2_boot_file(iso);
+        const auto program = iso.find("/" + boot);
+        if (boot.empty() || !program) return {};
+        return mhf::achievements::ps2_disc_hash(boot, iso.read_file(*program, 0, program->size));
     } catch (const std::exception &) {
         return {};
     }
@@ -1543,6 +1588,7 @@ Json Launcher::ra_game(const std::string &disc_id) {
     mhf::achievements::Account account;
     fs::path iso;
     std::string hash;
+    bool ps2 = false;
     {
         std::lock_guard lock(mutex_);
         const Json &ra = std::as_const(data_)["retroAchievements"];
@@ -1558,13 +1604,14 @@ Json Launcher::ra_game(const std::string &disc_id) {
             r["error"] = "This game has no RetroAchievements support yet.";
             return r;
         }
+        ps2 = is_ps2(*entry);
     }
     if (account.user.empty() || account.token.empty()) {
         r["error"] = "Sign in to RetroAchievements in Settings.";
         return r;
     }
     if (hash.empty()) {
-        hash = psp_ra_hash(iso);
+        hash = ps2 ? ps2_ra_hash(iso) : psp_ra_hash(iso);
         if (hash.empty()) {
             r["error"] = "Your copy could not be read. Add it again from the Library.";
             return r;
@@ -1765,7 +1812,7 @@ void Launcher::import_game_controls() {
                 // the launcher's own names. Only these settings; apply_settings checks each value.
                 static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
                                                                     "damageSize", "damageDuration", "damageSpread",
-                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera",
+                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
@@ -2079,7 +2126,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     if (!disc_id.empty()) {
         Json &all = data_["gameSettings"];
         if (!all[disc_id].is_object()) {
-            Json seed = launcher_settings;
+            Json seed = starting_settings(data_, disc_id);
             for (const auto &[k, v] : launcher_settings.as_object()) {
                 if (is_launcher_setting(k)) seed.object().erase(k);
             }
@@ -2149,7 +2196,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
     for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
-                            "analogCamera", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
+                            "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
         if (partial[key].is_bool()) s[key] = partial[key];
@@ -2615,20 +2662,33 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
     bool edition_verified = false; // a patched edition is told by its executable, its image varies (region.toml)
     try {
         psp::IsoImage image(iso);
-        const auto sfo_entry = image.find("/PSP_GAME/PARAM.SFO");
-        if (!sfo_entry) throw std::runtime_error("no PARAM.SFO");
-        const auto sfo = psp::ParamSfo::parse(image.read_file(*sfo_entry, 0, sfo_entry->size));
-        if (!sfo) throw std::runtime_error("bad PARAM.SFO");
-        disc_id = sfo->string("DISC_ID");
-        version = sfo->string("DISC_VERSION");
-        entry = identify(image, disc_id);
-        if (entry != nullptr && *entry->marker_file != 0 && entry->dumps.empty()) {
-            const auto exe = image.find("/PSP_GAME/SYSDIR/EBOOT.BIN");
-            edition_verified = exe && exe->size == entry->encrypted_executable_size &&
-                               install::sha1_hex(image.read_file(*exe, 0, exe->size)) == entry->encrypted_executable_sha1;
+        if (const std::string boot = ps2_boot_file(image); !boot.empty()) {
+#if defined(__ANDROID__)
+            result.error = "PS2 games are not available on Android yet.";
+            return result;
+#else
+            // The disc's id is its program's name: "SLPM_662.80" is SLPM-66280.
+            for (const char c : boot) {
+                if (c != '.') disc_id += c == '_' ? '-' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            entry = identify(image, disc_id);
+#endif
+        } else {
+            const auto sfo_entry = image.find("/PSP_GAME/PARAM.SFO");
+            if (!sfo_entry) throw std::runtime_error("no PARAM.SFO");
+            const auto sfo = psp::ParamSfo::parse(image.read_file(*sfo_entry, 0, sfo_entry->size));
+            if (!sfo) throw std::runtime_error("bad PARAM.SFO");
+            disc_id = sfo->string("DISC_ID");
+            version = sfo->string("DISC_VERSION");
+            entry = identify(image, disc_id);
+            if (entry != nullptr && *entry->marker_file != 0 && entry->dumps.empty()) {
+                const auto exe = image.find("/PSP_GAME/SYSDIR/EBOOT.BIN");
+                edition_verified = exe && exe->size == entry->encrypted_executable_size &&
+                                   install::sha1_hex(image.read_file(*exe, 0, exe->size)) == entry->encrypted_executable_sha1;
+            }
         }
     } catch (const std::exception &) {
-        result.error = "This file is not a disc image MHForever knows. Choose the .iso of your own UMD, or the .cci of your own 3DS cartridge.";
+        result.error = "This file is not a disc image MHForever knows. Choose the .iso of your own UMD or PS2 disc, or the .cci of your own 3DS cartridge.";
         return result;
     }
     if (entry == nullptr) {
@@ -2761,7 +2821,7 @@ bool Launcher::set_executable(const fs::path &path) {
 
 namespace {
 // Only Freedom Unite's programs extract a wiki so far (and say so when their release is not mapped: exit code 3).
-bool has_wiki(const CatalogEntry &e) { return !is_3ds(e) && std::string_view(e.game) == "mhfu"; }
+bool has_wiki(const CatalogEntry &e) { return std::string_view(e.game) == "mhfu"; }
 } // namespace
 
 fs::path Launcher::wiki_file(const std::string &game_id) {
@@ -2884,6 +2944,11 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
             return plan;
         }
         plan_3ds_launch(plan, *entry, iso, exe, update_path, s);
+        return plan;
+    }
+    if (is_ps2(*entry)) {
+        plan_ps2_launch(plan, *entry, iso, s);
+        add_ra_sign_in(plan, *entry);
         return plan;
     }
     launched_disc_ = entry->disc_id;
@@ -3079,16 +3144,56 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--friend-actions-file");
         plan.args.push_back(platform::to_utf8(friend_actions_file()));
     }
-    // RetroAchievements: the games that support it read the sign-in from their environment and clear it.
-    if (const Json &ra = std::as_const(data_)["retroAchievements"]; ra.is_object() && ra["enabled"].as_bool(true) && ra_supported(*entry)) {
+    add_ra_sign_in(plan, *entry);
+    fs::create_directories(stick, ec);
+    return plan;
+}
+
+// RetroAchievements: the games that support it read the sign-in from their environment and clear it.
+void Launcher::add_ra_sign_in(LaunchPlan &plan, const CatalogEntry &entry) const {
+    if (const Json &ra = std::as_const(data_)["retroAchievements"]; ra.is_object() && ra["enabled"].as_bool(true) && ra_supported(entry)) {
         const std::string token = ra_token();
         if (!ra["user"].as_string().empty() && !token.empty()) {
             plan.env.emplace_back("MHF_RA_USER", ra["user"].as_string());
             plan.env.emplace_back("MHF_RA_TOKEN", token);
         }
     }
-    fs::create_directories(stick, ec);
-    return plan;
+}
+
+// A PS2 game: its own program with the disc image and its folder in the saves, where the memory card is (mc0.ps2).
+void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, const fs::path &image, const Json &s) {
+    launched_disc_ = entry.disc_id;
+    const auto num = [&](const char *key) { return std::to_string(static_cast<int>(s[key].as_number())); };
+    const fs::path card = install::game_saves_dir(saves_dir_, saves_id(entry.disc_id));
+    plan.args = {"--iso", platform::to_utf8(image), "--saves", platform::to_utf8(card), "--scale", num("scale")};
+    if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
+    if (const std::string filter = s["textureFilter"].as_string(); filter == "linear" || filter == "nearest") {
+        plan.args.push_back("--texture-filter");
+        plan.args.push_back(filter);
+    }
+    if (s["widescreen"].as_bool()) plan.args.push_back("--widescreen");
+    if (s["volume"].is_number() && s["volume"].as_number() < 100) {
+        plan.args.push_back("--volume");
+        plan.args.push_back(num("volume"));
+    }
+    if (s["pspControls"].as_bool()) plan.args.push_back("--psp-controls");
+    // The camera's settings even without the PSP controls it needs: the in-game menu can turn them on while playing.
+    if (s["analogCamera"].as_bool()) plan.args.push_back("--analog-camera");
+    for (const auto &[key, flag] : {std::pair{"analogCameraTurnSpeed", "--analog-camera-turn-speed"},
+                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"}}) {
+        if (s[key].is_number() && s[key].as_number() != 100) {
+            plan.args.push_back(flag);
+            plan.args.push_back(num(key));
+        }
+    }
+    plan.args.push_back("--keymap");
+    plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
+    plan.args.push_back("--padmap");
+    plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    plan.args.push_back("--controls-file");
+    plan.args.push_back(platform::to_utf8(controls_file()));
+    std::error_code ec;
+    fs::create_directories(card, ec);
 }
 
 // A 3DS game: the runtime with the cartridge, the title's code and its own folder in the saves (save data, extra data,

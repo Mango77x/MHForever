@@ -65,3 +65,5 @@ export const songPlaces = [
 ] as const;
 // Internal resolutions: whole multiples of the PSP's 480 × 272 (1× to 10×), so 2D art and text stay sharp.
 export const resolutions = Array.from({ length: 10 }, (_, i) => `${480 * (i + 1)} × ${272 * (i + 1)}`);
+// And a PS2 game's, times the 640 × 448 of a television.
+export const resolutionsPs2 = Array.from({ length: 10 }, (_, i) => `${640 * (i + 1)} × ${448 * (i + 1)}`);
