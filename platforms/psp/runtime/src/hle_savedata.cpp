@@ -278,7 +278,8 @@ std::vector<SfoEntry> parse_sfo(const std::vector<std::uint8_t> &v) {
         while (k < v.size() && v[k] != 0) e.key.push_back(static_cast<char>(v[k++]));
         const std::uint32_t fmt = get16(v, h + 2), length = get32(v, h + 4);
         const std::size_t at = data_table + get32(v, h + 12);
-        if (at + length > v.size() || fmt == 0x0004u) continue; // raw bytes are not text
+        // A number takes 4 bytes whatever its length says (a damaged file's may be 0). Raw bytes are not text.
+        if (at + (fmt == 0x0404u ? std::max(length, 4u) : length) > v.size() || fmt == 0x0004u) continue;
         if (fmt == 0x0404u) {
             e.is_int = true;
             e.value = get32(v, at);
