@@ -5,6 +5,7 @@ import { CardScenery, cardBorderColor, cardSky, gameAccent, useImageAccent } fro
 import { useGameArt } from './gameArtCache';
 import { AlertIcon, PlusIcon } from './icons';
 import { rise } from './rise';
+import { gameName } from './format';
 
 function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game: Game; selected: boolean; useCustomArt: boolean; showGameIcon: boolean; onOpen: () => void }) {
   const [t, setT] = useState({ x: 0, y: 0, on: false });
@@ -62,7 +63,7 @@ function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game
         ) : (
           <span className="chip warn" style={{ alignSelf: 'flex-start' }}>Not supported yet</span>
         )}
-        <b>{game.title}</b>
+        <b>{gameName(game)}</b>
         <span style={{ color: 'var(--ink-2)', fontSize: 13 }}>{game.region} · {game.discId}</span>
       </div>
     </motion.button>

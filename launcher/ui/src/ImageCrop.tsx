@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Po
 import { createPortal } from 'react-dom';
 import type { Game } from './bridge';
 import { markPadUsed, setNavigationPaused } from './gamepad';
+import { gameName } from './format';
 
 export type ArtKind = 'cover' | 'banner';
 
@@ -317,7 +318,7 @@ export function ArtCropModal({ game, kind, initial, padMode, onClose, onSave, on
         <div className="crop-head">
           <div>
             <h3>{kind === 'cover' ? 'Library cover' : 'Home banner'}</h3>
-            <span>{game.title}</span>
+            <span>{gameName(game)}</span>
           </div>
           <button className="ghost mid" onClick={onClose}>Close</button>
         </div>

@@ -10,7 +10,7 @@ import { Home } from './Home';
 import { Library } from './Library';
 import { WikiPage } from './Wiki';
 import { GameSettingsPage, SettingsPage } from './SettingsPage';
-import { clock, hours } from './format';
+import { clock, gameName, hours } from './format';
 import { setGameOpen, startNavigation } from './gamepad';
 import { clearGameArt } from './gameArtCache';
 import { leave } from './rise';
@@ -432,7 +432,7 @@ export default function App() {
                   </motion.div>
                   <h2>{verify.game.verification === 'verified' ? (verify.game.supported ? 'Copy verified' : 'Recognised, not supported yet') : 'Unverified dump'}</h2>
                   <p className="muted" style={{ margin: 0, maxWidth: 460, lineHeight: 1.55 }}>
-                    {verify.game.title} · {verify.game.region} · {verify.game.discId} v{verify.game.version}
+                    {gameName(verify.game)} · {verify.game.region} · {verify.game.discId} v{verify.game.version}
                     {verify.game.verification !== 'verified' && verify.game.supported && <><br />This image does not match a known good dump. It may still work; if something looks wrong, make a fresh dump of your disc.</>}
                     {!verify.game.supported && <><br />This region is planned but not playable yet.</>}
                   </p>

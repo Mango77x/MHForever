@@ -8,7 +8,7 @@ import { OnlineSettings } from './OnlineSettings';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
-import { anisotropyLevels, frameRates, hudSizes, renderScales3ds, resolutions, resolutionsPs2, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
+import { anisotropyLevels, frameRates, gameName, hudSizes, renderScales3ds, resolutions, resolutionsPs2, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
 import { setNavigationPaused } from './gamepad';
 import { groupTitles3ds, keyGroups, keyLabel, labels3ds, labelsPs2, reservedKeys, reservedKeys3ds, type KeyAction } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
@@ -676,7 +676,7 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
           <div className="notice art-status" role="status">
             {artFetch.running
               ? (artFetch.title
-                ? `Downloading artwork for ${artFetch.title}${artFetch.total && artFetch.total > 1 ? ` (${artFetch.done ?? 1}/${artFetch.total})` : ''}…`
+                ? `Downloading artwork for ${gameName({ title: artFetch.title })}${artFetch.total && artFetch.total > 1 ? ` (${artFetch.done ?? 1}/${artFetch.total})` : ''}…`
                 : 'Downloading artwork from SteamGridDB…')
               : artFetch.error}
           </div>
@@ -689,7 +689,7 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
               <div className="art-row" key={game.discId}>
                 <div className="art-game">
                   {game.iconUrl && <img className="art-icon" src={game.iconUrl} alt="" />}
-                  <div className="art-name"><b>{game.title}</b><span>{game.region} · {game.discId}</span></div>
+                  <div className="art-name"><b>{gameName(game)}</b><span>{game.region} · {game.discId}</span></div>
                 </div>
                 <div className="art-actions">
                   {savedApiKey && (
@@ -777,7 +777,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
         <button className="ghost back" onClick={onBack}><span aria-hidden="true">‹</span> Back</button>
-        <h2>{game ? `${game.title} (${regionTag(game)})` : 'Game settings'}</h2>
+        <h2>{game ? `${gameName(game)} (${regionTag(game)})` : 'Game settings'}</h2>
         <p>Saved automatically for this copy of the game. Changes apply the next time the game starts.</p>
       </motion.div>
 

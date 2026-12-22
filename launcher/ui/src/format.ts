@@ -1,3 +1,6 @@
+// A game's name as the launcher shows it, from the short title of its game.toml.
+export const gameName = (game: { title: string }) => `MH: ${game.title}`;
+
 export function hours(seconds: number): string {
   if (seconds < 60) return '0h';
   const h = Math.floor(seconds / 3600);

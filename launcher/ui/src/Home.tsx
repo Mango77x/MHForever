@@ -4,7 +4,7 @@ import { selectedGame, type State } from './bridge';
 import { HeroScenery, gameAccent, heroBorderColor, heroSky, useImageAccent } from './GameArt';
 import { useGameArt } from './gameArtCache';
 import { AlertIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, SlidersIcon } from './icons';
-import { hours, lastPlayed, resolutions, resolutionsPs2 } from './format';
+import { gameName, hours, lastPlayed, resolutions, resolutionsPs2 } from './format';
 import { formatRoomCode, newRoomCode } from './rooms';
 import { copyEdition, editionName, formatInvite, readInvite, sharesHalls } from './roomInvite';
 import { rise } from './rise';
@@ -68,7 +68,7 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
               )}
               <span className="chip">{game.region} · {game.discId} · v{game.version}</span>
             </div>
-            <h1>{game.title}</h1>
+            <h1>{gameName(game)}</h1>
             <div className="row-wrap" role="group" aria-label="Launch settings" style={{ gap: 8 }}>
               {game.platform !== '3ds' && (
                 <>
@@ -189,12 +189,12 @@ function RoomCard({ state, onOnlineSettings, onRoom, onCopy, onSelectCopy, onAdd
             <dl>
               <dt>Server</dt><dd>{invite.server}</dd>
               <dt>Host edition</dt><dd>{requested ? editionName(requested) : 'Unspecified · check with your friend'}</dd>
-              {requested && <><dt>Your copy</dt><dd>{game ? `${game.title} · ${game.region}` : 'No game selected'}</dd></>}
+              {requested && <><dt>Your copy</dt><dd>{game ? `${gameName(game)} · ${game.region}` : 'No game selected'}</dd></>}
             </dl>
             {requested && !compatible && <p>{game ? 'These copies use different halls.' : 'Add a compatible copy to join.'}</p>}
             {requested && compatible && requested !== localEdition && <p>These editions share halls, but their quests can differ.</p>}
             {alternative && <button className="ghost mid" disabled={switching} onClick={() => selectCopy(alternative.discId)}>
-              Use my {alternative.title} · {alternative.region}
+              Use my {gameName(alternative)} · {alternative.region}
             </button>}
             {requested && !compatible && !alternative && <button className="ghost mid" onClick={onAddCopy}>Add a compatible copy</button>}
             {switchError && <p role="alert">Could not select that copy. Try again.</p>}
