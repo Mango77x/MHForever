@@ -278,12 +278,6 @@ namespace ps2x::iop::detail
             m_memory.write32(cpu.gpr[4] + 4u, static_cast<uint32_t>(currentCycle >> 32u));
             setV0(0);
             return true;
-        case 35:
-        case 36:
-        case 37:
-        case 38:
-            setV0(0);
-            return true;
         case 39: // USec2SysClock
         {
             const uint64_t cycles = (static_cast<uint64_t>(cpu.gpr[4]) * kIopClockHz) / 1'000'000ull;

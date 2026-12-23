@@ -98,6 +98,7 @@ namespace ps2x::iop::detail
             uint32_t function = 0u;
             uint32_t gp = 0u;
             uint32_t argument = 0u;
+            bool alarm = false; // of SetAlarm: it says itself when to be called again
         };
 
         explicit Impl(IopHost &hostRef)
@@ -296,6 +297,12 @@ namespace ps2x::iop::detail
 
             if (iequals(call.library, "thbase") || iequals(call.library, "threadman"))
             {
+                if (call.ordinal >= 35u && call.ordinal <= 38u)
+                {
+                    setV0(static_cast<uint32_t>(call.ordinal <= 36u ? setAlarm(a0, cpu.gpr[5], cpu.gpr[6], cpu.gpr[28])
+                                                                    : cancelAlarm(a0, cpu.gpr[5])));
+                    return ImportDisposition::Handled;
+                }
                 return kernel.dispatchThreadImport(call.ordinal, cpu, totalCycles)
                            ? ImportDisposition::Handled
                            : ImportDisposition::Missing;
@@ -576,37 +583,62 @@ namespace ps2x::iop::detail
             servicingDmaInterrupts = false;
         }
 
+        auto findAlarm(uint32_t function, uint32_t argument)
+        {
+            return std::find_if(pendingGuestCallbacks.begin(), pendingGuestCallbacks.end(), [&](const auto &entry)
+                                { return entry.second.alarm && entry.second.function == function && entry.second.argument == argument; });
+        }
+
+        // SetAlarm(clock, function, argument): mcman probes a slot for a PS1 card at a pace that alarms set. Without them
+        // each try waited out the second that waitOutsideThread gives it.
+        int32_t setAlarm(uint32_t clockAddress, uint32_t function, uint32_t argument, uint32_t gp)
+        {
+            constexpr int32_t kFoundHandler = -104;
+            if (findAlarm(function, argument) != pendingGuestCallbacks.end())
+                return kFoundHandler;
+            const uint64_t clocks = static_cast<uint64_t>(memory.read32(clockAddress)) | (static_cast<uint64_t>(memory.read32(clockAddress + 4u)) << 32u);
+            pendingGuestCallbacks.emplace(totalCycles + std::clamp<uint64_t>(clocks, 1u, UINT64_MAX / 2u), ScheduledGuestCallback{function, gp, argument, true});
+            return 0;
+        }
+
+        int32_t cancelAlarm(uint32_t function, uint32_t argument)
+        {
+            constexpr int32_t kNotFoundHandler = -105;
+            const auto alarm = findAlarm(function, argument);
+            if (alarm == pendingGuestCallbacks.end())
+                return kNotFoundHandler;
+            pendingGuestCallbacks.erase(alarm);
+            return 0;
+        }
+
         void servicePendingGuestCallbacks()
         {
             if (servicingGuestCallbacks || pendingGuestCallbacks.empty())
                 return;
 
-            std::vector<ScheduledGuestCallback> callbacks;
-            for (auto it = pendingGuestCallbacks.begin(); it != pendingGuestCallbacks.end();)
-            {
-                if (it->first > totalCycles)
-                    break;
-                callbacks.push_back(it->second);
-                it = pendingGuestCallbacks.erase(it);
-            }
-            if (callbacks.empty())
+            const uint64_t now = totalCycles;
+            if (pendingGuestCallbacks.begin()->first > now)
                 return;
 
             servicingGuestCallbacks = true;
             try
             {
-                for (const ScheduledGuestCallback &callback : callbacks)
+                // One at a time: a callback may cancel another's alarm.
+                while (!pendingGuestCallbacks.empty() && pendingGuestCallbacks.begin()->first <= now)
                 {
-                    if (callback.function != 0u)
-                    {
-                        (void)callFunction(callback.function,
-                                           callback.argument,
-                                           0u,
-                                           0u,
-                                           0u,
-                                           callback.gp,
-                                           100000u);
-                    }
+                    const auto [due, callback] = *pendingGuestCallbacks.begin();
+                    pendingGuestCallbacks.erase(pendingGuestCallbacks.begin());
+                    if (callback.function == 0u)
+                        continue;
+                    const uint32_t again = callFunction(callback.function,
+                                                        callback.argument,
+                                                        0u,
+                                                        0u,
+                                                        0u,
+                                                        callback.gp,
+                                                        100000u);
+                    if (callback.alarm && again != 0u)
+                        pendingGuestCallbacks.emplace(std::max(due + again, totalCycles + 1u), callback);
                 }
             }
             catch (...)
