@@ -3,6 +3,9 @@
 #include <SDL3/SDL.h>
 #define GL_GLEXT_PROTOTYPES
 #include <SDL3/SDL_opengl.h>
+#if defined(__ANDROID__)
+#include <EGL/egl.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -26,7 +29,7 @@ struct Gl {
 };
 
 // A rectangle (left, bottom, right, top, from -1 to 1) with the texture's first row at its top.
-constexpr const char* kVertex = R"(#version 330 core
+constexpr const char* kVertex = R"(
 uniform vec4 rect;
 out vec2 at;
 void main() {
@@ -35,26 +38,82 @@ void main() {
     gl_Position = vec4(mix(rect.xy, rect.zw, corner), 0.0, 1.0);
 }
 )";
-constexpr const char* kFragment = R"(#version 330 core
+constexpr const char* kFragment = R"(
 in vec2 at;
 uniform sampler2D image;
 out vec4 color;
 void main() { color = texture(image, at); }
 )";
+#if defined(MHF_GLES)
+constexpr const char* kShaderStart = "#version 300 es\nprecision highp float;";
+constexpr const char* kNoOpenGl = "OpenGL ES 3.0 is not available";
+#else
+constexpr const char* kShaderStart = "#version 330 core";
+constexpr const char* kNoOpenGl = "OpenGL 3.3 is not available";
+#endif
 
 } // namespace
 
 struct Screen::Impl {
     Gl gl;
     SDL_Window* window{};
-    SDL_Window* console_window{}; // never shown: the console's context needs a window of its own
     SDL_GLContext context{};
+#if defined(__ANDROID__) // where an app has one window: the console's context has a surface of one pixel, never shown
+    EGLDisplay display{EGL_NO_DISPLAY};
+    EGLContext console_context{EGL_NO_CONTEXT};
+    EGLSurface console_surface{EGL_NO_SURFACE};
+#else
+    SDL_Window* console_window{}; // never shown: the console's context needs a window of its own
     SDL_GLContext console_context{};
+#endif
     GLuint program{}, vertices{}, overlay{};
     GLint rect{};
     float place[4]{};
     float dim{};
     bool overlay_shown{};
+
+    // With the window's context current, whose textures and buffers it shares. False when it cannot be made.
+    bool make_console_context() {
+#if defined(__ANDROID__)
+        display = eglGetCurrentDisplay();
+        const EGLint wanted[] = {EGL_RENDERABLE_TYPE, 0x40 /* OpenGL ES 3 */, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
+                                 EGL_BLUE_SIZE, 8, EGL_NONE};
+        const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}, size[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+        EGLConfig config{};
+        EGLint found = 0;
+        if (eglChooseConfig(display, wanted, &config, 1, &found) == EGL_FALSE || found == 0) return false;
+        console_context = eglCreateContext(display, config, eglGetCurrentContext(), version);
+        if (console_context == EGL_NO_CONTEXT) return false;
+        console_surface = eglCreatePbufferSurface(display, config, size);
+        return console_surface != EGL_NO_SURFACE;
+#else
+        SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+        console_window = SDL_CreateWindow("MHForever", 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+        if (console_window != nullptr) console_context = SDL_GL_CreateContext(console_window);
+        SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+        SDL_GL_MakeCurrent(window, context);
+        return console_context != nullptr;
+#endif
+    }
+
+    // On the console's thread.
+    void use_console_context() {
+#if defined(__ANDROID__)
+        eglMakeCurrent(display, console_surface, console_surface, console_context);
+#else
+        SDL_GL_MakeCurrent(console_window, console_context);
+#endif
+    }
+
+    void drop_console_context() {
+#if defined(__ANDROID__)
+        if (console_context != EGL_NO_CONTEXT) eglDestroyContext(display, console_context);
+        if (console_surface != EGL_NO_SURFACE) eglDestroySurface(display, console_surface);
+#else
+        if (console_context != nullptr) SDL_GL_DestroyContext(console_context);
+        if (console_window != nullptr) SDL_DestroyWindow(console_window);
+#endif
+    }
 
     void texture_filter(GLint filter) {
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
@@ -104,14 +163,9 @@ Screen::Screen(void* window) : impl_(std::make_unique<Impl>()) {
     Impl& d = *impl_;
     d.window = static_cast<SDL_Window*>(window);
     d.context = SDL_GL_CreateContext(d.window);
-    if (d.context == nullptr) throw std::runtime_error(std::string("OpenGL 3.3 is not available: ") + SDL_GetError());
+    if (d.context == nullptr) throw std::runtime_error(std::string(kNoOpenGl) + ": " + SDL_GetError());
     SDL_GL_MakeCurrent(d.window, d.context);
-    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
-    d.console_window = SDL_CreateWindow("MHForever", 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
-    if (d.console_window != nullptr) d.console_context = SDL_GL_CreateContext(d.console_window);
-    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
-    if (d.console_context == nullptr) throw std::runtime_error(std::string("No second OpenGL context: ") + SDL_GetError());
-    SDL_GL_MakeCurrent(d.window, d.context);
+    if (!d.make_console_context()) throw std::runtime_error(std::string("No second OpenGL context: ") + SDL_GetError());
     SDL_GL_SetSwapInterval(1);
 
     bool all = true;
@@ -120,11 +174,12 @@ Screen::Screen(void* window) : impl_(std::make_unique<Impl>()) {
     all = all && d.gl.name != nullptr;
     MHF_GL_FUNCTIONS(X)
 #undef X
-    if (!all) throw std::runtime_error("OpenGL 3.3 is not available");
+    if (!all) throw std::runtime_error(kNoOpenGl);
 
     const auto shader = [&](GLenum kind, const char* text) {
         const GLuint id = d.gl.CreateShader(kind);
-        d.gl.ShaderSource(id, 1, &text, nullptr);
+        const char* parts[] = {kShaderStart, text};
+        d.gl.ShaderSource(id, 2, parts, nullptr);
         d.gl.CompileShader(id);
         return id;
     };
@@ -141,8 +196,7 @@ Screen::Screen(void* window) : impl_(std::make_unique<Impl>()) {
 
 Screen::~Screen() {
     Impl& d = *impl_;
-    if (d.console_context != nullptr) SDL_GL_DestroyContext(d.console_context);
-    if (d.console_window != nullptr) SDL_DestroyWindow(d.console_window);
+    d.drop_console_context();
     if (d.context != nullptr) SDL_GL_DestroyContext(d.context);
 }
 
@@ -150,7 +204,7 @@ std::unique_ptr<GSGpuRenderer> Screen::make_renderer(int scale) {
     Impl* d = impl_.get();
     return MakeGSGlRenderer(
         scale, [](const char* name) { return reinterpret_cast<void*>(SDL_GL_GetProcAddress(name)); },
-        [d] { SDL_GL_MakeCurrent(d->console_window, d->console_context); });
+        [d] { d->use_console_context(); });
 }
 
 void Screen::set_overlay(const std::vector<std::uint32_t>& pixels, int width, int height, const float place[4], float dim) {
@@ -184,9 +238,10 @@ bool Screen::dump(const std::string& path, const GSGpuRenderer::Picture& picture
     d.gl.BindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     d.gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
     d.draw(picture, stretch, width, height);
-    std::vector<unsigned char> rows(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3);
+    std::vector<unsigned char> rows(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
     d.gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
-    d.gl.ReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rows.data());
+    d.gl.ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+    for (std::size_t i = 0; i < rows.size() / 4; ++i) std::copy_n(rows.data() + i * 4, 3, rows.data() + i * 3); // the file has no alpha
     d.gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     d.gl.DeleteFramebuffers(1, &framebuffer);
     d.gl.DeleteTextures(1, &texture);

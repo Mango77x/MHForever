@@ -348,7 +348,7 @@ the saved preferences on the next launch, including the style and sliders when t
   online and where ("Playing · private room on Socom"), with Join, Invite and Remove. The top bar's button counts
   waiting requests and invites, else friends online. While the game runs, the same friends and invites are in its
   Escape menu (Online, Friends), with Join, Invite and Not now.
-- Online play (experimental, off by default): **Settings → Online** picks the PSP ad hoc server: Offline, one of a short
+- Online play (off by default): **Settings → Online** picks the PSP ad hoc server: Offline, one of a short
   built-in list of community servers from PPSSPP's published list (`launcher/ui/src/servers.ts`), or another one typed as
   "host" or "host:port" (`settings.adhocServer`, checked on write). When it is not empty the launcher passes
   `--adhoc-server` and `--adhoc-mac` (a locally administered MAC made from the identity, the same on every launch; the

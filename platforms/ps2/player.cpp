@@ -17,6 +17,7 @@
 #include "achievements/achievements.hpp"
 #include "achievements/sounds.hpp"
 #include "base/version.hpp"
+#include "host/cores.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
@@ -215,6 +216,28 @@ float stretch_for(bool widescreen, int width, int height) {
     return std::clamp(static_cast<float>(width) / static_cast<float>(height) / (4.0f / 3.0f), 1.0f, (32.0f / 9.0f) / (4.0f / 3.0f));
 }
 
+#if defined(__ANDROID__)
+// What the app's touch controls ask the game (platforms/android/touch_pad.cpp).
+std::atomic<bool> android_menu_open{false}, android_touch_edit{false};
+
+// Android takes the window away while the app is in the background: SDL then holds this program's thread, the one that
+// draws the window, and the console waits too.
+struct Background {
+    PS2Runtime& runtime;
+    std::atomic<bool> away{false}, back{false};
+    explicit Background(PS2Runtime& console) : runtime(console) { SDL_AddEventWatch(&Background::watch, this); }
+    ~Background() { SDL_RemoveEventWatch(&Background::watch, this); }
+    Background(const Background&) = delete;
+    Background& operator=(const Background&) = delete;
+    static bool SDLCALL watch(void* self, SDL_Event* event) {
+        auto& b = *static_cast<Background*>(self);
+        if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !b.away.exchange(true)) b.runtime.setPaused(true);
+        if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND && b.away.exchange(false)) b.back = true;
+        return true;
+    }
+};
+#endif
+
 std::string take_env(const char* name) {
     const char* value = SDL_getenv(name);
     std::string out = value != nullptr ? value : "";
@@ -411,7 +434,9 @@ int failed(const std::string& name, const std::string& why, bool hidden) {
 }
 
 int run(Arguments& a, const Game& game) {
+#if !defined(__ANDROID__) // where the runtime is built for what every phone has (third_party/ps2recomp/CMakeLists.txt)
     if (!SDL_HasAVX2()) return failed(game.name, "This game needs a processor with AVX2 (Intel from 2013, AMD from 2015).", a.hidden);
+#endif
     const std::filesystem::path saves = path_from(a.saves);
     std::filesystem::create_directories(saves);
 
@@ -454,7 +479,7 @@ int run(Arguments& a, const Game& game) {
     game.prepare(*runtime);
     if (!runtime->loadDisc(path_from(a.iso), saves)) return failed(game.name, "The disc image could not be read.", a.hidden);
     auto renderer = screen.make_renderer(settings.scale);
-    if (!renderer) return failed(game.name, "The graphics card has no OpenGL 3.3.", a.hidden);
+    if (!renderer) return failed(game.name, "The graphics card has no OpenGL 3.3 or OpenGL ES 3.0.", a.hidden);
     renderer->SetTextureFilter(settings.texture_filter);
     renderer->SetFrameRate(settings.fps);
     runtime->setGpuRenderer(std::move(renderer));
@@ -472,7 +497,12 @@ int run(Arguments& a, const Game& game) {
         ++frame;
         if (session) session->do_frame();
     });
+    host::use_cores(host::Cores::Fast); // this thread draws the window, and the console's take it from here
     runtime->start();
+
+#if defined(__ANDROID__)
+    Background background(*runtime);
+#endif
 
     PlayMenu menu(fonts, game.name, game.widen != nullptr);
     menu.set_bindings(a.keys, a.pad);
@@ -494,6 +524,9 @@ int run(Arguments& a, const Game& game) {
     int dumps = 0;
     bool guide_held = false, latched = false, quit = false;
     std::uint64_t shown = 0;
+#if defined(__ANDROID__)
+    int redraw = 0; // times to draw whatever happens
+#endif
     int shown_width = 0, shown_height = 0;
     float stretch = 0; // how the picture is shown now; the game and its renderer are told of a change
     GSGpuRenderer::Picture picture;
@@ -512,6 +545,16 @@ int run(Arguments& a, const Game& game) {
         host.window_pixel_size(width, height);
         bool draw = width != shown_width || height != shown_height;
         GSGpuRenderer* gpu = runtime->gpuRenderer();
+#if defined(__ANDROID__)
+        if (background.back.exchange(false)) {
+            redraw = 60; // the window is a new one, and the first pictures may not reach it: a still menu would leave it black
+            if (!menu.is_open()) runtime->setPaused(false);
+        }
+        if (redraw > 0) {
+            --redraw;
+            draw = true;
+        }
+#endif
 
         if (menu.is_open()) {
             const PlaySettings before = settings;
@@ -526,6 +569,9 @@ int run(Arguments& a, const Game& game) {
                 if (settings.options[i].value != before.options[i].value) settings.options[i].changed(settings.options[i].value);
             }
             quit = outcome == PlayMenu::Outcome::Quit;
+#if defined(__ANDROID__)
+            if (menu.take_touch_edit()) android_touch_edit = true;
+#endif
             if (outcome != PlayMenu::Outcome::Open) {
                 screen.set_overlay({}, 0, 0, nullptr, 0);
                 corner.show_again();
@@ -551,6 +597,9 @@ int run(Arguments& a, const Game& game) {
             }
         }
         guide_held = pad.guide;
+#if defined(__ANDROID__)
+        android_menu_open = menu.is_open();
+#endif
 
         // While the menu is up, and after it until what was held is let go, the game sees nothing pressed.
         Controls c = read_controls(pad, menu.keys(), menu.pad());
@@ -625,6 +674,14 @@ int run(Arguments& a, const Game& game) {
 }
 
 } // namespace
+
+#if defined(__ANDROID__)
+// The touch controls (platforms/android/touch_pad.cpp) have the buttons of this console's controller, step aside while the
+// menu takes the touches, and are edited when the menu asks for it.
+extern "C" __attribute__((visibility("default"))) bool mhf_android_ps2_pad() { return true; }
+extern "C" __attribute__((visibility("default"))) bool mhf_android_menu_open() { return android_menu_open.load(); }
+extern "C" __attribute__((visibility("default"))) bool mhf_android_take_touch_edit() { return android_touch_edit.exchange(false); }
+#endif
 
 void notify(std::string eyebrow, std::string title, std::string detail) {
     const std::lock_guard lock(notify_mutex);

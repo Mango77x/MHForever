@@ -9,10 +9,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -21,8 +25,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 // What the launcher's native side asks of the app (launcher/native/android_bridge.cpp calls these methods from its own
@@ -117,18 +123,52 @@ final class LauncherBridge {
         File folder = new File(data, INCOMING);
         MainActivity.AppFiles.deleteTree(folder); // one pick at a time: the last one is done with
         File to = new File(new File(folder, Long.toString(System.currentTimeMillis())), name);
+        // A disc has gigabytes: the page shows how far it is, as it then does while the launcher checks the copy.
+        boolean disc = Arrays.asList(patterns).contains("*.iso");
+        long size = disc ? size(resolver, uri) : 0;
+        if (size > data.getUsableSpace()) {
+            pageEvent("verifyFailed", "message", "There is not enough free space: this file needs "
+                    + String.format(Locale.ROOT, "%.1f GB.", size / 1e9));
+            return null;
+        }
         try {
             File parent = to.getParentFile();
             if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) throw new IOException("cannot create " + parent);
             try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(to)) {
                 if (in == null) throw new IOException("cannot read " + uri);
-                copy(in, out);
+                if (disc) copyDisc(in, out, size, name);
+                else copy(in, out);
             }
             return to.getPath();
         } catch (IOException | SecurityException e) {
             Log.e(TAG, "could not copy " + uri, e);
             MainActivity.AppFiles.deleteTree(to.getParentFile());
+            if (disc) pageEvent("verifyFailed", "message", "The file could not be copied into the app.");
             return null;
+        }
+    }
+
+    private void copyDisc(InputStream in, OutputStream out, long size, String name) throws IOException {
+        byte[] buffer = buffers.get();
+        long done = 0, told = 0;
+        for (int n; (n = in.read(buffer)) > 0; done += n) {
+            long now = SystemClock.uptimeMillis();
+            if (now - told >= 100) {
+                told = now;
+                pageEvent("verify", "phase", "copying", "file", name, "progress", size > 0 ? Math.min(1.0, (double) done / size) : 0.0);
+            }
+            out.write(buffer, 0, n);
+        }
+    }
+
+    // An event for the page, as the launcher's own (App::emit in launcher/native/app.cpp): pairs of a name and a value.
+    private void pageEvent(String type, Object... pairs) {
+        try {
+            JSONObject e = new JSONObject().put("type", type);
+            for (int i = 0; i + 1 < pairs.length; i += 2) e.put((String) pairs[i], pairs[i + 1]);
+            eval("window.__mhfEvent(" + e + ")");
+        } catch (JSONException e) {
+            Log.w(TAG, "no event " + type, e);
         }
     }
 
@@ -385,6 +425,15 @@ final class LauncherBridge {
     private static void copy(InputStream in, OutputStream out) throws IOException {
         byte[] buffer = buffers.get();
         for (int n; (n = in.read(buffer)) > 0;) out.write(buffer, 0, n);
+    }
+
+    private static long size(ContentResolver resolver, Uri document) {
+        try (Cursor c = resolver.query(document, new String[] {DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getLong(0);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "no size for " + document, e);
+        }
+        return 0;
     }
 
     private static String displayName(ContentResolver resolver, Uri document) {

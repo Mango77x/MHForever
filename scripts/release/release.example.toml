@@ -111,6 +111,7 @@ password_file = 'C:/Users/YOU/Documents/MHForever-key/password.txt'
 'mhf2/ULES00851' = 'mhf2'
 'mhf2/ULUS10266' = 'mhf2-us'
 'mhp3/ULJM05800' = 'mhp3-jp'
+'mhdos/SLPM66280-EN' = 'mhdos-en'
 
 [smoke]
 # The 4 Ultimate cartridge images the smoke test boots hidden, one path or a list in the order of their title ids

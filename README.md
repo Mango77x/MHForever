@@ -11,10 +11,10 @@
 **Classic Monster Hunter games on PC and Android: unofficial native ports through static recompilation.**
 
 MHForever turns the PSP versions of *Monster Hunter Freedom Unite*, *Monster Hunter Freedom*, *Monster Hunter Freedom 2*
-and *Monster Hunter Portable 3rd* into native programs for Windows, Linux and Android (preview): no emulator, any
-controller, and a launcher that sets everything up from your own disc image. *Monster Hunter 2* (*Dos*, PlayStation 2) plays
-on Windows and Linux, and *Monster Hunter 4 Ultimate* (3DS) runs there as a preview. Each game is a module of its own, and
-more games of the series are planned.
+and *Monster Hunter Portable 3rd* into native programs for Windows, Linux and Android: no emulator, any
+controller, and a launcher that sets everything up from your own disc image. *Monster Hunter 2* (*Dos*, PlayStation 2)
+plays there too, and *Monster Hunter 4 Ultimate* (3DS) on Windows and Linux. Each game is a module of its own, and more
+games of the series are planned.
 
 > Not affiliated with, endorsed by or sponsored by Capcom, Sony or Nintendo. Requires your own legitimate copy of the game.
 > No game assets are included or downloaded: no disc image, textures, models, audio, text or saves. "Monster Hunter" is
@@ -37,9 +37,9 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | Monster Hunter Freedom + Freedom DX | Europe, North America and Japan (original or English), patched with Freedom DX v1.8.6 | **Playable** |
 | **Monster Hunter Freedom 2** | Europe (`ULES00851`, v1.01), North America (`ULUS10266`, v1.01) | **Playable** |
 | **Monster Hunter Portable 3rd** | Japan and Asia (`ULJM05800`, v1.02), also with the English fan patch | **Playable** |
-| **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04) with the English fan patch (the original Japanese copy comes later) | **Playable** on Windows and Linux, offline |
-| Monster Hunter 4 Ultimate (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Preview**, offline |
-| Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Preview**, offline |
+| **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04) with the English fan patch (the original Japanese copy comes later) | **Playable**, offline |
+| **Monster Hunter 4 Ultimate** (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Playable** on Windows and Linux, offline |
+| Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Playable** on Windows and Linux, offline |
 | Other Monster Hunter games | | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
 
 It is still early software: expect rough edges, and reports are welcome.
@@ -74,7 +74,7 @@ If you enjoy the project and would like to support its continued development, yo
 - **Windows and Linux** (64-bit), Steam Deck included: the Linux archive carries WebKitGTK, so the launcher opens on
   SteamOS with nothing to install. It is tested on SteamOS's own system in CI and players report it working; the
   maintainers have no Deck.
-- **Android** (preview): the PSP games on 64-bit ARM phones and tablets with Android 8 or newer, with touch
+- **Android**: the PSP games and Dos on 64-bit ARM phones and tablets with Android 8 or newer, with touch
   controls or a controller. It is tested on an emulator, not on a phone yet; reports are welcome.
 
 ## How to play

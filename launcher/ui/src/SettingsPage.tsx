@@ -576,7 +576,7 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
         <RetroAchievementsSection state={state} />
       </motion.div>
       <motion.div className="glass section" {...rise(0.2)}>
-        <h3 ref={onlineHeading} tabIndex={-1}>Online (experimental)</h3>
+        <h3 ref={onlineHeading} tabIndex={-1}>Online</h3>
         <OnlineSettings server={s.adhocServer ?? ''} onChange={(adhocServer) => onChange({ adhocServer })} />
         <div className="srow">
           <div className="slabel"><b>Share my server and room with friends</b>
@@ -1152,7 +1152,9 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         <h3>Controls</h3>
         <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />
         {isPs2 && <div className="srow">
-          <div className="slabel"><b>Also</b><span>Z and C are L2 and R2, F and T are L3 and R3, and the numeric keypad is the right stick. Esc opens the menu. On a controller, the triggers and stick clicks.</span></div>
+          <div className="slabel"><b>Also</b><span>{android
+            ? 'L2, R2, L3 and R3 are on the screen. Drag on the right half of the screen for the right stick. On a controller, the triggers and stick clicks.'
+            : 'Z and C are L2 and R2, F and T are L3 and R3, and the numeric keypad is the right stick. Esc opens the menu. On a controller, the triggers and stick clicks.'}</span></div>
         </div>}
         {is3ds && <div className="srow">
           <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>

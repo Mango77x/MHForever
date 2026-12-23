@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace mhf::host {
@@ -35,6 +36,8 @@ public:
     [[nodiscard]] const PadBindings& pad() const { return pad_bindings_; }
     // Whether the player changed a binding in the Controls section since the game started.
     [[nodiscard]] bool bindings_changed() const { return bindings_changed_; }
+    // Android: whether the player chose "Edit touch controls", which closes the menu, since the last call.
+    [[nodiscard]] bool take_touch_edit() { return std::exchange(touch_edit_, false); }
 
     enum class Outcome { Open, Closed, Quit };
 
@@ -95,6 +98,7 @@ private:
     bool start_capture_ = false;  // step() turns the host's capture on
     bool bindings_changed_ = false;
     bool confirming_quit_ = false;
+    bool touch_edit_ = false;
     bool pad_used_ = false;
     int dragging_ = -1;
     int pointer_row_ = -1;

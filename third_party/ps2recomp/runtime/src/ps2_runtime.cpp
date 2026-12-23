@@ -454,6 +454,15 @@ void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransf
     m_iopSubsystem->onSifTransfer(transfer);
 }
 
+static uint64_t timeStamp()
+{
+#if defined(USE_SSE2NEON)
+    return _rdtsc();
+#else
+    return __rdtsc();
+#endif
+}
+
 void PS2Runtime::advanceIopEeCycles(uint64_t eeCycles) noexcept
 {
     // Research: PS2X_PROF=1 prints, every 5 s, how much host time the IOP took and how many VSyncs went by.
@@ -465,10 +474,10 @@ void PS2Runtime::advanceIopEeCycles(uint64_t eeCycles) noexcept
     }
     // Time stamps, not the clock: this runs often enough for clock reads to cost 15% of the thread.
     static auto s_windowStart = std::chrono::steady_clock::now();
-    static uint64_t s_firstStamp = __rdtsc(), s_iop = 0, s_eeCycles = 0, s_lastVsync = 0, s_calls = 0;
-    const uint64_t before = __rdtsc();
+    static uint64_t s_firstStamp = timeStamp(), s_iop = 0, s_eeCycles = 0, s_lastVsync = 0, s_calls = 0;
+    const uint64_t before = timeStamp();
     m_iopSubsystem->runEeCycles(eeCycles);
-    const uint64_t stamp = __rdtsc();
+    const uint64_t stamp = timeStamp();
     s_iop += stamp - before;
     s_eeCycles += eeCycles;
     ++s_calls;

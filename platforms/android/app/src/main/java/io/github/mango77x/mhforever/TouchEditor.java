@@ -12,8 +12,8 @@ import android.view.MotionEvent;
 // four, and the player's own buttons. The panel moves as well: there may be something under it.
 final class TouchEditor {
     private static final int SMALLER = 0, BIGGER = 1, FAINTER = 2, STRONGER = 3, PRESS = 4, GROUP = 5, CHOOSE = 6, REMOVE = 7, ADD = 8,
-            VIBRATE = 9, RESET = 10, DONE = 11, BACK = 12, SIGN = 13, BUTTONS = SIGN + TouchArt.CHOICES.length;
-    private static final String[] NAMES = {"Stick", "D-pad", "Action buttons", "L", "R", "Select", "Start", "Menu", "Up", "Down", "Left",
+            VIBRATE = 9, RESET = 10, DONE = 11, BACK = 12, SIGN = 13, BUTTONS = SIGN + TouchArt.MOST_CHOICES;
+    private static final String[] NAMES = {"Stick", "D-pad", "Action buttons", "", "", "Select", "Start", "Menu", "L2", "R2", "L3", "R3", "Up", "Down", "Left",
             "Right", "Triangle", "Circle", "Cross", "Square"};
     private static final String[] PRESSES = {"Normal", "Tap to lock", "Double-tap to lock", "Rapid"};
     private static final String[] HINTS = {"Held while you touch it.", "A tap keeps it held until the next one.",
@@ -48,7 +48,7 @@ final class TouchEditor {
         for (RectF b : buttons) b.setEmpty();
         boolean single = TouchLayout.single(selected), part = TouchLayout.groupOf(selected) >= 0;
         boolean group = selected == TouchLayout.DPAD || selected == TouchLayout.FACE;
-        int rows = choosing ? 4 : 4 + (single ? 1 : 0) + (part || group || custom() ? 1 : 0);
+        int signs = (TouchArt.choices.length + 3) / 4, rows = choosing ? signs + 1 : 4 + (single ? 1 : 0) + (part || group || custom() ? 1 : 0);
         float barH = u * 1.5f + step * rows;
         if (panelX < 0) {
             panelX = (width - barW) / 2;
@@ -60,11 +60,11 @@ final class TouchEditor {
         float left = bar.left + gap * 1.5f, right = bar.right - gap * 1.5f, half = (right - left - gap) / 2, y = bar.top + u * 1.35f;
         if (choosing) {
             float cell = (right - left - gap * 3) / 4;
-            for (int i = 0; i < TouchArt.CHOICES.length; ++i) {
+            for (int i = 0; i < TouchArt.choices.length; ++i) {
                 float x = left + (cell + gap) * (i % 4), top = y + step * (i / 4);
                 buttons[SIGN + i].set(x, top, x + cell, top + row);
             }
-            y += step * 3;
+            y += step * signs;
             buttons[BACK].set(left + half + gap, y, right, y + row);
             return;
         }
@@ -184,12 +184,13 @@ final class TouchEditor {
             case DONE: done.run(); break;
             case BACK: leaveChoosing(); break;
             default:
-                if (button >= SIGN) layout.setCustomButtons(selected, layout.customButtons(selected) ^ (1 << TouchArt.CHOICES[button - SIGN]));
+                if (button >= SIGN) layout.setCustomButtons(selected, layout.customButtons(selected) ^ (1 << TouchArt.choices[button - SIGN]));
                 break;
         }
     }
 
-    private String name() { return custom() ? "Button " + (selected - TouchLayout.CUSTOM + 1) : NAMES[selected]; }
+    private String name() { return custom() ? "Button " + (selected - TouchLayout.CUSTOM + 1) : selected == TouchLayout.L ? TouchArt.left()
+            : selected == TouchLayout.R ? TouchArt.right() : NAMES[selected]; }
 
     void draw(Canvas c) {
         float u = layout.unit();
@@ -211,16 +212,16 @@ final class TouchEditor {
                 bar.centerX(), bar.top + u * 0.98f, u * 0.33f, 0xFFB5AFB8, Paint.Align.CENTER);
         if (choosing) {
             line.setStrokeWidth(u * 0.05f);
-            for (int i = 0; i < TouchArt.CHOICES.length; ++i) {
+            for (int i = 0; i < TouchArt.choices.length; ++i) {
                 RectF b = buttons[SIGN + i];
-                boolean on = (layout.customButtons(selected) & (1 << TouchArt.CHOICES[i])) != 0;
+                boolean on = (layout.customButtons(selected) & (1 << TouchArt.choices[i])) != 0;
                 fill.setColor(on ? 0xFFF4A63F : 0xFF2E2931);
                 c.drawRoundRect(b, u * 0.22f, u * 0.22f, fill);
                 int color = on ? 0xFF17131A : 0xFFF3EEE8;
                 line.setColor(color);
                 text.setColor(color);
                 text.setTextAlign(Paint.Align.CENTER);
-                TouchArt.sign(c, TouchArt.CHOICES[i], b.centerX(), b.centerY(), u * 0.27f, line, text);
+                TouchArt.sign(c, TouchArt.choices[i], b.centerX(), b.centerY(), u * 0.27f, line, text);
             }
             button(c, BACK, "Back", true);
             return;

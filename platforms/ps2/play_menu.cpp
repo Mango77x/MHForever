@@ -78,19 +78,27 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     Item filter = item(Kind::Choice, kTextureFilter, "Texture filtering", settings_.texture_filter);
     filter.options = {"Auto", "Linear", "Nearest"};
     filter.detail = "Controls how the game's textures are filtered.";
-    Item fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0);
-    fullscreen.detail = "F11 also switches it.";
-    std::vector<Item> video{scale, fps, filter, fullscreen};
+    std::vector<Item> video{scale, fps, filter};
+#if !defined(__ANDROID__) // always fullscreen there
+    video.push_back(item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0));
+    video.back().detail = "F11 also switches it.";
+#endif
     if (widescreen_) {
         video.push_back(item(Kind::Toggle, kWidescreen, "Widescreen", settings_.widescreen ? 1 : 0));
         video.back().detail = "Fills wide windows and screens with a wider view.";
     }
 
+#if defined(__ANDROID__)
+    const std::vector<Item> also{info("L2, R2, L3 and R3", "On the screen, or the controller's triggers and stick clicks."),
+                                  info("Right stick", "Drag on the right half of the screen."), info("Menu", "Back or the menu button opens this menu.")};
+#else
+    const std::vector<Item> also{info("L2 and R2", "Z and C, or the triggers."), info("L3 and R3", "F and T, or click the sticks."),
+                                  info("Right stick", "The numeric keypad: 8, 4, 6 and 2."), info("Menu", "Esc or the guide button opens this menu.")};
+#endif
     return {{"Audio", {volume}, "Changes apply immediately."},
             {"Video", video, "Changes apply immediately."},
             controls_section(kLabels, "Left stick", "Which stick of the controller moves the hunter.",
-                             {info("L2 and R2", "Z and C, or the triggers."), info("L3 and R3", "F and T, or click the sticks."),
-                              info("Right stick", "The numeric keypad: 8, 4, 6 and 2."), info("Menu", "Esc or the guide button opens this menu.")})};
+                             also)};
 }
 
 void PlayMenu::changed(int id, int value) {

@@ -514,7 +514,7 @@ def smoke_android(cfg: dict, version: str) -> None:
     if f"versionName='{version}'" not in badging:
         fail(f"the APK is not version {version}")
     with zipfile.ZipFile(apk) as z:
-        games = sorted(re.findall(r"lib/arm64-v8a/lib(mh(?:fu|f1|f2|p3)(?:-[a-z0-9]+)*)\.so", "\n".join(z.namelist())))
+        games = sorted(re.findall(r"lib/arm64-v8a/lib(mh(?:fu|f1|f2|p3|dos)(?:-[a-z0-9]+)*)\.so", "\n".join(z.namelist())))
     wanted = sorted(cfg["android"]["games"].values())
     if games != wanted:
         fail(f"the APK has {', '.join(games)}, not {', '.join(wanted)}")

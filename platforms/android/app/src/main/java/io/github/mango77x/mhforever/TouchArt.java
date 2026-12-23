@@ -9,8 +9,20 @@ final class TouchArt {
     // SDL_GamepadButton numbers.
     static final int SOUTH = 0, EAST = 1, WEST = 2, NORTH = 3, BACK = 4, GUIDE = 5, START = 6;
     static final int L = 9, R = 10, UP = 11, DOWN = 12, LEFT = 13, RIGHT = 14;
+    static final int L3 = 7, R3 = 8;
+    static final int L2 = 18, R2 = 19; // the triggers, which are axes for SDL (platforms/android/touch_pad.cpp)
+    private static final int[] PSP_CHOICES = {NORTH, EAST, SOUTH, WEST, UP, DOWN, LEFT, RIGHT, L, R, BACK, START};
+    private static final int[] PS2_CHOICES = {NORTH, EAST, SOUTH, WEST, UP, DOWN, LEFT, RIGHT, L, R, L2, R2, BACK, START, L3, R3};
+    static final int MOST_CHOICES = PS2_CHOICES.length;
     // The ones a button of the player's can press, in the order they are shown.
-    static final int[] CHOICES = {NORTH, EAST, SOUTH, WEST, UP, DOWN, LEFT, RIGHT, L, R, BACK, START};
+    static int[] choices = PSP_CHOICES;
+    private static boolean ps2; // the game is of the PlayStation 2, whose controller has more buttons
+    static void setPs2(boolean on) {
+        ps2 = on;
+        choices = on ? PS2_CHOICES : PSP_CHOICES;
+    }
+    static String left() { return ps2 ? "L1" : "L"; }
+    static String right() { return ps2 ? "R1" : "R"; }
 
     private static final Path path = new Path();
 
@@ -37,8 +49,12 @@ final class TouchArt {
             case DOWN: arrow(c, x, y, 0, 1, r, text); break;
             case LEFT: arrow(c, x, y, -1, 0, r, text); break;
             case RIGHT: arrow(c, x, y, 1, 0, r, text); break;
-            case L: label(c, "L", x, y, r * 1.9f, text); break;
-            case R: label(c, "R", x, y, r * 1.9f, text); break;
+            case L: label(c, left(), x, y, r * (ps2 ? 1.5f : 1.9f), text); break;
+            case R: label(c, right(), x, y, r * (ps2 ? 1.5f : 1.9f), text); break;
+            case L2: label(c, "L2", x, y, r * 1.5f, text); break;
+            case R2: label(c, "R2", x, y, r * 1.5f, text); break;
+            case L3: label(c, "L3", x, y, r * 1.5f, text); break;
+            case R3: label(c, "R3", x, y, r * 1.5f, text); break;
             case BACK: label(c, "SEL", x, y, r * 1.1f, text); break;
             case START: label(c, "STA", x, y, r * 1.1f, text); break;
             default: break;
@@ -63,7 +79,7 @@ final class TouchArt {
         }
         float s = count <= 1 ? r * 0.42f : count == 2 ? r * 0.29f : r * 0.24f, gap = count == 2 ? r * 0.4f : r * 0.34f;
         int at = 0;
-        for (int b : CHOICES) {
+        for (int b : choices) {
             if ((buttons & (1 << b)) == 0) continue;
             float sx = count <= 1 || (count == 3 && at == 2) ? x : x + (at % 2 == 0 ? -gap : gap);
             float sy = count <= 2 ? y : y + (at < 2 ? -gap : gap);

@@ -101,7 +101,7 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
       application icon, and a `cmake --install` layout with the desktop entry and the icon. CI builds and packages the layout
       on Ubuntu.
 - [ ] Windows installer and AppImage (Linux). Steam Deck: the Linux archive carries WebKitGTK, so the launcher opens on SteamOS as it ships (tested on SteamOS's own system in CI); the maintainers have no Deck to test on.
-- [x] Android, as a preview (0.16.0, 2026-12-10): the launcher and every PSP game in one app, its APK built by `release.py`
+- [x] Android (0.16.0, 2026-12-10): the launcher and every PSP game in one app, its APK built by `release.py`
       (`19-android.md`). Tested on an emulator; real phones and the 3DS games are pending.
 **Acceptance**: a user with no development tools goes from "I have my ISO" to "I'm playing" using only the launcher.
 
@@ -204,13 +204,13 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
 - [x] Freedom 2 (`games/mhf2`, `18-mhf2-module.md`): the European and North American releases, with widescreen and frame
       interpolation (0.15.0); online play in the hall and in quests (0.18.0). Pending: the Japanese release.
 - [ ] 4 Ultimate and 4G (3DS, `games/mh4u`): native, on 3dsrecomp's generated code and our own 3DS runtime; the plan and
-      its milestones are in `15-mh4u-plan.md`. A preview since 0.14.0, offline: the European 1.0 (0.14.0), the North
+      its milestones are in `15-mh4u-plan.md`. Playable since 0.14.0, offline: the European 1.0 (0.14.0), the North
       American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), and the 1.1 update of the first two (0.18.0).
       Pending: hunting together and Android.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
-- [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux, on PS2Recomp's runtime with
-      our own window, menu and renderer, with widescreen and frame interpolation (0.20.0). Pending: Android, the original
-      Japanese copy and online play.
+- [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux (0.20.0) and Android, on PS2Recomp's runtime with
+      our own window, menu and renderer, with widescreen and frame interpolation. Pending: the original Japanese copy
+      and online play.
 - [x] Portable 3rd (PSP, `games/mhp3`, `20-mhp3-module.md`): the Japanese release, also with the English fan patch, with
       widescreen and frame interpolation; quests, rewards and saving work (0.17.0); online play in the hall and in quests
       (0.18.0).
