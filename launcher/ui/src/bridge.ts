@@ -27,7 +27,7 @@ export interface Game {
   isoPath: string;
   verification: Verification;
   supported: boolean;
-  platform?: string; // 'psp' (a disc image) or '3ds' (a cartridge image, started with the 3DS runtime)
+  platform?: string; // 'psp' or 'ps2' (a disc image), or '3ds' (a cartridge image, started with the 3DS runtime)
   achievements?: boolean; // its program signs in to RetroAchievements (which copies have a set is theirs to say)
   stats?: Stats; // this copy's own play time
 }
@@ -118,6 +118,7 @@ export interface Settings {
   analogCamera?: boolean; // the right stick turns and tilts the camera by how far it is pushed
   analogCameraTurnSpeed?: number; // and how fast, in percent of a full push: 50..200 in steps of 10
   analogCameraTiltSpeed?: number;
+  pspControls?: boolean; // Dos: attacks on Triangle and Circle, the camera on the right stick
   mouseCamera?: boolean; // with the analog camera: the mouse turns and tilts it too
   mouseCameraSpeed?: number; // its sensitivity in percent: 25..300 in steps of 25
   gatheringAssistance?: boolean; // nearby indicators and automatic gathering tools
@@ -157,7 +158,7 @@ export interface Settings {
   autoFetchArtwork?: boolean; // automatically download missing covers/banners from SteamGridDB when a game is added
   musicVolume: number; // 0..100
   sfxVolume: number; // 0..100
-  volume?: number; // 3DS: the whole sound, 0..100
+  volume?: number; // 3DS and PS2: the whole sound, 0..100
   // Which physical key stands for which pad button: UI Events codes ("KeyK", "ArrowLeft"...), '' when unbound.
   keys: Record<string, string>;
   // Which controller button stands for which pad button: SDL gamepad names joined with '+', '' when unbound; `stick` is
@@ -550,8 +551,11 @@ function simulated(): Native {
         p += 0.07;
         if (p >= 1) {
           clearInterval(tick);
-          // ?mock=3ds adds a 3DS cartridge instead, for working on what a 3DS copy shows.
-          state.games = new URLSearchParams(location.search).get('mock') === '3ds'
+          // ?mock=3ds adds a 3DS cartridge instead, and ?mock=ps2 a PS2 disc, for working on what such a copy shows.
+          const mock = new URLSearchParams(location.search).get('mock');
+          state.games = mock === 'ps2'
+            ? [{ id: 'mhdos', title: 'Dos', region: 'English patch', discId: 'SLPM-66280-EN', savesId: 'SLPM-66280', version: '1.04', isoPath: 'C:\\Games\\dos.iso', verification: 'verified', supported: true, platform: 'ps2', market: 'JP', achievements: true }]
+            : mock === '3ds'
             ? [{ id: 'mh4u', title: '4 Ultimate', region: 'Europe', discId: 'CTR-P-BFGP', version: '1.0', isoPath: 'C:\\Games\\mh4u.cci', verification: 'verified', supported: true, platform: '3ds', update: 'none', updateVersion: '1.1' }]
             : [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
           emit({ type: 'verified', game: state.games[0] });

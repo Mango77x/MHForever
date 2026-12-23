@@ -1636,6 +1636,84 @@ int main(int argc, char **argv) {
     }
     CHECK(saves_id("ULES01213") == "ULES01213");
 
+    // Dos, a PS2 disc: told by its SYSTEM.CNF, started with its own program, and its settings come back from the game.
+    {
+        const fs::path base = dir / "dos", data = base / "data";
+        fs::create_directories(data);
+        // A disc image with SYSTEM.CNF, the program and DATA.BIN, long enough for the bytes that tell the translation.
+        const auto disc = [&](const char *name, const std::string &boot) {
+            constexpr std::size_t kSector = 2048;
+            const std::string config = "BOOT2 = cdrom0:\\" + boot + ";1\r\nVER = 1.04\r\n";
+            const std::size_t data_size = 600 * 1024;
+            std::string image(kSector * 24 + data_size, '\0');
+            const auto both = [&](std::size_t at, std::uint32_t v) {
+                for (int i = 0; i < 4; ++i) image[at + static_cast<std::size_t>(i)] = image[at + 7 - static_cast<std::size_t>(i)] = static_cast<char>(v >> (8 * i));
+            };
+            const auto record = [&](std::size_t at, const std::string &id, std::uint32_t sector, std::uint32_t size, bool folder) {
+                const std::size_t length = (33 + id.size() + 1) & ~std::size_t{1};
+                image[at] = static_cast<char>(length);
+                both(at + 2, sector);
+                both(at + 10, size);
+                image[at + 25] = folder ? 2 : 0;
+                image[at + 28] = 1;
+                image[at + 32] = static_cast<char>(id.size());
+                image.replace(at + 33, id.size(), id);
+                return at + length;
+            };
+            const std::size_t volume = 16 * kSector;
+            image[volume] = 1;
+            image.replace(volume + 1, 5, "CD001");
+            image[volume + 6] = 1;
+            both(volume + 80, static_cast<std::uint32_t>(image.size() / kSector));
+            image[volume + 129] = 8; // sectors of 2048 bytes
+            record(volume + 156, std::string(1, '\0'), 18, kSector, true);
+            std::size_t at = record(18 * kSector, std::string(1, '\0'), 18, kSector, true);
+            at = record(at, std::string(1, '\1'), 18, kSector, true);
+            at = record(at, "DATA.BIN;1", 24, static_cast<std::uint32_t>(data_size), false);
+            at = record(at, boot + ";1", 20, 64, false);
+            record(at, "SYSTEM.CNF;1", 19, static_cast<std::uint32_t>(config.size()), false);
+            image.replace(19 * kSector, config.size(), config);
+            std::ofstream(base / name, std::ios::binary) << image;
+            return base / name;
+        };
+        Launcher l(base, data, data / "saves");
+        const auto other = l.add_game(disc("other.iso", "SLUS_200.00"), {});
+        CHECK(!other.game && other.error.find("SLUS-20000") != std::string::npos);
+        const auto added = l.add_game(disc("dos.iso", "SLPM_662.80"), {});
+        CHECK(added.game && (*added.game)["discId"].as_string() == "SLPM-66280-EN" && (*added.game)["platform"].as_string() == "ps2");
+        CHECK(added.game && (*added.game)["verification"].as_string() == "unverified" && (*added.game)["supported"].as_bool());
+        CHECK(l.plan_launch("mhdos").error.find("mhdos-en") != std::string::npos); // its program is not there
+#if defined(_WIN32)
+        std::ofstream(base / "mhdos-en.exe") << "synthetic program";
+#else
+        std::ofstream(base / "mhdos-en") << "synthetic program";
+#endif
+        CHECK(l.state()["executable"]["found"].as_bool()); // nothing to locate
+        const auto has = [](const Launcher::LaunchPlan &plan, const char *flag) { return std::find(plan.args.begin(), plan.args.end(), flag) != plan.args.end(); };
+        const auto value = [](const Launcher::LaunchPlan &plan, const char *flag) {
+            const auto it = std::find(plan.args.begin(), plan.args.end(), flag);
+            return it != plan.args.end() && it + 1 != plan.args.end() ? *(it + 1) : std::string();
+        };
+        const auto first = l.plan_launch("mhdos");
+        CHECK(first.error.empty());
+        CHECK(value(first, "--scale") == "4" && fs::path(value(first, "--saves")) == data / "saves" / "SLPM-66280");
+        CHECK(has(first, "--widescreen") && value(first, "--fps") == "60"); // from the start, unlike the PSP games
+        CHECK(!has(first, "--psp-controls") && !has(first, "--analog-camera") && !has(first, "--volume") && !has(first, "--exe"));
+        // What the game's own menu changed.
+        std::ofstream(l.controls_file()) << "volume=60\noption.scale=6\noption.fps=120\noption.textureFilter=nearest\noption.pspControls=true\n"
+                                         << "option.widescreen=false\noption.analogCamera=true\noption.analogCameraTurnSpeed=150\n";
+        l.import_game_controls();
+        const auto changed = l.plan_launch("mhdos");
+        CHECK(value(changed, "--scale") == "6" && value(changed, "--volume") == "60" && value(changed, "--texture-filter") == "nearest");
+        CHECK(value(changed, "--fps") == "120");
+        CHECK(has(changed, "--psp-controls") && has(changed, "--analog-camera") && !has(changed, "--widescreen"));
+        CHECK(value(changed, "--analog-camera-turn-speed") == "150" && !has(changed, "--analog-camera-tilt-speed"));
+        bool listed = false;
+        const Json state = l.state();
+        for (const auto &g : state["games"].as_array()) listed |= g["platform"].as_string() == "ps2" && g["achievements"].as_bool();
+        CHECK(listed);
+    }
+
     // SMAA launch argument for Freedom (mhf1), using synthetic files only.
     for (const auto &edition : catalog()) {
         if (std::string_view(edition.disc_id) != "ULES00318") continue;

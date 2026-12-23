@@ -319,11 +319,11 @@ def listed(value) -> list[str]:
     return [value] if isinstance(value, str) else [v for v in value if v]
 
 
-def build_folders(programs: dict, depth: int) -> list[str]:
-    """The build folders the programs come from, in order: the first `depth` parts of each path."""
+def build_folders(programs: dict) -> list[str]:
+    """The build folders the programs come from, in order: what comes before games/ or platforms/ in each path."""
     seen: list[str] = []
     for path in programs.values():
-        folder = "/".join(Path(path).as_posix().split("/")[:depth])
+        folder = re.split(r"/(?:games|platforms)/", Path(path).as_posix())[0]
         if folder not in seen:
             seen.append(folder)
     return seen
@@ -348,7 +348,7 @@ def windows_package_args(cfg: dict, version: str, out: Path) -> list[str]:
 def build_windows(cfg: dict, version: str, out: Path) -> None:
     env = msvc_env(cfg)
     logs = out / "logs"
-    folders = build_folders(cfg["windows"]["programs"], 2)
+    folders = build_folders(cfg["windows"]["programs"])
     for folder in folders + [cfg["windows"]["tests"]]:
         say(f"== Windows {folder}")
         run(["cmake", "-S", ".", "-B", folder], env=env, log=logs / f"win_{Path(folder).name}.cfg.log")
@@ -393,7 +393,7 @@ def write_linux_env(cfg: dict, version: str, out: Path, extra: dict) -> Path:
     }
     lines = ["# Written by scripts/release/release.py for this release; sourced by scripts/release/*_linux.sh."]
     lines += [f"{k}={shlex_quote(v)}" for k, v in values.items()]
-    lines.append("BUILDS=(" + " ".join(shlex_quote(b) for b in build_folders(l["programs"], 1)) + ")")
+    lines.append("BUILDS=(" + " ".join(shlex_quote(b) for b in build_folders(l["programs"])) + ")")
     lines.append("GENERATED=(" + " ".join(shlex_quote(f"{k}:{v}") for k, v in l.get("generated", {}).items()) + ")")
     lines.append("PACKAGE=(" + " ".join(shlex_quote(a) for a in package) + ")")
     path = out / "linux.env"
@@ -606,7 +606,7 @@ def smoke_windows(cfg: dict, version: str, zip_path: Path, work: Path) -> None:
     say(f"{reported}; beside the launcher: {' '.join(sorted(os.listdir(x)))}")
     # The game programs and the 3DS runtime (lowercase: Windows matches names without case, and MHForever.exe is the
     # launcher's window, which would stay open).
-    games = sorted(p for p in apps.glob("*.exe") if p.name.startswith(("mhfu", "mhf1", "mhf2", "mhp3", "mhf_")))
+    games = sorted(p for p in apps.glob("*.exe") if p.name.startswith(("mhfu", "mhf1", "mhf2", "mhp3", "mhdos", "mhf_")))
     for exe in games:
         r = run([str(exe)], env=env, check=False, capture=True, timeout=30)
         said = (r.stdout + r.stderr).strip().splitlines()

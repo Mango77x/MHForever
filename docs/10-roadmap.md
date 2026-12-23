@@ -157,8 +157,8 @@ Done too: true weapon values in menus, attack and element without the display mu
 launcher setting; `06-mhfu-module.md` §9).
 Done too: a fast supply box, the box takes the next button 2 frames after a take-out instead of 30 (`--fast-supply-box`,
 launcher setting; `06-mhfu-module.md` §9).
-Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd, with RetroAchievements' own sets
-and the launcher's sign-in (0.19.0; `21-retroachievements.md`).
+Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd (0.19.0) and Dos (0.20.0), with
+RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
 Done too: "Return from Quest" in the Start menu, to the rewards without the wait once a solo quest is done
 (`--quest-return`, launcher setting; `06-mhfu-module.md` §9).
 Done too: labels on the key quests at the quest counters (`--key-quests`, launcher setting; `06-mhfu-module.md` §9).
@@ -208,10 +208,13 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), and the 1.1 update of the first two (0.18.0).
       Pending: hunting together and Android.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
+- [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux, on PS2Recomp's runtime with
+      our own window, menu and renderer, with widescreen and frame interpolation (0.20.0). Pending: Android, the original
+      Japanese copy and online play.
 - [x] Portable 3rd (PSP, `games/mhp3`, `20-mhp3-module.md`): the Japanese release, also with the English fan patch, with
       widescreen and frame interpolation; quests, rewards and saving work (0.17.0); online play in the hall and in quests
       (0.18.0).
-- [ ] Later: Generations (3DS), and PS2 (Monster Hunter 1/G/2 "Dos") once PS2Recomp is usable.
+- [ ] Later: Generations (3DS), and the PS2's Monster Hunter 1 and G.
 
 ## Backlog / ideas
 

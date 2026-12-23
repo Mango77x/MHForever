@@ -3,7 +3,7 @@ An unofficial Monster Hunter recompilation project
 ===================================================
 
 MHForever lets you play classic Monster Hunter games natively on your PC: Freedom Unite, Freedom,
-Freedom 2 and Portable 3rd (PSP), and 4 Ultimate and 4G (3DS) as a preview.
+Freedom 2 and Portable 3rd (PSP), Dos (PS2), and 4 Ultimate and 4G (3DS) as a preview.
 It is NOT affiliated with, endorsed by or sponsored by Capcom, Sony or Nintendo.
 It contains none of the game's assets (no disc image, graphics, audio or text): you need your own copy
 of the game.
@@ -30,6 +30,9 @@ What you need
   (v1.8.6, https://github.com/SilverJolteon/FreedomDX) as its own copy.
   Monster Hunter Freedom 2 plays too: the European (ULES00851) and North American (ULUS10266) releases.
   Monster Hunter Portable 3rd plays too: the Japanese release (ULJM05800), as it is or with the English fan patch.
+  Monster Hunter 2 (Dos, PlayStation 2) plays too: an .iso of the Japanese disc (SLPM-66280) that you patched with the
+  English fan patch. The original Japanese copy is not supported yet. It needs a processor with AVX2 (Intel from
+  2013, AMD from 2015) and is offline only.
   Monster Hunter 4 Ultimate (3DS) is a preview: a decrypted, untrimmed .cci (or .3ds) image of your own
   European (CTR-P-BFGP) or North American (CTR-P-BFGE) cartridge. To play it with its official 1.1 update, add
   the decrypted update (.cia) from your own 3DS in Game settings, or add a copy that already includes it.

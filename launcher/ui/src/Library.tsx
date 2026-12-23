@@ -5,6 +5,7 @@ import { CardScenery, cardBorderColor, cardSky, gameAccent, useImageAccent } fro
 import { useGameArt } from './gameArtCache';
 import { AlertIcon, PlusIcon } from './icons';
 import { rise } from './rise';
+import { gameName } from './format';
 
 function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game: Game; selected: boolean; useCustomArt: boolean; showGameIcon: boolean; onOpen: () => void }) {
   const [t, setT] = useState({ x: 0, y: 0, on: false });
@@ -62,7 +63,7 @@ function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game
         ) : (
           <span className="chip warn" style={{ alignSelf: 'flex-start' }}>Not supported yet</span>
         )}
-        <b>{game.title}</b>
+        <b>{gameName(game)}</b>
         <span style={{ color: 'var(--ink-2)', fontSize: 13 }}>{game.region} · {game.discId}</span>
       </div>
     </motion.button>
@@ -81,7 +82,7 @@ export function Library({ android, games, selectedDisc, useCustomArt, showGameIc
         <motion.button className="addcard" {...rise(0.16)} onClick={onAddCopy} data-nav-default={games.length === 0 ? '' : undefined}>
           <span className="plus"><PlusIcon /></span>
           <b>{games.length === 0 ? 'Add my copy' : 'Add another copy'}</b>
-          <span>{android ? 'Pick your ISO.' : 'Pick your ISO, or your 3DS cartridge (.cci, .3ds).'} It is checked on this system and never uploaded anywhere.</span>
+          <span>{android ? 'Pick your ISO.' : 'Pick your PSP or PS2 ISO, or your 3DS cartridge (.cci, .3ds).'} It is checked on this system and never uploaded anywhere.</span>
         </motion.button>
       </div>
     </section>

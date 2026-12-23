@@ -16,8 +16,8 @@ launcher = 'build/release/launcher'
 # (--patch-tool below makes it): without it the launcher does not offer the update.
 code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike/us/0004000000126300.dll']
 
-# package_release.py's option for each program -> where its build folder puts it (from the repository). Every folder
-# named here (build/<name>) is built.
+# package_release.py's option for each program -> where its build folder puts it (from the repository, or a whole path).
+# Every folder named here (what comes before games/ or platforms/) is built.
 [windows.programs]
 '--game' = 'build/release/games/mhfu/mhfu.exe'
 '--game-us' = 'build/na/games/mhfu/mhfu-us.exe'
@@ -33,6 +33,7 @@ code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike
 '--game-mhf2' = 'build/mhf2/games/mhf2/mhf2.exe'
 '--game-mhf2-us' = 'build/mhf2-us/games/mhf2/mhf2-us.exe'
 '--game-mhp3-jp' = 'build/mhp3/games/mhp3/mhp3-jp.exe'
+'--game-mhdos-en' = 'build/mhdos/games/mhdos/mhdos-en.exe'
 '--runtime-3ds' = 'build/release/platforms/3ds/mhf_3ds_play.exe'
 '--patch-tool' = 'build/release/platforms/3ds/mhf_code_patch.exe'
 
@@ -59,6 +60,7 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 '--game-mhf2' = 'build_mhf2/games/mhf2/mhf2'
 '--game-mhf2-us' = 'build_mhf2-us/games/mhf2/mhf2-us'
 '--game-mhp3-jp' = 'build_mhp3/games/mhp3/mhp3-jp'
+'--game-mhdos-en' = 'build_mhdos/games/mhdos/mhdos-en'
 '--runtime-3ds' = 'build_eu/platforms/3ds/mhf_3ds_play'
 '--patch-tool' = 'build_eu/platforms/3ds/mhf_code_patch'
 
@@ -78,6 +80,7 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 'mhf2/ULES00851' = 'generated_mhf2'
 'mhf2/ULUS10266' = 'generated_mhf2-us'
 'mhp3/ULJM05800' = 'generated_mhp3'
+'mhdos/SLPM66280-EN' = 'generated_mhdos'
 
 # The Android app (docs/19-android.md). Leave this section out and the release has no APK.
 [android]
