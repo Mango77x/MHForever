@@ -17,13 +17,19 @@
 // whether the VU1 made it (the 3D, already in the picture's shape) and, for the rest, the edge it belongs to.
 namespace ps2_gs_mark
 {
-    constexpr uint64_t FromVu1 = 1ull << 63, Left = 1ull << 59, Right = 1ull << 55, Edges = Left | Right, All = FromVu1 | Edges;
+    constexpr uint64_t FromVu1 = 1ull << 63, Left = 1ull << 59, Right = 1ull << 55, Edges = Left | Right;
+    // The last three bits of the count of packets drawn: where one ends and the next begins.
+    constexpr uint64_t Packet = (1ull << 51) | (1ull << 47) | (1ull << 43);
+    constexpr uint64_t packet(uint32_t count) { return ((count & 1ull) << 51) | ((count & 2ull) << 46) | ((count & 4ull) << 41); }
+    constexpr uint64_t All = FromVu1 | Edges | Packet;
     // A game's code names the edge of the 2D that follows by writing LABEL with an empty mask, which does nothing on the
     // console: this plus 0 (the middle), 1 (left) or 2 (right).
     constexpr uint32_t EdgeLabel = 0x4D484600u;
 }
 // Whether the packet being drawn came from the VU1. The GS's thread of the console's side.
 bool ps2GifFromVu1();
+// How many packets there were, up to the one being drawn. The same thread.
+uint32_t ps2GifPacket();
 
 class GSGpuRenderer
 {
@@ -56,6 +62,9 @@ public:
     // How much wider than the console's the picture will be shown: 1 as it is, 4/3 for 16:9. The game's 3D must have been
     // widened as much; 2D is narrowed here so that it keeps its shape.
     virtual void SetWide(float stretch) = 0;
+    // How many pictures a second Acquire gives. Above 30, the ones between two of the game's are made by moving what one
+    // was drawn with toward the next; what is shown is then a picture behind.
+    virtual void SetFrameRate(int fps) = 0;
     // The window's thread, with its context current. The picture stays valid until the next call.
     virtual Picture Acquire() = 0;
 };

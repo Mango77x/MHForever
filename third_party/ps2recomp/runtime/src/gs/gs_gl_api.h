@@ -16,7 +16,7 @@
     X(GenBuffers) X(GenFramebuffers) X(GenSamplers) X(GenTextures) X(GenVertexArrays) X(GetError) \
     X(GetProgramInfoLog) X(GetProgramiv) X(GetShaderInfoLog) X(GetShaderiv) X(GetString) X(GetUniformLocation) \
     X(LinkProgram) X(ReadPixels) X(SamplerParameteri) X(Scissor) X(ShaderSource) X(TexImage2D) X(TexParameteri) \
-    X(TexSubImage2D) X(Uniform1i) X(Uniform2f) X(Uniform2i) X(Uniform3f) X(Uniform3i) X(Uniform4f) X(Uniform4fv) \
+    X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform2f) X(Uniform2i) X(Uniform3f) X(Uniform3i) X(Uniform4f) X(Uniform4fv) \
     X(UseProgram) X(VertexAttribPointer) X(Viewport) X(WaitSync)
 
 namespace ps2_gl

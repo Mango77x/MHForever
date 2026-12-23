@@ -2,17 +2,22 @@
 #include "runtime/gs/ps2_gs_common.h"
 #include "runtime/gs/ps2_gs_memory.h"
 
+#include "gs_frame_blend.h"
 #include "gs_gl_api.h"
+#include "gs_pages.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -25,14 +30,7 @@ namespace
     // very front, 0xFFFFFFFF) is the front.
     constexpr double kDepthRange = 16777216.0;
 
-    struct Vertex
-    {
-        float x, y, z;
-        uint8_t rgba[4];
-        float s, t, q;
-        float fog;
-        float bounds[4]; // sprites: the texels they cover, so that filtering does not reach their neighbours
-    };
+    using ps2_blend::Vertex;
 
     // All that decides how a run of triangles is drawn. Compared as bytes: always zeroed first.
     struct State
@@ -59,6 +57,43 @@ namespace
         uint32_t count = 0;
     };
 
+    struct Program
+    {
+        GLuint id = 0;
+        GLint size = -1, texture = -1, region = -1, wrap = -1, linear = -1, textured = -1, function = -1, alpha = -1, fogged = -1, fogColor = -1, test = -1,
+              source = -1, perPixel = -1, force = -1, image = -1, at = -1;
+    };
+
+    // What was drawn into a picture since it was last shown, kept to draw it again between two of the game's.
+    struct Record
+    {
+        ps2_blend::Frame frame;
+        std::vector<Run> runs;
+        bool whole = false;  // it starts from nothing: something covered all of it
+        bool loaded = false; // some of it came from local memory: it cannot be drawn again
+        uint32_t packet = ~0u;
+        uint32_t idle = 0; // pictures shown since it was drawn into
+    };
+
+    // One of the game's pictures, ready to be drawn at any point between the one before it and itself.
+    struct Step
+    {
+        uint64_t tick = 0; // the vblank it was shown at
+        bool drawable = false, blend = false;
+        std::vector<Run> runs;
+        GLuint buffer = 0;
+        GLsync fence = nullptr;
+        uint32_t targetWidth = 0, targetHeight = 0;
+        uint32_t x = 0, y = 0, width = 0, height = 0; // of the target, what is shown
+        int scale = 1;
+    };
+
+    struct BlendVertex
+    {
+        Vertex now;
+        ps2_blend::Before before;
+    };
+
     struct Target
     {
         uint32_t fbp = 0, fbw = 0, psm = 0;
@@ -67,6 +102,7 @@ namespace
         uint32_t attachedDepth = 0;
         // Local memory holds something newer for all of it: loaded before it is next drawn or shown.
         bool stale = true;
+        bool touched = true; // and some of that is where the picture is shown
     };
 
     struct Depth
@@ -122,6 +158,41 @@ void main()
     vFog = fog;
     vBounds = bounds;
     gl_Position = vec4(position.xy * 2.0 / targetSize - 1.0, position.z * 2.0 - 1.0, 1.0);
+}
+)";
+
+    // `at`: how far from the picture before (0) to this one (1).
+    const char *kBlendVertexShader = R"(#version 330 core
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec4 color;
+layout(location = 2) in vec3 stq;
+layout(location = 3) in float fog;
+layout(location = 4) in vec4 bounds;
+layout(location = 5) in vec4 positionBefore; // and Q
+layout(location = 6) in vec4 colorBefore;
+layout(location = 7) in vec2 fogBefore;      // and how: 0 still, 1 straight, 2 in space
+uniform vec2 targetSize;
+uniform float at;
+out vec4 vColor;
+out vec3 vStq;
+out float vFog;
+flat out vec4 vBounds;
+void main()
+{
+    vec3 p = position;
+    vStq = stq;
+    if (fogBefore.y > 1.5)
+    {
+        float w0 = 1.0 / positionBefore.w, w1 = 1.0 / stq.z, w = mix(w0, w1, at);
+        p = mix(positionBefore.xyz * w0, position * w1, at) / w;
+        vStq = vec3(stq.xy * w1, 1.0) / w;
+    }
+    else if (fogBefore.y > 0.5)
+        p = mix(positionBefore.xyz, position, at);
+    vColor = mix(colorBefore, color, at);
+    vFog = mix(fogBefore.x, fog, at);
+    vBounds = bounds;
+    gl_Position = vec4(p.xy * 2.0 / targetSize - 1.0, p.z * 2.0 - 1.0, 1.0);
 }
 )";
 
@@ -245,41 +316,15 @@ void main()
         return shader;
     }
 
-    // The block a texel of each format is in, inside its page (GS User's Manual, "Block arrangement in a page").
-    constexpr uint8_t kBlocks32[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21}, {2, 3, 6, 7, 18, 19, 22, 23}, {8, 9, 12, 13, 24, 25, 28, 29}, {10, 11, 14, 15, 26, 27, 30, 31}};
-    constexpr uint8_t kBlocks16[8][4] = {{0, 2, 8, 10}, {1, 3, 9, 11}, {4, 6, 12, 14}, {5, 7, 13, 15}, {16, 18, 24, 26}, {17, 19, 25, 27}, {20, 22, 28, 30}, {21, 23, 29, 31}};
-    constexpr uint8_t kBlocks16S[8][4] = {{0, 2, 16, 18}, {1, 3, 17, 19}, {8, 10, 24, 26}, {9, 11, 25, 27}, {4, 6, 20, 22}, {5, 7, 21, 23}, {12, 14, 28, 30}, {13, 15, 29, 31}};
-
-    struct Layout
-    {
-        uint32_t blockW, blockH, pageW, pageH;
-        const uint8_t *blocks;
-        uint32_t across;
-    };
-
-    Layout layoutOf(uint32_t psm)
-    {
-        switch (psm)
-        {
-        case GS_PSM_CT16:
-            return {16, 8, 64, 64, &kBlocks16[0][0], 4};
-        case GS_PSM_CT16S:
-            return {16, 8, 64, 64, &kBlocks16S[0][0], 4};
-        case GS_PSM_T8:
-            return {16, 16, 128, 64, &kBlocks32[0][0], 8};
-        case GS_PSM_T4:
-            return {32, 16, 128, 128, &kBlocks16[0][0], 4};
-        default:
-            return {8, 8, 64, 32, &kBlocks32[0][0], 8};
-        }
-    }
+    using ps2_pages::Layout;
+    using ps2_pages::layoutOf;
 
     using ReadFn = uint32_t (*)(uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t);
 
     class GlRenderer final : public GSGpuRenderer
     {
     public:
-        GlRenderer(int scale, std::function<void()> attach) : m_scale(std::clamp(scale, 1, 10)), m_wantedScale(m_scale), m_attach(std::move(attach)) {}
+        GlRenderer(int scale, std::function<void()> attach) : m_scale(std::clamp(scale, 1, 10)), m_detail(m_scale), m_wantedScale(m_scale), m_attach(std::move(attach)) {}
 
         void Initialize(uint8_t *vram, uint32_t vramSize) override
         {
@@ -295,6 +340,7 @@ void main()
         void Present(const GSPresentationRequest &display) override;
         void SetScale(int scale) override { m_wantedScale.store(std::clamp(scale, 1, 10)); }
         void SetTextureFilter(int filter) override { m_filter.store(filter, std::memory_order_relaxed); }
+        void SetFrameRate(int fps) override { m_wantedRate.store(std::clamp(fps, 30, 240)); }
         void SetWide(float stretch) override { m_wantedNarrow.store(1.0f / std::clamp(stretch, 1.0f, 3.0f)); }
         Picture Acquire() override;
 
@@ -305,6 +351,16 @@ void main()
         void loadTarget(Target &target);
         void storeTarget(Target &target);
         void flush();
+        Program makeProgram(const char *vertexShader);
+        void vertexLayout(GLsizei stride);
+        template <typename Bind>
+        void drawRuns(const std::vector<Run> &runs, const Program &program, int scale, Bind &&bind);
+        void record(const Run &run, const GSDrawState &state, size_t firstVertex, bool solid);
+        void pushStep(const GSPresentationRequest &display, const Target &target, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+        void drawStep(const Step &step, float at);
+        void retire(std::shared_ptr<Step> step);
+        double shownTick(double when) const;
+        Picture newestFront();
         bool wasDrawn(uint32_t tbp) const;
         GLuint texture(const GSDrawState &state, const uint32_t *palette, uint64_t paletteKey);
         uint64_t writesOf(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t width, uint32_t height, bool &drawn) const;
@@ -337,7 +393,8 @@ void main()
 
         uint8_t *m_vram = nullptr;
         uint32_t m_vramSize = 0;
-        int m_scale;
+        int m_scale;  // of the targets the console draws into
+        int m_detail; // of what the player sees: the same, unless the window's thread draws it again
         std::atomic<int> m_wantedScale;
         std::atomic<int> m_filter{0};
         float m_narrow = 1.0f; // what the width of 2D is multiplied by
@@ -360,10 +417,10 @@ void main()
         uint64_t m_lastPalette = 0, m_lastWrites = 0;
         GLuint m_lastTexture = 0;
 
-        GLuint m_program = 0, m_vertexArray = 0, m_vertexBuffer = 0, m_samplers[2][2][2]{};
+        Program m_program;
+        GLuint m_vertexArray = 0, m_vertexBuffer = 0, m_samplers[2][2][2]{};
         GLuint m_loadTexture = 0, m_loadFramebuffer = 0, m_storeTexture = 0, m_storeFramebuffer = 0;
         uint32_t m_storeWidth = 0, m_storeHeight = 0;
-        std::map<std::string, GLint> m_uniforms;
         std::map<std::string, int> m_warned;
         uint64_t m_frame = 1;
         uint64_t m_statRuns = 0, m_statVertices = 0, m_statDecoded = 0, m_statHashed = 0, m_statStores = 0, m_statLoads = 0;
@@ -379,6 +436,42 @@ void main()
         std::array<Front, 4> m_fronts;
         int m_newest = -1, m_shown = -1;
         uint64_t m_serial = 0;
+
+        // Pictures in between (SetFrameRate above the game's own). The console's thread keeps what each picture was drawn
+        // with and finds it in the next; the window's thread draws the moment it is about to show.
+        std::atomic<int> m_wantedRate{30};
+        std::map<uint32_t, Record> m_records; // by frame base page
+        ps2_blend::Frame m_before;            // the last picture's
+        bool m_hasBefore = false;
+        uint32_t m_lastShown = ~0u;
+        uint32_t m_shownRows = 512; // of a target, from its top: what is shown, and more is not seen
+        ps2_blend::Matcher m_matcher;
+        std::vector<ps2_blend::Before> m_beforeVertices;
+        std::vector<BlendVertex> m_blendVertices;
+
+        std::mutex m_stepMutex;
+        std::deque<std::shared_ptr<Step>> m_steps;
+        std::vector<GLuint> m_freeBuffers;
+        struct Arrival
+        {
+            uint64_t tick;
+            double when;
+        };
+        std::deque<Arrival> m_arrivals; // of the last pictures
+        double m_period = 0.016667, m_shownFrom = 0.0, m_shownSince = 0.0;
+
+        // The window's thread's.
+        Program m_blendProgram;
+        GLuint m_blendVertexArray = 0, m_blendTexture = 0, m_blendDepth = 0, m_blendFramebuffer = 0;
+        uint32_t m_blendWidth = 0, m_blendHeight = 0;
+        std::shared_ptr<Step> m_drawnStep;
+        float m_drawnAt = -1.0f;
+        double m_due = 0.0;
+        double m_statSince = 0.0;
+        uint32_t m_statMade = 0, m_statLate = 0;
+        bool m_wasLate = false;
+        uint64_t m_shownSerial = 0, m_shownFront = 0;
+        Picture m_picture;
     };
 
     ReadFn GlRenderer::reader(uint32_t psm)
@@ -424,42 +517,75 @@ void main()
         }
     }
 
-    void GlRenderer::setUp()
+    Program GlRenderer::makeProgram(const char *vertexShader)
     {
-        m_ready = true;
-        if (m_attach)
-            m_attach();
-        std::fprintf(stderr, "[gsgl] %s, scale %d\n", reinterpret_cast<const char *>(ps2_gl::GetString(GL_RENDERER)), m_scale);
-        const GLuint vertex = compile(GL_VERTEX_SHADER, kVertexShader), fragment = compile(GL_FRAGMENT_SHADER, kFragmentShader);
-        m_program = ps2_gl::CreateProgram();
-        ps2_gl::AttachShader(m_program, vertex);
-        ps2_gl::AttachShader(m_program, fragment);
-        ps2_gl::LinkProgram(m_program);
+        Program p;
+        const GLuint vertex = compile(GL_VERTEX_SHADER, vertexShader), fragment = compile(GL_FRAGMENT_SHADER, kFragmentShader);
+        p.id = ps2_gl::CreateProgram();
+        ps2_gl::AttachShader(p.id, vertex);
+        ps2_gl::AttachShader(p.id, fragment);
+        ps2_gl::LinkProgram(p.id);
         GLint ok = 0;
-        ps2_gl::GetProgramiv(m_program, GL_LINK_STATUS, &ok);
+        ps2_gl::GetProgramiv(p.id, GL_LINK_STATUS, &ok);
         if (!ok)
         {
             char log[2048] = {};
-            ps2_gl::GetProgramInfoLog(m_program, sizeof(log) - 1, nullptr, log);
+            ps2_gl::GetProgramInfoLog(p.id, sizeof(log) - 1, nullptr, log);
             std::fprintf(stderr, "[gsgl] link: %s\n", log);
         }
-        for (const char *name : {"targetSize", "textureSize_", "region", "wrap", "linear", "textured", "function", "textureAlpha", "fogged", "fogColor",
-                                 "alphaTest", "source", "perPixelBlend", "forceAlpha", "image"})
-            m_uniforms[name] = ps2_gl::GetUniformLocation(m_program, name);
-        ps2_gl::GenVertexArrays(1, &m_vertexArray);
-        ps2_gl::BindVertexArray(m_vertexArray);
-        ps2_gl::GenBuffers(1, &m_vertexBuffer);
-        ps2_gl::BindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
-        const auto attribute = [](GLuint index, GLint size, GLenum type, size_t offset)
+        const auto find = [&](const char *name) { return ps2_gl::GetUniformLocation(p.id, name); };
+        p.size = find("targetSize");
+        p.texture = find("textureSize_");
+        p.region = find("region");
+        p.wrap = find("wrap");
+        p.linear = find("linear");
+        p.textured = find("textured");
+        p.function = find("function");
+        p.alpha = find("textureAlpha");
+        p.fogged = find("fogged");
+        p.fogColor = find("fogColor");
+        p.test = find("alphaTest");
+        p.source = find("source");
+        p.perPixel = find("perPixelBlend");
+        p.force = find("forceAlpha");
+        p.image = find("image");
+        p.at = find("at");
+        return p;
+    }
+
+    // Of the vertex array bound now, for the buffer bound now.
+    void GlRenderer::vertexLayout(GLsizei stride)
+    {
+        const auto attribute = [&](GLuint index, GLint size, GLenum type, size_t offset)
         {
             ps2_gl::EnableVertexAttribArray(index);
-            ps2_gl::VertexAttribPointer(index, size, type, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void *>(offset));
+            ps2_gl::VertexAttribPointer(index, size, type, GL_FALSE, stride, reinterpret_cast<const void *>(offset));
         };
         attribute(0, 3, GL_FLOAT, offsetof(Vertex, x));
         attribute(1, 4, GL_UNSIGNED_BYTE, offsetof(Vertex, rgba));
         attribute(2, 3, GL_FLOAT, offsetof(Vertex, s));
         attribute(3, 1, GL_FLOAT, offsetof(Vertex, fog));
         attribute(4, 4, GL_FLOAT, offsetof(Vertex, bounds));
+        if (stride != static_cast<GLsizei>(sizeof(BlendVertex)))
+            return;
+        constexpr size_t before = offsetof(BlendVertex, before);
+        attribute(5, 4, GL_FLOAT, before + offsetof(ps2_blend::Before, x));
+        attribute(6, 4, GL_UNSIGNED_BYTE, before + offsetof(ps2_blend::Before, rgba));
+        attribute(7, 2, GL_FLOAT, before + offsetof(ps2_blend::Before, fog));
+    }
+
+    void GlRenderer::setUp()
+    {
+        m_ready = true;
+        if (m_attach)
+            m_attach();
+        std::fprintf(stderr, "[gsgl] %s, scale %d\n", reinterpret_cast<const char *>(ps2_gl::GetString(GL_RENDERER)), m_scale);
+        m_program = makeProgram(kVertexShader);
+        ps2_gl::GenVertexArrays(1, &m_vertexArray);
+        ps2_gl::BindVertexArray(m_vertexArray);
+        ps2_gl::GenBuffers(1, &m_vertexBuffer);
+        ps2_gl::BindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
+        vertexLayout(sizeof(Vertex));
         for (int linear = 0; linear < 2; ++linear)
             for (int u = 0; u < 2; ++u)
                 for (int v = 0; v < 2; ++v)
@@ -538,6 +664,9 @@ void main()
     void GlRenderer::loadTarget(Target &t)
     {
         t.stale = false;
+        if (t.touched && m_wantedRate.load(std::memory_order_relaxed) > 30)
+            m_records[t.fbp].loaded = true;
+        t.touched = false;
         const ReadFn read = reader(t.psm);
         if (!read || !m_vram)
             return;
@@ -635,7 +764,9 @@ void main()
             bool hit = false, drawn = false;
             for (uint32_t i = 0; i < count; ++i)
             {
-                hit |= written[(first + i) % kPages];
+                const bool here = written[(first + i) % kPages];
+                hit |= here;
+                t.touched |= here && i / t.fbw * (t.psm == GS_PSM_CT16 || t.psm == GS_PSM_CT16S ? 64u : 32u) < m_shownRows;
                 drawn |= m_drawnPages[(first + i) % kPages] && !written[(first + i) % kPages];
             }
             if (!hit)
@@ -677,16 +808,18 @@ void main()
         const Layout l = layoutOf(psm);
         const uint32_t stride = std::max(1u, std::max(tbw, 1u) * 64u / l.pageW);
         const uint32_t across = std::min(stride, (width + l.pageW - 1u) / l.pageW), down = (height + l.pageH - 1u) / l.pageH;
-        const uint32_t spill = tbp % 32u != 0u ? 1u : 0u;
         uint64_t newest = 0;
         drawn = false;
         for (uint32_t y = 0; y < down; ++y)
-            for (uint32_t x = 0; x < across + spill; ++x)
+        {
+            const bool spill = ps2_pages::spills(tbp, psm, 0u, 0u, (std::min(width, stride * l.pageW) - 1u) % l.pageW, std::min(height - y * l.pageH, l.pageH) - 1u);
+            for (uint32_t x = 0; x < across + (spill ? 1u : 0u); ++x)
             {
                 const uint32_t page = (tbp / 32u + y * stride + x) % kPages;
                 newest = std::max(newest, m_pageWrites[page]);
                 drawn |= m_drawnPages[page];
             }
+        }
         return newest;
     }
 
@@ -959,9 +1092,9 @@ void main()
                 const float u0 = std::min(a.s, b.s) * texW, u1 = std::max(a.s, b.s) * texW, v0 = std::min(a.t, b.t) * texH, v1 = std::max(a.t, b.t) * texH;
                 float bounds[4] = {std::floor(u0) + 0.5f, std::floor(v0) + 0.5f, std::ceil(u1) - 0.5f + 1e-4f, std::ceil(v1) - 0.5f + 1e-4f};
                 // An end one texel past the texture was never reached at the console's size.
-                if (m_scale > 1 && u1 <= texW + 1.0f && u0 < texW - 1.0f)
+                if (m_detail > 1 && u1 <= texW + 1.0f && u0 < texW - 1.0f)
                     bounds[2] = std::min(bounds[2], texW - 0.5f);
-                if (m_scale > 1 && v1 <= texH + 1.0f && v0 < texH - 1.0f)
+                if (m_detail > 1 && v1 <= texH + 1.0f && v0 < texH - 1.0f)
                     bounds[3] = std::min(bounds[3], texH - 0.5f);
                 if (bounds[2] > bounds[0] && bounds[3] > bounds[1])
                 {
@@ -987,7 +1120,7 @@ void main()
             {
                 const auto snap = [&](float p)
                 {
-                    if (m_scale == 1)
+                    if (m_detail == 1)
                         return std::ceil(p);
                     const float whole = std::round(p);
                     if (std::fabs(p - whole) < 0.07f && !squeezed)
@@ -995,7 +1128,7 @@ void main()
                     const float laid = std::round(p * 1.25f);
                     return squeezed && std::fabs(p * 1.25f - laid) < 0.2f ? laid * 0.8f : p;
                 };
-                const float step = p1 - p0 > 0.0f ? (c1 - c0) / (p1 - p0) : 0.0f, shift = m_scale == 1 ? 0.5f : 0.0f;
+                const float step = p1 - p0 > 0.0f ? (c1 - c0) / (p1 - p0) : 0.0f, shift = m_detail == 1 ? 0.5f : 0.0f;
                 const float e0 = snap(p0), e1 = snap(p1), from = p0, base = c0;
                 c0 = base + (e0 - shift - from) * step;
                 c1 = base + (e1 - shift - from) * step;
@@ -1056,6 +1189,8 @@ void main()
                     m_vertices[i].x = narrowed(m_vertices[i].x);
         }
         m_runs.back().count = static_cast<uint32_t>(m_vertices.size()) - m_runs.back().first;
+        if (m_wantedRate.load(std::memory_order_relaxed) > 30)
+            record(m_runs.back(), s, firstVertex, fromVu);
     }
 
     void GlRenderer::flush()
@@ -1067,33 +1202,54 @@ void main()
         ps2_gl::BindVertexArray(m_vertexArray);
         ps2_gl::BindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
         ps2_gl::BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_vertices.size() * sizeof(Vertex)), m_vertices.data(), GL_STREAM_DRAW);
-        ps2_gl::UseProgram(m_program);
-        ps2_gl::ActiveTexture(GL_TEXTURE0);
-        ps2_gl::Uniform1i(m_uniforms["image"], 0);
-        ps2_gl::Enable(GL_SCISSOR_TEST);
-        const GLint uSize = m_uniforms["targetSize"], uTexture = m_uniforms["textureSize_"], uRegion = m_uniforms["region"], uWrap = m_uniforms["wrap"],
-                    uLinear = m_uniforms["linear"], uTextured = m_uniforms["textured"], uFunction = m_uniforms["function"], uAlpha = m_uniforms["textureAlpha"],
-                    uFogged = m_uniforms["fogged"], uFogColor = m_uniforms["fogColor"], uTest = m_uniforms["alphaTest"], uSource = m_uniforms["source"],
-                    uPerPixel = m_uniforms["perPixelBlend"], uForce = m_uniforms["forceAlpha"];
         for (const Run &run : m_runs)
+        {
+            const State &s = run.state;
+            const uint32_t equation = s.alpha;
+            if (s.blend && ((equation >> 4) & 3u) == 1u)
+                warn("blending by the destination's alpha");
+            if (s.blend && (equation & 3u) == 1u && ((equation >> 2) & 3u) != 1u && (equation >> 6) == 1u)
+                warn("a destination made brighter");
+        }
+        drawRuns(m_runs, m_program, m_scale, [&](const State &s)
+                 {
+                     Target &t = target(s.fbp, s.fbw, s.fpsm, s.scissor[3] + 1u);
+                     GLuint depthTexture = 0;
+                     if (s.zbp != kNoDepth)
+                         depthTexture = depth(s.zbp, t.width, t.height).texture;
+                     ps2_gl::BindFramebuffer(GL_FRAMEBUFFER, t.framebuffer);
+                     if (depthTexture && t.attachedDepth != depthTexture)
+                     {
+                         ps2_gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexture, 0);
+                         t.attachedDepth = depthTexture;
+                     }
+                     ps2_gl::Viewport(0, 0, static_cast<GLsizei>(t.width) * m_scale, static_cast<GLsizei>(t.height) * m_scale);
+                     ps2_gl::Uniform2f(m_program.size, static_cast<float>(t.width), static_cast<float>(t.height));
+                     return std::pair<int, int>{0, 0};
+                 });
+        m_runs.clear();
+        m_vertices.clear();
+        if (const GLenum error = ps2_gl::GetError(); error != GL_NO_ERROR)
+            warn(("OpenGL error " + std::to_string(error)).c_str());
+    }
+
+    // With the vertex array bound. `bind` sets the framebuffer, the viewport and the size for a run, and says where the
+    // framebuffer's corner is in the console's picture.
+    template <typename Bind>
+    void GlRenderer::drawRuns(const std::vector<Run> &runs, const Program &program, int scale, Bind &&bind)
+    {
+        ps2_gl::UseProgram(program.id);
+        ps2_gl::ActiveTexture(GL_TEXTURE0);
+        ps2_gl::Uniform1i(program.image, 0);
+        ps2_gl::Enable(GL_SCISSOR_TEST);
+        for (const Run &run : runs)
         {
             const State &s = run.state;
             if (run.count == 0u)
                 continue;
-            Target &t = target(s.fbp, s.fbw, s.fpsm, s.scissor[3] + 1u);
-            GLuint depthTexture = 0;
-            if (s.zbp != kNoDepth)
-                depthTexture = depth(s.zbp, t.width, t.height).texture;
-            ps2_gl::BindFramebuffer(GL_FRAMEBUFFER, t.framebuffer);
-            if (depthTexture && t.attachedDepth != depthTexture)
-            {
-                ps2_gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexture, 0);
-                t.attachedDepth = depthTexture;
-            }
-            ps2_gl::Viewport(0, 0, static_cast<GLsizei>(t.width) * m_scale, static_cast<GLsizei>(t.height) * m_scale);
-            ps2_gl::Uniform2f(uSize, static_cast<float>(t.width), static_cast<float>(t.height));
-            ps2_gl::Scissor(s.scissor[0] * m_scale, s.scissor[1] * m_scale, (std::max(s.scissor[2] + 1, static_cast<int>(s.scissor[0])) - s.scissor[0]) * m_scale,
-                      (std::max(s.scissor[3] + 1, static_cast<int>(s.scissor[1])) - s.scissor[1]) * m_scale);
+            const auto [left, top] = bind(s);
+            const int x0 = s.scissor[0] - left, y0 = s.scissor[1] - top;
+            ps2_gl::Scissor(x0 * scale, y0 * scale, std::max(s.scissor[2] + 1 - s.scissor[0], 0) * scale, std::max(s.scissor[3] + 1 - s.scissor[1], 0) * scale);
             if (s.zbp != kNoDepth)
             {
                 ps2_gl::Enable(GL_DEPTH_TEST);
@@ -1115,10 +1271,7 @@ void main()
                 if (factor >= 2u)
                     source[3] = static_cast<float>(s.fix);
                 else if (factor == 1u)
-                {
-                    warn("blending by the destination's alpha");
                     source[3] = 128.0f;
-                }
                 if (sourceFactor == -1 && !sourceOne)
                 {
                     source[1] = 1.0f;
@@ -1127,11 +1280,7 @@ void main()
                 if (destFactor == 0)
                     dest = destOne ? GL_ONE : GL_ZERO;
                 else if (destFactor == 1)
-                {
                     dest = destOne ? GL_ONE : GL_SRC1_ALPHA;
-                    if (destOne)
-                        warn("a destination made brighter");
-                }
                 else if (destOne)
                     dest = GL_ONE_MINUS_SRC1_ALPHA;
                 else
@@ -1145,28 +1294,28 @@ void main()
             }
             else
                 ps2_gl::Disable(GL_BLEND);
-            ps2_gl::Uniform4fv(uSource, 1, source);
-            ps2_gl::Uniform1i(uPerPixel, s.pabe);
-            ps2_gl::Uniform1i(uForce, s.fba);
-            ps2_gl::Uniform1i(uFogged, s.fog);
-            ps2_gl::Uniform3f(uFogColor, s.fogColor[0], s.fogColor[1], s.fogColor[2]);
-            ps2_gl::Uniform1i(uTextured, s.textured && s.texture ? 1 : 0);
+            ps2_gl::Uniform4fv(program.source, 1, source);
+            ps2_gl::Uniform1i(program.perPixel, s.pabe);
+            ps2_gl::Uniform1i(program.force, s.fba);
+            ps2_gl::Uniform1i(program.fogged, s.fog);
+            ps2_gl::Uniform3f(program.fogColor, s.fogColor[0], s.fogColor[1], s.fogColor[2]);
+            ps2_gl::Uniform1i(program.textured, s.textured && s.texture ? 1 : 0);
             if (s.textured && s.texture)
             {
                 ps2_gl::BindTexture(GL_TEXTURE_2D, s.texture);
                 ps2_gl::BindSampler(0, m_samplers[s.linear][s.wrap[0] == 1u][s.wrap[1] == 1u]);
-                ps2_gl::Uniform2f(uTexture, s.texW, s.texH);
-                ps2_gl::Uniform4f(uRegion, s.regionMin[0], s.regionMin[1], s.regionMax[0], s.regionMax[1]);
-                ps2_gl::Uniform2i(uWrap, s.wrap[0], s.wrap[1]);
-                ps2_gl::Uniform1i(uLinear, s.linear);
-                ps2_gl::Uniform1i(uFunction, s.tfx);
-                ps2_gl::Uniform1i(uAlpha, s.tcc);
+                ps2_gl::Uniform2f(program.texture, s.texW, s.texH);
+                ps2_gl::Uniform4f(program.region, s.regionMin[0], s.regionMin[1], s.regionMax[0], s.regionMax[1]);
+                ps2_gl::Uniform2i(program.wrap, s.wrap[0], s.wrap[1]);
+                ps2_gl::Uniform1i(program.linear, s.linear);
+                ps2_gl::Uniform1i(program.function, s.tfx);
+                ps2_gl::Uniform1i(program.alpha, s.tcc);
             }
             const auto draw = [&](int keepsFailing, bool color, bool alpha, bool depthWrite)
             {
                 if (!color && !alpha && !depthWrite)
                     return;
-                ps2_gl::Uniform3i(uTest, s.alphaMode, s.alphaRef, keepsFailing);
+                ps2_gl::Uniform3i(program.test, s.alphaMode, s.alphaRef, keepsFailing);
                 ps2_gl::ColorMask(color && (s.colorMask & 1u), color && (s.colorMask & 2u), color && (s.colorMask & 4u), alpha && (s.colorMask & 8u));
                 ps2_gl::DepthMask(depthWrite ? GL_TRUE : GL_FALSE);
                 ps2_gl::DrawArrays(GL_TRIANGLES, static_cast<GLint>(run.first), static_cast<GLsizei>(run.count));
@@ -1181,11 +1330,9 @@ void main()
         ps2_gl::Disable(GL_SCISSOR_TEST);
         ps2_gl::Disable(GL_BLEND);
         ps2_gl::Disable(GL_DEPTH_TEST);
-        m_runs.clear();
-        m_vertices.clear();
-        if (const GLenum error = ps2_gl::GetError(); error != GL_NO_ERROR)
-            warn(("OpenGL error " + std::to_string(error)).c_str());
     }
+
+#include "gs_gl_between.inl"
 
     void GlRenderer::Clear(const GSContext &c, uint32_t rgba)
     {
@@ -1203,6 +1350,8 @@ void main()
         pagesOf(t, first, count);
         for (uint32_t i = 0; i < count; ++i)
             m_drawnPages[(first + i) % kPages] = true;
+        if (m_wantedRate.load(std::memory_order_relaxed) > 30)
+            m_records[c.frame.fbp].loaded = true;
     }
 
     void GlRenderer::Present(const GSPresentationRequest &display)
@@ -1250,6 +1399,7 @@ void main()
                 Target &t = target(fbp, fbw, psm, y + height);
                 if (t.stale)
                     loadTarget(t);
+                m_shownRows = y + height;
                 const uint32_t w = width * static_cast<uint32_t>(m_scale), h = height * static_cast<uint32_t>(m_scale);
                 int index = 0;
                 {
@@ -1287,14 +1437,19 @@ void main()
                     ps2_gl::DeleteSync(front.fence);
                 front.fence = ps2_gl::FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
                 ps2_gl::Flush();
-                std::lock_guard<std::mutex> lock(m_frontMutex);
-                front.serial = ++m_serial;
-                m_newest = index;
+                {
+                    std::lock_guard<std::mutex> lock(m_frontMutex);
+                    front.serial = ++m_serial;
+                    m_newest = index;
+                }
+                pushStep(display, t, x, y, width, height);
             }
         }
 
         m_narrow = m_wantedNarrow.load();
-        if (const int wanted = m_wantedScale.load(); wanted != m_scale)
+        // Drawn again to be shown, what the game drew itself is only there for the game to read, or if it cannot be drawn again.
+        m_detail = m_wantedScale.load();
+        if (const int wanted = m_wantedRate.load() > 30 ? std::min(m_detail, 2) : m_detail; wanted != m_scale)
         {
             for (auto &[page, t] : m_targets)
             {
@@ -1310,17 +1465,6 @@ void main()
         }
     }
 
-    GSGpuRenderer::Picture GlRenderer::Acquire()
-    {
-        std::lock_guard<std::mutex> lock(m_frontMutex);
-        if (m_newest < 0)
-            return {};
-        m_shown = m_newest;
-        Front &front = m_fronts[static_cast<size_t>(m_shown)];
-        if (front.fence)
-            ps2_gl::WaitSync(front.fence, 0, GL_TIMEOUT_IGNORED);
-        return {front.texture, front.width, front.height, front.serial};
-    }
 }
 
 std::unique_ptr<GSGpuRenderer> MakeGSGlRenderer(int scale, const std::function<void *(const char *)> &find, std::function<void()> attach)

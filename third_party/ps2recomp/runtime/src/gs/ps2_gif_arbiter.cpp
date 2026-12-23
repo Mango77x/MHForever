@@ -6,9 +6,11 @@
 namespace
 {
     thread_local bool g_fromVu1 = false;
+    thread_local uint32_t g_packet = 0;
 }
 
 bool ps2GifFromVu1() { return g_fromVu1; }
+uint32_t ps2GifPacket() { return g_packet; }
 
 GifArbiter::GifArbiter(ProcessPacketFn processFn)
     : m_processFn(std::move(processFn))
@@ -66,6 +68,7 @@ void GifArbiter::drain()
         if (!pkt.data.empty())
         {
             g_fromVu1 = pkt.pathId == GifPathId::Path1;
+            ++g_packet;
             m_processFn(pkt.data.data(), static_cast<uint32_t>(pkt.data.size()));
             g_fromVu1 = false;
         }

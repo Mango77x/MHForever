@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <map>
 #include "runtime/gs/gs_cpu_backend.h"
+#include "gs_pages.h"
 #include "ThreadNaming.h"
 #include "runtime/gs/ps2_gs_common.h"
 #include "runtime/gs/ps2_gs_psmct16.h"
@@ -293,53 +294,8 @@ namespace
     // Conservative VRAM page sets, used to decide when the texture page cache must snapshot a page.
     constexpr uint32_t kVramPageCount = GSMem::MEMORY_SIZE / GSMem::TexturePageCache::kPageSize;
 
-    struct PageSpan
-    {
-        uint32_t first = 0;
-        uint32_t count = 0;
-    };
-
-    void psmPageShift(uint32_t psm, uint32_t &widthShift, uint32_t &heightShift)
-    {
-        switch (psm)
-        {
-        case GS_PSM_CT16:
-        case GS_PSM_CT16S:
-        case GS_PSM_Z16:
-        case GS_PSM_Z16S:
-            widthShift = 6u;
-            heightShift = 6u;
-            break;
-        case GS_PSM_T8:
-            widthShift = 7u;
-            heightShift = 6u;
-            break;
-        case GS_PSM_T4:
-            widthShift = 7u;
-            heightShift = 7u;
-            break;
-        default:
-            widthShift = 6u;
-            heightShift = 5u;
-            break;
-        }
-    }
-
-    // Pages a buffer can touch for pixels in [x, maxX] x [y, maxY]. A base block that is not page aligned
-    // spills its swizzled blocks into the following page, so that page is included too.
-    PageSpan pageSpan(uint32_t baseBlock, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y, uint32_t maxX, uint32_t maxY)
-    {
-        uint32_t widthShift = 6u;
-        uint32_t heightShift = 5u;
-        psmPageShift(psm, widthShift, heightShift);
-        const uint64_t stride = (bw * 64u) >> widthShift;
-        const uint64_t first = baseBlock / 32u + (y >> heightShift) * stride + (x >> widthShift);
-        const uint64_t last = baseBlock / 32u + (maxY >> heightShift) * stride + (maxX >> widthShift) + ((baseBlock % 32u) != 0u ? 1u : 0u);
-        PageSpan span{};
-        span.first = static_cast<uint32_t>(first % kVramPageCount);
-        span.count = static_cast<uint32_t>(std::min<uint64_t>(last - first + 1u, kVramPageCount));
-        return span;
-    }
+    using ps2_pages::PageSpan;
+    using ps2_pages::pageSpan;
 
     bool spanHasPage(const PageSpan &span, uint32_t page)
     {

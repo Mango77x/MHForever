@@ -126,7 +126,19 @@ namespace
     constexpr uint32_t WEF_OR = 0x01u;
     constexpr uint32_t WEF_CLEAR = 0x10u;
     constexpr uint32_t WEF_CLEAR_ALL = 0x20u;
-    constexpr auto kVBlankPeriod = std::chrono::microseconds(16667);
+    // PS2X_SPEED=<times>[,<vblank>]: how many times faster than the console's the clock runs (up to that vblank), for tests.
+    struct TestSpeed
+    {
+        int times = 1;
+        unsigned long long until = ~0ull;
+        TestSpeed()
+        {
+            if (const char *value = std::getenv("PS2X_SPEED"))
+                std::sscanf(value, "%d,%llu", &times, &until);
+            times = std::clamp(times, 1, 20);
+        }
+    } g_speed;
+    std::chrono::steady_clock::duration vblankPeriod() { return std::chrono::microseconds(16667 / g_speed.times); }
     constexpr auto kVBlankDuration = std::chrono::microseconds(500);
     constexpr uint64_t kAlarmTickMicroseconds = 64u;
     constexpr uint32_t kDebugPublishDispatchInterval = 4096u;
@@ -142,7 +154,7 @@ namespace
         const uint64_t wholeSeconds = cycles / EeScheduler::kEeClockHz;
         const uint64_t remainingCycles = cycles % EeScheduler::kEeClockHz;
         const uint64_t remainingNanoseconds = (remainingCycles * kNanosecondsPerSecond + EeScheduler::kEeClockHz - 1u) / EeScheduler::kEeClockHz;
-        return std::chrono::seconds(wholeSeconds) + std::chrono::nanoseconds(remainingNanoseconds);
+        return (std::chrono::seconds(wholeSeconds) + std::chrono::nanoseconds(remainingNanoseconds)) / g_speed.times;
     }
 
     constexpr uint64_t kVBlankPeriodCycles = microsecondsToEeCycles(16667u);
@@ -243,7 +255,7 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
     m_threads.emplace(main.id, std::move(main));
     m_readyQueues[0].push_back(kMainThreadId);
     scheduleEvent(m_eeCycle + kVBlankPeriodCycles,
-                  std::chrono::steady_clock::now() + kVBlankPeriod,
+                  std::chrono::steady_clock::now() + vblankPeriod(),
                   EeEvent{EeEventType::VBlankStart, 0, 0});
     publishSnapshot();
 }
@@ -2044,12 +2056,12 @@ void EeScheduler::processDueDeadlines()
                 // made it wait a whole extra period each frame. Beyond that the clock starts again from now, or
                 // the backlog would run the game faster than real time once the load drops.
                 const auto now = std::chrono::steady_clock::now();
-                const auto hostBase = (now - scheduled.hostDeadline > 4 * kVBlankPeriod) ? now : scheduled.hostDeadline;
+                const auto hostBase = (now - scheduled.hostDeadline > 4 * vblankPeriod()) ? now : scheduled.hostDeadline;
                 scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
                               hostBase + kVBlankDuration,
                               EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
                 scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
-                              hostBase + kVBlankPeriod,
+                              hostBase + vblankPeriod(),
                               EeEvent{EeEventType::VBlankStart, 0, 0});
             }
             processEvent(scheduled.event);
@@ -2066,6 +2078,8 @@ void EeScheduler::processEvent(const EeEvent &event)
         break;
     case EeEventType::VBlankStart:
         ++m_vsyncTick;
+        if (m_vsyncTick >= g_speed.until)
+            g_speed.times = 1;
         m_runtime.memory().gs().vsyncTick.store(m_vsyncTick, std::memory_order_release);
         if ((m_vsyncTick & 1u) != 0u)
         {

@@ -1692,7 +1692,7 @@ GSPrimitiveBatch GS::buildDrawBatch(int vertexCount) const
     batch.state.texclut = m_texclut;
     batch.state.pabe = m_pabe;
     batch.state.scanmsk = m_scanmsk;
-    batch.state.dimx = m_dimx | (ps2GifFromVu1() ? ps2_gs_mark::FromVu1 : 0u);
+    batch.state.dimx = m_dimx | (ps2GifFromVu1() ? ps2_gs_mark::FromVu1 : 0u) | ps2_gs_mark::packet(ps2GifPacket());
     batch.state.dthe = m_dthe;
     batch.state.colclamp = m_colclamp;
     batch.state.fogR = m_fogR;
