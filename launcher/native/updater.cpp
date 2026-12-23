@@ -81,18 +81,25 @@ std::string read_text(const fs::path &file) {
 
 // Runs a tool to its end. Returns an error message (with what the tool said), empty on success.
 std::string run(const fs::path &program, const std::vector<std::string> &args, const fs::path &work,
-                const std::function<void()> &while_running) {
+                const std::function<void()> &while_running, int *exit_code = nullptr) {
     std::error_code ec;
     fs::create_directories(work, ec);
     const fs::path log = work / (platform::to_utf8(program.stem()) + ".log");
     std::string error;
-    auto process = platform::Process::start(program, args, work, log, error);
+#if defined(_WIN32)
+    const std::vector<std::pair<std::string, std::string>> env;
+#else
+    // Steam preloads its overlay into everything started under it. curl and tar cannot load it, and say so in their log.
+    const std::vector<std::pair<std::string, std::string>> env = {{"LD_PRELOAD", ""}};
+#endif
+    auto process = platform::Process::start(program, args, work, log, error, env);
     if (!process) return error;
     std::optional<int> code;
     while (!(code = process->poll())) {
         if (while_running) while_running();
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
+    if (exit_code != nullptr) *exit_code = *code;
     if (*code == 0) return {};
     const std::string said = read_text(log);
     return platform::to_utf8(program.stem()) + " failed (" + std::to_string(*code) + ")" + (said.empty() ? "" : ": " + said);
@@ -131,7 +138,8 @@ std::optional<Release> pick(const Json &release, std::string_view suffix) {
         r.archive_url = asset["browser_download_url"].as_string();
         r.archive_size = static_cast<std::uint64_t>(asset["size"].as_number());
         r.sha256 = digest.substr(7);
-        const bool local = std::getenv("MHF_UPDATE_URL") != nullptr && r.archive_url.rfind("file://", 0) == 0; // tests
+        const bool local = std::getenv("MHF_UPDATE_URL") != nullptr &&
+                           (r.archive_url.rfind("file://", 0) == 0 || r.archive_url.rfind("http://127.0.0.1:", 0) == 0); // tests
         if (r.archive_url.rfind("https://", 0) != 0 && !local) return std::nullopt;
         return r;
     }
@@ -272,8 +280,8 @@ void remove_old(const fs::path &install) {
 
 using Progress = std::function<void(double)>;
 
-static std::string download(const std::string &url, const fs::path &to, const char *timeout_seconds,
-                            std::uint64_t expected_size, const Progress &progress, const fs::path &work) {
+// Downloads a small file in one go: the release's description.
+static std::string download(const std::string &url, const fs::path &to, const char *timeout_seconds, const fs::path &work) {
     const auto curl = tool("curl");
     if (!curl) return "curl was not found on this system.";
     std::error_code ec;
@@ -283,22 +291,62 @@ static std::string download(const std::string &url, const fs::path &to, const ch
                                            "--retry-max-time", "60", "--connect-timeout", "10",
                                            "--max-time", timeout_seconds, "--speed-limit", "1", "--speed-time", "30",
                                            "--user-agent", "MHForever-launcher", "--output", platform::to_utf8(to), "--", url};
-    std::string error = run(*curl, args, work, [&] {
-        if (!progress || expected_size == 0) return;
+    std::string error = run(*curl, args, work, {});
+    if (!error.empty()) fs::remove(to, ec);
+    return error;
+}
+
+// curl's exit codes for a connection that failed, broke or stalled (28), and for an HTTP error (22): another attempt may
+// do better. Not among them: a full disk (23), say.
+static bool worth_another_try(int curl_code) {
+    for (const int code : {5, 6, 7, 16, 18, 22, 28, 35, 52, 55, 56, 92}) {
+        if (curl_code == code) return true;
+    }
+    return false;
+}
+
+// Downloads the release's archive, hundreds of megabytes: a connection that breaks or stalls is made again and goes on
+// from where the last one stopped, however often that happens. Only several in a row that bring nothing end it, and what
+// is there then stays for the next "Retry update".
+static std::string download_archive(const std::string &url, const fs::path &to, std::uint64_t expected_size,
+                                    const Progress &progress, const fs::path &work) {
+    constexpr int kFruitlessAttempts = 5;
+    const auto curl = tool("curl");
+    if (!curl) return "curl was not found on this system.";
+    const auto have = [&]() -> std::uint64_t {
         std::error_code e;
         const auto size = fs::file_size(to, e);
-        if (!e) progress(std::min(1.0, static_cast<double>(size) / static_cast<double>(expected_size)));
-    });
-    if (!error.empty()) {
-        fs::remove(to, ec);
-        return error;
-    }
-    if (expected_size != 0) {
-        const auto size = fs::file_size(to, ec);
-        if (ec || size != expected_size) {
+        return e ? 0 : size;
+    };
+    std::error_code ec;
+    if (have() > expected_size) fs::remove(to, ec);
+    std::string error;
+    for (int fruitless = 0; have() != expected_size;) {
+        const std::uint64_t before = have();
+        // No total time limit: a slow download that goes on is fine.
+        const std::vector<std::string> args = {"-q", "--fail", "--location", "--silent", "--show-error", "--connect-timeout", "10",
+                                               "--speed-limit", "1024", "--speed-time", "15", "--continue-at", std::to_string(before),
+                                               "--user-agent", "MHForever-launcher", "--output", platform::to_utf8(to), "--", url};
+        int code = 0;
+        error = run(*curl, args, work, [&] {
+            if (progress) progress(std::min(1.0, static_cast<double>(have()) / static_cast<double>(expected_size)));
+        }, &code);
+        const std::uint64_t now = have();
+        if (now == expected_size) break;
+        if (error.empty() || now > expected_size) {
             fs::remove(to, ec);
             return "The downloaded file size does not match the release.";
         }
+        if (code == 33) { // the server cannot go on in the middle of a file
+            fs::remove(to, ec);
+        } else if (!worth_another_try(code)) {
+            return error;
+        }
+        fruitless = now > before ? 0 : fruitless + 1;
+        if (fruitless >= kFruitlessAttempts) {
+            return "The connection was lost. Try again: the download goes on from where it stopped. (" + error + ")";
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(fruitless + 1));
     }
     return {};
 }
@@ -320,7 +368,7 @@ std::string latest_release_url() {
 
 std::optional<Release> check(const fs::path &work, std::string_view current, std::string &error) {
     const fs::path json = work / "latest.json";
-    error = download(latest_release_url(), json, "20", 0, {}, work);
+    error = download(latest_release_url(), json, "20", work);
     if (!error.empty()) return std::nullopt;
     const auto parsed = Json::parse(read_text(json));
     if (!parsed) {
@@ -336,9 +384,14 @@ std::string apply(const Release &release, const fs::path &work, const fs::path &
     const fs::path archive = work / release.archive, unpacked = work / "unpacked";
     std::error_code ec;
     phase("downloading", 0.0);
-    // A slow but progressing archive download must not have a total time limit.
-    if (std::string error = download(release.archive_url, archive, "0", release.archive_size,
-                                     [&](double f) { phase("downloading", f); }, work);
+    // What an unfinished download of another version left.
+    std::vector<fs::path> stale;
+    for (const auto &entry : fs::directory_iterator(work, ec)) {
+        if (entry.path() != archive && ends_with(platform::to_utf8(entry.path().filename()), archive_suffix())) stale.push_back(entry.path());
+    }
+    for (const fs::path &file : stale) fs::remove(file, ec);
+    if (std::string error = download_archive(release.archive_url, archive, release.archive_size,
+                                             [&](double f) { phase("downloading", f); }, work);
         !error.empty()) {
         return "The download failed. " + error;
     }

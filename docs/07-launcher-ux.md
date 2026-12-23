@@ -158,7 +158,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   described in `06-mhfu-module.md` §9: the game's options live there, Video keeps the picture's.
 - **Updates (2026-10-29)**: when the launcher starts (Settings > About > Check for updates, on by default) it asks GitHub for
   the latest release; when it is newer, Home offers "Update now". The launcher downloads the archive for its system with the
-  system's `curl`, checks it against the SHA-256 GitHub computes for every release asset (nothing to publish besides the
+  system's `curl` (a connection that breaks or stalls is made again and goes on from where it stopped, also after "Retry
+  update"), checks it against the SHA-256 GitHub computes for every release asset (nothing to publish besides the
   archives), unpacks it with the system's `tar` (both ship with Windows 10 and 11) and puts its files in place: each one it
   replaces is kept at its original relative path under `.mhforever-update-backup/files`. The next start removes that
   directory after a completed update. An install error triggers rollback. If the update is interrupted or rollback fails,
@@ -167,7 +168,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   are left alone; a personal backup named exactly like a shipped file's legacy backup cannot be distinguished.
   The migration is marked complete once, so later personal backups are not removed.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
-  (tests use a `file://` one). Saves and settings live outside the program folder, so they are never touched.
+  (tests use a `file://` or `http://127.0.0.1` one). Saves and settings live outside the program folder, so they are never touched.
 - **Library scenery (2026-11-24)**: Home's hero and each Library card draw the game's own original, abstract scenery:
   Freedom a blue mountain valley, Freedom Unite a brighter green one, and any other game the same mountain range
   tinted from its own icon. No art from the series is shipped (§1), and copies of different games no longer share

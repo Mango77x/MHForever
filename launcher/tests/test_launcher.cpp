@@ -893,6 +893,32 @@ int main(int argc, char **argv) {
         fs::create_directories(app / "fonts");
         fs::create_directories(unpacked / "fonts");
         const auto text = [](const fs::path &p) { std::ifstream in(p); std::string t; std::getline(in, t); return t; };
+        {
+            // An unfinished download goes on from where it stopped, and another version's is thrown away.
+            const fs::path work = root / "work", source = root / "source.bin";
+            fs::create_directories(work);
+            const std::string whole = std::string(3000, 'a') + std::string(2000, 'b');
+            const auto put = [](const fs::path &p, const std::string &s) { std::ofstream(p, std::ios::binary) << s; };
+            put(source, whole);
+            up::Release r;
+            r.version = "9.9.9";
+            r.archive = "MHForever-9.9.9-" + up::archive_suffix();
+            r.archive_url = (source.generic_string().front() == '/' ? "file://" : "file:///") + source.generic_string();
+            r.archive_size = whole.size();
+            r.sha256 = up::sha256_of(source);
+            const fs::path stale = work / ("MHForever-9.9.8-" + up::archive_suffix());
+            const auto quiet = [](const char *, double) {};
+            put(stale, "old");
+            put(work / r.archive, std::string(3000, 'x')); // kept as it is, so the whole cannot match the checksum
+            CHECK(up::apply(r, work, app, quiet).find("SHA-256") != std::string::npos);
+            CHECK(!fs::exists(stale) && !fs::exists(work / r.archive));
+            put(work / r.archive, whole.substr(0, 3000));
+            CHECK(up::apply(r, work, app, quiet).find("could not be unpacked") != std::string::npos); // it is not an archive
+            CHECK(up::sha256_of(work / r.archive) == r.sha256);
+            put(work / r.archive, whole + "more than there is");
+            CHECK(up::apply(r, work, app, quiet).find("could not be unpacked") != std::string::npos);
+            CHECK(!fs::exists(app / ".mhforever-update-backup")); // nothing was put in place
+        }
         const fs::path backup = app / ".mhforever-update-backup";
         std::ofstream(app / "MHForever.exe") << "old launcher";
         std::ofstream(app / "fonts" / "a.ttf") << "old font";
