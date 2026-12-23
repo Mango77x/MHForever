@@ -41,6 +41,9 @@ mh_smithy_model_update        = 0x09AB71C8 # (Model*): the smithy's weapon model
 # place are the same but for the addresses they hold, and every reference to a data address agrees.
 
 [data]
+# Quest camera and return site of the specific combat call in game_sub.ovl.
+mh_damage_camera     = 0x09998E70
+mh_damage_hit_return = 0x09C44EA8
 # Original icon atlases in DATA.BIN: first Western language has the same icon layout as the other languages.
 mh_gathering_hud_file = 30 # HUD atlas is image 1
 mh_gathering_items_file = 5355 # item atlas is image 0
@@ -199,7 +202,10 @@ mh_meal_clear = 0x09C1C130 # (kitchen) clears the eating flags before the menu
 mh_meal_ordered = 0x09C1C120 # (kitchen) marks the meal ordered
 mh_meal_roll = 0x09C1E3F0 # (kitchen) the random pick after paying
 mh_meal_roll_skills = 0x09C1DCA0 # (kitchen) which chefs' skills come out
+mh_meal_start_skills = 0x09C1DED0 # (kitchen) turns on the skills that came out; mh_meal_apply only teaches those turned on
+mh_meal_combine = 0x09C1D720 # (kitchen) which of the meals the two ingredients make; left out, every meal is Meat and Meat
 mh_meal_apply = 0x09C1E858 # (kitchen) the meal's effects and skills, with their messages in the log
+mh_meal_clear_skills = 0x09C1C2C0 # (kitchen) turns the chefs' skills off again once the meal is over
 mh_meal_set_eaten = 0x09C1B9A0 # () GameSys: the hunter has eaten until the next quest
 mh_meal_eaten = 0x09C1B988 # () whether the hunter has eaten since the last quest
 mh_kitchen_chef_count = 0x09C1C0A0 # () the chefs hired; the menu offers meals for 1 to 5 of them
@@ -266,6 +272,11 @@ mh_weapon_tree_duals         = 0x08979878 # 15 x 10 bytes: weapon id, then two o
 
 # What differs between releases besides the addresses (2026-12-19).
 mh_confirm_button = 0x4000 # the pad button that confirms in the menus, Cross (0x4000) or Circle (0x2000); the other one cancels
+mh_key_quest_print = 0x0889198C # font, x, y, shadow colour, text colour, text, shadow x, shadow y
+mh_key_quest_language_sys = 0x08A632C0 # pointer to the object holding the selected quest text language
+mh_key_quest_language_offset = 0xF7A574 # u32 language index in the quest text tables
+
+mh_quest_return_timer_offset = 0x710 # in the quest object, frames left before the return to the village
 mh_loading_screen_on = 0x2930C # offset in FileSys of the u8 set while the "Now Loading" screen is drawn
 mh_task_overlay_code = 0x09A5F500 # in the code of whichever task overlay is loaded (the village, a quest, the Training School)
 
@@ -276,6 +287,10 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # move (and paging) while the R panel is open (a test of flag 0x20; immediate 0 never finds it set) and while
 # Info is open (a branch on the Info level, never taken).
 [patches]
+# Observe the flag check at entry (filter by the caller above) and HP immediately before the store.
+# Both call patches preserve the game instruction, even when the option is disabled.
+mh_damage_contact = "game_task.ovl 0x09B67728 call"
+mh_damage_write   = "game_task.ovl 0x09AC7AD4 call"
 mh_gathering_prompt_update = "executable 0x08845CE4 call"
 
 mh_smithy_create_requires_blocks_up_down     = "lobby_task.ovl 0x09AA303C immediate 0"
@@ -308,6 +323,12 @@ mh_camera_aspect_culling = "executable 0x08814664 call" # the culling planes are
 # Found on 2026-12-19 by aligning the European code with the code in the US disc: the 48 instructions around each
 # place are the same but for the addresses they hold, and every reference to a data address agrees.
 mh_pad_updated = "executable 0x0888FD64 call"
+# --quest-return (found 2026-12-20): the return countdown and the quest's Start menu (the village has another one).
+mh_key_quest_title = "lobby_task.ovl 0x09A8CE7C call" # the counter draws the quest title, s4 the quest header
+
+mh_quest_return_countdown  = "executable 0x0886B494 call" # before the countdown's step, s1 the quest object
+mh_quest_return_menu_draw  = "executable 0x08818F30 call" # before an entry's text is drawn, s2 its row, a3 its colour, v0 its label
+mh_quest_return_menu_input = "executable 0x08848E44 call" # the cursor has moved, s1 the Cockpit, s0 the buttons
 # The box has read the buttons (v0), then draws (a0 the box).
 mh_box_buttons      = "lobby_task.ovl 0x09ADCCF4 call"
 mh_box_draw         = "lobby_task.ovl 0x09ADD0E8 call"

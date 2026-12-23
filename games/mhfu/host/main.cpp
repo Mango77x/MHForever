@@ -3,8 +3,9 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--loadouts] [--weapon-tree] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
+//             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
 //             [--mouse-camera [--mouse-camera-speed 25-300]]
@@ -22,6 +23,8 @@
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
 #include "data_bin.hpp"
+#include "key_quests.hpp"
+#include "quest_return.hpp"
 #include "wiki_extract.hpp"
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
@@ -59,6 +62,7 @@
 #include "loadouts.hpp"
 #include "weapon_tree.hpp"
 #include "psp_frontend.hpp"
+#include "damage/hud.hpp"
 #include "shadow_textures.hpp"
 #endif
 #include <cstdlib>
@@ -98,6 +102,10 @@ namespace region = mhf::psp::generated::mhfu_region_data;
 mhf::mhfu::Gathering g_gathering;
 void on_gathering_update(Runtime &rt, Context &ctx) { g_gathering.update(rt, ctx); }
 void on_pad_updated(Runtime &rt, Context &) { g_gathering.pad_updated(rt); }
+
+#if defined(MHF_HAS_FRONTEND)
+mhf::mhfu::damage::Hud g_damage;
+#endif
 
 bool g_log_overlays = true;
 
@@ -291,6 +299,9 @@ void skip_intro(Runtime &rt) {
 void on_overlay_prepare(Runtime &rt, Context &ctx) {
     const std::uint32_t image = ctx.gpr[4];
     const auto overlay_id = static_cast<std::int32_t>(rt.memory().load32(image + 4));
+#if defined(MHF_HAS_FRONTEND)
+    g_damage.clear();
+#endif
     const bool ok = rt.activate_overlay(overlay_id);
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhfu] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
@@ -565,11 +576,13 @@ void on_model_slots_copy(Runtime &rt, Context &ctx) {
 
 // --hall-felyne-meal. Seated at a hall table (the seat's idle step), Triangle, which the seat leaves unused, opens the
 // Felyne Kitchen's own meal menu: the same meals for the chefs hired, the same price, paid in the menu. Ordering runs
-// what the kitchen runs after its eating scene (the rolls, the eaten flag, the effects and skills with their messages
-// in the log), without the scene, its music or its camera. game_sub.ovl, which holds the kitchen, is loaded in the hall.
+// what the kitchen runs around its eating scene (the rolls, which meal the two ingredients make, the effects and skills
+// with their messages in the log, the eaten flag), without the scene, its music or its camera. game_sub.ovl, which holds the
+// kitchen, is loaded in the hall.
 constexpr bool kHallMealMapped = region::mh_kitchen_ptr && region::mh_meal_menu_open && region::mh_meal_menu_update &&
                                  region::mh_meal_mode_set && region::mh_meal_clear && region::mh_meal_ordered &&
-                                 region::mh_meal_roll && region::mh_meal_roll_skills && region::mh_meal_apply &&
+                                 region::mh_meal_roll && region::mh_meal_roll_skills && region::mh_meal_start_skills &&
+                                 region::mh_meal_combine && region::mh_meal_apply && region::mh_meal_clear_skills &&
                                  region::mh_meal_set_eaten && region::mh_meal_eaten && region::mh_kitchen_chef_count;
 constexpr std::uint32_t kPadTriangle = 0x1000;
 struct HallMeal {
@@ -663,8 +676,11 @@ void on_hall_seat_update(Runtime &rt, Context &ctx) {
             meal_call(rt, ctx, *region::mh_meal_roll, kitchen);
             meal_call(rt, ctx, *region::mh_meal_ordered, kitchen);
             meal_call(rt, ctx, *region::mh_meal_roll_skills, kitchen);
-            meal_call(rt, ctx, *region::mh_meal_set_eaten);
+            meal_call(rt, ctx, *region::mh_meal_start_skills, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_combine, kitchen);
             meal_call(rt, ctx, *region::mh_meal_apply, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_clear_skills, kitchen);
+            meal_call(rt, ctx, *region::mh_meal_set_eaten);
             std::fprintf(stderr, "[hall-meal] ordered\n");
         }
         g_hall_meal = {};
@@ -1715,10 +1731,13 @@ int main(int argc, char **argv) {
     bool projected_shadows = false, whole_map_shadows = true;
     int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
+    bool quest_return = false; // --quest-return: "Return from Quest" in the Start menu once a solo quest is done
+    bool key_quests = false; // --key-quests: a label on the key quests at the quest counters
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
     bool hall_chat = false; // --hall-chat: the players of a hall write to each other (T key), over the ad hoc server
     bool loadouts = false; // --loadouts: item sets and equipment set pages from an item box's menu (loadouts.hpp)
-    bool weapon_tree = false; // --weapon-tree: the smithy's Create and Improve Weapon open a weapon tree (weapon_tree.hpp)
+    // --weapon-tree, --weapon-tree-all: the smithy's Create and Improve Weapon open a weapon tree (weapon_tree.hpp)
+    auto weapon_tree = mhf::mhfu::WeaponTreeMode::off;
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
     bool hall_felyne_meal = false;       // --hall-felyne-meal: Triangle at a hall table opens the Felyne Kitchen's meals
     bool hall_change_equipment = false; // --hall-change-equipment: the hall's Small Item Box offers Change Equipment
@@ -1751,6 +1770,14 @@ int main(int argc, char **argv) {
         else if (a == "--dump-from" && i + 1 < argc) dump_from = std::stod(argv[++i]);
         else if (a == "--seconds" && i + 1 < argc) seconds = std::stod(argv[++i]);
         else if (a == "--window") window = true;
+#if defined(MHF_HAS_FRONTEND)
+        else if (a == "--damage-numbers") g_damage.enabled = true;
+        else if (a == "--damage-only-mine") g_damage.tuning.only_mine = 1;
+        else if (a == "--damage-style" && i + 1 < argc) g_damage.tuning.style = std::clamp(std::stoi(argv[++i]), 0, 1);
+        else if (a == "--damage-size" && i + 1 < argc) g_damage.tuning.size = std::clamp(std::stoi(argv[++i]), 30, 300);
+        else if (a == "--damage-duration" && i + 1 < argc) g_damage.tuning.duration_ms = std::clamp(std::stoi(argv[++i]), 400, 2000);
+        else if (a == "--damage-spread" && i + 1 < argc) g_damage.tuning.spread = std::clamp(std::stoi(argv[++i]), 0, 200);
+#endif
         else if (a == "--software") software = true;
         else if (a == "--renderer" && i + 1 < argc) renderer = argv[++i];
         else if (a == "--scale" && i + 1 < argc) render_scale = std::clamp(std::stoi(argv[++i]), 1, 10);
@@ -1771,10 +1798,13 @@ int main(int argc, char **argv) {
         else if (a == "--shadow-quality" && i + 1 < argc) shadow_quality = std::clamp(std::stoi(argv[++i]), 0, 2);
         else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
+        else if (a == "--quest-return") quest_return = true; // enhancement, off by default
+        else if (a == "--key-quests") key_quests = true; // enhancement, off by default
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
         else if (a == "--hall-chat") hall_chat = true;               // enhancement, off by default
         else if (a == "--loadouts") loadouts = true;                 // enhancement, off by default
-        else if (a == "--weapon-tree") weapon_tree = true;           // enhancement, off by default
+        else if (a == "--weapon-tree") weapon_tree = mhf::mhfu::WeaponTreeMode::discovered; // enhancement, off by default
+        else if (a == "--weapon-tree-all") weapon_tree = mhf::mhfu::WeaponTreeMode::all;    // the same, with every weapon
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
         else if (a == "--hall-change-equipment") hall_change_equipment = true; // research, off by default
         else if (a == "--hall-felyne-meal") hall_felyne_meal = true;           // research, off by default
@@ -1862,6 +1892,10 @@ int main(int argc, char **argv) {
     try {
         Runtime runtime{options};
         runtime.load_elf(exe);
+        mhf::mhfu::attach_key_quests(runtime);
+        mhf::mhfu::set_key_quests(key_quests);
+        mhf::mhfu::attach_quest_return(runtime);
+        mhf::mhfu::set_quest_return(quest_return);
         read_display_multipliers(runtime);
         g_true_weapon_values = true_weapon_values;
         const auto programs = mhf::psp::generated::mhfu_programs();
@@ -1871,6 +1905,12 @@ int main(int argc, char **argv) {
         // Nobody chose a nickname: the others see the hunter's name, in the chat and in the hall's list.
         if (hall_chat && options.adhoc_nickname == mhf::psp::RuntimeOptions{}.osk_default_text) runtime.set_adhoc_name_source(&hunter_name);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
+#if defined(MHF_HAS_FRONTEND)
+        if (window && g_damage.mapped()) {
+            g_damage.local_hunter = &local_player;
+            mhf::mhfu::damage::register_hooks<g_damage>(runtime);
+        }
+#endif
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
         g_fast_transitions = fast_transitions;
         if (kFastTransitionsMapped) runtime.kernel_idle_poll([rt = &runtime] { return hurry_transition(*rt); });
@@ -2068,16 +2108,25 @@ int main(int argc, char **argv) {
             frontend.offer_songs(horn_songs, mhf::overlay::parse_song_spot(horn_songs_place).value_or(mhf::overlay::SongSpot{}));
             // The sharpness gauge (sharpness.hpp), read with them; the Game tab turns it on and off.
             g_sharpness_gauge = sharpness_gauge;
+            if (g_damage.mapped()) {
+                for (auto &option : g_damage.options()) {
+                    option.opengl_only = true; // shown over the quest HUD, which only the OpenGL renderer finds
+                    frontend.add_game_option(std::move(option));
+                }
+            }
             extra = [&frontend, rt = &runtime, songs = mhf::mhfu::HornSongs{}, read_at = std::uint64_t{0},
                      previous = std::move(extra)]() mutable {
-                if (const std::uint64_t now = rt->now_us(); now - read_at >= 50'000) {
+                const std::uint64_t now = rt->now_us();
+                const bool refresh = now < read_at || now - read_at >= 50'000;
+                if (refresh) {
                     read_at = now;
                     frontend.set_song_panel(songs.read(*rt));
                     frontend.set_sharpness(g_sharpness_gauge ? mhf::mhfu::SharpnessGaugeReader{}.read(*rt) : std::nullopt);
                     auto sprites = g_gathering.sprites(*rt);
                     auto text = sprites.empty() ? g_gathering.hint(*rt) : std::string{};
-                    frontend.set_game_hint(std::move(text), std::move(sprites));
+                    g_damage.set_hints(std::move(text), std::move(sprites));
                 }
+                if (refresh || g_damage.due(now)) g_damage.refresh(frontend, *rt, now);
                 if (previous) previous();
             };
             if (region::mh_gathering_probe && region::mh_gathering_interact) {
@@ -2087,7 +2136,7 @@ int main(int argc, char **argv) {
                     [&load_gathering_icons](int v) {
                         if (v != 0) load_gathering_icons();
                         g_gathering.indicators = g_gathering.automatic_tools = v != 0;
-                    }});
+                    }, {}, true}); // its signs are shown over the quest HUD, which only the OpenGL renderer finds
             }
             if (region::mh_gathering_probe && region::mh_gathering_interact && region::mh_pad_pressed) {
                 frontend.add_game_option({"holdToGather", "Hold to gather",
@@ -2107,15 +2156,16 @@ int main(int argc, char **argv) {
                 frontend.add_game_option({"sharpnessGauge", "Sharpness gauge",
                                           "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
                                           g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; },
-                                          true}); // drawn by the OpenGL renderer (LiveSettings::sharpness_left)
+                                          {}, true}); // drawn by the OpenGL renderer (LiveSettings::sharpness_left)
             }
             if (mhf::mhfu::weapon_tree_mapped()) {
                 mhf::mhfu::attach_weapon_tree(runtime, options.memstick_root / "MHForever" / "weapon-tree",
                                               [] { return g_true_weapon_values.load(); }, weapon_tree);
                 frontend.add_game_option({"weaponTree", "Smithy: weapon tree",
                                           "Create Weapon shows a class's weapons as a tree; Improve Weapon, what one weapon comes from and improves into.",
-                                          false, weapon_tree ? 1 : 0, 0, 1, 1, "",
-                                          [](int v) { mhf::mhfu::set_weapon_tree(v != 0); }});
+                                          false, static_cast<int>(weapon_tree), 0, 2, 1, "",
+                                          [](int v) { mhf::mhfu::set_weapon_tree(static_cast<mhf::mhfu::WeaponTreeMode>(v)); },
+                                          {{0, "Off"}, {1, "Discovered only"}, {2, "Show all"}}});
             }
             if (mhf::mhfu::loadouts_mapped()) {
                 // The names the sets show come from the game's menu text in DATA.BIN, read when first needed.
@@ -2134,6 +2184,18 @@ int main(int argc, char **argv) {
                                           "Shortens the black and loading screens in the village, the farm, the offline hall and solo quests.",
                                           false, g_fast_transitions ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_fast_transitions = v != 0; }});
+            }
+            if (mhf::mhfu::kQuestReturnMapped) {
+                frontend.add_game_option({"questReturn", "Return from Quest",
+                                          "Once a solo quest is done, the Start menu's last entry goes to the rewards without the wait.",
+                                          false, quest_return ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { mhf::mhfu::set_quest_return(v != 0); }});
+            }
+            if (mhf::mhfu::kKeyQuestsMapped) {
+                frontend.add_game_option({"keyQuests", "Key quest labels",
+                                          "The quest counters mark the key quests on their cards.",
+                                          false, key_quests ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { mhf::mhfu::set_key_quests(v != 0); }});
             }
             if (!options.adhoc_server.empty()) {
                 frontend.offer_hall_chat(hall_chat);

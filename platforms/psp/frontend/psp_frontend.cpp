@@ -1380,13 +1380,16 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
             with_setting = &with->shown_with;
         }
         if (!shown) continue;
-        overlay::MenuItem row = menu_item(o.slider ? Kind::Slider : Kind::Toggle, kGameOptionBase + static_cast<int>(i), o.label, o.value);
+        overlay::MenuItem row = menu_item(!o.choices.empty() ? Kind::Choice : o.slider ? Kind::Slider : Kind::Toggle, kGameOptionBase + static_cast<int>(i), o.label, o.value);
         row.detail = o.detail;
         if (o.opengl_only && impl.gpu_state == 1 && impl.vulkan) {
             row.enabled = false;
             row.detail = kNotYetWithVulkan;
         }
-        if (o.slider) {
+        if (!o.choices.empty()) {
+            row.value = o.choice_index();
+            for (const auto &choice : o.choices) row.options.push_back(choice.label);
+        } else if (o.slider) {
             row.min = o.min;
             row.max = o.max;
             row.step = o.step;
@@ -1599,7 +1602,7 @@ void save_controls(const Frontend::Impl &impl) {
         }
         for (const Frontend::GameOption &o : impl.game_options) {
             out << "option." << o.setting << "=";
-            if (o.slider) out << o.value << "\n";
+            if (o.slider || !o.choices.empty()) out << o.value << "\n";
             else out << (o.value != 0 ? "true" : "false") << "\n";
         }
         if (impl.room_known) out << "room=" << impl.room << "\n" << "server=" << impl.server << "\n"; // the launcher offers them next time
@@ -1962,7 +1965,9 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
     case overlay::Menu::Event::Kind::Changed:
         if (e.id >= kGameOptionBase && e.id < kGameOptionBase + static_cast<int>(impl.game_options.size())) {
             Frontend::GameOption &o = impl.game_options[static_cast<std::size_t>(e.id - kGameOptionBase)];
-            o.value = o.slider ? std::clamp(e.value, o.min, o.max) : (e.value != 0 ? 1 : 0);
+            o.value = !o.choices.empty() ? o.choice_value(e.value)
+                      : o.slider         ? std::clamp(e.value, o.min, o.max)
+                                         : (e.value != 0 ? 1 : 0);
             if (o.changed) o.changed(o.value);
             save_controls(impl); // the launcher keeps it for the next time
             if (!o.slider) refresh_menu(impl); // rows shown with this switch come and go

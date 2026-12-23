@@ -1,0 +1,28 @@
+# Japan, with the English fan translation. Identification data only (hashes identify a file; they contain no game
+# content). The player patches their own image with the translation's own patch; MHForever never patches anything. The
+# translation changes only DATA.BIN (text, pictures and the code overlays in it): the disc's program and the saves are
+# the release's.
+disc_id = "SLPM-66280-EN"
+sfo_disc_id = "SLPM-66280"
+marker_file = "/DATA.BIN"
+edition = "en"
+edition_name = "English patch"
+program_id = "mhdos-en"
+saves_disc_id = "SLPM-66280"
+disc_version = "1.04"
+market = "JP"
+languages = ["en"]
+status = "in-development"
+
+# The patched image the recompiled code was made from.
+[[accepted_dumps]]
+kind = "iso"
+size = 4333469696
+sha1 = "bfd42e62b70e154d0a20d6c70fdf73c18de2b967"
+md5 = "ceccedd8cb9c89332d409a4e6dd9db78"
+
+# The first bytes the translation changes, as the Japanese release has them: the image is this edition when they differ.
+[release_bytes]
+offset = 522240
+size = 2048
+sha1 = "9ef3d509fb2eefd3feac8cce96debcc415773a50"

@@ -19,7 +19,7 @@ import java.util.Collections;
 // gamepad (platforms/android/touch_pad.cpp), so the bindings and the menu treat them like a real one.
 //
 // Left: the analog stick (moving), which comes to where the thumb lands, the D-pad and L. Right: the face buttons, R and
-// the in-game menu; a drag anywhere else on the right half turns the camera. Select and Start at the bottom. The player
+// the in-game menu; a PlayStation 2 game has L2, R2, L3 and R3 as well. A drag anywhere else on the right half turns the camera. Select and Start at the bottom. The player
 // moves and resizes them, separates the groups, adds buttons and locks them (TouchLayout, TouchEditor). They hide as soon as a real controller is used and come back at the
 // next touch, and step aside while the in-game menu is open (it takes touches itself).
 public class TouchControls extends View {
@@ -28,6 +28,7 @@ public class TouchControls extends View {
     private static final int UP = TouchArt.UP, DOWN = TouchArt.DOWN, LEFT = TouchArt.LEFT, RIGHT = TouchArt.RIGHT;
     // What each control that is not a group presses, up to the player's own (TouchLayout's order).
     private static final int[] PRESSES = {0, 0, 0, TouchArt.L, TouchArt.R, TouchArt.BACK, TouchArt.START, TouchArt.GUIDE,
+            TouchArt.L2, TouchArt.R2, TouchArt.L3, TouchArt.R3,
             UP, DOWN, LEFT, RIGHT, NORTH, EAST, SOUTH, WEST};
     static final int RIGHT_PADDLE = 16, LEFT_PADDLE = 17;
 
@@ -42,6 +43,8 @@ public class TouchControls extends View {
     private static native void nativeDrag(float dx, float dy);
     // The game's menu asked for the editor (once).
     private static native boolean nativeTakeEdit();
+    // The game is of the PlayStation 2, whose controller has more buttons.
+    private static native boolean nativePs2Pad();
 
     private static final class Finger {
         int kind;
@@ -78,7 +81,9 @@ public class TouchControls extends View {
 
     public TouchControls(Context context) {
         super(context);
-        layout = new TouchLayout(context);
+        boolean ps2 = nativePs2Pad();
+        TouchArt.setPs2(ps2);
+        layout = new TouchLayout(context, ps2);
         line.setStyle(Paint.Style.STROKE);
         fill.setStyle(Paint.Style.FILL);
         text.setTextAlign(Paint.Align.CENTER);
@@ -175,6 +180,9 @@ public class TouchControls extends View {
         }
         // The first ones stay behind the action buttons, which reach further than their circles.
         if (layout.shown(TouchLayout.FACE) && faceAt(x, y) >= 0) return -1;
+        for (int i = TouchLayout.L2; i <= TouchLayout.R3; ++i) {
+            if (layout.shown(i) && on(i, x, y, 1.1f)) return i;
+        }
         if (on(TouchLayout.L, x, y, 1.15f)) return TouchLayout.L;
         if (on(TouchLayout.R, x, y, 1.15f)) return TouchLayout.R;
         if (on(TouchLayout.SELECT, x, y, 1.2f)) return TouchLayout.SELECT;
@@ -461,8 +469,14 @@ public class TouchControls extends View {
             round(c, x - a, y, b, 1 << WEST, held(WEST));
         }
         // Shoulders, Select, Start, menu
-        pill(c, TouchLayout.L, "L");
-        pill(c, TouchLayout.R, "R");
+        pill(c, TouchLayout.L, TouchArt.left());
+        pill(c, TouchLayout.R, TouchArt.right());
+        if (layout.shown(TouchLayout.L2)) {
+            pill(c, TouchLayout.L2, "L2");
+            pill(c, TouchLayout.R2, "R2");
+            pill(c, TouchLayout.L3, "L3");
+            pill(c, TouchLayout.R3, "R3");
+        }
         pill(c, TouchLayout.SELECT, "SELECT");
         pill(c, TouchLayout.START, "START");
         outline(TouchLayout.MENU);

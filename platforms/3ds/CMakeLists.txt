@@ -55,7 +55,7 @@ mhf_target_warnings(mhf_3ds_run)
 if(MHF_WITH_SDL)
     add_executable(mhf_3ds_play runtime/play_main.cpp runtime/play_menu.cpp gpu/pica_gl.cpp gpu/texture_pack.cpp)
     target_include_directories(mhf_3ds_play PRIVATE gpu ${PROJECT_SOURCE_DIR}/games/mh4u)
-    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_core_host mhf_overlay mhf_xxhash mhf_cityhash mhf_stb_image)
+    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_game_menu mhf_xxhash mhf_cityhash mhf_stb_image)
     mhf_target_warnings(mhf_3ds_play)
     # The in-game menu's fonts (play_menu.hpp) in fonts/ beside it, as the PSP games have them.
     add_custom_command(TARGET mhf_3ds_play POST_BUILD

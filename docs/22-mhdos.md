@@ -1,0 +1,135 @@
+# Dos module (`games/mhdos`) and the PlayStation 2 platform
+
+Monster Hunter 2, known as Dos (PlayStation 2, 2006; released in Japan only), as a game module on a platform of its own
+(`platforms/ps2`). Status: playable with the English patch, offline, on Windows, Linux and Android.
+
+## 1. The game
+
+| | Japan | With the English patch |
+|---|---|---|
+| Disc id | SLPM-66280, version 1.04 | the same |
+| Copy's id in the launcher | `SLPM-66280` | `SLPM-66280-EN` |
+| Program on the disc | `SLPM_662.80`, 822,368 bytes, entry `0x00100008` | the same file |
+| `DATA.BIN` | text, pictures and the code overlays | other data in the same places |
+| Program | to be made | `mhdos-en` |
+
+The launcher tells a PS2 disc by the `BOOT2` line of its `SYSTEM.CNF`, and the translated copy as it does Portable 3rd's
+(`20-mhp3-module.md` section 2): the first bytes the translation changes in `DATA.BIN` are not the release's. MHForever
+never patches anything; players patch their own image. Both copies use one memory card.
+
+## 2. The platform
+
+`third_party/ps2recomp` is PS2Recomp's runtime (GPL-3.0) with the changes its `README.md` lists. It knows nothing of the
+window: `platforms/ps2` gives it one.
+
+- **`player.cpp`**: the program's options and its main loop: the controller, the sound (an SDL stream that asks the SPU2
+  for samples as the device plays), the menu, RetroAchievements and the file that tells the launcher what changed.
+- **`screen.cpp`**: two OpenGL 3.3 (Android: OpenGL ES 3.0) contexts that share their objects. The console draws on its own thread with one; the
+  window shows its newest picture with the other, 4:3 or as wide as the window with Widescreen on.
+- **`play_menu.cpp`**: the in-game menu. Its rows are this platform's; how it moves, looks and captures bindings is
+  `core/host/game_menu`, shared with the 3DS runtime.
+
+The game runs from the player's image, without extracting it. The memory card is `<saves>/SLPM-66280/mc0.ps2`. Opening
+the menu pauses the console. On a PC the runtime needs a processor with AVX2.
+
+## 3. Settings
+
+The launcher's own settings, under the same names as the other games': internal resolution, texture filtering,
+frame rate (60 unless the player chooses another), fullscreen, widescreen (on unless the player turns it off), volume, the bindings, the analog camera and its two speeds. Dos adds one:
+
+- **PSP controls** (`pspControls`, `--psp-controls`): attacks on Triangle and Circle instead of the right stick, which
+  turns the camera, as in the PSP games. The analog camera needs it.
+
+All of them can be changed in the game's menu too, and the launcher keeps what was changed there.
+
+The hooks behind them are in `games/mhdos/host/controls.cpp`. They are always installed and call the game's own functions
+when the settings are off.
+
+### Frame rate
+
+The game draws 30 pictures a second and its logic depends on it, so the ones above 30 are made in between, as in the PSP
+games (`05-runtime-hle.md` section 6). The way is another, because the GS gets its 3D already placed on the screen by the
+VU1 and there is no matrix to blend (`gs_frame_blend.*` and `gs_gl_between.inl` in `third_party/ps2recomp`):
+
+- **Finding each triangle in the picture before.** The VU1's packets come in the same order with the same texture
+  coordinates. Packets are paired by texture, size and coordinates; those that gained or lost triangles, triangle by
+  triangle. The ground is made of tiles that all show the same: among those, the one nearest to where the camera says is
+  taken, or a tile that leaves the view shifts the whole row by one and what is under the ground shows through. The
+  distance is measured at a triangle's three corners, not at one, because neighboring tiles that look alike share corners.
+- **The camera.** Q is one over the depth, so a vertex gives its place in space. The motion that most of what was paired
+  agrees with, counted by size, is the camera's: a hunter is more triangles than the ground around. What has just come
+  into view moves with it, and so does what was paired with something too far away to be the same.
+- **Blending in space**, by depth, and not across the screen, so perspective holds. 2D moves only in small steps of the same
+  piece (a name over a character); the rest is shown as drawn. Text is paired in the order it is drawn, by piece, size and
+  color, so a name moves whole. Another scene or a camera that jumped is not blended.
+- **When.** The window's thread draws each picture for the moment it is shown, between two and three vblanks behind the
+  console, following the speed the console really has.
+
+What the game draws itself is then drawn small, only for the game to read back, so the card's work is that of the pictures
+shown. A picture that cannot be drawn again, because it does not start from nothing or part of it came from memory, is shown
+as it came: in Dos, only at start-up.
+
+Halfway between two pictures two apart, against the real one between them: 0.03 of the console's pixels off for half of the
+vertices, and under 0.25 for 99% in most pictures, in the village and in a quest.
+
+What is written to the GS's memory has to be counted to the exact page (`gs_pages.h`). Dos keeps small textures of its
+dialogues in the last page, and the page after it is the first: the picture on the screen. Counting one page too many made
+the renderer copy the screen to memory and back in every picture, at the console's resolution, from the first dialogue on.
+
+### Widescreen
+
+The console's picture stays 512 pixels across and is shown as wide as the window, from 4:3 up to 32:9. To keep every shape
+right, two sides work together:
+
+- **The game** (`games/mhdos/host/widescreen.cpp`): the camera's aspect grows by the same amount, so the 3D shows more to
+  the sides. Names and marks over things in the world are placed for it.
+- **The renderer** (`GSGpuRenderer::SetWide`): 3D reaches the GS through the VU1 and 2D does not, so the 2D is narrowed
+  back, toward the middle. What covers the whole width in one piece (fades, the pictures behind menus, the start-up logos)
+  is left as wide as the screen. Movies stay 4:3.
+
+The quest HUD's parts and the village's clock stay at their own edge: the game's code writes a mark before and after each
+one into the console's list of drawing packets (`LABEL` with an empty mask, which does nothing on the console). Their text is
+only queued there and drawn at the end of the frame, so its position is moved when it is queued.
+
+### Online play
+
+Not available. Three choices would leave the game waiting forever, and show a notice instead
+(`games/mhdos/host/online.cpp`):
+
+- **City**, in the mode select, looks for servers that no longer exist.
+- **Connect**, in the game menu, waits for a PSP on the console's USB port.
+- **Add/Edit Connection Settings**, in the network options, starts another program of the disc's.
+
+### On Android
+
+The same program, settings and pictures as on a PC (`19-android.md`). What is different underneath:
+
+- **The processor.** The generated code and the runtime work on the EE's 128-bit registers with SSE operations. On ARM they
+  go through `third_party/sse2neon`, with the exact forms of minimum and maximum; the x86-64 build for the emulator uses
+  SSE4.2, without AVX2. `platforms/ps2/tests/test_cpu_ops.cpp` runs every one of these operations on thousands of values
+  and compares the bits with what a PC gives; CI runs it on an ARM machine as well.
+- **OpenGL ES 3.0.** The renderer blends with two outputs of the shader. A GPU without `GL_EXT_blend_func_extended` draws
+  those batches twice instead: the alpha first, then the color with its factor in the alpha. `PS2X_GS_ONE_OUTPUT=1` does
+  the same on a PC, to compare. Android has a single window, so the console's context is made with EGL on a surface of one
+  pixel.
+- **The controls.** The touch controls of the PSP games, with L2, R2, L3 and R3 besides. A new copy starts with the PSP
+  controls and the analog camera on: a drag on the right half of the screen turns the camera.
+- **In the background** the console stops, as with the menu open, and goes on when the player comes back.
+
+Played so far in the x86-64 emulator, from adding the disc to a quest: 60 pictures per second at 3x. How fast it goes on
+real phones is not known yet.
+
+## 4. RetroAchievements
+
+Console 21. The hash is MD5 of the boot file's name (`SLPM_662.80`) followed by that file; the patch does not change it,
+so both copies have the same one. Memory is the console's 32 MB from address 0, then the 16 KB scratchpad.
+
+## 5. Developer build
+
+Configure with `-DMHF_GAMES=mhdos -DMHF_MHDOS_GENERATED=<folder with PS2Recomp's output>
+-DMHF_MHDOS_PROGRAM_NAME=mhdos-en` and build the `mhdos` target. The generated code is made from your own disc and never
+committed.
+
+For checks without anyone at the window: `--hidden`, `--seconds <n>`, and the `MHF_MENU_SHOT` and `MHF_WINDOW_DUMP`
+variables described at the top of `player.cpp`. `PS2X_SPEED=<times>[,<vblank>]` runs the console faster, up to that vblank,
+to get somewhere sooner; `PS2X_GS_STATS=1` prints what the renderer and the pictures in between are doing.

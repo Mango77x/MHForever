@@ -79,6 +79,10 @@ public:
     void set_tables(std::array<TreeTable, 2> tables) { tables_ = std::move(tables); } // blademaster, gunner
     [[nodiscard]] bool has_tables() const { return !tables_[0].weapons.empty(); }
 
+    // Every weapon, revealed or not, instead of what the hunter has seen. Shown from the next show_class, show_line or
+    // rebuild; what counts as seen does not change.
+    void set_show_all(bool all) { show_all_ = all; }
+    [[nodiscard]] bool show_all() const { return show_all_; }
     // What the hunter has now. Everything the smithy lists for them then counts as seen, and stays in the tree.
     void set_hunter(TreeHunter hunter);
     void show_class(std::size_t index); // in the tree's order, unfolded
@@ -133,7 +137,7 @@ private:
     [[nodiscard]] bool in_tree(std::uint16_t id) const;
     [[nodiscard]] bool improves_into_class(std::uint16_t id) const;
     [[nodiscard]] bool leads_anywhere(std::uint16_t id) const;
-    [[nodiscard]] bool revealed(std::uint16_t id) const { return seen_[gunner_ ? 1 : 0].contains(id); }
+    [[nodiscard]] bool revealed(std::uint16_t id) const { return show_all_ || seen_[gunner_ ? 1 : 0].contains(id); }
     [[nodiscard]] bool owned(std::uint16_t id) const { return hunter_.weapons[gunner_ ? 1 : 0].contains(id); }
     [[nodiscard]] bool can_head(std::uint16_t id) const;
     [[nodiscard]] bool bowgun_owned(std::uint16_t id) const;
@@ -152,6 +156,7 @@ private:
     std::array<TreeTable, 2> tables_;
     TreeHunter hunter_;
     std::array<std::set<std::uint16_t>, 2> seen_;
+    bool show_all_ = false;
     std::size_t class_ = 0;
     std::uint8_t type_ = 0, sibling_ = kNoWeaponClass;
     bool gunner_ = false;

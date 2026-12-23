@@ -277,14 +277,37 @@ int main(int argc, char **argv) {
         chat["hallChat"] = "no";
         l.set_settings(chat);
         CHECK(l.state()["settings"]["hallChat"].as_bool());
-        CHECK(!l.state()["settings"]["weaponTree"].as_bool(true));
+        // The weapon tree: 0 off (the default), 1 the weapons discovered, 2 every weapon; the switch it was still counts.
+        CHECK(l.state()["settings"]["weaponTree"].as_number(-1) == 0);
         Json weapon_tree;
-        weapon_tree["weaponTree"] = true;
+        weapon_tree["weaponTree"] = 2;
         l.set_settings(weapon_tree);
-        CHECK(l.state()["settings"]["weaponTree"].as_bool());
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 2);
         weapon_tree["weaponTree"] = "no";
         l.set_settings(weapon_tree);
-        CHECK(l.state()["settings"]["weaponTree"].as_bool());
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 2);
+        weapon_tree["weaponTree"] = true;
+        l.set_settings(weapon_tree);
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 1);
+        weapon_tree["weaponTree"] = 9;
+        l.set_settings(weapon_tree);
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 2);
+        CHECK(!l.state()["settings"]["questReturn"].as_bool(true));
+        Json quest_return;
+        quest_return["questReturn"] = true;
+        l.set_settings(quest_return);
+        CHECK(l.state()["settings"]["questReturn"].as_bool());
+        quest_return["questReturn"] = "no";
+        l.set_settings(quest_return);
+        CHECK(l.state()["settings"]["questReturn"].as_bool());
+        CHECK(!l.state()["settings"]["keyQuests"].as_bool(true));
+        Json key_quests;
+        key_quests["keyQuests"] = true;
+        l.set_settings(key_quests);
+        CHECK(l.state()["settings"]["keyQuests"].as_bool());
+        key_quests["keyQuests"] = "no";
+        l.set_settings(key_quests);
+        CHECK(l.state()["settings"]["keyQuests"].as_bool());
         CHECK(!l.state()["settings"]["fpsCounter"].as_bool(true));
         Json fps_counter;
         fps_counter["fpsCounter"] = true;
@@ -659,6 +682,9 @@ int main(int argc, char **argv) {
         l.import_game_controls();
         CHECK(l.state()["settings"]["textureFilter"].as_string() == "nearest");
         CHECK(l.state()["settings"]["smaa"].as_bool());
+        std::ofstream(l.controls_file()) << "option.weaponTree=1\n"; // what the in-game menu chose
+        l.import_game_controls();
+        CHECK(l.state()["settings"]["weaponTree"].as_number() == 1);
         std::ofstream(l.controls_file()) << "option.smaa=false\n";
         l.import_game_controls();
         CHECK(!l.state()["settings"]["smaa"].as_bool(true));
@@ -700,12 +726,13 @@ int main(int argc, char **argv) {
             std::ofstream(copy_dir / "launcher.json")
                 << R"({"games": [{"discId": "ULES01213", "isoPath": ")" << img.generic_string()
                 << R"("}, {"discId": "ULJM05500-FUC", "isoPath": ")" << img.generic_string()
-                << R"("}], "gameSettings": {"ULJM05500-FUC": {"smoothTextures": true}}})";
+                << R"("}], "gameSettings": {"ULJM05500-FUC": {"smoothTextures": true, "weaponTree": true}}})";
             Launcher l(copy_dir, copy_dir);
             CHECK(l.select_game("ULES01213"));
             CHECK(l.state()["settings"]["textureFilter"].as_string() == "auto");
             CHECK(l.select_game("ULJM05500-FUC"));
             CHECK(l.state()["settings"]["textureFilter"].as_string() == "linear");
+            CHECK(l.state()["settings"]["weaponTree"].as_number() == 1); // the switch it was: what the hunter discovered
         }
     }
 
@@ -866,6 +893,32 @@ int main(int argc, char **argv) {
         fs::create_directories(app / "fonts");
         fs::create_directories(unpacked / "fonts");
         const auto text = [](const fs::path &p) { std::ifstream in(p); std::string t; std::getline(in, t); return t; };
+        {
+            // An unfinished download goes on from where it stopped, and another version's is thrown away.
+            const fs::path work = root / "work", source = root / "source.bin";
+            fs::create_directories(work);
+            const std::string whole = std::string(3000, 'a') + std::string(2000, 'b');
+            const auto put = [](const fs::path &p, const std::string &s) { std::ofstream(p, std::ios::binary) << s; };
+            put(source, whole);
+            up::Release r;
+            r.version = "9.9.9";
+            r.archive = "MHForever-9.9.9-" + up::archive_suffix();
+            r.archive_url = (source.generic_string().front() == '/' ? "file://" : "file:///") + source.generic_string();
+            r.archive_size = whole.size();
+            r.sha256 = up::sha256_of(source);
+            const fs::path stale = work / ("MHForever-9.9.8-" + up::archive_suffix());
+            const auto quiet = [](const char *, double) {};
+            put(stale, "old");
+            put(work / r.archive, std::string(3000, 'x')); // kept as it is, so the whole cannot match the checksum
+            CHECK(up::apply(r, work, app, quiet).find("SHA-256") != std::string::npos);
+            CHECK(!fs::exists(stale) && !fs::exists(work / r.archive));
+            put(work / r.archive, whole.substr(0, 3000));
+            CHECK(up::apply(r, work, app, quiet).find("could not be unpacked") != std::string::npos); // it is not an archive
+            CHECK(up::sha256_of(work / r.archive) == r.sha256);
+            put(work / r.archive, whole + "more than there is");
+            CHECK(up::apply(r, work, app, quiet).find("could not be unpacked") != std::string::npos);
+            CHECK(!fs::exists(app / ".mhforever-update-backup")); // nothing was put in place
+        }
         const fs::path backup = app / ".mhforever-update-backup";
         std::ofstream(app / "MHForever.exe") << "old launcher";
         std::ofstream(app / "fonts" / "a.ttf") << "old font";
@@ -1379,17 +1432,23 @@ int main(int argc, char **argv) {
         Json change;
         change["scale"] = 2;
         change["musicVolume"] = 30;
+        change["damageNumbers"] = true;
+        change["damageStyle"] = 0; // Modern
         change["copyImage"] = true; // the launcher's own setting, shared by every copy
         two.set_settings(change);
         CHECK(two.state()["settings"]["scale"].as_number() == 2);
         CHECK(two.select_game("ULES01213"));
         CHECK(two.state()["settings"]["scale"].as_number() == eu_scale);
         CHECK(two.state()["settings"]["musicVolume"].as_number() == 100);
+        CHECK(!two.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(two.state()["settings"]["damageStyle"].as_number() == 1); // Classic
         CHECK(two.state()["settings"]["copyImage"].as_bool());
         CHECK(two.select_game("ULUS10391"));
         CHECK(two.state()["settings"]["scale"].as_number() == 2 && two.state()["settings"]["musicVolume"].as_number() == 30);
         Launcher again(base, data); // survives a restart
         CHECK(again.state()["selectedDisc"].as_string() == "ULUS10391");
+        CHECK(again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(again.state()["settings"]["damageStyle"].as_number() == 0);
         again.remove_game("ULUS10391"); // one copy only: the other region stays
         CHECK(again.state()["games"].as_array().size() == 1 && again.state()["selectedDisc"].as_string() == "ULES01213");
     }
@@ -1500,6 +1559,36 @@ int main(int argc, char **argv) {
             std::ofstream(fuc::save_folder(stick) / "CONFIG.BIN", std::ios::binary) << std::string(64, '\0');
         }
         Launcher l(base, data);
+        // The game menu and launcher must agree on all four editions.
+        CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(l.state()["settings"]["damageStyle"].as_number() == 1);
+        const auto initial = l.plan_launch("mhfu");
+        const auto style = std::find(initial.args.begin(), initial.args.end(), "--damage-style");
+        CHECK(style != initial.args.end() && style + 1 != initial.args.end() && *(style + 1) == "1");
+        CHECK(std::find(initial.args.begin(), initial.args.end(), "--damage-numbers") == initial.args.end());
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\n"
+            "option.damageStyle=0\noption.damageSize=79\noption.damageDuration=9999\noption.damageSpread=-10\n";
+        l.import_game_controls();
+        {
+            Launcher restored(base, data);
+            const auto damage = restored.plan_launch("mhfu");
+            CHECK(damage.error.empty());
+            const auto &args = damage.args;
+            CHECK(std::find(args.begin(), args.end(), "--damage-numbers") != args.end());
+            CHECK(std::find(args.begin(), args.end(), "--damage-only-mine") != args.end());
+            const auto check_number = [&](const char *key, const char *value) {
+                const auto it = std::find(args.begin(), args.end(), key);
+                CHECK(it != args.end() && it + 1 != args.end() && *(it + 1) == value);
+            };
+            check_number("--damage-style", "0");
+            check_number("--damage-size", "80");
+            check_number("--damage-duration", "2000");
+            check_number("--damage-spread", "0");
+        }
+        std::ofstream(l.controls_file()) << "option.damageNumbers=false\noption.damageStyle=1\n";
+        l.import_game_controls();
+        CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(l.state()["settings"]["damageStyle"].as_number() == 1);
         for (bool enabled : {false, true, false}) {
             Json gathering;
             gathering["gatheringAssistance"] = enabled;
@@ -1561,13 +1650,95 @@ int main(int argc, char **argv) {
         std::ofstream(data / "launcher.json") << "{\"games\":[{\"discId\":\"" << disc << "\",\"isoPath\":\""
                                               << image.generic_string() << "\"}]}";
         Launcher l(base, data);
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageStyle=1\n";
+        l.import_game_controls();
+        CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
         const auto plan = l.plan_launch("mhp3");
+        for (const auto &arg : plan.args) CHECK(!arg.starts_with("--damage-"));
         CHECK(plan.error.empty());
         const auto stick = std::find(plan.args.begin(), plan.args.end(), "--memstick");
         CHECK(stick != plan.args.end() && stick + 1 != plan.args.end() && fs::path(*(stick + 1)).filename() == "ULJM05800");
         CHECK(saves_id(disc) == "ULJM05800");
     }
     CHECK(saves_id("ULES01213") == "ULES01213");
+
+    // Dos, a PS2 disc: told by its SYSTEM.CNF, started with its own program, and its settings come back from the game.
+    {
+        const fs::path base = dir / "dos", data = base / "data";
+        fs::create_directories(data);
+        // A disc image with SYSTEM.CNF, the program and DATA.BIN, long enough for the bytes that tell the translation.
+        const auto disc = [&](const char *name, const std::string &boot) {
+            constexpr std::size_t kSector = 2048;
+            const std::string config = "BOOT2 = cdrom0:\\" + boot + ";1\r\nVER = 1.04\r\n";
+            const std::size_t data_size = 600 * 1024;
+            std::string image(kSector * 24 + data_size, '\0');
+            const auto both = [&](std::size_t at, std::uint32_t v) {
+                for (int i = 0; i < 4; ++i) image[at + static_cast<std::size_t>(i)] = image[at + 7 - static_cast<std::size_t>(i)] = static_cast<char>(v >> (8 * i));
+            };
+            const auto record = [&](std::size_t at, const std::string &id, std::uint32_t sector, std::uint32_t size, bool folder) {
+                const std::size_t length = (33 + id.size() + 1) & ~std::size_t{1};
+                image[at] = static_cast<char>(length);
+                both(at + 2, sector);
+                both(at + 10, size);
+                image[at + 25] = folder ? 2 : 0;
+                image[at + 28] = 1;
+                image[at + 32] = static_cast<char>(id.size());
+                image.replace(at + 33, id.size(), id);
+                return at + length;
+            };
+            const std::size_t volume = 16 * kSector;
+            image[volume] = 1;
+            image.replace(volume + 1, 5, "CD001");
+            image[volume + 6] = 1;
+            both(volume + 80, static_cast<std::uint32_t>(image.size() / kSector));
+            image[volume + 129] = 8; // sectors of 2048 bytes
+            record(volume + 156, std::string(1, '\0'), 18, kSector, true);
+            std::size_t at = record(18 * kSector, std::string(1, '\0'), 18, kSector, true);
+            at = record(at, std::string(1, '\1'), 18, kSector, true);
+            at = record(at, "DATA.BIN;1", 24, static_cast<std::uint32_t>(data_size), false);
+            at = record(at, boot + ";1", 20, 64, false);
+            record(at, "SYSTEM.CNF;1", 19, static_cast<std::uint32_t>(config.size()), false);
+            image.replace(19 * kSector, config.size(), config);
+            std::ofstream(base / name, std::ios::binary) << image;
+            return base / name;
+        };
+        Launcher l(base, data, data / "saves");
+        const auto other = l.add_game(disc("other.iso", "SLUS_200.00"), {});
+        CHECK(!other.game && other.error.find("SLUS-20000") != std::string::npos);
+        const auto added = l.add_game(disc("dos.iso", "SLPM_662.80"), {});
+        CHECK(added.game && (*added.game)["discId"].as_string() == "SLPM-66280-EN" && (*added.game)["platform"].as_string() == "ps2");
+        CHECK(added.game && (*added.game)["verification"].as_string() == "unverified" && (*added.game)["supported"].as_bool());
+        CHECK(l.plan_launch("mhdos").error.find("mhdos-en") != std::string::npos); // its program is not there
+#if defined(_WIN32)
+        std::ofstream(base / "mhdos-en.exe") << "synthetic program";
+#else
+        std::ofstream(base / "mhdos-en") << "synthetic program";
+#endif
+        CHECK(l.state()["executable"]["found"].as_bool()); // nothing to locate
+        const auto has = [](const Launcher::LaunchPlan &plan, const char *flag) { return std::find(plan.args.begin(), plan.args.end(), flag) != plan.args.end(); };
+        const auto value = [](const Launcher::LaunchPlan &plan, const char *flag) {
+            const auto it = std::find(plan.args.begin(), plan.args.end(), flag);
+            return it != plan.args.end() && it + 1 != plan.args.end() ? *(it + 1) : std::string();
+        };
+        const auto first = l.plan_launch("mhdos");
+        CHECK(first.error.empty());
+        CHECK(value(first, "--scale") == "4" && fs::path(value(first, "--saves")) == data / "saves" / "SLPM-66280");
+        CHECK(has(first, "--widescreen") && value(first, "--fps") == "60"); // from the start, unlike the PSP games
+        CHECK(!has(first, "--psp-controls") && !has(first, "--analog-camera") && !has(first, "--volume") && !has(first, "--exe"));
+        // What the game's own menu changed.
+        std::ofstream(l.controls_file()) << "volume=60\noption.scale=6\noption.fps=120\noption.textureFilter=nearest\noption.pspControls=true\n"
+                                         << "option.widescreen=false\noption.analogCamera=true\noption.analogCameraTurnSpeed=150\n";
+        l.import_game_controls();
+        const auto changed = l.plan_launch("mhdos");
+        CHECK(value(changed, "--scale") == "6" && value(changed, "--volume") == "60" && value(changed, "--texture-filter") == "nearest");
+        CHECK(value(changed, "--fps") == "120");
+        CHECK(has(changed, "--psp-controls") && has(changed, "--analog-camera") && !has(changed, "--widescreen"));
+        CHECK(value(changed, "--analog-camera-turn-speed") == "150" && !has(changed, "--analog-camera-tilt-speed"));
+        bool listed = false;
+        const Json state = l.state();
+        for (const auto &g : state["games"].as_array()) listed |= g["platform"].as_string() == "ps2" && g["achievements"].as_bool();
+        CHECK(listed);
+    }
 
     // SMAA launch argument for Freedom (mhf1), using synthetic files only.
     for (const auto &edition : catalog()) {

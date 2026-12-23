@@ -1,0 +1,12 @@
+# Japan, the only release. Identification data only (hashes identify a dump; they contain no game content).
+disc_id = "SLPM-66280"
+disc_version = "1.04"
+market = "JP"
+languages = ["ja"]
+status = "planned" # its code overlays need a program of their own
+
+[[accepted_dumps]]
+kind = "iso"
+size = 4333469696
+sha1 = "aa53a5244214f933cf7c2607573c69b8c6f18b8f"
+md5 = "2cff8ae6975e12858314567dbf888228"

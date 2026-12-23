@@ -1,0 +1,7 @@
+# Game module metadata. See docs/02-architecture.md §6.
+id = "mhdos"
+platform = "ps2"
+display_name = "Dos (PS2)" # descriptive only, never used as the product name
+short_title = "Dos"        # shown in the launcher library (descriptive compatibility statement)
+regions = ["SLPM-66280"]
+steamgriddb_id = 35557

@@ -27,7 +27,7 @@ export interface Game {
   isoPath: string;
   verification: Verification;
   supported: boolean;
-  platform?: string; // 'psp' (a disc image) or '3ds' (a cartridge image, started with the 3DS runtime)
+  platform?: string; // 'psp' or 'ps2' (a disc image), or '3ds' (a cartridge image, started with the 3DS runtime)
   achievements?: boolean; // its program signs in to RetroAchievements (which copies have a set is theirs to say)
   stats?: Stats; // this copy's own play time
 }
@@ -98,18 +98,27 @@ export interface Settings {
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting
+  questReturn?: boolean; // "Return from Quest" in the Start menu once a solo quest is done
+  keyQuests?: boolean; // a label on the key quests at the quest counters
   hallChat?: boolean; // the players of an online hall write to each other (T key)
   loadouts?: boolean; // item sets and equipment set pages from an item box's menu (SELECT)
-  weaponTree?: boolean; // the smithy's Create and Improve Weapon open a weapon tree
+  weaponTree?: number; // the smithy's weapon tree: 0 off, 1 the weapons the hunter has discovered, 2 every weapon
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out
   hallFelyneMeal?: boolean; // Triangle at a hall table opens the Felyne Kitchen's meals
   hallChangeEquipment?: boolean; // the hall's Small Item Box offers Change Equipment, and the others see the change
+  damageNumbers?: boolean; // floating quest HUD for Freedom Unite
+  damageOnlyMine?: boolean;
+  damageStyle?: number;
+  damageSize?: number;
+  damageDuration?: number;
+  damageSpread?: number;
   sharpnessGauge?: boolean; // how much of the sharpness colour is left, shown on the blade
   smithyBrowse?: boolean; // the smithy's lists scroll with the R (materials) or Info panel open
   smithyLayout?: boolean; // and with Info open, Info on the left, the list and its materials on the right
   analogCamera?: boolean; // the right stick turns and tilts the camera by how far it is pushed
   analogCameraTurnSpeed?: number; // and how fast, in percent of a full push: 50..200 in steps of 10
   analogCameraTiltSpeed?: number;
+  pspControls?: boolean; // Dos: attacks on Triangle and Circle, the camera on the right stick
   mouseCamera?: boolean; // with the analog camera: the mouse turns and tilts it too
   mouseCameraSpeed?: number; // its sensitivity in percent: 25..300 in steps of 25
   gatheringAssistance?: boolean; // nearby indicators and automatic gathering tools
@@ -149,7 +158,7 @@ export interface Settings {
   autoFetchArtwork?: boolean; // automatically download missing covers/banners from SteamGridDB when a game is added
   musicVolume: number; // 0..100
   sfxVolume: number; // 0..100
-  volume?: number; // 3DS: the whole sound, 0..100
+  volume?: number; // 3DS and PS2: the whole sound, 0..100
   // Which physical key stands for which pad button: UI Events codes ("KeyK", "ArrowLeft"...), '' when unbound.
   keys: Record<string, string>;
   // Which controller button stands for which pad button: SDL gamepad names joined with '+', '' when unbound; `stick` is
@@ -434,14 +443,14 @@ function simulated(): Native {
     up: 'dpad_up', down: 'dpad_down', left: 'dpad_left', right: 'dpad_right', stick: 'left',
   };
   const state: State = {
-    version: '0.19.0-dev',
+    version: '0.20.0-dev',
     platform: 'browser',
     pseudonym: 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, loadouts: false, weaponTree: false, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
+      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true,
@@ -542,8 +551,11 @@ function simulated(): Native {
         p += 0.07;
         if (p >= 1) {
           clearInterval(tick);
-          // ?mock=3ds adds a 3DS cartridge instead, for working on what a 3DS copy shows.
-          state.games = new URLSearchParams(location.search).get('mock') === '3ds'
+          // ?mock=3ds adds a 3DS cartridge instead, and ?mock=ps2 a PS2 disc, for working on what such a copy shows.
+          const mock = new URLSearchParams(location.search).get('mock');
+          state.games = mock === 'ps2'
+            ? [{ id: 'mhdos', title: 'Dos', region: 'English patch', discId: 'SLPM-66280-EN', savesId: 'SLPM-66280', version: '1.04', isoPath: 'C:\\Games\\dos.iso', verification: 'verified', supported: true, platform: 'ps2', market: 'JP', achievements: true }]
+            : mock === '3ds'
             ? [{ id: 'mh4u', title: '4 Ultimate', region: 'Europe', discId: 'CTR-P-BFGP', version: '1.0', isoPath: 'C:\\Games\\mh4u.cci', verification: 'verified', supported: true, platform: '3ds', update: 'none', updateVersion: '1.1' }]
             : [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
           emit({ type: 'verified', game: state.games[0] });

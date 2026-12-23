@@ -482,7 +482,7 @@ void Screen::input(std::uint32_t b) {
         sound(kSoundPage);
     } else if (b & kTriangle) {
         g.mode = Mode::name;
-        g.name = set_name().substr(0, kNameMax);
+        g.name.clear();
         g.key = 0;
         sound(kSoundConfirm);
     } else if (b & (kUp | kDown)) {

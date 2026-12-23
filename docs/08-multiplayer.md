@@ -1,6 +1,6 @@
 # 08 — Online play
 
-Freedom Unite plays online since 0.6.0 (experimental): players pick one of the PSP community's ad hoc servers in the
+Freedom Unite plays online since 0.6.0: players pick one of the PSP community's ad hoc servers in the
 launcher and meet in the game's own Gathering Hall, with other copies of MHForever and with PPSSPP players, and go on
 quests together. Private rooms (a code that gives friends halls of their own) and friends (added by code, who is
 online, invites, joining) came in 0.8.0 (`14-rooms-and-friends.md`). Freedom (and Freedom DX), Freedom 2 and Portable 3rd

@@ -39,7 +39,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **Regions (2026-10-26)**: every region of a game is its own program, because the recompiled code is the release's own:
   `mhfu` for Europe, `mhfu-us` for North America and `mhfu-jp` for Japan (CMake `MHF_MHFU_PROGRAM_NAME`;
   `package_release.py --game-us`, `--game-jp`), and the same for Freedom (`mhf1`...) and Freedom 2 (`mhf2`, `mhf2-us`).
-  Portable 3rd has one, `mhp3-jp`, for its original and its English copies.
+  Portable 3rd has one, `mhp3-jp`, for its original and its English copies, and Dos `mhdos-en`, for the English one.
   `plan_launch` picks the program by the disc of the chosen copy and names the one that is missing. With several copies in
   the library, the Library chooses which one Home, Game settings, Play and the save import work on (`mhf_selectGame`,
   stored as `selectedDisc` in `launcher.json`); Remove deletes only that copy.
@@ -63,7 +63,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   pseudonym, identity seed, settings, library, stats. Adding a copy reads PARAM.SFO (`platforms/psp/tools/param_sfo`)
   and compares size + SHA-1 with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
   data only). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
-  `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--fps-counter`, `--true-weapon-values`, `--fast-supply-box`, `--fast-transitions`, `--loadouts`, `--weapon-tree`, `--hall-chat`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records that copy's play time and
+  `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--fps-counter`, `--true-weapon-values`, `--fast-supply-box`, `--fast-transitions`, `--quest-return`, `--key-quests`, `--loadouts`, `--weapon-tree`, `--weapon-tree-all`, `--hall-chat`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records that copy's play time and
   sessions. The game also needs the prepared executable: the installer produces it (below); developer builds can instead use
   `../exe/<DISC_ID>_EBOOT.BIN` (or one next to the ISO), checked against `dev_executable` in region.toml.
 - **Friend code**: the first 80 bits of SHA-256 of the player's Nostr public key, which is derived from a random identity
@@ -93,7 +93,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **Release packaging (2026-10-19, Linux 2026-10-22)**: `scripts/package_release.py` assembles the Windows zip and the Linux
   tarball (launcher, game program, free fonts, licenses and the platform's player README) and refuses anything that looks
   like game data. Windows archives keep `dist/PLAYER_README.txt`; Linux archives use `dist/PLAYER_README_LINUX.txt` and
-  keep the execute permission of the programs (launcher, `mhfu`, `mhfu-us`, `mhfu-jp`, `mhfu-fuc`, `mhf1`, `mhf1-us`, `mhf1-jp`, `mhf1-fdx`, `mhf1-fdx-us`, `mhf1-fdx-jp`, `mhf1-fdx-en`, `mhf2`, `mhf2-us`, `mhp3-jp`, `mhf_3ds_play`).
+  keep the execute permission of the programs (launcher, `mhfu`, `mhfu-us`, `mhfu-jp`, `mhfu-fuc`, `mhf1`, `mhf1-us`, `mhf1-jp`, `mhf1-fdx`, `mhf1-fdx-us`, `mhf1-fdx-jp`, `mhf1-fdx-en`, `mhf2`, `mhf2-us`, `mhp3-jp`, `mhdos-en`, `mhf_3ds_play`).
   `scripts/release/release.py` runs the whole release around it: builds, packages, checks and publishes (the Android app too,
   `19-android.md` §3).
 - **Linux integration**: `cmake --install build/linux-clang --prefix ~/.local` installs the launcher and the game (when it
@@ -141,7 +141,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the game writes the choice to the controls file and the launcher keeps it. The same Game section holds **Skip intro**
   (`skipIntro`, `--skip-intro`, off by default: the boot goes from the memory stick check straight to the title screen,
   without the violence notice, the logos and the opening movie; issue #106), **Show true weapon
-  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their screen, drawn with the game's windows), **Smithy: weapon tree** (`weaponTree`, `--weapon-tree`, off by default; Create and Improve Weapon open a tree of the class's weapons), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
+  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Return from Quest** (`questReturn`, `--quest-return`, off by default), **Key quest labels** (`keyQuests`, `--key-quests`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their screen, drawn with the game's windows), **Smithy: weapon tree** (`weaponTree`: 0 off, the default, 1 the weapons the hunter has discovered, `--weapon-tree`, 2 all of them, `--weapon-tree-all`; Create Weapon opens a class tree, Improve Weapon opens the equipment box before showing the selected weapon's tree), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
   off by default: the supply box takes the next button 2 frames after a take-out instead of 30), **Smithy: browse
   with panels open** (`smithyBrowse`, `--smithy-browse`, off by default: the smithy's lists scroll with the materials
   or Info panel open), and under it, once that is on, **Smithy: improved layout** (`smithyLayout`, `--smithy-layout`,
@@ -158,7 +158,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   described in `06-mhfu-module.md` §9: the game's options live there, Video keeps the picture's.
 - **Updates (2026-10-29)**: when the launcher starts (Settings > About > Check for updates, on by default) it asks GitHub for
   the latest release; when it is newer, Home offers "Update now". The launcher downloads the archive for its system with the
-  system's `curl`, checks it against the SHA-256 GitHub computes for every release asset (nothing to publish besides the
+  system's `curl` (a connection that breaks or stalls is made again and goes on from where it stopped, also after "Retry
+  update"), checks it against the SHA-256 GitHub computes for every release asset (nothing to publish besides the
   archives), unpacks it with the system's `tar` (both ship with Windows 10 and 11) and puts its files in place: each one it
   replaces is kept at its original relative path under `.mhforever-update-backup/files`. The next start removes that
   directory after a completed update. An install error triggers rollback. If the update is interrupted or rollback fails,
@@ -167,7 +168,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   are left alone; a personal backup named exactly like a shipped file's legacy backup cannot be distinguished.
   The migration is marked complete once, so later personal backups are not removed.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
-  (tests use a `file://` one). Saves and settings live outside the program folder, so they are never touched.
+  (tests use a `file://` or `http://127.0.0.1` one). Saves and settings live outside the program folder, so they are never touched.
 - **Library scenery (2026-11-24)**: Home's hero and each Library card draw the game's own original, abstract scenery:
   Freedom a blue mountain valley, Freedom Unite a brighter green one, and any other game the same mountain range
   tinted from its own icon. No art from the series is shipped (§1), and copies of different games no longer share
@@ -276,6 +277,21 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   that says when the change applies, and the server. The room and the server the player ends with go back to the
   launcher through the same file as the bindings (`room=`, `server=`).
 
+### Freedom Unite damage display
+
+The launcher and the in-game Game tab offer the same per-copy settings for Europe, North America, Japan and FUComplete. Turning on
+**Damage numbers** reveals the other controls. The launcher reads changes on return from the game. It sends
+the saved preferences on the next launch, including the style and sliders when the master switch is off.
+
+| Setting | Default | Game argument |
+| --- | --- | --- |
+| Damage numbers | Off | `--damage-numbers` |
+| Only my damage | Off | `--damage-only-mine` |
+| Number style | Classic | `--damage-style` (1 Classic, 0 Modern) |
+| Number size | 100% | `--damage-size` (30–300 in steps of 5) |
+| Duration | 900 ms | `--damage-duration` (400–2000 in steps of 100) |
+| Spread | 80% | `--damage-spread` (0–200 in steps of 10) |
+
 ## 4. Bundled toolchain (only for model B; not needed with model A)
 
 | Option | Approx. size | Pros | Cons |
@@ -333,7 +349,7 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   online and where ("Playing · private room on Socom"), with Join, Invite and Remove. The top bar's button counts
   waiting requests and invites, else friends online. While the game runs, the same friends and invites are in its
   Escape menu (Online, Friends), with Join, Invite and Not now.
-- Online play (experimental, off by default): **Settings → Online** picks the PSP ad hoc server: Offline, one of a short
+- Online play (off by default): **Settings → Online** picks the PSP ad hoc server: Offline, one of a short
   built-in list of community servers from PPSSPP's published list (`launcher/ui/src/servers.ts`), or another one typed as
   "host" or "host:port" (`settings.adhocServer`, checked on write). When it is not empty the launcher passes
   `--adhoc-server` and `--adhoc-mac` (a locally administered MAC made from the identity, the same on every launch; the

@@ -42,7 +42,8 @@ struct CatalogEntry {
     const char *marker_file = "";
     const char *edition = "";
     const char *edition_name = "";
-    // The console the game was made for (game.toml): "psp" (a disc image, an executable the installer prepares) or "3ds"
+    // The console the game was made for (game.toml): "psp" (a disc image, an executable the installer prepares),
+    // "ps2" (a disc image, played as it is) or "3ds"
     // (a cartridge image the runtime reads in place, and the title's recompiled code as a library). `program_id` is a
     // 3DS title's id, as hex digits (region.toml), or the program a PSP edition shares with another one (mhp3-jp).
     const char *platform = "psp";
@@ -290,6 +291,8 @@ private:
     void apply_settings(const std::string &disc_id, const Json &partial); // mutex_ held; "" = no copy yet
     bool store_game_art_bytes(const std::string &disc_id, const std::string &kind,
                               const std::vector<std::uint8_t> &bytes, bool is_png, bool overwrite);
+    void plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, const std::filesystem::path &image, const Json &s);
+    void add_ra_sign_in(LaunchPlan &plan, const CatalogEntry &entry) const;
     // `updated`: the code of the game with its update (3DS).
     std::filesystem::path find_executable(const CatalogEntry &entry, bool updated = false);
     // The updated game's code comes as its difference from the game's (code_patch.hpp), and is rebuilt on the player's PC
