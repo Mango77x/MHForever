@@ -29,7 +29,8 @@ if(MHF_BUILD_TESTS)
     add_executable(test_ps2_cpu_ops tests/test_cpu_ops.cpp)
     target_link_libraries(test_ps2_cpu_ops PRIVATE ps2_runtime)
     if(MSVC)
-        target_compile_options(test_ps2_cpu_ops PRIVATE /w /fp:fast) # as games/mhdos compiles the game
+        target_compile_options(test_ps2_cpu_ops PRIVATE /w /fp:fast # as games/mhdos compiles the game
+                               $<$<CXX_COMPILER_ID:Clang>:/clang:-fno-finite-math-only>)
     else()
         target_compile_options(test_ps2_cpu_ops PRIVATE -w -ffast-math -fno-finite-math-only)
     endif()

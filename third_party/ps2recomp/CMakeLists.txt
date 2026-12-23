@@ -33,7 +33,8 @@ endif()
 
 foreach(target ps2_iop ps2_runtime)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /w /bigobj /fp:fast)
+        target_compile_options(${target} PRIVATE /w /bigobj /fp:fast
+                               $<$<CXX_COMPILER_ID:Clang>:/clang:-fno-finite-math-only>)
         target_compile_definitions(${target} PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
     else()
         target_compile_options(${target} PRIVATE -w -ffast-math -fno-finite-math-only)

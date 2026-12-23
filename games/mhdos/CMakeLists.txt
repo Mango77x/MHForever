@@ -18,7 +18,8 @@ target_include_directories(mhdos_generated PRIVATE ${MHF_MHDOS_GENERATED})
 target_link_libraries(mhdos_generated PRIVATE ps2_runtime)
 target_precompile_headers(mhdos_generated PRIVATE <ps2_runtime_macros.h> <ps2_runtime.h> <ps2_syscalls.h> <ps2_stubs.h>)
 if(MSVC)
-    target_compile_options(mhdos_generated PRIVATE /w /bigobj /O2 /Oi /Gy /Gw /GF /GS- /fp:fast)
+    target_compile_options(mhdos_generated PRIVATE /w /bigobj /O2 /Oi /Gy /Gw /GF /GS- /fp:fast
+                           $<$<CXX_COMPILER_ID:Clang>:/clang:-fno-finite-math-only>) # clang-cl would approximate divisions
 else()
     target_compile_options(mhdos_generated PRIVATE -w -O2 -ffast-math -fno-finite-math-only -fno-strict-aliasing)
 endif()
