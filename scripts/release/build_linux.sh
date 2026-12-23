@@ -26,7 +26,7 @@ for b in "${BUILDS[@]}"; do
   echo "== $b"
   # shellcheck disable=SC2086
   nice -n 19 cmake -S "$TREE/src" -B "$TREE/$b" $CMAKE_OPTIONS > "$TREE/$b.cfg.log" 2>&1 || { tail "$TREE/$b.cfg.log"; exit 1; }
-  nice -n 19 cmake --build "$TREE/$b" -j4 > "$TREE/$b.build.log" 2>&1 || { grep -E "error|FAILED" "$TREE/$b.build.log" | head; exit 1; }
+  nice -n 19 cmake --build "$TREE/$b" -j8 > "$TREE/$b.build.log" 2>&1 || { grep -E "error|FAILED" "$TREE/$b.build.log" | head; exit 1; }
   tail -1 "$TREE/$b.build.log"
   free_mb=$(df -m --output=avail /mnt/c | tail -1 | tr -d ' ')
   echo "free on C: ${free_mb} MB"

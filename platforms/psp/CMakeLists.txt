@@ -116,7 +116,7 @@ if(MHF_BUILD_TESTS)
 
     add_executable(test_hle_io tests/test_hle_io.cpp)
     target_include_directories(test_hle_io PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
-    target_link_libraries(test_hle_io PRIVATE mhf_psp_runtime)
+    target_link_libraries(test_hle_io PRIVATE mhf_psp_runtime mhf_core)
     mhf_target_warnings(test_hle_io)
     add_test(NAME psp_hle_io COMMAND test_hle_io)
 
@@ -308,7 +308,7 @@ if(MHF_BUILD_TESTS)
 
     add_executable(test_network_timeouts tests/test_network_timeouts.cpp)
     target_include_directories(test_network_timeouts PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
-    target_link_libraries(test_network_timeouts PRIVATE mhf_psp_runtime)
+    target_link_libraries(test_network_timeouts PRIVATE mhf_psp_runtime mhf_core)
     mhf_target_warnings(test_network_timeouts)
     add_test(NAME psp_network_timeouts COMMAND test_network_timeouts)
     add_test(NAME psp_network_timeouts_diagnostics COMMAND test_network_timeouts)
@@ -331,13 +331,13 @@ if(MHF_BUILD_TESTS)
 
     add_executable(test_hle_savedata tests/test_hle_savedata.cpp)
     target_include_directories(test_hle_savedata PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
-    target_link_libraries(test_hle_savedata PRIVATE mhf_psp_runtime mhf_save_crypto)
+    target_link_libraries(test_hle_savedata PRIVATE mhf_psp_runtime mhf_save_crypto mhf_core)
     mhf_target_warnings(test_hle_savedata)
     add_test(NAME psp_hle_savedata COMMAND test_hle_savedata)
 
     add_executable(test_audio_mix tests/test_audio_mix.cpp)
     target_include_directories(test_audio_mix PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
-    target_link_libraries(test_audio_mix PRIVATE mhf_psp_runtime)
+    target_link_libraries(test_audio_mix PRIVATE mhf_psp_runtime mhf_core)
     mhf_target_warnings(test_audio_mix)
     add_test(NAME psp_audio_mix COMMAND test_audio_mix)
 

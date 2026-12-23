@@ -1,6 +1,9 @@
 #include "runtime/ps2_ipu.h"
 
+#include "runtime/gs/gs_gpu_renderer.h"
+
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -8,6 +11,8 @@
 
 namespace
 {
+    std::atomic<uint32_t> g_pictures{0u};
+
     enum : uint32_t
     {
         kCmdBclr = 0x0,
@@ -257,6 +262,8 @@ Ps2Ipu::Ps2Ipu()
 {
     reset();
 }
+
+uint32_t ps2IpuPictures() { return g_pictures.load(std::memory_order_relaxed); }
 
 void Ps2Ipu::reset()
 {
@@ -1104,6 +1111,7 @@ void Ps2Ipu::inverseDct(const int16_t *coefficients, uint8_t *destination, int s
 
 void Ps2Ipu::emitMacroblock(const uint8_t *luma, const uint8_t *cb, const uint8_t *cr, bool rgb16, bool dither)
 {
+    g_pictures.fetch_add(1u, std::memory_order_relaxed);
     static constexpr int kDither[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
     uint8_t pixels[1024];
     uint8_t *out = pixels;

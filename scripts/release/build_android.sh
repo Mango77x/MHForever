@@ -28,7 +28,7 @@ for pair in "${GAMES[@]}"; do
   rsync -r --checksum --delete "$WT/user_data/generated/$name/" "$TREE/generated/$name/"
   (cd "$TREE/src" && nice -n 19 cmake --preset "android-$ABI" -B "$build" -DMHF_BUILD_TESTS=OFF -DMHF_BUILD_LAUNCHER=$launcher \
     "-DMHF_${game^^}_GENERATED=$TREE/generated/$name" "-DMHF_${game^^}_PROGRAM_NAME=$program") > "$build.cfg.log" 2>&1 || { tail "$build.cfg.log"; exit 1; }
-  nice -n 19 cmake --build "$build" -j4 > "$build.build.log" 2>&1 || { grep -E "error|FAILED" "$build.build.log" | head; exit 1; }
+  nice -n 19 cmake --build "$build" -j8 > "$build.build.log" 2>&1 || { grep -E "error|FAILED" "$build.build.log" | head; exit 1; }
   tail -1 "$build.build.log"
   stage+=(--build "$build")
   launcher=OFF
