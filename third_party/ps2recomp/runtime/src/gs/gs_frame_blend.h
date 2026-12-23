@@ -83,6 +83,16 @@ namespace ps2_blend
             std::vector<uint32_t> packets; // of the older frame, in order
             uint32_t cursor = 0;
         };
+        struct Doubt
+        {
+            uint32_t newer = 0;           // its first vertex
+            uint32_t first = 0, last = 0; // of m_could
+            bool hasAnother = false, settled = false;
+        };
+        uint32_t keepWhole(const Frame &older, const Frame &newer, std::vector<Before> &before);
+        std::vector<Doubt> m_doubts;    // triangles whose partner was let go, or that are only where they should be
+        std::vector<uint32_t> m_could;  // what they could have been: the older picture's first vertices
+        std::vector<int32_t> m_chosen;  // for each triangle of the newer frame, the older one's first vertex, when sure
         std::vector<int32_t> m_partner; // for each packet of the newer frame
         std::vector<uint8_t> m_taken;   // of the older frame's
     };

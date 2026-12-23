@@ -230,6 +230,89 @@ namespace ps2_blend
         }
     }
 
+    // Bodies bend: while a hunter walks as the camera goes, an arm that goes elsewhere looks like a tile taken for another. But
+    // the arm holds on to the shoulder in both pictures, by a side, and the wrong tile does not. Those that do get back the
+    // triangle they had, so that no crack opens between them. Returns how many had none.
+    uint32_t Matcher::keepWhole(const Frame &older, const Frame &newer, std::vector<Before> &before)
+    {
+        if (m_doubts.empty())
+            return 0u;
+        struct Corner
+        {
+            std::vector<uint32_t> doubts;
+            std::vector<uint32_t> was; // the older picture's vertices that are surely it
+        };
+        const auto placeOf = [](const Vertex &v)
+        {
+            uint32_t bits[3];
+            std::memcpy(&bits[0], &v.x, 4);
+            std::memcpy(&bits[1], &v.y, 4);
+            std::memcpy(&bits[2], &v.q, 4);
+            return mix(mix(bits[0], bits[1]), bits[2]);
+        };
+        const auto together = [&](uint32_t a, uint32_t b)
+        {
+            const Vertex &va = older.vertices[a], &vb = older.vertices[b];
+            return std::fabs(va.x - vb.x) < 0.01f && std::fabs(va.y - vb.y) < 0.01f && std::fabs(va.q - vb.q) <= 1e-4f * std::fabs(va.q);
+        };
+        std::unordered_map<uint64_t, Corner> corners;
+        corners.reserve(m_doubts.size() * 3u);
+        for (uint32_t d = 0; d < m_doubts.size(); ++d)
+            for (uint32_t k = 0; k < 3u; ++k)
+                corners[placeOf(newer.vertices[m_doubts[d].newer + k])].doubts.push_back(d);
+        for (uint32_t t = 0; t < m_chosen.size(); ++t)
+            for (uint32_t k = 0; m_chosen[t] >= 0 && k < 3u; ++k)
+                if (const auto it = corners.find(placeOf(newer.vertices[t * 3u + k])); it != corners.end())
+                    it->second.was.push_back(static_cast<uint32_t>(m_chosen[t]) + k);
+
+        std::vector<uint8_t> taken(older.vertices.size() / 3u, 0);
+        for (const int32_t c : m_chosen)
+            if (c >= 0)
+                taken[static_cast<uint32_t>(c) / 3u] = 1;
+        uint32_t found = 0;
+        std::vector<uint32_t> open(m_doubts.size());
+        for (uint32_t d = 0; d < open.size(); ++d)
+            open[d] = d;
+        while (!open.empty())
+        {
+            const uint32_t d = open.back();
+            open.pop_back();
+            Doubt &doubt = m_doubts[d];
+            if (doubt.settled)
+                continue;
+            uint32_t was = ~0u;
+            for (uint32_t c = doubt.first; c < doubt.last && was == ~0u; ++c)
+            {
+                if (taken[m_could[c] / 3u])
+                    continue;
+                uint32_t holds = 0;
+                bool apart = false;
+                for (uint32_t k = 0; k < 3u; ++k)
+                    if (const std::vector<uint32_t> &sure = corners[placeOf(newer.vertices[doubt.newer + k])].was; !sure.empty())
+                    {
+                        const bool here = std::any_of(sure.begin(), sure.end(), [&](uint32_t v) { return together(v, m_could[c] + k); });
+                        holds += here;
+                        apart = apart || !here; // a tile and its reflection share a side, but not all
+                    }
+                if (holds > 1u && !apart)
+                    was = m_could[c];
+            }
+            if (was == ~0u)
+                continue;
+            doubt.settled = true;
+            taken[was / 3u] = 1;
+            found += !doubt.hasAnother;
+            for (uint32_t k = 0; k < 3u; ++k)
+            {
+                put(before[doubt.newer + k], older.vertices[was + k], InSpace);
+                Corner &corner = corners[placeOf(newer.vertices[doubt.newer + k])];
+                corner.was.push_back(was + k);
+                open.insert(open.end(), corner.doubts.begin(), corner.doubts.end());
+            }
+        }
+        return found;
+    }
+
     Report Matcher::match(const Frame &older, const Frame &newer, std::vector<Before> &before)
     {
         Report report;
@@ -481,6 +564,9 @@ namespace ps2_blend
             return std::pair(from, std::upper_bound(from, in.end(), std::pair(look + close, ~0u)));
         };
 
+        m_chosen.assign(newer.vertices.size() / 3u, -1);
+        m_doubts.clear();
+        m_could.clear();
         uint32_t solid = 0, matched = 0;
         std::vector<float> dx, dy, moves;
         std::vector<int32_t> triangles; // for each of the packet's, the older frame's first vertex
@@ -605,6 +691,7 @@ namespace ps2_blend
                             o = nullptr;
                     }
                 }
+                const Vertex *own = believable && triangles[i] >= 0 ? &older.vertices[static_cast<size_t>(triangles[i])] : nullptr;
                 if (o)
                 {
                     float x = 0.0f, y = 0.0f;
@@ -629,6 +716,34 @@ namespace ps2_blend
                     if (off > 24.0f + std::min(2.0f * size, 160.0f) || (o && p.perspective && std::fabs(o->q - q) > 0.3f * q))
                         o = nullptr;
                 }
+                if (p.perspective && (own ? o != own : o != nullptr))
+                {
+                    // Not another thing altogether: as below, but that this one was seen to be elsewhere.
+                    const auto could = [&](const Vertex *t)
+                    {
+                        const float size = std::max({std::fabs(n[1].x - n[0].x), std::fabs(n[2].x - n[0].x), std::fabs(n[1].y - n[0].y), std::fabs(n[2].y - n[0].y)});
+                        float x = 0.0f, y = 0.0f;
+                        const float q = expected(*n, x, y);
+                        if (away(t, n, 0.0f, 0.0f) <= 24.0f + std::min(2.0f * size, 160.0f) && std::fabs(t->q - q) <= 0.3f * q)
+                            m_could.push_back(static_cast<uint32_t>(t - older.vertices.data()));
+                    };
+                    const uint32_t first = static_cast<uint32_t>(m_could.size());
+                    if (own)
+                        could(own);
+                    if (own && from && p.texture) // or another side of the same thing
+                        for (uint32_t c = from->first; c < from->first + from->count; c += 3u)
+                            if (const Vertex *t = &older.vertices[c]; t != own && sameTriangle(t, n))
+                                could(t);
+                    if (!own && place && place->sorted)
+                        for (auto [c, end] = alikeIn(place->older, lookOf(n)); c != end; ++c)
+                            if (const Vertex *t = &older.vertices[c->second]; sameTriangle(t, n))
+                                could(t);
+                    if (o)
+                        m_could.push_back(static_cast<uint32_t>(o - older.vertices.data()));
+                    m_doubts.push_back({p.first + i * 3u, first, static_cast<uint32_t>(m_could.size()), o != nullptr});
+                }
+                else if (o)
+                    m_chosen[p.first / 3u + i] = static_cast<int32_t>(o - older.vertices.data());
                 if (!o)
                 {
                     follow(n, &b[i * 3u], p.perspective);
@@ -644,6 +759,13 @@ namespace ps2_blend
             }
         }
 
+        const uint32_t kept = keepWhole(older, newer, before);
+        matched += kept;
+        report.followed -= std::min(report.followed, kept);
+        // One of several alike that holds on to nothing sure: all of them go with the camera, and stay together.
+        for (const Doubt &d : m_doubts)
+            if (d.hasAnother && !d.settled)
+                follow(&newer.vertices[d.newer], &before[d.newer], true);
         report.matched = solid ? static_cast<float>(matched) / static_cast<float>(solid) : 1.0f;
         if (solid)
         {
