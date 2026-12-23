@@ -136,6 +136,7 @@ struct Part {
 // Text is only kept here, with the pen's place, and drawn after everything else, when the marks no longer count: the pen
 // is moved to where narrowing toward the middle puts the text at the edge.
 constexpr std::uint32_t kPrint = 0x2E6AB0, kFont = 0x581940, kPenX = 0x50;
+constexpr float kPenMiddle = 320.0f; // the pen counts 640 across, not the picture's 512
 
 void set_pen(std::uint8_t* rdram, std::uint32_t x) {
     const auto pen = static_cast<std::uint16_t>(x);
@@ -145,7 +146,7 @@ void set_pen(std::uint8_t* rdram, std::uint32_t x) {
 void print(std::uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
     if (g_edge == Middle) return Hook<kPrint>::original(rdram, ctx, runtime);
     const std::uint32_t pen = read32(rdram, read32(rdram, kFont) + kPenX) & 0xFFFFu;
-    const auto shift = static_cast<std::int32_t>(std::lround(kMiddle * (g_wide - 1.0f)));
+    const auto shift = static_cast<std::int32_t>(std::lround(kPenMiddle * (g_wide - 1.0f)));
     set_pen(rdram, pen + static_cast<std::uint32_t>(g_edge == Left ? -shift : shift));
     call(Hook<kPrint>::original, {set_pen, pen}, rdram, ctx, runtime);
 }

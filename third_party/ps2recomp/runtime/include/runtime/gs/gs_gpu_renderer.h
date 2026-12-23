@@ -30,6 +30,8 @@ namespace ps2_gs_mark
 bool ps2GifFromVu1();
 // How many packets there were, up to the one being drawn. The same thread.
 uint32_t ps2GifPacket();
+// Goes up with every piece of a picture the IPU makes: a movie is playing. Any thread.
+uint32_t ps2IpuPictures();
 
 class GSGpuRenderer
 {
