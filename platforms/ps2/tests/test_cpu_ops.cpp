@@ -135,7 +135,11 @@ void vector_units() {
     VECTOR2(_mm_add_ps, 0xF431A87905E7E5B3ull);
     VECTOR2(_mm_sub_ps, 0xF3702273BFE33A2Dull);
     VECTOR2(_mm_mul_ps, 0x288640872766D5B9ull);
-    VECTOR2(_mm_div_ps, 0x325934C4FE5FF4CBull);
+    // The game's code looks for a zero before it divides: 0 / 0 is not a number on both, but of another sign on ARM.
+    check("_mm_div_ps", 0x06F4102EF65FC17Eull, [](Random& r) {
+        const __m128 a = r.numbers(), b = r.numbers();
+        return _mm_div_ps(a, PS2_VBLEND(b, _mm_set1_ps(1.0f), _mm_cmpeq_ps(b, _mm_setzero_ps())));
+    });
     check("_mm_sqrt_ss", 0x221CBA701AEC948Eull, [](Random& r) { return _mm_sqrt_ss(_mm_andnot_ps(_mm_set1_ps(-0.0f), r.numbers())); });
     check("_mm_blend_ps", 0xE7CD1959DF48452Eull, [](Random& r) {
         const __m128 a = r.numbers(), b = r.numbers();
