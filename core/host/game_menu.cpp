@@ -14,10 +14,15 @@ namespace {
 using Kind = overlay::MenuItem::Kind;
 using Key = overlay::Menu::Key;
 
-enum Id { kResume = 1, kQuit, kQuitYes, kQuitNo, kPadStick, kRestoreKeys, kRestorePad };
+enum Id { kResume = 1, kQuit, kQuitYes, kQuitNo, kPadStick, kRestoreKeys, kRestorePad, kTouchEdit };
 constexpr int kKeyBase = 40; // + an index into kKeyActions
 constexpr int kPadBase = 70; // + an index into kPadActions (its buttons, before the stick)
 constexpr std::size_t kPadButtons = 12;
+#if defined(__ANDROID__)
+constexpr const char* kCloses = "Back";
+#else
+constexpr const char* kCloses = "Esc";
+#endif
 constexpr std::string_view kStickChoices[] = {"left", "right", ""};
 
 // Gives `value` to `action`; an action that had it takes what this one had. A pad button may hold several sources
@@ -135,12 +140,16 @@ void GameMenu::rebuild() {
         return;
     }
     overlay::MenuItem resume = item(Kind::Button, kResume, "Back to the game");
-    resume.detail = "The game is paused while this menu is open. Esc also resumes.";
+    resume.detail = std::string("The game is paused while this menu is open. ") + kCloses + " also resumes.";
     overlay::MenuItem quit = item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
     overlay::MenuTab game{"Game", {resume}, game_};
     for (overlay::MenuItem& row : game_rows()) game.items.push_back(std::move(row));
+#if defined(__ANDROID__)
+    game.items.push_back(item(Kind::Button, kTouchEdit, "Edit touch controls"));
+    game.items.back().detail = "Move, resize, lock and add on-screen buttons.";
+#endif
     game.items.push_back(quit);
     v.tabs = {std::move(game)};
     for (overlay::MenuTab& tab : sections()) v.tabs.push_back(std::move(tab));
@@ -191,6 +200,10 @@ void GameMenu::handle(const overlay::Menu::Event& e, Outcome& outcome) {
     case overlay::Menu::Event::Kind::Activated:
         switch (e.id) {
         case kResume: outcome = Outcome::Closed; break;
+        case kTouchEdit: // the app shows its editor over the game (TouchEditor.java)
+            touch_edit_ = true;
+            outcome = Outcome::Closed;
+            break;
         case kQuit:
             confirming_quit_ = true;
             rebuild();

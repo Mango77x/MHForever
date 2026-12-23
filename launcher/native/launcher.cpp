@@ -366,6 +366,10 @@ Json starting_settings(const Json &data, const std::string &disc_id) {
         if (!is_ps2(entry) || entry.disc_id != disc_id) continue;
         s["widescreen"] = true;
         if (s["fps"].as_number() < 60) s["fps"] = 60;
+#if defined(__ANDROID__)
+        s["pspControls"] = true; // a drag on the screen turns the camera, as in the other games, instead of attacking
+        s["scale"] = std::min(static_cast<int>(s["scale"].as_number()), 3); // already more rows than a phone's screen
+#endif
     }
     return s;
 }
@@ -2666,16 +2670,11 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
     try {
         psp::IsoImage image(iso);
         if (const std::string boot = ps2_boot_file(image); !boot.empty()) {
-#if defined(__ANDROID__)
-            result.error = "PS2 games are not available on Android yet.";
-            return result;
-#else
             // The disc's id is its program's name: "SLPM_662.80" is SLPM-66280.
             for (const char c : boot) {
                 if (c != '.') disc_id += c == '_' ? '-' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             }
             entry = identify(image, disc_id);
-#endif
         } else {
             const auto sfo_entry = image.find("/PSP_GAME/PARAM.SFO");
             if (!sfo_entry) throw std::runtime_error("no PARAM.SFO");

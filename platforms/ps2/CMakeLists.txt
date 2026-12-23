@@ -1,5 +1,5 @@
-# PlayStation 2 platform (docs/22-mhdos.md): PS2Recomp's runtime in a window of ours. x86-64 desktops only.
-if(NOT MHF_WITH_SDL OR ANDROID)
+# PlayStation 2 platform (docs/22-mhdos.md): PS2Recomp's runtime in a window of ours.
+if(NOT MHF_WITH_SDL)
     return()
 endif()
 
@@ -12,8 +12,9 @@ mhf_target_warnings(mhf_ps2)
 if(MSVC)
     target_compile_options(mhf_ps2 PRIVATE /external:W0 /external:I ${PROJECT_SOURCE_DIR}/third_party/ps2recomp)
     target_compile_definitions(mhf_ps2 PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
-else()
-    target_compile_options(mhf_ps2 PRIVATE -mavx2 -mfma -mlzcnt)
+endif()
+if(ANDROID)
+    target_link_libraries(mhf_ps2 PRIVATE EGL) # the console's context (screen.cpp)
 endif()
 
 if(MHF_BUILD_TESTS)
@@ -25,4 +26,13 @@ if(MHF_BUILD_TESTS)
     target_include_directories(test_ps2_pages PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/third_party/ps2recomp/runtime/src ${PROJECT_SOURCE_DIR}/third_party/ps2recomp/runtime/include)
     mhf_target_warnings(test_ps2_pages)
     add_test(NAME ps2_pages COMMAND test_ps2_pages)
+    add_executable(test_ps2_cpu_ops tests/test_cpu_ops.cpp)
+    target_link_libraries(test_ps2_cpu_ops PRIVATE ps2_runtime)
+    if(MSVC)
+        target_compile_options(test_ps2_cpu_ops PRIVATE /w /fp:fast # as games/mhdos compiles the game
+                               $<$<CXX_COMPILER_ID:Clang>:/clang:-fno-finite-math-only>)
+    else()
+        target_compile_options(test_ps2_cpu_ops PRIVATE -w -ffast-math -fno-finite-math-only)
+    endif()
+    add_test(NAME ps2_cpu_ops COMMAND test_ps2_cpu_ops)
 endif()

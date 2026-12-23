@@ -109,6 +109,13 @@ jobs:
             -I platforms/psp -I tests/support -I third_party/psprecomp/include \
             platforms/psp/tests/test_ge_vertices.cpp platforms/psp/gpu/ge.cpp third_party/psprecomp/src/*.cpp -o test_ge_vertices
           ./test_ge_vertices
+      - name: PlayStation 2 processor test on arm64
+        run: |
+          clang++ -std=c++20 -O2 -w -ffast-math -fno-finite-math-only -fno-strict-aliasing -ffunction-sections -Wl,--gc-sections \
+            -DUSE_SSE2NEON -DSSE2NEON_PRECISE_MINMAX=1 -I third_party/sse2neon -I core -I third_party/ps2recomp/runtime/include \
+            -I third_party/ps2recomp/runtime/src/Kernel -I third_party/ps2recomp/iop/include \
+            platforms/ps2/tests/test_cpu_ops.cpp -o test_cpu_ops
+          ./test_cpu_ops
 
   # Android (docs/19-android.md): everything that builds without the player's game, for the phones' arm64-v8a and for
   # the emulator's x86_64, so that a change that breaks Android shows in its own pull request. The shaders are checked

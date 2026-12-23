@@ -192,18 +192,22 @@
             ps2_gl::GenVertexArrays(1, &m_blendVertexArray);
             ps2_gl::GenFramebuffers(1, &m_blendFramebuffer);
         }
-        ps2_gl::BindFramebuffer(GL_FRAMEBUFFER, m_blendFramebuffer);
-        if (m_blendWidth != width || m_blendHeight != height)
+        const bool resized = m_blendWidth != width || m_blendHeight != height;
+        if (resized)
         {
             if (m_blendTexture)
             {
-                ps2_gl::DeleteTextures(1, &m_blendTexture);
-                ps2_gl::DeleteTextures(1, &m_blendDepth);
+                deleteTexture(m_blendTexture);
+                deleteTexture(m_blendDepth);
             }
             m_blendWidth = width;
             m_blendHeight = height;
             m_blendTexture = makeTexture(GL_RGBA8, width, height, GL_RGBA, GL_UNSIGNED_BYTE);
             m_blendDepth = makeTexture(GL_DEPTH_COMPONENT32F, width, height, GL_DEPTH_COMPONENT, GL_FLOAT);
+        }
+        ps2_gl::BindFramebuffer(GL_FRAMEBUFFER, m_blendFramebuffer);
+        if (resized)
+        {
             ps2_gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_blendTexture, 0);
             ps2_gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_blendDepth, 0);
         }
@@ -223,7 +227,7 @@
         ps2_gl::UseProgram(m_blendProgram.id);
         ps2_gl::Uniform2f(m_blendProgram.size, static_cast<float>(step.targetWidth), static_cast<float>(step.targetHeight));
         ps2_gl::Uniform1f(m_blendProgram.at, at);
-        drawRuns(step.runs, m_blendProgram, step.scale, [&](const State &) { return std::pair<int, int>{left, top}; });
+        drawRuns(step.runs, m_blendProgram, step.scale, false, [&](const State &) { return std::pair<int, int>{left, top}; });
         // The console's alpha means nothing to the window.
         ps2_gl::ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
         ps2_gl::Clear(GL_COLOR_BUFFER_BIT);

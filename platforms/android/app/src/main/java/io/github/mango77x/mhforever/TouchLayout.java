@@ -14,22 +14,23 @@ import java.util.Arrays;
 // player's own buttons press any number of the game's at once.
 final class TouchLayout {
     static final int STICK = 0, DPAD = 1, FACE = 2, L = 3, R = 4, SELECT = 5, START = 6, MENU = 7;
-    static final int UP = 8, DOWN = 9, LEFT = 10, RIGHT = 11, TRIANGLE = 12, CIRCLE = 13, CROSS = 14, SQUARE = 15;
-    static final int CUSTOM = 16, CUSTOMS = 8, COUNT = CUSTOM + CUSTOMS;
+    static final int L2 = 8, R2 = 9, L3 = 10, R3 = 11; // the ones a PlayStation 2 controller has and a PSP does not
+    static final int UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, TRIANGLE = 16, CIRCLE = 17, CROSS = 18, SQUARE = 19;
+    static final int CUSTOM = 20, CUSTOMS = 8, COUNT = CUSTOM + CUSTOMS;
 
     // What a touch on a single button does: hold it for as long as the finger stays, leave it held after a tap or a double
     // tap until the next tap, or press it again and again.
     static final int NORMAL = 0, TAP_LOCKS = 1, DOUBLE_TAP_LOCKS = 2, RAPID = 3, PRESSES = 4;
 
-    private static final String[] NAMES = {"stick", "dpad", "face", "l", "r", "select", "start", "menu", "up", "down", "left", "right",
+    private static final String[] NAMES = {"stick", "dpad", "face", "l", "r", "select", "start", "menu", "l2", "r2", "l3", "r3", "up", "down", "left", "right",
             "triangle", "circle", "cross", "square"};
     // Each control's middle. L and R are within reach of the thumbs and the index fingers alike, and leave the top
-    // corners to the game's clock. The separate buttons start where they were in their group (separate).
-    private static final float[] DEFAULT_X = {0.135f, 0.105f, 0.885f, 0.055f, 0.945f, 0.43f, 0.57f, 0.965f};
-    private static final float[] DEFAULT_Y = {0.80f, 0.49f, 0.60f, 0.29f, 0.29f, 0.965f, 0.965f, 0.075f};
+    // corners to the game's clock; L2 and R2 are next to them, L3 and R3 next to Select and Start. The separate buttons start where they were in their group (separate).
+    private static final float[] DEFAULT_X = {0.135f, 0.105f, 0.885f, 0.055f, 0.945f, 0.43f, 0.57f, 0.965f, 0.175f, 0.825f, 0.31f, 0.69f};
+    private static final float[] DEFAULT_Y = {0.80f, 0.49f, 0.60f, 0.29f, 0.29f, 0.965f, 0.965f, 0.075f, 0.29f, 0.29f, 0.965f, 0.965f};
     // Half of each control's width and height, in units (a unit is 8.5% of the screen's short side).
-    private static final float[] HALF_W = {1.9f, 1.75f, 2.35f, 1.2f, 1.2f, 1.0f, 1.0f, 0.55f};
-    private static final float[] HALF_H = {1.9f, 1.75f, 2.35f, 0.55f, 0.55f, 0.4f, 0.4f, 0.55f};
+    private static final float[] HALF_W = {1.9f, 1.75f, 2.35f, 1.2f, 1.2f, 1.0f, 1.0f, 0.55f, 1.2f, 1.2f, 1.0f, 1.0f};
+    private static final float[] HALF_H = {1.9f, 1.75f, 2.35f, 0.55f, 0.55f, 0.4f, 0.4f, 0.55f, 0.55f, 0.55f, 0.4f, 0.4f};
     private static final float HALF_CUSTOM = 0.85f;
     // A group's four buttons: how far from its middle and how big, as shares of its radius.
     static final float DPAD_REACH = 0.64f, DPAD_PART = 0.36f, FACE_REACH = 0.65f, FACE_PART = 0.35f;
@@ -47,8 +48,10 @@ final class TouchLayout {
     private int width, height;
     private float unit;
     private final SharedPreferences saved;
+    private final boolean ps2; // the game is of the PlayStation 2
 
-    TouchLayout(Context context) {
+    TouchLayout(Context context, boolean ps2) {
+        this.ps2 = ps2;
         saved = context.getSharedPreferences("touch", Context.MODE_PRIVATE);
         defaults();
         for (int i = 0; i < COUNT; ++i) {
@@ -124,11 +127,12 @@ final class TouchLayout {
         if (control == FACE) return !faceApart;
         if (control >= CUSTOM) return custom[control - CUSTOM] != 0;
         if (control >= TRIANGLE) return faceApart;
+        if (control >= L2 && control <= R3) return ps2;
         return control < UP || dpadApart;
     }
 
     // Whether it presses the same game buttons wherever it is touched: those have a way to press (press()).
-    static boolean single(int control) { return control >= UP || (control >= L && control <= START); }
+    static boolean single(int control) { return control >= L2 || (control >= L && control <= START); }
     // The group a separate button comes from, or -1.
     static int groupOf(int control) { return control < UP || control >= CUSTOM ? -1 : control < TRIANGLE ? DPAD : FACE; }
 

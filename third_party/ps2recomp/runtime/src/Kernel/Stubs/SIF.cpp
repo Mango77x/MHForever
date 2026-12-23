@@ -717,9 +717,11 @@ namespace ps2_stubs
         static const bool s_prof = std::getenv("PS2X_PROF") != nullptr;
         static double s_before = 0, s_copy = 0, s_after = 0, s_dmac = 0;
         static uint64_t s_calls = 0;
-        auto t0 = std::chrono::steady_clock::now();
+        auto t0 = s_prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         const auto lap = [&](double &acc)
         {
+            if (!s_prof)
+                return;
             const auto t = std::chrono::steady_clock::now();
             acc += std::chrono::duration<double, std::milli>(t - t0).count();
             t0 = t;

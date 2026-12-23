@@ -6,6 +6,7 @@
 
 #include "check.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <utility>
@@ -101,6 +102,27 @@ void ground(Frame& f, const View& view, int from, int tiles) {
     }
     p.count = static_cast<std::uint32_t>(f.vertices.size()) - p.first;
     f.packets.push_back(p);
+}
+
+// A body: two sides of a strip that show the same, whose far end bends by `bend` as an arm does.
+void body(Frame& f, const View& view, float bend) {
+    for (int side = 0; side < 2; ++side) {
+        Packet p;
+        p.first = static_cast<std::uint32_t>(f.vertices.size());
+        p.texture = 31;
+        p.kind = 4;
+        p.solid = p.perspective = true;
+        for (int i = 0; i < 16; ++i) {
+            const Point corners[6] = {{0, 0, 0}, {12, 0, 0}, {0, 20, 0}, {12, 0, 0}, {0, 20, 0}, {12, 20, 0}};
+            for (const Point& c : corners) {
+                const float along = static_cast<float>(i) * 12.0f + c.x, arm = std::max(along - 130.0f, 0.0f);
+                const Point at{along - 100.0f, c.y - 30.0f + bend * arm, 500.0f + static_cast<float>(side) * (c.y > 0 ? 0.0f : 8.0f)};
+                f.vertices.push_back(seen(view, at, static_cast<float>(i % 8) + c.x / 12, c.y / 20));
+            }
+        }
+        p.count = static_cast<std::uint32_t>(f.vertices.size()) - p.first;
+        f.packets.push_back(p);
+    }
 }
 
 void rectangle(Frame& f, float x, float y, float size, std::uint32_t texture) {
@@ -301,6 +323,29 @@ int main() {
         MHF_CHECK(matcher.match(older, other, before).cut != nullptr);
         MHF_CHECK(matcher.match(older, town({{0, 0, 0}, 0.8f}, {0, 0, 900}), before).cut != nullptr);
         MHF_CHECK(matcher.match(older, town({{1200, 0, 0}, 0}, {0, 0, 900}), before).cut != nullptr);
+    }
+
+    // A hunter who walks as the camera goes looks like a part of the place, and the arm that bends like a tile taken for
+    // another: it keeps its triangles all the same, and no crack opens at a corner that several share.
+    {
+        const View then{{0, 0, 0}, 0}, now{{6, 0, 4}, 0};
+        Frame older = town(then, {0, 0, 900}), newer = town(now, {0, 0, 900});
+        body(older, then, 0.0f);
+        body(newer, now, 0.25f);
+        const Report r = matcher.match(older, newer, before);
+        MHF_CHECK(r.cut == nullptr && r.camera);
+        const std::uint32_t first = newer.packets[newer.packets.size() - 2].first;
+        std::size_t shared = 0, torn = 0, lost = 0;
+        for (std::size_t i = first; i < newer.vertices.size(); ++i) {
+            const Vertex &a = newer.vertices[i], &was = older.vertices[i];
+            lost += std::fabs(before[i].x - was.x) > 0.05f || std::fabs(before[i].y - was.y) > 0.05f;
+            for (std::size_t k = i + 1; k < newer.vertices.size(); ++k)
+                if (const Vertex& b = newer.vertices[k]; a.x == b.x && a.y == b.y && a.q == b.q) {
+                    ++shared;
+                    torn += std::fabs(before[i].x - before[k].x) > 0.05f || std::fabs(before[i].y - before[k].y) > 0.05f;
+                }
+        }
+        MHF_CHECK(shared > 60 && torn == 0 && lost == 0);
     }
 
     // 2D: a mark that moves a little is followed; one that turns up elsewhere, and text that changed, are not.

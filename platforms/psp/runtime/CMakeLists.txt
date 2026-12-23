@@ -33,7 +33,7 @@ add_library(mhf_psp_runtime STATIC
     src/sysmem.cpp
     ../gpu/ge.cpp
 )
-target_include_directories(mhf_psp_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+target_include_directories(mhf_psp_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/core
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/../gpu)
 # scePauth (a game's own protected data) uses the PRX decrypter the installer uses.
 if(NOT TARGET mhf_prx)

@@ -49,6 +49,9 @@ by touch — are the base of this one.
 - **OpenGL ES 3.0.** The renderer's shaders stay written for desktop GLSL 3.30 (`platforms/psp/frontend/gl_shaders.hpp`);
   under `MHF_GLES` each stage is compiled through `gles_shader()`, which swaps the first line for OpenGL ES's and adds
   default precisions. Depth clamping, which OpenGL ES lacks, is left off.
+- **Adding a disc** copies it into the app first, with its progress on the screen; without room for it, the launcher says
+  how much it needs.
+- **Dos.** The PlayStation 2 runtime on ARM and OpenGL ES, and its touch controls: `22-mhdos.md`, section 3.
 - **Fibers.** Android's libc has no `ucontext`; `fiber.cpp` switches stacks by hand on arm64-v8a (phones) and x86_64
   (the Android emulator on a PC).
 - **FFmpeg** is built from the pinned source with the NDK's compiler, as the Linux bundled build (`cmake/ffmpeg.cmake`).

@@ -14,6 +14,8 @@
 extern "C" bool mhf_android_menu_open() __attribute__((weak));
 // The game's camera follows the mouse's motion now: a finger's drag goes to it as that (same file, weak as well).
 extern "C" bool mhf_android_mouse_look() __attribute__((weak));
+// The game is of the PlayStation 2 (platforms/ps2/player.cpp): its controller has L2, R2, L3 and R3 too.
+extern "C" bool mhf_android_ps2_pad() __attribute__((weak));
 // The menu's "Edit touch controls" was chosen since the last call.
 extern "C" bool mhf_android_take_touch_edit() __attribute__((weak));
 
@@ -25,7 +27,8 @@ SDL_Joystick *g_pad = nullptr;
 // Buttons in SDL_GamepadButton order, south up to the left paddle: with every bit of the mask set, SDL maps virtual
 // button i to gamepad button i (SDL_virtualjoystick.c).
 constexpr int kButtons = SDL_GAMEPAD_BUTTON_LEFT_PADDLE1 + 1;
-constexpr int kAxes = SDL_GAMEPAD_AXIS_RIGHTY + 1; // both sticks, no triggers
+constexpr int kAxes = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER + 1; // both sticks and the triggers
+constexpr int kLeftTrigger = kButtons, kRightTrigger = kButtons + 1; // their bits next to the buttons' (TouchArt.java)
 
 SDL_Joystick *pad() {
     if (g_pad != nullptr) return g_pad;
@@ -50,9 +53,11 @@ Sint16 axis(float v) {
     return static_cast<Sint16>(v * 32767.0f);
 }
 
+Sint16 trigger(bool down) { return down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN; }
+
 } // namespace
 
-// buttons: bit i is SDL gamepad button i. The sticks go from -1 to 1 (y down).
+// buttons: bit i is SDL gamepad button i, and the triggers' after them. The sticks go from -1 to 1 (y down).
 extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeSetState(JNIEnv *, jclass, jint buttons,
                                                                                                  jfloat lx, jfloat ly, jfloat rx,
                                                                                                  jfloat ry) {
@@ -64,6 +69,8 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControl
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTY, axis(ly));
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTX, axis(rx));
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, axis(ry));
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, trigger(((buttons >> kLeftTrigger) & 1) != 0));
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, trigger(((buttons >> kRightTrigger) & 1) != 0));
 }
 
 // Creates the pad as soon as the game's SDL is up (polled by the Java side), so that the game has opened it before the
@@ -71,6 +78,10 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControl
 extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeAttach(JNIEnv *, jclass) {
     std::lock_guard lock(g_mutex);
     (void)pad();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativePs2Pad(JNIEnv *, jclass) {
+    return mhf_android_ps2_pad != nullptr && mhf_android_ps2_pad() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeDragCamera(JNIEnv *, jclass) {

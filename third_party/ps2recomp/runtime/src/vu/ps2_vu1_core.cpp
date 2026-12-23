@@ -11,7 +11,7 @@
 #include <string>
 #if defined(_MSC_VER)
 #include <intrin.h>
-#else
+#elif !defined(USE_SSE2NEON)
 #include <x86intrin.h>
 #endif
 #include <chrono>
@@ -984,13 +984,15 @@ void VU1Interpreter::finishXgkick()
     if (!m_xgkick.active)
         return;
 
-    const auto kickStart = std::chrono::steady_clock::now();
+    static const bool s_prof = std::getenv("PS2X_PROF") != nullptr;
+    const auto kickStart = s_prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (m_activeMemory)
         m_activeMemory->submitGifPacket(GifPathId::Path1, m_xgkick.packet.data(), m_xgkick.totalBytes);
     else if (m_activeGs)
         m_activeGs->processGIFPacket(m_xgkick.packet.data(), m_xgkick.totalBytes);
-    g_vu1KickNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - kickStart).count());
+    if (s_prof)
+        g_vu1KickNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - kickStart).count());
     m_xgkick.active = false;
 }
 

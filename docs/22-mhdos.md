@@ -1,7 +1,7 @@
 # Dos module (`games/mhdos`) and the PlayStation 2 platform
 
 Monster Hunter 2, known as Dos (PlayStation 2, 2006; released in Japan only), as a game module on a platform of its own
-(`platforms/ps2`). Status: playable with the English patch, offline, on Windows and Linux.
+(`platforms/ps2`). Status: playable with the English patch, offline, on Windows, Linux and Android.
 
 ## 1. The game
 
@@ -24,13 +24,13 @@ window: `platforms/ps2` gives it one.
 
 - **`player.cpp`**: the program's options and its main loop: the controller, the sound (an SDL stream that asks the SPU2
   for samples as the device plays), the menu, RetroAchievements and the file that tells the launcher what changed.
-- **`screen.cpp`**: two OpenGL 3.3 contexts that share their objects. The console draws on its own thread with one; the
+- **`screen.cpp`**: two OpenGL 3.3 (Android: OpenGL ES 3.0) contexts that share their objects. The console draws on its own thread with one; the
   window shows its newest picture with the other, 4:3 or as wide as the window with Widescreen on.
 - **`play_menu.cpp`**: the in-game menu. Its rows are this platform's; how it moves, looks and captures bindings is
   `core/host/game_menu`, shared with the 3DS runtime.
 
 The game runs from the player's image, without extracting it. The memory card is `<saves>/SLPM-66280/mc0.ps2`. Opening
-the menu pauses the console. The runtime needs a processor with AVX2.
+the menu pauses the console. On a PC the runtime needs a processor with AVX2.
 
 ## 3. Settings
 
@@ -99,6 +99,25 @@ Not available. Three choices would leave the game waiting forever, and show a no
 - **City**, in the mode select, looks for servers that no longer exist.
 - **Connect**, in the game menu, waits for a PSP on the console's USB port.
 - **Add/Edit Connection Settings**, in the network options, starts another program of the disc's.
+
+### On Android
+
+The same program, settings and pictures as on a PC (`19-android.md`). What is different underneath:
+
+- **The processor.** The generated code and the runtime work on the EE's 128-bit registers with SSE operations. On ARM they
+  go through `third_party/sse2neon`, with the exact forms of minimum and maximum; the x86-64 build for the emulator uses
+  SSE4.2, without AVX2. `platforms/ps2/tests/test_cpu_ops.cpp` runs every one of these operations on thousands of values
+  and compares the bits with what a PC gives; CI runs it on an ARM machine as well.
+- **OpenGL ES 3.0.** The renderer blends with two outputs of the shader. A GPU without `GL_EXT_blend_func_extended` draws
+  those batches twice instead: the alpha first, then the color with its factor in the alpha. `PS2X_GS_ONE_OUTPUT=1` does
+  the same on a PC, to compare. Android has a single window, so the console's context is made with EGL on a surface of one
+  pixel.
+- **The controls.** The touch controls of the PSP games, with L2, R2, L3 and R3 besides. A new copy starts with the PSP
+  controls and the analog camera on: a drag on the right half of the screen turns the camera.
+- **In the background** the console stops, as with the menu open, and goes on when the player comes back.
+
+Played so far in the x86-64 emulator, from adding the disc to a quest: 60 pictures per second at 3x. How fast it goes on
+real phones is not known yet.
 
 ## 4. RetroAchievements
 

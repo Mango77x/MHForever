@@ -44,6 +44,7 @@ def copy_licenses(folder: pathlib.Path) -> None:
     (folder / "licenses").mkdir(parents=True)
     for name, source in LICENSES.items():
         shutil.copy2(source, folder / name)
+    shutil.copy2(ROOT / "third_party/sse2neon/LICENSE", folder / "licenses/sse2neon-LICENSE.txt") # on ARM only
     (folder / ENET_LICENSE).write_bytes(enet_license())
 
 

@@ -1978,7 +1978,6 @@ void EeScheduler::processDueDeadlines()
         std::chrono::steady_clock::time_point pacingDeadline{};
         {
             std::unique_lock lock(m_eventMutex);
-            const auto now = std::chrono::steady_clock::now();
             for (const ScheduledEvent &item : m_deadlines)
             {
                 if (item.deadlineCycle <= m_eeCycle &&
@@ -1995,9 +1994,9 @@ void EeScheduler::processDueDeadlines()
                 return;
             }
 
-            if (now < pacingDeadline)
+            // The clock is read only when something is due: this runs on every system call, and reading it is slow on some systems.
+            if (const auto waitStart = std::chrono::steady_clock::now(); waitStart < pacingDeadline)
             {
-                const auto waitStart = std::chrono::steady_clock::now();
                 m_eventCv.wait_until(lock, pacingDeadline, [this]()
                                      { return !m_events.empty() ||
                                               m_stopRequested.load(std::memory_order_acquire); });

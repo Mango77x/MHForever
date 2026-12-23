@@ -1554,7 +1554,8 @@ void GSCpuBackend::SetDisplayRegisters(const GSRegisters *regs)
     m_lastQueuedVSync = regs ? regs->vsyncTick.load(std::memory_order_acquire) : 0u;
 }
 
-void GSCpuBackend::Enqueue(Command &&command)
+template <typename Made>
+void GSCpuBackend::Enqueue(Made &&made)
 {
     bool wake = false;
     {
@@ -1567,21 +1568,20 @@ void GSCpuBackend::Enqueue(Command &&command)
             if (tick != m_lastQueuedVSync)
             {
                 m_lastQueuedVSync = tick;
-                Command capture{};
-                capture.kind = Command::Kind::CaptureFrame;
-                capture.display.pmode = m_displayRegs->pmode;
-                capture.display.smode2 = m_displayRegs->smode2;
-                capture.display.dispfb1 = m_displayRegs->dispfb1;
-                capture.display.display1 = m_displayRegs->display1;
-                capture.display.dispfb2 = m_displayRegs->dispfb2;
-                capture.display.display2 = m_displayRegs->display2;
-                capture.display.bgcolor = m_displayRegs->bgcolor;
-                capture.display.vsyncTick = tick;
+                Command capture(Command::Kind::CaptureFrame);
+                capture.rest->display.pmode = m_displayRegs->pmode;
+                capture.rest->display.smode2 = m_displayRegs->smode2;
+                capture.rest->display.dispfb1 = m_displayRegs->dispfb1;
+                capture.rest->display.display1 = m_displayRegs->display1;
+                capture.rest->display.dispfb2 = m_displayRegs->dispfb2;
+                capture.rest->display.display2 = m_displayRegs->display2;
+                capture.rest->display.bgcolor = m_displayRegs->bgcolor;
+                capture.rest->display.vsyncTick = tick;
                 m_queue.push_back(std::move(capture));
                 ++m_queueSubmitted;
             }
         }
-        m_queue.push_back(std::move(command));
+        m_queue.emplace_back(std::forward<Made>(made));
         ++m_queueSubmitted;
         wake = m_queueSleeping || m_queue.size() == kQueueChunk;
         m_queueSleeping = false;
@@ -1686,9 +1686,8 @@ void GSCpuBackend::SetGpuRenderer(std::unique_ptr<GSGpuRenderer> renderer)
 
 void GSCpuBackend::Capture(const GSPresentationRequest &display)
 {
-    Command command;
-    command.kind = Command::Kind::CaptureFrame;
-    command.display = display;
+    Command command(Command::Kind::CaptureFrame);
+    command.rest->display = display;
     if (m_async)
         Enqueue(std::move(command));
     else
@@ -1749,27 +1748,27 @@ bool GSCpuBackend::ExecuteOnGpu(Command &command)
         return true;
     case Command::Kind::LoadClut:
     {
-        const GSTex0Reg &tex = command.tex0;
+        const GSTex0Reg &tex = command.rest->tex0;
         if (tex.cld == 0u || tex.cld > 5u || (!isFourBitIndexedPsm(tex.psm) && !isEightBitIndexedPsm(tex.psm)))
             return false; // nothing is loaded
-        const uint32_t bw = tex.csm == 0u ? 1u : std::max<uint32_t>(command.texclut.cbw, 1u);
-        const PageSpan span = pageSpan(tex.cbp, bw, tex.cpsm, 0u, 0u, tex.csm == 0u ? 15u : (static_cast<uint32_t>(command.texclut.cou) << 4u) + 255u,
-                                       tex.csm == 0u ? 15u : command.texclut.cov);
+        const uint32_t bw = tex.csm == 0u ? 1u : std::max<uint32_t>(command.rest->texclut.cbw, 1u);
+        const PageSpan span = pageSpan(tex.cbp, bw, tex.cpsm, 0u, 0u, tex.csm == 0u ? 15u : (static_cast<uint32_t>(command.rest->texclut.cou) << 4u) + 255u,
+                                       tex.csm == 0u ? 15u : command.rest->texclut.cov);
         m_gpu->MemoryWanted(span.first, span.count);
         return false;
     }
     case Command::Kind::BeginTransfer:
     {
-        if (command.transfer.direction == 1u || command.transfer.direction == 2u)
+        if (command.rest->transfer.direction == 1u || command.rest->transfer.direction == 2u)
         {
-            const PageSpan span = transferPages(command.transfer, true);
+            const PageSpan span = transferPages(command.rest->transfer, true);
             m_gpu->MemoryWanted(span.first, span.count);
         }
-        if (command.transfer.direction == 2u)
+        if (command.rest->transfer.direction == 2u)
         {
-            const PageSpan span = transferPages(command.transfer, false);
+            const PageSpan span = transferPages(command.rest->transfer, false);
             m_gpu->MemoryWanted(span.first, span.count);
-            BeginTransferNow(command.transfer);
+            BeginTransferNow(command.rest->transfer);
             m_gpu->MemoryWritten(span.first, span.count);
             return true;
         }
@@ -1779,23 +1778,23 @@ bool GSCpuBackend::ExecuteOnGpu(Command &command)
     {
         const PageSpan span = transferPages(m_transfer, false);
         m_gpu->MemoryWanted(span.first, span.count);
-        UploadImageNow(command.data.data(), static_cast<uint32_t>(command.data.size()));
+        UploadImageNow(command.rest->data.data(), static_cast<uint32_t>(command.rest->data.size()));
         m_gpu->MemoryWritten(span.first, span.count);
         return true;
     }
     case Command::Kind::ClearFramebuffer:
-        m_gpu->Clear(command.context, command.args[0]);
+        m_gpu->Clear(command.rest->context, command.rest->args[0]);
         return true;
     case Command::Kind::WriteVram:
     {
-        const PageSpan span = pageSpan(command.args[1], std::max(command.args[2], 1u), command.args[0], command.args[3], command.args[4], command.args[3], command.args[4]);
+        const PageSpan span = pageSpan(command.rest->args[1], std::max(command.rest->args[2], 1u), command.rest->args[0], command.rest->args[3], command.rest->args[4], command.rest->args[3], command.rest->args[4]);
         m_gpu->MemoryWanted(span.first, span.count);
-        WriteVramNow(command.args[0], command.args[1], command.args[2], command.args[3], command.args[4], command.args[5]);
+        WriteVramNow(command.rest->args[0], command.rest->args[1], command.rest->args[2], command.rest->args[3], command.rest->args[4], command.rest->args[5]);
         m_gpu->MemoryWritten(span.first, span.count);
         return true;
     }
     case Command::Kind::CaptureFrame:
-        m_gpu->Present(command.display);
+        m_gpu->Present(command.rest->display);
         return true;
     default:
         return false;
@@ -1813,18 +1812,18 @@ void GSCpuBackend::Execute(Command &command)
             switch (command.kind)
             {
             case Command::Kind::Submit: rec.put(&command.batch, sizeof(command.batch)); break;
-            case Command::Kind::LoadClut: rec.put(&command.tex0, sizeof(command.tex0)); rec.put(&command.texclut, sizeof(command.texclut)); break;
-            case Command::Kind::BeginTransfer: rec.put(&command.transfer, sizeof(command.transfer)); break;
+            case Command::Kind::LoadClut: rec.put(&command.rest->tex0, sizeof(command.rest->tex0)); rec.put(&command.rest->texclut, sizeof(command.rest->texclut)); break;
+            case Command::Kind::BeginTransfer: rec.put(&command.rest->transfer, sizeof(command.rest->transfer)); break;
             case Command::Kind::UploadImage:
             {
-                const uint32_t size = static_cast<uint32_t>(command.data.size());
+                const uint32_t size = static_cast<uint32_t>(command.rest->data.size());
                 rec.put(&size, 4);
-                rec.put(command.data.data(), size);
+                rec.put(command.rest->data.data(), size);
                 break;
             }
-            case Command::Kind::ClearFramebuffer: rec.put(&command.context, sizeof(command.context)); rec.put(command.args, 4); break;
-            case Command::Kind::WriteVram: rec.put(command.args, sizeof(command.args)); break;
-            case Command::Kind::CaptureFrame: rec.put(&command.display, sizeof(command.display)); break;
+            case Command::Kind::ClearFramebuffer: rec.put(&command.rest->context, sizeof(command.rest->context)); rec.put(command.rest->args, 4); break;
+            case Command::Kind::WriteVram: rec.put(command.rest->args, sizeof(command.rest->args)); break;
+            case Command::Kind::CaptureFrame: rec.put(&command.rest->display, sizeof(command.rest->display)); break;
             default: break;
             }
         }
@@ -1888,25 +1887,25 @@ void GSCpuBackend::Execute(Command &command)
         SubmitNow(command.batch);
         break;
     case Command::Kind::LoadClut:
-        LoadClutNow(command.tex0, command.texclut);
+        LoadClutNow(command.rest->tex0, command.rest->texclut);
         break;
     case Command::Kind::BeginTransfer:
-        BeginTransferNow(command.transfer);
+        BeginTransferNow(command.rest->transfer);
         break;
     case Command::Kind::UploadImage:
-        UploadImageNow(command.data.data(), static_cast<uint32_t>(command.data.size()));
+        UploadImageNow(command.rest->data.data(), static_cast<uint32_t>(command.rest->data.size()));
         break;
     case Command::Kind::TextureFlush:
         TextureFlushNow();
         break;
     case Command::Kind::ClearFramebuffer:
-        (void)ClearFramebufferNow(command.context, command.args[0]);
+        (void)ClearFramebufferNow(command.rest->context, command.rest->args[0]);
         break;
     case Command::Kind::WriteVram:
-        WriteVramNow(command.args[0], command.args[1], command.args[2], command.args[3], command.args[4], command.args[5]);
+        WriteVramNow(command.rest->args[0], command.rest->args[1], command.rest->args[2], command.rest->args[3], command.rest->args[4], command.rest->args[5]);
         break;
     case Command::Kind::CaptureFrame:
-        CaptureFrameNow(command.display);
+        CaptureFrameNow(command.rest->display);
         break;
     }
 }
@@ -1934,10 +1933,7 @@ void GSCpuBackend::Submit(const GSPrimitiveBatch &batch)
     }
     if (batch.vertexCount == 0u)
         return;
-    Command command;
-    command.kind = Command::Kind::Submit;
-    command.batch = batch;
-    Enqueue(std::move(command));
+    Enqueue(batch);
 }
 
 void GSCpuBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
@@ -1947,10 +1943,9 @@ void GSCpuBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
         LoadClutNow(tex0, texclut);
         return;
     }
-    Command command;
-    command.kind = Command::Kind::LoadClut;
-    command.tex0 = tex0;
-    command.texclut = texclut;
+    Command command(Command::Kind::LoadClut);
+    command.rest->tex0 = tex0;
+    command.rest->texclut = texclut;
     Enqueue(std::move(command));
 }
 
@@ -1961,9 +1956,8 @@ void GSCpuBackend::BeginTransfer(const GSTransferCommand &transfer)
         BeginTransferNow(transfer);
         return;
     }
-    Command command;
-    command.kind = Command::Kind::BeginTransfer;
-    command.transfer = transfer;
+    Command command(Command::Kind::BeginTransfer);
+    command.rest->transfer = transfer;
     Enqueue(std::move(command));
 }
 
@@ -1976,9 +1970,8 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
     }
     if (!data || sizeBytes == 0u)
         return;
-    Command command;
-    command.kind = Command::Kind::UploadImage;
-    command.data.assign(data, data + sizeBytes);
+    Command command(Command::Kind::UploadImage);
+    command.rest->data.assign(data, data + sizeBytes);
     Enqueue(std::move(command));
 }
 
@@ -1997,8 +1990,7 @@ void GSCpuBackend::TextureFlush()
         TextureFlushNow();
         return;
     }
-    Command command;
-    command.kind = Command::Kind::TextureFlush;
+    Command command(Command::Kind::TextureFlush);
     Enqueue(std::move(command));
 }
 
@@ -2020,10 +2012,9 @@ bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
     const uint8_t psm = context.frame.psm;
     const bool clears = m_vram && context.frame.fbw != 0u &&
                         (psm == GS_PSM_CT32 || psm == GS_PSM_CT24 || psm == GS_PSM_CT16 || psm == GS_PSM_CT16S);
-    Command command;
-    command.kind = Command::Kind::ClearFramebuffer;
-    command.context = context;
-    command.args[0] = rgba;
+    Command command(Command::Kind::ClearFramebuffer);
+    command.rest->context = context;
+    command.rest->args[0] = rgba;
     Enqueue(std::move(command));
     return clears;
 }
@@ -2047,14 +2038,13 @@ void GSCpuBackend::WriteVram(uint32_t psm, uint32_t base, uint32_t bw, uint32_t 
         WriteVramNow(psm, base, bw, x, y, value);
         return;
     }
-    Command command;
-    command.kind = Command::Kind::WriteVram;
-    command.args[0] = psm;
-    command.args[1] = base;
-    command.args[2] = bw;
-    command.args[3] = x;
-    command.args[4] = y;
-    command.args[5] = value;
+    Command command(Command::Kind::WriteVram);
+    command.rest->args[0] = psm;
+    command.rest->args[1] = base;
+    command.rest->args[2] = bw;
+    command.rest->args[3] = x;
+    command.rest->args[4] = y;
+    command.rest->args[5] = value;
     Enqueue(std::move(command));
 }
 

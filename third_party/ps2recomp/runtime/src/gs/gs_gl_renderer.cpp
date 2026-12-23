@@ -21,6 +21,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace
 {
@@ -61,7 +62,7 @@ namespace
     {
         GLuint id = 0;
         GLint size = -1, texture = -1, region = -1, wrap = -1, linear = -1, textured = -1, function = -1, alpha = -1, fogged = -1, fogColor = -1, test = -1,
-              source = -1, perPixel = -1, force = -1, image = -1, at = -1;
+              source = -1, perPixel = -1, force = -1, image = -1, at = -1, factorInAlpha = -1;
     };
 
     // What was drawn into a picture since it was last shown, kept to draw it again between two of the game's.
@@ -109,6 +110,7 @@ namespace
     {
         uint32_t width = 0, height = 0;
         GLuint texture = 0;
+        bool fresh = false; // never cleared
     };
 
     struct TextureKey
@@ -140,8 +142,7 @@ namespace
         uint64_t frame = 0;
     };
 
-    const char *kVertexShader = R"(#version 330 core
-layout(location = 0) in vec3 position;
+    const char *kVertexShader = R"(layout(location = 0) in vec3 position;
 layout(location = 1) in vec4 color;
 layout(location = 2) in vec3 stq;
 layout(location = 3) in float fog;
@@ -162,8 +163,7 @@ void main()
 )";
 
     // `at`: how far from the picture before (0) to this one (1).
-    const char *kBlendVertexShader = R"(#version 330 core
-layout(location = 0) in vec3 position;
+    const char *kBlendVertexShader = R"(layout(location = 0) in vec3 position;
 layout(location = 1) in vec4 color;
 layout(location = 2) in vec3 stq;
 layout(location = 3) in float fog;
@@ -196,13 +196,17 @@ void main()
 }
 )";
 
-    const char *kFragmentShader = R"(#version 330 core
-in vec4 vColor;
+    const char *kFragmentShader = R"(in vec4 vColor;
 in vec3 vStq;
 in float vFog;
 flat in vec4 vBounds;
+#ifdef ONE_OUTPUT
+layout(location = 0) out vec4 outColor;
+uniform int factorInAlpha; // 1: the alpha written is what the destination is multiplied by
+#else
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outFactor;
+#endif
 uniform sampler2D image;
 uniform vec2 textureSize_;
 uniform vec4 region;      // clamped region: min u, min v, max u, max v (texels)
@@ -296,13 +300,30 @@ void main()
     float a = c.a;
     if (forceAlpha != 0 && a < 128.0) a += 128.0;
     outColor = vec4(c.rgb / 255.0 * multiplier, a / 255.0);
+#ifdef ONE_OUTPUT
+    if (factorInAlpha != 0) outColor.a = min(k, 1.0);
+#else
     outFactor = vec4(min(k, 1.0));
+#endif
 }
 )";
 
-    GLuint compile(GLenum type, const char *source)
+    // What the shaders above begin with on this context. Blending takes a colour and a factor from the shader at once
+    // (two outputs), which OpenGL ES has as an extension: without it, a draw that needs both is made twice (drawRuns).
+    std::string shaderStart(bool twoOutputs)
+    {
+#if defined(MHF_GLES)
+        return std::string("#version 300 es\n") + (twoOutputs ? "#extension GL_EXT_blend_func_extended : require\n" : "#define ONE_OUTPUT\n") +
+               "precision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
+#else
+        return std::string("#version 330 core\n") + (twoOutputs ? "" : "#define ONE_OUTPUT\n");
+#endif
+    }
+
+    GLuint compile(GLenum type, const std::string &text)
     {
         const GLuint shader = ps2_gl::CreateShader(type);
+        const char *source = text.c_str();
         ps2_gl::ShaderSource(shader, 1, &source, nullptr);
         ps2_gl::CompileShader(shader);
         GLint ok = 0;
@@ -354,7 +375,7 @@ void main()
         Program makeProgram(const char *vertexShader);
         void vertexLayout(GLsizei stride);
         template <typename Bind>
-        void drawRuns(const std::vector<Run> &runs, const Program &program, int scale, Bind &&bind);
+        void drawRuns(const std::vector<Run> &runs, const Program &program, int scale, bool alphaMatters, Bind &&bind);
         void record(const Run &run, const GSDrawState &state, size_t firstVertex, bool solid);
         void pushStep(const GSPresentationRequest &display, const Target &target, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
         void drawStep(const Step &step, float at);
@@ -383,6 +404,12 @@ void main()
             ps2_gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             return id;
         }
+        // With no framebuffer bound: some OpenGL ES drivers take a deleted texture's place off the one that is, whatever it has.
+        void deleteTexture(GLuint texture) const
+        {
+            ps2_gl::BindFramebuffer(GL_FRAMEBUFFER, 0);
+            ps2_gl::DeleteTextures(1, &texture);
+        }
         void warn(const char *what)
         {
             if (m_warned[what]++ == 0)
@@ -401,6 +428,7 @@ void main()
         std::atomic<float> m_wantedNarrow{1.0f};
         std::function<void()> m_attach;
         bool m_ready = false;
+        bool m_twoOutputs = true; // the shaders give the blending a factor next to the colour
 
         std::vector<Vertex> m_vertices;
         std::vector<Run> m_runs;
@@ -520,7 +548,8 @@ void main()
     Program GlRenderer::makeProgram(const char *vertexShader)
     {
         Program p;
-        const GLuint vertex = compile(GL_VERTEX_SHADER, vertexShader), fragment = compile(GL_FRAGMENT_SHADER, kFragmentShader);
+        const std::string start = shaderStart(m_twoOutputs);
+        const GLuint vertex = compile(GL_VERTEX_SHADER, start + vertexShader), fragment = compile(GL_FRAGMENT_SHADER, start + kFragmentShader);
         p.id = ps2_gl::CreateProgram();
         ps2_gl::AttachShader(p.id, vertex);
         ps2_gl::AttachShader(p.id, fragment);
@@ -550,6 +579,7 @@ void main()
         p.force = find("forceAlpha");
         p.image = find("image");
         p.at = find("at");
+        p.factorInAlpha = find("factorInAlpha");
         return p;
     }
 
@@ -579,7 +609,14 @@ void main()
         m_ready = true;
         if (m_attach)
             m_attach();
-        std::fprintf(stderr, "[gsgl] %s, scale %d\n", reinterpret_cast<const char *>(ps2_gl::GetString(GL_RENDERER)), m_scale);
+#if defined(MHF_GLES)
+        const char *extensions = reinterpret_cast<const char *>(ps2_gl::GetString(GL_EXTENSIONS));
+        m_twoOutputs = extensions && std::strstr(extensions, "GL_EXT_blend_func_extended");
+#endif
+        if (std::getenv("PS2X_GS_ONE_OUTPUT"))
+            m_twoOutputs = false;
+        std::fprintf(stderr, "[gsgl] %s, scale %d%s\n", reinterpret_cast<const char *>(ps2_gl::GetString(GL_RENDERER)), m_scale,
+                     m_twoOutputs ? "" : ", blending in two draws");
         m_program = makeProgram(kVertexShader);
         ps2_gl::GenVertexArrays(1, &m_vertexArray);
         ps2_gl::BindVertexArray(m_vertexArray);
@@ -616,7 +653,7 @@ void main()
         {
             flush();
             storeTarget(t);
-            ps2_gl::DeleteTextures(1, &t.texture);
+            deleteTexture(t.texture);
             ps2_gl::DeleteFramebuffers(1, &t.framebuffer);
             height = t.fbw == fbw ? std::max(height, t.height) : height;
         }
@@ -639,24 +676,14 @@ void main()
         if (d.texture && d.width == width && d.height == height)
             return d;
         if (d.texture)
-            ps2_gl::DeleteTextures(1, &d.texture);
+            deleteTexture(d.texture);
         for (auto &[page, t] : m_targets)
             if (t.attachedDepth == d.texture)
                 t.attachedDepth = 0;
         d.width = width;
         d.height = height;
         d.texture = makeTexture(GL_DEPTH_COMPONENT32F, width * static_cast<uint32_t>(m_scale), height * static_cast<uint32_t>(m_scale), GL_DEPTH_COMPONENT, GL_FLOAT);
-        // Farthest, until the game clears it itself.
-        GLuint framebuffer = 0;
-        ps2_gl::GenFramebuffers(1, &framebuffer);
-        ps2_gl::BindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-        ps2_gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, d.texture, 0);
-        ps2_gl::DrawBuffer(GL_NONE);
-        ps2_gl::Disable(GL_SCISSOR_TEST);
-        ps2_gl::DepthMask(GL_TRUE);
-        ps2_gl::ClearDepth(0.0);
-        ps2_gl::Clear(GL_DEPTH_BUFFER_BIT);
-        ps2_gl::DeleteFramebuffers(1, &framebuffer);
+        d.fresh = true;
         return d;
     }
 
@@ -686,7 +713,7 @@ void main()
         ps2_gl::Disable(GL_SCISSOR_TEST);
         ps2_gl::BlitFramebuffer(0, 0, static_cast<GLint>(t.width), static_cast<GLint>(t.height), 0, 0, static_cast<GLint>(t.width) * m_scale,
                           static_cast<GLint>(t.height) * m_scale, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-        ps2_gl::DeleteTextures(1, &source);
+        deleteTexture(source);
     }
 
     // What was drawn into the target, back into local memory (shrunk to the console's size).
@@ -703,7 +730,7 @@ void main()
         if (!m_storeTexture || m_storeWidth != t.width || m_storeHeight != t.height)
         {
             if (m_storeTexture)
-                ps2_gl::DeleteTextures(1, &m_storeTexture);
+                deleteTexture(m_storeTexture);
             else
                 ps2_gl::GenFramebuffers(1, &m_storeFramebuffer);
             m_storeWidth = t.width;
@@ -1211,17 +1238,24 @@ void main()
             if (s.blend && (equation & 3u) == 1u && ((equation >> 2) & 3u) != 1u && (equation >> 6) == 1u)
                 warn("a destination made brighter");
         }
-        drawRuns(m_runs, m_program, m_scale, [&](const State &s)
+        drawRuns(m_runs, m_program, m_scale, true, [&](const State &s)
                  {
                      Target &t = target(s.fbp, s.fbw, s.fpsm, s.scissor[3] + 1u);
-                     GLuint depthTexture = 0;
-                     if (s.zbp != kNoDepth)
-                         depthTexture = depth(s.zbp, t.width, t.height).texture;
+                     Depth *d = s.zbp != kNoDepth ? &depth(s.zbp, t.width, t.height) : nullptr;
+                     const GLuint depthTexture = d ? d->texture : 0u;
                      ps2_gl::BindFramebuffer(GL_FRAMEBUFFER, t.framebuffer);
                      if (depthTexture && t.attachedDepth != depthTexture)
                      {
                          ps2_gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexture, 0);
                          t.attachedDepth = depthTexture;
+                     }
+                     if (d && std::exchange(d->fresh, false)) // farthest, until the game clears it itself
+                     {
+                         ps2_gl::Disable(GL_SCISSOR_TEST);
+                         ps2_gl::DepthMask(GL_TRUE);
+                         ps2_gl::ClearDepth(0.0);
+                         ps2_gl::Clear(GL_DEPTH_BUFFER_BIT);
+                         ps2_gl::Enable(GL_SCISSOR_TEST);
                      }
                      ps2_gl::Viewport(0, 0, static_cast<GLsizei>(t.width) * m_scale, static_cast<GLsizei>(t.height) * m_scale);
                      ps2_gl::Uniform2f(m_program.size, static_cast<float>(t.width), static_cast<float>(t.height));
@@ -1234,9 +1268,9 @@ void main()
     }
 
     // With the vertex array bound. `bind` sets the framebuffer, the viewport and the size for a run, and says where the
-    // framebuffer's corner is in the console's picture.
+    // framebuffer's corner is in the console's picture. `alphaMatters`: something reads the alpha that is written.
     template <typename Bind>
-    void GlRenderer::drawRuns(const std::vector<Run> &runs, const Program &program, int scale, Bind &&bind)
+    void GlRenderer::drawRuns(const std::vector<Run> &runs, const Program &program, int scale, bool alphaMatters, Bind &&bind)
     {
         ps2_gl::UseProgram(program.id);
         ps2_gl::ActiveTexture(GL_TEXTURE0);
@@ -1260,6 +1294,7 @@ void main()
 
             // result = (A - B) * C + D over Cs, Cd and 0: a multiplier for each of Cs and Cd.
             float source[4] = {1.0f, 0.0f, 0.0f, -1.0f};
+            bool factorInAlpha = false;
             if (s.blend)
             {
                 const uint32_t a = s.alpha & 3u, b = (s.alpha >> 2) & 3u, factor = (s.alpha >> 4) & 3u, d = (s.alpha >> 6) & 3u;
@@ -1287,6 +1322,11 @@ void main()
                 {
                     dest = GL_SRC1_ALPHA;
                     equation = GL_FUNC_SUBTRACT;
+                }
+                if (!m_twoOutputs && dest != GL_ZERO && dest != GL_ONE)
+                {
+                    factorInAlpha = true;
+                    dest = dest == GL_SRC1_ALPHA ? GL_SRC_ALPHA : GL_ONE_MINUS_SRC_ALPHA;
                 }
                 ps2_gl::Enable(GL_BLEND);
                 ps2_gl::BlendEquationSeparate(equation, GL_FUNC_ADD);
@@ -1316,6 +1356,19 @@ void main()
                 if (!color && !alpha && !depthWrite)
                     return;
                 ps2_gl::Uniform3i(program.test, s.alphaMode, s.alphaRef, keepsFailing);
+                if (!m_twoOutputs)
+                {
+                    // The alpha the console writes, before the depth changes; then the colour, blended by its factor.
+                    if (factorInAlpha && alpha && alphaMatters && (s.colorMask & 8u))
+                    {
+                        ps2_gl::Uniform1i(program.factorInAlpha, 0);
+                        ps2_gl::ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+                        ps2_gl::DepthMask(GL_FALSE);
+                        ps2_gl::DrawArrays(GL_TRIANGLES, static_cast<GLint>(run.first), static_cast<GLsizei>(run.count));
+                    }
+                    ps2_gl::Uniform1i(program.factorInAlpha, factorInAlpha);
+                    alpha = alpha && !factorInAlpha;
+                }
                 ps2_gl::ColorMask(color && (s.colorMask & 1u), color && (s.colorMask & 2u), color && (s.colorMask & 4u), alpha && (s.colorMask & 8u));
                 ps2_gl::DepthMask(depthWrite ? GL_TRUE : GL_FALSE);
                 ps2_gl::DrawArrays(GL_TRIANGLES, static_cast<GLint>(run.first), static_cast<GLsizei>(run.count));
@@ -1368,7 +1421,7 @@ void main()
             {
                 if (it->second.frame + 120u < m_frame)
                 {
-                    ps2_gl::DeleteTextures(1, &it->second.texture);
+                    deleteTexture(it->second.texture);
                     it = m_images.erase(it);
                 }
                 else
@@ -1414,7 +1467,7 @@ void main()
                 if (front.width != w || front.height != h)
                 {
                     if (front.texture)
-                        ps2_gl::DeleteTextures(1, &front.texture);
+                        deleteTexture(front.texture);
                     else
                         ps2_gl::GenFramebuffers(1, &front.framebuffer);
                     front.texture = makeTexture(GL_RGBA8, w, h, GL_RGBA, GL_UNSIGNED_BYTE);
@@ -1454,11 +1507,11 @@ void main()
             for (auto &[page, t] : m_targets)
             {
                 storeTarget(t);
-                ps2_gl::DeleteTextures(1, &t.texture);
+                deleteTexture(t.texture);
                 ps2_gl::DeleteFramebuffers(1, &t.framebuffer);
             }
             for (auto &[page, d] : m_depths)
-                ps2_gl::DeleteTextures(1, &d.texture);
+                deleteTexture(d.texture);
             m_targets.clear();
             m_depths.clear();
             m_scale = wanted;

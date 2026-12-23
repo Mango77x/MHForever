@@ -82,18 +82,29 @@ private:
             WriteVram,
             CaptureFrame,
         };
+        // What everything but a primitive needs. A busy picture has some 30,000 primitives, which do not carry it.
+        struct Rest
+        {
+            GSTex0Reg tex0{};
+            GSTexClutReg texclut{};
+            GSTransferCommand transfer{};
+            GSContext context{};
+            uint32_t args[6]{};
+            GSPresentationRequest display{};
+            std::vector<uint8_t> data;
+        };
+
+        explicit Command(const GSPrimitiveBatch &primitive) : batch(primitive) {}
+        explicit Command(Kind what) : kind(what), rest(std::make_unique<Rest>()) {}
+
         Kind kind = Kind::Submit;
         GSPrimitiveBatch batch{};
-        GSTex0Reg tex0{};
-        GSTexClutReg texclut{};
-        GSTransferCommand transfer{};
-        GSContext context{};
-        uint32_t args[6]{};
-        GSPresentationRequest display{};
-        std::vector<uint8_t> data;
+        std::unique_ptr<Rest> rest;
     };
 
-    void Enqueue(Command &&command);
+    // `made`: what a command is made from, in its place in the queue.
+    template <typename Made>
+    void Enqueue(Made &&made);
     void WaitForQueue() const;
     void RunQueue();
     void Execute(Command &command);

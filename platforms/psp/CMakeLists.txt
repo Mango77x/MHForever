@@ -37,7 +37,7 @@ target_link_libraries(mhf_texture_pack PRIVATE mhf_xxhash)
 mhf_target_warnings(mhf_texture_pack)
 add_library(mhf_texture_images STATIC frontend/texture_images.cpp)
 target_include_directories(mhf_texture_images PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
-target_include_directories(mhf_texture_images PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/include) # host_threads.hpp, a header alone
+target_include_directories(mhf_texture_images PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/include ${PROJECT_SOURCE_DIR}/core) # host_threads.hpp and what it includes, headers alone
 target_link_libraries(mhf_texture_images PRIVATE mhf_basisu mhf_stb_image)
 mhf_target_warnings(mhf_texture_images)
 
