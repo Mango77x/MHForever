@@ -1,7 +1,7 @@
 # Dos module (`games/mhdos`) and the PlayStation 2 platform
 
 Monster Hunter 2, known as Dos (PlayStation 2, 2006; released in Japan only), as a game module on a platform of its own
-(`platforms/ps2`). Status: in development.
+(`platforms/ps2`). Status: playable with the English patch, offline, on Windows and Linux.
 
 ## 1. The game
 

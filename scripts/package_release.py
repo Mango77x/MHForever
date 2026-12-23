@@ -50,6 +50,8 @@ LICENSES = {
     "licenses/psprecomp-LICENSE.txt": ROOT / "third_party/psprecomp/LICENSE",
     "licenses/ppsspp_prx-NOTICE.md": ROOT / "third_party/ppsspp_prx/NOTICE.md",
     "licenses/pokke_save_crypto-LICENSE.txt": ROOT / "third_party/pokke_save_crypto/LICENSE",
+    "licenses/ps2recomp-LICENSE.txt": ROOT / "third_party/ps2recomp/LICENSE",
+    "licenses/ps2recomp-NOTICE.md": ROOT / "third_party/ps2recomp/README.md",
     # The online client (GPL-3.0, the same licence as the programs) and ENet, which it includes (MIT, below).
     "licenses/aemu_postoffice-NOTICE.md": ROOT / "third_party/aemu_postoffice/NOTICE.md",
     # FFmpeg's own licence and source note. On Windows the library travels as DLLs (below, with their LGPL-3 text); on
@@ -298,6 +300,8 @@ def main() -> int:
                     help="Freedom 2's North America program (mhf2-us[.exe])")
     ap.add_argument("--game-mhp3-jp", type=pathlib.Path, default=None,
                     help="the Portable 3rd program (mhp3-jp[.exe]): the Japanese release and its translations")
+    ap.add_argument("--game-mhdos-en", type=pathlib.Path, default=None,
+                    help="the Dos program (mhdos-en[.exe], PlayStation 2) for images with the English patch")
     ap.add_argument("--runtime-3ds", type=pathlib.Path, default=None,
                     help="the 3DS runtime (mhf_3ds_play[.exe]), which plays the 3DS games with their code (--code-3ds)")
     ap.add_argument("--code-3ds", type=pathlib.Path, action="append", default=[],
@@ -345,7 +349,7 @@ def main() -> int:
                              ("mhf1-fdx", args.game_mhf1_fdx), ("mhf1-fdx-us", args.game_mhf1_fdx_us),
                              ("mhf1-fdx-jp", args.game_mhf1_fdx_jp), ("mhf1-fdx-en", args.game_mhf1_fdx_en),
                              ("mhf2", args.game_mhf2), ("mhf2-us", args.game_mhf2_us),
-                             ("mhp3-jp", args.game_mhp3_jp)):
+                             ("mhp3-jp", args.game_mhp3_jp), ("mhdos-en", args.game_mhdos_en)):
         if program is None:
             continue
         name = game_name.replace("mhfu", variant)

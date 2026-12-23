@@ -12,8 +12,9 @@
 
 MHForever turns the PSP versions of *Monster Hunter Freedom Unite*, *Monster Hunter Freedom*, *Monster Hunter Freedom 2*
 and *Monster Hunter Portable 3rd* into native programs for Windows, Linux and Android (preview): no emulator, any
-controller, and a launcher that sets everything up from your own disc image. *Monster Hunter 4 Ultimate* (3DS) runs as a
-preview. Each game is a module of its own, and more games of the series are planned.
+controller, and a launcher that sets everything up from your own disc image. *Monster Hunter 2* (*Dos*, PlayStation 2) plays
+on Windows and Linux, and *Monster Hunter 4 Ultimate* (3DS) runs there as a preview. Each game is a module of its own, and
+more games of the series are planned.
 
 > Not affiliated with, endorsed by or sponsored by Capcom, Sony or Nintendo. Requires your own legitimate copy of the game.
 > No game assets are included or downloaded: no disc image, textures, models, audio, text or saves. "Monster Hunter" is
@@ -36,9 +37,10 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | Monster Hunter Freedom + Freedom DX | Europe, North America and Japan (original or English), patched with Freedom DX v1.8.6 | **Playable** |
 | **Monster Hunter Freedom 2** | Europe (`ULES00851`, v1.01), North America (`ULUS10266`, v1.01) | **Playable** |
 | **Monster Hunter Portable 3rd** | Japan and Asia (`ULJM05800`, v1.02), also with the English fan patch | **Playable** |
+| **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04) with the English fan patch (the original Japanese copy comes later) | **Playable** on Windows and Linux, offline |
 | Monster Hunter 4 Ultimate (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Preview**, offline |
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Preview**, offline |
-| Other Monster Hunter games | PSP, later PS2 | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
+| Other Monster Hunter games | | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
 
 It is still early software: expect rough edges, and reports are welcome.
 
@@ -54,14 +56,15 @@ If you enjoy the project and would like to support its continued development, yo
 
 ## Features
 
-- **Frame rate**: 30 fps as on the PSP, or 60 to 180 fps with frame interpolation (heavy scenes may not hold the top rates).
-- **Resolution** up to 10 times the PSP's, **widescreen** for wide windows and screens, and an optional smoother texture filter.
+- **Frame rate**: the games' own 30 fps, or 60 to 180 fps with frame interpolation (heavy scenes may not hold the top rates).
+- **Resolution** up to 10 times the console's, **widescreen** for wide windows and screens, and an optional smoother texture filter.
 - **HD text** by default, or any `.ttf`/`.otf` font of your own.
 - **HD texture packs** made for PPSSPP (such as KHD), one per copy of the game. None is included.
 - **Projected shadows**, **HUD scale** down to 50%, and optional extras for Freedom Unite: the analog, mouse and touch
   cameras, hold to gather, gathering indicators, a sharpness gauge, the hunting horn's songs, a fast supply box, true weapon
   values, item and equipment sets, a weapon tree in the smithy, fast transitions, chat in the online hall and more.
-- **RetroAchievements** in casual mode for Freedom Unite, Freedom and Portable 3rd, on the copies RetroAchievements
+- **Dos** with the PSP games' controls and an analog camera, both optional.
+- **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.
 - **Game wiki** (Freedom Unite): items, weapons, armor, monsters, drops and quests, read from your own copy.
 - **Online play** in every PSP game (Freedom, Freedom 2, Freedom Unite and Portable 3rd) on the PSP ad hoc servers PPSSPP
@@ -117,6 +120,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Technical roadmap](docs/10-roadmap.md) | [4 Ultimate (3DS)](docs/15-mh4u-plan.md) |
 | [Game wiki](docs/17-wiki.md) | [Freedom 2 module](docs/18-mhf2-module.md) |
 | [Android](docs/19-android.md) | [Portable 3rd module](docs/20-mhp3-module.md) |
+| [RetroAchievements](docs/21-retroachievements.md) | [Dos (PlayStation 2)](docs/22-mhdos.md) |
 
 ## Special thanks
 

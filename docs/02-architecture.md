@@ -56,7 +56,7 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 ```
 /
 ├─ CONTRIBUTING.md  README.md  BUILDING.md  THIRD_PARTY.md  LICENSE (GPL-3.0-or-later)
-├─ CMakeLists.txt            root; option -DMHF_GAMES="mhfu;mhf1;mhf2;mhp3"
+├─ CMakeLists.txt            root; option -DMHF_GAMES="mhfu;mhf1;mhf2;mhp3;mhdos"
 ├─ CMakePresets.json
 ├─ cmake/                    SDL3 and webview helpers
 ├─ core/                     app/, base/, host/ (SDL3 window, input, audio), net/ (rooms), link/ (game ↔ launcher),
