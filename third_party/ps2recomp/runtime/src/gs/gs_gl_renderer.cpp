@@ -383,6 +383,16 @@ void main()
         double shownTick(double when) const;
         Picture newestFront();
         bool wasDrawn(uint32_t tbp) const;
+        // Whether the IPU made anything in the last second.
+        bool moviePlays()
+        {
+            if (const uint32_t made = ps2IpuPictures(); made != m_moviePictures)
+            {
+                m_moviePictures = made;
+                m_movieFrame = m_frame;
+            }
+            return m_moviePictures != 0u && m_frame - m_movieFrame < 60u;
+        }
         GLuint texture(const GSDrawState &state, const uint32_t *palette, uint64_t paletteKey);
         uint64_t writesOf(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t width, uint32_t height, bool &drawn) const;
         uint64_t hashOf(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t width, uint32_t height) const;
@@ -425,6 +435,8 @@ void main()
         std::atomic<int> m_wantedScale;
         std::atomic<int> m_filter{0};
         float m_narrow = 1.0f; // what the width of 2D is multiplied by
+        uint32_t m_moviePictures = 0; // moviePlays()
+        uint64_t m_movieFrame = 0;
         std::atomic<float> m_wantedNarrow{1.0f};
         std::function<void()> m_attach;
         bool m_ready = false;
@@ -1210,7 +1222,8 @@ void main()
                 left = std::min(left, m_vertices[i].x);
                 right = std::max(right, m_vertices[i].x);
             }
-            const bool movie = s.prim.tme && c.tex0.tbw == 8u && (c.tex0.psm == GS_PSM_CT32 || c.tex0.psm == GS_PSM_CT24);
+            // The game also puts a picture of its own back this way, behind the pause and its hints: only a movie has the IPU at work.
+            const bool movie = s.prim.tme && c.tex0.tbw == 8u && (c.tex0.psm == GS_PSM_CT32 || c.tex0.psm == GS_PSM_CT24) && moviePlays();
             if (left > 1.0f || right < kWidth - 1.0f || movie)
                 for (size_t i = firstVertex; i < m_vertices.size(); ++i)
                     m_vertices[i].x = narrowed(m_vertices[i].x);
@@ -1413,6 +1426,7 @@ void main()
             setUp();
         flush();
         ++m_frame;
+        moviePlays();
         // Textures not drawn for two seconds go.
         if (m_frame % 60u == 0u)
         {
