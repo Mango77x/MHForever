@@ -148,7 +148,7 @@ dialogs.
 
 **M6 — USA region.** Symbols matched from EU; the USA executable recompiled.
 *Accept*: M5's tests on the USA copy.
-*In the releases since 0.14.1*, as a preview, and 4G since 0.15.0 (§8).
+*In the releases since 0.14.1*, and 4G since 0.15.0 (§8).
 
 **M7 — Launcher and first release.** The launcher refactor (§7), the CCI installer, packaging, the first public alpha.
 *Accept*: a player adds a `.cci` in the launcher and plays; Freedom Unite unchanged.
@@ -166,7 +166,7 @@ launcher and the code library in `code/`, where the launcher looks for it (with 
 adds about 115 MB to the archive (198.5 MB with Freedom Unite EU alone, tested: installed and booted from the unpacked
 archive). The Linux library is the same generated C built with clang 18 (`scripts/build_3ds_code_linux.sh`, 50 minutes
 on 8 jobs in WSL, 344 MB, needs only libc); with the Linux `mhf_3ds_play` it reaches character creation on a virtual
-display, and the Linux archive with it and Freedom Unite EU is 159.8 MB. Released as a preview in 0.14.0.
+display, and the Linux archive with it and Freedom Unite EU is 159.8 MB. Released in 0.14.0.
 
 **M8 — Hunting together.** `nwm::UDS` (local wireless) over `core/net` rooms; private rooms and friends reused; gate G3.
 *Accept*: four players on different networks hunt together in the Gathering Hall.
