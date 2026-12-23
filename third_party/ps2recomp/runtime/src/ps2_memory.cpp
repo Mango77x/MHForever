@@ -16,6 +16,10 @@ std::function<uint32_t(uint8_t *, uint32_t)> ps2LocalToHostSource;
 
 namespace
 {
+    // The memory that a chain's data is gathered in. A picture's list is hundreds of KB, and new memory for each of them costs
+    // more than what is copied into it.
+    thread_local std::vector<std::vector<uint8_t>> t_spareChains;
+
     inline void inRange(uint32_t offset, size_t bytes, size_t regionSize, const char *op, uint32_t address)
     {
         if (static_cast<uint64_t>(offset) + static_cast<uint64_t>(bytes) > static_cast<uint64_t>(regionSize))
@@ -1412,6 +1416,12 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                     // list can hold several thousand tags.
                     const int kMaxChainTags = 1 << 20;
                     std::vector<uint8_t> chainBuf;
+                    if (!t_spareChains.empty())
+                    {
+                        chainBuf = std::move(t_spareChains.back());
+                        t_spareChains.pop_back();
+                        chainBuf.clear();
+                    }
 
                     auto appendData = [&](uint32_t srcAddr, uint32_t qwCount)
                     {
@@ -2060,6 +2070,13 @@ void PS2Memory::completeDmacChannel(uint32_t channelBase, uint32_t cause)
 
 void PS2Memory::processPendingTransfers()
 {
+    const auto finish = [](std::vector<PendingTransfer> &transfers)
+    {
+        for (PendingTransfer &transfer : transfers)
+            if (transfer.chainData.capacity() != 0u && t_spareChains.size() < 4u)
+                t_spareChains.push_back(std::move(transfer.chainData));
+        transfers.clear();
+    };
     const bool hadGif = !m_pendingGifTransfers.empty();
     uint32_t observedGifQwc = 0u;
     for (const auto &transfer : m_pendingGifTransfers)
@@ -2139,7 +2156,7 @@ void PS2Memory::processPendingTransfers()
             }
         }
     }
-    m_pendingGifTransfers.clear();
+    finish(m_pendingGifTransfers);
 
     const bool hadVif0 = !m_pendingVif0Transfers.empty();
     for (auto &p : m_pendingVif0Transfers)
@@ -2197,7 +2214,7 @@ void PS2Memory::processPendingTransfers()
             }
         }
     }
-    m_pendingVif0Transfers.clear();
+    finish(m_pendingVif0Transfers);
 
     const bool hadVif1 = !m_pendingVif1Transfers.empty();
     for (auto &p : m_pendingVif1Transfers)
@@ -2255,7 +2272,7 @@ void PS2Memory::processPendingTransfers()
             }
         }
     }
-    m_pendingVif1Transfers.clear();
+    finish(m_pendingVif1Transfers);
 
     if (m_gifArbiter)
         m_gifArbiter->drain();

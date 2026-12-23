@@ -90,6 +90,22 @@ namespace ps2_blend
             bool hasAnother = false, settled = false;
         };
         uint32_t keepWhole(const Frame &older, const Frame &newer, std::vector<Before> &before);
+        struct Corner
+        {
+            uint64_t key;         // where it is now, or 0
+            uint32_t doubts, was; // lists in m_links
+        };
+        struct Link
+        {
+            uint32_t what, next;
+        };
+        std::vector<Corner> m_corners;
+        std::vector<Link> m_links;
+        struct Expected
+        {
+            float x, y, q;
+        };
+        std::vector<Expected> m_expected; // of each vertex of the newer frame, had it stood still
         std::vector<Doubt> m_doubts;    // triangles whose partner was let go, or that are only where they should be
         std::vector<uint32_t> m_could;  // what they could have been: the older picture's first vertices
         std::vector<int32_t> m_chosen;  // for each triangle of the newer frame, the older one's first vertex, when sure
