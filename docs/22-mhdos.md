@@ -35,7 +35,7 @@ the menu pauses the console. The runtime needs a processor with AVX2.
 ## 3. Settings
 
 The launcher's own settings, under the same names as the other games': internal resolution, texture filtering,
-fullscreen, widescreen (on unless the player turns it off), volume, the bindings, the analog camera and its two speeds. Dos adds one:
+frame rate (60 unless the player chooses another), fullscreen, widescreen (on unless the player turns it off), volume, the bindings, the analog camera and its two speeds. Dos adds one:
 
 - **PSP controls** (`pspControls`, `--psp-controls`): attacks on Triangle and Circle instead of the right stick, which
   turns the camera, as in the PSP games. The analog camera needs it.
@@ -44,6 +44,37 @@ All of them can be changed in the game's menu too, and the launcher keeps what w
 
 The hooks behind them are in `games/mhdos/host/controls.cpp`. They are always installed and call the game's own functions
 when the settings are off.
+
+### Frame rate
+
+The game draws 30 pictures a second and its logic depends on it, so the ones above 30 are made in between, as in the PSP
+games (`05-runtime-hle.md` section 6). The way is another, because the GS gets its 3D already placed on the screen by the
+VU1 and there is no matrix to blend (`gs_frame_blend.*` and `gs_gl_between.inl` in `third_party/ps2recomp`):
+
+- **Finding each triangle in the picture before.** The VU1's packets come in the same order with the same texture
+  coordinates. Packets are paired by texture, size and coordinates; those that gained or lost triangles, triangle by
+  triangle. The ground is made of tiles that all show the same: among those, the one nearest to where the camera says is
+  taken, or a tile that leaves the view shifts the whole row by one and what is under the ground shows through. The
+  distance is measured at a triangle's three corners, not at one, because neighboring tiles that look alike share corners.
+- **The camera.** Q is one over the depth, so a vertex gives its place in space. The motion that most of what was paired
+  agrees with, counted by size, is the camera's: a hunter is more triangles than the ground around. What has just come
+  into view moves with it, and so does what was paired with something too far away to be the same.
+- **Blending in space**, by depth, and not across the screen, so perspective holds. 2D moves only in small steps of the same
+  piece (a name over a character); the rest is shown as drawn. Text is paired in the order it is drawn, by piece, size and
+  color, so a name moves whole. Another scene or a camera that jumped is not blended.
+- **When.** The window's thread draws each picture for the moment it is shown, between two and three vblanks behind the
+  console, following the speed the console really has.
+
+What the game draws itself is then drawn small, only for the game to read back, so the card's work is that of the pictures
+shown. A picture that cannot be drawn again, because it does not start from nothing or part of it came from memory, is shown
+as it came: in Dos, only at start-up.
+
+Halfway between two pictures two apart, against the real one between them: 0.03 of the console's pixels off for half of the
+vertices, and under 0.25 for 99% in most pictures, in the village and in a quest.
+
+What is written to the GS's memory has to be counted to the exact page (`gs_pages.h`). Dos keeps small textures of its
+dialogues in the last page, and the page after it is the first: the picture on the screen. Counting one page too many made
+the renderer copy the screen to memory and back in every picture, at the console's resolution, from the first dialogue on.
 
 ### Widescreen
 
@@ -81,4 +112,5 @@ Configure with `-DMHF_GAMES=mhdos -DMHF_MHDOS_GENERATED=<folder with PS2Recomp's
 committed.
 
 For checks without anyone at the window: `--hidden`, `--seconds <n>`, and the `MHF_MENU_SHOT` and `MHF_WINDOW_DUMP`
-variables described at the top of `player.cpp`.
+variables described at the top of `player.cpp`. `PS2X_SPEED=<times>[,<vblank>]` runs the console faster, up to that vblank,
+to get somewhere sooner; `PS2X_GS_STATS=1` prints what the renderer and the pictures in between are doing.

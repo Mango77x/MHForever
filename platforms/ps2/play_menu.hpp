@@ -13,9 +13,11 @@
 namespace mhf::ps2 {
 
 inline constexpr int kMaxScale = 10;
+inline constexpr int kFpsStep = 30, kMaxFps = 180; // whole multiples of the games' own 30
 
 struct PlaySettings {
     int scale = 4;          // what is drawn, times the console's resolution
+    int fps = kFpsStep;     // pictures a second; above 30, the ones in between are made
     int texture_filter = 0; // 0 as the game asks, 1 linear, 2 nearest
     bool fullscreen = false;
     bool widescreen = false;

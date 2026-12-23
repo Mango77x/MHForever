@@ -73,7 +73,7 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
               {game.platform !== '3ds' && (
                 <>
                   <span className="chip">Internal resolution · {(game.platform === 'ps2' ? resolutionsPs2 : resolutions)[state.settings.scale - 1]}</span>
-                  {game.platform !== 'ps2' && <span className="chip">{state.settings.fps} FPS target</span>}
+                  <span className="chip">{state.settings.fps} FPS target</span>
                 </>
               )}
               {state.platform !== 'android' && <span className="chip">{state.settings.fullscreen ? 'Fullscreen' : 'Windowed'}</span>}

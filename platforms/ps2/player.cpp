@@ -1,7 +1,8 @@
 // A PlayStation 2 game in a window.
 //
-//   <program> --iso <image> --saves <folder> [--scale 1..10] [--texture-filter auto|linear|nearest] [--fullscreen]
-//             [--widescreen] [--volume 0..100] [--keymap <keys>] [--padmap <buttons>] [--controls-file <file>]
+//   <program> --iso <image> --saves <folder> [--scale 1..10] [--fps 30..180]
+//             [--texture-filter auto|linear|nearest] [--fullscreen] [--widescreen] [--volume 0..100] [--keymap <keys>]
+//             [--padmap <buttons>] [--controls-file <file>]
 //             [the game's options] [--hidden] [--seconds <n>]
 //
 // The memory card is <saves>/mc0.ps2. The in-game menu (Esc or the guide button) changes the settings while playing, and
@@ -366,6 +367,7 @@ bool parse(int argc, char** argv, Arguments& a) {
         else if (arg == "--iso") a.iso = value;
         else if (arg == "--saves") a.saves = value;
         else if (arg == "--scale") a.settings.scale = std::clamp(std::atoi(value.c_str()), 1, kMaxScale);
+        else if (arg == "--fps") a.settings.fps = std::clamp((std::atoi(value.c_str()) + kFpsStep / 2) / kFpsStep, 1, kMaxFps / kFpsStep) * kFpsStep;
         else if (arg == "--texture-filter") a.settings.texture_filter = static_cast<int>(std::max<std::ptrdiff_t>(0, std::ranges::find(kFilters, value) - std::begin(kFilters)) % 3);
         else if (arg == "--volume") a.settings.volume = std::clamp(std::atoi(value.c_str()), 0, 100);
         else if (arg == "--keymap") a.keys = host::parse_keymap(value);
@@ -390,6 +392,7 @@ void save_changes(const std::string& path, const PlaySettings& before, const Pla
     std::ostringstream out;
     if (now.volume != before.volume) out << "volume=" << now.volume << "\n";
     if (now.scale != before.scale) out << "option.scale=" << now.scale << "\n";
+    if (now.fps != before.fps) out << "option.fps=" << now.fps << "\n";
     if (now.texture_filter != before.texture_filter) out << "option.textureFilter=" << kFilters[now.texture_filter] << "\n";
     if (now.widescreen != before.widescreen) out << "option.widescreen=" << (now.widescreen ? "true" : "false") << "\n";
     for (std::size_t i = 0; i < now.options.size(); ++i) {
@@ -453,6 +456,7 @@ int run(Arguments& a, const Game& game) {
     auto renderer = screen.make_renderer(settings.scale);
     if (!renderer) return failed(game.name, "The graphics card has no OpenGL 3.3.", a.hidden);
     renderer->SetTextureFilter(settings.texture_filter);
+    renderer->SetFrameRate(settings.fps);
     runtime->setGpuRenderer(std::move(renderer));
 
     std::optional<Sound> sound(std::in_place, settings.volume);
@@ -516,6 +520,7 @@ int run(Arguments& a, const Game& game) {
             if (settings.fullscreen != host.window_rect().fullscreen) host.toggle_fullscreen();
             if (settings.volume != before.volume) sound->set_volume(settings.volume);
             if (settings.scale != before.scale) gpu->SetScale(settings.scale);
+            if (settings.fps != before.fps) gpu->SetFrameRate(settings.fps);
             if (settings.texture_filter != before.texture_filter) gpu->SetTextureFilter(settings.texture_filter);
             for (std::size_t i = 0; i < settings.options.size(); ++i) {
                 if (settings.options[i].value != before.options[i].value) settings.options[i].changed(settings.options[i].value);

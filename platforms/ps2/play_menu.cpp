@@ -9,7 +9,7 @@ namespace {
 
 using Kind = overlay::MenuItem::Kind;
 
-enum Id { kScale = 100, kTextureFilter, kFullscreen, kWidescreen, kVolume, kOptions = 120 };
+enum Id { kScale = 100, kFps, kTextureFilter, kFullscreen, kWidescreen, kVolume, kOptions = 120 };
 
 // host::kKeyActions under the console's names, by position.
 constexpr std::string_view kLabels[] = {"Cross", "Circle", "Square", "Triangle", "L1", "R1", "Start", "Select", "D-pad Up", "D-pad Down", "D-pad Left",
@@ -72,12 +72,15 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     Item scale = item(Kind::Choice, kScale, "Internal resolution", settings_.scale - 1);
     for (int n = 1; n <= kMaxScale; ++n) scale.options.push_back(std::to_string(n) + "x");
     scale.detail = "Lower it if the game runs slowly.";
+    Item fps = item(Kind::Choice, kFps, "Frame rate", settings_.fps / kFpsStep - 1);
+    for (int n = kFpsStep; n <= kMaxFps; n += kFpsStep) fps.options.push_back(std::to_string(n) + " fps");
+    fps.detail = "Frames above 30 fps are interpolated.";
     Item filter = item(Kind::Choice, kTextureFilter, "Texture filtering", settings_.texture_filter);
     filter.options = {"Auto", "Linear", "Nearest"};
     filter.detail = "Controls how the game's textures are filtered.";
     Item fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0);
     fullscreen.detail = "F11 also switches it.";
-    std::vector<Item> video{scale, filter, fullscreen};
+    std::vector<Item> video{scale, fps, filter, fullscreen};
     if (widescreen_) {
         video.push_back(item(Kind::Toggle, kWidescreen, "Widescreen", settings_.widescreen ? 1 : 0));
         video.back().detail = "Fills wide windows and screens with a wider view.";
@@ -99,6 +102,7 @@ void PlayMenu::changed(int id, int value) {
     switch (id) {
     case kVolume: settings_.volume = std::clamp(value, 0, 100); break;
     case kScale: settings_.scale = std::clamp(value + 1, 1, kMaxScale); break;
+    case kFps: settings_.fps = std::clamp((value + 1) * kFpsStep, kFpsStep, kMaxFps); break;
     case kTextureFilter: settings_.texture_filter = std::clamp(value, 0, 2); break;
     case kWidescreen: settings_.widescreen = value != 0; break;
     case kFullscreen: settings_.fullscreen = value != 0; break;

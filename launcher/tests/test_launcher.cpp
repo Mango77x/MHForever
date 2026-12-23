@@ -1697,14 +1697,15 @@ int main(int argc, char **argv) {
         const auto first = l.plan_launch("mhdos");
         CHECK(first.error.empty());
         CHECK(value(first, "--scale") == "4" && fs::path(value(first, "--saves")) == data / "saves" / "SLPM-66280");
-        CHECK(has(first, "--widescreen")); // on from the start, unlike the PSP games'
+        CHECK(has(first, "--widescreen") && value(first, "--fps") == "60"); // from the start, unlike the PSP games
         CHECK(!has(first, "--psp-controls") && !has(first, "--analog-camera") && !has(first, "--volume") && !has(first, "--exe"));
         // What the game's own menu changed.
-        std::ofstream(l.controls_file()) << "volume=60\noption.scale=6\noption.textureFilter=nearest\noption.pspControls=true\n"
+        std::ofstream(l.controls_file()) << "volume=60\noption.scale=6\noption.fps=120\noption.textureFilter=nearest\noption.pspControls=true\n"
                                          << "option.widescreen=false\noption.analogCamera=true\noption.analogCameraTurnSpeed=150\n";
         l.import_game_controls();
         const auto changed = l.plan_launch("mhdos");
         CHECK(value(changed, "--scale") == "6" && value(changed, "--volume") == "60" && value(changed, "--texture-filter") == "nearest");
+        CHECK(value(changed, "--fps") == "120");
         CHECK(has(changed, "--psp-controls") && has(changed, "--analog-camera") && !has(changed, "--widescreen"));
         CHECK(value(changed, "--analog-camera-turn-speed") == "150" && !has(changed, "--analog-camera-tilt-speed"));
         bool listed = false;

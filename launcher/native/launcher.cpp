@@ -358,11 +358,14 @@ bool is_launcher_setting(const std::string &key) {
            key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "friendRelays";
 }
 
-// What a copy's settings start as: what the launcher.json "settings" hold. A PlayStation 2 game starts with its wide view.
+// What a copy's settings start as: what the launcher.json "settings" hold. A PlayStation 2 game starts with its wide
+// view and at 60 fps: its own 30 are plain to see when the village's camera slides past everything.
 Json starting_settings(const Json &data, const std::string &disc_id) {
     Json s = data["settings"];
     for (const auto &entry : catalog()) {
-        if (is_ps2(entry) && entry.disc_id == disc_id) s["widescreen"] = true;
+        if (!is_ps2(entry) || entry.disc_id != disc_id) continue;
+        s["widescreen"] = true;
+        if (s["fps"].as_number() < 60) s["fps"] = 60;
     }
     return s;
 }
@@ -1812,7 +1815,7 @@ void Launcher::import_game_controls() {
                 // the launcher's own names. Only these settings; apply_settings checks each value.
                 static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
                                                                     "damageSize", "damageDuration", "damageSpread",
-                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale",
+                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
@@ -3170,6 +3173,10 @@ void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     if (const std::string filter = s["textureFilter"].as_string(); filter == "linear" || filter == "nearest") {
         plan.args.push_back("--texture-filter");
         plan.args.push_back(filter);
+    }
+    if (s["fps"].as_number() > 30) {
+        plan.args.push_back("--fps");
+        plan.args.push_back(num("fps"));
     }
     if (s["widescreen"].as_bool()) plan.args.push_back("--widescreen");
     if (s["volume"].is_number() && s["volume"].as_number() < 100) {
