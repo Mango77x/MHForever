@@ -26,7 +26,7 @@ public:
     ~Frontend();
 
     // The GPU renderer open() uses with `gpu`: "gl" (OpenGL, the default) or "vulkan" (opt-in and experimental until it matches
-    // OpenGL, issue #216; so far it shows the software renderer's picture). Before open(). False for any other name. Vulkan
+    // OpenGL, issue #216; the GE's core drawing, see vk_backend.hpp). Before open(). False for any other name. Vulkan
     // falls back to OpenGL where it cannot start, also in a build without it.
     bool set_renderer(const std::string &name);
 
@@ -136,6 +136,7 @@ public:
             const auto i = static_cast<std::size_t>(index);
             return i < choices.size() ? choices[i].value : value;
         }
+        bool opengl_only = false;         // only the OpenGL renderer draws it: shown as unavailable with Vulkan's
     };
     void add_game_option(GameOption option);
     // The Gathering Hall's chat over the ad hoc server (docs/08-multiplayer.md): the T key, or the Online tab, writes a

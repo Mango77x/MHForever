@@ -158,8 +158,8 @@ struct Frontend::Impl {
     bool gpu{};
     bool vulkan{}; // the GPU renderer is Vulkan's (set_renderer), not OpenGL's
 #if defined(MHF_HAS_VULKAN)
-    // Vulkan's device and window (issue #216): for now they show the software renderer's picture; with MHF_VK_DRAW=1
-    // the Vulkan renderer, which is being built in steps, draws into them on the GE thread instead.
+    // Vulkan's device and window (issue #216): the Vulkan renderer draws into them on the GE thread, or, where it cannot
+    // start, the software renderer's picture is shown through them from here.
     std::unique_ptr<vk::Context> vk_context;
     std::unique_ptr<vk::Presenter> vk_presenter;
     bool vk_failed_logged{};
@@ -1085,6 +1085,8 @@ enum MenuId {
     kHalls, kRoomCode, kJoinRoom, kServer, kFriendsMore, kSongsOn, kPackMipmaps, kAnisotropy, kShadow, kShadowStrength, kShadowWholeMap, kShadowQuality, kWidescreen,
     kMeasureFramePacing, kCopyFramePacing, kCopyFramePacingCsv, kTouchEdit, kChatWrite, kFpsCounter
 };
+// The detail of a row for what only the OpenGL renderer does so far (issue #216).
+constexpr const char *kNotYetWithVulkan = "Not yet with the Vulkan renderer (experimental).";
 constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
 
@@ -1380,6 +1382,10 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         if (!shown) continue;
         overlay::MenuItem row = menu_item(!o.choices.empty() ? Kind::Choice : o.slider ? Kind::Slider : Kind::Toggle, kGameOptionBase + static_cast<int>(i), o.label, o.value);
         row.detail = o.detail;
+        if (o.opengl_only && impl.gpu_state == 1 && impl.vulkan) {
+            row.enabled = false;
+            row.detail = kNotYetWithVulkan;
+        }
         if (!o.choices.empty()) {
             row.value = o.choice_index();
             for (const auto &choice : o.choices) row.options.push_back(choice.label);
@@ -1390,10 +1396,16 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         }
         game.items.push_back(row);
     }
+    // Only the OpenGL renderer finds the quest HUD, which the songs are shown over (set_song_panel).
+    const bool songs_shown = !(impl.gpu_state == 1 && impl.vulkan);
     if (impl.song_spot && impl.songs_offered) { // the songs can be shown: the player turns them on and off here
         game.items.push_back(menu_item(Kind::Heading, 0, "Hunting horn songs"));
         overlay::MenuItem on = menu_item(Kind::Toggle, kSongsOn, "Show hunting horn songs", impl.songs_on ? 1 : 0);
         on.detail = "Shows the horn's songs, the song being played and active effects during quests.";
+        if (!songs_shown) {
+            on.enabled = false;
+            on.detail = kNotYetWithVulkan;
+        }
         game.items.push_back(on);
     }
     if (impl.song_spot && impl.songs_on) { // the hunting horn's songs are on (the launcher's setting, or the switch above)
@@ -1403,11 +1415,12 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
         overlay::MenuItem place = menu_item(Kind::Choice, kSongPlace, "Position", own ? -1 : static_cast<int>(impl.song_spot->place));
         for (const std::string_view label : overlay::kSongPlaceLabels) place.options.emplace_back(label);
         place.detail = own ? "Custom position." : "Position of the song list during quests.";
+        place.enabled = songs_shown;
         game.items.push_back(place);
         overlay::MenuItem move = menu_item(Kind::Button, kSongMove, "Move them anywhere");
         move.detail = impl.songs_seen ? "Drag with the mouse, or use the arrow keys or the D-pad."
                                       : "Available after a quest with a hunting horn.";
-        move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1; // only the OpenGL renderer shows them
+        move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1 && songs_shown;
         game.items.push_back(move);
     }
 
@@ -1508,6 +1521,16 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
             csv.detail = copied && impl.capture_copied_csv ? impl.capture_copy_note
                                                            : "Includes interpolation decisions, swap rates and host timings.";
             video.items.push_back(std::move(csv));
+        }
+    }
+    if (impl.gpu_state == 1 && impl.vulkan) {
+        // What only the OpenGL renderer does so far is shown as unavailable, never drawn wrong (issue #216).
+        static constexpr int kOpenGlOnly[] = {kFps, kSmaa, kWidescreen, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
+                                              kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize, kMeasureFramePacing};
+        for (overlay::MenuItem &item : video.items) {
+            if (std::find(std::begin(kOpenGlOnly), std::end(kOpenGlOnly), item.id) == std::end(kOpenGlOnly)) continue;
+            item.enabled = false;
+            item.detail = kNotYetWithVulkan;
         }
     }
     overlay::MenuTab controls{"Controls", {menu_item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
@@ -2532,22 +2555,17 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
         impl->live.builtin_textures_folder.assign(folder.begin(), folder.end());
     }
 #if defined(MHF_HAS_VULKAN)
-    // Until the Vulkan renderer draws all of the GE's core (issue #216), it is used only when asked for, by tests and
-    // for development: MHF_VK_DRAW=1.
-    const char *vk_draw = std::getenv("MHF_VK_DRAW");
-    if (impl->gpu && impl->open && impl->vulkan && vk_draw != nullptr && vk_draw[0] == '1') {
+    if (impl->gpu && impl->open && impl->vulkan) {
         set_gpu_backend_factory(rt, [impl, runtime]() -> std::unique_ptr<gpu::Backend> {
             auto backend = make_vulkan_backend(*impl->vk_context, impl->vk_presenter.get(), impl->render_scale, runtime->memory(),
-                                               impl->texture_filter, &impl->live);
+                                               impl->texture_filter, &impl->overlay, &impl->live);
             if (!backend) std::fprintf(stderr, "[frontend] the Vulkan renderer could not start: using the software renderer\n");
             impl->gpu_state = backend ? 1 : 2;
             return backend;
         });
     } else
 #endif
-    if (impl->gpu && impl->open && impl->vulkan) {
-        impl->gpu_state = 2; // the software renderer draws, Vulkan shows its picture (issue #216: the GE's drawing follows)
-    } else if (impl->gpu && impl->open) {
+    if (impl->gpu && impl->open) {
         set_gpu_backend_factory(rt, [impl, runtime]() -> std::unique_ptr<gpu::Backend> {
             impl->live.font_folder = runtime->options().font_directory;
             auto backend = make_gl_backend(static_cast<SDL_Window *>(impl->host.window_handle()), impl->render_scale,
@@ -2583,7 +2601,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                                                  static_cast<std::uint32_t>(pixel_h),
                                              std::memory_order_relaxed);
 #endif
-                // The Vulkan renderer (MHF_VK_DRAW=1, issue #216) does not stretch it yet.
+                // The Vulkan renderer (issue #216) does not stretch it yet.
                 if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && !impl->vulkan && pixel_w > 0 &&
                     pixel_h > 0) {
                     const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);

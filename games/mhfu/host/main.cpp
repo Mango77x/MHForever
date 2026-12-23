@@ -2109,7 +2109,10 @@ int main(int argc, char **argv) {
             // The sharpness gauge (sharpness.hpp), read with them; the Game tab turns it on and off.
             g_sharpness_gauge = sharpness_gauge;
             if (g_damage.mapped()) {
-                for (auto &option : g_damage.options()) frontend.add_game_option(std::move(option));
+                for (auto &option : g_damage.options()) {
+                    option.opengl_only = true; // shown over the quest HUD, which only the OpenGL renderer finds
+                    frontend.add_game_option(std::move(option));
+                }
             }
             extra = [&frontend, rt = &runtime, songs = mhf::mhfu::HornSongs{}, read_at = std::uint64_t{0},
                      previous = std::move(extra)]() mutable {
@@ -2133,7 +2136,7 @@ int main(int argc, char **argv) {
                     [&load_gathering_icons](int v) {
                         if (v != 0) load_gathering_icons();
                         g_gathering.indicators = g_gathering.automatic_tools = v != 0;
-                    }});
+                    }, {}, true}); // its signs are shown over the quest HUD, which only the OpenGL renderer finds
             }
             if (region::mh_gathering_probe && region::mh_gathering_interact && region::mh_pad_pressed) {
                 frontend.add_game_option({"holdToGather", "Hold to gather",
@@ -2152,7 +2155,8 @@ int main(int argc, char **argv) {
             if (mhf::mhfu::SharpnessGaugeReader::mapped()) {
                 frontend.add_game_option({"sharpnessGauge", "Sharpness gauge",
                                           "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
-                                          g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; }});
+                                          g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; },
+                                          {}, true}); // drawn by the OpenGL renderer (LiveSettings::sharpness_left)
             }
             if (mhf::mhfu::weapon_tree_mapped()) {
                 mhf::mhfu::attach_weapon_tree(runtime, options.memstick_root / "MHForever" / "weapon-tree",

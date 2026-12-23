@@ -152,9 +152,9 @@ using Clock = std::chrono::steady_clock;
 class VulkanBackend final : public gpu::Backend {
 public:
     VulkanBackend(vk::Context &context, vk::Presenter *presenter, int scale, psprecomp::GuestMemory &memory,
-                  TextureFilter filter, LiveSettings *live)
+                  TextureFilter filter, OverlayImage *overlay, LiveSettings *live)
         : c_(&context), presenter_(presenter), api_(c_->api), dev_(c_->device), memory_(memory),
-          scale_(std::clamp(scale, 1, 10)), live_(live != nullptr ? live : &own_live_) {
+          scale_(std::clamp(scale, 1, 10)), overlay_(overlay), live_(live != nullptr ? live : &own_live_) {
         if (live == nullptr) own_live_.texture_filter.store(filter);
     }
     ~VulkanBackend() override;
@@ -192,11 +192,20 @@ public:
         push(bl, nullptr);
     }
 
-    // The GE has made the copy in guest memory; copying between render targets and RAM comes in a later step.
-    void block_transfer(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
-                        std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {}
+    void block_transfer(std::uint32_t src, std::uint32_t src_stride, std::uint32_t sx, std::uint32_t sy, std::uint32_t dst,
+                        std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy, std::uint32_t width,
+                        std::uint32_t height, std::uint32_t bpp) override;
     void flush() override;
     void present(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format) override;
+
+    // While the menu is up it is drawn again every refresh, even when the game shows nothing new (as with OpenGL).
+    [[nodiscard]] std::optional<Clock::time_point> next_wakeup() const override {
+        if (overlay_ == nullptr || failed_) return std::nullopt;
+        std::lock_guard lock(overlay_->mutex);
+        if (overlay_->continuous) return last_show_ + std::chrono::milliseconds(16);
+        return std::nullopt;
+    }
+    void tick() override;
 
 private:
     // ---- memory
@@ -241,9 +250,10 @@ private:
         std::uint32_t address{}, stride{}, width{}, height{}, format{};
         Image color, depth;
         VkFramebuffer framebuffer{};
-        std::uint64_t last_draw{}, last_use{};
+        std::uint64_t last_draw{}, last_use{}, copied{};
         bool cannot_grow{}; // it could not be made taller: drawn into at the height it has
         [[nodiscard]] std::uint32_t bytes_per_pixel() const { return format == 3 ? 4u : 2u; }
+        [[nodiscard]] std::uint32_t end() const { return address + stride * height * bytes_per_pixel(); }
     };
     struct CachedTexture {
         Image image;
@@ -289,13 +299,19 @@ private:
     Target &target_for(std::uint32_t address, std::uint32_t stride, std::uint32_t format, std::uint32_t needed_height);
     bool allocate_target(Target &rt, std::uint32_t height);
     void destroy_target(Target &rt);
+    Target *find_target(std::uint32_t vram_offset, bool drawn_only);
     VkImageView texture_for(const gpu::Ge &ge, float uv_xform[4]);
+    const Image *copy_of(Target &rt);
 
     void prepare(const gpu::Ge &ge);
     void apply_state(const gpu::Ge &ge);
     void push(const gpu::Vertex &v, const gpu::Vertex *color_from);
     void draw_batch();
 
+    void upload_rect(Target &rt, std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h);
+    void copy_to_ram(Target &from, std::uint32_t src, std::uint32_t sx, std::uint32_t sy, std::uint32_t dst,
+                     std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy, std::uint32_t width, std::uint32_t height);
+    void copy_shown_to_vram(Target *shown);
     void show(const Image *picture, float uv_max_x, float uv_max_y);
     void dump(const Image &picture, std::uint32_t w, std::uint32_t h);
     void read_back();
@@ -308,6 +324,7 @@ private:
     VkDevice dev_;
     psprecomp::GuestMemory &memory_;
     int scale_;
+    OverlayImage *overlay_;
     LiveSettings own_live_;
     LiveSettings *live_;
 
@@ -335,7 +352,22 @@ private:
     std::unordered_map<std::uint64_t, CachedTexture> textures_;
     static constexpr std::size_t kPalettesKept = 16;
     std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> palettes_; // keep_palette: a texture's keys, one a palette
-    Image fallback_texture_, display_image_;
+    Image fallback_texture_, copy_image_, upload_image_, display_image_, overlay_image_, readback_image_;
+    Buffer readback_buffer_;
+    struct PendingReadback {
+        bool active{};
+        std::uint64_t serial{};
+        std::uint32_t address{}, stride{}, format{}, width{}, height{};
+    } pending_readback_;
+    std::uint64_t overlay_generation_{~0ull};
+    bool overlay_visible_{};
+    Clock::time_point overlay_shown_at_{};
+    Clock::time_point last_show_{};
+    // The last picture shown, for tick: a render target (by its address) or display_image_.
+    struct {
+        bool target{};
+        std::uint32_t address{};
+    } last_picture_;
 
     // the batch being gathered
     std::vector<GpuVertex> batch_;
@@ -537,11 +569,16 @@ bool VulkanBackend::init() {
     }
     if (!create_pipelines()) return false;
     if (!begin_frame()) return false;
-    // A white texel for draws whose texture cannot be had.
+    // A white texel for draws whose texture cannot be had, and the screen copy's images.
     const VkImageUsageFlags sampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (!create_image(1, 1, kColorFormat, sampled, VK_IMAGE_ASPECT_COLOR_BIT, fallback_texture_)) return false;
+    if (!create_image(1, 1, kColorFormat, sampled, VK_IMAGE_ASPECT_COLOR_BIT, fallback_texture_) ||
+        !create_image(480, 272, kColorFormat, sampled, VK_IMAGE_ASPECT_COLOR_BIT, readback_image_) ||
+        !create_buffer(480u * 272u * 4u, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, readback_buffer_)) {
+        return false;
+    }
     Frame &f = frames_[static_cast<std::size_t>(current_frame_)];
     initialize_layout(f.main, fallback_texture_.image, VK_IMAGE_ASPECT_COLOR_BIT);
+    initialize_layout(f.main, readback_image_.image, VK_IMAGE_ASPECT_COLOR_BIT);
     VkClearColorValue white{{1.0f, 1.0f, 1.0f, 1.0f}};
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     api_.vkCmdClearColorImage(f.main, fallback_texture_.image, VK_IMAGE_LAYOUT_GENERAL, &white, 1, &range);
@@ -572,7 +609,10 @@ VulkanBackend::~VulkanBackend() {
         if (f.acquired != VK_NULL_HANDLE) api_.vkDestroySemaphore(dev_, f.acquired, nullptr);
     }
     for (auto &[key, t] : textures_) destroy_image(t.image);
-    for (Image *i : {&fallback_texture_, &display_image_}) destroy_image(*i);
+    for (Image *i : {&fallback_texture_, &copy_image_, &upload_image_, &display_image_, &overlay_image_, &readback_image_}) {
+        destroy_image(*i);
+    }
+    destroy_buffer(readback_buffer_);
     for (auto &[key, p] : pipelines_) api_.vkDestroyPipeline(dev_, p, nullptr);
     for (VkSampler s : samplers_) {
         if (s != VK_NULL_HANDLE) api_.vkDestroySampler(dev_, s, nullptr);
@@ -1047,6 +1087,39 @@ VulkanBackend::Target &VulkanBackend::target_for(std::uint32_t address, std::uin
     return it->second;
 }
 
+VulkanBackend::Target *VulkanBackend::find_target(std::uint32_t vram_offset, bool drawn_only) {
+    Target *best = nullptr;
+    for (auto &[address, rt] : targets_) {
+        if (vram_offset >= rt.address && vram_offset < rt.end() && (!drawn_only || rt.last_draw != 0)) {
+            if (best == nullptr || rt.last_draw > best->last_draw) best = &rt;
+        }
+    }
+    return best;
+}
+
+// A copy of a whole target (for a draw that samples the target it draws into, or a copy within one target).
+const VulkanBackend::Image *VulkanBackend::copy_of(Target &rt) {
+    draw_batch();
+    end_pass();
+    if (copy_image_.width != rt.color.width || copy_image_.height != rt.color.height) {
+        discard_image(copy_image_);
+        if (!create_image(rt.color.width, rt.color.height, kColorFormat,
+                          VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                          VK_IMAGE_ASPECT_COLOR_BIT, copy_image_)) {
+            return nullptr;
+        }
+        initialize_layout(frames_[static_cast<std::size_t>(current_frame_)].main, copy_image_.image, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    VkImageCopy copy{};
+    copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.dstSubresource = copy.srcSubresource;
+    copy.extent = {rt.color.width, rt.color.height, 1};
+    api_.vkCmdCopyImage(cmd, rt.color.image, VK_IMAGE_LAYOUT_GENERAL, copy_image_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    barrier(cmd);
+    return &copy_image_;
+}
+
 // ---------------------------------------------------------------- textures
 
 VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
@@ -1058,6 +1131,23 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     uv_xform[2] = 0.0f;
     uv_xform[3] = 0.0f;
     const bool indexed = info.format >= 4 && info.format <= 7;
+    // A texture inside a framebuffer the GE has drawn: sample the render target itself.
+    if ((info.address & 0x0F000000u) == 0x04000000u && !indexed) {
+        if (Target *rt = find_target(info.address & 0x001FFFFFu, true)) {
+            const std::uint32_t offset_pixels = ((info.address & 0x001FFFFFu) - rt->address) / rt->bytes_per_pixel();
+            const float ox = static_cast<float>(offset_pixels % rt->stride), oy = static_cast<float>(offset_pixels / rt->stride);
+            uv_xform[0] = tex_width_ / static_cast<float>(rt->width);
+            uv_xform[1] = tex_height_ / static_cast<float>(rt->height);
+            uv_xform[2] = ox / static_cast<float>(rt->width);
+            uv_xform[3] = oy / static_cast<float>(rt->height);
+            if (rt != current_) {
+                if (open_target_ == rt) end_pass();
+                return rt->color.view;
+            }
+            const Image *copy = copy_of(*rt); // reading the target being drawn: sample a copy
+            return copy != nullptr ? copy->view : fallback_texture_.view;
+        }
+    }
     // Decoded textures, cached by parameters and checked against their content once per frame.
     std::uint64_t key = info.address;
     key = key * 1315423911u ^ (static_cast<std::uint64_t>(info.format) << 40u) ^ (static_cast<std::uint64_t>(info.width) << 20u) ^
@@ -1341,6 +1431,162 @@ void VulkanBackend::read_back() {
     }
 }
 
+// ---------------------------------------------------------------- transfers
+
+void VulkanBackend::upload_rect(Target &rt, std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h) {
+    w = std::min(w, rt.width > x ? rt.width - x : 0u);
+    h = std::min(h, rt.height > y ? rt.height - y : 0u);
+    if (w == 0 || h == 0) return;
+    const std::uint32_t bpp = rt.bytes_per_pixel();
+    const Slice staging = allocate(static_cast<VkDeviceSize>(w) * h * 4u, 16);
+    if (staging.data == nullptr) return;
+    auto *pixels = reinterpret_cast<std::uint32_t *>(staging.data);
+    for (std::uint32_t row = 0; row < h; ++row) {
+        const std::uint32_t address = 0x04000000u + rt.address + ((y + row) * rt.stride + x) * bpp;
+        const std::uint8_t *p = memory_.raw_pointer(address, w * bpp);
+        for (std::uint32_t col = 0; col < w; ++col) {
+            pixels[static_cast<std::size_t>(row) * w + col] = p != nullptr ? framebuffer_pixel(p + col * bpp, rt.format) : 0u;
+        }
+    }
+    end_pass();
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    if (upload_image_.width < w || upload_image_.height < h) {
+        discard_image(upload_image_);
+        if (!create_image(std::max(w, 512u), std::max(h, 512u), kColorFormat,
+                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+                          upload_image_)) {
+            return;
+        }
+        initialize_layout(cmd, upload_image_.image, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+    VkBufferImageCopy copy{};
+    copy.bufferOffset = staging.offset;
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageExtent = {w, h, 1};
+    api_.vkCmdCopyBufferToImage(cmd, staging.buffer, upload_image_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    barrier(cmd);
+    const std::int32_t s = scale_;
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.dstSubresource = blit.srcSubresource;
+    blit.srcOffsets[1] = {static_cast<std::int32_t>(w), static_cast<std::int32_t>(h), 1};
+    blit.dstOffsets[0] = {static_cast<std::int32_t>(x) * s, static_cast<std::int32_t>(y) * s, 0};
+    blit.dstOffsets[1] = {static_cast<std::int32_t>(x + w) * s, static_cast<std::int32_t>(y + h) * s, 1};
+    api_.vkCmdBlitImage(cmd, upload_image_.image, VK_IMAGE_LAYOUT_GENERAL, rt.color.image, VK_IMAGE_LAYOUT_GENERAL, 1, &blit,
+                        VK_FILTER_NEAREST);
+    barrier(cmd);
+}
+
+// A rectangle of a render target written into guest RAM at the PSP's resolution, in the target's format: each PSP pixel is
+// the average of the scale x scale pixels drawn for it. Waits for the GPU.
+void VulkanBackend::copy_to_ram(Target &from, std::uint32_t src, std::uint32_t sx, std::uint32_t sy, std::uint32_t dst,
+                                std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy, std::uint32_t width,
+                                std::uint32_t height) {
+    const std::uint32_t bpp = from.bytes_per_pixel();
+    const std::uint32_t src_offset = ((src & 0x001FFFFFu) - from.address) / bpp;
+    const std::uint32_t fx = src_offset % from.stride + sx, fy = src_offset / from.stride + sy;
+    if (fx >= from.width || fy >= from.height) return;
+    width = std::min(width, from.width - fx);
+    height = std::min(height, from.height - fy);
+    const std::uint32_t s = static_cast<std::uint32_t>(scale_);
+    const std::uint32_t w = width * s, h = height * s;
+    const Slice out = allocate(static_cast<VkDeviceSize>(w) * h * 4u, 16);
+    if (out.data == nullptr) return;
+    end_pass();
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    VkBufferImageCopy copy{};
+    copy.bufferOffset = out.offset;
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageOffset = {static_cast<std::int32_t>(fx * s), static_cast<std::int32_t>(fy * s), 0};
+    copy.imageExtent = {w, h, 1};
+    api_.vkCmdCopyImageToBuffer(cmd, from.color.image, VK_IMAGE_LAYOUT_GENERAL, out.buffer, 1, &copy);
+    barrier(cmd);
+    have_state_ = false;
+    if (!submit(true)) return;
+    const std::uint8_t *rgba = out.data; // its frame is done, and its arena is not reused before the ring comes round
+    const std::uint32_t samples = s * s;
+    for (std::uint32_t y = 0; y < height; ++y) {
+        std::uint8_t *row = memory_.raw_pointer(dst + ((dy + y) * dst_stride + dx) * bpp, width * bpp);
+        if (row == nullptr) continue;
+        for (std::uint32_t x = 0; x < width; ++x) {
+            std::uint32_t sum[4]{};
+            for (std::uint32_t j = 0; j < s; ++j) {
+                const std::uint8_t *p = rgba + ((static_cast<std::size_t>(y) * s + j) * w + static_cast<std::size_t>(x) * s) * 4u;
+                for (std::uint32_t i = 0; i < s; ++i, p += 4) {
+                    for (int ch = 0; ch < 4; ++ch) sum[ch] += p[ch];
+                }
+            }
+            const std::uint8_t pixel[4] = {static_cast<std::uint8_t>(sum[0] / samples), static_cast<std::uint8_t>(sum[1] / samples),
+                                           static_cast<std::uint8_t>(sum[2] / samples), static_cast<std::uint8_t>(sum[3] / samples)};
+            pack_pixel(pixel, from.format, row + x * bpp);
+        }
+    }
+}
+
+void VulkanBackend::block_transfer(std::uint32_t src, std::uint32_t, std::uint32_t sx, std::uint32_t sy, std::uint32_t dst,
+                                   std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy, std::uint32_t width,
+                                   std::uint32_t height, std::uint32_t bpp) {
+    if (failed_) return;
+    draw_batch();
+    have_state_ = false;
+    const bool src_vram = (src & 0x0F000000u) == 0x04000000u, dst_vram = (dst & 0x0F000000u) == 0x04000000u;
+    Target *from = src_vram ? find_target(src & 0x001FFFFFu, true) : nullptr;
+    if (!dst_vram) {
+        // Into RAM: the GE already copied the bytes, but out of a framebuffer it has drawn they are stale, since the
+        // picture only lives in the render target (the quest-end screen keeps a copy of the last hunting picture so).
+        if (from != nullptr && from->bytes_per_pixel() == bpp) copy_to_ram(*from, src, sx, sy, dst, dst_stride, dx, dy, width, height);
+        return;
+    }
+    // A framebuffer already there keeps its format (565, 5551 or 4444 all copy 2 bytes a pixel): target_for would
+    // otherwise make it again as 5551 and lose what was drawn in it.
+    std::uint32_t format = bpp == 4 ? 3u : 1u;
+    if (const auto there = targets_.find(dst & 0x001FFFF0u); there != targets_.end() && there->second.bytes_per_pixel() == bpp) {
+        format = there->second.format;
+    }
+    if (from != nullptr && from->bytes_per_pixel() == bpp) {
+        // Framebuffer to framebuffer (or to a texture area): copy on the GPU at full resolution.
+        const std::uint32_t src_offset = ((src & 0x001FFFFFu) - from->address) / bpp;
+        const std::uint32_t fx = src_offset % from->stride + sx, fy = src_offset / from->stride + sy;
+        const std::uint32_t from_address = from->address;
+        Target &to = target_for(dst & 0x001FFFF0u, dst_stride, format, dy + height);
+        if (failed_ || to.color.image == VK_NULL_HANDLE) return; // it could not be made
+        from = find_target(from_address, true); // target_for may have made room by dropping targets
+        if (from == nullptr) return;
+        to.last_draw = frame_;
+        end_pass();
+        VkImage source = from->color.image;
+        if (from == &to) {
+            const Image *copy = copy_of(*from); // overlapping copies are undefined: copy the source out first
+            if (copy == nullptr) return;
+            source = copy->image;
+        }
+        const std::int32_t s = scale_;
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        blit.dstSubresource = blit.srcSubresource;
+        const auto clamp_x = [](std::uint32_t v, const Target &t) { return static_cast<std::int32_t>(std::min(v, t.width)); };
+        const auto clamp_y = [](std::uint32_t v, const Target &t) { return static_cast<std::int32_t>(std::min(v, t.height)); };
+        blit.srcOffsets[0] = {clamp_x(fx, *from) * s, clamp_y(fy, *from) * s, 0};
+        blit.srcOffsets[1] = {clamp_x(fx + width, *from) * s, clamp_y(fy + height, *from) * s, 1};
+        blit.dstOffsets[0] = {clamp_x(dx, to) * s, clamp_y(dy, to) * s, 0};
+        blit.dstOffsets[1] = {clamp_x(dx + width, to) * s, clamp_y(dy + height, to) * s, 1};
+        if (blit.srcOffsets[0].x == blit.srcOffsets[1].x || blit.srcOffsets[0].y == blit.srcOffsets[1].y ||
+            blit.dstOffsets[0].x == blit.dstOffsets[1].x || blit.dstOffsets[0].y == blit.dstOffsets[1].y) {
+            return;
+        }
+        VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+        api_.vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_GENERAL, to.color.image, VK_IMAGE_LAYOUT_GENERAL, 1, &blit,
+                            VK_FILTER_NEAREST);
+        barrier(cmd);
+        return;
+    }
+    // CPU-made pixels copied into a framebuffer the GE draws to: bring them into the render target.
+    if (Target *to = find_target(dst & 0x001FFFFFu, true)) {
+        const std::uint32_t offset = ((dst & 0x001FFFFFu) - to->address) / to->bytes_per_pixel();
+        upload_rect(*to, offset % to->stride + dx, offset / to->stride + dy, width, height);
+    }
+}
+
 // ---------------------------------------------------------------- presentation
 
 void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format) {
@@ -1362,7 +1608,9 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
     const auto it = targets_.find(offset);
     // A target the GE drew since the last flip (or the one before) shows what the game rendered; otherwise the CPU
     // made this screen (movies, loading screens), so show guest memory.
+    last_picture_ = {false, offset};
     if (it != targets_.end() && it->second.last_draw + 1 >= frame_) {
+        last_picture_.target = true;
         drawn = &it->second;
         picture = &drawn->color;
         uv_max[0] = 480.0f / static_cast<float>(drawn->width);
@@ -1402,8 +1650,58 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
         dump(*picture, static_cast<std::uint32_t>(std::lround(uv_max[0] * static_cast<float>(picture->width))),
              static_cast<std::uint32_t>(std::lround(uv_max[1] * static_cast<float>(picture->height))));
     }
+    copy_shown_to_vram(drawn);
     show(picture, uv_max[0], uv_max[1]);
     finish_flip();
+}
+
+// Some games read the picture on screen with the CPU (Freedom Unite's quest rewards use the last hunting picture). The
+// picture shown is copied back into its framebuffer at 480x272, read once the GPU is done with it, so drawing never
+// waits; each framebuffer every fourth flip at most (as the OpenGL renderer does).
+void VulkanBackend::copy_shown_to_vram(Target *shown) {
+    constexpr std::uint32_t kWidth = 480, kHeight = 272;
+    if (pending_readback_.active) {
+        bool done = false;
+        for (const Frame &f : frames_) {
+            if (f.serial == pending_readback_.serial) done = !f.submitted || api_.vkGetFenceStatus(dev_, f.fence) == VK_SUCCESS;
+        }
+        if (serial_ > pending_readback_.serial + kFrames) done = true; // its frame has been reused: long done
+        if (!done) return;
+        const PendingReadback p = pending_readback_;
+        pending_readback_.active = false;
+        const std::uint8_t *rgba = readback_buffer_.mapped;
+        const std::uint32_t bpp = p.format == 3 ? 4u : 2u;
+        for (std::uint32_t y = 0; y < p.height; ++y) {
+            std::uint8_t *row = memory_.raw_pointer(0x04000000u + p.address + y * p.stride * bpp, p.width * bpp);
+            if (row == nullptr) continue;
+            const std::uint8_t *line = rgba + static_cast<std::size_t>(y) * p.width * 4u;
+            if (p.format == 3) {
+                std::memcpy(row, line, p.width * 4u);
+                continue;
+            }
+            for (std::uint32_t x = 0; x < p.width; ++x) pack_pixel(line + x * 4u, p.format, row + x * bpp);
+        }
+    }
+    if (shown == nullptr || (shown->copied != 0 && frame_ + 1 - shown->copied < 4)) return;
+    shown->copied = frame_ + 1;
+    const std::uint32_t width = std::min(kWidth, shown->width), height = std::min(kHeight, shown->height);
+    const std::int32_t s = scale_;
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.dstSubresource = blit.srcSubresource;
+    blit.srcOffsets[1] = {static_cast<std::int32_t>(width) * s, static_cast<std::int32_t>(height) * s, 1};
+    blit.dstOffsets[1] = {static_cast<std::int32_t>(width), static_cast<std::int32_t>(height), 1};
+    api_.vkCmdBlitImage(cmd, shown->color.image, VK_IMAGE_LAYOUT_GENERAL, readback_image_.image, VK_IMAGE_LAYOUT_GENERAL, 1,
+                        &blit, VK_FILTER_LINEAR);
+    barrier(cmd);
+    VkBufferImageCopy copy{};
+    copy.bufferRowLength = width;
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageExtent = {width, height, 1};
+    api_.vkCmdCopyImageToBuffer(cmd, readback_image_.image, VK_IMAGE_LAYOUT_GENERAL, readback_buffer_.buffer, 1, &copy);
+    barrier(cmd);
+    pending_readback_ = {true, serial_ + 1, shown->address, shown->stride, shown->format, width, height};
 }
 
 // Debugging: MHF_VK_DUMP=<folder> writes every MHF_VK_DUMP_EVERY-th picture shown (default 60) as vk_<n>.ppm, at the
@@ -1441,22 +1739,88 @@ void VulkanBackend::dump(const Image &picture, std::uint32_t w, std::uint32_t h)
     }
 }
 
-// Puts a picture in the window (vk::Presenter): letterboxed to the PSP's 480:272.
+// Puts a picture in the window (vk::Presenter): letterboxed to the PSP's 480:272, with the overlay (system dialogs, the
+// menu) on top.
+// Called by the GE worker while the menu is up and no picture came (next_wakeup): the last picture again, with the menu
+// over it.
+void VulkanBackend::tick() {
+    if (failed_) return;
+    draw_batch();
+    end_pass();
+    have_state_ = false;
+    const Image *picture = nullptr;
+    float uv_max[2] = {1, 1};
+    if (last_picture_.target) {
+        if (const auto it = targets_.find(last_picture_.address); it != targets_.end() && it->second.color.image != VK_NULL_HANDLE) {
+            picture = &it->second.color;
+            uv_max[0] = 480.0f / static_cast<float>(it->second.width);
+            uv_max[1] = 272.0f / static_cast<float>(it->second.height);
+        }
+    } else if (display_image_.image != VK_NULL_HANDLE) {
+        picture = &display_image_;
+    }
+    show(picture, uv_max[0], uv_max[1]);
+}
+
 void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
     ++shown_;
+    last_show_ = Clock::now();
     Frame &f = frames_[static_cast<std::size_t>(current_frame_)];
     std::uint32_t index = 0;
     if (presenter_ == nullptr || !presenter_->acquire(f.acquired, index)) {
         submit(false); // off screen, or the window is minimized, say: draw on, show nothing
         return;
     }
-    vk::Presenter::Layer layers[1];
+    // Overlay: uploaded when it changed.
+    if (overlay_ != nullptr) {
+        std::lock_guard lock(overlay_->mutex);
+        if (overlay_->generation != overlay_generation_) {
+            overlay_generation_ = overlay_->generation;
+            if (overlay_->visible && !overlay_visible_) overlay_shown_at_ = Clock::now();
+            overlay_visible_ = overlay_->visible && overlay_->width > 0;
+            if (overlay_visible_) {
+                const std::uint32_t w = static_cast<std::uint32_t>(overlay_->width), h = static_cast<std::uint32_t>(overlay_->height);
+                const Slice staging = allocate(static_cast<VkDeviceSize>(w) * h * 4u, 16);
+                if (overlay_image_.width != w || overlay_image_.height != h) {
+                    discard_image(overlay_image_);
+                    if (create_image(w, h, kColorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                     VK_IMAGE_ASPECT_COLOR_BIT, overlay_image_)) {
+                        initialize_layout(f.main, overlay_image_.image, VK_IMAGE_ASPECT_COLOR_BIT);
+                    }
+                }
+                if (staging.data != nullptr && overlay_image_.image != VK_NULL_HANDLE) {
+                    std::memcpy(staging.data, overlay_->pixels.data(), static_cast<std::size_t>(w) * h * 4u);
+                    barrier(f.main);
+                    VkBufferImageCopy copy{};
+                    copy.bufferOffset = staging.offset;
+                    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                    copy.imageExtent = {w, h, 1};
+                    api_.vkCmdCopyBufferToImage(f.main, staging.buffer, overlay_image_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+                    barrier(f.main);
+                } else {
+                    overlay_visible_ = false;
+                }
+            }
+        }
+    }
+    vk::Presenter::Layer layers[2];
     std::size_t count = 0;
     if (picture != nullptr) {
         vk::Presenter::Layer &layer = layers[count++];
         layer.set = descriptor_for(picture->view, samplers_[1 | 2 | 4]);
         layer.uv_max[0] = uv_max_x;
         layer.uv_max[1] = uv_max_y;
+    }
+    if (overlay_visible_) {
+        vk::Presenter::Layer &layer = layers[count++];
+        layer.set = descriptor_for(overlay_image_.view, samplers_[1 | 2 | 4]);
+        {
+            std::lock_guard lock(overlay_->mutex);
+            if (overlay_->aspect > 0.0f) layer.aspect = overlay_->aspect;
+        }
+        const float t = std::chrono::duration<float>(Clock::now() - overlay_shown_at_).count() / 0.15f;
+        const float a = std::clamp(t, 0.0f, 1.0f);
+        layer.alpha = a * (2.0f - a); // ease out
     }
     presenter_->record(f.main, index, layers, count);
     submit(false, true, index);
@@ -1496,8 +1860,8 @@ void VulkanBackend::apply_live_scale() {
 
 std::unique_ptr<gpu::Backend> make_vulkan_backend(vk::Context &context, vk::Presenter *presenter, int scale,
                                                   psprecomp::GuestMemory &memory, TextureFilter texture_filter,
-                                                  LiveSettings *live) {
-    auto backend = std::make_unique<VulkanBackend>(context, presenter, scale, memory, texture_filter, live);
+                                                  OverlayImage *overlay, LiveSettings *live) {
+    auto backend = std::make_unique<VulkanBackend>(context, presenter, scale, memory, texture_filter, overlay, live);
     if (!backend->init()) {
         std::fprintf(stderr, "[vulkan] the renderer could not start\n");
         return nullptr;

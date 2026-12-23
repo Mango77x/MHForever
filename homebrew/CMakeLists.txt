@@ -52,11 +52,15 @@ if(TARGET mhf_psp_frontend)
     add_test(NAME homebrew_getest_opengl COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window)
     set_tests_properties(homebrew_getest_opengl PROPERTIES PASS_REGULAR_EXPRESSION "getest: [0-9]+ passed, 0 failed"
                          TIMEOUT 60 LABELS opengl ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_GL_READBACK=1")
+    # Without the read back: the pixels checked come from the copy of the picture shown and from block transfers.
+    add_test(NAME homebrew_getest_opengl_screen COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window)
+    set_tests_properties(homebrew_getest_opengl_screen PROPERTIES PASS_REGULAR_EXPRESSION "getest: [0-9]+ passed, 0 failed"
+                         TIMEOUT 60 LABELS opengl ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
 endif()
 
-# The Vulkan renderer (issue #216; lavapipe in CI): the GE test with its pictures shown through Vulkan (skipped where
-# there is no Vulkan), and three times where Vulkan cannot start, which must fall back to OpenGL: without a loader and
-# with a loader that finds no driver (SDL makes no window for Vulkan), and with no such device (the window made for
+# The Vulkan renderer (issue #216; lavapipe in CI): the GE test through it, its targets read back into VRAM (skipped
+# where there is no Vulkan), and three times where Vulkan cannot start, which must fall back to OpenGL: without a loader
+# and with a loader that finds no driver (SDL makes no window for Vulkan), and with no such device (the window made for
 # Vulkan is made again for OpenGL).
 if(TARGET mhf_psp_frontend AND TARGET mhf_vulkan_headers)
     set(work ${CMAKE_CURRENT_BINARY_DIR}/getest_psp)
@@ -64,16 +68,15 @@ if(TARGET mhf_psp_frontend AND TARGET mhf_vulkan_headers)
              COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
     set_tests_properties(homebrew_getest_vulkan PROPERTIES PASS_REGULAR_EXPRESSION "getest: [0-9]+ passed, 0 failed"
                          SKIP_REGULAR_EXPRESSION "no Vulkan: using OpenGL" FAIL_REGULAR_EXPRESSION "Vulkan device was lost"
-                         TIMEOUT 60 LABELS vulkan ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
-    # The Vulkan renderer itself, while it is built in steps (MHF_VK_DRAW=1), its targets read back into VRAM: the checks
-    # of what it draws so far pass, and those of what the next steps bring must fail, until they come.
-    add_test(NAME homebrew_getest_vulkan_draw
-             COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
-    set_tests_properties(homebrew_getest_vulkan_draw PROPERTIES
-                         PASS_REGULAR_EXPRESSION "FAIL block transfer .*getest: 32 passed, 1 failed"
-                         SKIP_REGULAR_EXPRESSION "no Vulkan: using OpenGL" FAIL_REGULAR_EXPRESSION "Vulkan device was lost"
                          TIMEOUT 60 LABELS vulkan
-                         ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_VK_DRAW=1;MHF_VK_READBACK=1;ASAN_OPTIONS=detect_leaks=0")
+                         ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;MHF_VK_READBACK=1;ASAN_OPTIONS=detect_leaks=0")
+    # Without the read back, as a game runs: the pixels checked come from the copy of the picture shown and from block
+    # transfers out of the render targets.
+    add_test(NAME homebrew_getest_vulkan_screen
+             COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
+    set_tests_properties(homebrew_getest_vulkan_screen PROPERTIES PASS_REGULAR_EXPRESSION "getest: [0-9]+ passed, 0 failed"
+                         SKIP_REGULAR_EXPRESSION "no Vulkan: using OpenGL" FAIL_REGULAR_EXPRESSION "Vulkan device was lost"
+                         TIMEOUT 60 LABELS vulkan ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
     add_test(NAME homebrew_getest_vulkan_fallback
              COMMAND hb_getest ${work}/getest.elf --memstick ${work}/memstick --window --renderer vulkan)
     set_tests_properties(homebrew_getest_vulkan_fallback PROPERTIES
