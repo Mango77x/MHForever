@@ -273,9 +273,19 @@ HttpResponse send(const std::string &user_agent, const HttpRequest &request) {
     int status = 0;
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
     }
+#if defined(__APPLE__)
+    // macOS has no sigtimedwait: take the pending SIGPIPE, if any, with sigwait (it does not block then).
+    sigset_t pending;
+    sigemptyset(&pending);
+    if (sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE)) {
+        int signal = 0;
+        sigwait(&block, &signal);
+    }
+#else
     timespec zero{};
     while (sigtimedwait(&block, nullptr, &zero) > 0) {
     } // a SIGPIPE that came meanwhile
+#endif
     pthread_sigmask(SIG_SETMASK, &old, nullptr);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return out;
     const std::size_t nl = body.rfind('\n');
