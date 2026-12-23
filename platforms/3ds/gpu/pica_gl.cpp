@@ -421,8 +421,10 @@ struct PicaGl::Impl {
             gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         } else {
             gx.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
-            if (levels > 1) gx.GenerateMipmap(GL_TEXTURE_2D);
+            // The limit first: mipmaps are only made up to it, and the title's own texture, shown until now, left its
+            // number of levels there. A larger picture then lacks its smallest ones, and OpenGL draws it black.
             gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels > 1 ? 1000 : 0);
+            if (levels > 1) gx.GenerateMipmap(GL_TEXTURE_2D);
         }
         ++stats.replaced;
         replaced_bytes -= t.replaced_bytes;
