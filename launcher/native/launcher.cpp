@@ -3205,6 +3205,10 @@ void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
     plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    if (const std::string actions = actions_option(entry.game, s["actions"]); !actions.empty()) {
+        plan.args.push_back("--actions");
+        plan.args.push_back(actions);
+    }
     plan.args.push_back("--controls-file");
     plan.args.push_back(platform::to_utf8(controls_file()));
     std::error_code ec;
@@ -3254,6 +3258,10 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
     plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    if (const std::string actions = actions_option(entry.game, s["actions"]); !actions.empty()) {
+        plan.args.push_back("--actions");
+        plan.args.push_back(actions);
+    }
     // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
     plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
     plan.args.push_back(platform::to_utf8(controls_file()));

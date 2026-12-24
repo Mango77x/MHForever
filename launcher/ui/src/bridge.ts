@@ -490,7 +490,7 @@ function simulated(): Native {
     { id, tab, group, label, when, weapon, simple: simple ? simple.split('+') : [], command, base, preset }));
   const state: State = {
     version: '0.20.1-dev',
-    platform: 'browser',
+    platform: new URLSearchParams(location.search).get('platform') ?? 'browser', // ?platform=android shows the page as the phone has it
     pseudonym: 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],

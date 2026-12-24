@@ -17,7 +17,10 @@ export const modes: { id: Mode; label: string }[] = [
   { id: 'toggle', label: 'on and off' },
 ];
 
-export const isPad = (b: Binding) => b.inputs.every((i) => i.startsWith('pad.'));
+export type Device = 'keys' | 'pad' | 'touch';
+// A button on the touch screen is an input of its own, named after the action it was put there for.
+export const deviceOf = (b: Binding): Device => b.inputs.every((i) => i.startsWith('pad.')) ? 'pad' : b.inputs[0].startsWith('touch.') ? 'touch' : 'keys';
+export const touchButton = (action: GameAction): Binding => ({ inputs: [`touch.${action.id}`], mode: '' });
 
 export function parse(text: string): Binding[] {
   return text.split('|').filter(Boolean).map((part) => {
@@ -51,6 +54,11 @@ export function clash(actions: GameAction[], map: ActionMap, action: GameAction,
 }
 
 // What the simple buttons give an action, for the page to show: the key and the controller button that already do it.
+// The buttons a PSP does not have are where they are for good, whatever the player bound.
+const fixed: Record<string, [string, string]> = {
+  l2: ['KeyZ', 'left_trigger'], r2: ['KeyC', 'right_trigger'], l3: ['KeyF', 'left_stick'], r3: ['KeyT', 'right_stick'],
+  kick: ['KeyF', 'left_stick'], target: ['KeyT', 'right_stick'],
+};
 export function simpleBinding(action: GameAction, simple: Record<string, string>, device: 'keys' | 'pad'): string[] | null {
   if (action.command === 'chat') return device === 'keys' ? ['KeyT'] : null;
   if (!action.simple.length) return null;
@@ -59,6 +67,10 @@ export function simpleBinding(action: GameAction, simple: Record<string, string>
     if (device === 'pad' && button.startsWith('stick_')) {
       if (!simple.stick) return null;
       inputs.push(`${simple.stick}.${button}`);
+      continue;
+    }
+    if (button in fixed) {
+      inputs.push(device === 'pad' ? `pad.${fixed[button][1]}` : fixed[button][0]);
       continue;
     }
     const value = simple[button];
@@ -100,12 +112,12 @@ export function layoutOf(actions: GameAction[], map: ActionMap): Layout {
 }
 
 // What the "Keyboard and mouse" layout changes: the keys of every action, and the camera under the mouse. The controller's
-// own bindings stay.
+// and the touch screen's stay.
 export function keyboardLayout(actions: GameAction[], map: ActionMap): Partial<Settings> {
   const next = presetMap(actions);
   for (const action of actions) {
-    const pad = parse(map[action.id] ?? '').filter(isPad);
-    if (pad.length > 0) next[action.id] = [next[action.id], format(pad)].filter(Boolean).join('|');
+    const kept = parse(map[action.id] ?? '').filter((b) => deviceOf(b) !== 'keys');
+    if (kept.length > 0) next[action.id] = [next[action.id], format(kept)].filter(Boolean).join('|');
   }
   return { actions: next, analogCamera: true, mouseCamera: true };
 }

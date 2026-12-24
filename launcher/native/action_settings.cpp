@@ -2,9 +2,11 @@
 
 #include "host/game_actions.hpp"
 #include "host/padmap.hpp"
+#include "host/touch_buttons.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <span>
 #include <vector>
 
 namespace mhf::launcher {
@@ -12,20 +14,35 @@ namespace {
 
 constexpr std::size_t kMostBindings = 8, kMostInputs = 4;
 
-// The buttons that do an action, by their names in the simple bindings (keymap.hpp). The bits are the PSP's (sceCtrl), the
-// pad of every game with actions so far.
-Json::Array simple_buttons(const host::ActionInfo &a) {
-    struct Name {
-        std::uint32_t bit;
-        const char *name;
-    };
-    static constexpr Name kNames[] = {{0x100, "left_shoulder"}, {0x200, "right_shoulder"}, {0x1000, "north"}, {0x2000, "east"},
+struct ButtonName {
+    std::uint32_t bit;
+    const char *name;
+};
+
+// Each console's buttons as its actions have them (game_actions.cpp), by their names in the simple bindings (keymap.hpp),
+// where the player holds L and R before the others. The page knows the rest of the names too, and that nothing in those
+// bindings gives them.
+constexpr ButtonName kPspButtons[] = {{0x100, "left_shoulder"}, {0x200, "right_shoulder"}, {0x1000, "north"}, {0x2000, "east"},
                                       {0x4000, "south"}, {0x8000, "west"}, {0x1, "select"}, {0x8, "start"},
                                       {0x10, "up"}, {0x40, "down"}, {0x80, "left"}, {0x20, "right"}};
+// The right stick, which attacks, is in the high half (games/mhdos/host/controls.hpp).
+constexpr ButtonName kPs2Buttons[] = {{0x400, "left_shoulder"}, {0x800, "right_shoulder"}, {0x100, "l2"}, {0x200, "r2"},
+                                      {0x1000, "north"}, {0x2000, "east"}, {0x4000, "south"}, {0x8000, "west"}, {0x1, "select"},
+                                      {0x8, "start"}, {0x2, "l3"}, {0x4, "r3"}, {0x10, "up"}, {0x40, "down"}, {0x80, "left"},
+                                      {0x20, "right"}, {0x100000, "right_up"}, {0x400000, "right_down"},
+                                      {0x800000, "right_left"}, {0x200000, "right_right"}, {0x40000, "r3"}};
+constexpr ButtonName k3dsButtons[] = {{0x200, "left_shoulder"}, {0x100, "right_shoulder"}, {0x400, "north"}, {0x1, "east"},
+                                      {0x2, "south"}, {0x800, "west"}, {0x4, "select"}, {0x8, "start"}, {0x40, "up"},
+                                      {0x80, "down"}, {0x20, "left"}, {0x10, "right"}, {0x10000, "kick"}, {0x20000, "target"}};
+
+Json::Array simple_buttons(std::string_view game, const host::ActionInfo &a) {
+    const std::span<const ButtonName> names = game == "mhdos" ? std::span<const ButtonName>(kPs2Buttons)
+                                            : game == "mh4u"  ? std::span<const ButtonName>(k3dsButtons)
+                                                              : std::span<const ButtonName>(kPspButtons);
     Json::Array out;
     if (a.stick_y != 0) out.emplace_back(a.stick_y < 0 ? "stick_up" : "stick_down");
     if (a.stick_x != 0) out.emplace_back(a.stick_x < 0 ? "stick_left" : "stick_right");
-    for (const Name &n : kNames) {
+    for (const ButtonName &n : names) {
         if (((a.with | a.buttons) & n.bit) != 0) out.emplace_back(n.name);
     }
     return out;
@@ -34,6 +51,9 @@ Json::Array simple_buttons(const host::ActionInfo &a) {
 bool input_exists(const std::string &input) {
     if (input.starts_with("pad.")) {
         return std::ranges::find(host::kPadSources, std::string_view(input).substr(4)) != host::kPadSources.end();
+    }
+    if (input.starts_with(host::TouchButtons::kPrefix)) { // a button on the touch screen, by its action's name
+        return input.size() <= 48 && std::ranges::all_of(input, [](unsigned char c) { return std::isalnum(c) != 0 || c == '_' || c == '.'; });
     }
     if (input == "Escape" || input == "F11") return false; // the in-game menu's and fullscreen's
     return !input.empty() && input.size() <= 24 && std::ranges::all_of(input, [](unsigned char c) { return std::isalnum(c) != 0; });
@@ -51,7 +71,7 @@ Json game_actions_json(std::string_view game) {
         one["label"] = std::string(a.label);
         one["when"] = static_cast<double>(a.when);
         one["weapon"] = static_cast<double>(a.weapon);
-        one["simple"] = Json(simple_buttons(a));
+        one["simple"] = Json(simple_buttons(game, a));
         one["command"] = std::string(a.command);
         one["base"] = std::string(a.base);
         one["preset"] = std::string(a.preset);

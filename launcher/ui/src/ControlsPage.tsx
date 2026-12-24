@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import {
-  bindingsOf, clash, copyWeapon, format, isPad, keyboardLayout, layoutOf, modes, sameInputs, setBindings, simpleBinding, taken,
-  type ActionMap, type Binding,
+  bindingsOf, clash, copyWeapon, deviceOf, format, keyboardLayout, layoutOf, modes, sameInputs, setBindings, simpleBinding, taken, touchButton,
+  type ActionMap, type Binding, type Device,
 } from './actions';
 import { regionTag, selectedGame, type GameAction, type Settings, type State } from './bridge';
 import { gameName } from './format';
@@ -21,8 +21,13 @@ const padButtons: Record<string, string> = {
   south: 'Cross', east: 'Circle', west: 'Square', north: 'Triangle', left_shoulder: 'L', right_shoulder: 'R', start: 'Start', select: 'Select',
   up: 'D-pad up', down: 'D-pad down', left: 'D-pad left', right: 'D-pad right',
   stick_up: 'Stick up', stick_down: 'Stick down', stick_left: 'Stick left', stick_right: 'Stick right',
+  right_up: 'Right stick up', right_down: 'Right stick down', right_left: 'Right stick left', right_right: 'Right stick right',
+  l2: 'L2', r2: 'R2', l3: 'L3', r3: 'R3', kick: 'Kick panel', target: 'Target panel',
 };
-type Device = 'keys' | 'pad';
+const padButtonsPs2: Record<string, string> = { left_shoulder: 'L1', right_shoulder: 'R1' };
+const padButtons3ds: Record<string, string> = {
+  south: 'B', east: 'A', west: 'Y', north: 'X', stick_up: 'Circle Pad up', stick_down: 'Circle Pad down', stick_left: 'Circle Pad left', stick_right: 'Circle Pad right',
+};
 
 const arrows: Record<string, string> = { stick_up: '↑', stick_down: '↓', stick_left: '←', stick_right: '→' };
 function inputLabel(input: string): string {
@@ -119,6 +124,9 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
   const android = state.platform === 'android';
   const actions = state.actions ?? [];
   const map: ActionMap = s.actions ?? {};
+  const names = { ...padButtons, ...(game?.platform === '3ds' ? padButtons3ds : game?.platform === 'ps2' ? padButtonsPs2 : {}) };
+  const [phone, setPhone] = useState<'touch' | 'pad'>('touch'); // Android: what the page is about
+  const devices: Device[] = android ? [phone] : ['keys', 'pad'];
   const tabs = ['buttons', ...Object.keys(tabNames).filter((t) => actions.some((a) => a.tab === t) || (t === 'camera' && camera))];
   const [tab, setTab] = useState(actions.length > 0 ? 'hunt' : 'buttons');
   const weapons = [...new Map(actions.filter((a) => a.weapon >= 0).map((a) => [a.weapon, a.group])).entries()];
@@ -151,9 +159,22 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
     setNote({ text, undo });
   };
 
+  // Android: whether the action has a button on the screen.
+  const onScreen = (action: GameAction) => {
+    const { list } = bindingsOf(action, map);
+    const on = list.some((b) => deviceOf(b) === 'touch');
+    return (
+      <div className="binds">
+        <button className={'tog' + (on ? ' on' : '')} role="switch" aria-checked={on} aria-label={`${action.label} on the screen`}
+          onClick={() => { put(action, on ? list.filter((b) => deviceOf(b) !== 'touch') : [...list, touchButton(action)]); setNote(null); }} />
+      </div>
+    );
+  };
+
   const chips = (action: GameAction, device: Device) => {
+    if (device === 'touch') return onScreen(action);
     const { list, inherited } = bindingsOf(action, map);
-    const mine = list.filter((b) => isPad(b) === (device === 'pad'));
+    const mine = list.filter((b) => deviceOf(b) === device);
     const simple = simpleBinding(action, device === 'pad' ? s.pad : s.keys, device);
     const simpleWorks = simple && !taken(actions, map, action, simple);
     const listening = listen?.id === action.id && listen.device === device;
@@ -191,7 +212,7 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
     let last = '';
     return (
       <div className={'arows' + (android ? ' one' : '')}>
-        <div className="arow head"><span>Action</span>{!android && <span>Keyboard and mouse</span>}<span>Controller</span></div>
+        <div className="arow head"><span>Action</span>{devices.map((d) => <span key={d}>{d === 'keys' ? 'Keyboard and mouse' : d === 'pad' ? 'Controller' : 'On the screen'}</span>)}</div>
         {list.map((action) => {
           const heading = search ? `${tabNames[action.tab]}${action.tab === 'weapon' ? ` · ${action.group}` : ''}` : action.group;
           const show = headings && heading !== last;
@@ -204,12 +225,11 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
                 <div className="aname">
                   <b>{action.label}</b>
                   <span>
-                    {action.simple.map((b) => padButtons[b] ?? b).join(' + ')}
+                    {!(game?.platform === 'ps2' && s.pspControls && action.tab === 'weapon') && action.simple.map((b) => names[b] ?? b).join(' + ')}
                     {own && <button className="link" onClick={() => { const next = { ...map }; delete next[action.id]; onChange({ actions: next }); setNote(null); }}>Same as All weapons</button>}
                   </span>
                 </div>
-                {!android && chips(action, 'keys')}
-                {chips(action, 'pad')}
+                {devices.map((d) => <div key={d}>{chips(action, d)}</div>)}
               </div>
             </div>
           );
@@ -228,6 +248,15 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
         <h2>Controls</h2>
         <p>{game ? `${gameName(game)} (${regionTag(game)})` : ''}</p>
       </motion.div>
+
+      {android && actions.length > 0 && (
+        <motion.div className="seg" role="radiogroup" aria-label="Controls of" style={{ '--n': 2 } as CSSProperties} {...rise(0.02)}>
+          <span className="pill" style={{ transform: `translateX(${phone === 'touch' ? 0 : 100}%)` }} />
+          {([['touch', 'Touch'], ['pad', 'Controller']] as const).map(([id, label]) => (
+            <button key={id} className={phone === id ? 'on' : ''} role="radio" aria-checked={phone === id} onClick={() => { setPhone(id); setListen(null); setNote(null); }}>{label}</button>
+          ))}
+        </motion.div>
+      )}
 
       {actions.length > 0 && (
         <motion.div className="ctop" {...rise(0.04)}>
@@ -252,7 +281,11 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
       {search ? (
         <motion.div className="glass clist" {...rise(0)}>{rows(actions.filter((a) => `${a.label} ${a.group}`.toLowerCase().includes(search)), true)}</motion.div>
       ) : tab === 'buttons' ? (
-        <motion.div className="glass section" {...rise(0.08)}>{buttons}</motion.div>
+        <motion.div className="glass section" {...rise(0.08)}>{android && phone === 'touch' && actions.length > 0 ? (
+          <div className="srow">
+            <div className="slabel"><b>The game's buttons</b><span className="prose">Move, resize, separate and lock them while you play: open the game's menu and choose Edit touch controls. The actions you put on the screen are moved there too.</span></div>
+          </div>
+        ) : buttons}</motion.div>
       ) : tab === 'weapon' ? (
         <motion.div className="cweapons" {...rise(0.08)}>
           <div className="wlist">
@@ -293,7 +326,7 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
 
       {actions.length > 0 && (tab !== 'buttons' || search) && (
         <p className={'cnote' + (note?.warn ? ' warn' : '')} aria-live="polite">
-          {note?.text ?? 'Dashed ones come from Buttons or All weapons. Click one of yours to change it to hold, double tap or on and off. Hold several and let go to bind them together.'}
+          {note?.text ?? (android && phone === 'touch' ? 'An action on the screen has a button of its own, there only while you can use it. Edit touch controls, in the game\'s menu, moves it.' : 'Dashed ones come from Buttons or All weapons. Click one of yours to change it to hold, double tap or on and off. Hold several and let go to bind them together.')}
           {note?.undo && <button className="link" onClick={() => { onChange(note.undo!); setNote(null); }}>Undo</button>}
           {note?.free && <button className="link" onClick={() => {
             const { action, binding } = note.free!;

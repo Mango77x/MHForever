@@ -339,13 +339,14 @@ the saved preferences on the next launch, including the style and sliders when t
     Esc cancels, and a source already in use is swapped. The Guide button is never offered (it opens the in-game menu).
   - Per-controller profiles, deadzones and sensitivity are pending (the mouse camera is done, 0.9.4); rumble optional (the
     PSP has none).
-- **Actions** (`core/host/actions.*`): in a game that lists what its hunter does (`core/host/game_actions.cpp`; Freedom
-  Unite so far), keys, mouse buttons, the wheel and controller buttons are bound to that instead of to a button: "Reload"
+- **Actions** (`core/host/actions.*`): in a game that lists what its hunter does (`core/host/game_actions.cpp`; every
+  game has its list), keys, mouse buttons, the wheel and controller buttons are bound to that instead of to a button: "Reload"
   of the Gunlance, "Gather", "Next item". The page has a tab for each part (Hunting, Weapons, Items, Camera, Village,
   Menus), and Weapons has a list of every weapon, whichever one is equipped.
   - Each action says when it exists (weapon away, weapon out, village, menus), for which weapon, and which buttons of the
     game's own pad do it. The game's module tells where the hunter is and what weapon they have at every poll
-    (`games/mhfu/host/action_state.*`). What comes out is always the pad's buttons, pressed like a player would, so the
+    (`action_state.*` in `games/mhfu/host`, `games/mhp3/host`, `games/mhdos/host` and `games/mh4u`; `games/shared/hunter_state.*`
+    for Freedom and Freedom 2), and `core/host/action_player.*` does the rest for the three consoles. What comes out is always the pad's buttons, pressed like a player would, so the
     game's rules decide what happens; nothing in the game is changed.
   - They sit on top of the Buttons tab. An input bound to an action that exists at that moment does that and nothing else
     until it is let go; every other input keeps its simple meaning, so with no binding nothing changes. The page shows the
@@ -356,6 +357,11 @@ the saved preferences on the next launch, including the style and sliders when t
   - `settings.actions` in `launcher.json` holds them by copy of the game (`{"gunlance.reload": "KeyG|ShiftLeft+KeyF@hold|pad.west"}`)
     and the launcher passes `--actions "gunlance.reload=KeyG|...,..."`. Actions the game does not have and inputs that do
     not exist are left out (`launcher/native/action_settings.*`).
+  - A move from behind the shield, or a change of item or ammunition, takes two steps on the pad: R or L first, and the
+    button once the game takes it (`with_ms`; the shield needs 0.45 s to be up and the item window 0.4 s to open).
+  - On Android the page is about one of two things, **Touch** or **Controller**. In Touch each action has a switch: on, it
+    gets a button of its own on the screen, with its name, there only while the action can be done (`19-android.md`). It is
+    an input like the others (`touch.gunlance.reload`), so a weapon's follow those of "All weapons" too.
   - The "Keyboard and mouse" layout fills in every action's `preset` and turns the mouse camera on; "Original" empties them.
 - The sections of the settings fold under their titles, with a line that says what they hold; the ones left open stay open
   the next time (`launcher/ui/src/Section.tsx`).

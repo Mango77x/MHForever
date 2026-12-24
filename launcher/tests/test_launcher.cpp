@@ -740,12 +740,14 @@ int main(int argc, char **argv) {
                 actions["hunt.run"] = "";
                 actions["hunt.fly"] = "KeyF";
                 actions["village.talk"] = "Escape";
+                actions["hunt.draw"] = "touch.hunt.draw|touch.a b"; // a button on the touch screen
                 Json partial;
                 partial["actions"] = actions;
                 l.set_settings(partial);
                 const Json saved = l.state()["settings"]["actions"];
                 CHECK(saved["hunt.gather"].as_string() == "KeyE|pad.west@hold");
                 CHECK(saved.has("hunt.run") && saved["hunt.run"].as_string().empty());
+                CHECK(saved["hunt.draw"].as_string() == "touch.hunt.draw");
                 CHECK(!saved.has("hunt.fly") && !saved.has("village.talk"));
                 CHECK(l.state()["actions"].as_array().size() > 50);
                 partial["actions"] = Json(Json::Object{});
@@ -1752,6 +1754,16 @@ int main(int argc, char **argv) {
         CHECK(value(changed, "--scale") == "6" && value(changed, "--volume") == "60" && value(changed, "--texture-filter") == "nearest");
         CHECK(value(changed, "--fps") == "120");
         CHECK(has(changed, "--psp-controls") && has(changed, "--analog-camera") && !has(changed, "--widescreen"));
+        // The advanced controls, by the PS2's buttons on the page.
+        CHECK(!has(changed, "--actions"));
+        Json partial;
+        partial["actions"]["gunlance.reload"] = "KeyG";
+        l.set_settings(partial);
+        CHECK(value(l.plan_launch("mhdos"), "--actions") == "gunlance.reload=KeyG");
+        for (const auto &a : l.state()["actions"].as_array()) {
+            if (a["id"].as_string() == "lance.guard") CHECK(a["simple"].as_array().size() == 1 && a["simple"].as_array()[0].as_string() == "right_shoulder");
+            if (a["id"].as_string() == "lance.middle") CHECK(a["simple"].as_array()[0].as_string() == "right_up");
+        }
         CHECK(value(changed, "--analog-camera-turn-speed") == "150" && !has(changed, "--analog-camera-tilt-speed"));
         bool listed = false;
         const Json state = l.state();
@@ -2040,7 +2052,12 @@ int main(int argc, char **argv) {
         CHECK(l.state()["settings"]["screenFilter"].as_string() == "smooth");
         // The kick notice, once shown, is not asked for again.
         CHECK(l.state()["settings"]["controlsHintSeen"].as_bool());
+        Json partial;
+        partial["actions"]["hunt.kick"] = "KeyV";
+        l.set_settings(partial);
         const auto again = l.plan_launch("mh4u").args;
+        const auto bound = std::find(again.begin(), again.end(), "--actions");
+        CHECK(bound != again.end() && *(bound + 1) == "hunt.kick=KeyV");
         CHECK(std::find(again.begin(), again.end(), "--controls-hint-seen") != again.end());
         CHECK(std::find(plan.args.begin(), plan.args.end(), "--controls-hint-seen") == plan.args.end());
         // The resolution back to automatic: the runtime works it out from the display.
