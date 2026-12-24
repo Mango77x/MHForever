@@ -3,6 +3,7 @@
 // and its wide view in widescreen.cpp; the recompiled code is
 // made on the developer's machine and never committed.
 
+#include "action_state.hpp"
 #include "controls.hpp"
 #include "player.hpp"
 #include "widescreen.hpp"
@@ -27,6 +28,9 @@ int main(int argc, char** argv) {
          true, 100, 50, 200, 10, "analogCamera", [](int v) { control_settings.tilt_speed = v; }},
     };
     game.widen = mhf::mhdos::set_wide;
+    game.actions = "mhdos";
+    game.action_state = mhf::mhdos::action_state;
+    game.hunter_buttons = [](std::uint16_t held) { control_settings.hunter_buttons = held; };
     game.prepare = [](PS2Runtime& runtime) {
         runtime.setSkippedIopModules({"usbd", "usbkb.irx"}); // the USB keyboard's drivers wait for hardware that is not there
         runtime.setMoviesSkipped(true);

@@ -24,7 +24,7 @@ else()
     target_compile_options(mhdos_generated PRIVATE -w -O2 -ffast-math -fno-finite-math-only -fno-strict-aliasing)
 endif()
 
-mhf_add_game_program(mhdos host/main.cpp host/controls.cpp host/online.cpp host/overrides.cpp host/widescreen.cpp)
+mhf_add_game_program(mhdos host/main.cpp host/action_state.cpp host/controls.cpp host/online.cpp host/overrides.cpp host/widescreen.cpp)
 set(MHF_MHDOS_PROGRAM_NAME "mhdos-jp" CACHE STRING "File name of the Dos program (one per release)")
 set_target_properties(mhdos PROPERTIES OUTPUT_NAME ${MHF_MHDOS_PROGRAM_NAME})
 target_link_libraries(mhdos PRIVATE mhdos_generated mhf_ps2)

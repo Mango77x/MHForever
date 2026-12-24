@@ -42,6 +42,9 @@ frame rate (60 unless the player chooses another), fullscreen, widescreen (on un
 
 All of them can be changed in the game's menu too, and the launcher keeps what was changed there.
 
+The advanced controls (`07-launcher-ux.md`) read what the hunter is doing in `games/mhdos/host/action_state.cpp`. Their
+attacks are the hunter's own right stick, so they are the same with the PSP controls and without them.
+
 The hooks behind them are in `games/mhdos/host/controls.cpp`. They are always installed and call the game's own functions
 when the settings are off.
 
