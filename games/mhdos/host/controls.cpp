@@ -19,6 +19,7 @@
 #include "game_overrides.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "runtime/ps2_pad.h"
 
 #include <algorithm>
 #include <array>
@@ -242,9 +243,20 @@ namespace
     }
 
     bool g_newFrame = false;
+    // The advanced controls' own chat and map buttons: L1 and L2 among the hunter's, which has no use for them.
+    uint16_t g_actionHeld = 0, g_actionPressed = 0;
     // Sword and Shield moves that need the shield lowered first: R1 is let go and the button tapped for a moment.
     int g_lowerShield = 0;
     uint16_t g_lowerFor = 0, g_lastButtons = 0;
+
+    // The hunter's copy of the right stick: one direction, or none.
+    void pushRightStick(uint8_t *rdram, uint16_t aim)
+    {
+        const uint16_t angle = aim == AimUp ? 0x3F49 : aim == AimDown ? 0xBF49 : aim == AimLeft ? 0x7F49 : 0;
+        write16(rdram, kSticks, static_cast<uint16_t>((read16(rdram, kSticks) & ~AimAll) | aim));
+        write16(rdram, kAimAngle, angle);
+        write16(rdram, kAimPush, aim ? 0x7F : 0);
+    }
 
     void translate(uint8_t *rdram, uint32_t hunter)
     {
@@ -304,34 +316,55 @@ namespace
                 g_lowerShield = 0;
         }
 
-        uint16_t aim = 0, angle = 0;
+        uint16_t aim = 0;
         switch (move)
         {
-        case Up: aim = AimUp; angle = 0x3F49; break;
-        case Down: aim = AimDown; angle = 0xBF49; break;
-        case Left: aim = AimLeft; angle = 0x7F49; break;
-        case Right: aim = AimRight; angle = 0; break;
+        case Up: aim = AimUp; break;
+        case Down: aim = AimDown; break;
+        case Left: aim = AimLeft; break;
+        case Right: aim = AimRight; break;
         case Click: out |= R3; break;
         case None: break;
         }
         write16(rdram, kButtons, out);
-        write16(rdram, kSticks, static_cast<uint16_t>((sticks & ~AimAll) | aim));
-        write16(rdram, kAimAngle, angle);
-        write16(rdram, kAimPush, aim ? 0x7F : 0);
+        pushRightStick(rdram, aim);
+    }
+
+    // The advanced controls' buttons, as if the hunter's copy of the pad had them: the game's own controls.
+    void press(uint8_t *rdram, uint16_t held)
+    {
+        using B = PSPadBackend;
+        constexpr struct { uint16_t button, word; } kWords[] = {
+            {B::Triangle, Triangle}, {B::Circle, Circle}, {B::Cross, Cross}, {B::Square, Square},
+            {B::R1, R1}, {B::L3, L3}, {B::R3, R3}, {B::Select, Select},
+        };
+        uint16_t out = read16(rdram, kButtons);
+        for (const auto &w : kWords)
+            if (held & w.button) out |= w.word;
+        write16(rdram, kButtons, out);
+        const uint16_t aim = held & B::Up ? AimUp : held & B::Down ? AimDown : held & B::Left ? AimLeft : held & B::Right ? AimRight : 0;
+        if (aim != 0)
+            pushRightStick(rdram, aim);
     }
 
     void readPads(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         g_newFrame = true;
+        const uint16_t held = control_settings.hunter_buttons;
+        g_actionPressed = held & ~g_actionHeld;
+        g_actionHeld = held;
         Hook<kReadPads>::original(rdram, ctx, runtime);
     }
 
     void hunterInput(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        if (control_settings.psp_controls && g_newFrame && getRegU32(ctx, 4) == 0u) // the first hunter is the one at this console
+        if (g_newFrame && getRegU32(ctx, 4) == 0u) // the first hunter is the one at this console
         {
             g_newFrame = false;
-            translate(rdram, kHunters);
+            if (control_settings.psp_controls)
+                translate(rdram, kHunters);
+            if (g_actionHeld != 0)
+                press(rdram, g_actionHeld);
         }
         Hook<kHunterInput>::original(rdram, ctx, runtime);
     }
@@ -340,20 +373,27 @@ namespace
     void chatKey(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t caller = getRegU32(ctx, 31);
-        if (control_settings.psp_controls && (caller == kQuestChat || caller == kVillageChat))
+        if (caller == kQuestChat || caller == kVillageChat)
         {
             const int reg = caller == kQuestChat ? 18 : 16;
-            const uint32_t pressed = getRegU32(ctx, reg) & ~static_cast<uint32_t>(Triangle);
-            SET_GPR_U32(ctx, reg, pressed | ((read16(rdram, kPadPressed) & R3) ? Triangle : 0u));
+            uint32_t pressed = getRegU32(ctx, reg);
+            if (control_settings.psp_controls)
+                pressed = (pressed & ~static_cast<uint32_t>(Triangle)) | ((read16(rdram, kPadPressed) & R3) ? Triangle : 0u);
+            if (g_actionPressed & PSPadBackend::L1)
+                pressed |= Triangle;
+            SET_GPR_U32(ctx, reg, pressed);
         }
         Hook<kChatKey>::original(rdram, ctx, runtime);
     }
 
     void mapButton(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        const uint32_t pressed = getRegU32(ctx, 4);
+        uint32_t pressed = getRegU32(ctx, 4);
         if (control_settings.psp_controls)
-            SET_GPR_U32(ctx, 4, (pressed & ~static_cast<uint32_t>(Select)) | ((pressed & L3) ? Select : 0u));
+            pressed = (pressed & ~static_cast<uint32_t>(Select)) | ((pressed & L3) ? Select : 0u);
+        if (g_actionPressed & PSPadBackend::L2)
+            pressed |= Select;
+        SET_GPR_U32(ctx, 4, pressed);
         Hook<kMapButton>::original(rdram, ctx, runtime);
     }
 

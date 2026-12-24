@@ -4,6 +4,9 @@
 // this is its window, controller, sound, in-game menu and RetroAchievements. A game's program gives its name and what
 // is its own (games/mhdos/host/main.cpp).
 
+#include "host/actions.hpp"
+
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -30,6 +33,12 @@ struct Game {
     std::function<void(PS2Runtime&)> prepare; // before the disc is loaded
     // Widescreen: shows the 3D this many times wider than 4:3 (1: as the console does). Without it the setting is not there.
     std::function<void(float)> widen;
+    // The advanced controls (host/actions.hpp): its name for the list of actions, what the hunter is doing (any time while
+    // the game runs), and what takes the buttons that are for the hunter alone: the high half of an action's `buttons`,
+    // where the D-pad stands for the right stick. Without them it has none.
+    std::string actions;
+    std::function<host::ActionState(PS2Runtime&)> action_state;
+    std::function<void(std::uint16_t)> hunter_buttons;
 };
 
 // The program's main(). `game` --iso <image> --saves <folder> [options], see player.cpp.

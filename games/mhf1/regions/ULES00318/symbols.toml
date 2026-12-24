@@ -12,3 +12,11 @@ mh_draw_wait        = 0x0884A1DC # (): returns once mh_draw_done is set
 
 [data]
 mh_draw_done        = 0x0897AFC5 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
+# What the advanced controls read (games/shared/hunter_state.cpp; found 2026-12-24 by matching Freedom 2's code).
+mh_game_sys             = 0x089247B0 # GameSys*: which player this machine plays, a menu being open
+mh_player_manager       = 0x098D5C44 # PlayerManager*: the Player* of each player slot
+mh_cockpit              = 0x0892477C # Cockpit*: the quest HUD and its menus
+mh_farm_control         = 0x099430B8 # u32 in lobby_task's data: the village's control state
+mh_blademaster_weapons  = 0x088FEF84 # 20 bytes per blademaster weapon id: model id u8 at +0x00
+mh_gun_weapons          = 0x089011D0 # 20 bytes per gunner weapon id: model id u8 at +0x00
+mh_weapon_model_classes = 0x0890AE5C # u8 per weapon model id: its weapon class

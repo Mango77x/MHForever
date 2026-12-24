@@ -189,7 +189,8 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "error: relocatable PRX modules are not supported yet; build a static ELF\n");
             return 1;
         }
-        psprecomp::GuestMemory memory;
+        // 64 MB: a PSP remaster's executable and overlays reach past the PSP's 32 MB (Portable 3rd HD Ver.).
+        psprecomp::GuestMemory memory(64u * 1024u * 1024u);
         elf.load_into(memory, 0u);
         const auto module = elf.find_module_info(memory, 0u);
         if (!module) {

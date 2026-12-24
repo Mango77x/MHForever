@@ -30,5 +30,13 @@ sha1 = "cc92a52fd80f12a74c32ece488c79334b11fd458"
 [dev_executable]
 size = 1890112
 sha1 = "988baded88caa3487797fdef0d71d2095de3ec52"
+elf_size = 1889772 # the program itself, without the signing trailer
+elf_sha1 = "de96bd007ef69b59af9188bee5e7de53987ea2b6"
 entry = 0x089094D4
 text_base = 0x08804000
+
+# The 298 code overlays in DATA.BIN: the files that hold them and the SHA-1 of their code, each one's header and text one
+# after another (docs/07-launcher-ux.md, "Checking a copy").
+[code_overlays]
+files = "43-56 5490-5756 6043-6059"
+sha1 = "868195ef66876a5b586341c32ee4415994e0a7f0"

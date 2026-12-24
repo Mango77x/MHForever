@@ -66,7 +66,8 @@ void usage() {
                  "ULES01213 (Europe), ULUS10391 (North America), ULJM05500 (Japan) or ULJM05500-FUC (FUComplete) for\n"
                  "Freedom Unite, or ULES00318 (Europe), ULUS10084 (North America), ULJM05066 (Japan) or ULES00318-FDX\n"
                  "(Freedom DX) for Freedom, or ULES00851 (Europe) or ULUS10266 (North America) for Freedom 2, or\n"
-                 "ULJM05800 (Japan) or ULJM05800-EN (English patch) for Portable 3rd, or SLPM-66280-EN (English patch) for Dos, picks another.\n");
+                 "ULJM05800 (Japan), ULJM05800-EN (English patch), NPJB40001 (HD Ver.) or NPJB40001-EN (HD Ver., English\n"
+                 "patch) for Portable 3rd, or SLPM-66280-EN (English patch) for Dos, picks another.\n");
 }
 
 bool contains(const char *const *list, std::size_t count, const std::string &name) {
@@ -109,6 +110,7 @@ int install(const std::vector<std::string> &args) {
     const std::string installed_disc = (*result.game)["discId"].as_string();
     std::printf("%s (%s) is ready. Image: %s\n", (*result.game)["title"].as_string().c_str(),
                 installed_disc.c_str(), (*result.game)["isoPath"].as_string().c_str());
+    if (const std::string notice = (*result.game)["notice"].as_string(); !notice.empty()) std::printf("Note: %s\n", notice.c_str());
     if (launcher.should_auto_fetch_art(installed_disc)) {
         const auto art = launcher.fetch_game_art(installed_disc, false);
         if (art.covers_updated > 0 || art.banners_updated > 0) {
@@ -156,6 +158,7 @@ bool choose_copy(Launcher &launcher, const std::string &disc_id) {
 }
 
 void print_copies(Launcher &launcher) {
+    launcher.recheck_copies();
     const Json state = launcher.state();
     const Json &games = state["games"];
     if (games.as_array().empty()) {
@@ -167,6 +170,7 @@ void print_copies(Launcher &launcher) {
         const bool chosen = g["discId"].as_string() == state["selectedDisc"].as_string();
         std::printf("%s %s  %s, %s\n    %s\n", chosen ? "*" : " ", g["discId"].as_string().c_str(), g["title"].as_string().c_str(),
                     g["region"].as_string().c_str(), g["isoPath"].as_string().c_str());
+        if (const std::string notice = g["notice"].as_string(); !notice.empty()) std::printf("    Note: %s\n", notice.c_str());
     }
     std::printf("\nSettings of the copy marked *:\n");
     for (const char *name : kNumberSettings) {

@@ -2,6 +2,8 @@
 
 #include "hle.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include "kernel.hpp"
 
@@ -140,18 +142,35 @@ void DisplayGetFramePerSec(Runtime &, Context &ctx) {
 void DisplayZero(Runtime &, Context &ctx) { ret(ctx, 0); }
 void DisplayIsForeground(Runtime &, Context &ctx) { ret(ctx, 1); }
 
-// SceCtrlData: u32 timestamp, u32 buttons, u8 lx, u8 ly, u8 reserved[6].
+// The buttons the game sees. With a second stick of its own (RuntimeOptions::second_stick) the host's right stick does
+// not press the d-pad too.
+std::uint32_t pad_buttons(Runtime &rt) {
+    const auto &c = video(rt).controller;
+    if (!rt.options().second_stick) return c.buttons;
+    return (c.buttons & ~(buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight)) | c.dpad_buttons;
+}
+
+// A direction of the second stick as the game reads it: 0 to 255, centred at 128.
+std::uint8_t stick_byte(float v) { return static_cast<std::uint8_t>(std::clamp(std::lround(128.0f + v * 127.5f), 0l, 255l)); }
+
+// SceCtrlData: u32 timestamp, u32 buttons, u8 lx, u8 ly, u8 reserved[6]. A PSP remaster on the PS3 finds the second
+// stick in the first two reserved bytes (x, y).
 void write_samples(Runtime &rt, std::uint32_t address, int count, bool negative) {
     const auto &c = video(rt).controller;
+    const std::uint32_t held = pad_buttons(rt);
     const auto stamp = static_cast<std::uint32_t>(rt.kernel().now_us());
     auto &mem = rt.memory();
     for (int i = 0; i < count; ++i) {
         const std::uint32_t at = address + static_cast<std::uint32_t>(i) * 16u;
         mem.store32(at, stamp);
-        mem.store32(at + 4, negative ? ~c.buttons : c.buttons);
+        mem.store32(at + 4, negative ? ~held : held);
         mem.store8(at + 8, c.lx);
         mem.store8(at + 9, c.ly);
         for (std::uint32_t r = 10; r < 16; ++r) mem.store8(at + r, 0);
+        if (rt.options().second_stick) {
+            mem.store8(at + 10, stick_byte(c.right_stick_x));
+            mem.store8(at + 11, stick_byte(c.right_stick_y));
+        }
     }
 }
 
@@ -210,7 +229,7 @@ void CtrlReadBufferNegative(Runtime &rt, Context &ctx) {
 // Latch: {u32 make, u32 break, u32 press, u32 release}. We report the current press state only.
 std::uint32_t g_previous_buttons = 0;
 void CtrlLatch(Runtime &rt, Context &ctx) {
-    const std::uint32_t now = video(rt).controller.buttons;
+    const std::uint32_t now = pad_buttons(rt);
     const std::uint32_t address = arg(ctx, 0);
     rt.memory().store32(address + 0, now & ~g_previous_buttons);
     rt.memory().store32(address + 4, g_previous_buttons & ~now);

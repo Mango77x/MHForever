@@ -12,6 +12,14 @@ mh_draw_wait        = 0x088496CC # (): returns once mh_draw_done is set
 
 [data]
 mh_draw_done        = 0x08979AB5 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
+# What the advanced controls read (games/shared/hunter_state.cpp; found 2026-12-24 by matching Freedom 2's code).
+mh_game_sys             = 0x089232A0 # GameSys*: which player this machine plays, a menu being open
+mh_player_manager       = 0x098D4644 # PlayerManager*: the Player* of each player slot
+mh_cockpit              = 0x0892326C # Cockpit*: the quest HUD and its menus
+mh_farm_control         = 0x099419B8 # u32 in lobby_task's data: the village's control state
+mh_blademaster_weapons  = 0x088FD918 # 20 bytes per blademaster weapon id: model id u8 at +0x00
+mh_gun_weapons          = 0x088FFB64 # 20 bytes per gunner weapon id: model id u8 at +0x00
+mh_weapon_model_classes = 0x089097F0 # u8 per weapon model id: its weapon class
 
 # Words Freedom DX rewrites at run time (docs/04-recompiler.md section 6, guarded words). At every start it reads its
 # options from FDXDAT/CONFIG.BIN and stores them into the code: the field of view (five instructions), the starting

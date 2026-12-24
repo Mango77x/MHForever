@@ -99,6 +99,8 @@ const namedKeys: Record<string, string> = {
   Mouse3: 'Middle Click',
   Mouse4: 'Mouse 4',
   Mouse5: 'Mouse 5',
+  WheelUp: 'Wheel ↑',
+  WheelDown: 'Wheel ↓',
 };
 
 // The name of a key as the player knows it: "K", "↑", "Left Shift", "Not set".

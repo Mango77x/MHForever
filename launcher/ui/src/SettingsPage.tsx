@@ -13,6 +13,8 @@ import { setNavigationPaused } from './gamepad';
 import { groupTitles3ds, keyGroups, keyLabel, labels3ds, labelsPs2, reservedKeys, reservedKeys3ds, type KeyAction } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 import { rise } from './rise';
+import { ControlsPage } from './ControlsPage';
+import { OpenAll, openSection as unfold, Section } from './Section';
 import { RaLogo, RetroAchievementsSection } from './RetroAchievements';
 
 // The languages every regional disc of the game offers. '' leaves the choice to the game's own language screen, which is
@@ -514,6 +516,7 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
   const onlineHeading = useRef<HTMLHeadingElement>(null);
   const achievementsHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    if (openSection) unfold(`app.${openSection}`);
     const heading = openSection === 'online' ? onlineHeading.current : openSection === 'achievements' ? achievementsHeading.current : null;
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: 'start' });
@@ -546,10 +549,10 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
       <motion.div className="page-title" {...rise(0)}>
         <h2>Settings</h2>
         <p>These apply to MHForever and to all your games. Each game has its own video, audio and controls under Game settings.</p>
+        <OpenAll />
       </motion.div>
 
-      <motion.div className="glass section" {...rise(0.18)}>
-        <h3>Profile</h3>
+      <Section id="app.profile" title="Profile" delay={0.18}>
         <div className="srow">
           <label htmlFor="pseudonym" className="slabel"><b>Name</b><span>Shown to friends and entered when the game asks for a name.</span></label>
           <input
@@ -570,13 +573,11 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
             <button className="copy" onClick={onCopyCode} aria-label="Copy friend code"><CopyIcon /> Copy</button>
           </div>
         </div>
-      </motion.div>
-      <motion.div className="glass section" {...rise(0.19)}>
-        <h3 ref={achievementsHeading} tabIndex={-1} className="ra-heading"><RaLogo size={17} />RetroAchievements</h3>
+      </Section>
+      <Section id="app.achievements" title={<span className="ra-heading"><RaLogo size={17} />RetroAchievements</span>} summary={state.retroAchievements?.signedIn ? state.retroAchievements.displayName || state.retroAchievements.user : 'Not signed in'} headingRef={achievementsHeading} delay={0.19}>
         <RetroAchievementsSection state={state} />
-      </motion.div>
-      <motion.div className="glass section" {...rise(0.2)}>
-        <h3 ref={onlineHeading} tabIndex={-1}>Online</h3>
+      </Section>
+      <Section id="app.online" title="Online" summary={s.adhocServer || 'Off'} headingRef={onlineHeading} delay={0.2}>
         <OnlineSettings server={s.adhocServer ?? ''} onChange={(adhocServer) => onChange({ adhocServer })} />
         <div className="srow">
           <div className="slabel"><b>Share my server and room with friends</b>
@@ -585,10 +586,9 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
           <Toggle label="Share my server and room with friends" on={s.shareFriendLocation ?? true}
             onToggle={() => onChange({ shareFriendLocation: !(s.shareFriendLocation ?? true) })} />
         </div>
-      </motion.div>
+      </Section>
 
-      <motion.div className="glass section" {...rise(0.1)}>
-        <h3>Storage</h3>
+      <Section id="app.storage" title="Storage" delay={0.1}>
         {!android && <div className="srow">
           <div className="slabel"><b>Keep a copy of my disc image</b><span>Stores a copy of the disc image in MHForever's folder when a game is added. Requires about 1 GB.</span></div>
           <Toggle on={s.copyImage} onToggle={() => onChange({ copyImage: !s.copyImage })} label="Keep a copy of my disc image" />
@@ -609,9 +609,8 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
             {state.savesFolderCustom && <button className="ghost mid" onClick={() => onSavesFolder(true)}>Use default</button>}
           </div>}
         </div>
-      </motion.div>
-      <motion.div className="glass section" {...rise(0.25)}>
-        <h3>Game artwork</h3>
+      </Section>
+      <Section id="app.artwork" title="Game artwork" delay={0.25}>
         <div className="srow">
           <div className="slabel">
             <b>Use my artwork</b>
@@ -720,9 +719,8 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
             onClosed={focusCropTrigger}
           />
         )}
-      </motion.div>
-      <motion.div className="glass section" {...rise(0.3)}>
-        <h3>About</h3>
+      </Section>
+      <Section id="app.about" title="About" summary={`MHForever ${state.version}`} delay={0.3}>
         <div className="srow">
           <div className="slabel">
             <b>MHForever {state.version}</b>
@@ -736,7 +734,7 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
           </div>
           <Toggle on={s.checkUpdates ?? true} onToggle={() => onChange({ checkUpdates: !(s.checkUpdates ?? true) })} label="Check for updates" />
         </div>
-      </motion.div>
+      </Section>
     </section>
   );
 }
@@ -754,17 +752,60 @@ function CameraSpeeds({ s, onChange }: { s: Settings; onChange: (s: Partial<Sett
 // The saved value is independent of a style's position in the menu.
 const damageStyles = [{ name: 'Classic', value: 1 }, { name: 'Modern', value: 0 }] as const;
 
-export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, onLocateExecutable, onState, say, onBack }: Omit<Props, 'onPseudonym' | 'onCopyCode' | 'onGameArt' | 'padMode'> & {
+// The games whose right stick can turn the camera in proportion.
+function hasAnalogCamera(state: State): boolean {
+  const game = selectedGame(state) ?? state.games[0];
+  return !game || game.id === 'mhfu' || (game.platform === 'ps2' && !!state.settings.pspControls);
+}
+
+// The controls of the chosen copy, a page of their own: the simple buttons and, for a game with a list of them, its actions.
+export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state' | 'onChange'> & { onBack: () => void }) {
+  const s = state.settings;
+  const game = selectedGame(state) ?? state.games[0];
+  const is3ds = game?.platform === '3ds', isPs2 = game?.platform === 'ps2', android = state.platform === 'android';
+  const mouse = !game || game.id === 'mhfu';
+  return (
+    <ControlsPage state={state} onChange={onChange} onBack={onBack}
+      buttons={<>
+        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />
+        {isPs2 && <div className="srow">
+          <div className="slabel"><b>Also</b><span>{android
+            ? 'L2, R2, L3 and R3 are on the screen. Drag on the right half of the screen for the right stick. On a controller, the triggers and stick clicks.'
+            : 'Z and C are L2 and R2, F and T are L3 and R3, and the numeric keypad is the right stick. Esc opens the menu. On a controller, the triggers and stick clicks.'}</span></div>
+        </div>}
+        {is3ds && <div className="srow">
+          <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
+        </div>}
+      </>}
+      camera={hasAnalogCamera(state) && <>
+        <div className="srow">
+          <div className="slabel"><b>Analog camera</b><span>The right stick turns and tilts the camera in proportion to how far it is pushed.</span></div>
+          <Toggle on={s.analogCamera ?? false} onToggle={() => onChange({ analogCamera: !(s.analogCamera ?? false) })} label="Analog camera" />
+        </div>
+        {s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
+        {s.analogCamera && mouse && <div className="srow">
+          <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android ? 'Drag on the right side of the screen to turn the camera and to aim the bow and bowguns.' : 'The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.'}</span></div>
+          <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
+        </div>}
+        {s.analogCamera && mouse && s.mouseCamera && (
+          <NumericSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
+        )}
+      </>} />
+  );
+}
+
+export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, onLocateExecutable, onState, say, onBack, onControls }: Omit<Props, 'onPseudonym' | 'onCopyCode' | 'onGameArt' | 'padMode'> & {
   onState: (s: State) => void;
   say: (text: string) => void;
+  onControls: () => void; // to the page of the controls
   onBack: () => void; // back to Home, with this copy still selected (issue #179)
 }) {
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
   const fucomplete = game?.discId === 'ULJM05500-FUC'; // FUComplete's own options apply
   const damageStyleIndex = Math.max(0, damageStyles.findIndex((style) => style.value === s.damageStyle));
-  // Freedom Unite's own enhancements (widescreen, HUD scale, the Game section); Freedom 2 has its widescreen. Frame
-  // interpolation is the frontend's and works for every game.
+  // Freedom Unite's own enhancements (widescreen, the Game section); Freedom 2 has its widescreen. Frame
+  // interpolation and the HUD scale are the frontend's and work for every PSP game.
   const enhanced = !game || game.id === 'mhfu';
   const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
@@ -773,16 +814,27 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const isPsp = !is3ds && !isPs2;
   const [updating, setUpdating] = useState(false); // the game's update is being checked and its code prepared
   const android = state.platform === 'android';
+  // What a folded section says.
+  const count = (...on: (boolean | undefined)[]) => { const n = on.filter(Boolean).length; return n ? `${n} of ${on.length} on` : 'All off'; };
+  const videoSummary = [
+    is3ds ? (s.renderScale ? `${s.renderScale}× resolution` : 'Resolution of the window') : (isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1],
+    !is3ds && `${s.fps} fps`,
+    (widescreen || is3ds || isPs2) && s.widescreen && 'Widescreen',
+  ].filter(Boolean).join(' · ');
+  const huntingSummary = count(s.sharpnessGauge, s.damageNumbers, s.gatheringAssistance, s.holdToGather, s.hornSongs);
+  const villageSummary = count(s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal);
+  const smithySummary = s.weaponTree ? `Weapon tree: ${weaponTrees[s.weaponTree].toLowerCase()}` : count(s.smithyBrowse, s.trueWeaponValues);
+  const startSummary = count(s.skipIntro, s.fastTransitions, s.fastSupplyBox);
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
         <button className="ghost back" onClick={onBack}><span aria-hidden="true">‹</span> Back</button>
         <h2>{game ? `${gameName(game)} (${regionTag(game)})` : 'Game settings'}</h2>
         <p>Saved automatically for this copy of the game. Changes apply the next time the game starts.</p>
+        <OpenAll />
       </motion.div>
 
-      <motion.div className="glass section" {...rise(0.06)}>
-        <h3>Video</h3>
+      <Section id="game.video" title="Video" summary={videoSummary} delay={0.06}>
         {is3ds && <>
           <div className="srow">
             <div className="slabel"><b>Window size</b><span>The size the window opens at, times the 3DS's.</span></div>
@@ -897,7 +949,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             {s.textFontName && <button className="ghost mid" onClick={() => api.mhf_textFont('default').then((r) => onState(r.state))}>Default</button>}
           </div>
         </div>}
-        {enhanced && <div className="srow">
+        {isPsp && <div className="srow">
           <div className="slabel">
             <b>HUD scale</b>
             <span>{(s.hudSize ?? 100) === 100 ? 'Original size.' : `Quest HUD at ${s.hudSize}% of its original size.`}</span>
@@ -909,60 +961,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
-      </motion.div>
-      {enhanced && <motion.div className="glass section" {...rise(0.065)}>
-        <h3>Game</h3>
-        <div className="srow">
-          <div className="slabel"><b>Skip intro</b><span>Starts at the title screen, without the startup logos and the opening movie.</span></div>
-          <Toggle on={s.skipIntro ?? false} onToggle={() => onChange({ skipIntro: !(s.skipIntro ?? false) })} label="Skip intro" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Show true weapon values</b><span>{fucomplete
-            ? "Uses FUComplete's true raw display for attack, element and status."
-            : "Displays attack and element without the game's display multipliers."}</span></div>
-          <Toggle on={s.trueWeaponValues} onToggle={() => onChange({ trueWeaponValues: !s.trueWeaponValues })} label="Show true weapon values" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Fast supply box</b><span>Shortens the delay between items taken from the supply box.</span></div>
-          <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall, the Training School and solo quests.</span></div>
-          <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Return from Quest</b><span>Once a solo quest is done, the last entry of the Start menu goes to the rewards without the wait.</span></div>
-          <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
-          <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
-          <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Smithy: weapon tree</b><span>Create Weapon shows a class's weapon tree and its required materials. In Improve Weapon, choose a weapon from the equipment box to see its tree. Show only the weapons you have discovered, or all of them.</span></div>
-          <div className="seg wide" role="radiogroup" aria-label="Smithy: weapon tree" style={{ '--n': weaponTrees.length } as CSSProperties}>
-            <span className="pill" style={{ transform: `translateX(${(s.weaponTree ?? 0) * 100}%)` }} />
-            {weaponTrees.map((name, n) => (
-              <button key={name} className={(s.weaponTree ?? 0) === n ? 'on' : ''} role="radio" aria-checked={(s.weaponTree ?? 0) === n} onClick={() => onChange({ weaponTree: n })}>{name}</button>
-            ))}
-          </div>
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
-          <Toggle on={s.hallChat ?? false} onToggle={() => onChange({ hallChat: !(s.hallChat ?? false) })} label="Hall chat" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
-          <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>
-          <Toggle on={s.hallFelyneMeal ?? false} onToggle={() => onChange({ hallFelyneMeal: !(s.hallFelyneMeal ?? false) })} label="Felyne meal in the hall" />
-        </div>
+      </Section>
+      {enhanced && <Section id="game.hunting" title="Hunting" summary={huntingSummary} delay={0.065}>
         <div className="srow">
           <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
           <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
@@ -993,32 +993,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </>}
         </>}
         <div className="srow">
-          <div className="slabel"><b>Smithy: browse with panels open</b><span>Keeps the smithy list scrollable while the materials or Info panel is open.</span></div>
-          <Toggle on={s.smithyBrowse ?? false} onToggle={() => onChange({ smithyBrowse: !(s.smithyBrowse ?? false) })} label="Smithy: browse with panels open" />
-        </div>
-        {s.smithyBrowse && (
-          <div className="srow">
-            <div className="slabel"><b>Smithy: improved layout</b><span>Shows the Info panel beside the item list and its materials.</span></div>
-            <Toggle on={s.smithyLayout ?? false} onToggle={() => onChange({ smithyLayout: !(s.smithyLayout ?? false) })} label="Smithy: improved layout" />
-          </div>
-        )}
-        <div className="srow">
-          <div className="slabel"><b>Analog camera</b><span>The right stick turns and tilts the camera in proportion to how far it is pushed.</span></div>
-          <Toggle on={s.analogCamera ?? false} onToggle={() => onChange({ analogCamera: !(s.analogCamera ?? false) })} label="Analog camera" />
-        </div>
-        {s.analogCamera && (
-          <>
-            <CameraSpeeds s={s} onChange={onChange} />
-            <div className="srow">
-              <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android ? 'Drag on the right side of the screen to turn the camera and to aim the bow and bowguns.' : 'The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.'}</span></div>
-              <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
-            </div>
-            {s.mouseCamera && (
-              <NumericSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
-            )}
-          </>
-        )}
-        <div className="srow">
           <div className="slabel"><b>Gathering assistance</b><span>Shows nearby gathering and carving targets; Circle selects a usable pickaxe or bug net.</span></div>
           <Toggle on={s.gatheringAssistance ?? false} onToggle={() => onChange({ gatheringAssistance: !(s.gatheringAssistance ?? false) })} label="Gathering assistance" />
         </div>
@@ -1041,9 +1015,75 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </div>
         )}
-      </motion.div>}
-      {game?.update && <motion.div className="glass section" {...rise(0.07)}>
-        <h3>Game update</h3>
+      </Section>}
+      {enhanced && <Section id="game.village" title="Village and hall" summary={villageSummary} delay={0.065}>
+        <div className="srow">
+          <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
+          <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Return from Quest</b><span>Once a solo quest is done, the last entry of the Start menu goes to the rewards without the wait.</span></div>
+          <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
+          <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
+          <Toggle on={s.hallChat ?? false} onToggle={() => onChange({ hallChat: !(s.hallChat ?? false) })} label="Hall chat" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
+          <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>
+          <Toggle on={s.hallFelyneMeal ?? false} onToggle={() => onChange({ hallFelyneMeal: !(s.hallFelyneMeal ?? false) })} label="Felyne meal in the hall" />
+        </div>
+      </Section>}
+      {enhanced && <Section id="game.smithy" title="Smithy" summary={smithySummary} delay={0.065}>
+        <div className="srow">
+          <div className="slabel"><b>Weapon tree</b><span>Create Weapon shows a class's weapon tree and its required materials. In Improve Weapon, choose a weapon from the equipment box to see its tree. Show only the weapons you have discovered, or all of them.</span></div>
+          <div className="seg wide" role="radiogroup" aria-label="Smithy: weapon tree" style={{ '--n': weaponTrees.length } as CSSProperties}>
+            <span className="pill" style={{ transform: `translateX(${(s.weaponTree ?? 0) * 100}%)` }} />
+            {weaponTrees.map((name, n) => (
+              <button key={name} className={(s.weaponTree ?? 0) === n ? 'on' : ''} role="radio" aria-checked={(s.weaponTree ?? 0) === n} onClick={() => onChange({ weaponTree: n })}>{name}</button>
+            ))}
+          </div>
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Browse with panels open</b><span>Keeps the smithy list scrollable while the materials or Info panel is open.</span></div>
+          <Toggle on={s.smithyBrowse ?? false} onToggle={() => onChange({ smithyBrowse: !(s.smithyBrowse ?? false) })} label="Smithy: browse with panels open" />
+        </div>
+        {s.smithyBrowse && (
+          <div className="srow">
+            <div className="slabel"><b>Improved layout</b><span>Shows the Info panel beside the item list and its materials.</span></div>
+            <Toggle on={s.smithyLayout ?? false} onToggle={() => onChange({ smithyLayout: !(s.smithyLayout ?? false) })} label="Smithy: improved layout" />
+          </div>
+        )}
+        <div className="srow">
+          <div className="slabel"><b>Show true weapon values</b><span>{fucomplete
+            ? "Uses FUComplete's true raw display for attack, element and status."
+            : "Displays attack and element without the game's display multipliers."}</span></div>
+          <Toggle on={s.trueWeaponValues} onToggle={() => onChange({ trueWeaponValues: !s.trueWeaponValues })} label="Show true weapon values" />
+        </div>
+      </Section>}
+      {enhanced && <Section id="game.start" title="Faster start" summary={startSummary} delay={0.065}>
+        <div className="srow">
+          <div className="slabel"><b>Skip intro</b><span>Starts at the title screen, without the startup logos and the opening movie.</span></div>
+          <Toggle on={s.skipIntro ?? false} onToggle={() => onChange({ skipIntro: !(s.skipIntro ?? false) })} label="Skip intro" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall, the Training School and solo quests.</span></div>
+          <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
+        </div>
+        <div className="srow">
+          <div className="slabel"><b>Fast supply box</b><span>Shortens the delay between items taken from the supply box.</span></div>
+          <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
+        </div>
+      </Section>}
+      {game?.update && <Section id="game.update" title="Game update" summary={`Version ${game.version}`} delay={0.07}>
         <div className="srow">
           <div className="slabel">
             <b>{game.update === 'none' ? `Update ${game.updateVersion}` : `Version ${game.version}`}</b>
@@ -1064,30 +1104,22 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             say(r.error ?? 'Update removed');
           })}>Remove update</button>}
         </div>
-      </motion.div>}
-      {isPs2 && <motion.div className="glass section" {...rise(0.07)}>
-        <h3>Game</h3>
+      </Section>}
+      {isPs2 && <Section id="game.game" title="Game" summary={s.pspControls ? 'PSP controls' : undefined} delay={0.07}>
         <div className="srow">
           <div className="slabel"><b>PSP controls</b><span>Attack with Triangle and Circle. The right stick turns the camera.</span></div>
           <Toggle on={!!s.pspControls} onToggle={() => onChange({ pspControls: !s.pspControls })} label="PSP controls" />
         </div>
-        {s.pspControls && <div className="srow">
-          <div className="slabel"><b>Analog camera</b><span>The right stick turns and tilts the camera in proportion to how far it is pushed.</span></div>
-          <Toggle on={s.analogCamera ?? false} onToggle={() => onChange({ analogCamera: !(s.analogCamera ?? false) })} label="Analog camera" />
-        </div>}
-        {s.pspControls && s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
-      </motion.div>}
-      {is3ds && game && <motion.div className="glass section" {...rise(0.07)}>
-        <h3>Texture pack</h3>
+      </Section>}
+      {is3ds && game && <Section id="game.textures" title="Texture pack" summary={isPsp ? (s.texturePack && s.texturePackEnabled ? 'On' : 'None') : undefined} delay={0.07}>
         <div className="srow">
           <div className="slabel">
             <b>Azahar-format packs</b>
             <span>Place the pack so that its pack.json is in <span className="path">{copySavesPath(state.savesFolder, game.discId, 'textures', titleIds[game.discId] ?? '')}</span></span>
           </div>
         </div>
-      </motion.div>}
-      {isPsp && <motion.div className="glass section" {...rise(0.07)}>
-        <h3>Texture pack</h3>
+      </Section>}
+      {isPsp && <Section id="game.textures" title="Texture pack" summary={isPsp ? (s.texturePack && s.texturePackEnabled ? 'On' : 'None') : undefined} delay={0.07}>
         <TexturePackSection state={state} onState={onState} say={say} toggle={(p) => <Toggle {...p} />} />
         {s.texturePack && s.texturePackEnabled && (
           <>
@@ -1106,9 +1138,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </>
         )}
-      </motion.div>}
-      {game?.discId.includes('-FDX') && <motion.div className="glass section" {...rise(0.07)}>
-        <h3>Freedom DX</h3>
+      </Section>}
+      {game?.discId.includes('-FDX') && <Section id="game.fdx" title="Freedom DX" delay={0.07}>
         <div className="srow">
           <div className="slabel">
             <b>FDXDAT folder</b>
@@ -1123,13 +1154,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           })}>{state.fdxData ? 'Replace…' : 'Choose…'}</button>
         </div>
         <FdxOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
-      </motion.div>}
-      {fucomplete && <motion.div className="glass section" {...rise(0.07)}>
-        <h3>FUComplete</h3>
+      </Section>}
+      {fucomplete && <Section id="game.fuc" title="FUComplete" delay={0.07}>
         <FucOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
-      </motion.div>}
-      {game?.market !== 'JP' && isPsp && <motion.div className="glass section" {...rise(0.07)}>
-        <h3>Language</h3>
+      </Section>}
+      {game?.market !== 'JP' && isPsp && <Section id="game.language" title="Language" summary={s.language ? languageNames[s.language] : 'Asked at every start'} delay={0.07}>
         <div className="srow">
           <div className="slabel">
             <b>Language</b>
@@ -1147,30 +1176,23 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>
-      </motion.div>}
-      <motion.div className="glass section" {...rise(0.08)}>
-        <h3>Controls</h3>
-        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />
-        {isPs2 && <div className="srow">
-          <div className="slabel"><b>Also</b><span>{android
-            ? 'L2, R2, L3 and R3 are on the screen. Drag on the right half of the screen for the right stick. On a controller, the triggers and stick clicks.'
-            : 'Z and C are L2 and R2, F and T are L3 and R3, and the numeric keypad is the right stick. Esc opens the menu. On a controller, the triggers and stick clicks.'}</span></div>
-        </div>}
-        {is3ds && <div className="srow">
-          <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
-        </div>}
-      </motion.div>
-      {!isPsp && <motion.div className="glass section" {...rise(0.12)}>
-        <h3>Audio</h3>
+      </Section>}
+      <Section id="game.controls" title="Controls" summary={android ? 'Controller and camera' : 'Keyboard, mouse and controller'}>
+        <div className="srow">
+          <div className="slabel"><b>{state.actions?.length ? 'Actions and buttons' : 'Buttons'}</b><span>{state.actions?.length
+            ? 'Every action of the hunt, the village and the menus, weapon by weapon.'
+            : 'The keys and controller buttons of the game.'}{hasAnalogCamera(state) ? ' The camera too.' : ''}</span></div>
+          <button className="ghost mid" onClick={onControls}>Edit controls</button>
+        </div>
+      </Section>
+      {!isPsp && <Section id="game.audio" title="Audio" summary={isPsp ? `Music ${s.musicVolume}% · Effects ${s.sfxVolume}%` : `${s.volume ?? 100}%`} delay={0.12}>
         <Volume id="vol-all" label="Volume" value={s.volume ?? 100} onCommit={(v) => onChange({ volume: v })} />
-      </motion.div>}
-      {isPsp && <motion.div className="glass section" {...rise(0.12)}>
-        <h3>Audio</h3>
+      </Section>}
+      {isPsp && <Section id="game.audio" title="Audio" summary={isPsp ? `Music ${s.musicVolume}% · Effects ${s.sfxVolume}%` : `${s.volume ?? 100}%`} delay={0.12}>
         <Volume id="vol-music" label="Music" value={s.musicVolume} onCommit={(v) => onChange({ musicVolume: v })} />
         <Volume id="vol-sfx" label="Sound effects" value={s.sfxVolume} onCommit={(v) => onChange({ sfxVolume: v })} />
-      </motion.div>}
-      <motion.div className="glass section" {...rise(0.21)}>
-        <h3>Saves</h3>
+      </Section>}
+      <Section id="game.saves" title="Saves" delay={0.21}>
         {game && (
           <div className="srow">
             <div className="slabel">
@@ -1181,9 +1203,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         )}
         {isPsp && <ImportSaves gameId={game?.supported ? game.id : undefined} />}
         {android && <ExportSaves gameId={game?.supported ? game.id : undefined} />}
-      </motion.div>
-      <motion.div className="glass section" {...rise(0.24)}>
-        <h3>Your copy</h3>
+      </Section>
+      <Section id="game.copy" title="Your copy" summary={game ? regionTag(game) : undefined} delay={0.24}>
         <div className="srow">
           <div className="slabel"><b>Your copy</b><span>{game ? game.isoPath : 'No copy added yet'}</span></div>
           <div className="row-wrap" style={{ gap: 10 }}>
@@ -1198,7 +1219,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
           <button className="ghost mid" onClick={onLocateExecutable}>Locate</button>
         </div>}
-      </motion.div>
+      </Section>
     </section>
   );
 }

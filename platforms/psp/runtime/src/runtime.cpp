@@ -140,6 +140,10 @@ const Program *Runtime::active_overlay_at(std::uint32_t address) const noexcept 
     return nullptr;
 }
 
+bool Runtime::overlay_active(std::string_view name_end) const noexcept {
+    return std::ranges::any_of(active_overlays_, [&](const Program *overlay) { return std::string_view(overlay->name).ends_with(name_end); });
+}
+
 void Runtime::register_hook(std::string name, HookFunction function) { hooks_[std::move(name)] = function; }
 
 HookFunction Runtime::find_hook(std::string_view name) const {
@@ -308,7 +312,7 @@ void Runtime::call(Context &ctx, std::uint32_t address) {
     }
     if (f == nullptr) {
         const std::uint32_t a = address & 0x3FFFFFFFu;
-        if (a < 0x08800000u || a >= 0x0A000000u || (a & 3u) != 0) {
+        if (a < 0x08800000u || !memory_.contains(a, 4) || (a & 3u) != 0) {
             fatal("call to invalid address " + psprecomp::hex32(address) + " (called from $ra=" +
                   psprecomp::hex32(ctx.gpr[31]) + ")");
         }

@@ -1,6 +1,10 @@
 // A game's name as the launcher shows it, from the short title of its game.toml.
 export const gameName = (game: { title: string }) => `MH: ${game.title}`;
 
+// What a copy's check found (Verification in bridge.ts), as its chip and the dialog that adds it say it.
+const copyLabels = { verified: 'Copy verified', different: 'Unknown version', incomplete: 'Incomplete image', unverified: 'Copy added' } as const;
+export const copyLabel = (verification: keyof typeof copyLabels) => copyLabels[verification];
+
 export function hours(seconds: number): string {
   if (seconds < 60) return '0h';
   const h = Math.floor(seconds / 3600);

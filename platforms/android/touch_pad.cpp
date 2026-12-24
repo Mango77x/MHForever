@@ -3,11 +3,15 @@
 // navigation as a real one. It also carries the back buttons of handhelds such as the AYN Odin, which SDL's Android
 // gamepads leave out, as the paddles.
 
+#include "host/touch_buttons.hpp"
+
 #include <SDL3/SDL.h>
 
 #include <jni.h>
 
 #include <mutex>
+#include <string>
+#include <vector>
 
 // The game's menu is open (platforms/psp/frontend/psp_frontend.cpp): it takes touches itself, as the mouse. Weak, so a
 // program without that menu links too.
@@ -54,6 +58,13 @@ Sint16 axis(float v) {
 }
 
 Sint16 trigger(bool down) { return down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN; }
+
+// One string for the Java side: a line for each.
+jstring lines(JNIEnv *env, const std::vector<std::string> &list) {
+    std::string all;
+    for (const std::string &one : list) all += one + '\n';
+    return env->NewStringUTF(all.c_str());
+}
 
 } // namespace
 
@@ -105,4 +116,18 @@ extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchCon
 
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeMenuShown(JNIEnv *, jclass) {
     return mhf_android_menu_open != nullptr && mhf_android_menu_open() ? JNI_TRUE : JNI_FALSE;
+}
+
+// The buttons that do an action: their names, what each does now (an empty line: nothing) and which are held.
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeActionNames(JNIEnv *env, jclass) {
+    return lines(env, mhf::host::TouchButtons::shared().names());
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeActionLabels(JNIEnv *env, jclass) {
+    return lines(env, mhf::host::TouchButtons::shared().labels());
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeHoldAction(JNIEnv *, jclass, jint button,
+                                                                                                   jboolean down) {
+    if (button >= 0) mhf::host::TouchButtons::shared().hold(static_cast<std::size_t>(button), down == JNI_TRUE);
 }

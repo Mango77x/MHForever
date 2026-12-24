@@ -178,6 +178,11 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_shadow_geometry)
     add_test(NAME psp_shadow_geometry COMMAND test_shadow_geometry)
 
+    add_executable(test_picture_rate tests/test_picture_rate.cpp)
+    target_include_directories(test_picture_rate PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+    mhf_target_warnings(test_picture_rate)
+    add_test(NAME psp_picture_rate COMMAND test_picture_rate)
+
     add_executable(test_texture_pack tests/test_texture_pack.cpp)
     target_include_directories(test_texture_pack PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_texture_pack PRIVATE mhf_texture_pack mhf_texture_images mhf_xxhash)

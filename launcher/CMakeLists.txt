@@ -47,7 +47,7 @@ endif()
 endif() # NOT ANDROID
 
 # ------------------------------------------------------------------ game catalog (from games/*/game.toml and regions)
-# Identification data only (disc ids, dump sizes and SHA-1 hashes), which the legal rules allow (see CONTRIBUTING.md).
+# Identification data only (disc ids, sizes and SHA-1 hashes), which the legal rules allow (see CONTRIBUTING.md).
 set(_catalog ${CMAKE_CURRENT_BINARY_DIR}/catalog.inc)
 set(_catalog_text "")
 # Every game in games/, whatever MHF_GAMES says: the launcher of a release is built once, in a tree that need not build
@@ -89,8 +89,6 @@ foreach(game IN LISTS _catalog_games)
         set(_version "")
         set(_market "")
         set(_status "")
-        set(_dumps "")
-        set(_dump_size "")
         set(_exe_size "0")
         set(_exe_sha1 "")
         set(_enc_size "0")
@@ -106,10 +104,17 @@ foreach(game IN LISTS _catalog_games)
         set(_release_size "0")
         set(_release_sha1 "")
         set(_saves_disc "")
+        set(_savedata "")
         set(_update_title "")
         set(_update_version "")
         set(_update_size "0")
         set(_update_sha1 "")
+        set(_overlay_files "")
+        set(_overlays_sha1 "")
+        set(_elf_size "0")
+        set(_elf_sha1 "")
+        set(_prints "")
+        set(_print_size "")
         foreach(line IN LISTS _lines)
             if(line MATCHES "^\\[\\[?([a-z_]+)\\]")
                 set(_section "${CMAKE_MATCH_1}")
@@ -137,16 +142,24 @@ foreach(game IN LISTS _catalog_games)
                         set(_edition_name "${_value}")
                     elseif(_key STREQUAL "saves_disc_id")
                         set(_saves_disc "${_value}")
+                    elseif(_key STREQUAL "savedata_id")
+                        set(_savedata "${_value}")
                     elseif(_key STREQUAL "program_id")
                         set(_program_id "${_value}")
                     elseif(_key STREQUAL "steamgriddb_id")
                         set(_region_sgdb_id "${_value}")
                     endif()
-                elseif(_section STREQUAL "accepted_dumps")
+                elseif(_section STREQUAL "other_prints")
                     if(_key STREQUAL "size")
-                        set(_dump_size "${_value}")
+                        set(_print_size "${_value}")
                     elseif(_key STREQUAL "sha1")
-                        string(APPEND _dumps "{${_dump_size}ULL, \"${_value}\"}, ")
+                        string(APPEND _prints "{${_print_size}ULL, \"${_value}\"}, ")
+                    endif()
+                elseif(_section STREQUAL "code_overlays")
+                    if(_key STREQUAL "files")
+                        set(_overlay_files "${_value}")
+                    elseif(_key STREQUAL "sha1")
+                        set(_overlays_sha1 "${_value}")
                     endif()
                 elseif(_section STREQUAL "release_bytes")
                     if(_key STREQUAL "offset")
@@ -177,6 +190,10 @@ foreach(game IN LISTS _catalog_games)
                         set(_exe_size "${_value}")
                     elseif(_key STREQUAL "sha1")
                         set(_exe_sha1 "${_value}")
+                    elseif(_key STREQUAL "elf_size")
+                        set(_elf_size "${_value}")
+                    elseif(_key STREQUAL "elf_sha1")
+                        set(_elf_sha1 "${_value}")
                     endif()
                 endif()
             endif()
@@ -195,10 +212,16 @@ foreach(game IN LISTS _catalog_games)
             set(_fallback_sgdb_id "${_sgdb_id}")
         endif()
         string(APPEND _catalog_text
-            "{\"${game}\", \"${_title}\", \"${_disc}\", \"${_version}\", \"${_market}\", \"${_status}\", {${_dumps}}, ${_exe_size}ULL, \"${_exe_sha1}\", ${_enc_size}ULL, \"${_enc_sha1}\", \"${_sfo_disc}\", \"${_marker}\", \"${_edition}\", \"${_edition_name}\", \"${_platform}\", \"${_program_id}\", ${_effective_sgdb_id}u, ${_fallback_sgdb_id}u, \"${_art_lang}\", ${_release_offset}ULL, ${_release_size}ULL, \"${_release_sha1}\", \"${_saves_disc}\", \"${_update_title}\", \"${_update_version}\", ${_update_size}ULL, \"${_update_sha1}\"},\n")
+            "{\"${game}\", \"${_title}\", \"${_disc}\", \"${_version}\", \"${_market}\", \"${_status}\", ${_exe_size}ULL, \"${_exe_sha1}\", ${_enc_size}ULL, \"${_enc_sha1}\", \"${_sfo_disc}\", \"${_marker}\", \"${_edition}\", \"${_edition_name}\", \"${_platform}\", \"${_program_id}\", ${_effective_sgdb_id}u, ${_fallback_sgdb_id}u, \"${_art_lang}\", ${_release_offset}ULL, ${_release_size}ULL, \"${_release_sha1}\", \"${_saves_disc}\", \"${_update_title}\", \"${_update_version}\", ${_update_size}ULL, \"${_update_sha1}\", \"${_overlay_files}\", \"${_overlays_sha1}\", ${_elf_size}ULL, \"${_elf_sha1}\", {${_prints}}, \"${_savedata}\"},\n")
     endforeach()
 endforeach()
 file(CONFIGURE OUTPUT ${_catalog} CONTENT "${_catalog_text}")
+
+# DATA.BIN's reader, for the check of a copy (native/install/program_check.cpp): every PSP game keeps its code overlays
+# there. A library of its own because the launcher is also built in trees without Freedom Unite's module.
+add_library(mhf_data_bin STATIC ${PROJECT_SOURCE_DIR}/games/mhfu/tools/data_bin.cpp)
+target_include_directories(mhf_data_bin PUBLIC ${PROJECT_SOURCE_DIR}/games/mhfu/tools)
+mhf_target_warnings(mhf_data_bin)
 
 if(NOT TARGET mhf_prx) # the PSP runtime may have added it
     add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/ppsspp_prx ${CMAKE_BINARY_DIR}/third_party/ppsspp_prx)
@@ -211,7 +234,7 @@ if(ANDROID)
     add_library(mhforever SHARED
         native/android_bridge.cpp
         native/app.cpp
-        native/launcher.cpp
+        native/launcher.cpp native/action_settings.cpp
         native/json.cpp
         native/hash.cpp
         native/platform.cpp
@@ -221,20 +244,21 @@ if(ANDROID)
         native/install/data_dir.cpp
         native/install/executable_preparation.cpp
         native/install/installer.cpp
+        native/install/program_check.cpp
         native/fuc_config.cpp native/fdx_config.cpp
         native/install/prx_decryptor.cpp
     )
     target_include_directories(mhforever PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(mhforever PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image android log)
+    target_link_libraries(mhforever PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image android log)
     target_compile_definitions(mhforever PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
     target_link_options(mhforever PRIVATE -Wl,-z,max-page-size=16384 -Wl,--no-undefined)
     mhf_target_warnings(mhforever)
     if(MHF_BUILD_TESTS)
         # The installer on a synthetic disc image and a fake decryptor (runs on a device or the emulator).
         add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
-                                    native/install/installer.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
+                                    native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
         target_include_directories(test_install PRIVATE native)
-        target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_prx)
+        target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_data_bin mhf_prx)
         mhf_target_warnings(test_install)
     endif()
     return()
@@ -246,7 +270,7 @@ add_executable(mhf_launcher
     native/main.cpp
     native/app.cpp
     native/cli.cpp
-    native/launcher.cpp
+    native/launcher.cpp native/action_settings.cpp
     native/json.cpp
     native/hash.cpp
     native/platform.cpp
@@ -256,13 +280,14 @@ add_executable(mhf_launcher
     native/install/data_dir.cpp
     native/install/executable_preparation.cpp
     native/install/installer.cpp
+    native/install/program_check.cpp
     native/fuc_config.cpp native/fdx_config.cpp
     native/install/prx_decryptor.cpp
     ${_ui_cpp}
     ${_icon_cpp}
 )
 target_include_directories(mhf_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
+target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
 target_compile_definitions(mhf_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
 if(UNIX AND NOT APPLE)
     # Linux: the window is MHForever-window, started by MHForever (native/starter_linux.cpp), which links no WebKitGTK and
@@ -291,7 +316,7 @@ mhf_target_warnings(mhf_launcher)
 add_executable(mhf_launcher_cli
     native/cli_main.cpp
     native/cli.cpp
-    native/launcher.cpp
+    native/launcher.cpp native/action_settings.cpp
     native/json.cpp
     native/hash.cpp
     native/platform.cpp
@@ -301,11 +326,12 @@ add_executable(mhf_launcher_cli
     native/install/data_dir.cpp
     native/install/executable_preparation.cpp
     native/install/installer.cpp
+    native/install/program_check.cpp
     native/fuc_config.cpp native/fdx_config.cpp
     native/install/prx_decryptor.cpp
 )
 target_include_directories(mhf_launcher_cli PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image ${CMAKE_DL_LIBS})
+target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image ${CMAKE_DL_LIBS})
 target_compile_definitions(mhf_launcher_cli PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
 set_target_properties(mhf_launcher_cli PROPERTIES OUTPUT_NAME MHForever-cli)
 if(WIN32)
@@ -376,25 +402,25 @@ endif()
 
 # ------------------------------------------------------------------ tests
 if(MHF_BUILD_TESTS)
-    add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/json.cpp native/hash.cpp
+    add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/action_settings.cpp native/json.cpp native/hash.cpp
                                  native/platform.cpp native/steamgriddb.cpp native/updater.cpp native/install/data_dir.cpp
-                                 native/install/executable_preparation.cpp native/install/installer.cpp
+                                 native/install/executable_preparation.cpp native/install/installer.cpp native/install/program_check.cpp
                                  native/install/prx_decryptor.cpp native/fuc_config.cpp native/fdx_config.cpp ${_icon_cpp})
     target_include_directories(test_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
+    target_link_libraries(test_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
     if(WIN32)
         target_link_libraries(test_launcher PRIVATE comdlg32 dwmapi bcrypt crypt32 shell32 ole32) # platform.cpp, data_dir.cpp
     endif()
     target_compile_definitions(test_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
     add_test(NAME launcher_core COMMAND test_launcher)
 
-    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp
+    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp native/action_settings.cpp
                                     native/json.cpp native/hash.cpp native/platform.cpp native/updater.cpp
                                     native/install/data_dir.cpp native/install/executable_preparation.cpp
-                                    native/install/installer.cpp native/install/prx_decryptor.cpp
+                                    native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp
                                     native/fuc_config.cpp native/fdx_config.cpp)
     target_include_directories(test_steamgriddb PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_steamgriddb PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image)
+    target_link_libraries(test_steamgriddb PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image)
     if(WIN32)
         target_link_libraries(test_steamgriddb PRIVATE comdlg32 dwmapi bcrypt crypt32 shell32 ole32)
     endif()
@@ -418,9 +444,9 @@ if(MHF_BUILD_TESTS)
 
     # The installer on a synthetic disc image and a fake decryptor: no game data.
     add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
-                                native/install/installer.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
+                                native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
     target_include_directories(test_install PRIVATE native)
-    target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_prx)
+    target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_data_bin mhf_prx)
     if(WIN32)
         target_link_libraries(test_install PRIVATE shell32 ole32) # data_dir.cpp
     endif()

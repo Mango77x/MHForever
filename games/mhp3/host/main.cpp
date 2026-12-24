@@ -1,4 +1,4 @@
-// Monster Hunter Portable 3rd (PSP) on the MHForever PSP platform (docs/20-mhp3-module.md).
+// Monster Hunter Portable 3rd (PSP), its HD Ver. included, on the MHForever PSP platform (docs/20-mhp3-module.md).
 //
 // The game program: loads the developer's prepared executable, installs the recompiled code (the executable's and its
 // overlays'), connects the hooks its region map names and runs the game, in a window (platforms/psp/frontend) or
@@ -18,6 +18,8 @@
 #include "iso9660.hpp"
 #include "param_sfo.hpp"
 
+#include "host/actions.hpp"
+#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -28,6 +30,7 @@
 
 #if defined(MHF_HAS_FRONTEND)
 #include "achievement_notices.hpp"
+#include "action_state.hpp"
 #include "psp_frontend.hpp"
 #endif
 
@@ -219,12 +222,14 @@ int main(int argc, char **argv) {
     double seconds = 0;
     bool window = false, auto_dialogs = false, fullscreen = false, smaa = false;
     bool widescreen = false; // --widescreen: the 3D fills a window wider than the PSP's screen (enhancement)
+    int hud_size = 100; // --hud-size N: the quest HUD's size in percent (enhancement)
     std::string texture_filter = "auto";
     int render_scale = 4, target_fps = 30;
     std::string renderer = "gl"; // --renderer gl|vulkan: the GPU renderer (Vulkan is experimental, issue #216)
     std::vector<ScriptedPress> script;
     mhf::host::KeyBindings keyboard;   // --keymap: the launcher's keyboard bindings
     mhf::host::PadBindings controller; // --padmap: the launcher's controller bindings
+    std::vector<mhf::host::ActionBindings> actions; // --actions: the advanced controls
     std::string controls_file;         // --controls-file: where the in-game menu writes the bindings the player changes
     std::string texture_pack;          // --texture-pack: a texture pack's folder
     bool pack_mipmaps = false;
@@ -259,6 +264,7 @@ int main(int argc, char **argv) {
         }
         else if (a == "--smaa") smaa = true;
         else if (a == "--widescreen") widescreen = true; // enhancement, off by default
+        else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--sfx-volume" && i + 1 < argc) options.sfx_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--language" && i + 1 < argc) {
@@ -273,6 +279,7 @@ int main(int argc, char **argv) {
         }
         else if (a == "--keymap" && i + 1 < argc) keyboard = mhf::host::parse_keymap(argv[++i]);
         else if (a == "--padmap" && i + 1 < argc) controller = mhf::host::parse_padmap(argv[++i]);
+        else if (a == "--actions" && i + 1 < argc) actions = mhf::host::parse_action_map(argv[++i]);
         else if (a == "--controls-file" && i + 1 < argc) controls_file = argv[++i];
         else if (a == "--texture-pack" && i + 1 < argc) texture_pack = argv[++i];
         else if (a == "--pack-mipmaps") pack_mipmaps = true;
@@ -311,7 +318,15 @@ int main(int argc, char **argv) {
         if (const char *server = std::getenv("MHF_ADHOC_SERVER")) options.adhoc_server = server;
     }
     options.adhoc_nickname = adhoc_nick.empty() ? options.osk_default_text : adhoc_nick;
-    if (!options.adhoc_server.empty()) options.adhoc_product_code = disc_product_code(options.disc_image);
+    const std::string product_code = disc_product_code(options.disc_image);
+    // The HD Ver. is a PSP remaster for the PS3: it needs the 64 MB and the second stick it had there.
+    const bool remaster = product_code == "NPJB40001";
+    if (remaster) {
+        options.ram_size = 64u * 1024u * 1024u;
+        options.second_stick = true;
+    }
+    // The HD Ver. gives the ad hoc library the PSP release's product code: the two play together.
+    if (!options.adhoc_server.empty()) options.adhoc_product_code = remaster ? "ULJM05800" : product_code;
     // The halls' names start with this in every release (docs/14-rooms-and-friends.md section 1). Any other prefix the
     // game uses is learnt when it joins a hall.
     options.adhoc_hall_prefixes = {"MHP3Q0", "MHP3A0"};
@@ -376,9 +391,13 @@ int main(int argc, char **argv) {
             frontend.set_friends_files(friends_file, friend_actions_file);
             achievement_notice = mhf::psp::achievement_window_notices(frontend);
             frontend.set_smaa(smaa);
+            frontend.set_hud(hud_size);
             frontend.set_widescreen(widescreen);
             if (!texture_pack.empty()) {
-                frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
+                frontend.set_texture_pack(texture_pack, product_code, pack_mipmaps, anisotropy);
+            }
+            if (!actions.empty()) {
+                frontend.set_actions(mhf::host::game_actions("mhp3"), actions, [rt = &runtime] { return mhf::mhp3::action_state(*rt); });
             }
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
@@ -398,8 +417,10 @@ int main(int argc, char **argv) {
         (void)target_fps;
         (void)texture_filter;
         (void)smaa;
+        (void)hud_size;
         (void)widescreen;
         (void)keyboard;
+        (void)actions;
         (void)controller;
         (void)controls_file;
         (void)friends_file;

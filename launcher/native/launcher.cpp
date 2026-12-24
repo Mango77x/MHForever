@@ -1,4 +1,5 @@
 #include "launcher.hpp"
+#include "action_settings.hpp"
 
 #include "code_patch.hpp"
 #include "ctr_image.hpp"
@@ -9,6 +10,7 @@
 #include "host/padmap.hpp"
 #include "install/data_dir.hpp"
 #include "install/installer.hpp"
+#include "install/program_check.hpp"
 #include "overlay/song_panel.hpp"
 #include "achievements/account.hpp"
 #include "iso9660.hpp"
@@ -62,6 +64,20 @@ const char *region_name(const CatalogEntry &e) {
     if (market == "US") return "North America";
     if (market == "JP") return "Japan";
     return "Unknown region";
+}
+
+// What the player is told about a copy whose check found something; empty when there is nothing to say.
+std::string copy_notice(const CatalogEntry &e, const std::string &verification) {
+    const bool cartridge = std::string_view(e.platform) == "3ds";
+    if (verification == install::kCopyDifferent) {
+        return "The game program in this copy is not the one MHForever was made for: it is another version, or a modified one. "
+               "Parts of the game may not work.";
+    }
+    if (verification == install::kCopyIncomplete) {
+        return std::string("This image is incomplete or damaged: files the game needs cannot be read. Make a new one from your own ") +
+               (cartridge ? "cartridge." : "disc.");
+    }
+    return {};
 }
 
 std::string base64_encode(const std::vector<std::uint8_t> &bytes) {
@@ -385,19 +401,16 @@ Json settings_for(const Json &data, const std::string &disc_id) {
     return s;
 }
 
-std::optional<std::string> sha1_file(const fs::path &path, std::uint64_t size, const Progress *progress) {
+std::optional<std::string> sha1_file(const fs::path &path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return std::nullopt;
     Sha1 sha;
     std::vector<char> buf(4u << 20);
-    std::uint64_t done = 0;
     while (in) {
         in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
         const auto n = static_cast<std::size_t>(in.gcount());
         if (n == 0) break;
         sha.update(buf.data(), n);
-        done += n;
-        if (progress && progress->report && size > 0) progress->report("hashing", static_cast<double>(done) / static_cast<double>(size));
     }
     const auto digest = sha.finish();
     return to_hex(digest.data(), digest.size());
@@ -508,6 +521,7 @@ Json default_settings() {
         if (const std::string *source = host::pad_binding(pad_defaults, action)) pad[std::string(action)] = *source;
     }
     s["pad"] = pad;
+    s["actions"] = Json(Json::Object{}); // the advanced controls: bindings by action (action_settings.hpp)
     s["adhocServer"] = ""; // PSP ad hoc server for online play ("host" or "host:port"); empty: offline
     s["adhocRoom"] = "";   // private room code (docs/14-rooms-and-friends.md section 3); empty: the public halls
     // The public Nostr relays friends meet through (docs/14 section 4.3): each forwards the ephemeral events the friends
@@ -1045,6 +1059,7 @@ Launcher::SaveScan Launcher::scan_saves(const std::string &disc_id, const fs::pa
     const CatalogEntry *entry = entry_for(disc_id);
     // A patched edition reads the saves of the disc it was made from (Freedom DX: the European release's).
     if (entry != nullptr && *entry->sfo_disc_id != '\0') wanted = upper_ascii(entry->sfo_disc_id);
+    if (entry != nullptr && *entry->savedata_id != '\0') wanted = upper_ascii(entry->savedata_id);
     const bool fucomplete = entry != nullptr && std::string_view(entry->edition) == "fuc";
     if (fucomplete) {
         std::lock_guard lock(mutex_);
@@ -1513,30 +1528,11 @@ std::string psp_ra_hash(const fs::path &iso_path) {
     }
 }
 
-// The name of the program a PS2 disc boots, from its SYSTEM.CNF ("BOOT2 = cdrom0:\\SLPM_662.80;1" is "SLPM_662.80").
-// Empty when the image is not a PS2 disc.
-std::string ps2_boot_file(psp::IsoImage &image) {
-    const auto config = image.find("/SYSTEM.CNF");
-    if (!config || config->size > 4096) return {};
-    const auto bytes = image.read_file(*config, 0, config->size);
-    std::istringstream lines(std::string(bytes.begin(), bytes.end()));
-    for (std::string line; std::getline(lines, line);) {
-        if (line.rfind("BOOT2", 0) != 0) continue;
-        const auto device = line.find(':');
-        if (device == std::string::npos) return {};
-        const std::string name = line.substr(device + 1, line.find(';', device) - device - 1);
-        const auto start = name.find_first_not_of("\\/");
-        const auto end = name.find_last_not_of(" \r");
-        return start == std::string::npos ? std::string() : name.substr(start, end - start + 1);
-    }
-    return {};
-}
-
 // The RetroAchievements hash of a PS2 disc image, empty when it cannot be read.
 std::string ps2_ra_hash(const fs::path &iso_path) {
     try {
         mhf::psp::IsoImage iso(iso_path);
-        const std::string boot = ps2_boot_file(iso);
+        const std::string boot = install::ps2_boot_file(iso);
         const auto program = iso.find("/" + boot);
         if (boot.empty() || !program) return {};
         return mhf::achievements::ps2_disc_hash(boot, iso.read_file(*program, 0, program->size));
@@ -1730,6 +1726,7 @@ Json Launcher::state() {
     s["settings"] = settings_for(data_, shown != nullptr ? shown->disc_id : "");
     s["keyDefaults"] = default_settings()["keys"]; // what "Restore defaults" puts back
     s["padDefaults"] = default_settings()["pad"];
+    s["actions"] = game_actions_json(shown != nullptr ? shown->game : "");
     s["stats"] = data_["stats"];
     s["savesFolder"] = platform::to_utf8(saves_dir_);
     s["savesFolderCustom"] = !data_["savesFolder"].as_string().empty();
@@ -1760,6 +1757,7 @@ Json Launcher::state() {
         }
         out["isoPath"] = g["isoPath"];
         out["verification"] = g["verification"];
+        out["notice"] = copy_notice(*e, g["verification"].as_string());
         out["iconUrl"] = g["iconUrl"];
         const std::string disc = e->disc_id;
         std::error_code art_ec;
@@ -2281,6 +2279,8 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
             pad[action] = value.as_string();
         }
     }
+    // All of them at once: an action left out goes back to what it does without bindings of its own.
+    if (const auto *game = entry_for(disc_id); game && partial["actions"].is_object()) s["actions"] = checked_actions(game->game, partial["actions"]);
     save();
 }
 
@@ -2436,6 +2436,34 @@ bool is_executable(const std::vector<std::uint8_t> &code, std::uint64_t size, co
     return to_hex(digest.data(), digest.size()) == sha1;
 }
 
+// How a cartridge's executable compares with the ones the recompiled code was made from ("verification" in launcher.json),
+// and whether it carries the game's update. Nothing else is compared: a trimmed dump, or one another tool decrypted, is
+// another file with the same executable, and a copy with the game's update in it has the update's.
+std::pair<std::string, bool> check_cartridge(std::optional<ctr::CtrImage> &image, const CatalogEntry &entry) {
+    if (!image) return {install::kCopyIncomplete, false};
+    try {
+        const auto code = image->code();
+        if (is_executable(code, entry.dev_executable_size, entry.dev_executable_sha1)) return {install::kCopyVerified, false};
+        if (is_executable(code, entry.update_executable_size, entry.update_executable_sha1)) return {install::kCopyVerified, true};
+        // Updated, and changed by somebody else: the update's code is the nearest.
+        return {install::kCopyDifferent, *entry.update_title_id != '\0' && image->exheader().remaster_version != 0};
+    } catch (const std::exception &) {
+        return {install::kCopyIncomplete, false};
+    }
+}
+
+// What a copy's check was made on, kept next to its result: the check's own version (raise it when check_disc() or the
+// values in region.toml change, and every copy is checked again) and the file's size and date. Empty when it is not there.
+std::string check_stamp(const fs::path &file) {
+    constexpr int kCheckVersion = 1;
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    if (ec) return {};
+    const auto time = fs::last_write_time(file, ec);
+    if (ec) return {};
+    return std::to_string(kCheckVersion) + " " + std::to_string(size) + " " + std::to_string(static_cast<long long>(time.time_since_epoch().count()));
+}
+
 std::string game_name(const CatalogEntry &e) { return std::string(e.title) + " (" + region_name(e) + ")"; }
 
 } // namespace
@@ -2443,7 +2471,6 @@ std::string game_name(const CatalogEntry &e) { return std::string(e.title) + " (
 Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress &progress) {
     AddResult result;
     std::error_code ec;
-    const std::uint64_t size = fs::file_size(file, ec);
     std::optional<std::uint64_t> title_id = cartridge_title_id(file);
     std::optional<ctr::CtrImage> image;
     std::string problem;
@@ -2476,6 +2503,7 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
         out["version"] = update.empty() ? entry->version : entry->update_version;
         out["isoPath"] = record["isoPath"];
         out["verification"] = record["verification"];
+        out["notice"] = copy_notice(*entry, record["verification"].as_string());
         out["supported"] = std::string(entry->status) != "planned";
         out["platform"] = entry->platform;
         return out;
@@ -2495,41 +2523,11 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
         result.error = problem;
         return result;
     }
-    // A cartridge is checked against the known dumps when it has their size, then by its executable, which is what the
-    // recompiled code was generated from: a trimmed dump, or one another tool decrypted, has another file hash but the
-    // same executable, and a copy with the game's update in it has the update's. Either way the runtime reads the files
-    // it needs from it in place (no installation step).
-    std::string verification = "unverified";
-    std::string update; // update_state()
-    bool size_known = false;
-    for (const auto &d : entry->dumps) size_known |= d.size == size;
-    if (size_known) {
-        const auto sha1 = sha1_file(file, size, &progress);
-        if (!sha1) {
-            result.error = "The file could not be read.";
-            return result;
-        }
-        for (const auto &d : entry->dumps) {
-            if (*sha1 == d.sha1) verification = "verified";
-        }
-    } else if (progress.report) {
-        progress.report("hashing", 1);
-    }
-    if (verification != "verified" && image) {
-        try {
-            const auto code = image->code();
-            if (is_executable(code, entry->dev_executable_size, entry->dev_executable_sha1)) {
-                verification = "verified";
-            } else if (is_executable(code, entry->update_executable_size, entry->update_executable_sha1)) {
-                verification = "verified";
-                update = "included";
-            } else if (*entry->update_title_id != '\0' && image->exheader().remaster_version != 0) {
-                update = "included"; // updated, and changed by somebody else: the update's code is the nearest
-            }
-        } catch (const std::exception &) {
-            // Not an executable we can read: the copy stays unverified.
-        }
-    }
+    // The runtime reads the files it needs from the cartridge in place (no installation step).
+    if (progress.report) progress.report("checking", 0);
+    const auto [verification, included] = check_cartridge(image, *entry);
+    std::string update = included ? "included" : ""; // update_state()
+    if (progress.report) progress.report("checking", 1);
     // Now, with the progress in sight; if it cannot be, Play tries again and says why.
     if (update == "included") (void)prepare_update_code(*entry, progress);
     {
@@ -2548,6 +2546,7 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
         g["discId"] = entry->disc_id;
         g["isoPath"] = platform::to_utf8(fs::weakly_canonical(file, ec));
         g["verification"] = verification;
+        g["checked"] = check_stamp(file);
         if (!update.empty()) g["update"] = update;
         result.game = describe(g);
         games.insert(games.begin(), g);
@@ -2649,7 +2648,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
             fs::remove(file.parent_path(), ignored); // the pick's own folder, once empty
         }
     } drop_incoming{iso, incoming};
-    const std::uint64_t size = fs::file_size(iso, ec);
+    (void)fs::file_size(iso, ec);
     if (ec) {
         result.error = "The file could not be read.";
         return result;
@@ -2666,10 +2665,9 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
     if (progress.report) progress.report("reading", 0);
     std::string disc_id, version;
     const CatalogEntry *entry = nullptr;
-    bool edition_verified = false; // a patched edition is told by its executable, its image varies (region.toml)
     try {
         psp::IsoImage image(iso);
-        if (const std::string boot = ps2_boot_file(image); !boot.empty()) {
+        if (const std::string boot = install::ps2_boot_file(image); !boot.empty()) {
             // The disc's id is its program's name: "SLPM_662.80" is SLPM-66280.
             for (const char c : boot) {
                 if (c != '.') disc_id += c == '_' ? '-' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -2683,11 +2681,6 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
             disc_id = sfo->string("DISC_ID");
             version = sfo->string("DISC_VERSION");
             entry = identify(image, disc_id);
-            if (entry != nullptr && *entry->marker_file != 0 && entry->dumps.empty()) {
-                const auto exe = image.find("/PSP_GAME/SYSDIR/EBOOT.BIN");
-                edition_verified = exe && exe->size == entry->encrypted_executable_size &&
-                                   install::sha1_hex(image.read_file(*exe, 0, exe->size)) == entry->encrypted_executable_sha1;
-            }
         }
     } catch (const std::exception &) {
         result.error = "This file is not a disc image MHForever knows. Choose the .iso of your own UMD or PS2 disc, or the .cci of your own 3DS cartridge.";
@@ -2697,21 +2690,9 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         result.error = "This disc (" + disc_id + ") is not one MHForever can run.";
         return result;
     }
-    bool size_known = false;
-    for (const auto &d : entry->dumps) size_known |= d.size == size;
-    std::string verification = edition_verified ? "verified" : "unverified";
-    if (size_known) {
-        const auto sha1 = sha1_file(iso, size, &progress);
-        if (!sha1) {
-            result.error = "The file could not be read.";
-            return result;
-        }
-        for (const auto &d : entry->dumps) {
-            if (*sha1 == d.sha1) verification = "verified";
-        }
-    } else if (progress.report) {
-        progress.report("hashing", 1);
-    }
+    if (progress.report) progress.report("checking", 0);
+    const std::string verification = install::check_disc(iso, *entry, decryptor_);
+    if (progress.report) progress.report("checking", 1);
     // Set the game up from the image: prepare its executable (unless a usable one is already known, as in developer
     // builds) and keep a copy of the image when the player chose to. Planned regions are only recognised.
     fs::path stored_iso = iso;
@@ -2747,6 +2728,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         g["discId"] = entry->disc_id;
         g["isoPath"] = platform::to_utf8(fs::weakly_canonical(stored_iso, ec));
         g["verification"] = verification;
+        g["checked"] = check_stamp(stored_iso);
         if (!art.icon.empty()) g["iconUrl"] = art.icon;
         games.insert(games.begin(), g);
         save();
@@ -2760,10 +2742,52 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
     out["version"] = version.empty() ? std::string(entry->version) : version;
     out["isoPath"] = platform::to_utf8(stored_iso);
     out["verification"] = verification;
+    out["notice"] = copy_notice(*entry, verification);
     out["supported"] = std::string(entry->status) != "planned";
     out["platform"] = entry->platform;
     result.game = out;
     return result;
+}
+
+bool Launcher::recheck_copies(const std::atomic<bool> *cancel) {
+    struct Copy {
+        std::string disc_id, image, checked;
+    };
+    std::vector<Copy> copies;
+    {
+        std::lock_guard lock(mutex_);
+        for (const auto &g : data_["games"].as_array()) copies.push_back({g["discId"].as_string(), g["isoPath"].as_string(), g["checked"].as_string()});
+    }
+    bool changed = false;
+    for (const auto &copy : copies) {
+        if (cancel != nullptr && cancel->load()) break;
+        const CatalogEntry *entry = entry_for(copy.disc_id);
+        const fs::path file = platform::from_utf8(copy.image);
+        const std::string stamp = check_stamp(file);
+        if (entry == nullptr || stamp.empty() || stamp == copy.checked) continue; // a drive that is not connected waits for the next start
+        std::string verification;
+        if (is_3ds(*entry)) {
+            std::optional<ctr::CtrImage> image;
+            try {
+                image.emplace(file);
+            } catch (const std::exception &) {
+                // Damaged: check_cartridge() says so.
+            }
+            verification = check_cartridge(image, *entry).first;
+        } else {
+            verification = install::check_disc(file, *entry, decryptor_);
+        }
+        if (verification == install::kCopyUnchecked) continue;
+        std::lock_guard lock(mutex_);
+        for (auto &g : data_["games"].array()) {
+            if (g["discId"].as_string() != copy.disc_id || g["isoPath"].as_string() != copy.image) continue; // changed meanwhile
+            changed |= g["verification"].as_string() != verification;
+            g["verification"] = verification;
+            g["checked"] = stamp;
+            save();
+        }
+    }
+    return changed;
 }
 
 void Launcher::remove_game(const std::string &id) {
@@ -2810,8 +2834,8 @@ bool Launcher::set_executable(const fs::path &path) {
         }
     }
     for (const auto &e : catalog()) {
-        if (e.dev_executable_size == 0 || e.dev_executable_size != size) continue;
-        const auto sha1 = sha1_file(path, size, nullptr);
+        if (is_ps2(e) || e.dev_executable_size == 0 || e.dev_executable_size != size) continue; // a PS2 disc's is read from the image
+        const auto sha1 = sha1_file(path);
         if (sha1 && *sha1 == e.dev_executable_sha1) {
             data_["executablePath"] = platform::to_utf8(fs::weakly_canonical(path, ec));
             save();
@@ -3120,6 +3144,10 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
     plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    if (const std::string actions = actions_option(entry->game, s["actions"]); !actions.empty()) {
+        plan.args.push_back("--actions");
+        plan.args.push_back(actions);
+    }
     plan.args.push_back("--controls-file"); // where the game writes what the player changes in its menu
     plan.args.push_back(platform::to_utf8(controls_file()));
     if (const std::string server = s["adhocServer"].as_string(); !server.empty()) {
@@ -3196,6 +3224,10 @@ void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
     plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    if (const std::string actions = actions_option(entry.game, s["actions"]); !actions.empty()) {
+        plan.args.push_back("--actions");
+        plan.args.push_back(actions);
+    }
     plan.args.push_back("--controls-file");
     plan.args.push_back(platform::to_utf8(controls_file()));
     std::error_code ec;
@@ -3245,6 +3277,10 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
     plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    if (const std::string actions = actions_option(entry.game, s["actions"]); !actions.empty()) {
+        plan.args.push_back("--actions");
+        plan.args.push_back(actions);
+    }
     // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
     plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
     plan.args.push_back(platform::to_utf8(controls_file()));

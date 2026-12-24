@@ -1493,6 +1493,8 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
     {
         if ((value >> 32) == 0u && (value & 0xFFFFFF00u) == ps2_gs_mark::EdgeLabel)
             m_dimx = (m_dimx & ~ps2_gs_mark::Edges) | ((value & 3u) == 1u ? ps2_gs_mark::Left : (value & 3u) == 2u ? ps2_gs_mark::Right : 0u);
+        if ((value >> 24) == (ps2_gs_mark::PlaceLabel >> 24) && m_backend)
+            m_backend->MarkPlace(static_cast<uint32_t>(value >> 12) & 0xFFFu, static_cast<uint32_t>(value) & 0xFFFu);
         if (m_privRegs)
         {
             uint32_t id = static_cast<uint32_t>(value & 0xFFFFFFFF);

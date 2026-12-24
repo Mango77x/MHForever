@@ -25,6 +25,10 @@ namespace ps2_gs_mark
     // A game's code names the edge of the 2D that follows by writing LABEL with an empty mask, which does nothing on the
     // console: this plus 0 (the middle), 1 (left) or 2 (right).
     constexpr uint32_t EdgeLabel = 0x4D484600u;
+    // The same way, a place in the picture that something in the world is seen at, for the 2D drawn with it (a name): this
+    // plus x and y, in the console's pixels from kPlaceFrom on, 12 bits each.
+    constexpr uint32_t PlaceLabel = 0x50000000u;
+    constexpr int kPlaceFrom = -1024;
 }
 // Whether the packet being drawn came from the VU1. The GS's thread of the console's side.
 bool ps2GifFromVu1();
@@ -51,6 +55,8 @@ public:
     // `palette`: the 256 colours (RGBA, alpha 128 = opaque) an indexed texture uses; `paletteKey` changes with them.
     virtual void Draw(const GSPrimitiveBatch &batch, const uint32_t *palette, uint64_t paletteKey) = 0;
     virtual void Clear(const GSContext &context, uint32_t rgba) = 0;
+    // Something in the world is seen here in the picture being drawn (ps2_gs_mark::PlaceLabel).
+    virtual void Place(float x, float y) = 0;
     // Pages of local memory (8 KB each, wrapping at 512) that something other than drawing has just written.
     virtual void MemoryWritten(uint32_t firstPage, uint32_t pageCount) = 0;
     // Something other than drawing is about to read these pages: what was drawn there goes back to local memory first.

@@ -45,6 +45,11 @@ public class TouchControls extends View {
     private static native boolean nativeTakeEdit();
     // The game is of the PlayStation 2, whose controller has more buttons.
     private static native boolean nativePs2Pad();
+    // The buttons that do an action (core/host/touch_buttons.hpp): their names, what each does now (an empty line: nothing)
+    // and whether one is held.
+    private static native String nativeActionNames();
+    private static native String nativeActionLabels();
+    private static native void nativeHoldAction(int button, boolean down);
 
     private static final class Finger {
         int kind;
@@ -69,7 +74,9 @@ public class TouchControls extends View {
     // Buttons that lock (TouchLayout.press): held by themselves until the next tap, a bit for each control. A finger that stays
     // longer than a tap is an ordinary press.
     private static final long TAP_MS = 300, DOUBLE_TAP_MS = 350;
-    private int locked;
+    private long locked;
+    private int heldActions; // the ones that do an action, a bit each
+    private String actionNames = "", actionLabels = "";
     private final long[] lastTap = new long[TouchLayout.COUNT];
     private static final long RAPID_MS = 67; // pressed this long, then let go as long: two of the game's frames each
     private int rawButtons;
@@ -118,15 +125,36 @@ public class TouchControls extends View {
             nativeAttach(); // the pad is there before the first press, which would be lost otherwise
             dragCamera = nativeDragCamera();
             if (nativeTakeEdit()) edit();
+            watchActions();
             boolean now = nativeMenuShown();
             if (now != menu) {
                 menu = now;
                 if (menu) release();
                 invalidate();
             }
-            postDelayed(this, 200);
+            postDelayed(this, layout.actionCount() > 0 ? 60 : 200);
         }
     };
+
+    private void watchActions() {
+        String names = nativeActionNames();
+        if (!names.equals(actionNames)) {
+            actionNames = names;
+            actionLabels = "";
+            release();
+            layout.setActions(names.isEmpty() ? new String[0] : names.split("\n"));
+        }
+        if (layout.actionCount() == 0) return;
+        String labels = nativeActionLabels();
+        if (labels.equals(actionLabels)) return;
+        actionLabels = labels;
+        if (!layout.setLabels(labels.split("\n", -1))) return;
+        for (int i = TouchLayout.ACTION; i < TouchLayout.COUNT; ++i) {
+            if (!layout.shown(i)) locked &= ~(1L << i);
+        }
+        send();
+        invalidate();
+    }
 
     @Override
     protected void onDetachedFromWindow() {
@@ -191,12 +219,15 @@ public class TouchControls extends View {
     }
 
     // The gamepad buttons a control of its own presses.
-    private int pressedBy(int control) { return control < TouchLayout.CUSTOM ? 1 << PRESSES[control] : layout.customButtons(control); }
+    private int pressedBy(int control) {
+        return control < TouchLayout.CUSTOM ? 1 << PRESSES[control] : control < TouchLayout.ACTION ? layout.customButtons(control) : 0;
+    }
 
     // A finger comes down on a button that locks. A locked one is let go, and the finger does nothing more; the second tap of
     // a double one locks it at once.
     private void lockDown(Finger f) {
-        int bit = 1 << f.button, press = layout.press(f.button);
+        long bit = 1L << f.button;
+        int press = layout.press(f.button);
         if (press != TouchLayout.TAP_LOCKS && press != TouchLayout.DOUBLE_TAP_LOCKS) return;
         boolean second = press == TouchLayout.DOUBLE_TAP_LOCKS && lastTap[f.button] != 0 && f.since - lastTap[f.button] < DOUBLE_TAP_MS;
         lastTap[f.button] = 0;
@@ -212,7 +243,7 @@ public class TouchControls extends View {
         long now = android.os.SystemClock.uptimeMillis();
         if (now - f.since >= TAP_MS) return;
         int press = layout.press(f.button);
-        if (press == TouchLayout.TAP_LOCKS) locked |= 1 << f.button;
+        if (press == TouchLayout.TAP_LOCKS) locked |= 1L << f.button;
         else if (press == TouchLayout.DOUBLE_TAP_LOCKS) lastTap[f.button] = now;
     }
 
@@ -308,8 +339,11 @@ public class TouchControls extends View {
         int buttons = paddles;
         long now = android.os.SystemClock.uptimeMillis();
         long next = 0; // when something changes by itself
+        int actions = 0;
         for (int i = 0; i < TouchLayout.COUNT; ++i) {
-            if ((locked & (1 << i)) != 0) buttons |= pressedBy(i);
+            if ((locked & (1L << i)) == 0) continue;
+            buttons |= pressedBy(i);
+            if (i >= TouchLayout.ACTION) actions |= 1 << (i - TouchLayout.ACTION);
         }
         float lx = 0, ly = 0, rx = 0, ry = 0;
         for (int i = 0; i < fingers.size(); ++i) {
@@ -325,6 +359,7 @@ public class TouchControls extends View {
                         if (phase % 2 != 0) break;
                     }
                     buttons |= pressedBy(f.button);
+                    if (f.button >= TouchLayout.ACTION) actions |= 1 << (f.button - TouchLayout.ACTION);
                     break;
                 case STICK: {
                     lx = (f.x - f.startX) / layout.radius(TouchLayout.STICK);
@@ -353,6 +388,10 @@ public class TouchControls extends View {
                     break;
             }
         }
+        for (int i = 0, changed = actions ^ heldActions; changed != 0; ++i, changed >>>= 1) {
+            if ((changed & 1) != 0) nativeHoldAction(i, (actions >>> i & 1) != 0);
+        }
+        heldActions = actions;
         int pressed = buttons & ~rawButtons;
         rawButtons = buttons;
         for (int bit = 0; bit < 32; ++bit) {
@@ -388,7 +427,7 @@ public class TouchControls extends View {
         c.drawCircle(x, y, r, line);
     }
 
-    private boolean locked(int control) { return (locked & (1 << control)) != 0; }
+    private boolean locked(int control) { return (locked & (1L << control)) != 0; }
 
     // A locked button's outline stands out: nothing else tells that it is held with no finger on it.
     private void outline(int control) {
@@ -419,6 +458,11 @@ public class TouchControls extends View {
         boolean down = locked(control);
         for (int i = 0; i < fingers.size() && !down; ++i) down = fingers.valueAt(i).kind == BUTTON && fingers.valueAt(i).button == control;
         outline(control);
+        if (control >= TouchLayout.ACTION) {
+            circle(c, layout.x(control), layout.y(control), layout.radius(control), down);
+            TouchArt.words(c, layout.label(control), layout.x(control), layout.y(control), layout.radius(control), text);
+            return;
+        }
         round(c, layout.x(control), layout.y(control), layout.radius(control), pressedBy(control), down);
     }
 

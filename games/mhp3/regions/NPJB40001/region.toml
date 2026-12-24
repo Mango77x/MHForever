@@ -1,0 +1,51 @@
+# The HD Ver. (Japan): Sony's PSP remaster of the game for the PS3, as the PSP image it holds. It asks for a PSP with 64 MB
+# of RAM and a second analog stick. Identification data only (hashes identify a dump; they contain no game content).
+disc_id = "NPJB40001"
+edition = "hd"
+edition_name = "HD Ver. (Japan)"
+program_id = "mhp3-hd"
+savedata_id = "ULJM05800" # the game names its saves as the PSP release does; its folder of saves is its own
+disc_version = "1.00"
+market = "JP"
+languages = ["ja"]
+status = "in-development"
+
+[[accepted_dumps]]
+kind = "iso"
+size = 1323565056
+sha1 = "2d994b507d142d5e0e201dde6e4f9fbac9b6c4b6"
+md5 = "8328f5774e3106953a9560a0b18c2d49"
+
+# The same disc with its executable signed another way ([[other_prints]]).
+[[accepted_dumps]]
+kind = "iso"
+size = 1323565056
+sha1 = "e0451f4207d590108f66515d0a026e724815cd2d"
+md5 = "d31732add72fdfff3191b97c45b7daa5"
+
+# The encrypted executable on the disc (PSP_GAME/SYSDIR/EBOOT.BIN).
+[encrypted_executable]
+size = 2274224
+sha1 = "803192a82e7b185c30aca7be8bee466aec17077f"
+
+# The same program signed another way, on some images: only the 340 bytes of the signing trailer differ. RetroAchievements'
+# hash covers the encrypted file, so it knows the discs with the executable above only.
+[[other_prints]]
+size = 2274224
+sha1 = "f009c90b69e45210c964308a56e3f3332ba50e27"
+
+# The prepared (plain) executable the recompiled code was generated from: the plain ELF followed by the signing
+# trailer, as the installer builds it. Identification only: never shipped, never committed.
+[dev_executable]
+size = 2274224
+sha1 = "effd5811b68ecce8892826c216e154ed1d945c58"
+elf_size = 2273884 # the program itself, without the signing trailer
+elf_sha1 = "ec1a626c7469c8211240827fb32768c28347682a"
+entry = 0x0882170C
+text_base = 0x08804000
+
+# The 355 code overlays in DATA.BIN: the files that hold them and the SHA-1 of their code, each one's header and text one
+# after another (docs/07-launcher-ux.md, "Checking a copy").
+[code_overlays]
+files = "116-130 1445-1488 4678-4876 5227-5552"
+sha1 = "bcacbbd74d68cccdd9e57eb9ae0d8d356db03137"

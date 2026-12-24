@@ -2,7 +2,7 @@
 //
 //   <program> --iso <image> --saves <folder> [--scale 1..10] [--fps 30..180]
 //             [--texture-filter auto|linear|nearest] [--fullscreen] [--widescreen] [--volume 0..100] [--keymap <keys>]
-//             [--padmap <buttons>] [--controls-file <file>]
+//             [--padmap <buttons>] [--actions <advanced controls>] [--controls-file <file>]
 //             [the game's options] [--hidden] [--seconds <n>]
 //
 // The memory card is <saves>/mc0.ps2. The in-game menu (Esc or the guide button) changes the settings while playing, and
@@ -17,7 +17,9 @@
 #include "achievements/achievements.hpp"
 #include "achievements/sounds.hpp"
 #include "base/version.hpp"
+#include "host/action_player.hpp"
 #include "host/cores.hpp"
+#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
@@ -356,6 +358,7 @@ struct Arguments {
     PlaySettings settings;
     host::KeyBindings keys;
     host::PadBindings pad = console_pad({});
+    std::vector<host::ActionBindings> actions;
     bool hidden = false;
     int seconds = 0;
 };
@@ -395,6 +398,7 @@ bool parse(int argc, char** argv, Arguments& a) {
         else if (arg == "--volume") a.settings.volume = std::clamp(std::atoi(value.c_str()), 0, 100);
         else if (arg == "--keymap") a.keys = host::parse_keymap(value);
         else if (arg == "--padmap") a.pad = console_pad(host::parse_padmap(value));
+        else if (arg == "--actions") a.actions = host::parse_action_map(value);
         else if (arg == "--controls-file") a.controls_file = value;
         else if (arg == "--seconds") a.seconds = std::atoi(value.c_str());
         else {
@@ -475,6 +479,10 @@ int run(Arguments& a, const Game& game) {
     for (const GameOption& o : settings.options) o.changed(o.value);
 
     auto runtime = std::make_unique<PS2Runtime>();
+    host::ActionPlayer actions;
+    if (game.action_state && !a.actions.empty()) {
+        actions.set(host, host::game_actions(game.actions), a.actions, [&game, &runtime] { return game.action_state(*runtime); });
+    }
     if (!runtime->initialize()) return failed(game.name, "The console could not be started.", a.hidden);
     game.prepare(*runtime);
     if (!runtime->loadDisc(path_from(a.iso), saves)) return failed(game.name, "The disc image could not be read.", a.hidden);
@@ -531,6 +539,8 @@ int run(Arguments& a, const Game& game) {
     float stretch = 0; // how the picture is shown now; the game and its renderer are told of a change
     GSGpuRenderer::Picture picture;
     while (!quit && host.poll()) {
+        const auto action_time = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
+        const host::ActionOutput acted = actions.update(host, static_cast<std::uint64_t>(action_time), false, menu.is_open());
         const host::GamepadState pad = host.input();
         std::vector<host::KeyEvent> key_events = host.take_key_events();
         if (shot_stage == 1) {
@@ -608,6 +618,10 @@ int run(Arguments& a, const Game& game) {
             if (c.held == 0) latched = false;
             c.held = 0;
         }
+        c.held |= static_cast<std::uint16_t>(acted.buttons);
+        if (acted.stick_x != 0) c.lx = static_cast<float>(acted.stick_x);
+        if (acted.stick_y != 0) c.ly = static_cast<float>(acted.stick_y);
+        if (game.hunter_buttons) game.hunter_buttons(static_cast<std::uint16_t>(acted.buttons >> 16));
         runtime->padBackend().set(c.held, axis(c.lx), axis(c.ly), axis(c.rx), axis(c.ry));
 
         if (menu.is_open()) {

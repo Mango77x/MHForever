@@ -4,7 +4,9 @@
 // `window.__mhfEvent(event)`. Opened in a plain browser (`npm run dev`), a simulated backend stands in so the UI can be
 // designed without the native host.
 
-export type Verification = 'verified' | 'unverified';
+// How the copy's own program compares with the one MHForever was made for: the same, another one, or a file that is cut
+// short or damaged. 'unverified' is a copy that could not be looked at yet (its drive is not connected).
+export type Verification = 'verified' | 'different' | 'incomplete' | 'unverified';
 export type TextureFilter = 'auto' | 'linear' | 'nearest';
 
 export interface Game {
@@ -26,6 +28,7 @@ export interface Game {
   updateVersion?: string;
   isoPath: string;
   verification: Verification;
+  notice?: string; // what to tell the player when the check found something; empty or absent otherwise
   supported: boolean;
   platform?: string; // 'psp' or 'ps2' (a disc image), or '3ds' (a cartridge image, started with the 3DS runtime)
   achievements?: boolean; // its program signs in to RetroAchievements (which copies have a set is theirs to say)
@@ -164,6 +167,8 @@ export interface Settings {
   // Which controller button stands for which pad button: SDL gamepad names joined with '+', '' when unbound; `stick` is
   // 'left', 'right' or ''.
   pad: Record<string, string>;
+  // The advanced controls: bindings by action (actions.ts). An action that is not here has none of its own.
+  actions?: Record<string, string>;
   // The PSP ad hoc server used for online play, "host" or "host:port"; '' keeps the game offline.
   shareFriendLocation?: boolean;
   adhocServer: string;
@@ -205,6 +210,20 @@ export interface Stats {
   lastPlayed: number | null; // unix seconds
 }
 
+// Something the hunter does that inputs can be bound to (core/host/game_actions.cpp).
+export interface GameAction {
+  id: string;
+  tab: string;
+  group: string; // a heading; for a weapon's action, the weapon
+  label: string;
+  when: number; // the situations it exists in, as bits
+  weapon: number; // the weapon it is for, or -1
+  simple: string[]; // the buttons that do it in the game, by the names of `keys` and `pad`
+  command: string; // not a button of the game: something MHForever does ("chat")
+  base: string; // the action of every weapon it stands in for, or ''
+  preset: string; // its keys in the "Keyboard and mouse" layout
+}
+
 export interface State {
   version: string;
   platform: string;
@@ -215,6 +234,7 @@ export interface State {
   settings: Settings;
   keyDefaults: Record<string, string>; // what "Restore defaults" puts back (Settings → Controls)
   padDefaults: Record<string, string>;
+  actions?: GameAction[]; // of the selected game; empty for one without a list
   games: Game[];
   selectedDisc: string; // the copy Home, Settings and Play work on (chosen in the Library)
   stats: Stats; // every game together; each copy's own is in its Game
@@ -259,7 +279,7 @@ export interface SaveImportResult {
 }
 
 export type LauncherEvent =
-  | { type: 'verify'; phase: 'reading' | 'hashing' | 'preparing' | 'copying'; progress: number; file: string }
+  | { type: 'verify'; phase: 'reading' | 'checking' | 'preparing' | 'copying'; progress: number; file: string }
   | { type: 'verified'; game: Game }
   | { type: 'verifyFailed'; message: string }
   | { type: 'launch'; phase: 'checking' | 'starting' | 'running' }
@@ -442,9 +462,38 @@ function simulated(): Native {
     left_shoulder: 'left_shoulder+left_trigger', right_shoulder: 'right_shoulder+right_trigger', start: 'start', select: 'back',
     up: 'dpad_up', down: 'dpad_down', left: 'dpad_left', right: 'dpad_right', stick: 'left',
   };
+  // A few of Freedom Unite's actions (core/host/game_actions.cpp).
+  const actions = ([
+    ['move.forward', 'hunt', 'Moving', 'Forward', 7, -1, 'stick_up', '', '', 'KeyW'],
+    ['hunt.run', 'hunt', 'Weapon away', 'Run', 1, -1, 'right_shoulder', '', '', 'ShiftLeft'],
+    ['hunt.crouch', 'hunt', 'Weapon away', 'Crouch, or roll while moving', 1, -1, 'south', '', '', 'Space|ControlLeft'],
+    ['hunt.gather', 'hunt', 'Weapon away', 'Gather, carve and use', 1, -1, 'east', '', '', 'KeyE'],
+    ['hunt.draw', 'hunt', 'Weapon away', 'Draw the weapon', 1, -1, 'north', '', '', 'Mouse1'],
+    ['items.use', 'items', 'Items', 'Use the item', 1, -1, 'west', '', '', 'KeyF'],
+    ['items.next', 'items', 'Items', 'Next item', 1, -1, 'left_shoulder+east', '', '', 'WheelDown'],
+    ['camera.center', 'camera', 'Buttons', 'Center behind the hunter', 7, -1, 'left_shoulder', '', '', 'Mouse3'],
+    ['camera.left', 'camera', 'Buttons', 'Turn left', 7, -1, 'left', '', '', 'ArrowLeft'],
+    ['village.talk', 'village', 'Village and hall', 'Talk', 4, -1, 'south', '', '', 'KeyE|Mouse1'],
+    ['online.chat', 'village', 'Online', 'Hall chat', 15, -1, '', 'chat', '', 'KeyT'],
+    ['menu.confirm', 'menu', 'Menus', 'Confirm', 8, -1, 'south', '', '', 'Space|Mouse1'],
+    ['menu.back', 'menu', 'Menus', 'Back', 8, -1, 'east', '', '', 'Backspace|Mouse2'],
+    ['weapon.first', 'weapon', 'All weapons', 'Main attack', 2, -1, 'north', '', '', 'Mouse1'],
+    ['weapon.second', 'weapon', 'All weapons', 'Second attack', 2, -1, 'east', '', '', 'Mouse2'],
+    ['weapon.third', 'weapon', 'All weapons', 'Special attack', 2, -1, 'north+east', '', '', 'Mouse4'],
+    ['weapon.sheathe', 'weapon', 'All weapons', 'Put the weapon away', 2, -1, 'west', '', '', 'KeyR'],
+    ['great_sword.overhead', 'weapon', 'Great Sword', 'Overhead slash, hold to charge', 2, 0, 'north', '', 'weapon.first', ''],
+    ['great_sword.side', 'weapon', 'Great Sword', 'Side slash', 2, 0, 'east', '', 'weapon.second', ''],
+    ['great_sword.guard', 'weapon', 'Great Sword', 'Guard', 2, 0, 'right_shoulder', '', '', 'ControlLeft'],
+    ['gunlance.thrust', 'weapon', 'Gunlance', 'Thrust', 2, 9, 'north', '', 'weapon.first', ''],
+    ['gunlance.shell', 'weapon', 'Gunlance', 'Shell', 2, 9, 'east', '', 'weapon.second', ''],
+    ['gunlance.guard', 'weapon', 'Gunlance', 'Guard', 2, 9, 'right_shoulder', '', '', 'ControlLeft'],
+    ['gunlance.reload', 'weapon', 'Gunlance', 'Reload', 2, 9, 'right_shoulder+east', '', '', 'KeyG'],
+    ['gunlance.wyvern_fire', 'weapon', 'Gunlance', 'Wyvern\'s Fire', 2, 9, 'right_shoulder+north+east', '', '', 'KeyX'],
+  ] as const).map(([id, tab, group, label, when, weapon, simple, command, base, preset]): GameAction => (
+    { id, tab, group, label, when, weapon, simple: simple ? simple.split('+') : [], command, base, preset }));
   const state: State = {
     version: '0.20.1-dev',
-    platform: 'browser',
+    platform: new URLSearchParams(location.search).get('platform') ?? 'browser', // ?platform=android shows the page as the phone has it
     pseudonym: 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],
@@ -458,6 +507,7 @@ function simulated(): Native {
     },
     keyDefaults: defaultKeys,
     padDefaults: defaultPad,
+    actions,
     games: [],
     selectedDisc: '',
     stats: { secondsPlayed: 0, sessions: 0, lastPlayed: null },
@@ -561,7 +611,7 @@ function simulated(): Native {
           emit({ type: 'verified', game: state.games[0] });
           emit({ type: 'state', state: copy() });
         } else {
-          emit({ type: 'verify', phase: 'hashing', progress: p, file });
+          emit({ type: 'verify', phase: 'checking', progress: p, file });
         }
       }, 120);
       return { started: true };

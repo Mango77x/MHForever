@@ -145,13 +145,14 @@ void rectangle(Frame& f, float x, float y, float size, std::uint32_t texture) {
     f.packets.push_back(p);
 }
 
-// A name as the game writes it: its edge, one pixel to each side, and itself. The letters' widths come rounded.
-void name(Frame& f, float x, float y, const char* text, float rounding) {
+// A name as the game writes it: its edge, one pixel to each side, and itself. The letters' widths come rounded, and `second`
+// is how far rounding puts the second one from its place.
+void name(Frame& f, float x, float y, const char* text, float rounding, float second = 0) {
     const float passes[5][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {0, 0}};
     for (int pass = 0; pass < 5; ++pass)
         for (int i = 0; text[i] != 0; ++i) {
             const std::size_t first = f.vertices.size();
-            rectangle(f, x + passes[pass][0] + static_cast<float>(i) * 7, y + passes[pass][1], 6 + (i == 1 ? rounding : 0), 5);
+            rectangle(f, x + passes[pass][0] + static_cast<float>(i) * 7 + (i == 1 ? second : 0), y + passes[pass][1], 6 + (i == 1 ? rounding : 0), 5);
             for (std::size_t k = first; k < f.vertices.size(); ++k) {
                 f.vertices[k].s += static_cast<float>(text[i]) + 0.0001f * std::fmod(f.vertices[first].x, 3.0f); // and cut a little off
                 f.vertices[k].rgba[0] = f.vertices[k].rgba[1] = pass == 4 ? 200 : 0;
@@ -304,6 +305,8 @@ int main() {
         name(newer, 300, 180, "bar", 0);
         const std::size_t old_end = newer.vertices.size();
         name(newer, 206, 103, "aba", 0.25f);
+        older.places = {{220, 160}}; // their characters' heads
+        newer.places = {{320, 240}, {226, 163}};
         const Report r = matcher.match(older, newer, before);
         MHF_CHECK(r.cut == nullptr);
         bool together = true;
@@ -312,6 +315,21 @@ int main() {
             together = together && before[i].how == static_cast<float>(Straight) && std::fabs(before[i].x + 6 - v.x) < 0.5f && std::fabs(before[i].y + 3 - v.y) < 0.5f &&
                        before[i].rgba[0] == v.rgba[0];
         }
+        MHF_CHECK(together);
+    }
+
+    // Every letter goes with its name, also when rounding took it one way and the place the other.
+    {
+        Frame older = town(a, {0, 0, 900}), newer = town(b, {0, 0, 900});
+        const std::size_t old_end = newer.vertices.size();
+        name(older, 200, 100, "aba", 0);
+        name(newer, 206, 100, "aba", 0, -1);
+        older.places = {{220, 160}};
+        newer.places = {{227, 160}};
+        MHF_CHECK(matcher.match(older, newer, before).cut == nullptr);
+        bool together = true;
+        for (std::size_t i = old_end; i < newer.vertices.size(); ++i)
+            together = together && before[i].how == static_cast<float>(Straight) && std::fabs(before[i].x + 6 - newer.vertices[i].x) < 1.01f;
         MHF_CHECK(together);
     }
 
@@ -326,12 +344,13 @@ int main() {
     }
 
     // A hunter who walks as the camera goes looks like a part of the place, and the arm that bends like a tile taken for
-    // another: it keeps its triangles all the same, and no crack opens at a corner that several share.
-    {
+    // another: it keeps its triangles all the same, and no crack opens at a corner that several share. Nor does one when the
+    // hand goes so far at once that it has no partner.
+    for (const float bend : {0.25f, 1.2f}) {
         const View then{{0, 0, 0}, 0}, now{{6, 0, 4}, 0};
         Frame older = town(then, {0, 0, 900}), newer = town(now, {0, 0, 900});
         body(older, then, 0.0f);
-        body(newer, now, 0.25f);
+        body(newer, now, bend);
         const Report r = matcher.match(older, newer, before);
         MHF_CHECK(r.cut == nullptr && r.camera);
         const std::uint32_t first = newer.packets[newer.packets.size() - 2].first;
@@ -348,7 +367,35 @@ int main() {
         MHF_CHECK(shared > 60 && torn == 0 && lost == 0);
     }
 
-    // 2D: a mark that moves a little is followed; one that turns up elsewhere, and text that changed, are not.
+    // A monster that runs beside the picture is many large triangles that agree among themselves: they are not the camera's.
+    {
+        const View then{{0, 0, 0}, 0}, now{{6, 0, 4}, 0.01f}, between{{3, 0, 2}, 0.005f};
+        Frame older = field(then), newer = field(now), middle = field(between);
+        const std::size_t place = 80 * 3;
+        const auto monster = [](Frame& f, const View& view, float went) {
+            for (int i = 0; i < 400; ++i)
+                slab(f, view, {900.0f + static_cast<float>(i % 8) * 20 + went, static_cast<float>(i / 8 % 8) * 20.0f - 100, 600.0f + static_cast<float>(i / 64) * 20 - went * 0.5f}, 200u + static_cast<std::uint32_t>(i));
+        };
+        monster(older, then, 0);
+        monster(newer, now, 40);
+        const Report r = matcher.match(older, newer, before);
+        MHF_CHECK(r.cut == nullptr && r.camera);
+        // A tile that comes into view, which only the camera places.
+        const std::size_t last = newer.vertices.size();
+        slab(newer, now, {-200, 300, 900}, 700);
+        slab(middle, between, {-200, 300, 900}, 700);
+        matcher.match(older, newer, before);
+        float worst = 0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto [x, y] = at(newer.vertices[last + i], before[last + i], 0.5f);
+            const Vertex& m = middle.vertices[middle.vertices.size() - 3 + i];
+            worst = std::max(worst, std::hypot(x - m.x, y - m.y));
+        }
+        MHF_CHECK(worst < 0.5f);
+        MHF_CHECK(off({std::vector<Vertex>(newer.vertices.begin(), newer.vertices.begin() + place), {}, {}}, before, middle) < 0.5f);
+    }
+
+    // 2D: a mark that goes with a place of the world is followed; one that turns up elsewhere, and text that changed, are not.
     {
         Frame older, newer;
         rectangle(older, 100, 100, 16, 1);
@@ -358,12 +405,32 @@ int main() {
         rectangle(newer, 300, 300, 16, 2);
         rectangle(newer, 50, 200, 8, 3);
         rectangle(newer, 58, 200, 8, 3);
+        older.places = {{120, 150}, {400, 400}};
+        newer.places = {{402, 398}, {130, 154}};
         const Report r = matcher.match(older, newer, before);
         MHF_CHECK(r.cut == nullptr);
         const auto [x, y] = at(newer.vertices[0], before[0], 0.5f);
         MHF_CHECK(std::fabs(x - 105) < 0.01f && std::fabs(y - 102) < 0.01f);
         bool stay = true;
         for (std::size_t i = 6; i < before.size(); ++i) stay = stay && at(newer.vertices[i], before[i], 0.5f) == std::pair(newer.vertices[i].x, newer.vertices[i].y);
+        MHF_CHECK(stay);
+    }
+
+    // A menu slides in and its list goes on by a row, with a place of the world behind it: its letters stay as they are drawn.
+    // Followed one by one, some came from the row above, where the same letter was.
+    {
+        Frame older, newer;
+        const std::uint32_t rows[4][5] = {{1, 2, 3, 4, 5}, {2, 1, 6, 3, 4}, {5, 5, 1, 2, 3}, {3, 6, 4, 1, 2}};
+        for (int row = 0; row < 3; ++row)
+            for (int letter = 0; letter < 5; ++letter) {
+                rectangle(older, 100.0f + 10.0f * static_cast<float>(letter), 100.0f + 16.0f * static_cast<float>(row), 8, rows[row][letter]);
+                rectangle(newer, 115.0f + 10.0f * static_cast<float>(letter), 100.0f + 16.0f * static_cast<float>(row), 8, rows[row + 1][letter]);
+            }
+        older.places = {{140, 120}};
+        newer.places = {{141, 120}};
+        MHF_CHECK(matcher.match(older, newer, before).cut == nullptr);
+        bool stay = true;
+        for (std::size_t i = 0; i < before.size(); ++i) stay = stay && at(newer.vertices[i], before[i], 0.5f) == std::pair(newer.vertices[i].x, newer.vertices[i].y);
         MHF_CHECK(stay);
     }
 

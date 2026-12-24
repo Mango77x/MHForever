@@ -61,6 +61,17 @@ export function pressedSource(pad: Gamepad): string | null {
   return null;
 }
 
+// Every button held now, on any controller.
+export function pressedSources(): string[] {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const held = new Set<string>();
+  for (const pad of pads) {
+    if (!pad || !pad.connected) continue;
+    for (const [index, name] of Object.entries(standardButtons)) if (pad.buttons[Number(index)]?.pressed) held.add(name);
+  }
+  return [...held];
+}
+
 export function anySourcePressed(): boolean {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   return Array.from(pads).some((pad) => pad && pad.connected && pressedSource(pad) !== null);
@@ -72,6 +83,8 @@ const sourceNames: Record<string, string> = {
   back: 'Select · Back', start: 'Start', guide: 'Guide', left_stick: 'L3', right_stick: 'R3',
   dpad_up: 'D-pad ↑', dpad_down: 'D-pad ↓', dpad_left: 'D-pad ←', dpad_right: 'D-pad →',
 };
+
+export const sourceLabel = (source: string) => sourceNames[source] ?? source;
 
 // The name of a binding as the player knows it: "✕ · A", "L1 · LB + L2 · LT", "Not set".
 export function padLabel(binding: string): string {

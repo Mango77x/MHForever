@@ -13,7 +13,7 @@ The desktop's launcher. Android runs the same one in its own app: `19-android.md
 
 1. Welcome + notice: "You need your own copy of the game. This program contains and downloads none of the game's assets."
 2. **Add game** → file picker (on Deck, SDL3's dialog / desktop portal; also "scan this folder").
-3. Hash identification → shows "Freedom Unite · Europe (ULES01213 v1.01) ✓" (or North America, ULUS10391) or an explained error.
+3. Identification of the disc and its program → shows "Freedom Unite · Europe (ULES01213 v1.01) ✓" (or North America, ULUS10391) or an explained error.
 4. **Prepare**: the installer checks the image, prepares the game's executable from it and, if the player wants, keeps a copy of
    the image, with a progress bar (§3b). The player never recompiles anything (model A); only model B would add local
    recompilation and compilation.
@@ -39,7 +39,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **Regions (2026-10-26)**: every region of a game is its own program, because the recompiled code is the release's own:
   `mhfu` for Europe, `mhfu-us` for North America and `mhfu-jp` for Japan (CMake `MHF_MHFU_PROGRAM_NAME`;
   `package_release.py --game-us`, `--game-jp`), and the same for Freedom (`mhf1`...) and Freedom 2 (`mhf2`, `mhf2-us`).
-  Portable 3rd has one, `mhp3-jp`, for its original and its English copies, and Dos `mhdos-en`, for the English one.
+  Portable 3rd has one, `mhp3-jp`, for its original and its English copies, and another, `mhp3-hd`, for the HD Ver.'s two;
+  Dos has `mhdos-en`, for the English one.
   `plan_launch` picks the program by the disc of the chosen copy and names the one that is missing. With several copies in
   the library, the Library chooses which one Home, Game settings, Play and the save import work on (`mhf_selectGame`,
   stored as `selectedDisc` in `launcher.json`); Remove deletes only that copy.
@@ -61,8 +62,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   `--true-weapon-values`, and FUComplete's minimap size stays at its default.
 - **Native host** (`launcher/native`): `launcher.cpp` keeps `launcher.json` in the per-user data folder (§7):
   pseudonym, identity seed, settings, library, stats. Adding a copy reads PARAM.SFO (`platforms/psp/tools/param_sfo`)
-  and compares size + SHA-1 with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
-  data only). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
+  and compares the game's program with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
+  data only; *Checking a copy*, below). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
   `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--fps-counter`, `--true-weapon-values`, `--fast-supply-box`, `--fast-transitions`, `--quest-return`, `--key-quests`, `--loadouts`, `--weapon-tree`, `--weapon-tree-all`, `--hall-chat`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records that copy's play time and
   sessions. The game also needs the prepared executable: the installer produces it (below); developer builds can instead use
   `../exe/<DISC_ID>_EBOOT.BIN` (or one next to the ISO), checked against `dev_executable` in region.toml.
@@ -73,7 +74,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **Windows details**: dark title bar (DWM), WebView2 background colour set before creation (no white flash), message
   if the WebView2 runtime is missing; the game starts without a console window.
 - Tests: `launcher_core` (hashes, JSON, PARAM.SFO, settings, identity persistence, `launcher.json` surviving a failed write;
-  with `MHF_TEST_ISO` it verifies a real copy, never in CI) and `launcher_install` (installer on a synthetic image). The UI was checked with screenshots in Chromium and WebKitGTK.
+  copies of older launchers checked again; with `MHF_TEST_ISO` it verifies a real copy, never in CI) and `launcher_install`
+  (installer and the check of a copy, on synthetic images). The UI was checked with screenshots in Chromium and WebKitGTK.
 - **Installer (2026-10-19)**, modelled on the first-run installer of TeamGDB/Yakumo (its issues #26/#27/#28, PR #35): adding
   a copy also *sets the game up* from the image, so a player needs nothing but the disc image. Code: `launcher/native/install/`.
   - *Per-user data* (`data_dir`): `MHF_DATA_DIR`, else `%APPDATA%/MHForever` or `$XDG_DATA_HOME/MHForever`
@@ -82,18 +84,38 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
     `launcher.json` lives in that folder too (an old one next to the executable is copied once); `game.log` is written in the release's `app/` folder (next to the launcher in a development build or a folder without `app/`); saves live in `<Documents>/MHForever/saves/<DISC_ID>` (`install::user_saves_dir()`, `MHF_SAVES_DIR` overrides), imported once from the old `<launcher>/memstick`. Settings → Storage → **Saves folder** picks another folder (`savesFolder` in `launcher.json`; "Use default" goes back): every game's saves are copied there, a game that already has saves in the new folder keeps them, and nothing is moved or deleted. Only the games' own folders (named by a disc id the launcher knows) are copied, since players keep their saves in folders other programs use too (issue #151); a folder inside the current one, a folder around it and a `PSP/SAVEDATA` folder are refused.
   - *Executable preparation* (`executable_preparation`): reads `PSP_GAME/SYSDIR/EBOOT.BIN` from the image, accepts it only if
     its size and SHA-1 equal `[encrypted_executable]` in `region.toml`, then refuses any output whose SHA-1 is not
-    `[dev_executable]`'s. The decryption itself is a replaceable `Decryptor`; `builtin_decryptor()` (`prx_decryptor.cpp`) wraps PPSSPP's PRX
+    `[dev_executable]`'s. Two more files are the same program: another print's executable, signed differently and listed in
+    `[[other_prints]]` (Freedom 2's Asian print), and the plain ELF that other tools leave in an image. Both are accepted by
+    size and SHA-1, and only when the ELF is `[dev_executable]`'s `elf_size` and `elf_sha1`; the signature after it is left
+    blank. A file that is not listed is never decrypted. The decryption itself is a replaceable `Decryptor`; `builtin_decryptor()` (`prx_decryptor.cpp`) wraps PPSSPP's PRX
     decrypter (`third_party/ppsspp_prx`) and rebuilds the signed-ELF layout (plain ELF + `FFEEDDCC` marker + the last bytes of
     the original file). Verified on the EU disc: output is byte for byte `[dev_executable]` (SHA-1 `04b60ee7…`).
   - *Setup flow* (`installer`): checks the image (compressed CSO/ZSO, not an image, another revision, damaged), prepares the
     executable, and with the **Keep a copy of my disc image** setting checks free space and copies it under a temporary name
     with progress. Nothing partial is left behind on failure. Removing a game deletes only what the installer stored.
+  - *Checking a copy* (`program_check`, 2026-12-24): a copy is judged by the program MHForever recompiled, not by the whole
+    image, so another edition, a re-dump, a padded image or one without its firmware update is still **Copy verified**.
+    Compared are the executable and the code overlays in `DATA.BIN`: `[code_overlays]` in `region.toml` has the files that
+    hold them and one SHA-1 of their code, each overlay's header and text one after another. An overlay's data and every other
+    file are not compared: the game reads them from the disc, so texts and pictures may differ. On the PS2 the executable is
+    the disc's boot file and the overlays are in `DATA.BIN`'s second archive; for a 3DS cartridge its code is compared with
+    the release's and the update's. It takes a second or less. The result is `verification` in `launcher.json`:
+    - `verified`;
+    - `different`, shown as **Unknown version**: another program, so parts of the game may not work;
+    - `incomplete`, shown as **Incomplete image**: the image is cut short or its files cannot be read;
+    - `unverified`: not looked at yet, or its file is not there. Nothing is shown.
+
+    The launcher checks the library again when it starts (`recheck_copies`, on a thread of its own; `--list` does it too).
+    `checked` keeps the check's version and the image's size and date, so a copy is read again only when one of them changes.
+    Launchers up to 0.20.1 compared the whole image with one known dump and never looked again; their copies get their state
+    here. When the check changes, raise `kCheckVersion` in `launcher.cpp`. `MHF_TRACE_COPY=1` prints the values found in an
+    image, which is how a new region's are measured. `[[accepted_dumps]]` only records the images the maps were made from.
   - `MHForever --install <image.iso> [--in-place | --copy]` runs the same setup without the window (Windows borrows the
     parent console).
 - **Release packaging (2026-10-19, Linux 2026-10-22)**: `scripts/package_release.py` assembles the Windows zip and the Linux
   tarball (launcher, game program, free fonts, licenses and the platform's player README) and refuses anything that looks
   like game data. Windows archives keep `dist/PLAYER_README.txt`; Linux archives use `dist/PLAYER_README_LINUX.txt` and
-  keep the execute permission of the programs (launcher, `mhfu`, `mhfu-us`, `mhfu-jp`, `mhfu-fuc`, `mhf1`, `mhf1-us`, `mhf1-jp`, `mhf1-fdx`, `mhf1-fdx-us`, `mhf1-fdx-jp`, `mhf1-fdx-en`, `mhf2`, `mhf2-us`, `mhp3-jp`, `mhdos-en`, `mhf_3ds_play`).
+  keep the execute permission of the programs (launcher, `mhfu`, `mhfu-us`, `mhfu-jp`, `mhfu-fuc`, `mhf1`, `mhf1-us`, `mhf1-jp`, `mhf1-fdx`, `mhf1-fdx-us`, `mhf1-fdx-jp`, `mhf1-fdx-en`, `mhf2`, `mhf2-us`, `mhp3-jp`, `mhp3-hd`, `mhdos-en`, `mhf_3ds_play`).
   `scripts/release/release.py` runs the whole release around it: builds, packages, checks and publishes (the Android app too,
   `19-android.md` §3).
 - **Linux integration**: `cmake --install build/linux-clang --prefix ~/.local` installs the launcher and the game (when it
@@ -133,7 +155,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **Widescreen (2026-11-11)**: **Game settings → Video → Widescreen** (`widescreen` per copy, off by default, passed as `--widescreen`): in a window or on a screen wider than the PSP's, the 3D fills it with a wider view and the 2D keeps its shape (`05-runtime-hle.md`, GL backend). The in-game menu's Video tab turns it on and off while playing (GPU renderer only) and the launcher keeps it (`option.widescreen` in the controls file).
 - **HUD scale (2026-11-02)**: **Game settings → Video → HUD scale** (100% down to 50%, steps of 10; `hudSize` per copy,
   passed as `--hud-size`) shrinks the hunting HUD into its corners; the in-game menu's Video tab has the same choice for the
-  session. Only the quest HUD is sized: scaling the menus was tried and dropped (`05-runtime-hle.md`, HUD scale).
+  session. Every PSP game has it (Portable 3rd since 2026-12-24). Only the quest HUD is sized: scaling the menus was tried and dropped (`05-runtime-hle.md`, HUD scale).
 - **Hunting horn songs (2026-11-02)**: **Game settings → Game → Show hunting horn songs** (off by default; `hornSongs` per
   copy, passed as `--horn-songs`) lists the songs the hunter's horn can play over the quest HUD (`06-mhfu-module.md` §9).
   Its position (`hornSongsPlace`, `--horn-songs-place`): next to the horn's note sheet (default), top middle, under the
@@ -315,7 +337,7 @@ the saved preferences on the next launch, including the style and sliders when t
   - START, SELECT → Menu/View.
   - **Right stick → D-pad** (FU's "claw" camera) with configurable deadzone and repeat. Level 1 is implemented; level 2 (analog camera) is the Analog camera setting.
 - Keyboard: every button of the pad answers to a physical key, and the player changes them in the launcher
-  (**Game settings → Controls**), not by editing a file; with the analog camera, **Mouse camera** lets the mouse turn the
+  (**Game settings → Controls → Edit controls → Buttons**), not by editing a file; with the analog camera, **Mouse camera** lets the mouse turn the
   camera and aim.
   - A binding is a UI Events code (`KeyK`, `ArrowLeft`, `Space`...): it names the key's position, not the character
     printed on it, so WASD stays where a player expects it on AZERTY or QWERTZ.
@@ -329,7 +351,7 @@ the saved preferences on the next launch, including the style and sliders when t
     (the side buttons), assigned by clicking while the launcher or the in-game menu waits for a key. They count while the
     mouse is over the game window.
 - Controllers: every button of the pad also answers to a button of the player's controller, chosen in the same place
-  (**Game settings → Controls → Controller**; the page has a Keyboard / Controller switch).
+  (the same tab, which has a Keyboard / Controller switch).
   - A source is an SDL gamepad name (`south`, `left_shoulder`, `left_trigger`, `dpad_up`...): the position of the button on
     a standard layout, so Xbox, PlayStation and Switch pads behave alike. A binding is one source or several joined with `+`
     (any of them presses the button); the defaults keep L and R on both the shoulder button and the trigger.
@@ -339,7 +361,33 @@ the saved preferences on the next launch, including the style and sliders when t
     Esc cancels, and a source already in use is swapped. The Guide button is never offered (it opens the in-game menu).
   - Per-controller profiles, deadzones and sensitivity are pending (the mouse camera is done, 0.9.4); rumble optional (the
     PSP has none).
-- In the game: the in-game menu has a **Controls** tab with the same bindings. Pick a row, press the new key or button and it
+- **Actions** (`core/host/actions.*`): in a game that lists what its hunter does (`core/host/game_actions.cpp`; every
+  game has its list), keys, mouse buttons, the wheel and controller buttons are bound to that instead of to a button: "Reload"
+  of the Gunlance, "Gather", "Next item". The page has a tab for each part (Hunting, Weapons, Items, Camera, Village,
+  Menus), and Weapons has a list of every weapon, whichever one is equipped.
+  - Each action says when it exists (weapon away, weapon out, village, menus), for which weapon, and which buttons of the
+    game's own pad do it. The game's module tells where the hunter is and what weapon they have at every poll
+    (`action_state.*` in `games/mhfu/host`, `games/mhp3/host`, `games/mhdos/host` and `games/mh4u`; `games/shared/hunter_state.*`
+    for Freedom and Freedom 2), and `core/host/action_player.*` does the rest for the three consoles. What comes out is always the pad's buttons, pressed like a player would, so the
+    game's rules decide what happens; nothing in the game is changed.
+  - They sit on top of the Buttons tab. An input bound to an action that exists at that moment does that and nothing else
+    until it is let go; every other input keeps its simple meaning, so with no binding nothing changes. The page shows the
+    simple ones dashed.
+  - An action takes any number of bindings. One is up to four inputs held together, and works by pressing, holding,
+    double tap or on and off. The longest combination wins. A weapon's actions start from those of "All weapons" and
+    come before them once changed. Two actions of the same moment can share an input: both happen, and the page says so.
+  - `settings.actions` in `launcher.json` holds them by copy of the game (`{"gunlance.reload": "KeyG|ShiftLeft+KeyF@hold|pad.west"}`)
+    and the launcher passes `--actions "gunlance.reload=KeyG|...,..."`. Actions the game does not have and inputs that do
+    not exist are left out (`launcher/native/action_settings.*`).
+  - A move from behind the shield, or a change of item or ammunition, takes two steps on the pad: R or L first, and the
+    button once the game takes it (`with_ms`; the shield needs 0.45 s to be up and the item window 0.4 s to open).
+  - On Android the page is about one of two things, **Touch** or **Controller**. In Touch each action has a switch: on, it
+    gets a button of its own on the screen, with its name, there only while the action can be done (`19-android.md`). It is
+    an input like the others (`touch.gunlance.reload`), so a weapon's follow those of "All weapons" too.
+  - The "Keyboard and mouse" layout fills in every action's `preset` and turns the mouse camera on; "Original" empties them.
+- The sections of the settings fold under their titles, with a line that says what they hold; the ones left open stay open
+  the next time (`launcher/ui/src/Section.tsx`).
+- In the game: the in-game menu has a **Controls** tab with the bindings of the Buttons tab. Pick a row, press the new key or button and it
   applies at once; Esc or a click cancels, Backspace unbinds, F11 stays reserved. The host reports the next key or button by
   name while the menu waits for one (`SdlHost::set_capture`). The game writes every change, and the Audio tab's volumes, to
   the file the launcher gave it (`--controls-file`, `game_controls.txt` in the data folder) and the launcher folds it into

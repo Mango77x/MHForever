@@ -17,6 +17,8 @@
 #include "iso9660.hpp"
 #include "param_sfo.hpp"
 
+#include "host/actions.hpp"
+#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -26,6 +28,7 @@
 #include "mhf2_region_data.hpp" // generated from this release's regions/<disc>/symbols.toml [data]
 
 #if defined(MHF_HAS_FRONTEND)
+#include "../../shared/hunter_state.hpp"
 #include "psp_frontend.hpp"
 #endif
 
@@ -67,6 +70,20 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
         std::fprintf(stderr, "[mhf2] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
     }
 }
+
+#if defined(MHF_HAS_FRONTEND)
+// The advanced controls: where this release keeps what they read. All 0 (nothing is known, every button keeps its simple
+// meaning) in a release whose map lacks them.
+constexpr mhf::shared::HunterLayout kHunterLayout{.game_sys = region::mh_game_sys.value_or(0),
+                                                  .player_manager = region::mh_player_manager.value_or(0),
+                                                  .cockpit = region::mh_cockpit.value_or(0),
+                                                  .farm_control = region::mh_farm_control.value_or(0),
+                                                  .blade_weapons = region::mh_blademaster_weapons.value_or(0),
+                                                  .gun_weapons = region::mh_gun_weapons.value_or(0),
+                                                  .model_classes = region::mh_weapon_model_classes.value_or(0),
+                                                  .weapon_classes = 11,
+                                                  .cockpit_menu = 0x5F8};
+#endif
 
 // The game's wait for its draw-done flag (region map mh_draw_wait): a loop that reads the flag until an interrupt (a
 // finished display list) sets it. Hooked at its start, the host sleeps until an interrupt may be due instead of keeping
@@ -216,6 +233,7 @@ int main(int argc, char **argv) {
     double dump_from = 0.0;
     double seconds = 0;
     bool window = false, auto_dialogs = false, fullscreen = false, smaa = false;
+    int hud_size = 100; // --hud-size N: the quest HUD's size in percent (enhancement)
     bool widescreen = false; // --widescreen: the 3D fills a window wider than the PSP's screen (enhancement)
     std::string texture_filter = "auto";
     int render_scale = 4, target_fps = 30;
@@ -223,6 +241,7 @@ int main(int argc, char **argv) {
     std::vector<ScriptedPress> script;
     mhf::host::KeyBindings keyboard;   // --keymap: the launcher's keyboard bindings
     mhf::host::PadBindings controller; // --padmap: the launcher's controller bindings
+    std::vector<mhf::host::ActionBindings> actions; // --actions: the advanced controls
     std::string controls_file;         // --controls-file: where the in-game menu writes the bindings the player changes
     std::string texture_pack;          // --texture-pack: a texture pack's folder
     bool pack_mipmaps = false;
@@ -256,6 +275,7 @@ int main(int argc, char **argv) {
             else std::fprintf(stderr, "[mhf2] --texture-filter: unknown mode '%s' (auto, linear, nearest), ignored\n", mode.c_str());
         }
         else if (a == "--smaa") smaa = true;
+        else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
         else if (a == "--widescreen") widescreen = true; // enhancement, off by default
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--sfx-volume" && i + 1 < argc) options.sfx_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
@@ -272,6 +292,7 @@ int main(int argc, char **argv) {
         }
         else if (a == "--keymap" && i + 1 < argc) keyboard = mhf::host::parse_keymap(argv[++i]);
         else if (a == "--padmap" && i + 1 < argc) controller = mhf::host::parse_padmap(argv[++i]);
+        else if (a == "--actions" && i + 1 < argc) actions = mhf::host::parse_action_map(argv[++i]);
         else if (a == "--controls-file" && i + 1 < argc) controls_file = argv[++i];
         else if (a == "--texture-pack" && i + 1 < argc) texture_pack = argv[++i];
         else if (a == "--pack-mipmaps") pack_mipmaps = true;
@@ -370,10 +391,14 @@ int main(int argc, char **argv) {
                                     filter_mode, target_fps, keyboard, controller)) {
             frontend.set_controls_file(controls_file);
             frontend.set_friends_files(friends_file, friend_actions_file);
+            frontend.set_hud(hud_size);
             frontend.set_smaa(smaa);
             frontend.set_widescreen(widescreen);
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
+            }
+            if (!actions.empty()) {
+                frontend.set_actions(mhf::host::game_actions("mhf2"), actions, [rt = &runtime] { return mhf::shared::hunter_state(*rt, kHunterLayout); });
             }
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
@@ -393,8 +418,10 @@ int main(int argc, char **argv) {
         (void)target_fps;
         (void)texture_filter;
         (void)smaa;
+        (void)hud_size;
         (void)widescreen;
         (void)keyboard;
+        (void)actions;
         (void)controller;
         (void)controls_file;
         (void)friends_file;

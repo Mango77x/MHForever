@@ -115,7 +115,7 @@ int main(int argc, char **argv) {
 
     // Catalog comes from games/*/regions/*.toml.
     bool found = false;
-    for (const auto &e : catalog()) found |= std::string(e.disc_id) == "ULES01213" && !e.dumps.empty();
+    for (const auto &e : catalog()) found |= std::string(e.disc_id) == "ULES01213" && *e.overlay_files != '\0' && e.elf_size != 0;
     CHECK(found);
 
     // State, settings clamping, identity persistence.
@@ -733,6 +733,27 @@ int main(int argc, char **argv) {
             CHECK(l.select_game("ULJM05500-FUC"));
             CHECK(l.state()["settings"]["textureFilter"].as_string() == "linear");
             CHECK(l.state()["settings"]["weaponTree"].as_number() == 1); // the switch it was: what the hunter discovered
+            // The advanced controls: only actions the game has, with inputs that exist; what is left out is gone.
+            {
+                Json actions;
+                actions["hunt.gather"] = "KeyE|pad.west@hold|pad.banana|Escape";
+                actions["hunt.run"] = "";
+                actions["hunt.fly"] = "KeyF";
+                actions["village.talk"] = "Escape";
+                actions["hunt.draw"] = "touch.hunt.draw|touch.a b"; // a button on the touch screen
+                Json partial;
+                partial["actions"] = actions;
+                l.set_settings(partial);
+                const Json saved = l.state()["settings"]["actions"];
+                CHECK(saved["hunt.gather"].as_string() == "KeyE|pad.west@hold");
+                CHECK(saved.has("hunt.run") && saved["hunt.run"].as_string().empty());
+                CHECK(saved["hunt.draw"].as_string() == "touch.hunt.draw");
+                CHECK(!saved.has("hunt.fly") && !saved.has("village.talk"));
+                CHECK(l.state()["actions"].as_array().size() > 50);
+                partial["actions"] = Json(Json::Object{});
+                l.set_settings(partial);
+                CHECK(l.state()["settings"]["actions"].as_object().empty());
+            }
         }
     }
 
@@ -1630,8 +1651,11 @@ int main(int argc, char **argv) {
         }
     }
 
-    // Portable 3rd's Japanese copy and its English translation: one program, one saves folder.
-    for (const char *disc : {"ULJM05800", "ULJM05800-EN"}) {
+    // Portable 3rd's Japanese copy and its English translation: one program, one saves folder. The HD Ver. the same, with
+    // a program and a folder of its own.
+    for (const char *disc : {"ULJM05800", "ULJM05800-EN", "NPJB40001", "NPJB40001-EN"}) {
+        const bool hd = std::string_view(disc).starts_with("NPJB40001");
+        const std::string saves = hd ? "NPJB40001" : "ULJM05800";
         const CatalogEntry *entry = nullptr;
         for (const auto &e : catalog()) {
             if (std::string_view(e.disc_id) == disc) entry = &e;
@@ -1643,9 +1667,9 @@ int main(int argc, char **argv) {
         std::ofstream(image) << "synthetic image";
         std::ofstream(base / (std::string(disc) + "_EBOOT.BIN"), std::ios::binary) << std::string(entry->dev_executable_size, '\0');
 #if defined(_WIN32)
-        std::ofstream(base / "mhp3-jp.exe") << "synthetic program";
+        std::ofstream(base / (hd ? "mhp3-hd.exe" : "mhp3-jp.exe")) << "synthetic program";
 #else
-        std::ofstream(base / "mhp3-jp") << "synthetic program";
+        std::ofstream(base / (hd ? "mhp3-hd" : "mhp3-jp")) << "synthetic program";
 #endif
         std::ofstream(data / "launcher.json") << "{\"games\":[{\"discId\":\"" << disc << "\",\"isoPath\":\""
                                               << image.generic_string() << "\"}]}";
@@ -1657,8 +1681,14 @@ int main(int argc, char **argv) {
         for (const auto &arg : plan.args) CHECK(!arg.starts_with("--damage-"));
         CHECK(plan.error.empty());
         const auto stick = std::find(plan.args.begin(), plan.args.end(), "--memstick");
-        CHECK(stick != plan.args.end() && stick + 1 != plan.args.end() && fs::path(*(stick + 1)).filename() == "ULJM05800");
-        CHECK(saves_id(disc) == "ULJM05800");
+        CHECK(stick != plan.args.end() && stick + 1 != plan.args.end() && fs::path(*(stick + 1)).filename() == saves);
+        CHECK(saves_id(disc) == saves);
+        // Every copy imports the saves the game itself writes, which the HD Ver. names as the PSP release does.
+        const fs::path stick_dir = base / "stick", save = stick_dir / "PSP" / "SAVEDATA" / "ULJM0580000";
+        fs::create_directories(save);
+        const char no_keys[20] = {'\0', 'P', 'S', 'F', 1, 1, 0, 0, 20, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0};
+        std::ofstream(save / "PARAM.SFO", std::ios::binary).write(no_keys, sizeof no_keys);
+        CHECK(l.scan_saves(disc, stick_dir).found.size() == 1);
     }
     CHECK(saves_id("ULES01213") == "ULES01213");
 
@@ -1707,7 +1737,8 @@ int main(int argc, char **argv) {
         CHECK(!other.game && other.error.find("SLUS-20000") != std::string::npos);
         const auto added = l.add_game(disc("dos.iso", "SLPM_662.80"), {});
         CHECK(added.game && (*added.game)["discId"].as_string() == "SLPM-66280-EN" && (*added.game)["platform"].as_string() == "ps2");
-        CHECK(added.game && (*added.game)["verification"].as_string() == "unverified" && (*added.game)["supported"].as_bool());
+        CHECK(added.game && (*added.game)["verification"].as_string() == "different" && (*added.game)["supported"].as_bool());
+        CHECK(added.game && (*added.game)["notice"].as_string().find("another version") != std::string::npos); // its program is not the release's
         CHECK(l.plan_launch("mhdos").error.find("mhdos-en") != std::string::npos); // its program is not there
 #if defined(_WIN32)
         std::ofstream(base / "mhdos-en.exe") << "synthetic program";
@@ -1733,7 +1764,49 @@ int main(int argc, char **argv) {
         CHECK(value(changed, "--scale") == "6" && value(changed, "--volume") == "60" && value(changed, "--texture-filter") == "nearest");
         CHECK(value(changed, "--fps") == "120");
         CHECK(has(changed, "--psp-controls") && has(changed, "--analog-camera") && !has(changed, "--widescreen"));
+        // The advanced controls, by the PS2's buttons on the page.
+        CHECK(!has(changed, "--actions"));
+        Json partial;
+        partial["actions"]["gunlance.reload"] = "KeyG";
+        l.set_settings(partial);
+        CHECK(value(l.plan_launch("mhdos"), "--actions") == "gunlance.reload=KeyG");
+        const Json with_actions = l.state(); // kept: a range over a temporary's member would dangle
+        for (const auto &a : with_actions["actions"].as_array()) {
+            if (a["id"].as_string() == "lance.guard") CHECK(a["simple"].as_array().size() == 1 && a["simple"].as_array()[0].as_string() == "right_shoulder");
+            if (a["id"].as_string() == "lance.middle") CHECK(a["simple"].as_array()[0].as_string() == "right_up");
+            if (a["id"].as_string() == "weapon.dodge") CHECK(a["simple"].as_array()[0].as_string() == "south");
+            if (a["id"].as_string() == "items.map") CHECK(a["simple"].as_array()[0].as_string() == "select");
+            CHECK(!a["simple"].as_array().empty()); // each one says how the game does it
+        }
         CHECK(value(changed, "--analog-camera-turn-speed") == "150" && !has(changed, "--analog-camera-tilt-speed"));
+        // A copy an older launcher marked "unverified" is looked at again, once, and again when its file changes.
+        {
+            const fs::path old = base / "old";
+            fs::create_directories(old);
+            const fs::path image = disc("old.iso", "SLPM_662.80");
+            const auto library = [&](const std::string &file) {
+                std::ofstream(old / "launcher.json") << "{\"games\":[{\"discId\":\"SLPM-66280-EN\",\"isoPath\":\"" << file
+                                                     << "\",\"verification\":\"unverified\"}]}";
+            };
+            const auto shown = [](Launcher &launcher, const char *what) {
+                const Json now = launcher.state();
+                return now["games"].as_array().empty() ? std::string("no copy") : now["games"].as_array()[0][what].as_string();
+            };
+            library(image.generic_string());
+            {
+                Launcher updated(base, old, old / "saves");
+                CHECK(shown(updated, "verification") == "unverified" && shown(updated, "notice").empty());
+                CHECK(updated.recheck_copies());
+                CHECK(shown(updated, "verification") == "different" && !shown(updated, "notice").empty());
+                CHECK(!updated.recheck_copies());
+            }
+            Launcher again(base, old, old / "saves");
+            CHECK(!again.recheck_copies() && shown(again, "verification") == "different"); // kept in launcher.json
+            fs::resize_file(image, 26 * 2048); // cut short
+            CHECK(again.recheck_copies() && shown(again, "verification") == "incomplete");
+            fs::remove(image); // its drive is not connected: what was known stays
+            CHECK(!again.recheck_copies() && shown(again, "verification") == "incomplete");
+        }
         bool listed = false;
         const Json state = l.state();
         for (const auto &g : state["games"].as_array()) listed |= g["platform"].as_string() == "ps2" && g["achievements"].as_bool();
@@ -1810,7 +1883,7 @@ int main(int argc, char **argv) {
             CHECK(r.game.has_value());
             if (r.game) {
                 CHECK((*r.game)["discId"].as_string() == "ULES01213");
-                CHECK((*r.game)["verification"].as_string() == "verified");
+                CHECK((*r.game)["verification"].as_string() == "verified" && (*r.game)["notice"].as_string().empty());
             }
             CHECK(last > 0.99);
             std::printf("identified %s\n", r.game ? r.game->dump().c_str() : r.error.c_str());
@@ -1972,7 +2045,7 @@ int main(int argc, char **argv) {
         const fs::path image = cartridge("mh4u.cci", 0x0004000000126100ull);
         const auto europe = l.add_game(image, {});
         CHECK(europe.game && (*europe.game)["discId"].as_string() == "CTR-P-BFGP" && (*europe.game)["supported"].as_bool());
-        CHECK(europe.game && (*europe.game)["platform"].as_string() == "3ds" && (*europe.game)["verification"].as_string() == "unverified");
+        CHECK(europe.game && (*europe.game)["platform"].as_string() == "3ds" && (*europe.game)["verification"].as_string() == "incomplete");
         CHECK(l.disc_id_for("mh4u") == "CTR-P-BFGP");
 #if defined(_WIN32)
         const std::string program = "mhf_3ds_play.exe", library = "0004000000126100.dll";
@@ -2021,7 +2094,12 @@ int main(int argc, char **argv) {
         CHECK(l.state()["settings"]["screenFilter"].as_string() == "smooth");
         // The kick notice, once shown, is not asked for again.
         CHECK(l.state()["settings"]["controlsHintSeen"].as_bool());
+        Json partial;
+        partial["actions"]["hunt.kick"] = "KeyV";
+        l.set_settings(partial);
         const auto again = l.plan_launch("mh4u").args;
+        const auto bound = std::find(again.begin(), again.end(), "--actions");
+        CHECK(bound != again.end() && *(bound + 1) == "hunt.kick=KeyV");
         CHECK(std::find(again.begin(), again.end(), "--controls-hint-seen") != again.end());
         CHECK(std::find(plan.args.begin(), plan.args.end(), "--controls-hint-seen") == plan.args.end());
         // The resolution back to automatic: the runtime works it out from the display.
@@ -2242,6 +2320,8 @@ int main(int argc, char **argv) {
         const auto *mhf2_us = entry_of("ULUS10266");
         const auto *mhp3_jp = entry_of("ULJM05800");
         const auto *mhp3_en = entry_of("ULJM05800-EN");
+        const auto *mhp3_hd = entry_of("NPJB40001");
+        const auto *mhp3_hd_en = entry_of("NPJB40001-EN");
         const auto *mh4u_eu = entry_of("CTR-P-BFGP");
         const auto *mh4u_jp = entry_of("CTR-P-BFGJ");
         CHECK(mhf1_eu && mhf1_eu->steamgriddb_id == 38802u && std::string_view(mhf1_eu->artwork_language) == "en");
@@ -2257,6 +2337,8 @@ int main(int argc, char **argv) {
         CHECK(mhf2_us && mhf2_us->steamgriddb_id == 5270308u && std::string_view(mhf2_us->artwork_language) == "en");
         CHECK(mhp3_jp && mhp3_jp->steamgriddb_id == 35988u && std::string_view(mhp3_jp->artwork_language) == "ja");
         CHECK(mhp3_en && mhp3_en->steamgriddb_id == 35988u && std::string_view(mhp3_en->artwork_language) == "en");
+        CHECK(mhp3_hd && mhp3_hd->steamgriddb_id == 35988u && std::string_view(mhp3_hd->artwork_language) == "ja");
+        CHECK(mhp3_hd_en && mhp3_hd_en->steamgriddb_id == 35988u && std::string_view(mhp3_hd_en->artwork_language) == "en");
         CHECK(mh4u_eu && mh4u_eu->steamgriddb_id == 5252764u && std::string_view(mh4u_eu->artwork_language) == "en");
         CHECK(mh4u_jp && mh4u_jp->steamgriddb_id == 5252764u && std::string_view(mh4u_jp->artwork_language) == "ja");
         // Every catalog entry must declare a SteamGridDB ID so newly added games never silently skip artwork downloads.

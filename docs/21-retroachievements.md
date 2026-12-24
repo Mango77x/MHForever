@@ -81,12 +81,13 @@ Hashes RetroAchievements links (checked 2026-12-19 with the public hash library,
 | Freedom Unite | Europe, ULES01213 | `cfc5625956c606b5d0333033d28daffb` | 3732, with the Guild Master and Multiplayer subsets |
 | Freedom | Europe, ULES00318 | `992f8ff9a1ef465d55c136454a9f2085` | 3591 |
 | Portable 3rd | Japan, ULJM05800, and the same disc with the English patch | `8b9e9a82fe447607cf3c07d6852e21b1` | 17976, with the Multiplayer subset |
+| Portable 3rd HD Ver. | Japan, NPJB40001, and the same disc with the English patch | `f169d84a13732812d75a1d02dea3341c` | 17976, the same set |
 
 The English patch changes only `USRDIR/DATA.BIN`, so the Japanese copy and the English one have the same hash, the one
 RetroAchievements calls "TMO v5". Other copies are not linked and get "No achievements for this copy": Freedom Unite
 US (PSN), Portable 2nd G and FUComplete, Freedom US and Japan and Freedom DX (its executable is patched), Freedom 2 (RA
-game 3730 has no achievements). Portable 3rd HD Ver. (`f169d84a13732812d75a1d02dea3341c`) is linked, but MHForever
-does not play the HD Ver. yet. RetroAchievements' other hashes for Freedom Unite (`e3ca28ba...`, `0818485f...`) are
+game 3730 has no achievements), and HD Ver. images whose executable is signed the other way (`20-mhp3-module.md` §2; hash
+`8246c219804beae1336a9ed9169f415c`), although the program is the same. RetroAchievements' other hashes for Freedom Unite (`e3ca28ba...`, `0818485f...`) are
 European copies it uses to open each subset on its own; the European disc already brings both.
 
 ### The launcher

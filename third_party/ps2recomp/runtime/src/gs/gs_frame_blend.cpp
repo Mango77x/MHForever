@@ -76,8 +76,10 @@ namespace ps2_blend
 
         // The motion most of the samples agree with: least squares, again and again, each time minding less those that are
         // far from it (what moves on its own). By size and not by number: a hunter that the camera follows is hundreds of small
-        // triangles that hardly move on the screen, and the ground a few large ones.
-        bool findCamera(std::vector<Sample> &samples, Camera &camera, float &agrees)
+        // triangles that hardly move on the screen, and the ground a few large ones. And every part of the picture counts the
+        // same: the place is all over it, and the hunter or a monster, whose triangles agree among themselves, is in one.
+        // `from`, if any, is a motion to begin with.
+        bool findCamera(std::vector<Sample> &samples, Camera &camera, float &agrees, const Camera *from = nullptr)
         {
             if (samples.size() < 24u)
                 return false;
@@ -95,12 +97,44 @@ namespace ps2_blend
             // None counts more than one of the larger ones.
             const auto large = sizes.begin() + static_cast<std::ptrdiff_t>(sizes.size() * 9u / 10u);
             std::nth_element(sizes.begin(), large, sizes.end());
+            constexpr int kParts = 8; // to each side, a quarter of the screen each; the outer ones go on without end
+            const auto partOf = [](const Sample &s)
+            {
+                const auto along = [](float at, float middle) { return std::clamp(static_cast<int>(std::floor((at / middle - 1.0f) * 2.0f)) + kParts / 2, 0, kParts - 1); };
+                return along(s.newer->y, kCentreY) * kParts + along(s.newer->x, kCentreX);
+            };
+            float parts[kParts * kParts]{};
             for (Sample &s : samples)
             {
-                s.weight = s.size = std::max(std::min(s.size / std::max(*large, 1e-20f), 1.0f), 1e-3f);
+                s.size = std::max(std::min(s.size / std::max(*large, 1e-20f), 1.0f), 1e-3f);
+                parts[partOf(s)] += s.size;
+            }
+            for (Sample &s : samples)
+            {
+                s.weight = s.size = s.size / std::max(parts[partOf(s)], 1.0f);
                 all += s.size;
             }
-            for (int round = 0; round < 12; ++round)
+            const auto weigh = [&](float width)
+            {
+                float close = 0.0f;
+                for (Sample &s : samples)
+                {
+                    float x = 0.0f, y = 0.0f, q = 0.0f, off = 1e6f;
+                    if (camera.apply(*s.newer, x, y, q))
+                        off = length(x - s.older->x, y - s.older->y) + 256.0f * std::fabs(s.older->q / q - 1.0f);
+                    close += off < 1.0f ? s.size : 0.0f;
+                    s.weight = s.size / (1.0f + (off / width) * (off / width));
+                }
+                agrees = close / all;
+            };
+            if (from)
+            {
+                std::memcpy(camera.m, from->m, sizeof(camera.m));
+                for (auto &row : camera.m)
+                    row[3] *= from->depth / camera.depth;
+                weigh(4.0f);
+            }
+            for (int round = from ? 3 : 0; round < 12; ++round)
             {
                 double a[4][4]{}, b[4][3]{};
                 for (const Sample &s : samples)
@@ -122,17 +156,7 @@ namespace ps2_blend
                 std::memcpy(was, camera.m, sizeof(was));
                 if (!solve(a, b, camera.m))
                     return false;
-                const float width = std::max(0.3f, 16.0f / static_cast<float>(1 << std::min(round, 10)));
-                float close = 0.0f;
-                for (Sample &s : samples)
-                {
-                    float x = 0.0f, y = 0.0f, q = 0.0f, off = 1e6f;
-                    if (camera.apply(*s.newer, x, y, q))
-                        off = length(x - s.older->x, y - s.older->y) + 256.0f * std::fabs(s.older->q / q - 1.0f);
-                    close += off < 1.0f ? s.size : 0.0f;
-                    s.weight = s.size / (1.0f + (off / width) * (off / width));
-                }
-                agrees = close / all;
+                weigh(std::max(0.3f, 16.0f / static_cast<float>(1 << std::min(round, 10))));
                 double change = 0.0;
                 for (int i = 0; i < 12; ++i)
                     change = std::max(change, std::fabs(camera.m[i / 4][i % 4] - was[i / 4][i % 4]));
@@ -141,6 +165,11 @@ namespace ps2_blend
             }
             return agrees > 0.2f;
         }
+
+        constexpr uint32_t kNone = ~0u, kTorn = 1u << 31u;
+
+        // Whether two triangles that meet at a corner say the same of where it was.
+        bool agree(const Before &a, const Before &b) { return std::fabs(a.x - b.x) < 0.6f && std::fabs(a.y - b.y) < 0.6f; }
 
         float sameness(const Vertex &v) { return std::fabs(v.q) < 1e-30f ? 1.0f : v.q; }
 
@@ -194,6 +223,20 @@ namespace ps2_blend
                 if (std::fabs((va[i].x - va[0].x) - (vb[i].x - vb[0].x)) > 1.0f || std::fabs((va[i].y - va[0].y) - (vb[i].y - vb[0].y)) > 1.0f || (a.texture && !sameTexel(va[i], vb[i])))
                     return false;
             return true;
+        }
+
+        // 2D moves only with something in the world: it is as far from its place as it was. A menu's own text and pictures
+        // jump, and a letter that is in the row below now is not the same one. The game puts each letter on a whole pixel, and
+        // so is the place: together they are up to two apart.
+        bool sameMotion(const Frame &fa, const Vertex &a, const Frame &fb, const Vertex &b)
+        {
+            constexpr float kAcross = 160.0f, kDown = 64.0f, kRounding = 2.5f;
+            for (const Place &now : fb.places)
+                if (std::fabs(b.x - now.x) < kAcross && std::fabs(b.y - now.y) < kDown)
+                    for (const Place &was : fa.places)
+                        if (std::fabs((a.x - was.x) - (b.x - now.x)) < kRounding && std::fabs((a.y - was.y) - (b.y - now.y)) < kRounding)
+                            return true;
+            return false;
         }
 
         uint64_t mix(uint64_t h, uint64_t v) { return ((h ^ v) * 0x9E3779B97F4A7C15ull) ^ ((h ^ v) >> 29); }
@@ -338,6 +381,8 @@ namespace ps2_blend
             if (was == ~0u)
                 continue;
             doubt.settled = true;
+            m_sure[doubt.newer / 3u] = 1;
+            m_chosen[doubt.newer / 3u] = static_cast<int32_t>(was);
             taken[was / 3u] = 1;
             found += !doubt.hasAnother;
             for (uint32_t k = 0; k < 3u; ++k)
@@ -351,6 +396,148 @@ namespace ps2_blend
             }
         }
         return found;
+    }
+
+    // What meets at a corner in the newer picture met there before. This finds the corners where the triangles say otherwise:
+    // a crack would open there.
+    void Matcher::findTorn(const Frame &newer, const std::vector<Before> &before)
+    {
+        size_t size = 1024u;
+        while (size < newer.vertices.size() * 2u)
+            size *= 2u;
+        m_first.assign(size, kNone);
+        m_next.assign(newer.vertices.size(), kNone);
+        m_meets.assign(newer.vertices.size(), kNone);
+        m_torn.clear();
+        for (const Packet &p : newer.packets)
+        {
+            if (!p.solid || !p.perspective)
+                continue;
+            for (uint32_t v = p.first; v < p.first + p.count; ++v)
+            {
+                if (before[v].how != static_cast<float>(InSpace))
+                    continue;
+                const Vertex &at = newer.vertices[v];
+                uint32_t bits[2];
+                std::memcpy(&bits[0], &at.x, 4);
+                std::memcpy(&bits[1], &at.y, 4);
+                size_t slot = static_cast<size_t>(mix(bits[0], bits[1]) >> 7u) & (size - 1u);
+                const auto here = [&](uint32_t other)
+                {
+                    const Vertex &o = newer.vertices[other];
+                    return o.x == at.x && o.y == at.y && o.q == at.q;
+                };
+                while (m_first[slot] != kNone && !here(m_first[slot]))
+                    slot = (slot + 1u) & (size - 1u);
+                uint32_t &first = m_first[slot];
+                if (first == kNone)
+                    first = v;
+                m_meets[v] = first;
+                if (first == v)
+                    continue;
+                if (!agree(before[first], before[v]) && (m_torn.empty() || m_torn.back() != first))
+                    m_torn.push_back(first);
+                m_next[v] = m_next[first];
+                m_next[first] = v;
+            }
+        }
+        std::sort(m_torn.begin(), m_torn.end());
+        m_torn.erase(std::unique(m_torn.begin(), m_torn.end()), m_torn.end());
+    }
+
+    // Of the parts of a body that do not hold together as they were found, all but the largest are in doubt: a leg taken for the
+    // other one.
+    void Matcher::doubtSmaller(const std::vector<Before> &before)
+    {
+        m_partOf.resize(m_sure.size());
+        for (uint32_t t = 0; t < m_partOf.size(); ++t)
+            m_partOf[t] = t;
+        const auto partOf = [&](uint32_t t)
+        {
+            while (m_partOf[t] != t)
+                t = m_partOf[t] = m_partOf[m_partOf[t]];
+            return t;
+        };
+        for (const uint32_t first : m_first)
+            for (uint32_t a = first; a != kNone; a = m_next[a])
+                if (m_sure[a / 3u])
+                    for (uint32_t b = m_next[a]; b != kNone; b = m_next[b])
+                        if (m_sure[b / 3u] && agree(before[a], before[b]))
+                        {
+                            m_partOf[partOf(b / 3u)] = partOf(a / 3u);
+                            break; // and that one with the next
+                        }
+        m_partSize.assign(m_sure.size(), 0u);
+        for (uint32_t t = 0; t < m_partOf.size(); ++t)
+            m_partSize[partOf(t)] += m_sure[t];
+        m_partDoubted.assign(m_sure.size(), 0);
+        for (const uint32_t first : m_torn)
+        {
+            uint32_t largest = kNone;
+            for (uint32_t v = first; v != kNone; v = m_next[v])
+                if (m_sure[v / 3u])
+                    if (const uint32_t part = partOf(v / 3u); largest == kNone || m_partSize[part] > m_partSize[largest])
+                        largest = part;
+            for (uint32_t v = first; v != kNone; v = m_next[v])
+                if (m_sure[v / 3u])
+                    if (const uint32_t part = partOf(v / 3u); part != largest)
+                        m_partDoubted[part] = 1;
+        }
+        for (uint32_t t = 0; t < m_partOf.size(); ++t)
+            m_partOf[t] = m_sure[t] && m_partDoubted[partOf(t)] ? 1u : 0u;
+    }
+
+    // One with no partner goes with those it holds on to that have one, and takes along the next.
+    void Matcher::goAlong(const Frame &newer, std::vector<Before> &before)
+    {
+        for (int round = 0; round < 4; ++round)
+        {
+            m_torn.clear(); // the triangles this round places
+            for (const Doubt &d : m_doubts)
+            {
+                if (m_sure[d.newer / 3u])
+                    continue;
+                uint32_t sure[3];
+                float byX = 0.0f, byY = 0.0f, byQ = 0.0f, count = 0.0f;
+                for (uint32_t k = 0; k < 3u; ++k)
+                {
+                    const uint32_t v = d.newer + k;
+                    sure[k] = kNone;
+                    for (uint32_t o = m_meets[v] == kNone ? kNone : m_meets[v] & ~kTorn; o != kNone && sure[k] == kNone; o = m_next[o])
+                        if (m_sure[o / 3u])
+                            sure[k] = o;
+                    if (sure[k] == kNone)
+                        continue;
+                    byX += before[sure[k]].x - before[v].x;
+                    byY += before[sure[k]].y - before[v].y;
+                    byQ += before[sure[k]].q / newer.vertices[v].q;
+                    count += 1.0f;
+                }
+                if (count == 0.0f)
+                    continue;
+                for (uint32_t k = 0; k < 3u; ++k)
+                {
+                    Before &b = before[d.newer + k];
+                    if (sure[k] != kNone)
+                    {
+                        const Before &o = before[sure[k]];
+                        b.x = o.x;
+                        b.y = o.y;
+                        b.z = o.z;
+                        b.q = o.q;
+                        continue;
+                    }
+                    b.x += byX / count;
+                    b.y += byY / count;
+                    b.q = newer.vertices[d.newer + k].q * byQ / count;
+                }
+                m_torn.push_back(d.newer / 3u);
+            }
+            if (m_torn.empty())
+                return;
+            for (const uint32_t t : m_torn)
+                m_sure[t] = 1;
+        }
     }
 
     Report Matcher::match(const Frame &older, const Frame &newer, std::vector<Before> &before)
@@ -415,6 +602,23 @@ namespace ps2_blend
         }
         Camera camera;
         report.camera = findCamera(samples, camera, report.cameraAgrees);
+        // Near a wall few things tell, and tiles taken for the next ones may win. The camera seldom changes its way at once,
+        // so what it did last is another place to begin at.
+        if (report.cameraAgrees < 0.9f && m_motion[12] > 0.0)
+        {
+            Camera last, other;
+            std::memcpy(last.m, m_motion, sizeof(last.m));
+            last.depth = m_motion[12];
+            float agrees = 0.0f;
+            if (findCamera(samples, other, agrees, &last) && agrees > report.cameraAgrees)
+            {
+                camera = other;
+                report.camera = true;
+                report.cameraAgrees = agrees;
+            }
+        }
+        m_motion[12] = report.camera ? camera.depth : 0.0;
+        std::memcpy(m_motion, camera.m, sizeof(camera.m));
 
         // Where the camera says each vertex of the newer picture was, and its Q.
         m_expected.resize(newer.vertices.size());
@@ -488,7 +692,8 @@ namespace ps2_blend
             for (int near = 0; near < 9; ++near)
                 if (const auto it = marks.find(keyOfMark(newer, newer.packets[j], near % 3 - 1, near / 3 - 1)); it != marks.end())
                     for (const uint32_t i : it->second)
-                        if (const uint32_t later = (i + all - mark) % all; later < soonest && !m_taken[i] && sameMark(older, older.packets[i], newer, newer.packets[j]))
+                        if (const uint32_t later = (i + all - mark) % all; later < soonest && !m_taken[i] && sameMark(older, older.packets[i], newer, newer.packets[j]) &&
+                            sameMotion(older, older.vertices[older.packets[i].first], newer, newer.vertices[newer.packets[j].first]))
                             soonest = later;
             if (soonest == all)
                 continue;
@@ -613,6 +818,7 @@ namespace ps2_blend
         };
 
         m_chosen.assign(newer.vertices.size() / 3u, -1);
+        m_sure.assign(newer.vertices.size() / 3u, 0);
         m_doubts.clear();
         m_could.clear();
         uint32_t solid = 0, matched = 0;
@@ -798,6 +1004,7 @@ namespace ps2_blend
                     continue;
                 }
                 ++matched;
+                m_sure[p.first / 3u + i] = 1;
                 moves.push_back(length(o->x - n->x, o->y - n->y));
                 bool space = p.perspective;
                 for (int k = 0; k < 3; ++k)
@@ -813,7 +1020,46 @@ namespace ps2_blend
         // One of several alike that holds on to nothing sure: all of them go with the camera, and stay together.
         for (const Doubt &d : m_doubts)
             if (d.hasAnother && !d.settled)
+            {
                 follow(&newer.vertices[d.newer], &before[d.newer], true);
+                m_sure[d.newer / 3u] = 0;
+            }
+
+        findTorn(newer, before);
+        if (!m_torn.empty())
+        {
+            doubtSmaller(before);
+            for (const uint32_t first : m_torn)
+                m_meets[first] |= kTorn;
+            m_doubts.clear();
+            m_could.clear();
+            for (const Packet &p : newer.packets)
+            {
+                const auto found = p.solid && p.perspective ? places.find(p.texture) : places.end();
+                if (found == places.end())
+                    continue;
+                // Those with no partner too, where one of them is at such a corner.
+                bool torn = false;
+                for (uint32_t v = p.first; v < p.first + p.count && !torn; ++v)
+                    torn = !m_sure[v / 3u] && m_meets[v] != kNone && m_meets[m_meets[v] & ~kTorn] & kTorn;
+                for (uint32_t v = p.first; v < p.first + p.count; v += 3u)
+                {
+                    if (!m_partOf[v / 3u] && (!torn || m_sure[v / 3u]))
+                        continue;
+                    sorted(found->second);
+                    const uint32_t first = static_cast<uint32_t>(m_could.size());
+                    for (auto [c, end] = alikeIn(found->second.older, lookOf(&newer.vertices[v])); c != end; ++c)
+                        if (const uint32_t t = static_cast<uint32_t>(*c); sameTriangle(&older.vertices[t], &newer.vertices[v]))
+                            m_could.push_back(t);
+                    m_chosen[v / 3u] = -1;
+                    m_doubts.push_back({v, first, static_cast<uint32_t>(m_could.size()), m_sure[v / 3u] != 0});
+                }
+            }
+            const uint32_t held = keepWhole(older, newer, before);
+            matched += held;
+            report.followed -= std::min(report.followed, held);
+            goAlong(newer, before);
+        }
         report.matched = solid ? static_cast<float>(matched) / static_cast<float>(solid) : 1.0f;
         if (solid)
         {

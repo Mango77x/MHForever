@@ -26,14 +26,9 @@ struct CatalogEntry {
     const char *version;
     const char *market;
     const char *status; // "planned" regions are recognised but not playable
-    struct Dump {
-        std::uint64_t size;
-        const char *sha1;
-    };
-    std::vector<Dump> dumps;
     std::uint64_t dev_executable_size; // the prepared (plain) executable the recompiled code was generated from
     const char *dev_executable_sha1;
-    std::uint64_t encrypted_executable_size; // PSP_GAME/SYSDIR/EBOOT.BIN on the disc; the installer accepts only this
+    std::uint64_t encrypted_executable_size; // PSP_GAME/SYSDIR/EBOOT.BIN on the disc; the installer accepts only listed ones
     const char *encrypted_executable_sha1;
     // Patched editions (FUComplete) keep the disc id of the disc they were made from: `sfo_disc_id` is that id, and the
     // image is this edition only when it holds `marker_file`. `edition` names its own program (mhfu-fuc) and
@@ -64,6 +59,24 @@ struct CatalogEntry {
     const char *update_version = "";
     std::uint64_t update_executable_size = 0;
     const char *update_executable_sha1 = "";
+    // The code overlays in DATA.BIN (region.toml, [code_overlays]): the files that hold them ("63-76 5542-5808") and the
+    // SHA-1 of their code (install/program_check.hpp). "" when the game has none, or they were not measured.
+    const char *overlay_files = "";
+    const char *overlays_sha1 = "";
+    // The plain ELF at the start of the prepared executable (region.toml, [dev_executable]), the program without its
+    // signature. 0 when the disc's executable is plain already, or it was not measured.
+    std::uint64_t elf_size = 0;
+    const char *elf_sha1 = "";
+    // The encrypted executables of other prints of the release (region.toml, [[other_prints]]): the same program, signed
+    // differently.
+    struct Print {
+        std::uint64_t size;
+        const char *sha1;
+    };
+    std::vector<Print> other_prints = {};
+    // The id the game names its save folders by, when it is not its disc's: Portable 3rd HD Ver. writes the PSP
+    // release's, so that a save can move between the two.
+    const char *savedata_id = "";
 };
 
 const std::vector<CatalogEntry> &catalog();
@@ -128,8 +141,9 @@ public:
     void write_game_friends(const Json &entries);
     std::vector<std::pair<std::string, std::string>> take_friend_actions();
 
-    // Identifies a disc image (PARAM.SFO + SHA-1 against known good dumps) and adds it to the library.
-    // Returns the game object for the UI, or an error message. Thread-safe; slow (hashes the whole image).
+    // Identifies a disc image (PARAM.SFO), checks that its program is the one MHForever was made for
+    // (install/program_check.hpp) and adds it to the library. Returns the game object for the UI, or an error message.
+    // Thread-safe; slow (it may copy the image).
     struct AddResult {
         std::optional<Json> game;
         std::string error;
@@ -138,6 +152,9 @@ public:
     // where it is; whether it carries the game's update already is told by its executable. An update on its own (.cia)
     // goes to the copy in the library it is for (set_game_update).
     AddResult add_game(const std::filesystem::path &iso, const Progress &progress);
+    // Checks again the copies an older launcher added, those whose file changed since and those that could not be read
+    // then. True when what the UI shows changed. Thread-safe; reads some 10 MB of each such copy.
+    bool recheck_copies(const std::atomic<bool> *cancel = nullptr);
     // The update of a 3DS copy (Game settings > Game update): checks that `file` is the update of `disc_id` and copies it
     // into the data folder; the copy itself is never changed. An empty `file` takes it away. The copy's saves are backed
     // up first (<saves>/<disc id>/backups/<date and time>). An error message (nothing changed), else empty.

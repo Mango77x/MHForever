@@ -5,7 +5,7 @@ committed, CONTRIBUTING.md).
 usage: games/mhp3/tools/prepare.py --iso <image.iso> --exe <prepared executable> --tools <build dir> [--region ULJM05800]
 
 The overlays are extracted with the build's mhfu_extract_overlays (Portable 3rd stores them in DATA.BIN as Freedom
-Unite does, with the same cipher), then mhf_recomp writes the code to user_data/generated/mhp3/<region>/. Configure with
+Unite does, with the same cipher; --region NPJB40001 for the HD Ver.), then mhf_recomp writes the code to user_data/generated/mhp3/<region>/. Configure with
 -DMHF_GAMES=mhp3 -DMHF_MHP3_GENERATED=<that folder>.
 """
 import argparse

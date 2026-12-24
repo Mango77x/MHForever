@@ -41,6 +41,64 @@ size_t Spu2FrameRing::push(const int16_t *samples, size_t frames)
     return count;
 }
 
+// One piece at the pace of now. It starts just as the queue goes on, and ends in a jump forward (faster) or back (slower) to
+// a place up to kSearch away where the wave looks the same, faded over kFade. So nothing is heard but the pace.
+size_t Spu2FrameRing::stretch(size_t read, size_t queued)
+{
+    const auto sample = [&](size_t at, size_t channel) { return static_cast<int>(m_samples[((read + at) % m_capacity) * 2u + channel]); };
+    // From `from`, where the piece's fade starts, to somewhere in [lowest, highest].
+    if (queued < 2u * kSearch + kFade)
+        return 0u;
+    const size_t from = m_pace > 0 ? kPiece - kFade : std::min(kPiece - kFade + kSearch, queued - kFade);
+    const size_t lowest = m_pace > 0 ? from + kSearch / 3u : from - kSearch, highest = m_pace > 0 ? from + kSearch : from - kSearch / 3u;
+    if (std::max(from, highest) + kFade > queued)
+        return 0u;
+    size_t best = lowest;
+    double bestLikeness = -2.0;
+    const auto likeness = [&](size_t at, size_t step)
+    {
+        double both = 0.0, a2 = 1.0, b2 = 1.0;
+        for (size_t i = 0; i < kFade; i += step)
+            for (size_t channel = 0; channel < 2u; ++channel)
+            {
+                const double a = sample(from + i, channel), b = sample(at + i, channel);
+                both += a * b;
+                a2 += a * a;
+                b2 += b * b;
+            }
+        // Of two as good, the farther one: it takes fewer to change the pace.
+        const double jump = static_cast<double>(at > from ? at - from : from - at) / static_cast<double>(kSearch);
+        return both / std::sqrt(a2 * b2) + 0.02 * jump;
+    };
+    for (size_t at = lowest; at <= highest; at += 4u)
+        if (const double l = likeness(at, 4u); l > bestLikeness)
+        {
+            bestLikeness = l;
+            best = at;
+        }
+    const size_t around = best;
+    bestLikeness = -2.0;
+    for (size_t at = std::max(around, lowest + 3u) - 3u; at <= std::min(around + 3u, highest); ++at)
+        if (const double l = likeness(at, 1u); l > bestLikeness)
+        {
+            bestLikeness = l;
+            best = at;
+        }
+
+    m_piece.resize((from + kFade) * 2u);
+    for (size_t i = 0; i < from; ++i)
+        for (size_t channel = 0; channel < 2u; ++channel)
+            m_piece[i * 2u + channel] = static_cast<int16_t>(sample(i, channel));
+    for (size_t i = 0; i < kFade; ++i)
+    {
+        const double in = (static_cast<double>(i) + 0.5) / static_cast<double>(kFade);
+        for (size_t channel = 0; channel < 2u; ++channel)
+            m_piece[(from + i) * 2u + channel] = static_cast<int16_t>(std::lrint(sample(from + i, channel) * (1.0 - in) + sample(best + i, channel) * in));
+    }
+    m_pieceAt = 0u;
+    return best + kFade;
+}
+
 size_t Spu2FrameRing::pop(int16_t *out, size_t frames)
 {
     size_t read = m_readIndex.load(std::memory_order_relaxed);
@@ -61,49 +119,52 @@ size_t Spu2FrameRing::pop(int16_t *out, size_t frames)
         queued = m_maxLatency;
     }
 
-    // Playback rate: 1.0 within 10% of the target, otherwise up to 5% faster (queue long) or slower
-    // (queue short). The rate only moves with the fill level, so steady producers converge quietly.
-    double ratio = 1.0;
-    if (m_targetLatency != 0u)
-    {
-        constexpr double kDeadBand = 0.1;
-        constexpr double kMaxDeviation = 0.05;
-        const double deviation = (static_cast<double>(queued) - static_cast<double>(m_targetLatency)) /
-                                 static_cast<double>(m_targetLatency);
-        if (deviation > kDeadBand || deviation < -kDeadBand)
-            ratio = 1.0 + std::clamp(deviation, -1.0, 1.0) * kMaxDeviation;
-    }
-
     size_t produced = 0u;
-    double phase = (ratio == 1.0) ? 0.0 : m_phase;
     while (produced < frames)
     {
-        const size_t base = static_cast<size_t>(phase);
-        const double frac = phase - static_cast<double>(base);
-        if (base >= queued || (frac > 0.0 && base + 1u >= queued))
-            break;
-        const size_t index0 = (read + base) % m_capacity;
-        const size_t index1 = (read + base + 1u) % m_capacity;
-        for (size_t channel = 0; channel < 2u; ++channel)
+        if (const size_t left = m_piece.size() / 2u - m_pieceAt; left != 0u)
         {
-            const int16_t s0 = m_samples[index0 * 2u + channel];
-            const int16_t s1 = (frac > 0.0) ? m_samples[index1 * 2u + channel] : s0;
-            out[produced * 2u + channel] = static_cast<int16_t>(std::lrint(s0 + (s1 - s0) * frac));
+            const size_t run = std::min(frames - produced, left);
+            std::memcpy(out + produced * 2u, &m_piece[m_pieceAt * 2u], run * 2u * sizeof(int16_t));
+            m_pieceAt += run;
+            produced += run;
+            continue;
         }
-        ++produced;
-        phase += ratio;
+        m_piece.clear();
+        m_pieceAt = 0u;
+        if (queued == 0u)
+            break;
+
+        // Off its pace only when the queue is far from where it should be, and until it is back: the game hands over two
+        // vblanks' worth at a time, so the queue is never still.
+        if (m_targetLatency != 0u)
+        {
+            if (queued > m_targetLatency * 8u / 5u)
+                m_pace = 1;
+            else if (queued < m_targetLatency / 2u)
+                m_pace = -1;
+            else if ((m_pace > 0 && queued <= m_targetLatency) || (m_pace < 0 && queued >= m_targetLatency))
+                m_pace = 0;
+        }
+        if (m_pace != 0)
+            if (const size_t used = stretch(read, queued); used != 0u)
+            {
+                read = (read + used) % m_capacity;
+                queued -= used;
+                continue;
+            }
+        const size_t run = std::min({frames - produced, queued, m_capacity - read});
+        std::memcpy(out + produced * 2u, &m_samples[read * 2u], run * 2u * sizeof(int16_t));
+        read = (read + run) % m_capacity;
+        queued -= run;
+        produced += run;
     }
-    size_t consumed = static_cast<size_t>(phase);
-    if (consumed > queued)
-        consumed = queued;
-    m_phase = (ratio == 1.0) ? 0.0 : phase - static_cast<double>(consumed);
-    m_readIndex.store((read + consumed) % m_capacity, std::memory_order_release);
+    m_readIndex.store(read, std::memory_order_release);
 
     if (produced < frames)
     {
         std::memset(out + produced * 2u, 0, (frames - produced) * 2u * sizeof(int16_t));
         m_starving = true;
-        m_phase = 0.0;
         m_underruns.fetch_add(1u, std::memory_order_relaxed);
     }
     return produced;
@@ -112,9 +173,8 @@ size_t Spu2FrameRing::pop(int16_t *out, size_t frames)
 namespace
 {
     constexpr unsigned int kSpu2SampleRate = 48000u;
-    // 250 ms of headroom, 40 ms to (re)start, playback rate held around 100 ms of queue, and never more
-    // than 200 ms behind the game. A 5% rate swing covers the few percent the IOP's emulated 48 kHz
-    // drifts from the device (fast at the title, slow when the EE misses vblanks) without cutting audio.
+    // 250 ms of headroom, 40 ms to (re)start, some 100 ms of queue, and never more than 200 ms behind the game.
+    // Loading, the game makes up to a tenth less sound than is played, for a few seconds, and more just after.
     constexpr size_t kRingFrames = kSpu2SampleRate / 4u;
     constexpr size_t kPrebufferFrames = kSpu2SampleRate / 25u;
     constexpr size_t kTargetLatencyFrames = kSpu2SampleRate / 10u;

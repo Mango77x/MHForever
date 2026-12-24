@@ -41,7 +41,8 @@ final class TouchEditor {
         text.setTextAlign(Paint.Align.CENTER);
     }
 
-    private boolean custom() { return selected >= TouchLayout.CUSTOM; }
+    private boolean custom() { return selected >= TouchLayout.CUSTOM && selected < TouchLayout.ACTION; }
+    private boolean action() { return selected >= TouchLayout.ACTION; }
 
     private void place() {
         float u = layout.unit(), gap = u * 0.2f, row = u * 1.0f, step = row + gap, barW = u * 8.6f;
@@ -189,13 +190,14 @@ final class TouchEditor {
         }
     }
 
-    private String name() { return custom() ? "Button " + (selected - TouchLayout.CUSTOM + 1) : selected == TouchLayout.L ? TouchArt.left()
+    private String name() { return action() ? layout.label(selected) : custom() ? "Button " + (selected - TouchLayout.CUSTOM + 1) : selected == TouchLayout.L ? TouchArt.left()
             : selected == TouchLayout.R ? TouchArt.right() : NAMES[selected]; }
 
     void draw(Canvas c) {
         float u = layout.unit();
         width = c.getWidth();
         height = c.getHeight();
+        if (!layout.shown(selected) && !custom()) selected = TouchLayout.STICK; // its action is over
         place();
         line.setStrokeWidth(u * 0.04f);
         line.setPathEffect(new DashPathEffect(new float[] {u * 0.2f, u * 0.14f}, 0));

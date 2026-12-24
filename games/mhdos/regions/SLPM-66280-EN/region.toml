@@ -26,3 +26,15 @@ md5 = "ceccedd8cb9c89332d409a4e6dd9db78"
 offset = 522240
 size = 2048
 sha1 = "9ef3d509fb2eefd3feac8cce96debcc415773a50"
+
+# The disc's own program (SLPM_662.80), the same in both copies.
+[dev_executable]
+size = 822368
+sha1 = "ffbc8d731049da3eb2efc055e086d1bcd779517b"
+entry = 0x00100008
+
+# The code overlays in DATA.BIN's second archive, by their number in it, and the SHA-1 of their code: each one's header
+# and text, one after another (docs/07-launcher-ux.md, "Checking a copy").
+[code_overlays]
+files = "1-11"
+sha1 = "f0d4af09d48bf2f982497f8e496cbfb9c662e7ec"

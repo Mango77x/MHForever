@@ -108,6 +108,13 @@ bool copy_image_file(const fs::path &from, const fs::path &to, std::uint64_t siz
 
 } // namespace
 
+ExecutableIdentity executable_identity(const CatalogEntry &entry) {
+    ExecutableIdentity identity{entry.encrypted_executable_size, entry.encrypted_executable_sha1, entry.dev_executable_size,
+                                entry.dev_executable_sha1, entry.elf_size, entry.elf_sha1, {}};
+    for (const auto &print : entry.other_prints) identity.other_prints.push_back({print.size, print.sha1});
+    return identity;
+}
+
 InstallResult install_from_image(const fs::path &iso, const CatalogEntry &entry, const fs::path &data_dir,
                                  const InstallOptions &options, const Decryptor &decrypt, const Progress &progress) {
     InstallResult result;
@@ -117,8 +124,7 @@ InstallResult install_from_image(const fs::path &iso, const CatalogEntry &entry,
         return result;
     };
 
-    const ExecutableIdentity identity{entry.encrypted_executable_size, entry.encrypted_executable_sha1,
-                                      entry.dev_executable_size, entry.dev_executable_sha1};
+    const ExecutableIdentity identity = executable_identity(entry);
     if (options.prepare_executable && !identity.known()) {
         return fail(InstallError::UnknownRelease, "This release cannot be set up from a disc image yet.");
     }
@@ -136,7 +142,7 @@ InstallResult install_from_image(const fs::path &iso, const CatalogEntry &entry,
                 return fail(InstallError::ExecutableMissing,
                             "The disc image has no game executable. It may be incomplete or damaged.");
             }
-            if (exe->size != identity.encrypted_size || exe->size > kMaxExecutableBytes) {
+            if (exe->size > kMaxExecutableBytes) {
                 return fail(InstallError::WrongRelease,
                             "This image is not the release MHForever supports. It may be another revision of the "
                             "game, or a modified image.");

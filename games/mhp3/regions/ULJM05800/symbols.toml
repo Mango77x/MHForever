@@ -12,6 +12,14 @@ mh_draw_wait        = 0x0887548C # (): returns once mh_draw_done is set
 [data]
 mh_draw_done        = 0x08AACEB4 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
 
+# What the advanced controls read (games/mhp3/host/action_state.cpp; found 2026-12-24 by reading the code and watching the
+# game's memory).
+mh_game_sys         = 0x08AACE80 # GameSys*: which player this machine plays, a menu being open
+mh_player_manager   = 0x09BB7A80 # PlayerManager*: the Player* of each player slot
+mh_quest_menu       = 0x09BEE670 # the quest's menu and supply box
+mh_village_control  = 0x09E5E1A8 # u32 in lobby_task's data: the village's control state
+mh_player_weapon_type = 0x479 # offset in Player, not an address: the kind of weapon worn (u8)
+
 [patches]
 # Call patches registered by the widescreen setting (found 2026-12-10, as Freedom Unite's): the two functions that set
 # up a camera store its aspect ratio (the PSP's 480:272, loaded into f0) at camera + 8 (a0 is the camera in both). The

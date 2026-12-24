@@ -12,6 +12,7 @@
 #include "ps2_runtime_macros.h"
 #include "runtime/gs/gs_gpu_renderer.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <vector>
@@ -76,21 +77,12 @@ void call(PS2Runtime::RecompiledFunction original, Return r, std::uint8_t* rdram
     if (ctx->pc == kReturn) returned(rdram, ctx, runtime);
 }
 
-void widen_point(std::uint8_t* rdram, std::uint32_t point) {
-    write_float(rdram, point, kMiddle + (read_float(rdram, point) - kMiddle) * g_wide);
-}
-
-void project_point(std::uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
-    if (g_wide > 1.0f) call(Hook<kProjectPoint>::original, {widen_point, getRegU32(ctx, 4)}, rdram, ctx, runtime);
-    else Hook<kProjectPoint>::original(rdram, ctx, runtime);
-}
-
 // Adds a packet to the game's list, as its own functions do: the memory comes from the frame's pool, and the last packet,
 // which ended the list, now goes on to this one.
 constexpr std::uint32_t kPoolNext = 0x219080, kPoolEnd = 0x21907C;
 constexpr std::uint32_t kList = 0x2189B0, kLastAddress = kList + 0x34, kLastPacket = kList + 0x38;
 
-void mark_edge(std::uint8_t* rdram, std::uint32_t edge) {
+void mark(std::uint8_t* rdram, std::uint32_t label) {
     const std::uint32_t last = read32(rdram, kLastPacket);
     const std::uint32_t kind = read32(rdram, kLastAddress) >> 28; // 1 and 2 are linked in other ways
     if (last == 0 || kind == 1 || kind == 2 || kind > 5 || ((read32(rdram, last) >> 28) & 7u) != 7u) return;
@@ -100,7 +92,7 @@ void mark_edge(std::uint8_t* rdram, std::uint32_t edge) {
     const std::uint32_t packet[12] = {
         0xF0000002u, 0, 0x13000000u, 0x50000002u, // DMA: the end, two quadwords; VIF: when the VU1 is done, to the GS
         0x00008001u, 0x10000000u, 0xEu, 0,        // GIF: one register by number
-        ps2_gs_mark::EdgeLabel + edge, 0, 0x62u, 0, // LABEL
+        label, 0, 0x62u, 0,                       // LABEL
     };
     std::memcpy(rdram + (at & 0x1FFFFFFu), packet, sizeof packet);
     const std::uint32_t address = at & 0x0FFFFFFFu;
@@ -108,6 +100,23 @@ void mark_edge(std::uint8_t* rdram, std::uint32_t edge) {
     write32(rdram, last + 4, address);
     write32(rdram, kLastAddress, address);
     write32(rdram, kLastPacket, at);
+}
+
+void mark_edge(std::uint8_t* rdram, std::uint32_t edge) { mark(rdram, ps2_gs_mark::EdgeLabel + edge); }
+
+// A place in the world was put on the screen: widened as the camera is, and told to the renderer, whose pictures in between
+// move only the 2D that goes with one.
+void placed(std::uint8_t* rdram, std::uint32_t point) {
+    const float x = kMiddle + (read_float(rdram, point) - kMiddle) * g_wide, y = read_float(rdram, point + 4);
+    write_float(rdram, point, x);
+    const auto coordinate = [](float at) {
+        return static_cast<std::uint32_t>(std::clamp(static_cast<int>(std::lround(std::clamp(at, -4096.0f, 4096.0f))) - ps2_gs_mark::kPlaceFrom, 0, 0xFFF));
+    };
+    mark(rdram, ps2_gs_mark::PlaceLabel | coordinate(x) << 12 | coordinate(y));
+}
+
+void project_point(std::uint8_t* rdram, R5900Context* ctx, PS2Runtime* runtime) {
+    call(Hook<kProjectPoint>::original, {placed, getRegU32(ctx, 4)}, rdram, ctx, runtime);
 }
 
 enum Edge : std::uint32_t { Middle = 0, Left = 1, Right = 2 };
