@@ -12,6 +12,7 @@
 // button of a controller by its name in padmap.hpp after "pad." ("pad.south"). This part knows nothing of SDL, nor of any
 // console: `buttons` are whatever bits the game's own pad has.
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -41,6 +42,7 @@ struct ActionInfo {
     int weapon{kAnyWeapon};     // the game's weapon class it belongs to
     std::uint32_t buttons{};    // the pad buttons it presses
     std::uint32_t with{};       // those that must already be held when `buttons` go down (L before Square)
+    std::uint16_t with_ms{100}; // and for how long: a hunter who is still raising the shield takes no other order
     std::int8_t stick_x{}, stick_y{}; // -1, 0, 1: it pushes the stick
     bool held{};                // it goes on for as long as the input is held (run, guard): an input already down when
                                 // the situation begins counts
@@ -75,6 +77,7 @@ struct ActionBindings {
 struct ActionState {
     std::uint32_t now{when::kMenu}; // one of `when`
     int weapon{kAnyWeapon};
+    friend bool operator==(const ActionState &, const ActionState &) = default;
 };
 
 struct ActionCommand {
@@ -93,6 +96,7 @@ class ActionMapper {
 public:
     // How long a button stays down at least and up between two presses: two pictures of a game at 30 a second.
     static constexpr std::uint64_t kShortestPressUs = 70'000;
+    static constexpr std::uint64_t kWheelGoesOnUs = 250'000; // from one step of the wheel to one of the same turn
     static constexpr std::uint64_t kHoldUs = 250'000;   // Mode::Hold
     static constexpr std::uint64_t kDoubleUs = 300'000; // Mode::Double: from one press to the next
 
@@ -101,6 +105,9 @@ public:
 
     // Every input some binding uses, in a fixed order: the host answers for each in update().
     [[nodiscard]] const std::vector<std::string> &inputs() const { return inputs_; }
+
+    // What this input does now, or null: a button on the touch screen says so (touch_buttons.hpp).
+    [[nodiscard]] const ActionInfo *action_of(std::string_view input, const ActionState &state) const;
 
     // `down`: whether each of inputs() is held; for the wheel, how many steps it turned since the last call.
     [[nodiscard]] ActionOutput update(std::span<const int> down, const ActionState &state, std::uint64_t now_us);
@@ -131,6 +138,7 @@ private:
         std::uint64_t pressed_until{}; // its buttons stay down until then
         std::uint64_t buttons_from{};  // and start here, after the ones held with them
         std::uint64_t again_from{};    // the wheel's next step
+        std::uint64_t with_until{};    // the buttons its next step goes with stay down until then
     };
     struct Input {
         bool down{}, claimed{};
@@ -142,7 +150,7 @@ private:
     std::vector<std::string> inputs_;
     std::vector<Input> input_state_;
     std::vector<std::string_view> commands_; // the listed ones, also with no binding left
-    std::uint64_t held_since_{}; // when the first of the buttons that go with others went down
+    std::array<std::uint64_t, 32> down_since_{}; // for each button of the pad, when it went down; 0 while it is up
     std::uint32_t last_side_{};
 };
 

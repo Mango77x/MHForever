@@ -3,6 +3,7 @@ add_library(mhf_core STATIC
     base/version.cpp
     host/actions.cpp
     host/game_actions.cpp
+    host/touch_buttons.cpp
     host/keymap.cpp
     host/padmap.cpp
 )
@@ -92,7 +93,7 @@ mhf_target_warnings(mhf)
 # Desktop host (window, input, audio) on SDL3.
 if(MHF_WITH_SDL)
     include(${PROJECT_SOURCE_DIR}/cmake/sdl3.cmake)
-    add_library(mhf_core_host STATIC host/sdl_host.cpp host/keymap_sdl.cpp host/padmap_sdl.cpp)
+    add_library(mhf_core_host STATIC host/action_player.cpp host/sdl_host.cpp host/keymap_sdl.cpp host/padmap_sdl.cpp)
     target_include_directories(mhf_core_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(mhf_core_host PUBLIC SDL3::SDL3-static mhf_core)
     mhf_target_warnings(mhf_core_host)

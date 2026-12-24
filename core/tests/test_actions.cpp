@@ -2,6 +2,7 @@
 
 #include "host/actions.hpp"
 #include "host/game_actions.hpp"
+#include "host/touch_buttons.hpp"
 
 #include "check.hpp"
 
@@ -24,6 +25,7 @@ constexpr ActionInfo kActions[] = {
     {.id = "attack", .when = when::kDrawn, .buttons = kTriangle},
     {.id = "guard", .when = when::kDrawn, .buttons = kR, .held = true},
     {.id = "lance.thrust", .when = when::kDrawn, .weapon = 6, .buttons = kTriangle, .base = "attack"},
+    {.id = "previous", .when = when::kDrawn, .buttons = kSquare, .with = kL},
     {.id = "gunlance.reload", .when = when::kDrawn, .weapon = 7, .buttons = kCircle, .with = kR},
     {.id = "confirm", .when = when::kMenu, .buttons = kCross},
     {.id = "chat", .when = when::kQuest | when::kVillage | when::kMenu, .command = "chat"},
@@ -110,8 +112,15 @@ int main() {
     { // Buttons that go with others: L is down first, and everything is let go at the end.
         Player p("next=KeyX");
         MHF_CHECK(p.hold({"KeyX"}) == kL);
-        MHF_CHECK(p.hold({"KeyX"}, 7) == (kL | kCircle));
+        MHF_CHECK(p.hold({"KeyX"}, 8) == kL);
+        MHF_CHECK(p.hold({"KeyX"}, 4) == (kL | kCircle));
         MHF_CHECK(p.hold({}, 20) == 0);
+    }
+    { // A shield that is up already waits for nothing more.
+        Player p("guard=ControlLeft,gunlance.reload=KeyG");
+        p.state = {when::kDrawn, 7};
+        MHF_CHECK(p.hold({"ControlLeft"}, 40) == kR);
+        MHF_CHECK(p.hold({"ControlLeft", "KeyG"}, 1) == (kR | kCircle));
     }
     { // The wheel: a press for each step, with a pause between them for the game to see two.
         Player p("next=WheelDown");
@@ -125,6 +134,31 @@ int main() {
         }
         MHF_CHECK(presses == 2 && before == 0);
     }
+    { // What the wheel's button goes with stays down between two steps of a turn, but for no other action's sake.
+        Player p("previous=WheelDown,attack=Mouse1");
+        p.state = {when::kDrawn, 7};
+        p.wheel = 1;
+        MHF_CHECK(p.step(19).buttons == kL);
+        p.wheel = 1;
+        MHF_CHECK(p.step(7).buttons == (kL | kSquare));
+        MHF_CHECK(p.step(10).buttons == kL);
+        MHF_CHECK(p.hold({"Mouse1"}) == kTriangle);
+    }
+    { // A button on the touch screen: its name says what it does now, and a tap between two looks at it is not lost.
+        ActionMapper m;
+        m.set(kActions, parse_action_map("attack=touch.attack,gather=touch.gather|KeyE"));
+        MHF_CHECK(m.action_of("touch.attack", {when::kSheathed, 7}) == nullptr && m.action_of("touch.gather", {when::kSheathed, 7})->id == "gather");
+        MHF_CHECK(m.action_of("touch.attack", {when::kDrawn, 7})->id == "attack");
+        TouchButtons buttons;
+        buttons.set({"attack", "gather"});
+        buttons.label({"", "Gather"});
+        MHF_CHECK(buttons.names().size() == 2 && buttons.labels()[1] == "Gather" && buttons.labels()[0].empty());
+        buttons.hold(1, true);
+        buttons.hold(1, false);
+        MHF_CHECK(buttons.take("gather") && !buttons.take("gather") && !buttons.take("attack") && !buttons.take("other"));
+        buttons.hold(0, true);
+        MHF_CHECK(buttons.take("attack") && buttons.take("attack"));
+    }
     { // Drawing the weapon with a button held goes on into the charge; the attack does not start twice.
         Player p("draw=Mouse1,attack=Mouse1");
         MHF_CHECK(p.hold({"Mouse1"}, 3) == kTriangle);
@@ -136,7 +170,7 @@ int main() {
     { // Weapons: their own binding, the common one while they have none, and none at all when it was cleared.
         Player p("attack=Mouse1,gunlance.reload=KeyG");
         p.state = {when::kDrawn, 7};
-        MHF_CHECK(p.hold({"KeyG"}, 10) == (kR | kCircle));
+        MHF_CHECK(p.hold({"KeyG"}, 13) == (kR | kCircle));
         p.hold({}, 20);
         p.state.weapon = 6;
         MHF_CHECK(p.hold({"KeyG"}, 10) == 0);
@@ -213,12 +247,25 @@ int main() {
         const auto freedom = game_actions("mhf1");
         MHF_CHECK(std::ranges::count(freedom, "weapon", &ActionInfo::tab) == 5 + 5 + 6 + 4 + 3 + 5 + 6 + 6);
         MHF_CHECK(actions.back().command == "chat" && std::ranges::count(game_actions("mhf2"), "chat", &ActionInfo::command) == 0);
-        for (const ActionInfo &a : actions) {
-            MHF_CHECK(std::ranges::count(actions, a.id, &ActionInfo::id) == 1);
-            MHF_CHECK(!a.tab.empty() && !a.group.empty() && !a.label.empty() && a.when != 0);
-            MHF_CHECK(a.buttons != 0 || a.stick_x != 0 || a.stick_y != 0 || !a.command.empty());
-            MHF_CHECK(a.base.empty() || (a.weapon != kAnyWeapon && std::ranges::count(actions, a.base, &ActionInfo::id) == 1));
-            MHF_CHECK(format_bindings(parse_bindings(a.preset)) == a.preset && (!a.preset.empty() || !a.base.empty()));
+        const auto weapons = [](std::string_view game) {
+            std::vector<int> list;
+            for (const ActionInfo &a : game_actions(game))
+                if (a.weapon != kAnyWeapon && std::ranges::count(list, a.weapon) == 0) list.push_back(a.weapon);
+            return list.size();
+        };
+        MHF_CHECK(weapons("mhf1") == 7 && weapons("mhf2") == 11 && weapons("mhfu") == 11 && weapons("mhp3") == 12 && weapons("mhdos") == 11 && weapons("mh4u") == 14);
+        const auto find = [](std::string_view game, std::string_view id) { return *std::ranges::find(game_actions(game), id, &ActionInfo::id); };
+        MHF_CHECK(find("mhfu", "menu.confirm").buttons == 0x4000 && find("mhp3", "menu.confirm").buttons == 0x2000);
+        MHF_CHECK((find("mhdos", "gunlance.reload").buttons & 0xFFFF) == 0 && find("mhdos", "gunlance.reload").with == 0x8000000);
+        for (const std::string_view game : {"mhf1", "mhf2", "mhfu", "mhp3", "mhdos", "mh4u"}) {
+            const auto list = game_actions(game);
+            for (const ActionInfo &a : list) {
+                MHF_CHECK(std::ranges::count(list, a.id, &ActionInfo::id) == 1);
+                MHF_CHECK(!a.tab.empty() && !a.group.empty() && !a.label.empty() && a.when != 0);
+                MHF_CHECK(a.buttons != 0 || a.stick_x != 0 || a.stick_y != 0 || !a.command.empty());
+                MHF_CHECK(a.base.empty() || (a.weapon != kAnyWeapon && std::ranges::count(list, a.base, &ActionInfo::id) == 1));
+                MHF_CHECK(format_bindings(parse_bindings(a.preset)) == a.preset && (!a.preset.empty() || !a.base.empty()));
+            }
         }
     }
     return mhf::test::finish("host_actions");

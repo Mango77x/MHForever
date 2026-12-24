@@ -128,6 +128,7 @@ void ActionMapper::set(std::span<const ActionInfo> actions, const std::vector<Ac
 }
 
 void ActionMapper::release() {
+    down_since_ = {};
     for (Binding &b : bindings_) {
         b.active = b.toggled = b.doubled = false;
         b.steps = 0;
@@ -148,6 +149,13 @@ bool ActionMapper::uses(std::string_view input, const ActionState &state) const 
     return std::ranges::any_of(bindings_, [&](const Binding &b) {
         return exists(b, state) && std::ranges::any_of(b.inputs, [&](std::uint32_t i) { return inputs_[i] == input; });
     });
+}
+
+const ActionInfo *ActionMapper::action_of(std::string_view input, const ActionState &state) const {
+    for (const Binding &b : bindings_) {
+        if (b.inputs.size() == 1 && inputs_[b.inputs[0]] == input && exists(b, state)) return &actions_[b.action];
+    }
+    return nullptr;
 }
 
 bool ActionMapper::commands(std::string_view command) const { return std::ranges::find(commands_, command) != commands_.end(); }
@@ -232,30 +240,39 @@ ActionOutput ActionMapper::update(std::span<const int> down, const ActionState &
 
     // What they press. Buttons that go with others wait for those to be down; none is let go at once.
     ActionOutput out;
-    std::uint32_t with = 0;
-    for (const Binding &b : bindings_) {
-        if (b.active || now < b.pressed_until) with |= actions_[b.action].with;
-    }
-    if (with == 0) held_since_ = 0;
-    else if (held_since_ == 0) held_since_ = now;
+    const bool pressing = std::ranges::any_of(bindings_, [](const Binding &b) { return b.active && !b.wheel; });
     for (Binding &b : bindings_) {
         const ActionInfo &action = actions_[b.action];
         if (b.active && b.pressed_until == 0) { // it begins
-            b.buttons_from = action.with != 0 ? std::max(now, held_since_ + kShortestPressUs) : now;
-            b.pressed_until = b.buttons_from + kShortestPressUs;
+            b.buttons_from = now;
+            for (std::size_t bit = 0; bit < down_since_.size(); ++bit) {
+                if ((action.with >> bit & 1u) == 0) continue;
+                const std::uint64_t since = down_since_[bit] != 0 ? down_since_[bit] : now;
+                b.buttons_from = std::max(b.buttons_from, since + action.with_ms * std::uint64_t{1000});
+            }
+            // A move that has to wait for the shield is slow to be taken as well: it is pressed for half as long again. One
+            // step of the wheel is one step in the game too, whatever it waited for.
+            b.pressed_until = b.buttons_from + (b.wheel ? kShortestPressUs : std::max(kShortestPressUs, (b.buttons_from - now) / 2));
             b.again_from = b.pressed_until + kShortestPressUs;
             if (!action.command.empty()) {
                 out.commands.push_back({action.command, std::ranges::any_of(b.inputs, [&](std::uint32_t k) { return inputs_[k].starts_with("pad."); })});
             }
         }
         if (!b.active && now >= b.pressed_until) {
+            // The wheel may go on: what its buttons go with stays down for a moment, so that the next step need not wait.
+            if (b.wheel && b.pressed_until != 0) b.with_until = now + kWheelGoesOnUs;
             b.pressed_until = 0;
+            if (b.steps > 0 || (now < b.with_until && !pressing)) out.buttons |= action.with;
             continue;
         }
         out.buttons |= action.with;
         if (now >= b.buttons_from) out.buttons |= action.buttons;
         out.stick_x += action.stick_x;
         out.stick_y += action.stick_y;
+    }
+    for (std::size_t bit = 0; bit < down_since_.size(); ++bit) {
+        if ((out.buttons >> bit & 1u) == 0) down_since_[bit] = 0;
+        else if (down_since_[bit] == 0) down_since_[bit] = now;
     }
     out.stick_x = std::clamp(out.stick_x, -1, 1);
     out.stick_y = std::clamp(out.stick_y, -1, 1);

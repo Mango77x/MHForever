@@ -11,12 +11,13 @@ import java.util.Arrays;
 // screen, so they hold on another screen.
 //
 // The D-pad and the action buttons are one control each until the player separates them into their four buttons, and the
-// player's own buttons press any number of the game's at once.
+// player's own buttons press any number of the game's at once. A button that does an action (Settings, Controls) is there
+// while the action is possible; until the player moves it, it takes the first free place around the action buttons.
 final class TouchLayout {
     static final int STICK = 0, DPAD = 1, FACE = 2, L = 3, R = 4, SELECT = 5, START = 6, MENU = 7;
     static final int L2 = 8, R2 = 9, L3 = 10, R3 = 11; // the ones a PlayStation 2 controller has and a PSP does not
     static final int UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, TRIANGLE = 16, CIRCLE = 17, CROSS = 18, SQUARE = 19;
-    static final int CUSTOM = 20, CUSTOMS = 8, COUNT = CUSTOM + CUSTOMS;
+    static final int CUSTOM = 20, CUSTOMS = 8, ACTION = CUSTOM + CUSTOMS, ACTIONS = 32, COUNT = ACTION + ACTIONS;
 
     // What a touch on a single button does: hold it for as long as the finger stays, leave it held after a tap or a double
     // tap until the next tap, or press it again and again.
@@ -41,6 +42,12 @@ final class TouchLayout {
     private final float[] fx = new float[COUNT], fy = new float[COUNT], size = new float[COUNT];
     private final int[] press = new int[COUNT];
     private final int[] custom = new int[CUSTOMS]; // the gamepad buttons each one presses (a bit each); 0: there is none
+    private String[] actions = {};                       // the names of the ones that do an action
+    private final String[] labels = new String[ACTIONS]; // what each does now; null: nothing, it is not there
+    private final boolean[] moved = new boolean[ACTIONS]; // the player chose its place
+    // The places around the action buttons: rings, by their radius in units, the first angle and the step to the next (degrees,
+    // anticlockwise from the right).
+    private static final float[][] RINGS = {{3.5f, 101, 30, 5}, {5.45f, 98, 20, 7}, {7.4f, 104, 15, 9}, {9.35f, 108, 12, 11}};
     private final RectF[] rects = new RectF[COUNT];
     private boolean dpadApart, faceApart;
     private float opacity;
@@ -56,6 +63,7 @@ final class TouchLayout {
         defaults();
         for (int i = 0; i < COUNT; ++i) {
             rects[i] = new RectF();
+            if (i >= ACTION) continue; // setActions
             fx[i] = saved.getFloat(name(i) + ".x", fx[i]);
             fy[i] = saved.getFloat(name(i) + ".y", fy[i]);
             size[i] = clamp(saved.getFloat(name(i) + ".size", 1f), MIN_SIZE, MAX_SIZE);
@@ -68,13 +76,75 @@ final class TouchLayout {
         vibrate = saved.getBoolean("vibrate", vibrate);
     }
 
-    private static String name(int control) { return control < CUSTOM ? NAMES[control] : "custom" + (control - CUSTOM); }
+    private String name(int control) {
+        return control < CUSTOM ? NAMES[control] : control < ACTION ? "custom" + (control - CUSTOM) : "action." + actions[control - ACTION];
+    }
+
+    // The buttons that do an action, once the game has said which there are.
+    void setActions(String[] names) {
+        actions = names.length <= ACTIONS ? names : Arrays.copyOf(names, ACTIONS);
+        Arrays.fill(labels, null);
+        for (int i = 0; i < actions.length; ++i) {
+            int control = ACTION + i;
+            moved[i] = saved.contains(name(control) + ".x");
+            fx[control] = saved.getFloat(name(control) + ".x", 0.5f);
+            fy[control] = saved.getFloat(name(control) + ".y", 0.5f);
+            size[control] = clamp(saved.getFloat(name(control) + ".size", 1f), MIN_SIZE, MAX_SIZE);
+            press[control] = Math.floorMod(saved.getInt(name(control) + ".press", NORMAL), PRESSES);
+        }
+        place();
+    }
+    int actionCount() { return actions.length; }
+    String label(int control) { return labels[control - ACTION]; }
+
+    // What they do now. Whether anything changed.
+    boolean setLabels(String[] now) {
+        boolean changed = false;
+        for (int i = 0; i < actions.length; ++i) {
+            String label = i < now.length && !now[i].isEmpty() ? now[i] : null;
+            if (label == null ? labels[i] == null : label.equals(labels[i])) continue;
+            labels[i] = label;
+            changed = true;
+        }
+        if (changed) place();
+        return changed;
+    }
+
+    // The ones the player has not moved, in order, each in the first place that is free.
+    private void placeActions() {
+        for (int i = 0; i < actions.length; ++i) {
+            if (moved[i] || labels[i] == null) continue;
+            int control = ACTION + i;
+            float r = HALF_CUSTOM * unit * size[control], x = 0, y = 0;
+            boolean free = false;
+            for (int ring = 0; ring < RINGS.length && !free; ++ring) {
+                for (int k = 0; k < RINGS[ring][3] && !free; ++k) {
+                    double angle = Math.toRadians(RINGS[ring][1] + RINGS[ring][2] * k);
+                    x = x(FACE) + (float) Math.cos(angle) * RINGS[ring][0] * unit;
+                    y = y(FACE) - (float) Math.sin(angle) * RINGS[ring][0] * unit;
+                    free = x > width * 0.4f && y > r && y < height - r && nothingAt(x, y, r, i);
+                }
+            }
+            rects[control].set(x - r, y - r, x + r, y + r);
+        }
+    }
+
+    // Whether a round button there would touch no other: the ones placed before it and those the player has moved.
+    private boolean nothingAt(float x, float y, float r, int before) {
+        for (int i = L; i < COUNT; ++i) {
+            if (!shown(i) || (i >= ACTION + before && !(i > ACTION + before && moved[i - ACTION]))) continue;
+            RectF o = rects[i];
+            if (x + r > o.left && x - r < o.right && y + r > o.top && y - r < o.bottom) return false;
+        }
+        return true;
+    }
 
     void save() {
         SharedPreferences.Editor e = saved.edit();
-        for (int i = 0; i < COUNT; ++i) {
-            e.putFloat(name(i) + ".x", fx[i]).putFloat(name(i) + ".y", fy[i]).putFloat(name(i) + ".size", size[i]);
-            e.putInt(name(i) + ".press", press[i]);
+        for (int i = 0; i < ACTION + actions.length; ++i) {
+            if (i < ACTION || moved[i - ACTION]) e.putFloat(name(i) + ".x", fx[i]).putFloat(name(i) + ".y", fy[i]);
+            else e.remove(name(i) + ".x").remove(name(i) + ".y");
+            e.putFloat(name(i) + ".size", size[i]).putInt(name(i) + ".press", press[i]);
         }
         for (int i = 0; i < CUSTOMS; ++i) e.putInt(name(CUSTOM + i) + ".buttons", custom[i]);
         e.putBoolean("dpad.apart", dpadApart).putBoolean("face.apart", faceApart);
@@ -90,6 +160,7 @@ final class TouchLayout {
         Arrays.fill(size, 1f);
         Arrays.fill(press, NORMAL);
         Arrays.fill(custom, 0);
+        Arrays.fill(moved, false);
         dpadApart = faceApart = false;
         opacity = 0.55f;
         vibrate = true;
@@ -119,12 +190,14 @@ final class TouchLayout {
             float x = clamp(fx[i] * width, hw, Math.max(hw, width - hw)), y = clamp(fy[i] * height, hh, Math.max(hh, height - hh));
             rects[i].set(x - hw, y - hh, x + hw, y + hh);
         }
+        if (width > 0) placeActions();
     }
 
     // Whether the control is on the screen: a group or its separate buttons, and the player's own buttons that exist.
     boolean shown(int control) {
         if (control == DPAD) return !dpadApart;
         if (control == FACE) return !faceApart;
+        if (control >= ACTION) return control < ACTION + actions.length && labels[control - ACTION] != null;
         if (control >= CUSTOM) return custom[control - CUSTOM] != 0;
         if (control >= TRIANGLE) return faceApart;
         if (control >= L2 && control <= R3) return ps2;
@@ -184,6 +257,7 @@ final class TouchLayout {
 
     void moveTo(int control, float x, float y) {
         if (width <= 0 || height <= 0) return;
+        if (control >= ACTION) moved[control - ACTION] = true;
         fx[control] = x / width;
         fy[control] = y / height;
         place();

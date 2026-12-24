@@ -88,6 +88,25 @@ final class TouchArt {
         }
     }
 
+    // What a button does, in as many lines as fit a circle of radius r. A name's explanation, after a comma, is left out.
+    static void words(Canvas c, String s, float x, float y, float r, Paint text) {
+        int comma = s.indexOf(',');
+        String[] words = (comma > 0 ? s.substring(0, comma) : s).split(" ");
+        float size = r * 0.36f;
+        text.setTextSize(size);
+        java.util.ArrayList<String> lines = new java.util.ArrayList<>();
+        float widest = 0;
+        for (String word : words) {
+            int last = lines.size() - 1;
+            String longer = last >= 0 ? lines.get(last) + " " + word : word;
+            if (last >= 0 && text.measureText(longer) <= r * 1.7f) lines.set(last, longer);
+            else lines.add(word);
+        }
+        for (String one : lines) widest = Math.max(widest, text.measureText(one));
+        size *= Math.min(1f, Math.min(r * 1.8f / Math.max(1f, widest), 4f / lines.size()));
+        for (int i = 0; i < lines.size(); ++i) label(c, lines.get(i), x, y + (i - (lines.size() - 1) / 2f) * size * 1.08f, size, text);
+    }
+
     static void label(Canvas c, String s, float x, float y, float size, Paint text) {
         text.setTextSize(size);
         c.drawText(s, x, y - (text.descent() + text.ascent()) / 2, text);
