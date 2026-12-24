@@ -238,6 +238,7 @@ int main(int argc, char** argv) {
     std::string wav;
     int cushion_ms = 100;
     std::vector<ScriptStep> script;
+    std::uint64_t script_end = 0;
     mhf::ctr::ScreenLayout layout = mhf::ctr::ScreenLayout::Stacked;
     float top_aspect = mhf::ctr::kTopAspect; // --widescreen: MH4U's top screen as wide as this (width over height)
     std::string textures_path;      // --textures: a texture pack in Azahar's format
@@ -339,6 +340,7 @@ int main(int argc, char** argv) {
             window_dump = argv[++i];
         } else if (arg == "--script" && i + 1 < argc) {
             script = read_script(argv[++i]);
+            for (const ScriptStep& step : script) script_end = std::max<std::uint64_t>(script_end, step.to);
         } else if (arg == "--wav" && i + 1 < argc) {
             wav = argv[++i];
         } else if (image_path.empty() && arg[0] != '-') {
@@ -906,7 +908,7 @@ int main(int argc, char** argv) {
             if (press_a != 0) {
                 process.input.buttons = frame_number % press_a < 10 ? 1 : 0;
             }
-            if (!script.empty()) {
+            if (!script.empty() && frame_number < script_end) { // after its last step the controls are the player's again
                 process.input = {};
                 for (const ScriptStep& step : script) {
                     if (frame_number < step.from || frame_number >= step.to) continue;

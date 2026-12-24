@@ -89,6 +89,7 @@ public class TouchControls extends View {
 
     private final TouchLayout layout;
     private TouchEditor editor; // while the player moves the controls
+    boolean editing() { return editor != null; }
 
     public TouchControls(Context context) {
         super(context);
@@ -178,12 +179,17 @@ public class TouchControls extends View {
     private void edit() {
         release();
         shown = true;
-        editor = new TouchEditor(layout, () -> {
-            layout.save();
-            editor = null;
-            invalidate();
-        });
+        editor = new TouchEditor(layout, this::endEdit);
         invalidate();
+    }
+
+    // Done, or Back: false if the controls were not being edited.
+    boolean endEdit() {
+        if (editor == null) return false;
+        layout.save();
+        editor = null;
+        invalidate();
+        return true;
     }
 
     // The face button under a point, or -1.

@@ -162,6 +162,12 @@ final class TouchLayout {
         Arrays.fill(fy, 0.5f);
         System.arraycopy(DEFAULT_X, 0, fx, 0, DEFAULT_X.length);
         System.arraycopy(DEFAULT_Y, 0, fy, 0, DEFAULT_Y.length);
+        if (console == TouchArt.N3DS) { // the four at the bottom keep clear of the game's items, on their right
+            fx[L3] = 0.29f;
+            fx[SELECT] = 0.39f;
+            fx[START] = 0.49f;
+            fx[R3] = 0.59f;
+        }
         Arrays.fill(size, 1f);
         Arrays.fill(press, NORMAL);
         Arrays.fill(custom, 0);
