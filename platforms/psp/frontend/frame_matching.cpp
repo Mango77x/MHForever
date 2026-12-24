@@ -57,6 +57,15 @@ DrawSummary summarize(const gpu::DrawInfo &call) {
     return draw;
 }
 
+void rescale(DrawSummary &draw, float scale) noexcept {
+    for (std::size_t k = 12; k < 15; ++k) {
+        draw.world[k] *= scale;
+        draw.view[k] *= scale;
+    }
+    for (std::size_t k = 0; k < 12; ++k) draw.projection[k] /= scale;
+    for (float &v : draw.eye_translation) v *= scale;
+}
+
 void mark_eligible(std::vector<DrawSummary> &draws, std::uint32_t displayed) noexcept {
     for (DrawSummary &draw : draws) draw.eligible = draw.perspective && draw.target == displayed;
 }

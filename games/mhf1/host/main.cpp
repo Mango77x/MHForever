@@ -386,3 +386,4 @@ int main(int argc, char **argv) {
         return 1;
     }
 }
+            frontend.set_world_scale(1000.0f); // it draws a hunter's step as 0.1, Freedom Unite as 100

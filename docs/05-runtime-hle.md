@@ -352,7 +352,8 @@ one ubershader (texture functions, fog, alpha test, depth range) and fixed-funct
   few objects of thousands of draws outweighs the walking hunters and the hunter's own pieces, and no single object (a
   house's effect of 1144 draws stuck to the view) outweighs a room; it is followed along its arc; draws
   without a partner follow the camera, and a camera that moved too much is a
-  cut. Each in-between picture moves each draw's triangles with its transforms blended to that moment and clips and
+  cut. These limits are in centimetres, the unit of Freedom Unite, Freedom 2 and Portable 3rd; Freedom draws its world in
+  units of ten metres, so its host says so (`Frontend::set_world_scale`) and every draw is measured in centimetres first. Each in-between picture moves each draw's triangles with its transforms blended to that moment and clips and
   places them as the GE does, so the ground cannot tear; animated (skinned) models blend each point between its two
   flips, in the model or, when the model's own transform turned more than 90 degrees in one flip, in the world (a hunter
   who stops and runs back is turned about in one frame while the animation starts facing the other way). 3D batches with sprites or lines, and every batch with `MHF_INTERP_V1=1`, use the first design: they are placed again from the world

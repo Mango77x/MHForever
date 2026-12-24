@@ -88,6 +88,8 @@ public:
     // 8 or 16) filters them (gl_backend.hpp, LiveSettings). Before attach(). The Video tab of the in-game menu then
     // turns the pack on and off.
     void set_texture_pack(const std::string &folder, const std::string &game_id, bool mipmaps = false, int anisotropy = 16);
+    // How many centimetres one unit of the game's 3D world is (LiveSettings), 1 when not said. Before attach().
+    void set_world_scale(float centimetres);
     // What a game knows about its textures, for the projected shadows (LiveSettings). Before attach().
     void set_shadow_textures(std::vector<std::uint64_t> air, std::vector<std::uint64_t> solid, std::vector<std::uint64_t> cave);
     void set_shadow_cave_zones(std::vector<std::string> zones);

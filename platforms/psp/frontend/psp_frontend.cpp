@@ -562,6 +562,10 @@ void Frontend::set_texture_pack(const std::string &folder, const std::string &ga
 void Frontend::set_shadow_textures(std::vector<std::uint64_t> air, std::vector<std::uint64_t> solid, std::vector<std::uint64_t> cave) {
     impl_->live.shadow_air_textures = std::move(air);
     impl_->live.shadow_solid_textures = std::move(solid);
+void Frontend::set_world_scale(float centimetres) {
+    impl_->live.world_scale = centimetres;
+}
+
     impl_->live.shadow_cave_textures = std::move(cave);
 }
 
