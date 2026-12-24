@@ -374,7 +374,7 @@ export default function App() {
                   onOnlineSettings={() => go('settings', 'online')} onAccountSettings={() => go('settings', 'achievements')} onRoom={(adhocRoom, adhocServer) => setSettings(adhocServer ? { adhocRoom, adhocServer } : { adhocRoom })}
                   onCopy={(text, label) => api.mhf_copyText(text).then((ok) => say(ok ? `${label} copied` : 'Clipboard unavailable'), () => say('Clipboard unavailable'))} />
               )}
-              {screen === 'library' && <Library android={android} games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => openGame(g, 'home')}
+              {screen === 'library' && <Library games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => openGame(g, 'home')}
                 playing={launch?.phase === 'starting' || launch?.phase === 'running'} onSettings={(g) => openGame(g, 'game')} onControls={(g) => openGame(g, 'controls')} onRemove={(g) => removeCopy(g.discId)} />}
               {screen === 'wiki' && <WikiPage games={state.games} selectedDisc={state.selectedDisc} />}
               {screen === 'settings' && (

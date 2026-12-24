@@ -15,7 +15,7 @@ import java.util.Arrays;
 // while the action is possible; until the player moves it, it takes a free place around the action buttons and keeps it.
 final class TouchLayout {
     static final int STICK = 0, DPAD = 1, FACE = 2, L = 3, R = 4, SELECT = 5, START = 6, MENU = 7;
-    static final int L2 = 8, R2 = 9, L3 = 10, R3 = 11; // the ones a PlayStation 2 controller has and a PSP does not
+    static final int L2 = 8, R2 = 9, L3 = 10, R3 = 11; // the ones a PlayStation 2 controller has and a PSP does not (L3 and R3: a 3DS game too)
     static final int UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, TRIANGLE = 16, CIRCLE = 17, CROSS = 18, SQUARE = 19;
     static final int CUSTOM = 20, CUSTOMS = 8, ACTION = CUSTOM + CUSTOMS, ACTIONS = 32, COUNT = ACTION + ACTIONS;
 
@@ -57,10 +57,10 @@ final class TouchLayout {
     private int width, height;
     private float unit;
     private final SharedPreferences saved;
-    private final boolean ps2; // the game is of the PlayStation 2
+    private final int console; // the game's (TouchArt)
 
-    TouchLayout(Context context, boolean ps2) {
-        this.ps2 = ps2;
+    TouchLayout(Context context, int console) {
+        this.console = console;
         saved = context.getSharedPreferences("touch", Context.MODE_PRIVATE);
         defaults();
         for (int i = 0; i < COUNT; ++i) {
@@ -205,7 +205,7 @@ final class TouchLayout {
         if (control >= ACTION) return control < ACTION + actions.length && labels[control - ACTION] != null;
         if (control >= CUSTOM) return custom[control - CUSTOM] != 0;
         if (control >= TRIANGLE) return faceApart;
-        if (control >= L2 && control <= R3) return ps2;
+        if (control >= L2 && control <= R3) return console == TouchArt.PS2 || (console == TouchArt.N3DS && control >= L3);
         return control < UP || dpadApart;
     }
 

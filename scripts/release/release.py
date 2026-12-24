@@ -477,6 +477,7 @@ def build_android(cfg: dict, version: str, out: Path) -> None:
     run(["git", "archive", "--format=tar", "-o", str(src), "HEAD"])
     tree = a["tree"].rstrip("/")
     values = {"TREE": tree, "WT": wsl_path(ROOT), "OUT": wsl_path(out), "SRC_TAR": wsl_path(src), "NDK": a["ndk"], "ABI": "arm64",
+              "CODE_3DS": a.get("code_3ds", ""), "PATCH_TOOL": a.get("patch_tool", ""),
               "MIN_FREE_MB": str(int(float(cfg.get("smoke", {}).get("min_free_gb", 2)) * 1000))}
     lines = ["# Written by scripts/release/release.py for this release; sourced by scripts/release/build_android.sh."]
     lines += [f"{k}={shlex_quote(v)}" for k, v in values.items()]
@@ -514,14 +515,18 @@ def smoke_android(cfg: dict, version: str) -> None:
     if f"versionName='{version}'" not in badging:
         fail(f"the APK is not version {version}")
     with zipfile.ZipFile(apk) as z:
-        games = sorted(re.findall(r"lib/arm64-v8a/lib(mh(?:fu|f1|f2|p3|dos)(?:-[a-z0-9]+)*)\.so", "\n".join(z.namelist())))
+        inside = "\n".join(z.namelist())
+    games = sorted(re.findall(r"lib/arm64-v8a/lib(mh(?:fu|f1|f2|p3|dos)(?:-[a-z0-9]+)*)\.so", inside))
     wanted = sorted(cfg["android"]["games"].values())
     if games != wanted:
         fail(f"the APK has {', '.join(games)}, not {', '.join(wanted)}")
+    codes = re.findall(r"assets/code/arm64-v8a/([0-9A-F]{16}\.(?:so|patch))", inside)
+    if cfg["android"].get("code_3ds") and (not codes or "libmhf_3ds_play.so" not in inside):
+        fail("the APK lacks the 3DS games: their program or their code")
     signer = run([android_tool(cfg, "apksigner"), "verify", "--print-certs", str(apk)], env=env, capture=True).stdout
     if "CN=Android Debug" in signer or "SHA-256" not in signer:
         fail("the APK is not signed with the release key")
-    say(f"{version} with {', '.join(games)}; signed with the release key")
+    say(f"{version} with {', '.join(games + codes)}; signed with the release key")
 
 
 # ---------------------------------------------------------------- smoke

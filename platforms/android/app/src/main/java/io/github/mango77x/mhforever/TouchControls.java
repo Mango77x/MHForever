@@ -19,7 +19,8 @@ import java.util.Collections;
 // gamepad (platforms/android/touch_pad.cpp), so the bindings and the menu treat them like a real one.
 //
 // Left: the analog stick (moving), which comes to where the thumb lands, the D-pad and L. Right: the face buttons, R and
-// the in-game menu; a PlayStation 2 game has L2, R2, L3 and R3 as well. A drag anywhere else on the right half turns the camera. Select and Start at the bottom. The player
+// the in-game menu; a PlayStation 2 game has L2, R2, L3 and R3 as well, a 3DS game the kick and the target camera. A finger on
+// the 3DS's touch screen, where the game shows it, is the game's. A drag anywhere else on the right half turns the camera. Select and Start at the bottom. The player
 // moves and resizes them, separates the groups, adds buttons and locks them (TouchLayout, TouchEditor). They hide as soon as a real controller is used and come back at the
 // next touch, and step aside while the in-game menu is open (it takes touches itself).
 public class TouchControls extends View {
@@ -33,7 +34,7 @@ public class TouchControls extends View {
     static final int RIGHT_PADDLE = 16, LEFT_PADDLE = 17;
 
     // What a finger holds.
-    private static final int NONE = 0, STICK = 1, DPAD = 2, FACE = 3, BUTTON = 4, CAMERA = 5;
+    private static final int NONE = 0, STICK = 1, DPAD = 2, FACE = 3, BUTTON = 4, CAMERA = 5, SCREEN = 6;
 
     private static native void nativeSetState(int buttons, float lx, float ly, float rx, float ry);
     private static native boolean nativeMenuShown();
@@ -43,8 +44,11 @@ public class TouchControls extends View {
     private static native void nativeDrag(float dx, float dy);
     // The game's menu asked for the editor (once).
     private static native boolean nativeTakeEdit();
-    // The game is of the PlayStation 2, whose controller has more buttons.
-    private static native boolean nativePs2Pad();
+    // The console the game is of (TouchArt).
+    private static native int nativeConsole();
+    // A 3DS game: whether its touch screen is at a point, in fractions of this view, and the finger on it (or no longer).
+    private static native boolean nativeTouchScreenAt(float x, float y);
+    private static native void nativeTouchScreen(float x, float y, boolean down);
     // The buttons that do an action (core/host/touch_buttons.hpp): their names, what each does now (an empty line: nothing)
     // and whether one is held.
     private static native String nativeActionNames();
@@ -88,9 +92,9 @@ public class TouchControls extends View {
 
     public TouchControls(Context context) {
         super(context);
-        boolean ps2 = nativePs2Pad();
-        TouchArt.setPs2(ps2);
-        layout = new TouchLayout(context, ps2);
+        int console = nativeConsole();
+        TouchArt.setConsole(console);
+        layout = new TouchLayout(context, console);
         line.setStyle(Paint.Style.STROKE);
         fill.setStyle(Paint.Style.FILL);
         text.setTextAlign(Paint.Align.CENTER);
@@ -247,17 +251,34 @@ public class TouchControls extends View {
         else if (press == TouchLayout.DOUBLE_TAP_LOCKS) lastTap[f.button] = now;
     }
 
+    private boolean onScreen(float x, float y) { return nativeTouchScreenAt(x / Math.max(1, getWidth()), y / Math.max(1, getHeight())); }
+
+    // The finger on the 3DS's touch screen, which has one at a time.
+    private void touchScreen(Finger f, boolean down) { nativeTouchScreen(f.x / Math.max(1, getWidth()), f.y / Math.max(1, getHeight()), down); }
+
+    private boolean touchingScreen() {
+        for (int i = 0; i < fingers.size(); ++i) {
+            if (fingers.valueAt(i).kind == SCREEN) return true;
+        }
+        return false;
+    }
+
     // What a new finger at (x, y) takes.
     private void grab(Finger f, float x, float y) {
         f.kind = NONE;
         f.startX = f.x = x;
         f.startY = f.y = y;
         f.since = android.os.SystemClock.uptimeMillis();
+        if (!shown) { // hidden: a controller is in use, and only the touch screen takes a finger
+            if (onScreen(x, y) && !touchingScreen()) f.kind = SCREEN;
+            return;
+        }
         int face = layout.shown(TouchLayout.FACE) ? faceAt(x, y) : -1;
         int control = controlAt(x, y);
         if (control >= 0) { f.kind = BUTTON; f.button = control; }
         else if (face >= 0) { f.kind = FACE; f.button = face; }
         else if (layout.shown(TouchLayout.DPAD) && near(x, y, layout.x(TouchLayout.DPAD), layout.y(TouchLayout.DPAD), layout.radius(TouchLayout.DPAD) * 1.1f)) f.kind = DPAD;
+        else if (onScreen(x, y)) f.kind = touchingScreen() ? NONE : SCREEN;
         else if (near(x, y, layout.x(TouchLayout.STICK), layout.y(TouchLayout.STICK), layout.radius(TouchLayout.STICK) * 1.7f)) f.kind = STICK;
         else if (x > getWidth() * 0.5f) f.kind = CAMERA;
     }
@@ -271,7 +292,7 @@ public class TouchControls extends View {
             return true;
         }
         int action = e.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN && !shown) {
+        if (action == MotionEvent.ACTION_DOWN && !shown && !onScreen(e.getX(), e.getY())) {
             shown = true;
             invalidate();
         }
@@ -284,6 +305,7 @@ public class TouchControls extends View {
                 if (f.kind == NONE && action == MotionEvent.ACTION_DOWN) return false; // not on a control: the game's
                 if ((f.kind == BUTTON || f.kind == FACE || f.kind == DPAD) && layout.vibrate()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 if (f.kind == BUTTON) lockDown(f);
+                if (f.kind == SCREEN) touchScreen(f, true);
                 fingers.put(e.getPointerId(index), f);
                 break;
             }
@@ -298,6 +320,7 @@ public class TouchControls extends View {
                     }
                     f.x = nx;
                     f.y = ny;
+                    if (f.kind == SCREEN) touchScreen(f, true);
                     if (f.kind == FACE) { // slide between the face buttons
                         int face = faceAt(f.x, f.y);
                         if (face >= 0) f.button = face;
@@ -307,10 +330,11 @@ public class TouchControls extends View {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
                 lockUp(fingers.get(e.getPointerId(index)));
+                letGo(fingers.get(e.getPointerId(index)));
                 fingers.remove(e.getPointerId(index));
                 break;
             case MotionEvent.ACTION_CANCEL:
-                fingers.clear();
+                clearFingers();
                 break;
             default:
                 break;
@@ -327,8 +351,17 @@ public class TouchControls extends View {
         send();
     }
 
-    private void release() {
+    private void letGo(Finger f) {
+        if (f != null && f.kind == SCREEN) touchScreen(f, false);
+    }
+
+    private void clearFingers() {
+        for (int i = 0; i < fingers.size(); ++i) letGo(fingers.valueAt(i));
         fingers.clear();
+    }
+
+    private void release() {
+        clearFingers();
         locked = 0;
         Arrays.fill(lastTap, 0);
         send();
@@ -518,8 +551,10 @@ public class TouchControls extends View {
         if (layout.shown(TouchLayout.L2)) {
             pill(c, TouchLayout.L2, "L2");
             pill(c, TouchLayout.R2, "R2");
-            pill(c, TouchLayout.L3, "L3");
-            pill(c, TouchLayout.R3, "R3");
+        }
+        if (layout.shown(TouchLayout.L3)) {
+            pill(c, TouchLayout.L3, TouchArt.leftStick());
+            pill(c, TouchLayout.R3, TouchArt.rightStick());
         }
         pill(c, TouchLayout.SELECT, "SELECT");
         pill(c, TouchLayout.START, "START");

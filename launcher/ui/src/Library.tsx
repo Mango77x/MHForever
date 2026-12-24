@@ -133,7 +133,7 @@ function CardMenu({ game, at, playing, onSettings, onControls, onRemove, onClose
   );
 }
 
-export function Library({ android, games, selectedDisc, useCustomArt, showGameIcon, playing, onAddCopy, onOpen, onSettings, onControls, onRemove }: { android: boolean; games: Game[]; selectedDisc: string; useCustomArt: boolean; showGameIcon: boolean; playing: boolean; onAddCopy: () => void; onOpen: (game: Game) => void; onSettings: (game: Game) => void; onControls: (game: Game) => void; onRemove: (game: Game) => void }) {
+export function Library({ games, selectedDisc, useCustomArt, showGameIcon, playing, onAddCopy, onOpen, onSettings, onControls, onRemove }: { games: Game[]; selectedDisc: string; useCustomArt: boolean; showGameIcon: boolean; playing: boolean; onAddCopy: () => void; onOpen: (game: Game) => void; onSettings: (game: Game) => void; onControls: (game: Game) => void; onRemove: (game: Game) => void }) {
   const [menu, setMenu] = useState<{ game: Game; x: number; y: number } | null>(null);
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -146,7 +146,7 @@ export function Library({ android, games, selectedDisc, useCustomArt, showGameIc
         <motion.button className="addcard" {...rise(0.16)} onClick={onAddCopy} data-nav-default={games.length === 0 ? '' : undefined}>
           <span className="plus"><PlusIcon /></span>
           <b>{games.length === 0 ? 'Add my copy' : 'Add another copy'}</b>
-          <span>{android ? 'Pick your PSP or PS2 ISO.' : 'Pick your PSP or PS2 ISO, or your 3DS cartridge (.cci, .3ds).'} It is checked on this system and never uploaded anywhere.</span>
+          <span>Pick your PSP or PS2 ISO, or your 3DS cartridge (.cci, .3ds). It is checked on this system and never uploaded anywhere.</span>
         </motion.button>
       </div>
       {createPortal(

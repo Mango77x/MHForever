@@ -56,11 +56,17 @@ by touch — are the base of this one.
 - **Adding a disc** copies it into the app first, with its progress on the screen; without room for it, the launcher says
   how much it needs.
 - **Dos.** The PlayStation 2 runtime on ARM and OpenGL ES, and its touch controls: `22-mhdos.md`, section 3.
+- **4 Ultimate.** The 3DS runtime (`libmhf_3ds_play.so`, one for every 3DS game) with each game's recompiled code as a
+  compressed asset, `assets/code/<abi>/<title id>.so`: 350 MB unpacked, so the launcher takes out the one of a cartridge
+  when it is added, and again when a new version of the app brings another. What the renderer does differently on
+  OpenGL ES, and what was done for its speed, is in `15-mh4u-plan.md`, section 8. On the screen: the 3DS's buttons, the
+  lower screen by touch wherever the player has it, and Kick and Target as buttons of their own; a drag on the right
+  half turns the camera as in the PSP games.
 - **Fibers.** Android's libc has no `ucontext`; `fiber.cpp` switches stacks by hand on arm64-v8a (phones) and x86_64
   (the Android emulator on a PC).
 - **FFmpeg** is built from the pinned source with the NDK's compiler, as the Linux bundled build (`cmake/ffmpeg.cmake`).
 
-Not on Android yet: the 3DS games and fetching artwork from SteamGridDB (it uses curl).
+Not on Android yet: fetching artwork from SteamGridDB (it uses curl).
 
 ## 2. What keeps it working
 
@@ -68,7 +74,8 @@ Not on Android yet: the 3DS games and fetching artwork from SteamGridDB (it uses
 |---|---|
 | Everything that builds without game data, for arm64-v8a and x86_64, and the launcher library | CI job `android` |
 | The shape of a game library: `SDL_main` and SDL's Java entry points exported, no text relocations, 16 KB pages | CI job `android` |
-| Every shader of the renderer compiled and linked as OpenGL ES 3.00 and as GLSL 3.30 | `psp_gl_shaders_glslang` (glslangValidator) |
+| Every shader of the renderer compiled and linked as OpenGL ES 3.00 and as GLSL 3.30 | `psp_gl_shaders_glslang`, `ctr_gl_shaders_glslang` (glslangValidator) |
+| The 3DS's vertex shaders four at a time, over the vectors ARM uses, against one at a time | `ctr_shader_portable` |
 | The fibers with the hand-written switch, on Linux x86_64 | `psp_test_fiber_asm` |
 | Every shader in a real context: OpenGL on the desktop; on Android the program `test_gl_shaders_gl`, started like a game | `psp_gl_shaders_gl` |
 
@@ -93,6 +100,17 @@ Then the app, with JDK 17 and the Android SDK (platform 35):
 python3 platforms/android/stage.py --build build/android-arm64 --build build/android-x86_64 \
     --ui launcher/ui/dist/index.html --out platforms/android/build/stage
 cd platforms/android && ./gradlew assembleRelease
+```
+
+The 3DS games need their recompiled code for each ABI: `scripts/build_3ds_code_linux.sh` with the NDK's compiler, from
+the same C as the desktop's libraries (docs/15-mh4u-plan.md, M1). An update's code (`0004000E...`) goes in beside its
+game's and into the app as a patch, which `mhf_code_patch` (a desktop build of `platforms/3ds`) makes:
+
+```
+MHF_3DS_CODE_DIR=~/3ds-code-arm64 \
+    CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-linux-android29" \
+    scripts/build_3ds_code_linux.sh <generated C folder> 0004000000126100
+python3 platforms/android/stage.py ... --code arm64-v8a=~/3ds-code-arm64 --patch-tool <mhf_code_patch>
 ```
 
 `stage.py` gathers the libraries, the fonts, SDL's Java classes, the icons and the licences. A release is signed with
@@ -123,7 +141,11 @@ keytool -genkeypair -alias mhforever -keyalg RSA -keysize 4096 -validity 10000 -
 | 1 | The app: Gradle project, SDL activity per game, touch controls, paddles, Back as the game's menu | done |
 | 2 | The launcher in a WebView: the handlers out of `launcher/native/main.cpp`, a JNI bridge | done |
 | 3 | Releases: `release.py` builds and signs the APK, published with the other archives; the update notice | done |
-| later | Monster Hunter 4 Ultimate (its renderer needs OpenGL ES 3.2 work), SteamGridDB | |
+| 4 | 4 Ultimate: the 3DS renderer on OpenGL ES 3.0, its touch controls, its code in the app | done on the emulator; no phone yet |
+| later | SteamGridDB | |
 
 Without an Android device, phases are checked on the Android emulator (x86_64 images run the x86_64 build natively),
-with the renderer's own picture dumps. Speed and GPU drivers can only be judged on real devices, by players.
+with the renderer's own picture dumps. Speed and GPU drivers can only be judged on real devices, by players. The
+emulator's own OpenGL driver makes a trip to the host for every buffer written, which no phone does; with ANGLE over
+Vulkan instead (`settings put global angle_gl_driver_selection_pkgs <app>` and `angle_gl_driver_selection_values angle`)
+its figures say something about our own code.

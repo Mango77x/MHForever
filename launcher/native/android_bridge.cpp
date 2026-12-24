@@ -7,6 +7,8 @@
 #include "launcher.hpp"
 #include "platform.hpp"
 
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <jni.h>
 
@@ -16,6 +18,7 @@
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -38,6 +41,8 @@ JavaVM *g_vm = nullptr;
 std::atomic<jobject> g_bridge{nullptr};
 jmethodID g_eval, g_pick_file, g_pick_folder, g_save_file, g_finish_save, g_copy_text, g_start_library, g_finish,
     g_export_folder, g_pick_tree, g_list_tree, g_copy_document;
+
+AAssetManager *g_assets = nullptr; // the app's
 
 // The JNI environment of the calling thread, attached for as long as the thread lives.
 JNIEnv *env() {
@@ -249,6 +254,32 @@ void install_hooks() {
         e->DeleteLocalRef(result);
         return error;
     };
+    hooks.asset_size = [](const std::string &name) -> std::optional<std::uint64_t> {
+        AAsset *asset = g_assets != nullptr ? AAssetManager_open(g_assets, name.c_str(), AASSET_MODE_STREAMING) : nullptr;
+        if (asset == nullptr) return std::nullopt;
+        const auto size = static_cast<std::uint64_t>(AAsset_getLength64(asset));
+        AAsset_close(asset);
+        return size;
+    };
+    hooks.copy_asset = [](const std::string &name, const fs::path &to, const std::function<void(double)> &progress) -> std::string {
+        AAsset *asset = g_assets != nullptr ? AAssetManager_open(g_assets, name.c_str(), AASSET_MODE_STREAMING) : nullptr;
+        if (asset == nullptr) return "the app does not have it";
+        const auto size = static_cast<std::uint64_t>(AAsset_getLength64(asset));
+        std::ofstream out(to, std::ios::binary | std::ios::trunc);
+        std::vector<char> buffer(std::size_t{1} << 20);
+        std::uint64_t done = 0;
+        int n = 0;
+        while (out && (n = AAsset_read(asset, buffer.data(), buffer.size())) > 0) {
+            out.write(buffer.data(), n);
+            done += static_cast<std::uint64_t>(n);
+            if (progress) progress(static_cast<double>(done) / static_cast<double>(std::max<std::uint64_t>(size, 1)));
+        }
+        AAsset_close(asset);
+        out.close();
+        if (n < 0) return "the app's own file is damaged";
+        if (!out) return "it could not be written";
+        return done == size ? "" : "the app's own file is damaged";
+    };
     hooks.save_file = [](const std::string &title, const std::string &name) {
         JNIEnv *e = env();
         jstring t = jstr(e, title);
@@ -360,11 +391,14 @@ JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_NativeLauncher_star
     g_list_tree = e->GetMethodID(c, "listTree", "(Ljava/lang/String;)[Ljava/lang/String;");
     g_copy_document = e->GetMethodID(c, "copyDocument", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     g_export_folder = e->GetMethodID(c, "exportFolder", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    const jmethodID assets = e->GetMethodID(c, "assets", "()Landroid/content/res/AssetManager;");
     if (e->ExceptionCheck()) {
         e->ExceptionDescribe();
         e->ExceptionClear();
         return JNI_FALSE;
     }
+    // Kept for as long as the process lives: the native manager is the Java one's.
+    if (jobject manager = e->CallObjectMethod(bridge, assets); manager != nullptr) g_assets = AAssetManager_fromJava(e, e->NewGlobalRef(manager));
     install_hooks();
     auto launcher = std::make_unique<mhf::launcher::Launcher>(platform::from_utf8(utf8(e, base)), platform::from_utf8(utf8(e, data)),
                                                               platform::from_utf8(utf8(e, saves)));

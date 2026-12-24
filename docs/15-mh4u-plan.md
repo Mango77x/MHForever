@@ -356,6 +356,25 @@ is not needed. What it adds is the "Gift Area" of the downloads, which needs Nin
   added already carries the update (a `.cci`, `.3ds`, `.cxi` or `.cia` whose executable is the 1.1's). A `.cia` of the
   update given to "Add another copy" goes to the copy it is for.
 
+**On Android** (since 2026-12-24; `19-android.md` has the app's side). The same runtime and renderer:
+
+- *OpenGL ES 3.0*: `gl_shaders::stage()` rewrites the shaders' first lines. The depth goes through the position instead of
+  being written in the fragment shader, so a phone keeps its early depth test; only the shadow maps and the W buffer
+  write it.
+- *Clears stay on the graphics card*: the title clears its buffers by filling memory. `Backend::fill` tells the renderer,
+  which clears the target when it next draws there, instead of reading the memory back, decoding and uploading it.
+- *Vertices*: the vertex shaders run on the CPU four vertices at a time; `gpu/vector4.hpp` gives ARM the same operations
+  as SSE. `ctr_shader` checks both, bit for bit, against the ones run one at a time.
+- *Shaders*: a variant is compiled in a second context on a thread of its own (`gpu/shader_builder.*`), and the general
+  shader draws until it is ready.
+- *Buffers*: written through a persistent mapping where the driver has `GL_EXT_buffer_storage`, and otherwise mapped
+  without synchronisation.
+- It starts at 3x the 3DS's size (1200x720) unless the player picks another.
+
+In the emulator (x86_64, ANGLE over Vulkan): 60 a second in the village and in a quest, with the game's thread busy about
+half of the time. The first time each effect appears the driver prepares it, with short stops; it keeps them. Not run on
+an ARM device yet.
+
 4G's update (`0004000E0011D700`, its 1.2) is not supported yet. Whether 1.0 and 1.1 can play together is [to check]; if
 not, rooms are kept apart by version. Then Generations.
 

@@ -75,6 +75,10 @@ struct AndroidHooks {
     std::function<std::optional<std::string>(const std::string &title)> pick_tree;
     std::function<std::optional<std::vector<Document>>(const std::string &tree)> list_tree;
     std::function<std::string(const std::string &tree, const std::string &id, const std::filesystem::path &to)> copy_document;
+    // A file the app carries in its assets: its size (nothing when there is none), and a copy of it at a path (empty when it
+    // was made, else what went wrong), told how much is done, 0 to 1.
+    std::function<std::optional<std::uint64_t>(const std::string &asset)> asset_size;
+    std::function<std::string(const std::string &asset, const std::filesystem::path &to, const std::function<void(double)> &progress)> copy_asset;
     // Copies a folder into one the player chooses, as `name`. Nothing when none was chosen, else what went wrong (empty).
     std::function<std::optional<std::string>(const std::filesystem::path &folder, const std::string &name)> export_folder;
     std::function<bool(const std::string &utf8)> copy_text;

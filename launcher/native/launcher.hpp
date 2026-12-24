@@ -316,6 +316,9 @@ private:
     // the first time it is needed, or when another release of MHForever brings another one: a second or two. What is
     // missing for that, else empty. Takes mutex_ only to look.
     std::string prepare_update_code(const CatalogEntry &entry, const Progress &progress = {});
+    // The game's own code: where the release has it, except on Android, whose app carries it compressed and takes it out here.
+    // What went wrong, else empty.
+    std::string prepare_code(const CatalogEntry &entry, const Progress &progress = {});
     const CatalogEntry *entry_for(const std::string &disc_id) const;
     std::string nostr_key() const;
     std::string ra_token() const; // mutex_ held: the saved token, unsealed (empty when signed out)

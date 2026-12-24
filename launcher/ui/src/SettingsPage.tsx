@@ -775,7 +775,7 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
             ? 'L2, R2, L3 and R3 are on the screen. Drag on the right half of the screen for the right stick. On a controller, the triggers and stick clicks.'
             : 'Z and C are L2 and R2, F and T are L3 and R3, and the numeric keypad is the right stick. Esc opens the menu. On a controller, the triggers and stick clicks.'}</span></div>
         </div>}
-        {is3ds && <div className="srow">
+        {is3ds && !android && <div className="srow">
           <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
         </div>}
       </>}
@@ -840,7 +840,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
 
       <Section id="game.video" title="Video" summary={videoSummary} delay={0.06}>
         {is3ds && <>
-          <div className="srow">
+          {!android && <div className="srow">
             <div className="slabel"><b>Window size</b><span>The size the window opens at, times the 3DS's.</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Window size" style={{ '--n': windowScales3ds.length } as CSSProperties}>
               <span className="pill" style={{ transform: `translateX(${Math.max(0, windowScales3ds.indexOf(s.scale)) * 100}%)` }} />
@@ -848,7 +848,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
                 <button key={n} className={s.scale === n ? 'on' : ''} role="radio" aria-checked={s.scale === n} onClick={() => onChange({ scale: n })}>{n}×</button>
               ))}
             </div>
-          </div>
+          </div>}
           <div className="srow">
             <div className="slabel"><b>Internal resolution</b><span>{s.renderScale ? `${400 * s.renderScale} × ${240 * s.renderScale} for the top screen. Lower is faster.` : 'Matches your display. Lower it if the game runs slowly.'}</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Internal resolution" style={{ '--n': renderScales3ds.length } as CSSProperties}>
@@ -859,7 +859,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </div>
           <div className="srow">
-            <div className="slabel"><b>Screens</b><span>Where the touch screen goes. F9 changes it while playing, F10 moves the small screen.</span></div>
+            <div className="slabel"><b>Screens</b><span>Where the touch screen goes.{android ? '' : ' F9 changes it while playing, F10 moves the small screen.'}</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Screens" style={{ '--n': screenLayouts.length } as CSSProperties}>
               <span className="pill" style={{ transform: `translateX(${Math.max(0, screenLayouts.findIndex((l) => l.id === (s.screenLayout ?? 'top-corner'))) * 100}%)` }} />
               {screenLayouts.map((l) => (

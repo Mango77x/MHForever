@@ -5,7 +5,9 @@
 
 Each --build is a CMake build with an android-* preset (one per ABI, or several, each with other games). Taken from it:
 the launcher (libmhforever.so; one of an ABI's builds has it), every game program that was built (games/*/lib*.so, built
-only where the game's generated code is configured), their fonts and SDL's Java sources. The launcher's UI comes from launcher/ui/dist (npm run build). --tests adds the GL check
+only where the game's generated code is configured), the 3DS runtime, their fonts and SDL's Java sources. --code adds the
+3DS games' recompiled code for an ABI (<title id>.so and <update's title id>.patch, scripts/build_3ds_code_linux.sh with the
+NDK's compiler), which the app carries as assets and takes out when a game needs it. The launcher's UI comes from launcher/ui/dist (npm run build). --tests adds the GL check
 (libtest_gl_shaders_gl.so). Libraries are stripped with the NDK's llvm-strip.
 """
 
@@ -18,7 +20,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from package_release import ENET_LICENSE, LICENSES, enet_license  # noqa: E402  (the notices every archive carries)
+from package_release import ENET_LICENSE, LICENSES, code_patch, enet_license  # noqa: E402  (shared with the PC archives)
 
 
 def cache(build: pathlib.Path) -> dict:
@@ -52,6 +54,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--build", action="append", required=True, type=pathlib.Path, help="an android-* CMake build")
     parser.add_argument("--out", required=True, type=pathlib.Path, help="the stage folder (replaced)")
+    parser.add_argument("--code", action="append", default=[], metavar="ABI=FOLDER",
+                        help="3DS games' recompiled code: <title id>.so, and <update id>.so for a game's update")
+    parser.add_argument("--patch-tool", type=pathlib.Path, help="this machine's mhf_code_patch: an update's code goes into "
+                        "the app as what it changes in the game's own")
     parser.add_argument("--ui", type=pathlib.Path, default=ROOT / "launcher/ui/dist/index.html")
     parser.add_argument("--tests", action="store_true", help="add the GL check library")
     args = parser.parse_args()
@@ -69,6 +75,7 @@ def main() -> int:
     sdl_java = None
     games = set()
     abis = set()
+    strips = {}
     for build in args.build:
         values = cache(build)
         abi = values.get("ANDROID_ABI")
@@ -80,11 +87,14 @@ def main() -> int:
         launcher = build / "launcher/libmhforever.so"
         libraries = out / "jniLibs" / abi
         abis.add(abi)
+        strips[abi] = strip
         if launcher.is_file():
             copy_library(launcher, libraries / launcher.name, strip)
-        for game_dir in sorted((build / "games").glob("*")):
+        for game_dir in [*sorted((build / "games").glob("*")), build / "platforms/3ds"]:
             for library in sorted(game_dir.glob("lib*.so")):
                 if (libraries / library.name).exists():
+                    if game_dir.name == "3ds":
+                        continue  # one program for every 3DS game: each build makes the same
                     print(f"error: {library} has the name of another game's program: each region needs its own "
                           "MHF_<game>_PROGRAM_NAME", file=sys.stderr)
                     return 1
@@ -105,6 +115,28 @@ def main() -> int:
         if not (out / "jniLibs" / abi / "libmhforever.so").is_file():
             print(f"error: no {abi} build has libmhforever.so (build the mhforever target)", file=sys.stderr)
             return 1
+    for one in args.code:
+        abi, _, folder = one.partition("=")
+        files = sorted(f for f in pathlib.Path(folder).rglob("*") if re.fullmatch(r"[0-9A-F]{16}\.so", f.name))
+        if abi not in abis or not files:
+            print(f"error: --code {one}: no build of that ABI, or no code in the folder", file=sys.stderr)
+            return 1
+        target = out / "assets/code" / abi
+        updates = [f for f in files if f.name.startswith("0004000E")]
+        for file in files:
+            if file not in updates:
+                copy_library(file, target / file.name, strips[abi])
+        for file in updates:  # against the game's own as it is in the app, stripped like it
+            base = target / f"00040000{file.stem[8:]}.so"
+            if args.patch_tool is None or not base.is_file():
+                print(f"error: {file.name}: an update's code needs the game's own beside it, and --patch-tool", file=sys.stderr)
+                return 1
+            whole = out / file.name
+            copy_library(file, whole, strips[abi])
+            made = code_patch(args.patch_tool, base, whole, target / f"{file.stem}.patch")
+            whole.unlink()
+            if not made:
+                return 1
     if sdl_java is None:
         print("error: SDL's Java sources were not found in the builds' _deps", file=sys.stderr)
         return 1

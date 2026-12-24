@@ -270,6 +270,76 @@ std::string code_library_name(const CatalogEntry &e, bool updated) {
 // Where the launcher keeps the update of a 3DS copy (Launcher::set_game_update).
 fs::path update_file(const fs::path &data_dir, const std::string &disc_id) { return install::game_dir(data_dir, disc_id) / "update.cia"; }
 
+// Android's file picker hands a file over as a copy in the data folder's incoming/ (the app cannot read it where it is).
+bool is_incoming(const fs::path &file, const fs::path &data_dir) {
+    const fs::path relative = file.lexically_normal().lexically_relative((data_dir / "incoming").lexically_normal());
+    return !relative.empty() && *relative.begin() != "..";
+}
+
+// Such a copy goes once what it was for is done, unless it was moved on from there.
+struct DropIncoming {
+    fs::path file;
+    bool on;
+    DropIncoming(const fs::path &picked, const fs::path &data_dir) : file(picked), on(is_incoming(picked, data_dir)) {}
+    DropIncoming(const DropIncoming &) = delete;
+    DropIncoming &operator=(const DropIncoming &) = delete;
+    ~DropIncoming() {
+        std::error_code ignored;
+        if (!on) return;
+        fs::remove(file, ignored);
+        fs::remove(file.parent_path(), ignored); // the pick's own folder, once empty
+    }
+};
+
+// Android: the app carries the recompiled code of the 3DS games compressed, a game's being hundreds of megabytes. It is taken
+// out when the game needs it, into the app's own files: the system loads no library from the data folder, and a new version
+// of the app starts them again (MainActivity.AppFiles).
+#if defined(__ANDROID__)
+std::string code_asset(const fs::path &file) {
+#if defined(__aarch64__)
+    return "code/arm64-v8a/" + file.filename().string();
+#else
+    return "code/x86_64/" + file.filename().string();
+#endif
+}
+bool carried(const fs::path &file) { return platform::android_hooks().asset_size(code_asset(file)).has_value(); }
+std::string take_out(const fs::path &file, const Progress &progress) {
+    std::error_code ec;
+    if (fs::is_regular_file(file, ec)) return {};
+    const auto size = platform::android_hooks().asset_size(code_asset(file));
+    if (!size) return {}; // whoever needs it says so
+    fs::create_directories(file.parent_path(), ec);
+    const auto space = fs::space(file.parent_path(), ec);
+    if (!ec && space.available < *size + (std::uint64_t{64} << 20)) {
+        return "Not enough free space for the game's code: about " + std::to_string((*size >> 20) + 64) + " MB are needed.";
+    }
+    fs::path part = file;
+    part += ".part";
+    const std::string error = platform::android_hooks().copy_asset(code_asset(file), part, [&](double done) {
+        if (progress.report) progress.report("preparing", done);
+    });
+    if (error.empty()) {
+        fs::permissions(part, fs::perms::owner_read, ec); // code that is loaded is not to be written to
+        fs::rename(part, file, ec);
+        if (!ec) return {};
+    }
+    std::error_code ignored;
+    fs::remove(part, ignored);
+    return "The game's code could not be prepared: " + (error.empty() ? ec.message() : error) + ".";
+}
+#else
+bool carried(const fs::path &) { return false; }
+#endif
+
+// The folder with the code prepared for a game with its update.
+fs::path updated_code_dir([[maybe_unused]] const fs::path &programs, [[maybe_unused]] const fs::path &data_dir, const std::string &disc_id) {
+#if defined(__ANDROID__)
+    return programs / "updated-code" / disc_id;
+#else
+    return install::game_dir(data_dir, disc_id) / "code";
+#endif
+}
+
 // The code of a game with its update, as a release brings it: the patch that makes it from the game's own code, both in
 // the release's code/ folder, and where the launcher puts it. Nothing when the release has no such patch.
 struct UpdateCode {
@@ -288,10 +358,16 @@ std::optional<UpdateCode> update_code(const CatalogEntry &e, const fs::path &pro
     c.base = programs / "code" / code_library_name(e, false);
     std::error_code ec;
     ctr::code_patch::Info info;
-    if (!fs::is_regular_file(c.base, ec) || !ctr::code_patch::read_info(c.patch, info)) return std::nullopt;
-    c.library = install::game_dir(data_dir, e.disc_id) / "code" / (info.id + kLibrarySuffix);
+    if ((!fs::is_regular_file(c.base, ec) && !carried(c.base)) || !ctr::code_patch::read_info(c.patch, info)) return std::nullopt;
+    c.library = updated_code_dir(programs, data_dir, e.disc_id) / (info.id + kLibrarySuffix);
     c.size = info.size;
     return c;
+}
+
+// Whether a release brings what the game with its update needs, prepared or not.
+bool has_update_code(const CatalogEntry &e, const fs::path &programs, const fs::path &data_dir) {
+    return update_code(e, programs, data_dir).has_value() ||
+           (*e.update_title_id != '\0' && carried(std::string(e.update_title_id) + ".patch") && carried(code_library_name(e, false)));
 }
 
 // A 3DS copy's update, in its library record ("update"): "added" by the player (update_file), "included" in the copy
@@ -316,9 +392,10 @@ std::string backup_stamp() {
 // the plain name (mhfu), the others add the market (mhfu-us) or their edition (mhfu-fuc). The 3DS games share one
 // program, the 3DS runtime, which loads each title's code as a library.
 std::string game_program_name(const CatalogEntry &e) {
-    if (is_3ds(e)) return std::string("mhf_3ds_play") + kProgramSuffix;
     std::string name = e.game;
-    if (*e.program_id != '\0') {
+    if (is_3ds(e)) {
+        name = "mhf_3ds_play";
+    } else if (*e.program_id != '\0') {
         name = e.program_id;
     } else if (*e.edition != '\0') {
         name += '-';
@@ -380,6 +457,10 @@ bool is_launcher_setting(const std::string &key) {
 Json starting_settings(const Json &data, const std::string &disc_id) {
     Json s = data["settings"];
     for (const auto &entry : catalog()) {
+#if defined(__ANDROID__)
+        // Matching the display would draw twenty-five times the console's pixels on a phone, for a screen of six inches.
+        if (is_3ds(entry) && entry.disc_id == disc_id && s["renderScale"].as_number() == 0) s["renderScale"] = 3;
+#endif
         if (!is_ps2(entry) || entry.disc_id != disc_id) continue;
         s["widescreen"] = true;
         if (s["fps"].as_number() < 60) s["fps"] = 60;
@@ -1440,7 +1521,19 @@ fs::path Launcher::find_executable(const CatalogEntry &entry, bool updated) {
     return {};
 }
 
+std::string Launcher::prepare_code([[maybe_unused]] const CatalogEntry &entry, [[maybe_unused]] const Progress &progress) {
+#if defined(__ANDROID__)
+    return take_out(programs_dir() / "code" / code_library_name(entry, false), progress);
+#else
+    return {}; // the release's folder has it as it is
+#endif
+}
+
 std::string Launcher::prepare_update_code(const CatalogEntry &entry, const Progress &progress) {
+#if defined(__ANDROID__)
+    // Its patch says which library it makes; the game's own code is only needed to make it.
+    if (std::string error = take_out(programs_dir() / "code" / (std::string(entry.update_title_id) + ".patch"), {}); !error.empty()) return error;
+#endif
     std::optional<UpdateCode> code;
     {
         std::lock_guard lock(mutex_);
@@ -1448,6 +1541,7 @@ std::string Launcher::prepare_update_code(const CatalogEntry &entry, const Progr
         code = update_code(entry, programs_dir(), data_dir_);
     }
     if (!code) return "The updated game's recompiled code (" + code_library_name(entry, true) + ") was not found. Locate it in Settings.";
+    if (std::string error = prepare_code(entry, progress); !error.empty()) return error;
     // Another release's goes first: it is of no use any more, and takes as much room as this one.
     std::error_code ec;
     for (const auto &old : fs::directory_iterator(code->library.parent_path(), ec)) {
@@ -1457,6 +1551,9 @@ std::string Launcher::prepare_update_code(const CatalogEntry &entry, const Progr
     const std::string error = ctr::code_patch::apply(code->base, code->patch, code->library, [&](double done) {
         if (progress.report) progress.report("preparing", done);
     });
+#if defined(__ANDROID__)
+    fs::remove(code->base, ec); // as large again, and the app still carries it
+#endif
     if (error.empty()) return error;
     const bool files = error.find("damaged") != std::string::npos || error.find("version") != std::string::npos;
     return "The updated game could not be prepared: " + error + (files ? ". Download MHForever again and replace its files." : ".");
@@ -1752,7 +1849,7 @@ Json Launcher::state() {
         const std::string update = update_state(g);
         out["version"] = update.empty() ? e->version : e->update_version;
         // The game has an update, and its code is here to run it.
-        if (*e->update_title_id != '\0' && (!update.empty() || !find_executable(*e, true).empty() || update_code(*e, programs_dir(), data_dir_))) {
+        if (*e->update_title_id != '\0' && (!update.empty() || !find_executable(*e, true).empty() || has_update_code(*e, programs_dir(), data_dir_))) {
             out["update"] = update.empty() ? "none" : update;
             out["updateVersion"] = e->update_version;
         }
@@ -1783,8 +1880,9 @@ Json Launcher::state() {
     const bool updated = playable != nullptr && !update_state(*chosen).empty();
     const fs::path found = playable ? find_executable(*playable, updated) : fs::path{};
     exe["path"] = platform::to_utf8(found);
-    // The updated game's code may still be to prepare (a new release of MHForever): Play does it.
-    exe["found"] = !found.empty() || playable == nullptr || (updated && update_code(*playable, programs_dir(), data_dir_).has_value());
+    // The game's code may still be to prepare (a new release of MHForever): Play does it.
+    exe["found"] = !found.empty() || playable == nullptr || (updated && has_update_code(*playable, programs_dir(), data_dir_)) ||
+                   (!updated && is_3ds(*playable) && carried(code_library_name(*playable, false)));
     s["executable"] = exe;
     return s;
 }
@@ -2534,7 +2632,17 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
     std::string update = included ? "included" : ""; // update_state()
     if (progress.report) progress.report("checking", 1);
     // Now, with the progress in sight; if it cannot be, Play tries again and says why.
-    if (update == "included") (void)prepare_update_code(*entry, progress);
+    (void)(update == "included" ? prepare_update_code(*entry, progress) : prepare_code(*entry, progress));
+    fs::path stored = file;
+    if (is_incoming(file, data_dir_)) {
+        stored = install::game_dir(data_dir_, entry->disc_id) / ("cartridge" + file.extension().string());
+        fs::create_directories(stored.parent_path(), ec);
+        fs::rename(file, stored, ec);
+        if (ec) {
+            result.error = "Could not keep the copy: " + ec.message() + ".";
+            return result;
+        }
+    }
     {
         std::lock_guard lock(mutex_);
         auto &games = data_["games"].array();
@@ -2546,12 +2654,12 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
         // The same cartridge added again keeps the update added to it; one that carries it needs no other.
         if (had_update && update.empty()) update = "added";
         if (update == "included") fs::remove(update_file(data_dir_, entry->disc_id), ec);
-        if (update.empty()) fs::remove_all(install::game_dir(data_dir_, entry->disc_id) / "code", ec); // an updated copy was here
+        if (update.empty()) fs::remove_all(updated_code_dir(programs_dir(), data_dir_, entry->disc_id), ec); // an updated copy was here
         Json g;
         g["discId"] = entry->disc_id;
-        g["isoPath"] = platform::to_utf8(fs::weakly_canonical(file, ec));
+        g["isoPath"] = platform::to_utf8(fs::weakly_canonical(stored, ec));
         g["verification"] = verification;
-        g["checked"] = check_stamp(file);
+        g["checked"] = check_stamp(stored);
         if (!update.empty()) g["update"] = update;
         result.game = describe(g);
         games.insert(games.begin(), g);
@@ -2562,6 +2670,7 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
 
 std::string Launcher::set_game_update(const std::string &disc_id, const fs::path &file) {
     const CatalogEntry *entry = entry_for(disc_id);
+    const DropIncoming drop_incoming{file, data_dir_};
     if (entry == nullptr || *entry->update_title_id == '\0') return "This game has no update MHForever can use.";
     std::error_code ec;
     const fs::path target = update_file(data_dir_, disc_id);
@@ -2595,7 +2704,8 @@ std::string Launcher::set_game_update(const std::string &disc_id, const fs::path
         }
         if (const std::string error = prepare_update_code(*entry); !error.empty()) return error;
         fs::create_directories(target.parent_path(), ec);
-        fs::copy_file(file, staged, fs::copy_options::overwrite_existing, ec);
+        if (is_incoming(file, data_dir_)) fs::rename(file, staged, ec);
+        else fs::copy_file(file, staged, fs::copy_options::overwrite_existing, ec);
         if (ec) {
             const std::string why = ec.message();
             fs::remove(staged, ec);
@@ -2618,7 +2728,7 @@ std::string Launcher::set_game_update(const std::string &disc_id, const fs::path
     }
     if (file.empty()) {
         fs::remove(target, ec);
-        fs::remove_all(target.parent_path() / "code", ec); // what prepare_update_code() made
+        fs::remove_all(updated_code_dir(programs_dir(), data_dir_, disc_id), ec); // what prepare_update_code() made
     } else {
         fs::rename(staged, target, ec);
         if (ec) {
@@ -2639,33 +2749,15 @@ std::string Launcher::set_game_update(const std::string &disc_id, const fs::path
 Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &progress) {
     AddResult result;
     std::error_code ec;
-    // Android's picker hands the file over as a copy in the data folder's incoming/ (the app cannot read it where it
-    // is): an image is moved on from there into its game's folder, and whatever is left goes.
-    const fs::path relative = iso.lexically_normal().lexically_relative((data_dir_ / "incoming").lexically_normal());
-    const bool incoming = !relative.empty() && *relative.begin() != "..";
-    struct DropIncoming {
-        const fs::path &file;
-        bool on;
-        ~DropIncoming() {
-            std::error_code ignored;
-            if (!on) return;
-            fs::remove(file, ignored);
-            fs::remove(file.parent_path(), ignored); // the pick's own folder, once empty
-        }
-    } drop_incoming{iso, incoming};
+    const DropIncoming drop_incoming{iso, data_dir_}; // an image is moved on from there into its game's folder
     (void)fs::file_size(iso, ec);
     if (ec) {
         result.error = "The file could not be read.";
         return result;
     }
     if (is_3ds_file(iso)) {
-#if defined(__ANDROID__)
-        result.error = "3DS games are not available on Android yet.";
-        return result;
-#else
         if (progress.report) progress.report("reading", 0);
         return add_3ds_game(iso, progress);
-#endif
     }
     if (progress.report) progress.report("reading", 0);
     std::string disc_id, version;
@@ -2712,7 +2804,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         install::InstallOptions options;
         options.prepare_executable = !have_executable;
         options.copy_image = copy_image;
-        options.move_image = incoming;
+        options.move_image = drop_incoming.on;
         if (options.prepare_executable || options.copy_image) {
             auto installed = install::install_from_image(iso, *entry, data_dir_, options, decryptor_, progress);
             if (installed.error != install::InstallError::None) {
@@ -2814,6 +2906,12 @@ void Launcher::remove_game(const std::string &id) {
         fs::remove_all(install::game_dir(data_dir_, disc_id), ec); // only our own folder; never the player's image
         remove_art_files(data_dir_, disc_id, "cover");
         remove_art_files(data_dir_, disc_id, "banner");
+#if defined(__ANDROID__)
+        if (const CatalogEntry *e = entry_for(disc_id); e != nullptr && is_3ds(*e)) { // the app still carries it
+            fs::remove(programs_dir() / "code" / code_library_name(*e, false), ec);
+            fs::remove_all(updated_code_dir(programs_dir(), data_dir_, disc_id), ec);
+        }
+#endif
     }
     save();
 }
@@ -2926,14 +3024,18 @@ Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
 
 Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     LaunchPlan plan;
-    const CatalogEntry *updated = nullptr;
+    const CatalogEntry *cartridge = nullptr;
+    bool updated = false;
     {
         std::lock_guard lock(mutex_);
         const CatalogEntry *entry = nullptr;
         const Json *game = chosen_copy(data_, game_id, &entry);
-        if (game != nullptr && is_3ds(*entry) && !update_state(*game).empty()) updated = entry;
+        if (game != nullptr && is_3ds(*entry)) {
+            cartridge = entry;
+            updated = !update_state(*game).empty();
+        }
     }
-    if (updated != nullptr) plan.error = prepare_update_code(*updated);
+    if (cartridge != nullptr) plan.error = updated ? prepare_update_code(*cartridge) : prepare_code(*cartridge);
     if (!plan.error.empty()) return plan;
     std::lock_guard lock(mutex_);
     const fs::path programs = programs_dir();

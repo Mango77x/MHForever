@@ -46,14 +46,16 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
         screens.options.emplace_back(kLayouts[i].second);
         if (kLayouts[i].first == settings_.layout) screens.value = static_cast<int>(i);
     }
+#if defined(__ANDROID__)
+    screens.detail = "Where the touch screen goes.";
+#else
     screens.detail = "Where the touch screen goes. F9 changes it while playing, F10 moves the small screen.";
+#endif
     overlay::MenuItem corner = item(Kind::Slider, kCornerSize, "Small screen size", settings_.corner_size);
     corner.min = 50;
     corner.max = 150;
     corner.step = 10;
     corner.detail = "The small screen and the map and target panels during quests.";
-    overlay::MenuItem fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0);
-    fullscreen.detail = "F11 also switches it.";
     overlay::MenuItem integer = item(Kind::Toggle, kIntegerScale, "Integer scaling", settings_.integer_scale ? 1 : 0);
     integer.detail = "Screens at whole multiples of the 3DS's size.";
     overlay::MenuItem resolution = item(Kind::Choice, kResolution, "Internal resolution", std::clamp(settings_.render, 0, kMaxRender));
@@ -63,7 +65,14 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     overlay::MenuItem filter = item(Kind::Choice, kScreenFilter, "Screen filter", settings_.sharp ? 1 : 0);
     filter.options = {"Smooth", "Sharp"};
     filter.detail = "How the screens are fitted to the window.";
-    overlay::MenuTab video{"Video", {resolution, screens, corner, fullscreen, integer, filter}, "Changes apply immediately."};
+    overlay::MenuTab video{"Video", {resolution, screens, corner}, "Changes apply immediately."};
+#if !defined(__ANDROID__) // always fullscreen there
+    overlay::MenuItem fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0);
+    fullscreen.detail = "F11 also switches it.";
+    video.items.push_back(std::move(fullscreen));
+#endif
+    video.items.push_back(std::move(integer));
+    video.items.push_back(std::move(filter));
 
     overlay::MenuItem volume = item(Kind::Slider, kVolume, "Volume", settings_.volume);
     volume.detail = "Music and sound effects together.";

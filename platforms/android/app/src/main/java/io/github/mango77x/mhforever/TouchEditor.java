@@ -191,7 +191,7 @@ final class TouchEditor {
     }
 
     private String name() { return action() ? layout.label(selected) : custom() ? "Button " + (selected - TouchLayout.CUSTOM + 1) : selected == TouchLayout.L ? TouchArt.left()
-            : selected == TouchLayout.R ? TouchArt.right() : NAMES[selected]; }
+            : selected == TouchLayout.R ? TouchArt.right() : TouchArt.name(selected, NAMES[selected]); }
 
     void draw(Canvas c) {
         float u = layout.unit();
