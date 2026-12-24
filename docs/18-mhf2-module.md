@@ -55,7 +55,8 @@ monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compi
   the window's shape there instead (`06-mhfu-module.md`). Freedom Unite also remakes the camera's culling planes
   (`mh_camera_aspect_culling`), whose function Freedom 2 does not have; at 2.4:1 nothing was missing at the edges in the
   hunter's house. The launcher offers the setting for Freedom 2 copies.
-- Not available: Freedom Unite's other enhancements (HUD scale, the Game section's options).
+- HUD scale (`05-runtime-hle.md`) and the advanced controls (`07-launcher-ux.md` §5) work as in the other PSP games.
+- Not available: Freedom Unite's other enhancements (the Game section's options).
 
 ## 5. Measured (2026-12-08)
 

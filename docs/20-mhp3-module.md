@@ -120,4 +120,5 @@ It never asks for scePauth.
 
 Measured (2026-12-24): on Windows, both copies from a new character to a village quest cleared with its rewards, saved and
 loaded again; saves of the PSP release load in it and its saves load in the PSP release. On Linux (WSL), both copies load a
-save and reach the village. Not run on Android yet.
+save and reach the village, and one entered a quest. On the Android emulator it loads a save, reaches the village and
+follows the touch actions, at its own 30 fps. Not run on a real phone yet.
