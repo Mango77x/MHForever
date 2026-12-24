@@ -22,7 +22,9 @@
 // --controls-file <file> is where the screens chosen in that menu are written when it changed them, for the launcher.
 // --keymap and --padmap take the launcher's bindings (core/host/keymap.hpp, padmap.hpp), by position: east is A, south
 // B, north X, west Y, and the analog stick the Circle Pad. F, T, P, Esc and F9 to F11 stay where they are. --volume
-// <percent> plays the sound that loud (100, the game's own, by default).
+// <percent> plays the sound that loud (100, the game's own, by default). --actions takes the launcher's advanced controls
+// (core/host/actions.hpp): with a mouse button bound to what the hunter does, the mouse turns the camera without holding
+// one, and is the touch screen's again in the game's menus.
 // --hidden runs with no window to see for that many frames, as fast as it can unless --paced says otherwise, to measure
 // and to compare pictures and sound: --wav keeps the sound in a file, --cushion sets how many milliseconds of sound wait
 // ahead of the device, --dump writes both screens as PPM, --window-dump the window as shown at the last frame, and
@@ -41,6 +43,9 @@
 
 #include "code_library.hpp"
 #include "ctr_image.hpp"
+#include "action_state.hpp"
+#include "host/action_player.hpp"
+#include "host/game_actions.hpp"
 #include "host/sdl_host.hpp"
 #include "pica_gl.hpp"
 #include "process.hpp"
@@ -205,6 +210,7 @@ int main(int argc, char** argv) {
     std::string controls_file; // --controls-file: where the in-game menu's choices go for the launcher
     mhf::host::KeyBindings keymap;  // --keymap
     mhf::host::PadBindings padmap;  // --padmap
+    std::vector<mhf::host::ActionBindings> actions; // --actions
     int volume = 100;               // --volume
     bool software = false;
     bool hidden = false;
@@ -262,6 +268,8 @@ int main(int argc, char** argv) {
             keymap = mhf::host::parse_keymap(argv[++i]);
         } else if (arg == "--padmap" && i + 1 < argc) {
             padmap = mhf::host::parse_padmap(argv[++i]);
+        } else if (arg == "--actions" && i + 1 < argc) {
+            actions = mhf::host::parse_action_map(argv[++i]);
         } else if (arg == "--software") {
             software = true;
         } else if (arg == "--hidden") {
@@ -654,7 +662,15 @@ int main(int argc, char** argv) {
         double mouse_last_x = 0;
         double mouse_last_y = 0;
         bool quit = false;
+        mhf::host::ActionPlayer action_player;
+        if (is_mh4u && !actions.empty()) {
+            action_player.set(host, mhf::host::game_actions("mh4u"), actions,
+                              [&] { return mhf::mh4u::action_state(process.memory(), *mh4u_at, quest); });
+        }
         while (!quit && host.poll()) {
+            // By the console's own clock: a press has to last so many of its frames, however fast they go by.
+            const auto action_time = static_cast<std::uint64_t>(static_cast<double>(process.ticks()) * 1e6 / static_cast<double>(mhf::ctr::kTicksPerSecond));
+            const mhf::host::ActionOutput acted = action_player.update(host, action_time, false, menu.is_open());
             const auto pad = host.input();
             std::vector<mhf::host::KeyEvent> key_events = host.take_key_events();
             if (shot_stage == 1 && menu.is_open()) {
@@ -734,7 +750,10 @@ int main(int argc, char** argv) {
             process.input.c_stick_x = pad.right_x;
             process.input.c_stick_y = -pad.right_y;
             if (is_mh4u && !hidden && !menu.is_open()) {
-                const bool right_held = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
+                const auto& acting = action_player.state();
+                const bool hunting = (acting.now & mhf::host::when::kMenu) == 0 &&
+                                     (action_player.mapper().uses("Mouse1", acting) || action_player.mapper().uses("Mouse2", acting));
+                const bool right_held = hunting || (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
                 if (right_held != mouse_looking) {
                     mouse_looking = right_held;
                     host.set_relative_mouse(right_held);
@@ -796,7 +815,7 @@ int main(int argc, char** argv) {
                 int x = 0;
                 int y = 0;
                 const bool over = mhf::ctr::touch_at(placement, e.x, e.y, x, y);
-                if (e.kind == mhf::host::MouseEvent::Kind::Down && over) touching = true;
+                if (e.kind == mhf::host::MouseEvent::Kind::Down && over && !mouse_looking) touching = true;
                 if (e.kind == mhf::host::MouseEvent::Kind::Up) touching = false;
                 if (over) {
                     process.input.touch_x = static_cast<std::uint16_t>(x);
@@ -807,8 +826,9 @@ int main(int argc, char** argv) {
             if (is_mh4u) {
                 // The kick (F, or a click of the left stick) and the target camera (T, or the right stick), which only
                 // the touch screen's panels give on the console.
-                bool kick = keys != nullptr && keys[SDL_SCANCODE_F];
-                bool target = keys != nullptr && keys[SDL_SCANCODE_T];
+                const auto free = [&](std::string_view input) { return !action_player.mapper().uses(input, action_player.state()); };
+                bool kick = (keys != nullptr && keys[SDL_SCANCODE_F] && free("KeyF")) || (acted.buttons & mhf::mh4u::kActionKick) != 0;
+                bool target = (keys != nullptr && keys[SDL_SCANCODE_T] && free("KeyT")) || (acted.buttons & mhf::mh4u::kActionTarget) != 0;
                 for (const ScriptStep& step : script) {
                     if (frame_number < step.from || frame_number >= step.to) continue;
                     kick = kick || step.kick;
@@ -818,8 +838,8 @@ int main(int argc, char** argv) {
                 if (SDL_JoystickID* pads = SDL_GetGamepads(&pad_count)) {
                     for (int i = 0; i < pad_count; ++i) {
                         if (SDL_Gamepad* g = SDL_GetGamepadFromID(pads[i])) {
-                            kick = kick || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_LEFT_STICK);
-                            target = target || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+                            kick = kick || (free("pad.left_stick") && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_LEFT_STICK));
+                            target = target || (free("pad.right_stick") && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_STICK));
                         }
                     }
                     SDL_free(pads);
@@ -853,6 +873,9 @@ int main(int argc, char** argv) {
                     }
                 }
             }
+            process.input.buttons |= acted.buttons & 0xFFF;
+            if (acted.stick_x != 0) process.input.circle_x = static_cast<float>(acted.stick_x);
+            if (acted.stick_y != 0) process.input.circle_y = static_cast<float>(-acted.stick_y);
             if (frames != 0 && frame_number >= frames) {
                 break;
             }
