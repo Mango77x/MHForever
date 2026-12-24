@@ -108,7 +108,8 @@ game's and into the app as a patch, which `mhf_code_patch` (a desktop build of `
 
 ```
 MHF_3DS_CODE_DIR=~/3ds-code-arm64 \
-    CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-linux-android29" \
+    CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-linux-android26" \
+    LDFLAGS="-Wl,-z,max-page-size=16384" \
     scripts/build_3ds_code_linux.sh <generated C folder> 0004000000126100
 python3 platforms/android/stage.py ... --code arm64-v8a=~/3ds-code-arm64 --patch-tool <mhf_code_patch>
 ```
