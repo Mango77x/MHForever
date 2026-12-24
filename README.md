@@ -72,6 +72,9 @@ If you enjoy the project and would like to support its continued development, yo
   uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code and friends added by code.
 - **Controllers** work out of the box (tested with a PS5 DualSense); keyboard and mouse too. Buttons can be changed in the
   launcher or the in-game menu (Esc).
+- **Advanced controls**: bind what the hunter does instead of a button, with several keys, mouse buttons or controller
+  buttons per action, separately for quests, the village, the menus and each weapon. On Android an action can have a
+  button of its own on the screen.
 - **Windows and Linux** (64-bit), Steam Deck included: the Linux archive carries WebKitGTK, so the launcher opens on
   SteamOS with nothing to install. It is tested on SteamOS's own system in CI and players report it working; the
   maintainers have no Deck.

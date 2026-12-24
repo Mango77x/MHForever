@@ -187,6 +187,8 @@ Done too: an in-game menu on Escape (pause, blurred full-screen backdrop, tabs, 
 internal resolution (1x to 10x), frame rate, fullscreen and texture smoothing while playing (`07-launcher-ux.md` §3c).
 Done too: the keyboard bindings are chosen in the launcher (Settings → Controls; `07-launcher-ux.md` §5), and so are the
 controller's buttons and stick; both can also be changed from the in-game menu (Controls tab) and are kept (2026-10-23).
+Done too: advanced controls, the actions of every game bound one by one, by situation and by weapon, also as buttons on
+Android's screen (0.21.0; `07-launcher-ux.md` §5).
 Done too: a game wiki in the launcher (items, weapons and their trees, armor sets and skills, decorations,
 combinations, shops, the Pokke Farm, monsters, drops and quests), read by the game program from the player's own copy,
 nothing shipped (`--extract-wiki`; `17-wiki.md`). Every Freedom Unite release: Europe, North America, Japan and
@@ -213,7 +215,7 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       and online play.
 - [x] Portable 3rd (PSP, `games/mhp3`, `20-mhp3-module.md`): the Japanese release, also with the English fan patch, with
       widescreen and frame interpolation; quests, rewards and saving work (0.17.0); online play in the hall and in quests
-      (0.18.0).
+      (0.18.0); the HD Ver. as a PSP image (0.21.0).
 - [ ] Later: Generations (3DS), and the PS2's Monster Hunter 1 and G.
 
 ## Backlog / ideas
