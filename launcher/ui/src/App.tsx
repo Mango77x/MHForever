@@ -10,13 +10,13 @@ import { Home } from './Home';
 import { Library } from './Library';
 import { WikiPage } from './Wiki';
 import { GameSettingsPage, SettingsPage } from './SettingsPage';
-import { clock, gameName, hours } from './format';
+import { clock, copyLabel, gameName, hours } from './format';
 import { setGameOpen, startNavigation } from './gamepad';
 import { clearGameArt } from './gameArtCache';
 import { leave } from './rise';
 
 type Screen = 'home' | 'library' | 'wiki' | 'settings' | 'game';
-type Verify = { phase: 'reading' | 'hashing' | 'preparing' | 'copying' | 'done' | 'failed'; progress: number; file: string; game?: Game; message?: string };
+type Verify = { phase: 'reading' | 'checking' | 'preparing' | 'copying' | 'done' | 'failed'; progress: number; file: string; game?: Game; message?: string };
 
 function verifyLabel(phase: Verify['phase'], progress: number): string {
   const percent = `${Math.round(progress * 100)}%`;
@@ -24,7 +24,7 @@ function verifyLabel(phase: Verify['phase'], progress: number): string {
     case 'reading': return 'Reading the disc';
     case 'preparing': return 'Preparing the game from your disc';
     case 'copying': return `Copying the disc image · ${percent}`;
-    default: return `Comparing with known good dumps · ${percent}`;
+    default: return 'Checking the game program';
   }
 }
 type Launch = { phase: 'checking' | 'starting' | 'running' | 'exited' | 'failed'; startedAt: number; seconds?: number; message?: string };
@@ -427,13 +427,13 @@ export default function App() {
             <motion.div className="overlay" role="dialog" aria-label="Adding your copy" data-nav-scope initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               {verify.phase === 'done' && verify.game ? (
                 <>
-                  <motion.div className={'badge-big' + (verify.game.verification === 'verified' && verify.game.supported ? '' : ' warn')} initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}>
-                    {verify.game.verification === 'verified' && verify.game.supported ? <CheckIcon size={52} color="#1a1208" width={2.6} /> : <AlertIcon size={50} color="#1a1208" />}
+                  <motion.div className={'badge-big' + (!verify.game.notice && verify.game.supported ? '' : ' warn')} initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}>
+                    {!verify.game.notice && verify.game.supported ? <CheckIcon size={52} color="#1a1208" width={2.6} /> : <AlertIcon size={50} color="#1a1208" />}
                   </motion.div>
-                  <h2>{verify.game.verification === 'verified' ? (verify.game.supported ? 'Copy verified' : 'Recognised, not supported yet') : 'Unverified dump'}</h2>
+                  <h2>{verify.game.supported ? copyLabel(verify.game.verification) : 'Recognised, not supported yet'}</h2>
                   <p className="muted" style={{ margin: 0, maxWidth: 460, lineHeight: 1.55 }}>
                     {gameName(verify.game)} · {verify.game.region} · {verify.game.discId} v{verify.game.version}
-                    {verify.game.verification !== 'verified' && verify.game.supported && <><br />This image does not match a known good dump. It may still work; if something looks wrong, make a fresh dump of your disc.</>}
+                    {verify.game.notice && verify.game.supported && <><br />{verify.game.notice}</>}
                     {!verify.game.supported && <><br />This region is planned but not playable yet.</>}
                   </p>
                   <div className="row-wrap" style={{ justifyContent: 'center' }}>

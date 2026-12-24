@@ -4,7 +4,9 @@
 // `window.__mhfEvent(event)`. Opened in a plain browser (`npm run dev`), a simulated backend stands in so the UI can be
 // designed without the native host.
 
-export type Verification = 'verified' | 'unverified';
+// How the copy's own program compares with the one MHForever was made for: the same, another one, or a file that is cut
+// short or damaged. 'unverified' is a copy that could not be looked at yet (its drive is not connected).
+export type Verification = 'verified' | 'different' | 'incomplete' | 'unverified';
 export type TextureFilter = 'auto' | 'linear' | 'nearest';
 
 export interface Game {
@@ -26,6 +28,7 @@ export interface Game {
   updateVersion?: string;
   isoPath: string;
   verification: Verification;
+  notice?: string; // what to tell the player when the check found something; empty or absent otherwise
   supported: boolean;
   platform?: string; // 'psp' or 'ps2' (a disc image), or '3ds' (a cartridge image, started with the 3DS runtime)
   achievements?: boolean; // its program signs in to RetroAchievements (which copies have a set is theirs to say)
@@ -259,7 +262,7 @@ export interface SaveImportResult {
 }
 
 export type LauncherEvent =
-  | { type: 'verify'; phase: 'reading' | 'hashing' | 'preparing' | 'copying'; progress: number; file: string }
+  | { type: 'verify'; phase: 'reading' | 'checking' | 'preparing' | 'copying'; progress: number; file: string }
   | { type: 'verified'; game: Game }
   | { type: 'verifyFailed'; message: string }
   | { type: 'launch'; phase: 'checking' | 'starting' | 'running' }
@@ -561,7 +564,7 @@ function simulated(): Native {
           emit({ type: 'verified', game: state.games[0] });
           emit({ type: 'state', state: copy() });
         } else {
-          emit({ type: 'verify', phase: 'hashing', progress: p, file });
+          emit({ type: 'verify', phase: 'checking', progress: p, file });
         }
       }, 120);
       return { started: true };

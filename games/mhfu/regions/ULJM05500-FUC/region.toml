@@ -26,3 +26,9 @@ size = 1889772
 sha1 = "2eeca67c5daa63a7bcfac0d56fc9aa23a090fa5e"
 entry = 0x089094D4
 text_base = 0x08804000
+
+# The 298 code overlays in DATA.BIN: the files that hold them and the SHA-1 of their code, each one's header and text one
+# after another (docs/07-launcher-ux.md, "Checking a copy").
+[code_overlays]
+files = "43-56 5490-5756 6043-6059"
+sha1 = "00fad44342030ff604f38ce8a39e3cb8c46daf15"
