@@ -2461,7 +2461,7 @@ std::string check_stamp(const fs::path &file) {
     if (ec) return {};
     const auto time = fs::last_write_time(file, ec);
     if (ec) return {};
-    return std::to_string(kCheckVersion) + " " + std::to_string(size) + " " + std::to_string(time.time_since_epoch().count());
+    return std::to_string(kCheckVersion) + " " + std::to_string(size) + " " + std::to_string(static_cast<long long>(time.time_since_epoch().count()));
 }
 
 std::string game_name(const CatalogEntry &e) { return std::string(e.title) + " (" + region_name(e) + ")"; }
