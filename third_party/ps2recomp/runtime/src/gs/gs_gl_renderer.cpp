@@ -356,6 +356,7 @@ void main()
 
         void Draw(const GSPrimitiveBatch &batch, const uint32_t *palette, uint64_t paletteKey) override;
         void Clear(const GSContext &context, uint32_t rgba) override;
+        void Place(float x, float y) override;
         void MemoryWritten(uint32_t firstPage, uint32_t pageCount) override;
         void MemoryWanted(uint32_t firstPage, uint32_t pageCount) override;
         void Present(const GSPresentationRequest &display) override;
@@ -481,6 +482,7 @@ void main()
         // with and finds it in the next; the window's thread draws the moment it is about to show.
         std::atomic<int> m_wantedRate{30};
         std::map<uint32_t, Record> m_records; // by frame base page
+        std::vector<ps2_blend::Place> m_places; // of the picture being drawn, until something is drawn into it
         ps2_blend::Frame m_before;            // the last picture's
         bool m_hasBefore = false;
         uint32_t m_lastShown = ~0u;

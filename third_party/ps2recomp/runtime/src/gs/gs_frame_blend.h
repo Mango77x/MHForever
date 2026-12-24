@@ -32,12 +32,20 @@ namespace ps2_blend
         bool perspective = false; // and Q is one over its depth
     };
 
+    // Where something in the world is seen, for the 2D that goes with it: a name over a character.
+    struct Place
+    {
+        float x, y;
+    };
+
     struct Frame
     {
         std::vector<Vertex> vertices;
         std::vector<Packet> packets;
+        std::vector<Place> places;
         void clear()
         {
+            places.clear();
             vertices.clear();
             packets.clear();
         }
@@ -90,6 +98,9 @@ namespace ps2_blend
             bool hasAnother = false, settled = false;
         };
         uint32_t keepWhole(const Frame &older, const Frame &newer, std::vector<Before> &before);
+        void findTorn(const Frame &newer, const std::vector<Before> &before);
+        void doubtSmaller(const std::vector<Before> &before);
+        void goAlong(const Frame &newer, std::vector<Before> &before);
         struct Corner
         {
             uint64_t key;         // where it is now, or 0
@@ -106,9 +117,15 @@ namespace ps2_blend
             float x, y, q;
         };
         std::vector<Expected> m_expected; // of each vertex of the newer frame, had it stood still
+        double m_motion[13]{};          // the camera's in the last two pictures, and its unit of depth, or 0
         std::vector<Doubt> m_doubts;    // triangles whose partner was let go, or that are only where they should be
         std::vector<uint32_t> m_could;  // what they could have been: the older picture's first vertices
         std::vector<int32_t> m_chosen;  // for each triangle of the newer frame, the older one's first vertex, when sure
+        std::vector<uint8_t> m_sure;    // for each triangle of the newer frame: found in the older one, and not only placed
+        std::vector<uint32_t> m_first, m_next, m_torn; // the vertices that meet at each corner, and the corners in doubt
+        std::vector<uint32_t> m_meets;                 // for each vertex, the first of those at its corner
+        std::vector<uint32_t> m_partOf, m_partSize;    // the parts that hold together, by one of their triangles
+        std::vector<uint8_t> m_partDoubted;
         std::vector<int32_t> m_partner; // for each packet of the newer frame
         std::vector<uint8_t> m_taken;   // of the older frame's
     };

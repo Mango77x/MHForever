@@ -7,6 +7,13 @@
     // The console's vblank to show at a moment. With the steps' lock.
     double GlRenderer::shownTick(double when) const { return m_shownFrom + (when - m_shownSince) / m_period; }
 
+    void GlRenderer::Place(float x, float y)
+    {
+        constexpr float kMiddle = 256.0f;
+        if (m_wantedRate.load(std::memory_order_relaxed) > 30 && m_places.size() < 256u)
+            m_places.push_back({kMiddle + (x - kMiddle) * m_narrow, y}); // as the 2D around it
+    }
+
     // The primitive just added to `run`, from `firstVertex` on.
     void GlRenderer::record(const Run &run, const GSDrawState &state, size_t firstVertex, bool solid)
     {
@@ -41,6 +48,11 @@
             const Vertex &a = v[0], &b = v[4]; // its corners
             r.whole = a.x <= 0.5f && a.y <= 0.5f && b.x >= static_cast<float>(run.state.fbw * 64u) - 0.5f && b.y >= static_cast<float>(run.state.scissor[3]);
             r.loaded = r.loaded && !r.whole; // whatever was there is gone
+        }
+        if (r.whole && !m_places.empty())
+        {
+            r.frame.places.insert(r.frame.places.end(), m_places.begin(), m_places.end());
+            m_places.clear();
         }
     }
 

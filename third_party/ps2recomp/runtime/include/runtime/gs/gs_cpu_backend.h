@@ -60,6 +60,7 @@ public:
     void Sync(GSSyncReason reason) override;
     PresentationFrame Present(const GSPresentationRequest &request) override;
 
+    void MarkPlace(uint32_t x, uint32_t y) override;
     bool ClearFramebuffer(const GSContext &context, uint32_t rgba) override;
     uint32_t ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes) override;
 
@@ -81,6 +82,7 @@ private:
             ClearFramebuffer,
             WriteVram,
             CaptureFrame,
+            MarkPlace,
         };
         // What everything but a primitive needs. A busy picture has some 30,000 primitives, which do not carry it.
         struct Rest

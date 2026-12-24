@@ -23,7 +23,8 @@ never patches anything; players patch their own image. Both copies use one memor
 window: `platforms/ps2` gives it one.
 
 - **`player.cpp`**: the program's options and its main loop: the controller, the sound (an SDL stream that asks the SPU2
-  for samples as the device plays), the menu, RetroAchievements and the file that tells the launcher what changed.
+  for samples as the device plays; when the console runs behind or ahead for a moment, as in a load, short pieces are
+  dropped or repeated where the wave looks the same, so the pitch does not change), the menu, RetroAchievements and the file that tells the launcher what changed.
 - **`screen.cpp`**: two OpenGL 3.3 (Android: OpenGL ES 3.0) contexts that share their objects. The console draws on its own thread with one; the
   window shows its newest picture with the other, 4:3 or as wide as the window with Widescreen on.
 - **`play_menu.cpp`**: the in-game menu. Its rows are this platform's; how it moves, looks and captures bindings is
@@ -60,11 +61,18 @@ VU1 and there is no matrix to blend (`gs_frame_blend.*` and `gs_gl_between.inl` 
   taken, or a tile that leaves the view shifts the whole row by one and what is under the ground shows through. The
   distance is measured at a triangle's three corners, not at one, because neighboring tiles that look alike share corners.
 - **The camera.** Q is one over the depth, so a vertex gives its place in space. The motion that most of what was paired
-  agrees with, counted by size, is the camera's: a hunter is more triangles than the ground around. What has just come
-  into view moves with it, and so does what was paired with something too far away to be the same.
-- **Blending in space**, by depth, and not across the screen, so perspective holds. 2D moves only in small steps of the same
-  piece (a name over a character); the rest is shown as drawn. Text is paired in the order it is drawn, by piece, size and
-  color, so a name moves whole. Another scene or a camera that jumped is not blended.
+  agrees with is the camera's, counted by size and with every part of the picture worth the same: a hunter is more
+  triangles than the ground around, and a monster beside the picture is many large ones that agree among themselves. What
+  has just come into view moves with it, and so does what was paired with something too far away to be the same.
+- **No cracks.** Triangles that share a corner now shared it before. Where two say otherwise, the smaller part is looked for
+  again from the side it shares with the larger, and what has no partner (a leg of a hunter who runs) goes with what it holds
+  on to.
+- **Blending in space**, by depth, and not across the screen, so perspective holds. Another scene or a camera that jumped is
+  not blended.
+- **2D is shown as drawn**, menus and HUD, but for what goes with something in the world, as a name over a character. The game
+  puts those with one function, whose results `widescreen.cpp` tells the renderer: a piece of 2D moves only if it is as far
+  from such a place as it was. Guessing by looks alone took a letter for the same one a row below, and the items of a list
+  that slides in for the ones beside them.
 - **When.** The window's thread draws each picture for the moment it is shown, between two and three vblanks behind the
   console, following the speed the console really has.
 

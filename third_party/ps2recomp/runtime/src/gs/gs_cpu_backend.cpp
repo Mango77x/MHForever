@@ -1796,6 +1796,9 @@ bool GSCpuBackend::ExecuteOnGpu(Command &command)
     case Command::Kind::CaptureFrame:
         m_gpu->Present(command.rest->display);
         return true;
+    case Command::Kind::MarkPlace:
+        m_gpu->Place(static_cast<float>(static_cast<int>(command.rest->args[0]) + ps2_gs_mark::kPlaceFrom), static_cast<float>(static_cast<int>(command.rest->args[1]) + ps2_gs_mark::kPlaceFrom));
+        return true;
     default:
         return false;
     }
@@ -1907,6 +1910,8 @@ void GSCpuBackend::Execute(Command &command)
     case Command::Kind::CaptureFrame:
         CaptureFrameNow(command.rest->display);
         break;
+    case Command::Kind::MarkPlace:
+        break;
     }
 }
 
@@ -2002,6 +2007,19 @@ void GSCpuBackend::Sync(GSSyncReason reason)
         return;
     WaitForQueue();
     SyncNow(reason);
+}
+
+void GSCpuBackend::MarkPlace(uint32_t x, uint32_t y)
+{
+    if (!m_gpu)
+        return;
+    Command command(Command::Kind::MarkPlace);
+    command.rest->args[0] = x;
+    command.rest->args[1] = y;
+    if (m_async)
+        Enqueue(std::move(command));
+    else
+        Execute(command);
 }
 
 bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)

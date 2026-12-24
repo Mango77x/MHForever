@@ -24,6 +24,8 @@ public:
     virtual void Sync(GSSyncReason reason) = 0;
     virtual PresentationFrame Present(const GSPresentationRequest &request) = 0;
 
+    // A place in the picture (ps2_gs_mark::PlaceLabel): only pictures in between need it.
+    virtual void MarkPlace(uint32_t /*x*/, uint32_t /*y*/) {}
     virtual bool ClearFramebuffer(const GSContext &context, uint32_t rgba) = 0;
     virtual uint32_t ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes) = 0;
 
