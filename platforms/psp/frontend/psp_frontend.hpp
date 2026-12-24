@@ -16,7 +16,14 @@
 #include <utility>
 #include <vector>
 #include <optional>
+#include <span>
 #include <string>
+
+namespace mhf::host { // core/host/actions.hpp, for the same reason only named here
+struct ActionInfo;
+struct ActionBindings;
+struct ActionState;
+} // namespace mhf::host
 
 namespace mhf::psp {
 
@@ -156,6 +163,10 @@ public:
     // is held in the window and its motion reaches the game's hooks (ControllerState::mouse_x and mouse_y). Asked on the
     // game's thread at every poll.
     void set_mouse_look(std::function<bool()> wanted);
+    // Advanced controls (core/host/actions.hpp): the game's actions, the player's bindings and the situation the game is
+    // in, asked on its thread at every poll. No bindings: the simple ones alone, as without this call.
+    void set_actions(std::span<const host::ActionInfo> actions, const std::vector<host::ActionBindings> &bindings,
+                     std::function<host::ActionState()> state);
 
     // Installs the runtime's host hook. `extra` runs on every poll too (frame dumps, time limits...).
     void attach(Runtime &rt, std::function<void()> extra = {});

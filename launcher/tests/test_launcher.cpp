@@ -733,6 +733,25 @@ int main(int argc, char **argv) {
             CHECK(l.select_game("ULJM05500-FUC"));
             CHECK(l.state()["settings"]["textureFilter"].as_string() == "linear");
             CHECK(l.state()["settings"]["weaponTree"].as_number() == 1); // the switch it was: what the hunter discovered
+            // The advanced controls: only actions the game has, with inputs that exist; what is left out is gone.
+            {
+                Json actions;
+                actions["hunt.gather"] = "KeyE|pad.west@hold|pad.banana|Escape";
+                actions["hunt.run"] = "";
+                actions["hunt.fly"] = "KeyF";
+                actions["village.talk"] = "Escape";
+                Json partial;
+                partial["actions"] = actions;
+                l.set_settings(partial);
+                const Json saved = l.state()["settings"]["actions"];
+                CHECK(saved["hunt.gather"].as_string() == "KeyE|pad.west@hold");
+                CHECK(saved.has("hunt.run") && saved["hunt.run"].as_string().empty());
+                CHECK(!saved.has("hunt.fly") && !saved.has("village.talk"));
+                CHECK(l.state()["actions"].as_array().size() > 50);
+                partial["actions"] = Json(Json::Object{});
+                l.set_settings(partial);
+                CHECK(l.state()["settings"]["actions"].as_object().empty());
+            }
         }
     }
 

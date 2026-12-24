@@ -29,7 +29,8 @@ struct GamepadState {
 struct KeyEvent {
     enum class Kind { Text, Enter, Escape, Backspace, Left, Right, Up, Down, PrevTab, NextTab, Chat } kind = Kind::Text;
     std::string text; // Kind::Text: UTF-8
-    // Kind::Chat: the T key (by its place), while no text is typed and the player bound it to no button.
+    // Kind::Chat: the T key (by its place), while no text is typed and the player bound it to no button (its advanced
+    // controls are up to the frontend).
 };
 
 // The mouse over the window's drawing area, for menus drawn by the game. Positions are fractions of the window (0..1).
@@ -93,6 +94,13 @@ public:
 
     [[nodiscard]] GamepadState input() const;
 
+    // Advanced controls (host/actions.hpp): the inputs to answer for, by name; an unknown one never counts as held.
+    void set_action_inputs(const std::vector<std::string> &names);
+    // Whether each of them is held, in their order; for the wheel, the steps it turned since the last call.
+    [[nodiscard]] std::vector<int> take_action_inputs();
+    // Those that belong to an action now, in the same order: input() leaves them out until this changes.
+    void claim_action_inputs(std::vector<bool> claimed);
+
     // Key events since the last call (collected by poll()).
     [[nodiscard]] std::vector<KeyEvent> take_key_events();
     // Mouse events since the last call, collected by poll() only while set_mouse_events(true) (left button and wheel).
@@ -144,6 +152,7 @@ public:
 
 private:
     bool create_window(const HostOptions &options);
+    [[nodiscard]] bool key_held(int scancode) const; // an SDL scancode, or a mouse button (keymap_sdl.hpp)
     bool create_renderer(unsigned long long window_flags);
     std::unique_ptr<Impl> impl_;
 };

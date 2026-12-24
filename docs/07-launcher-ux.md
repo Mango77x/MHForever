@@ -315,7 +315,7 @@ the saved preferences on the next launch, including the style and sliders when t
   - START, SELECT → Menu/View.
   - **Right stick → D-pad** (FU's "claw" camera) with configurable deadzone and repeat. Level 1 is implemented; level 2 (analog camera) is the Analog camera setting.
 - Keyboard: every button of the pad answers to a physical key, and the player changes them in the launcher
-  (**Game settings → Controls**), not by editing a file; with the analog camera, **Mouse camera** lets the mouse turn the
+  (**Game settings → Controls → Edit controls → Buttons**), not by editing a file; with the analog camera, **Mouse camera** lets the mouse turn the
   camera and aim.
   - A binding is a UI Events code (`KeyK`, `ArrowLeft`, `Space`...): it names the key's position, not the character
     printed on it, so WASD stays where a player expects it on AZERTY or QWERTZ.
@@ -329,7 +329,7 @@ the saved preferences on the next launch, including the style and sliders when t
     (the side buttons), assigned by clicking while the launcher or the in-game menu waits for a key. They count while the
     mouse is over the game window.
 - Controllers: every button of the pad also answers to a button of the player's controller, chosen in the same place
-  (**Game settings → Controls → Controller**; the page has a Keyboard / Controller switch).
+  (the same tab, which has a Keyboard / Controller switch).
   - A source is an SDL gamepad name (`south`, `left_shoulder`, `left_trigger`, `dpad_up`...): the position of the button on
     a standard layout, so Xbox, PlayStation and Switch pads behave alike. A binding is one source or several joined with `+`
     (any of them presses the button); the defaults keep L and R on both the shoulder button and the trigger.
@@ -339,7 +339,27 @@ the saved preferences on the next launch, including the style and sliders when t
     Esc cancels, and a source already in use is swapped. The Guide button is never offered (it opens the in-game menu).
   - Per-controller profiles, deadzones and sensitivity are pending (the mouse camera is done, 0.9.4); rumble optional (the
     PSP has none).
-- In the game: the in-game menu has a **Controls** tab with the same bindings. Pick a row, press the new key or button and it
+- **Actions** (`core/host/actions.*`): in a game that lists what its hunter does (`core/host/game_actions.cpp`; Freedom
+  Unite so far), keys, mouse buttons, the wheel and controller buttons are bound to that instead of to a button: "Reload"
+  of the Gunlance, "Gather", "Next item". The page has a tab for each part (Hunting, Weapons, Items, Camera, Village,
+  Menus), and Weapons has a list of every weapon, whichever one is equipped.
+  - Each action says when it exists (weapon away, weapon out, village, menus), for which weapon, and which buttons of the
+    game's own pad do it. The game's module tells where the hunter is and what weapon they have at every poll
+    (`games/mhfu/host/action_state.*`). What comes out is always the pad's buttons, pressed like a player would, so the
+    game's rules decide what happens; nothing in the game is changed.
+  - They sit on top of the Buttons tab. An input bound to an action that exists at that moment does that and nothing else
+    until it is let go; every other input keeps its simple meaning, so with no binding nothing changes. The page shows the
+    simple ones dashed.
+  - An action takes any number of bindings. One is up to four inputs held together, and works by pressing, holding,
+    double tap or on and off. The longest combination wins. A weapon's actions start from those of "All weapons" and
+    come before them once changed. Two actions of the same moment can share an input: both happen, and the page says so.
+  - `settings.actions` in `launcher.json` holds them by copy of the game (`{"gunlance.reload": "KeyG|ShiftLeft+KeyF@hold|pad.west"}`)
+    and the launcher passes `--actions "gunlance.reload=KeyG|...,..."`. Actions the game does not have and inputs that do
+    not exist are left out (`launcher/native/action_settings.*`).
+  - The "Keyboard and mouse" layout fills in every action's `preset` and turns the mouse camera on; "Original" empties them.
+- The sections of the settings fold under their titles, with a line that says what they hold; the ones left open stay open
+  the next time (`launcher/ui/src/Section.tsx`).
+- In the game: the in-game menu has a **Controls** tab with the bindings of the Buttons tab. Pick a row, press the new key or button and it
   applies at once; Esc or a click cancels, Backspace unbinds, F11 stays reserved. The host reports the next key or button by
   name while the menu waits for one (`SdlHost::set_capture`). The game writes every change, and the Audio tab's volumes, to
   the file the launcher gave it (`--controls-file`, `game_controls.txt` in the data folder) and the launcher folds it into

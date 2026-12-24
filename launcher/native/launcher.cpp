@@ -1,4 +1,5 @@
 #include "launcher.hpp"
+#include "action_settings.hpp"
 
 #include "code_patch.hpp"
 #include "ctr_image.hpp"
@@ -508,6 +509,7 @@ Json default_settings() {
         if (const std::string *source = host::pad_binding(pad_defaults, action)) pad[std::string(action)] = *source;
     }
     s["pad"] = pad;
+    s["actions"] = Json(Json::Object{}); // the advanced controls: bindings by action (action_settings.hpp)
     s["adhocServer"] = ""; // PSP ad hoc server for online play ("host" or "host:port"); empty: offline
     s["adhocRoom"] = "";   // private room code (docs/14-rooms-and-friends.md section 3); empty: the public halls
     // The public Nostr relays friends meet through (docs/14 section 4.3): each forwards the ephemeral events the friends
@@ -1730,6 +1732,7 @@ Json Launcher::state() {
     s["settings"] = settings_for(data_, shown != nullptr ? shown->disc_id : "");
     s["keyDefaults"] = default_settings()["keys"]; // what "Restore defaults" puts back
     s["padDefaults"] = default_settings()["pad"];
+    s["actions"] = game_actions_json(shown != nullptr ? shown->game : "");
     s["stats"] = data_["stats"];
     s["savesFolder"] = platform::to_utf8(saves_dir_);
     s["savesFolderCustom"] = !data_["savesFolder"].as_string().empty();
@@ -2281,6 +2284,8 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
             pad[action] = value.as_string();
         }
     }
+    // All of them at once: an action left out goes back to what it does without bindings of its own.
+    if (const auto *game = entry_for(disc_id); game && partial["actions"].is_object()) s["actions"] = checked_actions(game->game, partial["actions"]);
     save();
 }
 
@@ -3120,6 +3125,10 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
     plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    if (const std::string actions = actions_option(entry->game, s["actions"]); !actions.empty()) {
+        plan.args.push_back("--actions");
+        plan.args.push_back(actions);
+    }
     plan.args.push_back("--controls-file"); // where the game writes what the player changes in its menu
     plan.args.push_back(platform::to_utf8(controls_file()));
     if (const std::string server = s["adhocServer"].as_string(); !server.empty()) {

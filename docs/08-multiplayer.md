@@ -204,7 +204,8 @@ showing anyone's IP address to friends. Details: `14-rooms-and-friends.md` §4.
 servers' own chat message (opcode 7 of the control protocol, which PPSSPP's chat uses too): the server passes it to
 everyone else in the group, so to the whole hall, and to nobody outside it or its private room.
 The game takes no part in it.
-- **Writing:** the T key (by its place on the keyboard, unless the player bound it to a button) opens a text field over
+- **Writing:** the T key (by its place on the keyboard, unless the player bound it to a button or an action, or bound
+  "Hall chat" to something else in Controls → Village) opens a text field over
   the game; Enter sends, Esc cancels. The game runs on without input, and what closed the field is kept from it until
   released (Enter is also Start). With a controller, the Online tab's "Write to the hall" opens the system dialogs'
   on-screen keyboard.

@@ -211,7 +211,7 @@ if(ANDROID)
     add_library(mhforever SHARED
         native/android_bridge.cpp
         native/app.cpp
-        native/launcher.cpp
+        native/launcher.cpp native/action_settings.cpp
         native/json.cpp
         native/hash.cpp
         native/platform.cpp
@@ -246,7 +246,7 @@ add_executable(mhf_launcher
     native/main.cpp
     native/app.cpp
     native/cli.cpp
-    native/launcher.cpp
+    native/launcher.cpp native/action_settings.cpp
     native/json.cpp
     native/hash.cpp
     native/platform.cpp
@@ -291,7 +291,7 @@ mhf_target_warnings(mhf_launcher)
 add_executable(mhf_launcher_cli
     native/cli_main.cpp
     native/cli.cpp
-    native/launcher.cpp
+    native/launcher.cpp native/action_settings.cpp
     native/json.cpp
     native/hash.cpp
     native/platform.cpp
@@ -376,7 +376,7 @@ endif()
 
 # ------------------------------------------------------------------ tests
 if(MHF_BUILD_TESTS)
-    add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/json.cpp native/hash.cpp
+    add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/action_settings.cpp native/json.cpp native/hash.cpp
                                  native/platform.cpp native/steamgriddb.cpp native/updater.cpp native/install/data_dir.cpp
                                  native/install/executable_preparation.cpp native/install/installer.cpp
                                  native/install/prx_decryptor.cpp native/fuc_config.cpp native/fdx_config.cpp ${_icon_cpp})
@@ -388,7 +388,7 @@ if(MHF_BUILD_TESTS)
     target_compile_definitions(test_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
     add_test(NAME launcher_core COMMAND test_launcher)
 
-    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp
+    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp native/action_settings.cpp
                                     native/json.cpp native/hash.cpp native/platform.cpp native/updater.cpp
                                     native/install/data_dir.cpp native/install/executable_preparation.cpp
                                     native/install/installer.cpp native/install/prx_decryptor.cpp

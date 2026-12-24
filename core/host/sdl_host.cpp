@@ -35,6 +35,15 @@ struct SdlHost::Impl {
     std::vector<CapturedInput> captured;
     bool trigger_down[2] = {false, false}; // left, right: a trigger counts as pressed once, past this much of its travel
     bool relative_mouse = false;
+    struct ActionInput {
+        SDL_Scancode key{SDL_SCANCODE_UNKNOWN}; // a key, or a mouse button as keymap_sdl.hpp numbers them
+        PadSource pad;
+        bool on_pad{};
+        int wheel{}; // 1 up, -1 down
+    };
+    std::vector<ActionInput> action_inputs;
+    std::vector<bool> claimed; // by action input
+    int wheel_up = 0, wheel_down = 0; // steps since the last take_action_inputs()
     double mouse_x = 0.0, mouse_y = 0.0; // the held mouse's motion, added up (set_relative_mouse)
 };
 
@@ -308,6 +317,7 @@ bool SdlHost::poll() {
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL:
+            if (e.wheel.y != 0.0f && !impl_->action_inputs.empty()) ++(e.wheel.y > 0.0f ? impl_->wheel_up : impl_->wheel_down);
             if (e.wheel.y != 0.0f) push_mouse(MouseEvent::Kind::Wheel, e.wheel.mouse_x, e.wheel.mouse_y, e.wheel.y > 0.0f ? 1 : -1);
             break;
         case SDL_EVENT_FINGER_DOWN:
@@ -439,19 +449,62 @@ void SdlHost::window_pixel_size(int &width, int &height) const {
     if (impl_->window != nullptr) SDL_GetWindowSizeInPixels(impl_->window, &width, &height);
 }
 
+bool SdlHost::key_held(int scancode) const {
+    if (impl_->text_input) return false; // while text is being typed, letters are text, not buttons
+    const auto code = static_cast<SDL_Scancode>(scancode);
+    // A mouse button counts while the mouse is over the window (or held by it).
+    if (const int button = mouse_button_of(code)) {
+        return impl_->window != nullptr && SDL_GetMouseFocus() == impl_->window &&
+               (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MASK(button)) != 0;
+    }
+    return SDL_GetKeyboardState(nullptr)[code];
+}
+
+void SdlHost::set_action_inputs(const std::vector<std::string> &names) {
+    impl_->action_inputs.clear();
+    impl_->claimed.assign(names.size(), false);
+    impl_->wheel_up = impl_->wheel_down = 0;
+    for (const std::string &name : names) {
+        Impl::ActionInput in;
+        if (name == "WheelUp" || name == "WheelDown") in.wheel = name == "WheelUp" ? 1 : -1;
+        else if (name.starts_with("pad.")) in.on_pad = pad_source(std::string_view(name).substr(4), in.pad);
+        else in.key = scancode_for_code(name);
+        impl_->action_inputs.push_back(in);
+    }
+}
+
+std::vector<int> SdlHost::take_action_inputs() {
+    std::vector<int> held;
+    held.reserve(impl_->action_inputs.size());
+    for (const Impl::ActionInput &in : impl_->action_inputs) {
+        if (in.wheel != 0) held.push_back(in.wheel > 0 ? impl_->wheel_up : impl_->wheel_down);
+        else if (in.on_pad) held.push_back(std::ranges::any_of(impl_->gamepads, [&](SDL_Gamepad *g) { return pad_pressed(g, in.pad); }));
+        else held.push_back(in.key != SDL_SCANCODE_UNKNOWN && key_held(in.key));
+    }
+    impl_->wheel_up = impl_->wheel_down = 0;
+    return held;
+}
+
+void SdlHost::claim_action_inputs(std::vector<bool> claimed) { impl_->claimed = std::move(claimed); }
+
 GamepadState SdlHost::input() const {
     GamepadState s;
-    static const bool kNoKeys[SDL_SCANCODE_COUNT] = {};
-    // While text is being typed, letters are text, not buttons.
-    const bool *down = impl_->text_input ? kNoKeys : SDL_GetKeyboardState(nullptr);
     const KeyScancodes &k = impl_->bindings; // the player's bindings (docs/07-launcher-ux.md section 5)
-    // A mouse button bound to a pad button counts while the mouse is over the window (or held by it).
-    const SDL_MouseButtonFlags mouse = !impl_->text_input && impl_->window != nullptr && SDL_GetMouseFocus() == impl_->window
-                                           ? SDL_GetMouseState(nullptr, nullptr)
-                                           : 0;
+    const auto taken = [&](auto &&same) { // it belongs to an action (host/actions.hpp)
+        for (std::size_t i = 0; i < impl_->action_inputs.size() && i < impl_->claimed.size(); ++i) {
+            if (impl_->claimed[i] && same(impl_->action_inputs[i])) return true;
+        }
+        return false;
+    };
     const auto held = [&](SDL_Scancode code) {
-        if (const int button = mouse_button_of(code)) return (mouse & SDL_BUTTON_MASK(button)) != 0;
-        return down[code];
+        return key_held(code) && !taken([&](const Impl::ActionInput &in) { return in.key == code; });
+    };
+    const auto pad_held = [&](SDL_Gamepad *g, const PadSources &sources) {
+        for (int i = 0; i < sources.count; ++i) {
+            const PadSource &source = sources.list[static_cast<std::size_t>(i)];
+            if (pad_pressed(g, source) && !taken([&](const Impl::ActionInput &in) { return in.on_pad && in.pad == source; })) return true;
+        }
+        return false;
     };
     s.south = held(k.south);
     s.east = held(k.east);
@@ -469,19 +522,19 @@ GamepadState SdlHost::input() const {
     s.left_y = (held(k.stick_down) ? 1.0f : 0.0f) - (held(k.stick_up) ? 1.0f : 0.0f);
     for (auto *g : impl_->gamepads) {
         const PadMapping &p = impl_->pad; // the player's bindings, in the order of kPadActions
-        s.south |= pad_pressed(g, p.buttons[0]);
-        s.east |= pad_pressed(g, p.buttons[1]);
-        s.west |= pad_pressed(g, p.buttons[2]);
-        s.north |= pad_pressed(g, p.buttons[3]);
-        s.left_shoulder |= pad_pressed(g, p.buttons[4]);
-        s.right_shoulder |= pad_pressed(g, p.buttons[5]);
-        s.start |= pad_pressed(g, p.buttons[6]);
-        s.select |= pad_pressed(g, p.buttons[7]);
+        s.south |= pad_held(g, p.buttons[0]);
+        s.east |= pad_held(g, p.buttons[1]);
+        s.west |= pad_held(g, p.buttons[2]);
+        s.north |= pad_held(g, p.buttons[3]);
+        s.left_shoulder |= pad_held(g, p.buttons[4]);
+        s.right_shoulder |= pad_held(g, p.buttons[5]);
+        s.start |= pad_held(g, p.buttons[6]);
+        s.select |= pad_held(g, p.buttons[7]);
         s.guide |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_GUIDE);
-        s.up |= pad_pressed(g, p.buttons[8]);
-        s.down |= pad_pressed(g, p.buttons[9]);
-        s.left |= pad_pressed(g, p.buttons[10]);
-        s.right |= pad_pressed(g, p.buttons[11]);
+        s.up |= pad_held(g, p.buttons[8]);
+        s.down |= pad_held(g, p.buttons[9]);
+        s.left |= pad_held(g, p.buttons[10]);
+        s.right |= pad_held(g, p.buttons[11]);
         auto axis = [g](SDL_GamepadAxis a) { return static_cast<float>(SDL_GetGamepadAxis(g, a)) / 32767.0f; };
         if (p.stick_x != SDL_GAMEPAD_AXIS_INVALID) {
             const float lx = axis(p.stick_x), ly = axis(p.stick_y);

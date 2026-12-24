@@ -18,6 +18,8 @@
 #include "iso9660.hpp"
 #include "param_sfo.hpp"
 
+#include "host/actions.hpp"
+#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -27,6 +29,7 @@
 #include "mhf1_region_data.hpp" // generated from this release's regions/<disc>/symbols.toml [data]
 
 #if defined(MHF_HAS_FRONTEND)
+#include "../../shared/hunter_state.hpp"
 #include "achievement_notices.hpp"
 #include "psp_frontend.hpp"
 #endif
@@ -54,6 +57,26 @@ namespace {
 using mhf::psp::Context;
 using mhf::psp::Runtime;
 namespace region = mhf::psp::generated::mhf1_region_data;
+
+#if defined(MHF_HAS_FRONTEND)
+// The advanced controls: where this release keeps what they read. All 0 (nothing is known, every button keeps its simple
+// meaning) in a release whose map lacks them.
+constexpr mhf::shared::HunterLayout kHunterLayout{.game_sys = region::mh_game_sys.value_or(0),
+                                                  .player_manager = region::mh_player_manager.value_or(0),
+                                                  .cockpit = region::mh_cockpit.value_or(0),
+                                                  .farm_control = region::mh_farm_control.value_or(0),
+                                                  .blade_weapons = region::mh_blademaster_weapons.value_or(0),
+                                                  .gun_weapons = region::mh_gun_weapons.value_or(0),
+                                                  .model_classes = region::mh_weapon_model_classes.value_or(0),
+                                                  .weapon_classes = 7,
+                                                  .cockpit_menu = 0x2CB,
+                                                  .control_busy = 0x12,
+                                                  .stance = 0x42C,
+                                                  .weapon = 0x508,
+                                                  .blade_bytes = 20,
+                                                  .gun_bytes = 20,
+                                                  .wide_model = false};
+#endif
 
 bool g_log_overlays = true;
 
@@ -171,6 +194,7 @@ int main(int argc, char **argv) {
     std::vector<ScriptedPress> script;
     mhf::host::KeyBindings keyboard;   // --keymap: the launcher's keyboard bindings
     mhf::host::PadBindings controller; // --padmap: the launcher's controller bindings
+    std::vector<mhf::host::ActionBindings> actions; // --actions: the advanced controls
     std::string controls_file;         // --controls-file: where the in-game menu writes the bindings the player changes
     std::string texture_pack;          // --texture-pack: a texture pack's folder
     bool pack_mipmaps = false;
@@ -219,6 +243,7 @@ int main(int argc, char **argv) {
         }
         else if (a == "--keymap" && i + 1 < argc) keyboard = mhf::host::parse_keymap(argv[++i]);
         else if (a == "--padmap" && i + 1 < argc) controller = mhf::host::parse_padmap(argv[++i]);
+        else if (a == "--actions" && i + 1 < argc) actions = mhf::host::parse_action_map(argv[++i]);
         else if (a == "--controls-file" && i + 1 < argc) controls_file = argv[++i];
         else if (a == "--texture-pack" && i + 1 < argc) texture_pack = argv[++i];
         else if (a == "--pack-mipmaps") pack_mipmaps = true;
@@ -323,6 +348,9 @@ int main(int argc, char **argv) {
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             }
+            if (!actions.empty()) {
+                frontend.set_actions(mhf::host::game_actions("mhf1"), actions, [rt = &runtime] { return mhf::shared::hunter_state(*rt, kHunterLayout); });
+            }
             frontend.attach(runtime, extra);
         } else if (window) {
             std::fprintf(stderr, "error: the game window could not be opened (see the messages above)\n");
@@ -337,6 +365,7 @@ int main(int argc, char **argv) {
         (void)texture_filter;
         (void)smaa;
         (void)keyboard;
+        (void)actions;
         (void)controller;
         (void)controls_file;
         (void)friends_file;

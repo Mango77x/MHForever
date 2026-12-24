@@ -15,6 +15,7 @@
 //             [--music-volume 0-100] [--sfx-volume 0-100] [--font <font file>]
 //             [--language en|fr|de|es|it|jp] [--skip-intro]
 //             [--keymap "south=KeyK,east=KeyL,..."] [--padmap "south=south,left_shoulder=left_shoulder+left_trigger,..."]
+//             [--actions "hunt.gather=KeyE|Mouse4,..."] (core/host/actions.hpp)
 //             [--controls-file <path>]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
 // The executable supplies the initial data sections. The launcher's installer prepares it from the player's own disc image
@@ -37,6 +38,8 @@
 #include "iso9660.hpp"
 #include "param_sfo.hpp"
 
+#include "host/actions.hpp"
+#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -58,6 +61,7 @@
 #if defined(MHF_HAS_FRONTEND)
 #include "horn_songs.hpp"
 #include "sharpness.hpp"
+#include "action_state.hpp"
 #include "achievement_notices.hpp"
 #include "loadouts.hpp"
 #include "weapon_tree.hpp"
@@ -1749,6 +1753,7 @@ int main(int argc, char **argv) {
     std::string horn_songs_place = "next-to-sheet"; // --horn-songs-place: where (overlay/song_panel.hpp, parse_song_spot)
     mhf::host::KeyBindings keyboard; // --keymap: the launcher's keyboard bindings
     mhf::host::PadBindings controller; // --padmap: the launcher's controller bindings
+    std::vector<mhf::host::ActionBindings> actions; // --actions: the advanced controls' bindings, by action
     std::string controls_file;         // --controls-file: where the in-game menu writes the bindings the player changes
     std::string texture_pack;          // --texture-pack: a texture pack's folder (MHF_TEXTURE_PACK too; the argument wins)
     bool pack_mipmaps = false;         // --pack-mipmaps: mip levels made for the pack's images that ship none
@@ -1842,6 +1847,7 @@ int main(int argc, char **argv) {
         }
         else if (a == "--keymap" && i + 1 < argc) keyboard = mhf::host::parse_keymap(argv[++i]);
         else if (a == "--padmap" && i + 1 < argc) controller = mhf::host::parse_padmap(argv[++i]);
+        else if (a == "--actions" && i + 1 < argc) actions = mhf::host::parse_action_map(argv[++i]);
         else if (a == "--controls-file" && i + 1 < argc) controls_file = argv[++i];
         else if (a == "--texture-pack" && i + 1 < argc) texture_pack = argv[++i];
         else if (a == "--pack-mipmaps") pack_mipmaps = true;
@@ -2238,6 +2244,9 @@ int main(int argc, char **argv) {
                 // The mouse is held in the window while it moves the camera: both switches on.
                 frontend.set_mouse_look([] { return g_analog_camera.load() && g_mouse_camera.load(); });
             }
+            if (!actions.empty()) {
+                frontend.set_actions(mhf::host::game_actions("mhfu"), actions, [rt = &runtime] { return mhf::mhfu::action_state(*rt); });
+            }
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());
@@ -2257,6 +2266,7 @@ int main(int argc, char **argv) {
         (void)fps_counter;
         (void)keyboard; // only the windowed frontend maps the keyboard and the controller
         (void)controller;
+        (void)actions;
         (void)controls_file;
         (void)friends_file;
         (void)friend_actions_file;

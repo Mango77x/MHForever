@@ -26,7 +26,9 @@ constexpr std::pair<std::string_view, SDL_GamepadButton> kButtons[] = {
 
 constexpr Sint16 kTriggerThreshold = 16000;
 
-bool source_for(std::string_view name, PadSource &out) {
+} // namespace
+
+bool pad_source(std::string_view name, PadSource &out) {
     out = {};
     if (name == "left_trigger" || name == "right_trigger") {
         out.trigger = true;
@@ -42,6 +44,8 @@ bool source_for(std::string_view name, PadSource &out) {
     return false;
 }
 
+namespace {
+
 // "left_shoulder+left_trigger" -> two sources; an empty text is a binding with no source. False when a part is unknown.
 bool parse_sources(std::string_view text, PadSources &out) {
     out = {};
@@ -50,7 +54,7 @@ bool parse_sources(std::string_view text, PadSources &out) {
         const std::size_t plus = text.find('+', start);
         const std::string_view part = text.substr(start, plus == std::string_view::npos ? std::string_view::npos : plus - start);
         PadSource source;
-        if (!source_for(part, source)) return false;
+        if (!pad_source(part, source)) return false;
         if (out.count < static_cast<int>(out.list.size())) out.list[static_cast<std::size_t>(out.count++)] = source;
         if (plus == std::string_view::npos) break;
         start = plus + 1;
@@ -89,10 +93,13 @@ std::string name_for_button(SDL_GamepadButton button) {
     return {};
 }
 
+bool pad_pressed(SDL_Gamepad *gamepad, const PadSource &s) {
+    return s.trigger ? SDL_GetGamepadAxis(gamepad, s.axis) > kTriggerThreshold : SDL_GetGamepadButton(gamepad, s.button);
+}
+
 bool pad_pressed(SDL_Gamepad *gamepad, const PadSources &sources) {
     for (int i = 0; i < sources.count; ++i) {
-        const PadSource &s = sources.list[static_cast<std::size_t>(i)];
-        if (s.trigger ? SDL_GetGamepadAxis(gamepad, s.axis) > kTriggerThreshold : SDL_GetGamepadButton(gamepad, s.button)) return true;
+        if (pad_pressed(gamepad, sources.list[static_cast<std::size_t>(i)])) return true;
     }
     return false;
 }

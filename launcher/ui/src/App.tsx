@@ -9,13 +9,13 @@ import { FriendsDrawer, useFriends } from './Friends';
 import { Home } from './Home';
 import { Library } from './Library';
 import { WikiPage } from './Wiki';
-import { GameSettingsPage, SettingsPage } from './SettingsPage';
+import { GameControlsPage, GameSettingsPage, SettingsPage } from './SettingsPage';
 import { clock, gameName, hours } from './format';
 import { setGameOpen, startNavigation } from './gamepad';
 import { clearGameArt } from './gameArtCache';
 import { leave } from './rise';
 
-type Screen = 'home' | 'library' | 'wiki' | 'settings' | 'game';
+type Screen = 'home' | 'library' | 'wiki' | 'settings' | 'game' | 'controls';
 type Verify = { phase: 'reading' | 'hashing' | 'preparing' | 'copying' | 'done' | 'failed'; progress: number; file: string; game?: Game; message?: string };
 
 function verifyLabel(phase: Verify['phase'], progress: number): string {
@@ -30,7 +30,7 @@ function verifyLabel(phase: Verify['phase'], progress: number): string {
 type Launch = { phase: 'checking' | 'starting' | 'running' | 'exited' | 'failed'; startedAt: number; seconds?: number; message?: string };
 
 const spring = { type: 'spring' as const, stiffness: 420, damping: 32 };
-const titles: Record<Screen, string> = { home: 'Home', library: 'Library', wiki: 'Wiki', settings: 'Settings', game: 'Game settings' };
+const titles: Record<Screen, string> = { home: 'Home', library: 'Library', wiki: 'Wiki', settings: 'Settings', game: 'Game settings', controls: 'Controls' };
 
 function Toast({ text }: { text: string | null }) {
   return (
@@ -159,6 +159,7 @@ export default function App() {
       else if (launch?.phase === 'running' && !launchAside) setLaunchAside(true);
       else if (profileOpen) setProfileOpen(false);
       else if (friendsOpen) setFriendsOpen(false);
+      else if (screen === 'controls') setScreen('game');
       else if (screen !== 'home') setScreen('home');
     };
     window.addEventListener('mhf-back', back);
@@ -402,9 +403,11 @@ export default function App() {
                   onLocateExecutable={locateExe}
                   onState={setState}
                   say={say}
+                  onControls={() => go('controls')}
                   onBack={() => go('home')}
                 />
               )}
+              {screen === 'controls' && <GameControlsPage state={state} onChange={setSettings} onBack={() => go('game')} />}
             </motion.div>
           </AnimatePresence>
         </main>

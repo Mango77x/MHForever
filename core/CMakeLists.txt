@@ -1,6 +1,8 @@
 # Core: console-independent code (docs/02-architecture.md §1).
 add_library(mhf_core STATIC
     base/version.cpp
+    host/actions.cpp
+    host/game_actions.cpp
     host/keymap.cpp
     host/padmap.cpp
 )
@@ -62,6 +64,12 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_menu PRIVATE mhf_overlay)
     mhf_target_warnings(test_menu)
     add_test(NAME overlay_menu COMMAND test_menu)
+
+    add_executable(test_actions tests/test_actions.cpp)
+    target_include_directories(test_actions PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_actions PRIVATE mhf_core)
+    mhf_target_warnings(test_actions)
+    add_test(NAME host_actions COMMAND test_actions)
 
     add_executable(test_link_protocol tests/test_link_protocol.cpp)
     target_include_directories(test_link_protocol PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)

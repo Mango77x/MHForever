@@ -4,6 +4,7 @@
 #include "hall_chat.hpp"
 #include "frame_pacing_report.hpp"
 #include "gl_backend.hpp"
+#include "host/actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
@@ -237,6 +238,11 @@ struct Frontend::Impl {
     bool songs_on{true};  // and they are on
     std::vector<Frontend::GameOption> game_options; // add_game_option: the Game tab's options of the game
     std::function<bool()> mouse_look;               // set_mouse_look
+    host::ActionMapper actions;                     // set_actions
+    std::function<host::ActionState()> action_state;
+    host::ActionState acted_state;                  // at the last poll
+    host::ActionState seen_state, settled_state;    // what the game says, and what it has said for a while
+    std::uint64_t seen_since{};
     bool hud_size_changed{}; // the Video tab changed the HUD's size: the controls file keeps it
     bool widescreen_known{}; // widescreen came from the launcher or the Video tab changed it: the controls file keeps it
     bool smaa_known{}; // SMAA came from the launcher or the Video tab changed it: the controls file keeps it
@@ -615,6 +621,13 @@ void Frontend::offer_hall_chat(bool on) {
 }
 
 void Frontend::set_mouse_look(std::function<bool()> wanted) { impl_->mouse_look = std::move(wanted); }
+
+void Frontend::set_actions(std::span<const host::ActionInfo> actions, const std::vector<host::ActionBindings> &bindings,
+                           std::function<host::ActionState()> state) {
+    impl_->actions.set(actions, bindings);
+    impl_->action_state = std::move(state);
+    impl_->host.set_action_inputs(impl_->actions.inputs());
+}
 
 bool Frontend::game_input_blocked() const {
     return impl_->menu_open || impl_->song_placing || impl_->dialog_input || impl_->chat.writing() || impl_->game_hint_input_latched;
@@ -1010,7 +1023,8 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
         const bool writing = impl.chat.writing();
         if (!open && !writing) {
             if (k.kind == K::Escape) impl.menu_requested = true;
-            if (k.kind == K::Chat) open_chat(impl, rt, false);
+            // T writes to the hall unless the player chose another way, or T does something else right now.
+            if (k.kind == K::Chat && !impl.actions.commands("chat") && !impl.actions.uses("KeyT", impl.acted_state)) open_chat(impl, rt, false);
             continue;
         }
         const auto key = [&](DialogKey which) {
@@ -2540,6 +2554,93 @@ ControllerState map_input(const host::GamepadState &g) {
     return s;
 }
 
+// Debugging: MHF_INPUT_SCRIPT="<seconds>:<input>/<held for>;..." holds inputs of the advanced controls by their names
+// ("12.5:KeyE/0.2"; for the wheel, one step), in place of the real ones; "@<file>" holds those the file names now, with
+// "#4000" for buttons of the pad themselves. MHF_ACTION_LOG=1 prints what they do.
+struct ScriptedInput {
+    double at{}, held{};
+    std::string name;
+    bool turned{};
+};
+std::vector<ScriptedInput> scripted_inputs() {
+    std::vector<ScriptedInput> out;
+    const char *text = std::getenv("MHF_INPUT_SCRIPT");
+    std::istringstream in(text != nullptr && text[0] != '@' ? text : "");
+    for (std::string one; std::getline(in, one, ';');) {
+        const std::size_t colon = one.find(':'), slash = one.rfind('/');
+        if (colon == std::string::npos || slash == std::string::npos || slash < colon) continue;
+        out.push_back({std::strtod(one.c_str(), nullptr), std::strtod(one.c_str() + slash + 1, nullptr),
+                       one.substr(colon + 1, slash - colon - 1), false});
+    }
+    return out;
+}
+
+// The advanced controls: what the inputs bound to actions press now. The host leaves those inputs out of its own state.
+host::ActionOutput play_actions(Frontend::Impl &impl, Runtime &rt) {
+    if (impl.actions.empty() || !impl.action_state) return {};
+    static std::vector<ScriptedInput> script = scripted_inputs();
+    static const bool log = std::getenv("MHF_ACTION_LOG") != nullptr;
+    std::vector<int> down = impl.host.take_action_inputs();
+    const std::uint64_t now = rt.now_us();
+    std::uint32_t raw_buttons = 0;
+    static const char *live = std::getenv("MHF_INPUT_SCRIPT");
+    if (live != nullptr && live[0] == '@') {
+        std::ranges::fill(down, 0);
+        std::ifstream in(live + 1);
+        for (std::string name; in >> name;) {
+            if (name[0] == '#') raw_buttons |= static_cast<std::uint32_t>(std::strtoul(name.c_str() + 1, nullptr, 16));
+            for (std::size_t i = 0; i < down.size(); ++i) {
+                if (impl.actions.inputs()[i] == name) down[i] = 1;
+            }
+        }
+    }
+    if (!script.empty()) {
+        const double t = static_cast<double>(now) / 1e6;
+        for (std::size_t i = 0; i < down.size(); ++i) {
+            down[i] = 0;
+            for (ScriptedInput &s : script) {
+                if (s.name != impl.actions.inputs()[i] || t < s.at || t >= s.at + s.held || s.turned) continue;
+                down[i] = 1;
+                s.turned = s.name.starts_with("Wheel");
+            }
+        }
+    }
+    host::ActionOutput out;
+    std::vector<bool> claimed(down.size(), false);
+    // The game changes several values over a frame, and a poll may fall between them: a situation counts once it lasts.
+    constexpr std::uint64_t kSettledUs = 25'000;
+    const host::ActionState seen = impl.action_state();
+    if (seen.now != impl.seen_state.now || seen.weapon != impl.seen_state.weapon) impl.seen_since = now;
+    impl.seen_state = seen;
+    if (now - impl.seen_since >= kSettledUs) impl.settled_state = seen;
+    host::ActionState state = impl.settled_state;
+    if (takes_input(current_dialog(rt).kind)) state.now = host::when::kMenu;
+    impl.acted_state = state;
+    if (impl.menu_open || impl.song_placing || impl.chat.writing()) {
+        impl.actions.release(); // the in-game menu reads the simple bindings
+    } else {
+        out = impl.actions.update(down, state, now);
+        for (std::size_t i = 0; i < claimed.size(); ++i) claimed[i] = impl.actions.claimed(i);
+        for (const host::ActionCommand &command : out.commands) {
+            if (command.name == "chat") open_chat(impl, rt, kTouchKeyboard || command.pad);
+        }
+    }
+    out.buttons |= raw_buttons;
+    impl.host.claim_action_inputs(std::move(claimed));
+    if (log) {
+        static host::ActionState last_state{};
+        static host::ActionOutput last{};
+        if (state.now != last_state.now || state.weapon != last_state.weapon || out.buttons != last.buttons ||
+            out.stick_x != last.stick_x || out.stick_y != last.stick_y) {
+            std::fprintf(stderr, "[actions] %.2f s: situation %u, weapon %d, buttons %04x, stick %d %d\n", static_cast<double>(now) / 1e6,
+                         state.now, state.weapon, out.buttons, out.stick_x, out.stick_y);
+        }
+        last_state = state;
+        last = out;
+    }
+    return out;
+}
+
 } // namespace
 
 void Frontend::attach(Runtime &rt, std::function<void()> extra) {
@@ -2609,6 +2710,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 }
                 impl->live.wide_aspect.store(aspect, std::memory_order_relaxed);
             }
+            const host::ActionOutput acted = play_actions(*impl, *runtime);
             const host::GamepadState pad = impl->host.input();
             if (!pad.east) impl->game_hint_input_latched = false;
             // Mouse look holds the mouse only while the game has the input: a menu, a system dialog or moving the
@@ -2634,6 +2736,10 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 show_songs(*impl, *runtime);
             } else {
                 ControllerState state = map_input(pad);
+                state.buttons |= acted.buttons;
+                state.dpad_buttons |= acted.buttons & (buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight);
+                if (acted.stick_x != 0) state.lx = acted.stick_x < 0 ? 1 : 255;
+                if (acted.stick_y != 0) state.ly = acted.stick_y < 0 ? 1 : 255;
                 if (impl->chat_requested) open_chat(*impl, *runtime, kTouchKeyboard || impl->menu_pad_used);
                 impl->chat_requested = false;
                 if (impl->chat.writing()) { // writing has the input, the game runs on without it

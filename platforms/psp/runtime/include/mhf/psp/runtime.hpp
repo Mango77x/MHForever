@@ -132,6 +132,8 @@ public:
     void add_overlay(const Program &overlay);
     bool activate_overlay(std::int32_t overlay_id);
     [[nodiscard]] const Program *active_overlay_at(std::uint32_t address) const noexcept;
+    // Whether an overlay whose name ends like this is in memory ("_ovl_game_task").
+    [[nodiscard]] bool overlay_active(std::string_view name_end) const noexcept;
 
     // Hooks called by generated code on entry to selected guest functions, and before the instruction of a region
     // map's call patch (registered under the patch's name).
