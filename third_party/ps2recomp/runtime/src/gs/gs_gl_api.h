@@ -6,7 +6,9 @@
 #define GL_GLEXT_PROTOTYPES
 #include <SDL3/SDL_opengl.h>
 
+#include <cstring>
 #include <functional>
+#include <string>
 
 #define PS2_GL_FUNCTIONS(X) \
     X(ActiveTexture) X(AttachShader) X(BindBuffer) X(BindFramebuffer) X(BindSampler) X(BindTexture) \
@@ -20,6 +22,9 @@
     X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform2f) X(Uniform2i) X(Uniform3f) X(Uniform3i) X(Uniform4f) X(Uniform4fv) \
     X(UseProgram) X(VertexAttribPointer) X(Viewport) X(WaitSync)
 
+// Not every OpenGL ES has these: null then, all of them.
+#define PS2_GL_TIMER_FUNCTIONS(X) X(BeginQuery) X(EndQuery) X(GenQueries) X(GetQueryObjectuiv) X(GetQueryObjectui64v)
+
 #if defined(MHF_GLES)
 #define PS2_GL_OWN_FUNCTIONS(X) X(ClearDepthf)
 #else
@@ -31,6 +36,7 @@ namespace ps2_gl
 #define X(name) inline decltype(&::gl##name) name = nullptr;
     PS2_GL_FUNCTIONS(X)
     PS2_GL_OWN_FUNCTIONS(X)
+    PS2_GL_TIMER_FUNCTIONS(X)
 #undef X
 
 #if defined(MHF_GLES)
@@ -47,6 +53,24 @@ namespace ps2_gl
         PS2_GL_FUNCTIONS(X)
         PS2_GL_OWN_FUNCTIONS(X)
 #undef X
-        return all;
+        if (!all)
+            return false;
+#if defined(MHF_GLES)
+        const auto *extensions = reinterpret_cast<const char *>(GetString(GL_EXTENSIONS));
+        const bool timers = extensions && std::strstr(extensions, "GL_EXT_disjoint_timer_query") != nullptr;
+        constexpr const char *kSuffix = "EXT";
+#else
+        constexpr bool timers = true;
+        constexpr const char *kSuffix = "";
+#endif
+        bool found = timers;
+#define X(name)                                                                                                 \
+    name = timers ? reinterpret_cast<decltype(name)>(find((std::string("gl" #name) + kSuffix).c_str())) : nullptr; \
+    found = found && name != nullptr;
+        PS2_GL_TIMER_FUNCTIONS(X)
+#undef X
+        if (!found)
+            BeginQuery = nullptr;
+        return true;
     }
 }
