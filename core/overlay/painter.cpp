@@ -1,5 +1,6 @@
 #include "overlay/painter.hpp"
 
+#include "overlay/launcher_fonts.hpp"
 #include "stb_truetype.h"
 
 #include <algorithm>
@@ -37,6 +38,34 @@ void blend_px(std::uint32_t &d, std::uint32_t r, std::uint32_t g, std::uint32_t 
     d = mix(r, 0) | mix(g, 8) | mix(b, 16) | mix(255u, 24);
 }
 
+// The shapes of a controller's buttons, which the fonts lack: drawn as lines, in ems from the pen and the baseline.
+constexpr bool shape(std::uint32_t cp) { return cp == 0x25B3 || cp == 0x25CB || cp == 0x25A1 || cp == 0x2715; }
+constexpr float kShapeAdvance = 0.88f;
+
+float to_segment(float x, float y, float ax, float ay, float bx, float by) {
+    const float dx = bx - ax, dy = by - ay;
+    const float t = std::clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
+    return std::hypot(x - ax - t * dx, y - ay - t * dy);
+}
+
+// How far (x, y) is from the shape's line.
+float to_shape(std::uint32_t cp, float x, float y) {
+    constexpr float cx = 0.44f, cy = 0.36f, r = 0.33f; // the middle of the capitals
+    x -= cx;
+    y -= cy;
+    switch (cp) {
+    case 0x25CB: return std::fabs(std::hypot(x, y) - r);
+    case 0x25A1: {
+        constexpr float s = 0.29f;
+        return std::fabs(std::max(std::fabs(x), std::fabs(y)) - s);
+    }
+    case 0x25B3:
+        return std::min({to_segment(x, y, 0.0f, 0.36f, -0.37f, -0.28f), to_segment(x, y, 0.0f, 0.36f, 0.37f, -0.28f),
+                         to_segment(x, y, -0.37f, -0.28f, 0.37f, -0.28f)});
+    default: return std::min(to_segment(x, y, -0.28f, -0.28f, 0.28f, 0.28f), to_segment(x, y, -0.28f, 0.28f, 0.28f, -0.28f));
+    }
+}
+
 std::uint32_t byte(float v) { return static_cast<std::uint32_t>(std::clamp(v * 255.0f + 0.5f, 0.0f, 255.0f)); }
 
 } // namespace
@@ -53,6 +82,10 @@ Painter::Painter(const std::filesystem::path &font_directory) : font_(std::make_
         japanese_ = std::make_unique<stbtt_fontinfo>();
         if (stbtt_InitFont(japanese_.get(), japanese_data_.data(), stbtt_GetFontOffsetForIndex(japanese_data_.data(), 0)) == 0)
             japanese_.reset();
+    }
+    for (std::size_t i = 0; i < kFaces; ++i) {
+        faces_[i] = std::make_unique<stbtt_fontinfo>();
+        if (stbtt_InitFont(faces_[i].get(), kLauncherFonts[i].data(), 0) == 0) faces_[i].reset();
     }
 }
 
@@ -85,7 +118,7 @@ void Painter::blend(int x, int y, Color c, float a) {
 
 // Only the corners need the distance function; straight edges and the interior take fast paths.
 void Painter::rrect(float x, float y, float w, float h, float radius, Color top, float alpha, float border,
-                    const Color *bottom) {
+                    const Color *bottom, float dash) {
     const float s = scale_;
     const float X = x * s, Y = y * s, Wd = w * s, Hd = h * s, R = radius * s, B = border * s;
     const int x0 = std::max(0, static_cast<int>(std::floor(X))), x1 = std::min(width_, static_cast<int>(std::ceil(X + Wd)));
@@ -126,13 +159,22 @@ void Painter::rrect(float x, float y, float w, float h, float radius, Color top,
             float cov;
             if (B > 0.0f) cov = std::clamp(0.5f - (std::fabs(d + B * 0.5f) - B * 0.5f), 0.0f, 1.0f);
             else cov = std::clamp(0.5f - d, 0.0f, 1.0f);
+            if (dash > 0.0f && cov > 0.0f) { // along the edge it is on, or around the corner
+                const float along = qx > 0.0f && qy > 0.0f ? std::atan2(qy, qx) * R + dash * s * 0.5f : qx > qy ? fy - Y : fx - X;
+                if (std::fmod(along, dash * s * 2.0f) >= dash * s) continue;
+            }
             if (cov > 0.0f) blend_px(row[pxx], r, g, b, byte(alpha * cov));
         }
     }
 }
 
-Painter::Source Painter::source(std::uint32_t cp, float pixel_size) const {
-    const float scale = stbtt_ScaleForPixelHeight(font_.get(), pixel_size);
+Painter::Source Painter::source(std::uint32_t cp, float pixel_size, int face) const {
+    if (face != kPlain) {
+        if (const stbtt_fontinfo *own = faces_[static_cast<std::size_t>(face)].get()) {
+            if (const int gi = stbtt_FindGlyphIndex(own, static_cast<int>(cp)); gi != 0 || cp == ' ') return {own, gi, stbtt_ScaleForMappingEmToPixels(own, pixel_size)};
+        }
+    }
+    const float scale = face != kPlain ? stbtt_ScaleForMappingEmToPixels(font_.get(), pixel_size) : stbtt_ScaleForPixelHeight(font_.get(), pixel_size);
     if (const int gi = stbtt_FindGlyphIndex(font_.get(), static_cast<int>(cp)); gi != 0 || cp == ' ') return {font_.get(), gi, scale};
     if (japanese_) {
         if (const int gi = stbtt_FindGlyphIndex(japanese_.get(), static_cast<int>(cp)); gi != 0) {
@@ -144,13 +186,27 @@ Painter::Source Painter::source(std::uint32_t cp, float pixel_size) const {
     return {font_.get(), stbtt_FindGlyphIndex(font_.get(), '?'), scale};
 }
 
-const Painter::Glyph &Painter::glyph(std::uint32_t cp, float pixel_size, float subx) {
+const Painter::Glyph &Painter::glyph(std::uint32_t cp, float pixel_size, float subx, int face) {
     const int size_key = static_cast<int>(pixel_size * 4.0f + 0.5f);
     const int sub_key = static_cast<int>(subx * 4.0f) & 3;
-    const auto key = std::make_tuple(cp, size_key, sub_key);
+    const auto key = std::make_tuple(cp, size_key, sub_key, face);
     if (auto it = glyphs_.find(key); it != glyphs_.end()) return it->second;
     Glyph g{};
-    const auto [font, gi, scale] = source(cp, static_cast<float>(size_key) / 4.0f);
+    if (face != kPlain && shape(cp)) {
+        const float em = static_cast<float>(size_key) / 4.0f, line = std::max(0.075f * em, 1.0f);
+        g.w = static_cast<int>(std::ceil(kShapeAdvance * em)) + 2;
+        g.h = static_cast<int>(std::ceil(em)) + 2;
+        g.y0 = -static_cast<int>(std::ceil(0.85f * em));
+        g.bitmap.resize(static_cast<std::size_t>(g.w) * static_cast<std::size_t>(g.h));
+        for (int y = 0; y < g.h; ++y) {
+            for (int x = 0; x < g.w; ++x) {
+                const float d = to_shape(cp, (static_cast<float>(x) + 0.5f - static_cast<float>(sub_key) / 4.0f) / em, -(static_cast<float>(y + g.y0) + 0.5f) / em) * em;
+                g.bitmap[static_cast<std::size_t>(y * g.w + x)] = static_cast<unsigned char>(byte(line * 0.5f + 0.5f - d));
+            }
+        }
+        return glyphs_.emplace(key, std::move(g)).first->second;
+    }
+    const auto [font, gi, scale] = source(cp, static_cast<float>(size_key) / 4.0f, face);
     int x0, y0, x1, y1;
     stbtt_GetGlyphBitmapBoxSubpixel(font, gi, scale, scale, static_cast<float>(sub_key) / 4.0f, 0.0f, &x0, &y0,
                                     &x1, &y1);
@@ -165,31 +221,42 @@ const Painter::Glyph &Painter::glyph(std::uint32_t cp, float pixel_size, float s
     return glyphs_.emplace(key, std::move(g)).first->second;
 }
 
-float Painter::advance(std::uint32_t cp, float pixel_size) const {
+float Painter::advance(std::uint32_t cp, float pixel_size, int face) const {
     if (!font_ok_) return 0.0f; // no font loaded: nothing to measure (stb_truetype would read an empty font)
-    auto &known = advances_[cp];
+    auto &known = advances_[cp | static_cast<std::uint32_t>(face + 1) << 24];
     for (const auto &[size, width] : known) {
         if (size == pixel_size) return width;
     }
     if (known.size() >= 32) known.clear(); // another window size: the old ones are not asked for again
-    const float width = find_advance(cp, pixel_size);
+    const float width = find_advance(cp, pixel_size, face);
     known.emplace_back(pixel_size, width);
     return width;
 }
 
-float Painter::find_advance(std::uint32_t cp, float pixel_size) const {
-    const auto [font, gi, scale] = source(cp, pixel_size);
+float Painter::find_advance(std::uint32_t cp, float pixel_size, int face) const {
+    if (face != kPlain && shape(cp)) return kShapeAdvance * pixel_size;
+    const auto [font, gi, scale] = source(cp, pixel_size, face);
     int adv, lsb;
     stbtt_GetGlyphHMetrics(font, gi, &adv, &lsb);
     return static_cast<float>(adv) * scale;
 }
 
-float Painter::measure(const std::string &text, float size, bool bold, float tracking) const {
+float Painter::width(const std::string &text, float size, int face, float tracking) const {
     float w = 0.0f;
     int glyphs = 0;
-    for (std::size_t i = 0; i < text.size(); ++glyphs) w += advance(next_codepoint(text, i), size * scale_);
-    return w / scale_ + (bold ? 0.4f : 0.0f) + tracking * static_cast<float>(glyphs);
+    for (std::size_t i = 0; i < text.size(); ++glyphs) w += advance(next_codepoint(text, i), size * scale_, face);
+    return w / scale_ + tracking * static_cast<float>(glyphs);
 }
+
+// The em of the plain font at a size, which is its height from ascent to descent.
+constexpr float kPlainEm = 1.0f / 1.117f;
+
+float Painter::measure(const std::string &text, float size, bool bold, float tracking) const {
+    if (launcher_) return width(text, size * kPlainEm, static_cast<int>(bold ? Face::bold : Face::regular), tracking);
+    return width(text, size, kPlain, tracking) + (bold ? 0.4f : 0.0f);
+}
+
+float Painter::measure(const std::string &text, float size, Face face, float tracking) const { return width(text, size, static_cast<int>(face), tracking); }
 
 void Painter::image(float x, float y, float size, const std::uint32_t *source, int source_size, float opacity) {
     const auto fade = byte(opacity);
@@ -243,29 +310,38 @@ void Painter::rect(float x, float y, float w, float h, Color c, float alpha) {
     }
 }
 
+void Painter::draw(float x, float baseline, const std::string &str, float size, Color c, float alpha, int face, float tracking) {
+    const float s = scale_;
+    const float pixel_size = size * s;
+    float pen = x * s;
+    const float base = baseline * s;
+    for (std::size_t i = 0; i < str.size();) {
+        const std::uint32_t cp = next_codepoint(str, i);
+        const float fl = std::floor(pen);
+        const Glyph &g = glyph(cp, pixel_size, pen - fl, face);
+        const int ox = static_cast<int>(fl) + g.x0, oy = static_cast<int>(std::lround(base)) + g.y0;
+        for (int gy = 0; gy < g.h; ++gy)
+            for (int gx = 0; gx < g.w; ++gx) {
+                const unsigned char v = g.bitmap[static_cast<std::size_t>(gy * g.w + gx)];
+                if (v != 0) blend(ox + gx, oy + gy, c, alpha * static_cast<float>(v) * (1.0f / 255.0f));
+            }
+        pen += advance(cp, pixel_size, face) + tracking * s;
+    }
+}
+
 float Painter::text(float x, float baseline, const std::string &str, float size, Color c, float alpha, bool bold,
                     float tracking) {
     if (!font_ok_) return 0.0f;
-    const float s = scale_;
-    const float pixel_size = size * s;
-    const int passes = bold ? 2 : 1;
-    for (int pass = 0; pass < passes; ++pass) {
-        float pen = x * s + static_cast<float>(pass) * 0.4f * s;
-        const float base = baseline * s;
-        for (std::size_t i = 0; i < str.size();) {
-            const std::uint32_t cp = next_codepoint(str, i);
-            const float fl = std::floor(pen);
-            const Glyph &g = glyph(cp, pixel_size, pen - fl);
-            const int ox = static_cast<int>(fl) + g.x0, oy = static_cast<int>(std::lround(base)) + g.y0;
-            for (int gy = 0; gy < g.h; ++gy)
-                for (int gx = 0; gx < g.w; ++gx) {
-                    const unsigned char v = g.bitmap[static_cast<std::size_t>(gy * g.w + gx)];
-                    if (v != 0) blend(ox + gx, oy + gy, c, alpha * static_cast<float>(v) * (1.0f / 255.0f));
-                }
-            pen += advance(cp, pixel_size) + tracking * s;
-        }
-    }
+    if (launcher_) return text(x, baseline, str, size * kPlainEm, c, alpha, bold ? Face::bold : Face::regular, tracking);
+    draw(x, baseline, str, size, c, alpha, kPlain, tracking);
+    if (bold) draw(x + 0.4f, baseline, str, size, c, alpha, kPlain, tracking);
     return measure(str, size, bold, tracking);
+}
+
+float Painter::text(float x, float baseline, const std::string &str, float size, Color c, float alpha, Face face, float tracking) {
+    if (!font_ok_) return 0.0f;
+    draw(x, baseline, str, size, c, alpha, static_cast<int>(face), tracking);
+    return measure(str, size, face, tracking);
 }
 
 std::string Painter::fit(const std::string &str, float size, float max_width) const {

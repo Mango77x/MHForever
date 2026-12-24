@@ -96,6 +96,7 @@ public:
     // The controllers alone, by their own buttons: what a menu of ours reads. In input() the keys count too, as the
     // buttons they stand for in the game, and the menu takes the keyboard by itself.
     [[nodiscard]] GamepadState controllers() const;
+    [[nodiscard]] static bool controller_connected();
 
     // Advanced controls (host/actions.hpp): the inputs to answer for, by name; an unknown one never counts as held.
     void set_action_inputs(const std::vector<std::string> &names);

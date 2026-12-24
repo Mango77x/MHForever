@@ -77,7 +77,7 @@ int main() {
     MHF_CHECK(code_for_scancode(SDL_SCANCODE_UNKNOWN).empty());
     MHF_CHECK(key_label("KeyK") == "K");
     MHF_CHECK(key_label("Digit5") == "5");
-    MHF_CHECK(key_label("ArrowUp") == "Up");
+    MHF_CHECK(key_label("ArrowUp") == "\xE2\x86\x91");
     MHF_CHECK(key_label("ShiftLeft") == "Left Shift");
     MHF_CHECK(key_label("NumpadEnter") == "Num Enter");
     MHF_CHECK(key_label("PageDown") == "Page Down");

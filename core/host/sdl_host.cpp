@@ -213,6 +213,8 @@ std::string SdlHost::clipboard_text() const {
 
 bool SdlHost::set_clipboard_text(const std::string &text) { return SDL_SetClipboardText(text.c_str()); }
 
+bool SdlHost::controller_connected() { return SDL_HasGamepad(); }
+
 void SdlHost::set_capture(bool on, bool wheel) {
     impl_->capture = on;
     impl_->capture_wheel = on && wheel;

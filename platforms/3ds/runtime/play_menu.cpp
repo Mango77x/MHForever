@@ -12,10 +12,6 @@ using Kind = overlay::MenuItem::Kind;
 
 enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution };
 
-// host::kKeyActions under the 3DS's names: by position, east is A, south B, north X, west Y; the stick the Circle Pad.
-constexpr std::string_view kLabels[] = {"B", "A", "Y", "X", "L", "R", "Start", "Select", "D-pad Up", "D-pad Down", "D-pad Left",
-                                        "D-pad Right", "Circle Pad Up", "Circle Pad Down", "Circle Pad Left", "Circle Pad Right"};
-
 // The screens' layouts in the order the launcher shows them (launcher/ui/src/format.ts, screenLayouts).
 constexpr std::array<std::pair<ScreenLayout, const char*>, 5> kLayouts = {{
     {ScreenLayout::TopCorner, "Corner"},
@@ -73,11 +69,7 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     volume.detail = "Music and sound effects together.";
     overlay::MenuTab audio{"Audio", {volume}, "Changes apply immediately."};
     return {audio, video,
-            controls_section(kLabels, "Circle Pad", "The right stick also turns the camera.",
-                             {info("Kick", "F, or click the left stick."),
-                              info("Target camera", "T, or click the right stick."),
-                              info("Mouse", "Left click touches the touch screen; hold the right button to turn the camera."),
-                              info("Menu and pause", "Esc or the guide button opens this menu; P pauses.")})};
+            controls_section()};
 }
 
 void PlayMenu::changed(int id, int value) {

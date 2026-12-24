@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -77,12 +76,12 @@ protected:
     // What "Restore controller defaults" gives.
     [[nodiscard]] virtual PadBindings default_pad() const { return {}; }
 
-    // The Controls section: `labels` are kKeyActions under the console's names, `also` the notes at its end.
-    [[nodiscard]] overlay::MenuTab controls_section(std::span<const std::string_view, 16> labels, const std::string& stick_label,
-                                                    const std::string& stick_detail, std::vector<Item> also) const;
+    // The Controls section, the last of sections().
+    [[nodiscard]] overlay::MenuTab controls_section() const;
+    // The game's options the page is about, under the console's ids; and the ones the layouts change.
+    [[nodiscard]] virtual std::vector<ActionMenu::Camera> camera() const { return {}; }
+    virtual void set_camera(ActionMenu::CameraChoice) {}
     [[nodiscard]] static Item item(Item::Kind kind, int id, std::string label, int value = 0);
-    // A note (shown wrapped, never selected): what `label` names, then `detail`.
-    [[nodiscard]] static Item info(const std::string& label, const std::string& detail);
 
 private:
     void rebuild();
@@ -109,6 +108,7 @@ private:
     bool confirming_quit_ = false;
     bool touch_edit_ = false;
     bool pad_used_ = false;
+    bool pad_connected_ = false;
     int dragging_ = -1;
     int pointer_row_ = -1;
     // The controllers' buttons as last seen, so that a press acts once; held when the menu opens.

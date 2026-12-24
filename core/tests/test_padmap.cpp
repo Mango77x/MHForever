@@ -65,8 +65,8 @@ int main() {
     MHF_CHECK(name_for_button(SDL_GAMEPAD_BUTTON_SOUTH) == "south");
     MHF_CHECK(name_for_button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) == "dpad_left");
     MHF_CHECK(name_for_button(SDL_GAMEPAD_BUTTON_MISC1).empty());
-    MHF_CHECK(pad_label("south") == "A (Cross)");
-    MHF_CHECK(pad_label("left_shoulder+left_trigger") == "LB (L1) + LT (L2)");
+    MHF_CHECK(pad_label("south") == "\xE2\x9C\x95 \xC2\xB7 A");
+    MHF_CHECK(pad_label("left_shoulder+left_trigger") == "L1 \xC2\xB7 LB + L2 \xC2\xB7 LT");
     MHF_CHECK(pad_label("") == "Not set");
 
     return mhf::test::finish("host_padmap");
