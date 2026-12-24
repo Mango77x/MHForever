@@ -29,6 +29,7 @@ public:
     Pica::Vertex* vertex_room(std::size_t count) override;
     void flush(std::uint32_t physical, std::uint32_t size) override;
     void invalidate(std::uint32_t physical, std::uint32_t size) override;
+    void fill(std::uint32_t physical, std::uint32_t size, std::uint32_t value, std::uint32_t width) override;
     bool transfer(const Pica::Transfer& transfer) override;
 
     // Whether the framebuffer at an address is a picture kept here.

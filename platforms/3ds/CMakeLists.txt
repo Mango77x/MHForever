@@ -53,10 +53,13 @@ mhf_target_warnings(mhf_3ds_run)
 
 # Developer tool: the same in a window, with both screens and a controller, the keyboard and the mouse.
 if(MHF_WITH_SDL)
-    add_executable(mhf_3ds_play runtime/play_main.cpp runtime/play_menu.cpp gpu/pica_gl.cpp gpu/texture_pack.cpp)
+    mhf_add_game_program(mhf_3ds_play runtime/play_main.cpp runtime/play_menu.cpp gpu/pica_gl.cpp gpu/shader_builder.cpp gpu/texture_pack.cpp)
     target_include_directories(mhf_3ds_play PRIVATE gpu ${PROJECT_SOURCE_DIR}/games/mh4u)
     target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_game_menu mhf_xxhash mhf_cityhash mhf_stb_image)
     mhf_target_warnings(mhf_3ds_play)
+    if(ANDROID)
+        target_link_libraries(mhf_3ds_play PRIVATE EGL GLESv3) # the thread that compiles shaders has a context of its own
+    endif()
     if(WIN32)
         target_sources(mhf_3ds_play PRIVATE ${MHF_WINDOWS_ICON_RC})
     endif()
@@ -94,4 +97,34 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_ctr_pica PRIVATE mhf_3ds_runtime)
     mhf_target_warnings(test_ctr_pica)
     add_test(NAME ctr_pica COMMAND test_ctr_pica)
+
+    add_executable(test_ctr_shader tests/test_ctr_shader.cpp)
+    target_include_directories(test_ctr_shader PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_ctr_shader PRIVATE mhf_3ds_runtime)
+    mhf_target_warnings(test_ctr_shader)
+    add_test(NAME ctr_shader COMMAND test_ctr_shader)
+
+    add_executable(test_ctr_gl_shaders tests/test_ctr_gl_shaders.cpp)
+    target_include_directories(test_ctr_gl_shaders PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_ctr_gl_shaders)
+    add_test(NAME ctr_gl_shaders COMMAND test_ctr_gl_shaders)
+    find_program(MHF_GLSLANG_VALIDATOR NAMES glslangValidator)
+    if(MHF_GLSLANG_VALIDATOR)
+        add_test(NAME ctr_gl_shaders_glslang
+                 COMMAND ${CMAKE_COMMAND}
+                     -DTEST_GL_SHADERS=$<TARGET_FILE:test_ctr_gl_shaders>
+                     -DGLSLANG=${MHF_GLSLANG_VALIDATOR}
+                     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gl_shaders_glslang_check
+                     -P ${PROJECT_SOURCE_DIR}/platforms/psp/tests/check_gl_shaders_glslang.cmake)
+    endif()
+
+    # The same over the vectors ARM uses, on whatever this is built on.
+    if(NOT MSVC)
+        add_executable(test_ctr_shader_portable tests/test_ctr_shader.cpp gpu/pica_shader.cpp)
+        target_compile_definitions(test_ctr_shader_portable PRIVATE MHF_VECTOR4_PORTABLE)
+        target_include_directories(test_ctr_shader_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+        target_link_libraries(test_ctr_shader_portable PRIVATE mhf_3ds_runtime)
+        mhf_target_warnings(test_ctr_shader_portable)
+        add_test(NAME ctr_shader_portable COMMAND test_ctr_shader_portable)
+    endif()
 endif()

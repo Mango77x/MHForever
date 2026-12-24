@@ -10,6 +10,7 @@
 #include "guest_memory.hpp"
 #include "host/cores.hpp"
 #include "pica_gl_shaders.hpp"
+#include "shader_builder.hpp"
 #include "work_thread.hpp"
 
 #include <SDL3/SDL.h>
@@ -52,7 +53,7 @@ namespace {
 #define MHF_GL_FUNCTIONS(X)                                                                                                 \
     X(ActiveTexture) X(AttachShader) X(BindBuffer) X(BindBufferRange) X(BindFramebuffer) X(BindSampler) X(BindTexture)      \
     X(BindVertexArray) X(BlendColor) X(BlendEquationSeparate) X(BlendFuncSeparate) X(BlitFramebuffer) X(BufferData)         \
-    X(BufferSubData) X(CheckFramebufferStatus) X(Clear) X(ClearColor) X(ColorMask) X(CompileShader) X(CreateProgram)        \
+    X(BufferSubData) X(CheckFramebufferStatus) X(Clear) X(ClearColor) X(ClearStencil) X(ColorMask) X(CompileShader) X(CreateProgram)        \
     X(CreateShader) X(CullFace) X(DeleteFramebuffers) X(DeleteProgram) X(DeleteShader) X(DeleteTextures) X(DepthFunc)       \
     X(DepthMask) X(Disable) X(DrawArrays) X(DrawElements) X(Enable) X(EnableVertexAttribArray)                    \
     X(FramebufferTexture2D) X(FrontFace) X(GenBuffers) X(GenFramebuffers) X(GenSamplers) X(GenTextures) X(GenVertexArrays)  \
@@ -61,7 +62,7 @@ namespace {
     X(SamplerParameterf) X(SamplerParameterfv) X(SamplerParameteri) X(ShaderSource) X(StencilFunc) X(StencilMask)           \
     X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D) X(Uniform1f) X(Uniform1i) X(Uniform4f) X(UniformBlockBinding)           \
     X(UseProgram) X(VertexAttribPointer) X(Viewport) X(GenQueries) X(BeginQuery) X(EndQuery)                              \
-    X(GenerateMipmap) X(CompressedTexImage2D) X(MapBufferRange) X(FenceSync)            \
+    X(GenerateMipmap) X(CompressedTexImage2D) X(MapBufferRange) X(UnmapBuffer) X(FenceSync)            \
     X(ClientWaitSync) X(DeleteSync)
 
 // What only the desktop's OpenGL has.
@@ -114,7 +115,7 @@ struct Deferred {
     std::vector<GLuint> framebuffer_names;
 
 #define MHF_GL_VALUE_CALLS(X)                                                                                               \
-    X(BindBuffer) X(BindBufferRange) X(BindFramebuffer) X(BlitFramebuffer) X(Clear) X(ClearDepth)                            \
+    X(BindBuffer) X(BindBufferRange) X(BindFramebuffer) X(BlitFramebuffer) X(Clear) X(ClearColor) X(ClearDepth) X(ClearStencil)                            \
     X(FramebufferTexture2D) X(TexParameteri) X(Uniform1f) X(UseProgram) X(QueryCounter) X(GenerateMipmap)
 #define X(name)                                                                                                             \
     template <class... A>                                                                                                   \
@@ -432,6 +433,10 @@ struct PicaGl::Impl {
         std::uint64_t written{};
         bool ahead{};
         bool behind{true};
+        // With `behind`: memory holds this one pixel everywhere (as decode_color and decode_depth give it), so the surface
+        // is cleared to it where it is next drawn to, instead of read from there.
+        bool filled{};
+        std::uint32_t fill_pixel{};
         // Drawn to as a shadow map (the fragment stage's shadow mode): the depth each pixel holds, in a depth texture
         // beside the color one, and whether it still has to be cleared since memory gave the surface again. The
         // hardware keeps it in the pixel's red, green and blue (the intensity in alpha): ordinary draws over it, the
@@ -600,7 +605,14 @@ struct PicaGl::Impl {
             if (threads == nullptr) threads = reinterpret_cast<Threads>(SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsARB"));
             if (threads != nullptr) threads(0xFFFFFFFFu); // as many as the driver likes
         }
-        std::printf("OpenGL: shader variants compiled %s\n", parallel_compile ? "in the background" : "on the drawing thread");
+        const char* where = parallel_compile ? "in the background" : "on the drawing thread";
+#if defined(__ANDROID__)
+        if (!parallel_compile && !wait_for_shaders) {
+            builder = ShaderBuilder::start(vertex_shader);
+            if (builder != nullptr) where = "on a thread of their own";
+        }
+#endif
+        std::printf("OpenGL: shader variants compiled %s\n", where);
         present_program = link(gl_shaders::kPresentVertex, gl_shaders::kPresentFragment);
         overlay_program = link(gl_shaders::kPresentVertex, gl_shaders::kOverlayFragment);
         overlay_rect_location = gl.GetUniformLocation(overlay_program, "u_rect");
@@ -692,6 +704,9 @@ struct PicaGl::Impl {
         SDL_RemoveEventWatch(&Impl::watch_app, this);
 #endif
         work->run_now([this] {
+#if defined(__ANDROID__)
+            builder.reset();
+#endif
             if (context != nullptr) {
                 SDL_GL_DestroyContext(context);
             }
@@ -890,6 +905,12 @@ struct PicaGl::Impl {
             programs.resize(static_cast<std::size_t>(id) + 1);
         }
         Variant& v = programs[static_cast<std::size_t>(id)];
+#if defined(__ANDROID__)
+        if (builder != nullptr) {
+            builder->add(id, source);
+            return;
+        }
+#endif
         const GLuint fragment = gl.CreateShader(GL_FRAGMENT_SHADER);
         gl.ShaderSource(fragment, 1, &source, nullptr);
         gl.CompileShader(fragment);
@@ -907,6 +928,26 @@ struct PicaGl::Impl {
             return {program, flip_location};
         }
         Variant& v = programs[static_cast<std::size_t>(id)];
+#if defined(__ANDROID__)
+        if (builder != nullptr) {
+            if (v.state == 0 && builder->ready()) {
+                for (const ShaderBuilder::Built& b : builder->take()) {
+                    Variant& made = programs[static_cast<std::size_t>(b.id)];
+                    if (b.program == 0) {
+                        std::fprintf(stderr, "shader variant failed, the general shader draws it: %s\n", b.log.c_str());
+                        made.state = 2;
+                        continue;
+                    }
+                    made.program = b.program;
+                    made.flip = prepare_program(b.program);
+                    bound_program = b.program;
+                    made.state = 1;
+                }
+            }
+            if (v.state == 1) return {v.program, v.flip};
+            return {program, flip_location};
+        }
+#endif
         if (v.state == 0) {
             GLint done = 1;
             if (parallel_compile && !wait_for_shaders) {
@@ -1095,6 +1136,7 @@ struct PicaGl::Impl {
     // Memory changed under a surface: its pixels come from there again.
     void load(Surface& s) {
         s.behind = false;
+        s.filled = false;
         s.shadow_stale = true; // the title cleared it (a memory fill): no shadow in it yet
         const std::uint8_t* data = memory.span(to_virtual(s.address), s.bytes);
         if (data == nullptr) {
@@ -1299,6 +1341,7 @@ struct PicaGl::Impl {
                 }
                 s.ahead = false;
                 s.behind = true;
+                s.filled = false;
             }
         }
         for (auto it = shown.begin(); it != shown.end();) {
@@ -1309,6 +1352,50 @@ struct PicaGl::Impl {
                 ++it;
             }
         }
+    }
+
+    void fill(std::uint32_t address, std::uint32_t size, std::uint32_t value, std::uint32_t width) {
+        invalidate(address, size);
+        for (auto& [key, s] : surfaces) {
+            if (s.address < address || s.address + s.bytes > address + size) continue;
+            // One tile of the pattern says whether every pixel comes out the same, and how.
+            const std::uint32_t bytes = s.bytes / (s.width * s.height) * 64;
+            std::array<std::uint8_t, 256> tile{};
+            for (std::uint32_t i = 0; i < bytes && i < tile.size(); ++i) tile[i] = static_cast<std::uint8_t>(value >> (8 * ((s.address - address + i) % width)));
+            std::array<std::uint32_t, 64> pixels{};
+            if (s.depth) {
+                Pica::decode_depth(tile.data(), s.format, 8, 8, pixels.data());
+            } else {
+                Pica::decode_color(tile.data(), s.format, 8, 8, reinterpret_cast<std::uint8_t*>(pixels.data()));
+            }
+            s.fill_pixel = pixels[0];
+            s.filled = std::all_of(pixels.begin(), pixels.end(), [&](std::uint32_t p) { return p == pixels[0]; });
+        }
+    }
+
+    // Clears what the framebuffer bound now draws to as memory was filled (Surface::filled). At the start of a pass a phone's
+    // graphics card then has nothing to read back.
+    void clear_filled(Surface& color, Surface* depth) {
+        GLbitfield what = 0;
+        gx.Disable(GL_SCISSOR_TEST);
+        if (color.filled) {
+            const std::uint32_t p = color.fill_pixel;
+            const auto part = [&](int shift) { return static_cast<float>(p >> shift & 0xFF) / 255.0f; };
+            gx.ColorMask(true, true, true, true);
+            gx.ClearColor(part(0), part(8), part(16), part(24));
+            what |= GL_COLOR_BUFFER_BIT;
+            color.behind = color.filled = false;
+            color.shadow_stale = true;
+        }
+        if (depth != nullptr && depth->filled) {
+            gx.DepthMask(GL_TRUE);
+            gx.StencilMask(0xFF);
+            gx.ClearDepth(static_cast<double>(depth->fill_pixel >> 8) / 16777215.0);
+            gx.ClearStencil(static_cast<GLint>(depth->fill_pixel & 0xFF));
+            what |= GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT;
+            depth->behind = depth->filled = false;
+        }
+        gx.Clear(what);
     }
 
     // The row a table's contents are in, written the first time they come.
@@ -1693,7 +1780,8 @@ struct PicaGl::Impl {
     // waited for before they come back, so nothing the card may still read is written over, and a write never straddles
     // two quarters. Writing with BufferSubData into a buffer the card is reading made the driver stage and order every
     // write: a village frame of some 700 draws ran at 55 fps for that alone, 90 without the vertices' writes.
-    // Without it (or with MHF_GL_NO_STORAGE), BufferSubData and orphaning when a buffer is full.
+    // Without it (or with MHF_GL_NO_STORAGE), each write maps its own stretch without waiting for the card, which reads
+    // others, and a full buffer is orphaned.
     struct Ring {
         GLuint buffer{};
         std::size_t size{};
@@ -1776,6 +1864,17 @@ struct PicaGl::Impl {
         return at;
     }
 
+    // A write into a buffer that is not mapped for good, where nothing was written since it was last orphaned.
+    void put_unmapped(GLenum target, std::size_t at, const void* data, std::size_t length) {
+        void* room = gl.MapBufferRange(target, static_cast<GLintptr>(at), static_cast<GLsizeiptr>(length),
+                                       GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+        if (room != nullptr) {
+            std::memcpy(room, data, length);
+            if (gl.UnmapBuffer(target) == GL_TRUE) return;
+        }
+        gl.BufferSubData(target, static_cast<GLintptr>(at), static_cast<GLsizeiptr>(length), data);
+    }
+
     // On the context's thread: a draw's values, triangles and vertices into the rings, and the draw.
     void draw_now(const DrawPacket& p) {
         const auto [use, flip_at] = program_for(p.variant);
@@ -1799,7 +1898,7 @@ struct PicaGl::Impl {
                 uniform_at = 0;
             }
             gl.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer);
-            gl.BufferSubData(GL_UNIFORM_BUFFER, static_cast<GLintptr>(uniform_at), sizeof p.block, &p.block);
+            put_unmapped(GL_UNIFORM_BUFFER, uniform_at, &p.block, sizeof p.block);
             uniform_offset = uniform_at;
             uniform_at += uniform_stride;
         }
@@ -1897,10 +1996,10 @@ struct PicaGl::Impl {
                 gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, kIndexRing, nullptr, GL_STREAM_DRAW);
                 index_at = 0;
             }
-            gl.BufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(vertex_at), static_cast<GLsizeiptr>(vertex_bytes), vertices);
+            put_unmapped(GL_ARRAY_BUFFER, vertex_at, vertices, vertex_bytes);
             give_back(p);
             place_indices(vertex_at);
-            gl.BufferSubData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLintptr>(index_at), static_cast<GLsizeiptr>(index_bytes), indices.data());
+            put_unmapped(GL_ELEMENT_ARRAY_BUFFER, index_at, indices.data(), index_bytes);
             vertex_offset = vertex_at;
             index_offset = index_at;
             vertex_at += (vertex_bytes + sizeof(Pica::Vertex) - 1) / sizeof(Pica::Vertex) * sizeof(Pica::Vertex);
@@ -1958,10 +2057,10 @@ struct PicaGl::Impl {
         if (!shadow_pass && (depth_test || depth_writes || stencil)) {
             depth = &surface((regs[kDepthAddress] & 0x0FFFFFFF) << 3, buffer_width, buffer_height, depth_format, true);
         }
-        if (color.behind) {
+        if (color.behind && !color.filled) {
             load(color);
         }
-        if (depth != nullptr && depth->behind) {
+        if (depth != nullptr && depth->behind && !depth->filled) {
             load(*depth);
         }
 
@@ -2026,6 +2125,7 @@ struct PicaGl::Impl {
             bound_key = key;
             ++stats.framebuffer_switches;
         }
+        if (color.filled || (depth != nullptr && depth->filled)) clear_filled(color, depth);
         const int y0 = flip ? static_cast<int>(buffer_height) - static_cast<int>(std::lround(vy + vh)) : static_cast<int>(std::lround(vy));
         gx.Viewport(static_cast<GLint>(std::lround(vx)) * scale, y0 * scale, static_cast<GLsizei>(std::lround(vw)) * scale, static_cast<GLsizei>(std::lround(vh)) * scale);
         // What happens around the shader.
@@ -2501,6 +2601,9 @@ struct PicaGl::Impl {
     GLuint vertex_shader{};                          // every variant's
     bool buffer_storage{};
     bool parallel_compile{};
+#if defined(__ANDROID__)
+    std::unique_ptr<ShaderBuilder> builder; // for the drivers without it
+#endif
     bool wait_for_shaders = std::getenv("MHF_SHADERS_WAIT") != nullptr;
     GLuint bound_program{};                          // the context's thread's: the program bound last
     VariantKey last_key{};
@@ -2554,6 +2657,7 @@ Pica::Vertex* PicaGl::vertex_room(std::size_t count) { return impl_->vertex_room
 
 void PicaGl::flush(std::uint32_t physical, std::uint32_t size) { impl_->flush(physical, size); }
 
+void PicaGl::fill(std::uint32_t physical, std::uint32_t size, std::uint32_t value, std::uint32_t width) { impl_->fill(physical, size, value, width); }
 void PicaGl::invalidate(std::uint32_t physical, std::uint32_t size) { impl_->invalidate(physical, size); }
 
 bool PicaGl::transfer(const Pica::Transfer& transfer) { return impl_->transfer(transfer); }
