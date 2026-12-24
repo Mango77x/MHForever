@@ -14,18 +14,9 @@ namespace mhf::host {
 
 void ActionPlayer::set(SdlHost &host, std::span<const ActionInfo> actions, const std::vector<ActionBindings> &bindings,
                        std::function<ActionState()> state) {
-    mapper_.set(actions, bindings);
+    actions_ = actions;
     read_ = std::move(state);
-    host.set_action_inputs(mapper_.inputs());
-    touch_.clear();
-    std::vector<std::string> names;
-    for (std::size_t i = 0; i < mapper_.inputs().size(); ++i) {
-        const std::string &input = mapper_.inputs()[i];
-        if (!input.starts_with(TouchButtons::kPrefix)) continue;
-        touch_.push_back(i);
-        names.push_back(input.substr(TouchButtons::kPrefix.size()));
-    }
-    TouchButtons::shared().set(std::move(names));
+    bind(host, bindings);
 
     log_ = std::getenv("MHF_ACTION_LOG") != nullptr;
     const char *text = std::getenv("MHF_INPUT_SCRIPT");
@@ -42,14 +33,29 @@ void ActionPlayer::set(SdlHost &host, std::span<const ActionInfo> actions, const
     }
 }
 
-void ActionPlayer::read_script(std::vector<int> &down, std::uint32_t &buttons, std::uint64_t now_us) {
+void ActionPlayer::bind(SdlHost &host, const std::vector<ActionBindings> &bindings) {
+    mapper_.set(actions_, bindings);
+    host.set_action_inputs(mapper_.inputs());
+    touch_.clear();
+    std::vector<std::string> names;
+    for (std::size_t i = 0; i < mapper_.inputs().size(); ++i) {
+        const std::string &input = mapper_.inputs()[i];
+        if (!input.starts_with(TouchButtons::kPrefix)) continue;
+        touch_.push_back(i);
+        names.push_back(input.substr(TouchButtons::kPrefix.size()));
+    }
+    TouchButtons::shared().set(std::move(names));
+}
+
+void ActionPlayer::read_script(std::vector<int> &down, ActionOutput &pad, std::uint64_t now_us) {
     if (script_file_.empty() && script_.empty()) return;
     std::ranges::fill(down, 0);
     const std::vector<std::string> &inputs = mapper_.inputs();
     if (!script_file_.empty()) {
         std::ifstream in(script_file_);
         for (std::string name; in >> name;) {
-            if (name[0] == '#') buttons |= static_cast<std::uint32_t>(std::strtoul(name.c_str() + 1, nullptr, 16));
+            if (name[0] == '#') pad.buttons |= static_cast<std::uint32_t>(std::strtoul(name.c_str() + 1, nullptr, 16));
+            if (name[0] == '~') std::sscanf(name.c_str() + 1, "%f,%f", &pad.right_x, &pad.right_y);
             for (std::size_t i = 0; i < down.size(); ++i) {
                 if (inputs[i] == name) down[i] = 1;
             }
@@ -80,8 +86,8 @@ ActionOutput ActionPlayer::update(SdlHost &host, std::uint64_t now, bool screen,
     if (mapper_.empty() || !read_) return {};
     std::vector<int> down = host.take_action_inputs();
     for (const std::size_t i : touch_) down[i] = TouchButtons::shared().take(std::string_view(mapper_.inputs()[i]).substr(TouchButtons::kPrefix.size()));
-    std::uint32_t script_buttons = 0;
-    read_script(down, script_buttons, now);
+    ActionOutput script;
+    read_script(down, script, now);
 
     // The game changes several values over a frame, and a poll may fall between them: a situation counts once it lasts.
     constexpr std::uint64_t kSettledUs = 25'000;
@@ -101,7 +107,9 @@ ActionOutput ActionPlayer::update(SdlHost &host, std::uint64_t now, bool screen,
         out = mapper_.update(down, acted_, now);
         for (std::size_t i = 0; i < claimed.size(); ++i) claimed[i] = mapper_.claimed(i);
     }
-    out.buttons |= script_buttons;
+    out.buttons |= script.buttons;
+    out.right_x = script.right_x;
+    out.right_y = script.right_y;
     host.claim_action_inputs(std::move(claimed));
 
     if (log_ && (acted_ != logged_ || out.buttons != logged_buttons_ || out.stick_x != logged_x_ || out.stick_y != logged_y_)) {

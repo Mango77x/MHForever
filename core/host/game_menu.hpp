@@ -6,6 +6,7 @@
 // console's own menu says what its other sections hold and what changes with them (platforms/3ds/runtime/play_menu.hpp,
 // platforms/ps2/play_menu.hpp).
 
+#include "host/action_menu.hpp"
 #include "host/sdl_host.hpp"
 #include "overlay/menu.hpp"
 
@@ -36,6 +37,13 @@ public:
     [[nodiscard]] const PadBindings& pad() const { return pad_bindings_; }
     // Whether the player changed a binding in the Controls section since the game started.
     [[nodiscard]] bool bindings_changed() const { return bindings_changed_; }
+    // The advanced controls the Controls section shows too: the game's id in the launcher, and what the player has bound.
+    // With a change, take_action_change() is true once and actions() has the bindings.
+    void set_actions(std::string_view game, std::vector<ActionBindings> map) { actions_.set(game, std::move(map)); }
+    // Before the menu opens: what the hunter is doing, for it to show that first.
+    void look_at(const ActionState& state) { actions_.open(state); }
+    [[nodiscard]] bool take_action_change() { return actions_.take_change(); }
+    [[nodiscard]] const ActionMenu& actions() const { return actions_; }
     // Android: whether the player chose "Edit touch controls", which closes the menu, since the last call.
     [[nodiscard]] bool take_touch_edit() { return std::exchange(touch_edit_, false); }
 
@@ -86,6 +94,7 @@ private:
     std::string game_;
     KeyBindings keys_;
     PadBindings pad_bindings_;
+    ActionMenu actions_;
     overlay::Menu menu_;
     std::unique_ptr<overlay::MenuRenderer> renderer_;
     overlay::MenuLayout layout_;

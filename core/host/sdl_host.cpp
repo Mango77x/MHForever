@@ -31,7 +31,7 @@ struct SdlHost::Impl {
     bool initialized{};
     KeyScancodes bindings = resolve_keymap(KeyBindings{});
     PadMapping pad = resolve_padmap(PadBindings{});
-    bool capture = false;
+    bool capture = false, capture_wheel = false;
     std::vector<CapturedInput> captured;
     bool trigger_down[2] = {false, false}; // left, right: a trigger counts as pressed once, past this much of its travel
     bool relative_mouse = false;
@@ -41,6 +41,7 @@ struct SdlHost::Impl {
         bool on_pad{};
         int wheel{}; // 1 up, -1 down
     };
+    static ActionInput action_input(const std::string &name);
     std::vector<ActionInput> action_inputs;
     std::vector<bool> claimed; // by action input
     int wheel_up = 0, wheel_down = 0; // steps since the last take_action_inputs()
@@ -212,8 +213,9 @@ std::string SdlHost::clipboard_text() const {
 
 bool SdlHost::set_clipboard_text(const std::string &text) { return SDL_SetClipboardText(text.c_str()); }
 
-void SdlHost::set_capture(bool on) {
+void SdlHost::set_capture(bool on, bool wheel) {
     impl_->capture = on;
+    impl_->capture_wheel = on && wheel;
     impl_->captured.clear();
 }
 
@@ -317,6 +319,7 @@ bool SdlHost::poll() {
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL:
+            if (impl_->capture_wheel && e.wheel.y != 0.0f) impl_->captured.push_back({false, e.wheel.y > 0.0f ? "WheelUp" : "WheelDown"});
             if (e.wheel.y != 0.0f && !impl_->action_inputs.empty()) ++(e.wheel.y > 0.0f ? impl_->wheel_up : impl_->wheel_down);
             if (e.wheel.y != 0.0f) push_mouse(MouseEvent::Kind::Wheel, e.wheel.mouse_x, e.wheel.mouse_y, e.wheel.y > 0.0f ? 1 : -1);
             break;
@@ -460,17 +463,25 @@ bool SdlHost::key_held(int scancode) const {
     return SDL_GetKeyboardState(nullptr)[code];
 }
 
+SdlHost::Impl::ActionInput SdlHost::Impl::action_input(const std::string &name) {
+    ActionInput in;
+    if (name == "WheelUp" || name == "WheelDown") in.wheel = name == "WheelUp" ? 1 : -1;
+    else if (name.starts_with("pad.")) in.on_pad = pad_source(std::string_view(name).substr(4), in.pad);
+    else in.key = scancode_for_code(name);
+    return in;
+}
+
 void SdlHost::set_action_inputs(const std::vector<std::string> &names) {
     impl_->action_inputs.clear();
     impl_->claimed.assign(names.size(), false);
     impl_->wheel_up = impl_->wheel_down = 0;
-    for (const std::string &name : names) {
-        Impl::ActionInput in;
-        if (name == "WheelUp" || name == "WheelDown") in.wheel = name == "WheelUp" ? 1 : -1;
-        else if (name.starts_with("pad.")) in.on_pad = pad_source(std::string_view(name).substr(4), in.pad);
-        else in.key = scancode_for_code(name);
-        impl_->action_inputs.push_back(in);
-    }
+    for (const std::string &name : names) impl_->action_inputs.push_back(Impl::action_input(name));
+}
+
+bool SdlHost::holds(const std::string &name) const {
+    const Impl::ActionInput in = Impl::action_input(name);
+    if (in.on_pad) return std::ranges::any_of(impl_->gamepads, [&](SDL_Gamepad *g) { return pad_pressed(g, in.pad); });
+    return in.key != SDL_SCANCODE_UNKNOWN && key_held(in.key);
 }
 
 std::vector<int> SdlHost::take_action_inputs() {

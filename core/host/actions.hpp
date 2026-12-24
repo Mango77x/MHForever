@@ -88,6 +88,7 @@ struct ActionCommand {
 struct ActionOutput {
     std::uint32_t buttons{};
     int stick_x{}, stick_y{};
+    float right_x{}, right_y{}; // the right stick, by a debugging script only (action_player.hpp)
     std::vector<ActionCommand> commands; // those that begin now
 };
 

@@ -666,7 +666,8 @@ int main(int argc, char** argv) {
         double mouse_last_y = 0;
         bool quit = false;
         mhf::host::ActionPlayer action_player;
-        if (is_mh4u && !actions.empty()) {
+        if (is_mh4u) {
+            menu.set_actions("mh4u", actions);
             action_player.set(host, mhf::host::game_actions("mh4u"), actions,
                               [&] { return mhf::mh4u::action_state(process.memory(), *mh4u_at, quest); });
         }
@@ -713,6 +714,7 @@ int main(int argc, char** argv) {
                     }
                     menu_changed_screens = true;
                 }
+                if (menu.take_action_change()) action_player.bind(host, menu.actions().map());
                 if (outcome == mhf::ctr::PlayMenu::Outcome::Quit) quit = true;
                 if (outcome != mhf::ctr::PlayMenu::Outcome::Open) {
                     gl->set_overlay({}, 0, 0, 0, 0, 0, 0, 0);
@@ -733,6 +735,7 @@ int main(int argc, char** argv) {
                     menu_settings.sharp = sharp;
                     menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
+                    menu.look_at(action_player.look());
                     menu.open(menu_settings);
                     if (mouse_looking) {
                         mouse_looking = false;
@@ -1036,7 +1039,7 @@ int main(int argc, char** argv) {
             }
         }
         // What the in-game menu changed, for the launcher to keep (it reads the file when the game ends).
-        if ((menu_changed_screens || menu_changed_volume || menu.bindings_changed() || hint_shown_now) && !controls_file.empty()) {
+        if ((menu_changed_screens || menu_changed_volume || menu.bindings_changed() || menu.actions().changed() || hint_shown_now) && !controls_file.empty()) {
             std::ofstream out(controls_file, std::ios::binary | std::ios::trunc);
             if (hint_shown_now) out << "option.controlsHintSeen=true\n";
             if (menu_changed_volume) out << "volume=" << volume << "\n";
@@ -1047,6 +1050,7 @@ int main(int argc, char** argv) {
                 out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
                 out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }
+            if (menu.actions().changed()) out << "actions=" << mhf::host::format_action_map(menu.actions().map()) << "\n";
             if (menu.bindings_changed()) {
                 out << "keymap=" << mhf::host::format_keymap(menu.keys()) << "\n";
                 out << "padmap=" << mhf::host::format_padmap(menu.pad()) << "\n";

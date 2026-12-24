@@ -19,7 +19,6 @@
 #include "param_sfo.hpp"
 
 #include "host/actions.hpp"
-#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -351,9 +350,8 @@ int main(int argc, char **argv) {
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             }
-            if (!actions.empty()) {
-                frontend.set_actions(mhf::host::game_actions("mhf1"), actions, [rt = &runtime] { return mhf::shared::hunter_state(*rt, kHunterLayout); });
-            }
+            mhf::shared::add_camera_options(frontend, false);
+            frontend.set_actions("mhf1", actions, [rt = &runtime] { return mhf::shared::hunter_state(*rt, kHunterLayout); });
             frontend.attach(runtime, extra);
         } else if (window) {
             std::fprintf(stderr, "error: the game window could not be opened (see the messages above)\n");

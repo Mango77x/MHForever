@@ -1610,6 +1610,12 @@ int main(int argc, char **argv) {
         l.import_game_controls();
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
         CHECK(l.state()["settings"]["damageStyle"].as_number() == 1);
+        // The advanced controls changed in the game's own menu: kept, and an action of another game is not.
+        std::ofstream(l.controls_file()) << "actions=camera.left=KeyJ,village.talk=KeyK|KeyL@hold,no.such.action=KeyM\n";
+        l.import_game_controls();
+        CHECK(l.state()["settings"]["actions"]["camera.left"].as_string() == "KeyJ");
+        CHECK(l.state()["settings"]["actions"]["village.talk"].as_string() == "KeyK|KeyL@hold");
+        CHECK(l.state()["settings"]["actions"].as_object().size() == 2);
         for (bool enabled : {false, true, false}) {
             Json gathering;
             gathering["gatheringAssistance"] = enabled;

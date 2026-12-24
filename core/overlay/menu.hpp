@@ -65,6 +65,7 @@ struct MenuView {
     int key = 0;          // the focused key of an open on-screen keyboard
     float scroll = 0;     // how far the section's rows are scrolled (logical units; the renderer keeps it in range)
     bool follow = true;   // keys moved the selection: the rows scroll to keep it in view (the wheel and the mouse do not)
+    int next_row = 0;     // the row (its id) to select when the selected one has gone, 0 the first
     bool tabs_focused = false; // the focus is in the sidebar (Up/Down change the section)
     bool pointer = true;  // the mouse was used last: no focus ring, no key hints
     std::string title, subtitle;          // the sidebar's heading (the program, the game)

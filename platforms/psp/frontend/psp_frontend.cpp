@@ -5,7 +5,9 @@
 #include "frame_pacing_report.hpp"
 #include "gl_backend.hpp"
 #include "host/action_player.hpp"
+#include "host/action_menu.hpp"
 #include "host/actions.hpp"
+#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
@@ -240,6 +242,7 @@ struct Frontend::Impl {
     std::vector<Frontend::GameOption> game_options; // add_game_option: the Game tab's options of the game
     std::function<bool()> mouse_look;               // set_mouse_look
     host::ActionPlayer actions;                     // set_actions
+    host::ActionMenu action_menu;                   // and their rows in the Controls tab
     bool hud_size_changed{}; // the Video tab changed the HUD's size: the controls file keeps it
     bool widescreen_known{}; // widescreen came from the launcher or the Video tab changed it: the controls file keeps it
     bool smaa_known{}; // SMAA came from the launcher or the Video tab changed it: the controls file keeps it
@@ -559,13 +562,13 @@ void Frontend::set_texture_pack(const std::string &folder, const std::string &ga
     impl_->live.texture_pack_anisotropy = std::clamp(anisotropy, 1, 16);
 }
 
-void Frontend::set_shadow_textures(std::vector<std::uint64_t> air, std::vector<std::uint64_t> solid, std::vector<std::uint64_t> cave) {
-    impl_->live.shadow_air_textures = std::move(air);
-    impl_->live.shadow_solid_textures = std::move(solid);
 void Frontend::set_world_scale(float centimetres) {
     impl_->live.world_scale = centimetres;
 }
 
+void Frontend::set_shadow_textures(std::vector<std::uint64_t> air, std::vector<std::uint64_t> solid, std::vector<std::uint64_t> cave) {
+    impl_->live.shadow_air_textures = std::move(air);
+    impl_->live.shadow_solid_textures = std::move(solid);
     impl_->live.shadow_cave_textures = std::move(cave);
 }
 
@@ -623,9 +626,10 @@ void Frontend::offer_hall_chat(bool on) {
 
 void Frontend::set_mouse_look(std::function<bool()> wanted) { impl_->mouse_look = std::move(wanted); }
 
-void Frontend::set_actions(std::span<const host::ActionInfo> actions, const std::vector<host::ActionBindings> &bindings,
+void Frontend::set_actions(std::string_view game, const std::vector<host::ActionBindings> &bindings,
                            std::function<host::ActionState()> state) {
-    impl_->actions.set(impl_->host, actions, bindings, std::move(state));
+    impl_->actions.set(impl_->host, host::game_actions(game), bindings, std::move(state));
+    impl_->action_menu.set(game, bindings);
 }
 
 bool Frontend::game_input_blocked() const {
@@ -1209,7 +1213,9 @@ void menu_heading(overlay::MenuView &v, const Frontend::Impl &impl) {
     v.title = "MHForever";
     const std::size_t dash = impl.title.find(" - ");
     v.subtitle = dash == std::string::npos ? std::string() : impl.title.substr(dash + 3);
-    if (impl.capture_id != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
+    v.next_row = impl.action_menu.next_row();
+    if (impl.action_menu.capturing()) v.hint = "Press the keys or buttons, together if you like  |  Esc cancels";
+    else if (impl.capture_id != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
     else if (impl.code_keyboard) v.hint = "A types  |  B closes the keyboard  |  Join when the code is complete";
     else if (impl.code_typing) v.hint = "Type the code  |  Enter joins  |  Esc stops typing";
     else if (impl.menu_pad_used) v.hint = "A choose  |  B back  |  LB RB sections";
@@ -1571,6 +1577,13 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     }
     controls.items.push_back(stick);
     controls.items.push_back(menu_item(Kind::Button, kRestorePad, "Restore controller defaults"));
+    if (impl.action_menu.available()) {
+        if (!impl.action_menu.shows_buttons()) {
+            controls.items = impl.action_menu.rows();
+            controls.subtitle = impl.action_menu.subtitle();
+        }
+        controls.items.insert(controls.items.begin(), impl.action_menu.section());
+    }
     v.tabs = {game, audio, video, controls};
     if (impl.online) v.tabs.push_back(menu_online(impl));
     return v;
@@ -1596,6 +1609,7 @@ void save_controls(const Frontend::Impl &impl) {
     {
         std::ofstream out(temp, std::ios::trunc);
         out << "keymap=" << host::format_keymap(impl.keys) << "\npadmap=" << host::format_padmap(impl.pad) << "\n";
+        if (impl.action_menu.changed()) out << "actions=" << host::format_action_map(impl.action_menu.map()) << "\n";
         out << "music-volume=" << impl.music_volume << "\nsfx-volume=" << impl.sfx_volume << "\n";
         if (impl.song_spot) out << "horn-songs-place=" << overlay::format_song_spot(*impl.song_spot) << "\n";
         if (impl.songs_offered) out << "horn-songs=" << (impl.songs_on ? "true" : "false") << "\n";
@@ -1830,8 +1844,28 @@ void handle_capture(Frontend::Impl &impl) {
     }
 }
 
+// The advanced controls the player changed in the menu: they work from now on, and the launcher keeps them.
+void apply_actions(Frontend::Impl &impl) {
+    if (!impl.action_menu.take_change()) return;
+    impl.actions.bind(impl.host, impl.action_menu.map());
+    if (impl.action_menu.take_mouse_layout()) {
+        for (Frontend::GameOption &o : impl.game_options) {
+            if ((o.setting != "analogCamera" && o.setting != "mouseCamera") || o.value != 0) continue;
+            o.value = 1;
+            o.changed(1);
+        }
+    }
+    save_controls(impl);
+}
+
 // What the menu reported (a key, a click, a drag). False once the menu should close.
 bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &e) {
+    if (host::ActionMenu::owns(e.id) && (e.kind == overlay::Menu::Event::Kind::Activated || e.kind == overlay::Menu::Event::Kind::Changed)) {
+        impl.action_menu.handle(e);
+        apply_actions(impl);
+        refresh_menu(impl);
+        return true;
+    }
     switch (e.kind) {
     case overlay::Menu::Event::Kind::Back:
         if (impl.code_typing || impl.code_keyboard) {
@@ -2162,6 +2196,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     if (impl.font_directory.empty()) impl.font_directory = rt.options().font_directory;
     if (!impl.dialog_thread.joinable() && impl.gpu_state == 1) impl.dialog_thread = std::thread([&impl] { impl.dialog_worker(); });
     impl.menu_confirming_quit = false;
+    impl.action_menu.open(impl.actions.look());
     impl.online = !rt.options().adhoc_server.empty();
     impl.server = rt.adhoc_server();
     impl.code_keyboard = false;
@@ -2207,6 +2242,7 @@ void close_menu(Frontend::Impl &impl) {
     impl.code_keyboard = false;
     impl.capture_id = 0;
     impl.host.set_capture(false);
+    impl.action_menu.cancel(impl.host);
     impl.game_hint_input_latched = impl.host.input().east;
     impl.menu_open = false;
     {
@@ -2317,8 +2353,9 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     bool open = true;
     const bool friends_changed = look_at_friends(impl);
     const bool hall_changed = impl.online && look_at_hall(impl, rt);
-    if ((friends_changed || hall_changed || impl.chat_came) && impl.capture_id == 0) refresh_menu(impl); // who is online and in the hall, as it changes
-    const bool capturing = impl.capture_id != 0; // a Controls row waits for a key or a button: nothing else acts
+    if ((friends_changed || hall_changed || impl.chat_came) && impl.capture_id == 0 && !impl.action_menu.capturing()) refresh_menu(impl); // who is online and in the hall, as it changes
+    const bool binding = impl.action_menu.capturing(); // or a new binding of an action
+    const bool capturing = impl.capture_id != 0 || binding; // a Controls row waits for a key or a button: nothing else acts
     std::vector<Key> keys;
     bool typed = false;
     for (const auto &k : impl.host.take_key_events()) {
@@ -2360,9 +2397,14 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     const auto since = std::chrono::steady_clock::now() - impl.menu_started;
     MenuPad &pad_state = impl.menu_pad;
     if (capturing) {
-        handle_capture(impl);
+        if (!binding) {
+            handle_capture(impl);
+        } else if (impl.action_menu.capture(impl.host)) {
+            apply_actions(impl);
+            refresh_menu(impl);
+        }
         // What is held when the capture ends (the button just assigned) must not act in the menu.
-        if (impl.capture_id == 0) pad_state.accept = pad_state.back = pad_state.prev = pad_state.next = pad_state.up = pad_state.down = pad_state.left = pad_state.right = true;
+        if (impl.capture_id == 0 && !impl.action_menu.capturing()) pad_state.accept = pad_state.back = pad_state.prev = pad_state.next = pad_state.up = pad_state.down = pad_state.left = pad_state.right = true;
     } else {
         menu_pad_keys(pad_state, impl.host.input(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
     }
@@ -2665,6 +2707,8 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 state.dpad_buttons |= acted.buttons & (buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight);
                 if (acted.stick_x != 0) state.lx = acted.stick_x < 0 ? 1 : 255;
                 if (acted.stick_y != 0) state.ly = acted.stick_y < 0 ? 1 : 255;
+                if (acted.right_x != 0.0f) state.right_stick_x = acted.right_x;
+                if (acted.right_y != 0.0f) state.right_stick_y = acted.right_y;
                 if (impl->chat_requested) open_chat(*impl, *runtime, kTouchKeyboard || impl->menu_pad_used);
                 impl->chat_requested = false;
                 if (impl->chat.writing()) { // writing has the input, the game runs on without it

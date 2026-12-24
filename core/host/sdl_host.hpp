@@ -108,7 +108,9 @@ public:
     void set_mouse_events(bool on);
     // While on, every new key press and controller button press is also reported by take_captured(), by name, whatever the
     // bindings are: the in-game menu uses it to learn the button a player wants to assign.
-    void set_capture(bool on);
+    void set_capture(bool on, bool wheel = false); // `wheel`: its steps too ("WheelUp", "WheelDown")
+    // Whether one input is held now, by its name in actions.hpp ("KeyE", "Mouse1", "pad.south").
+    [[nodiscard]] bool holds(const std::string &input) const;
     [[nodiscard]] std::vector<CapturedInput> take_captured();
     // The system clipboard's text ("" when it holds none), and putting text there.
     [[nodiscard]] std::string clipboard_text() const;

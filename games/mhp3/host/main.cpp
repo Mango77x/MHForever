@@ -19,7 +19,6 @@
 #include "param_sfo.hpp"
 
 #include "host/actions.hpp"
-#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -396,9 +395,8 @@ int main(int argc, char **argv) {
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, product_code, pack_mipmaps, anisotropy);
             }
-            if (!actions.empty()) {
-                frontend.set_actions(mhf::host::game_actions("mhp3"), actions, [rt = &runtime] { return mhf::mhp3::action_state(*rt); });
-            }
+            mhf::shared::add_camera_options(frontend, false);
+            frontend.set_actions("mhp3", actions, [rt = &runtime] { return mhf::mhp3::action_state(*rt); });
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());

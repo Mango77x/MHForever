@@ -70,6 +70,9 @@ void Menu::set(MenuView view) {
     for (std::size_t i = 0; i < rows.size() && found < 0; ++i) {
         if (had_row && rows[i].id == keep_id && selectable(rows[i])) found = static_cast<int>(i);
     }
+    for (std::size_t i = 0; i < rows.size() && found < 0 && had_row && view_.next_row != 0; ++i) {
+        if (rows[i].id == view_.next_row && selectable(rows[i])) found = static_cast<int>(i);
+    }
     view_.selected = found >= 0 ? found : first_selectable();
     if (const int k = keypad_row(); k >= 0) {
         view_.selected = k; // the keyboard holds the focus
@@ -474,12 +477,28 @@ struct MenuRenderer::Impl : Painter {
         case MenuItem::Kind::Info: return static_cast<float>(std::max<std::size_t>(1, wrap(item.label, 5.2f, w - 22.0f).size())) * 7.2f + 8.0f;
         case MenuItem::Kind::Choice:
             if (!item.option_details.empty()) return item.label.empty() ? 30.0f : 40.0f;
-            return 31.0f;
+            return item.options.empty() ? 31.0f : chips(item, 0.0f, 0.0f, w).back().y + 17.0f;
         case MenuItem::Kind::Banner: return 30.0f;
         case MenuItem::Kind::Person: return 24.0f;
         case MenuItem::Kind::Text: return 28.0f;
         default: return detail ? 26.0f : 20.0f;
         }
+    }
+
+    // A Choice's chips under its label, for a row at (x, y) `w` wide: more lines of them when they do not fit in one.
+    std::vector<MenuLayout::Rect> chips(const MenuItem &item, float x, float y, float w) const {
+        std::vector<MenuLayout::Rect> out;
+        float at = x + 8.0f, line = y + 14.0f;
+        for (const std::string &o : item.options) {
+            const float cw = std::max(16.0f, measure(o, 5.2f, true) + 9.0f);
+            if (at + cw > x + w - 6.0f && at > x + 8.0f) {
+                at = x + 8.0f;
+                line += 15.5f;
+            }
+            out.push_back({at, line, cw, 13.0f});
+            at += cw + 2.2f;
+        }
+        return out;
     }
 
     // Buttons laid right to left from `right`, at (y, h): the rects in the order given.
@@ -556,12 +575,7 @@ struct MenuRenderer::Impl : Painter {
                         const float w = (c.w - (n - 1.0f) * 4.0f) / std::max(n, 1.0f);
                         for (std::size_t o = 0; o < item.options.size(); ++o) options.push_back({c.x + static_cast<float>(o) * (w + 4.0f), top, w, h - (top - y)});
                     } else {
-                        float x = c.x + 8.0f;
-                        for (const std::string &o : item.options) {
-                            const float w = std::max(16.0f, measure(o, 5.2f, true) + 9.0f);
-                            options.push_back({x, y + 14.0f, w, 13.0f});
-                            x += w + 2.2f;
-                        }
+                        options = chips(item, c.x, y, c.w);
                     }
                     break;
                 case MenuItem::Kind::Banner: actions = buttons(item.actions, c.x + c.w - 8.0f, y + 7.0f, 16.0f); break;

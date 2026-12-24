@@ -130,7 +130,9 @@ void GameMenu::rebuild() {
     overlay::MenuView v;
     v.title = "MHForever";
     v.subtitle = game_;
-    if (capture_id_ != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
+    v.next_row = actions_.next_row();
+    if (actions_.capturing()) v.hint = "Press the keys or buttons, together if you like  |  Esc cancels";
+    else if (capture_id_ != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
     else v.hint = pad_used_ ? "A choose  |  B back  |  LB RB sections" : "Arrows move  |  Enter choose  |  Q E sections  |  Esc back to the game";
     if (confirming_quit_) {
         overlay::MenuItem yes = item(Kind::Button, kQuitYes, "Quit without saving");
@@ -158,6 +160,11 @@ void GameMenu::rebuild() {
 
 overlay::MenuTab GameMenu::controls_section(std::span<const std::string_view, 16> labels, const std::string& stick_label, const std::string& stick_detail,
                                             std::vector<overlay::MenuItem> also) const {
+    if (actions_.available() && !actions_.shows_buttons()) {
+        overlay::MenuTab shown{"Controls", {actions_.section()}, actions_.subtitle()};
+        for (overlay::MenuItem& row : actions_.rows()) shown.items.push_back(std::move(row));
+        return shown;
+    }
     // Select one, then press the new key or button.
     overlay::MenuTab controls{"Controls", {item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
     for (std::size_t i = 0; i < kKeyActions.size(); ++i) {
@@ -167,6 +174,7 @@ overlay::MenuTab GameMenu::controls_section(std::span<const std::string_view, 16
         controls.items.push_back(row);
     }
     controls.items.push_back(item(Kind::Button, kRestoreKeys, "Restore keyboard defaults"));
+    if (actions_.available()) controls.items.insert(controls.items.begin(), actions_.section());
     controls.items.push_back(item(Kind::Heading, 0, "Controller"));
     for (std::size_t i = 0; i < kPadButtons; ++i) {
         const int id = kPadBase + static_cast<int>(i);
@@ -188,6 +196,11 @@ overlay::MenuTab GameMenu::controls_section(std::span<const std::string_view, 16
 }
 
 void GameMenu::handle(const overlay::Menu::Event& e, Outcome& outcome) {
+    if (ActionMenu::owns(e.id) && (e.kind == overlay::Menu::Event::Kind::Activated || e.kind == overlay::Menu::Event::Kind::Changed)) {
+        actions_.handle(e);
+        rebuild();
+        return;
+    }
     switch (e.kind) {
     case overlay::Menu::Event::Kind::Back:
         if (confirming_quit_) {
@@ -290,6 +303,10 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
         start_capture_ = false;
         (void)host.take_captured();
         host.set_capture(true);
+    }
+    if (actions_.capturing()) {
+        if (actions_.capture(host)) end_capture(host);
+        return outcome;
     }
     if (capture_id_ != 0) { // nothing else acts until a key or a button comes, or a click elsewhere gives up
         handle_capture(host);

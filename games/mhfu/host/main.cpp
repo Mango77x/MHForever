@@ -39,7 +39,6 @@
 #include "param_sfo.hpp"
 
 #include "host/actions.hpp"
-#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -2214,39 +2213,8 @@ int main(int argc, char **argv) {
                                       "Shortens the delay between items taken from the supply box.",
                                       false, g_fast_supply_box ? 1 : 0, 0, 1, 1, "",
                                       [](int v) { g_fast_supply_box = v != 0; }});
-            {
-                frontend.add_game_option({"analogCamera", "Analog camera",
-                                          "The right stick turns and tilts the camera in proportion to how far it is pushed.",
-                                          false, g_analog_camera ? 1 : 0, 0, 1, 1, "",
-                                          [](int v) { g_analog_camera = v != 0; }});
-                frontend.add_game_option({"analogCameraTurnSpeed", "Camera turn speed", "100% matches the D-pad.", true,
-                                          percent(g_turn_speed), 50, 200, 10, "analogCamera",
-                                          [](int v) { g_turn_speed = static_cast<float>(v) / 100.0f; }});
-                frontend.add_game_option({"analogCameraTiltSpeed", "Camera tilt speed",
-                                          "Tilt speed at full stick deflection.",
-                                          true, percent(g_tilt_speed), 50, 200, 10, "analogCamera",
-                                          [](int v) { g_tilt_speed = static_cast<float>(v) / 100.0f; }});
-#if defined(__ANDROID__) // a finger's drag arrives as the mouse's motion (platforms/android/touch_pad.cpp)
-                constexpr const char *kDragCamera = "Touch camera", *kDragSpeed = "Touch sensitivity";
-                constexpr const char *kDragCameraDetail = "Dragging on the right side controls the camera and bow and bowgun aiming.";
-                constexpr const char *kDragSpeedDetail = "Camera sensitivity to dragging.";
-#else
-                constexpr const char *kDragCamera = "Mouse camera", *kDragSpeed = "Mouse sensitivity";
-                constexpr const char *kDragCameraDetail = "The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.";
-                constexpr const char *kDragSpeedDetail = "Camera sensitivity to mouse movement.";
-#endif
-                frontend.add_game_option({"mouseCamera", kDragCamera, kDragCameraDetail, false,
-                                          g_mouse_camera ? 1 : 0, 0, 1, 1, "analogCamera",
-                                          [](int v) { g_mouse_camera = v != 0; }});
-                frontend.add_game_option({"mouseCameraSpeed", kDragSpeed, kDragSpeedDetail,
-                                          true, percent(g_mouse_speed), 25, 300, 25, "mouseCamera",
-                                          [](int v) { g_mouse_speed = static_cast<float>(v) / 100.0f; }});
-                // The mouse is held in the window while it moves the camera: both switches on.
-                frontend.set_mouse_look([] { return g_analog_camera.load() && g_mouse_camera.load(); });
-            }
-            if (!actions.empty()) {
-                frontend.set_actions(mhf::host::game_actions("mhfu"), actions, [rt = &runtime] { return mhf::mhfu::action_state(*rt); });
-            }
+            mhf::shared::add_camera_options(frontend, true);
+            frontend.set_actions("mhfu", actions, [rt = &runtime] { return mhf::mhfu::action_state(*rt); });
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());

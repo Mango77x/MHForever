@@ -98,9 +98,14 @@ if(MHF_WITH_SDL)
     target_link_libraries(mhf_core_host PUBLIC SDL3::SDL3-static mhf_core)
     mhf_target_warnings(mhf_core_host)
 
+    # The advanced controls in the in-game menu, every console's.
+    add_library(mhf_action_menu STATIC host/action_menu.cpp)
+    target_link_libraries(mhf_action_menu PUBLIC mhf_core_host mhf_overlay)
+    mhf_target_warnings(mhf_action_menu)
+
     # The in-game menu of the consoles that show their picture themselves (platforms/3ds, platforms/ps2).
     add_library(mhf_game_menu STATIC host/game_menu.cpp)
-    target_link_libraries(mhf_game_menu PUBLIC mhf_core_host mhf_overlay)
+    target_link_libraries(mhf_game_menu PUBLIC mhf_core_host mhf_action_menu mhf_overlay)
     mhf_target_warnings(mhf_game_menu)
 
     if(MHF_BUILD_TESTS)
@@ -115,5 +120,12 @@ if(MHF_WITH_SDL)
         target_link_libraries(test_padmap PRIVATE mhf_core_host)
         mhf_target_warnings(test_padmap)
         add_test(NAME host_padmap COMMAND test_padmap)
+
+        add_executable(test_action_menu tests/test_action_menu.cpp)
+        target_include_directories(test_action_menu PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+        target_compile_definitions(test_action_menu PRIVATE MHF_FONT_DIR="${PROJECT_SOURCE_DIR}/third_party/fonts/liberation-sans")
+        target_link_libraries(test_action_menu PRIVATE mhf_action_menu)
+        mhf_target_warnings(test_action_menu)
+        add_test(NAME host_action_menu COMMAND test_action_menu)
     endif()
 endif()

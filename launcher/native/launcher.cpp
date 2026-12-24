@@ -6,6 +6,7 @@
 #include "fdx_config.hpp"
 #include "fuc_config.hpp"
 #include "hash.hpp"
+#include "host/actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 #include "install/data_dir.hpp"
@@ -1791,7 +1792,7 @@ Json Launcher::state() {
 void Launcher::import_game_controls() {
     std::error_code ec;
     if (!fs::is_regular_file(controls_file(), ec)) return;
-    Json keys, pad, room, server, music, sfx, volume, song_place, options;
+    Json keys, pad, room, server, music, sfx, volume, song_place, options, actions;
     {
         std::ifstream in(controls_file());
         for (std::string line; std::getline(in, line);) {
@@ -1830,6 +1831,9 @@ void Launcher::import_game_controls() {
                 if (text == "true" || text == "false") options[setting] = text == "true";
                 else if (setting == "textureFilter" || setting == "screenLayout" || setting == "screenFilter") options[setting] = text;
                 else if (error == std::errc{} && end == text.data() + text.size()) options[setting] = value;
+            } else if (name == "actions") { // the advanced controls; checked_actions looks at each
+                actions = Json(Json::Object{});
+                for (const host::ActionBindings &a : host::parse_action_map(text)) actions[a.id] = host::format_bindings(a.list);
             } else if (name == "horn-songs-place") { // where the game's Video tab put the hunting horn's songs (or dragged them)
                 song_place = text;
             } else if (name == "padmap") {
@@ -1843,6 +1847,7 @@ void Launcher::import_game_controls() {
     Json partial;
     partial["keys"] = keys;
     partial["pad"] = pad;
+    if (actions.is_object()) partial["actions"] = actions;
     if (room.is_string()) partial["adhocRoom"] = room;
     if (server.is_string() && !server.as_string().empty()) partial["adhocServer"] = server; // the game never turns online play off
     if (music.is_number()) partial["musicVolume"] = music; // apply_settings keeps them within 0..100
