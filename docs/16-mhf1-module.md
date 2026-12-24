@@ -88,6 +88,15 @@ The program takes the launcher's online options (`--adhoc-server`, `--adhoc-nick
 uses the same calls, which the platform serves; only the hall prefix (`MHPSP0`) is Freedom's own. What was measured is in
 `08-multiplayer.md` §1.4 and §6.
 
+## 3.3 The analog and mouse cameras
+
+`--analog-camera` and `--mouse-camera` (`games/shared/analog_camera.cpp`), as in Freedom Unite (`06-mhfu-module.md` §9) and at
+every release's addresses. Two things differ in Freedom's d-pad code: the turn test has the buttons in v0, and nothing says
+at the end of the button copy whether the camera took the whole pad, so a fifth call patch (`mh_camera_takes_pad`) is where
+it does. In some of the hunter's moves the game keeps Left and Right from the camera; the stick and the mouse then do not
+turn it either. Freedom DX rewrites a word of the camera's function (its field of view option), so there it runs in the
+interpreter, which runs call patches too; the curve takes the field of view the game sets. The mouse does not aim bowguns.
+
 ## 4. Freedom and Freedom Unite
 
 Freedom runs an earlier version of Freedom Unite's engine: 39 % of its functions are the same, instruction for

@@ -61,9 +61,10 @@ If you enjoy the project and would like to support its continued development, yo
 - **Resolution** up to 10 times the console's, **widescreen** for wide windows and screens, and an optional smoother texture filter.
 - **HD text** by default, or any `.ttf`/`.otf` font of your own.
 - **HD texture packs** made for PPSSPP (such as KHD), one per copy of the game. None is included.
-- **Projected shadows**, **HUD scale** down to 50%, and optional extras for Freedom Unite: the analog, mouse and touch
-  cameras, hold to gather, gathering indicators, a sharpness gauge, the hunting horn's songs, a fast supply box, true weapon
-  values, item and equipment sets, a weapon tree in the smithy, fast transitions, chat in the online hall and more.
+- **Analog, mouse and touch cameras** in every PSP game, optional.
+- **Projected shadows**, **HUD scale** down to 50%, and optional extras for Freedom Unite: hold to gather, gathering
+  indicators, a sharpness gauge, the hunting horn's songs, a fast supply box, true weapon values, item and equipment sets, a
+  weapon tree in the smithy, fast transitions, chat in the online hall and more.
 - **Dos** with the PSP games' controls and an analog camera, both optional.
 - **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.

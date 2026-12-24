@@ -752,10 +752,12 @@ function CameraSpeeds({ s, onChange }: { s: Settings; onChange: (s: Partial<Sett
 // The saved value is independent of a style's position in the menu.
 const damageStyles = [{ name: 'Classic', value: 1 }, { name: 'Modern', value: 0 }] as const;
 
+const isPsp = (game: { platform?: string }) => game.platform !== '3ds' && game.platform !== 'ps2';
+
 // The games whose right stick can turn the camera in proportion.
 function hasAnalogCamera(state: State): boolean {
   const game = selectedGame(state) ?? state.games[0];
-  return !game || game.id === 'mhfu' || (game.platform === 'ps2' && !!state.settings.pspControls);
+  return !game || isPsp(game) || (game.platform === 'ps2' && !!state.settings.pspControls);
 }
 
 // The controls of the chosen copy, a page of their own: the simple buttons and, for a game with a list of them, its actions.
@@ -763,7 +765,7 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
   const is3ds = game?.platform === '3ds', isPs2 = game?.platform === 'ps2', android = state.platform === 'android';
-  const mouse = !game || game.id === 'mhfu';
+  const mouse = !game || isPsp(game), aims = !game || game.id === 'mhfu'; // aims: the mouse aims the bow and the bowguns too
   return (
     <ControlsPage state={state} onChange={onChange} onBack={onBack}
       buttons={<>
@@ -784,7 +786,9 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
         </div>
         {s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
         {s.analogCamera && mouse && <div className="srow">
-          <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android ? 'Drag on the right side of the screen to turn the camera and to aim the bow and bowguns.' : 'The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.'}</span></div>
+          <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android
+            ? `Drag on the right side of the screen to turn the camera${aims ? ' and to aim the bow and bowguns' : ''}.`
+            : `The mouse controls the camera${aims ? ' and bow and bowgun aiming' : ''}. Press Esc to release the mouse.`}</span></div>
           <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
         </div>}
         {s.analogCamera && mouse && s.mouseCamera && (

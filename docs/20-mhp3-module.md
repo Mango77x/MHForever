@@ -122,3 +122,14 @@ Measured (2026-12-24): on Windows, both copies from a new character to a village
 loaded again; saves of the PSP release load in it and its saves load in the PSP release. On Linux (WSL), both copies load a
 save and reach the village, and one entered a quest. On the Android emulator it loads a save, reaches the village and
 follows the touch actions, at its own 30 fps. Not run on a real phone yet.
+
+## 8. The analog and mouse cameras
+
+`--analog-camera` and `--mouse-camera` (`games/shared/analog_camera.cpp`), as in Freedom Unite (`06-mhfu-module.md` §9). The
+camera is the same structure, with more views: levels 1 and 3 have closer presets of Portable 3rd's own, some places use
+lower ones (`mh_camera_low_views`), and one state of the hunter has a wider set of five. `tilt_views` in
+`games/mhp3/host/main.cpp` says which presets the five levels stand for; the curve goes through those. Left and Right use
+the turn in two places, so it has two call patches. The mouse does not aim bows and bowguns.
+
+The HD Ver. has a camera on its second stick already (section 7), at one speed and from 60% of the stick's travel. With the
+setting on, that input is cleared (`mh_camera_second_stick`) and the stick moves the camera as in the other games.

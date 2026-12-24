@@ -176,7 +176,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   and `--analog-camera-tilt-speed` when not 100%) set how fast a full push goes, and **Mouse camera** (`mouseCamera`,
   `--mouse-camera`, off by default: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
   hidden while the game has the input; the in-game menu, a system dialog or another window lets it go) with **Mouse
-  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%)), **Sharpness gauge**
+  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras are in every PSP game, aiming with the mouse in Freedom Unite only), **Sharpness gauge**
   (`sharpnessGauge`, `--sharpness-gauge`), **Gathering assistance** (`gatheringAssistance`, `--gathering-indicators` and
   `--auto-gathering-tools`) and **Hold to gather** (`holdToGather`, `--hold-to-gather`), all three off by default and
   described in `06-mhfu-module.md` §9: the game's options live there, Video keeps the picture's.
@@ -389,7 +389,13 @@ the saved preferences on the next launch, including the style and sliders when t
   - The "Keyboard and mouse" layout fills in every action's `preset` and turns the mouse camera on; "Original" empties them.
 - The sections of the settings fold under their titles, with a line that says what they hold; the ones left open stay open
   the next time (`launcher/ui/src/Section.tsx`).
-- In the game: the in-game menu has a **Controls** tab with the bindings of the Buttons tab. Pick a row, press the new key or button and it
+- In the game: the in-game menu of every game has the advanced controls too, in its **Controls** tab
+  (`core/host/action_menu.*`, shared by the three consoles). "Show" picks the buttons or a situation, and Weapons opens on
+  the weapon worn. An action opens to its bindings: how each works, Remove, and "New key or button", which takes
+  everything held together until some of it is let go (keys, mouse buttons, the wheel or a controller's buttons; Esc cancels). One with nothing bound asks at
+  once. On Android it has the switch of its button on the screen. The last row changes the layout, and "Yours" brings the
+  player's own back. A change works at once (`ActionPlayer::bind`) and reaches the launcher as `actions=` in the controls file below.
+- With "Buttons", that tab has the bindings of the Buttons tab. Pick a row, press the new key or button and it
   applies at once; Esc or a click cancels, Backspace unbinds, F11 stays reserved. The host reports the next key or button by
   name while the menu waits for one (`SdlHost::set_capture`). The game writes every change, and the Audio tab's volumes, to
   the file the launcher gave it (`--controls-file`, `game_controls.txt` in the data folder) and the launcher folds it into

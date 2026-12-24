@@ -31,3 +31,12 @@ mh_weapon_model_classes = 0x0890AE5C # u8 per weapon model id: its weapon class
 fdx_executable = "executable 0x08816038 0x088161D4 0x08816218 0x088162E8 0x0881D7D0 0x0881D7DC 0x0881D7E4 0x0882D2B0 0x08849594 0x08849598 0x0886B50C 0x0886DA9C"
 fdx_game_task  = "game_task.ovl 0x098D9B70 0x098FB068 0x0990E3A4 0x0990E3A8 0x0990E3AC 0x0990E3B0"
 fdx_lobby_task = "lobby_task.ovl 0x098EEFF4 0x098F01AC 0x09909E6C"
+
+[patches]
+# Call patches registered by --analog-camera (found 2026-12-24 by matching Freedom Unite's code): the camera's d-pad code,
+# which runs only where the d-pad moves the camera.
+mh_camera_takes_pad          = "executable 0x0886F848 call" # the camera is taking all the buttons of the pad
+mh_camera_buttons_copied     = "executable 0x0886F8C8 call" # the camera has its buttons (s0 is its copy), all of them or not
+mh_camera_tilt_preset_chosen = "executable 0x0886B528 call" # the tilt level has picked the preset the camera moves to
+mh_camera_turn_buttons_test  = "executable 0x0886B5C8 call" # the camera tests whether Left or Right is held (v0)
+mh_camera_turn_amount_chosen = "executable 0x0886B5F0 call" # v1 holds this frame's turn amount (Left adds, Right subtracts)

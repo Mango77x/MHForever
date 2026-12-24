@@ -21,6 +21,7 @@
 // The executable supplies the initial data sections. The launcher's installer prepares it from the player's own disc image
 // (launcher/native/install/); developer builds can also point --exe at a file that matches region.toml's dev_executable.
 
+#include "../../shared/analog_camera.hpp"
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
 #include "data_bin.hpp"
@@ -191,12 +192,13 @@ void show_true_weapon_values([[maybe_unused]] Runtime &rt) {
 }
 
 // Scripted input for unattended runs: "12.5:cross,15:start" presses each button for 150 ms at that time;
-// "20:sup/3" holds the analog stick up (sup, sdown, sleft, sright) or a button for 3 seconds.
+// "20:sup/3" holds the analog stick up (sup, sdown, sleft, sright), the right one (rup, rdown, rleft, rright) or a button for 3 seconds.
 struct ScriptedPress {
     double at_seconds;
     std::uint32_t buttons;
     double duration = 0.15;
     int stick_x = 0, stick_y = 0;
+    float right_x = 0.0f, right_y = 0.0f;
 };
 
 std::vector<ScriptedPress> parse_input_script(const std::string &text) {
@@ -229,6 +231,11 @@ std::vector<ScriptedPress> parse_input_script(const std::string &text) {
             if (name == "sdown") out.push_back({at, 0, duration, 0, 127});
             if (name == "sleft") out.push_back({at, 0, duration, -127, 0});
             if (name == "sright") out.push_back({at, 0, duration, 127, 0});
+            // The right stick, which the frontend also makes the d-pad (map_input).
+            if (name == "rup") out.push_back({at, mhf::psp::buttons::kUp, duration, 0, 0, 0.0f, -1.0f});
+            if (name == "rdown") out.push_back({at, mhf::psp::buttons::kDown, duration, 0, 0, 0.0f, 1.0f});
+            if (name == "rleft") out.push_back({at, mhf::psp::buttons::kLeft, duration, 0, 0, -1.0f, 0.0f});
+            if (name == "rright") out.push_back({at, mhf::psp::buttons::kRight, duration, 0, 0, 1.0f, 0.0f});
         }
         if (comma == std::string::npos) break;
         start = comma + 1;
@@ -1100,90 +1107,19 @@ void on_smithy_panel_draw(Runtime &rt, Context &ctx) {
     }
 }
 
-// --analog-camera. The game turns its camera with the d-pad by a fixed amount per frame and tilts it in five steps (a
-// level 0-4 that picks one of five presets: where the eye sits and what it looks at). The region map's call patches
-// run inside that d-pad code, so the right stick turns and tilts the camera by how far it is pushed exactly where the
-// d-pad works. The offsets are the camera's (s4) and its tilt state's (s0) in that code. With --mouse-camera the mouse
-// turns and tilts it the same way, its motion in a frame standing for a push (kMousePixelsPerPush).
+// --analog-camera and --mouse-camera (games/shared/analog_camera.hpp): the hooks in the camera's d-pad code. The camera
+// is in s4 and its tilt state in s0.
 constexpr int kRegV1 = 3, kRegA0 = 4, kRegA1 = 5, kRegS0 = 16, kRegS4 = 20;
-constexpr std::uint32_t kCameraFov = 0x64;          // f32 in the camera: the field of view, set from the tilt level
 constexpr std::uint32_t kCameraPresetTable = 0x6C;  // u32 in the camera: the presets (the area's own, or the default)
-constexpr std::uint32_t kCameraPreset = 0x70;       // u32 in the camera: the preset the camera moves to
 constexpr std::uint32_t kCameraButtons = 0x84;      // u16 in the camera: the buttons held, copied from the pad each frame
 constexpr std::uint32_t kTiltLevel = 0x14;          // u8 in the tilt state: 0 (from above) to 4 (from below)
 constexpr std::uint32_t kGameSysCameraSetting = 0x6ADE1; // u8 in GameSys: the camera setting, not 0 reverses the tilt
-constexpr std::uint32_t kPresetSize = 0x20;         // 8 floats: the eye's offset (y, back) and the target's (y)
-constexpr std::size_t kEyeY = 1, kEyeBack = 2, kTargetY = 5; // floats of a preset
-constexpr float kFovLevel0 = std::bit_cast<float>(0x3F75BE0Bu); // the field of view the game sets at level 0 (55 degrees)
-constexpr float kFovOther = std::bit_cast<float>(0x3F5F66F3u);  // and at levels 1-4 (50 degrees)
-constexpr int kTiltLevels = 5;
-// The stick tilts along a curve through the views of levels 0, 2, 3 and 4. Level 1 is a close-up: tilting through it
-// would zoom in and out again, so the curve leaves it out (the d-pad still steps to it). Above the default view (level
-// 2) the camera keeps that view's distance and field of view, so it only turns to look down: level 0's angle at the top.
-constexpr std::array<int, 4> kTiltCurveLevels{0, 2, 3, 4};
-constexpr float kStickDeadZone = 0.15f;
-constexpr float kTiltPerFrame = 0.0384f; // radians at a full push (2.2 degrees): the whole range (about 62) in 28 frames
-// The mouse's motion in one frame that counts as a full push of the stick, at 100% (pointer units), and the most a frame
-// may count for (a fling past it turns no faster).
-constexpr float kMousePixelsPerPush = 24.0f;
-constexpr float kMouseMostPush = 8.0f;
 
-// How far a stick axis is pushed past the dead zone, 0 to 1.
-float stick_push(float axis) {
-    const float push = (std::abs(axis) - kStickDeadZone) / (1.0f - kStickDeadZone);
-    return std::clamp(push, 0.0f, 1.0f);
-}
-
-// The preset a tilt level picks: level 0 the table's sixth entry, levels 1-4 its second to fifth.
-std::uint32_t tilt_preset(std::uint32_t table, int level) {
-    return level == 0 ? table + 5u * kPresetSize : table + static_cast<std::uint32_t>(level) * kPresetSize;
-}
-
-// The eye's offset from what it looks at, and the angle it looks down at (negative: up).
-struct CameraView {
-    std::array<float, kPresetSize / 4> preset{};
-    float fov{};
-    [[nodiscard]] float rise() const { return preset[kEyeY] - preset[kTargetY]; }
-    [[nodiscard]] float pitch() const { return std::atan2(rise(), preset[kEyeBack]); }
-};
-
-std::atomic<bool> g_analog_camera{false}; // --analog-camera, or the in-game menu while playing
-std::atomic<float> g_turn_speed{1.0f};  // --analog-camera-turn-speed: a full push turns this many times as fast as the d-pad
-std::atomic<float> g_tilt_speed{1.0f};  // --analog-camera-tilt-speed: scales kTiltPerFrame
-std::atomic<bool> g_mouse_camera{false}; // --mouse-camera: the mouse turns and tilts the camera too (the analog camera's hooks)
-std::atomic<float> g_mouse_speed{1.0f};  // --mouse-camera-speed: scales kMousePixelsPerPush's push
-bool g_mouse_known = false;              // the mouse's motion has been read once
-double g_mouse_last_x = 0.0, g_mouse_last_y = 0.0; // where its added-up motion stood at the last read
-float g_mouse_dx = 0.0f, g_mouse_dy = 0.0f; // its motion this frame, 0 when the camera does not have the pad
-float g_turn_rest = 0.0f;                // the part of a mouse turn too small for this frame, carried to the next
-bool g_camera_has_pad = false; // the camera got the whole pad this frame (no menu or scene has it)
-float g_turn_push = 0.0f;      // the stick's push for this frame's turn, 0 when the stick is not turning
-bool g_tilt_known = false;
-int g_tilt_level = 0;          // the level the tilt last saw or set: when the game's differs, the d-pad stepped
-bool g_stick_tilted = false;   // the stick has tilted since that d-pad step: the curve holds the camera, not a level
-float g_tilt_pitch = 0.0f;     // where on the curve, as the angle the camera looks down at
-std::optional<std::uint32_t> g_tilt_preset_block; // where the curve's preset is written
-float g_fov_level0 = kFovLevel0; // the field of view the game last set at level 0, and at levels 1-4
-float g_fov_other = kFovOther;
-
-// The camera has copied this frame's buttons from the pad (into s0, its button copy): a0 is 1 when it took them all.
-// Otherwise a menu or a scene has the pad (the camera keeps only L, or nothing), and the stick leaves the camera alone
-// too. The right stick presses the d-pad as well (bowgun aiming reads it), but the camera takes only the d-pad's own
-// presses: a quick push would step its tilt level.
-// Mouse aiming (--mouse-camera, while aiming a bowgun or a bow). Aiming does not move the camera: the d-pad turns the
-// hunter's aim (the camera follows it) by 576 a frame and raises or lowers it by 5 a frame, from -100 to 100 (measured
-// 2026-11-11, EU). While the hunter aims, the camera does not take the whole pad (a0 is 0 in the camera's hook) and
-// the hunter's aim state is 5 (as it starts) or 10; then the mouse turns and raises the aim itself, a frame's
-// motion of kMousePixelsPerPush counting as a frame of the d-pad.
-constexpr std::uint32_t kGameSysPlayerSlot = 0x28;      // u8 in GameSys: the player slot this machine plays
-constexpr std::uint32_t kPlayerManagerPlayers = 0x0C;   // Player*[6] in the PlayerManager, by player slot
-constexpr std::uint32_t kPlayerAimYaw = 0x1F4;          // u16 in the Player: where the hunter faces and aims
-constexpr std::uint32_t kPlayerAimYawCopy = 0x320;      // u16: its copy, kept equal while aiming
-constexpr std::uint32_t kPlayerAimState = 0x11B0;       // u8: 5 as the aim starts, 10 while it holds
-constexpr std::uint32_t kPlayerAimHeight = 0x67E;       // s8: the aim's height, -100 (down) to 100 (up)
-constexpr float kAimTurnPerPush = 576.0f, kAimRaisePerPush = 5.0f;
-constexpr int kAimHeightMost = 100;
-float g_aim_turn_rest = 0.0f, g_aim_raise_rest = 0.0f;
+// While the hunter aims a bowgun or a bow, the camera does not take the whole pad (a0 is 0 in the camera's hook) and the
+// hunter's aim state is 5 (as it starts) or 10: the mouse then moves the aim (measured 2026-11-11, EU).
+constexpr std::uint32_t kGameSysPlayerSlot = 0x28;    // u8 in GameSys: the player slot this machine plays
+constexpr std::uint32_t kPlayerManagerPlayers = 0x0C; // Player*[6] in the PlayerManager, by player slot
+constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x1F4, .yaw_copy = 0x320, .state = 0x11B0, .height = 0x67E, .aiming = {5, 10}};
 
 // The Player of the hunter on this machine, 0 when there is none (horn_songs.cpp local_player).
 std::uint32_t local_player(const psprecomp::GuestMemory &memory) {
@@ -1193,39 +1129,10 @@ std::uint32_t local_player(const psprecomp::GuestMemory &memory) {
         const std::uint32_t slot = memory.load8(sys + kGameSysPlayerSlot);
         if (slot >= 6) return 0;
         const std::uint32_t player = memory.load32(manager + kPlayerManagerPlayers + slot * 4);
-        return memory.contains(player, kPlayerAimState + 1) ? player : 0;
+        return memory.contains(player, kPlayerAim.state + 1) ? player : 0;
     } else {
         (void)memory;
         return 0;
-    }
-}
-
-void mouse_aim(Runtime &rt, float dx, float dy) {
-    auto &memory = rt.memory();
-    const std::uint32_t player = local_player(memory);
-    const std::uint32_t state = player != 0 ? memory.load8(player + kPlayerAimState) : 0u;
-    if (state != 5u && state != 10u) { // 5 as the aim starts, 10 while it holds
-        g_aim_turn_rest = g_aim_raise_rest = 0.0f;
-        return;
-    }
-    const float speed = g_mouse_speed.load() / kMousePixelsPerPush;
-    // Left turns the aim up the angle, as the d-pad's Left; a turn and a raise too small for a whole step carry over.
-    const float turn = std::clamp(-dx * speed, -kMouseMostPush, kMouseMostPush) * kAimTurnPerPush + g_aim_turn_rest;
-    // Keep a stationary axis still: rounding its carried half-step again would reverse the last step.
-    const long whole_turn = dx == 0.0f ? 0L : std::lround(turn);
-    g_aim_turn_rest = turn - static_cast<float>(whole_turn);
-    if (whole_turn != 0) {
-        const auto yaw = static_cast<std::uint16_t>(memory.load16(player + kPlayerAimYaw) + static_cast<std::uint16_t>(whole_turn));
-        memory.store16(player + kPlayerAimYaw, yaw);
-        memory.store16(player + kPlayerAimYawCopy, yaw);
-    }
-    const float raise = std::clamp(-dy * speed, -kMouseMostPush, kMouseMostPush) * kAimRaisePerPush + g_aim_raise_rest;
-    const long whole_raise = dy == 0.0f ? 0L : std::lround(raise);
-    g_aim_raise_rest = raise - static_cast<float>(whole_raise);
-    if (whole_raise != 0) {
-        const int height = std::clamp(static_cast<int>(static_cast<std::int8_t>(memory.load8(player + kPlayerAimHeight))) +
-                                          static_cast<int>(whole_raise), -kAimHeightMost, kAimHeightMost);
-        memory.store8(player + kPlayerAimHeight, static_cast<std::uint8_t>(static_cast<std::int8_t>(height)));
     }
 }
 
@@ -1318,173 +1225,29 @@ void keep_camera_aspect(Runtime &rt, float aspect) {
     }
 }
 
+// The camera has copied this frame's buttons from the pad (into s0, its button copy): a0 is 1 when it took them all.
 void on_camera_buttons_copied(Runtime &rt, Context &ctx) {
-    g_camera_has_pad = g_analog_camera.load() && ctx.gpr[kRegA0] == 1u; // off: the stick is the d-pad, as on the PSP
-    // The mouse's motion since the last frame. It is read every frame, so motion while a menu or a scene had the pad is
-    // dropped rather than turning the camera all at once afterwards.
-    const auto &pad = mhf::psp::controller_state(rt);
-    const double dx = g_mouse_known ? pad.mouse_x - g_mouse_last_x : 0.0, dy = g_mouse_known ? pad.mouse_y - g_mouse_last_y : 0.0;
-    g_mouse_known = true;
-    g_mouse_last_x = pad.mouse_x;
-    g_mouse_last_y = pad.mouse_y;
-    const bool mouse = g_camera_has_pad && g_mouse_camera.load();
-    g_mouse_dx = mouse ? static_cast<float>(dx) : 0.0f;
-    g_mouse_dy = mouse ? static_cast<float>(dy) : 0.0f;
-    if (!mouse) g_turn_rest = 0.0f;
-    // The camera does not have the pad: the hunter may be aiming, and then the mouse moves the aim.
-    if (g_analog_camera.load() && g_mouse_camera.load() && ctx.gpr[kRegA0] != 1u) mouse_aim(rt, static_cast<float>(dx), static_cast<float>(dy));
-    if (!g_camera_has_pad) return;
-    constexpr std::uint32_t kDpad =
-        mhf::psp::buttons::kUp | mhf::psp::buttons::kDown | mhf::psp::buttons::kLeft | mhf::psp::buttons::kRight;
-    const std::uint32_t from_stick = kDpad & ~mhf::psp::controller_state(rt).dpad_buttons;
     const std::uint32_t copy = ctx.gpr[kRegS0] + kCameraButtons;
-    if (!rt.memory().contains(copy, 4)) return;
-    rt.memory().store16(copy, static_cast<std::uint16_t>(rt.memory().load16(copy) & ~from_stick));         // held
-    rt.memory().store16(copy + 2, static_cast<std::uint16_t>(rt.memory().load16(copy + 2) & ~from_stick)); // pressed
+    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, ctx.gpr[kRegA0] == 1u, true, local_player(rt.memory()), &kPlayerAim);
 }
 
-// Before the camera tests the turn buttons (its button copy is in a1 as well): the stick, or else the mouse, holds Left
-// or Right down.
+// Before the camera tests the turn buttons (its button copy is in a1 as well).
 void on_camera_turn_buttons_test(Runtime &rt, Context &ctx) {
-    float x = mhf::psp::controller_state(rt).right_stick_x;
-    g_turn_push = g_camera_has_pad ? stick_push(x) * g_turn_speed : 0.0f;
-    if (g_turn_push == 0.0f && g_mouse_dx != 0.0f) {
-        x = g_mouse_dx;
-        g_turn_push = std::min(std::abs(g_mouse_dx) / kMousePixelsPerPush * g_mouse_speed, kMouseMostPush);
-    } else {
-        g_turn_rest = 0.0f;
-    }
-    if (g_turn_push == 0.0f) return;
-    const std::uint32_t buttons = ctx.gpr[kRegS4] + kCameraButtons;
-    if (!rt.memory().contains(buttons, 2)) return;
-    constexpr std::uint32_t kTurn = mhf::psp::buttons::kLeft | mhf::psp::buttons::kRight;
-    const std::uint32_t held = (rt.memory().load16(buttons) & ~kTurn) |
-                               (x < 0.0f ? mhf::psp::buttons::kLeft : mhf::psp::buttons::kRight);
-    rt.memory().store16(buttons, static_cast<std::uint16_t>(held));
-    ctx.gpr[kRegA1] = held;
+    if (const auto held = mhf::shared::camera_turn_buttons(rt, ctx.gpr[kRegS4] + kCameraButtons)) ctx.gpr[kRegA1] = *held;
 }
 
-// The game has chosen this frame's turn (v1, its sign set by the camera setting): the push scales it. A mouse turn too
-// small for a whole step carries its rest to the next frame, so slow motion still turns.
-void on_camera_turn_amount_chosen(Runtime &, Context &ctx) {
-    if (g_turn_push == 0.0f) return;
-    const auto amount = static_cast<float>(static_cast<std::int32_t>(ctx.gpr[kRegV1]));
-    float turn = amount * g_turn_push;
-    if (g_mouse_dx != 0.0f) {
-        if ((g_turn_rest < 0.0f) != (turn < 0.0f)) g_turn_rest = 0.0f; // the other way: start afresh
-        turn += g_turn_rest;
-        g_turn_rest = turn - static_cast<float>(std::lround(turn));
-    }
-    ctx.gpr[kRegV1] = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(turn)));
-    g_turn_push = 0.0f;
-}
+void on_camera_turn_amount_chosen(Runtime &, Context &ctx) { ctx.gpr[kRegV1] = mhf::shared::camera_turn_amount(ctx.gpr[kRegV1]); }
 
-using TiltCurve = std::array<CameraView, kTiltCurveLevels.size()>;
-
-// The view on the tilt curve at `pitch` (between the first and last views' pitches): on the segment between two of
-// the views, the point the camera looks down from at exactly that angle; above the default view, moved out to its
-// distance.
-CameraView tilt_curve_view(const TiltCurve &curve, float pitch) {
-    std::size_t segment = 0;
-    while (segment + 2 < curve.size() && pitch < curve[segment + 1].pitch()) ++segment;
-    const CameraView &a = curve[segment], &b = curve[segment + 1];
-    // rise(s) / back(s) = tan(pitch), both linear in s.
-    const float slope = std::tan(pitch);
-    const float back_a = a.preset[kEyeBack], back_b = b.preset[kEyeBack];
-    const float denominator = (b.rise() - a.rise()) - slope * (back_b - back_a);
-    const float s = denominator != 0.0f ? std::clamp((slope * back_a - a.rise()) / denominator, 0.0f, 1.0f) : 0.0f;
-    CameraView view;
-    for (std::size_t i = 0; i < view.preset.size(); ++i) view.preset[i] = a.preset[i] + (b.preset[i] - a.preset[i]) * s;
-    view.fov = a.fov + (b.fov - a.fov) * s;
-    if (pitch > curve[1].pitch()) { // above the default view: its distance and field of view
-        const CameraView &level2 = curve[1];
-        const float scale = std::hypot(level2.rise(), level2.preset[kEyeBack]) /
-                            std::hypot(view.rise(), view.preset[kEyeBack]);
-        const float rise = view.rise() * scale;
-        view.preset[kEyeBack] *= scale;
-        view.preset[kEyeY] = view.preset[kTargetY] + rise;
-        view.fov = level2.fov;
-    }
-    return view;
-}
-
-// The camera has picked its preset and field of view from the tilt level. The stick moves the camera along the tilt
-// curve, and the level follows to the nearest one. The d-pad still steps the level, and the camera goes to that
-// level's own view until the stick tilts again.
 void on_camera_tilt_preset_chosen(Runtime &rt, Context &ctx) {
-    if (!g_analog_camera.load()) { // off (the in-game menu): the game's own views; on again, the tilt starts afresh
-        g_tilt_known = false;
-        return;
-    }
-    auto &memory = rt.memory();
+    const auto &memory = rt.memory();
     const std::uint32_t camera = ctx.gpr[kRegS4];
-    const std::uint32_t level_at = ctx.gpr[kRegS0] + kTiltLevel;
-    if (!memory.contains(camera + kCameraFov, kCameraPreset + 4u - kCameraFov) || !memory.contains(level_at)) return;
-    const std::uint32_t table = memory.load32(camera + kCameraPresetTable);
-    const int level = memory.load8(level_at);
-    // A camera with a fixed preset of its own is not tilted.
-    if (level >= kTiltLevels || memory.load32(camera + kCameraPreset) != tilt_preset(table, level)) return;
-
-    // The field of view the game has just set for its level (it sets it every time, right before this): FUComplete's
-    // field of view option rewrites the one of levels 1-4 (issue #105), so the curve takes the game's, not ours.
-    const float game_fov = std::bit_cast<float>(memory.load32(camera + kCameraFov));
-    if (std::isfinite(game_fov) && game_fov > 0.0f) (level == 0 ? g_fov_level0 : g_fov_other) = game_fov;
-    std::array<CameraView, kTiltLevels> levels;
-    for (int l = 0; l < kTiltLevels; ++l) {
-        const std::uint32_t at = tilt_preset(table, l);
-        if (!memory.contains(at, kPresetSize)) return;
-        for (std::size_t i = 0; i < levels[l].preset.size(); ++i)
-            levels[l].preset[i] = std::bit_cast<float>(memory.load32(at + static_cast<std::uint32_t>(i) * 4u));
-        levels[l].fov = l == 0 ? g_fov_level0 : g_fov_other;
+    if (!memory.contains(camera + kCameraPresetTable, 4)) return;
+    bool reversed = false;
+    if constexpr (region::mh_game_sys.has_value()) {
+        const std::uint32_t setting = memory.load32(*region::mh_game_sys) + kGameSysCameraSetting;
+        reversed = memory.contains(setting) && memory.load8(setting) != 0;
     }
-    TiltCurve curve;
-    for (std::size_t i = 0; i < curve.size(); ++i) {
-        curve[i] = levels[kTiltCurveLevels[i]];
-        // The curve needs each view to look down less than the one before (the game's do); otherwise leave the levels.
-        if (curve[i].preset[kEyeBack] <= 0.0f || (i > 0 && curve[i].pitch() >= curve[i - 1].pitch())) return;
-    }
-
-    if (!g_tilt_known || level != g_tilt_level) { // the first frame, or the d-pad stepped
-        g_tilt_known = true;
-        g_tilt_level = level;
-        g_stick_tilted = false;
-        g_tilt_pitch = levels[level].pitch();
-    }
-    float y = mhf::psp::controller_state(rt).right_stick_y;
-    float push = g_camera_has_pad ? stick_push(y) * g_tilt_speed : 0.0f;
-    if (push == 0.0f && g_mouse_dy != 0.0f) { // the mouse, when the stick is not tilting: up looks up, as the stick
-        y = g_mouse_dy;
-        push = std::min(std::abs(g_mouse_dy) / kMousePixelsPerPush * g_mouse_speed, kMouseMostPush);
-    }
-    if (push > 0.0f) {
-        // Up raises the level (the camera looks from lower down), as the d-pad does, unless the setting reverses it.
-        bool reversed = false;
-        if constexpr (region::mh_game_sys.has_value()) {
-            const std::uint32_t setting = memory.load32(*region::mh_game_sys) + kGameSysCameraSetting;
-            reversed = memory.contains(setting) && memory.load8(setting) != 0;
-        }
-        const float raise = (y < 0.0f) != reversed ? push : -push;
-        g_tilt_pitch = std::clamp(g_tilt_pitch - raise * kTiltPerFrame, curve.back().pitch(), curve.front().pitch());
-        g_stick_tilted = true;
-        int nearest = 0;
-        for (int l = 1; l < kTiltLevels; ++l) {
-            if (std::abs(levels[l].pitch() - g_tilt_pitch) < std::abs(levels[nearest].pitch() - g_tilt_pitch)) nearest = l;
-        }
-        g_tilt_level = nearest;
-        memory.store8(level_at, static_cast<std::uint8_t>(nearest));
-    }
-    if (!g_stick_tilted) return; // the game's own view of the level
-
-    if (!g_tilt_preset_block) g_tilt_preset_block = rt.allocate_kernel_block("analog camera preset", kPresetSize);
-    if (!g_tilt_preset_block) return;
-    const float pitch = std::clamp(g_tilt_pitch, curve.back().pitch(), curve.front().pitch()); // areas differ
-    const CameraView view = tilt_curve_view(curve, pitch);
-    for (std::size_t i = 0; i < view.preset.size(); ++i) {
-        memory.store32(*g_tilt_preset_block + static_cast<std::uint32_t>(i) * 4u,
-                       std::bit_cast<std::uint32_t>(view.preset[i]));
-    }
-    memory.store32(camera + kCameraPreset, *g_tilt_preset_block);
-    memory.store32(camera + kCameraFov, std::bit_cast<std::uint32_t>(view.fov)); // the game's wider one, if set, follows
+    mhf::shared::camera_tilt(rt, camera, ctx.gpr[kRegS0] + kTiltLevel, mhf::shared::table_views(memory.load32(camera + kCameraPresetTable)), reversed);
 }
 
 // The disc's product code ("ULES01213") from its PARAM.SFO, which ad hoc servers use to group the players of one game.
@@ -1746,7 +1509,6 @@ int main(int argc, char **argv) {
     bool hall_change_equipment = false; // --hall-change-equipment: the hall's Small Item Box offers Change Equipment
     bool smithy_browse = false; // --smithy-browse: the smithy's lists scroll with the R or Info panel open
     bool smithy_layout = false; // --smithy-layout: with Info open, Info on the left and the list with materials on the right
-    bool analog_camera = false; // --analog-camera: the right stick turns and tilts the camera by how far it is pushed
     bool horn_songs = false; // --horn-songs: the hunting horn's songs over the quest HUD (enhancement)
     bool sharpness_gauge = false; // --sharpness-gauge: how much of the sharpness colour is left, on the blade (enhancement)
     std::string horn_songs_place = "next-to-sheet"; // --horn-songs-place: where (overlay/song_panel.hpp, parse_song_spot)
@@ -1814,14 +1576,7 @@ int main(int argc, char **argv) {
         else if (a == "--hall-felyne-meal") hall_felyne_meal = true;           // research, off by default
         else if (a == "--smithy-browse") smithy_browse = true; // enhancement, off by default
         else if (a == "--smithy-layout") smithy_layout = true; // enhancement, off by default; needs --smithy-browse
-        else if (a == "--analog-camera") analog_camera = true; // enhancement, off by default
-        else if (a == "--analog-camera-turn-speed" && i + 1 < argc)
-            g_turn_speed = static_cast<float>(std::clamp(std::stoi(argv[++i]), 50, 200)) / 100.0f; // in percent
-        else if (a == "--analog-camera-tilt-speed" && i + 1 < argc)
-            g_tilt_speed = static_cast<float>(std::clamp(std::stoi(argv[++i]), 50, 200)) / 100.0f; // in percent
-        else if (a == "--mouse-camera") g_mouse_camera = true; // enhancement, off by default; works with --analog-camera
-        else if (a == "--mouse-camera-speed" && i + 1 < argc)
-            g_mouse_speed = static_cast<float>(std::clamp(std::stoi(argv[++i]), 25, 300)) / 100.0f; // in percent
+        else if (mhf::shared::camera_option(argc, argv, i)) {} // the analog and mouse cameras: enhancements, off by default
         else if (a == "--skip-intro") g_skip_intro = true; // enhancement, off by default
         else if (a == "--gathering-indicators") g_gathering.indicators = true;
         else if (a == "--auto-gathering-tools") g_gathering.automatic_tools = true;
@@ -1990,7 +1745,6 @@ int main(int argc, char **argv) {
         } else if (smithy_browse) {
             std::fprintf(stderr, "[mhfu] --smithy-browse: not mapped for this release, ignored\n");
         }
-        g_analog_camera = analog_camera;
         { // the region map's call patches (FUComplete's camera function runs in the interpreter, which runs them too)
             runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // widescreen
             runtime.register_hook("mh_camera_aspect_reset", &on_camera_aspect_reset);
@@ -2006,6 +1760,7 @@ int main(int argc, char **argv) {
             auto *rt = &runtime;
             std::uint64_t last_vblank = 0;
             unsigned frame = 0;
+            bool was_active = false;
             // The boot's language screen is the first screen that waits for input. When the player picked a language
             // with --language (the launcher shortcut already selects it), the game highlights that language, so one
             // confirm press satisfies the screen and the boot goes on without a language step.
@@ -2048,17 +1803,24 @@ int main(int argc, char **argv) {
                 // writing here afterwards would throw it away and leave the controls dead.
                 if (!script.empty() || answering_language_screen) {
                     mhf::psp::ControllerState pad;
+                    bool active = false;
                     for (const auto &p : script) {
                         const double t = static_cast<double>(now) / 1e6;
                         if (t < p.at_seconds || t >= p.at_seconds + p.duration) continue;
+                        active = true;
                         pad.buttons |= p.buttons;
+                        if (p.right_x == 0.0f && p.right_y == 0.0f) { // the d-pad itself, not the right stick
+                            pad.dpad_buttons |= p.buttons & (mhf::psp::buttons::kUp | mhf::psp::buttons::kDown |
+                                                             mhf::psp::buttons::kLeft | mhf::psp::buttons::kRight);
+                        }
                         if (p.stick_x != 0) pad.lx = static_cast<std::uint8_t>(128 + p.stick_x);
                         if (p.stick_y != 0) pad.ly = static_cast<std::uint8_t>(128 + p.stick_y);
+                        if (p.right_x != 0.0f) pad.right_stick_x = p.right_x;
+                        if (p.right_y != 0.0f) pad.right_stick_y = p.right_y;
                     }
                     if (press_language) pad.buttons |= mhf::psp::buttons::kCross;
-                    pad.dpad_buttons = pad.buttons & (mhf::psp::buttons::kUp | mhf::psp::buttons::kDown |
-                                                      mhf::psp::buttons::kLeft | mhf::psp::buttons::kRight);
-                    mhf::psp::set_controller_state(*rt, pad);
+                    if (active || was_active) mhf::psp::set_controller_state(*rt, pad); // else the window's own input
+                    was_active = active;
                 }
                 // One dump per `dump_every` vblanks, even when the host is not polled on that exact vblank.
                 const std::uint64_t slot = now / mhf::psp::kVblankPeriodUs / dump_every;

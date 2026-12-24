@@ -182,7 +182,8 @@ Done too: the hunting horn's songs over the quest HUD, from the game's own table
 in effect marked, named in the game's own language (`--horn-songs`, launcher setting; `06-mhfu-module.md` §9).
 Done too: an analog camera, the right stick turning it as fast as it is pushed and tilting it smoothly from the game's
 lowest view to its highest (turn and tilt speeds of 50-200%), inside the game's own D-pad camera code (`--analog-camera`,
-launcher setting; the first call patches, `04-recompiler.md` §6; `06-mhfu-module.md` §9).
+launcher setting; the first call patches, `04-recompiler.md` §6; `06-mhfu-module.md` §9). Since 2026-12-24 it is in every
+PSP game, with the mouse camera (`games/shared/analog_camera.cpp`).
 Done too: an in-game menu on Escape (pause, blurred full-screen backdrop, tabs, mouse, controller) that changes the volumes,
 internal resolution (1x to 10x), frame rate, fullscreen and texture smoothing while playing (`07-launcher-ux.md` §3c).
 Done too: the keyboard bindings are chosen in the launcher (Settings → Controls; `07-launcher-ux.md` §5), and so are the

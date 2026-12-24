@@ -20,3 +20,12 @@ mh_farm_control         = 0x09942138 # u32 in lobby_task's data: the village's c
 mh_blademaster_weapons  = 0x088FE19C # 20 bytes per blademaster weapon id: model id u8 at +0x00
 mh_gun_weapons          = 0x089003E8 # 20 bytes per gunner weapon id: model id u8 at +0x00
 mh_weapon_model_classes = 0x0890A074 # u8 per weapon model id: its weapon class
+
+[patches]
+# Call patches registered by --analog-camera (found 2026-12-24 by matching Freedom Unite's code): the camera's d-pad code,
+# which runs only where the d-pad moves the camera.
+mh_camera_takes_pad          = "executable 0x0886F080 call" # the camera is taking all the buttons of the pad
+mh_camera_buttons_copied     = "executable 0x0886F100 call" # the camera has its buttons (s0 is its copy), all of them or not
+mh_camera_tilt_preset_chosen = "executable 0x0886AD64 call" # the tilt level has picked the preset the camera moves to
+mh_camera_turn_buttons_test  = "executable 0x0886AE04 call" # the camera tests whether Left or Right is held (v0)
+mh_camera_turn_amount_chosen = "executable 0x0886AE2C call" # v1 holds this frame's turn amount (Left adds, Right subtracts)
