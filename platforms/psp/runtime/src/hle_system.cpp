@@ -58,6 +58,10 @@ void LibcGettimeofday(Runtime &rt, Context &ctx) {
 
 void CacheOp(Runtime &, Context &ctx) { ret(ctx, 0); } // host memory is coherent
 
+// sceKernelSetGPO(value): the console's debug lights. A PSP remaster sends the PS3 the camera of its stereoscopic 3D
+// through them, byte by byte (Portable 3rd HD Ver.); nobody listens here.
+void SetGpo(Runtime &, Context &ctx) { ret(ctx, 0); }
+
 // Mersenne Twister state lives in the guest's buffer; we keep a host copy keyed by its address.
 void Mt19937Init(Runtime &rt, Context &ctx) {
     // Store the 624-word state in the guest context (the PSP structure is 625 words).
@@ -219,6 +223,7 @@ const HleFunction kFunctions[] = {
     {"UtilsForUser", 0xBFA98062u, "sceKernelDcacheInvalidateRange", &CacheOp},
     {"UtilsForUser", 0x920F104Au, "sceKernelIcacheInvalidateAll", &CacheOp},
     {"UtilsForUser", 0xC2DF770Eu, "sceKernelIcacheInvalidateRange", &CacheOp},
+    {"UtilsForUser", 0x6AD345D7u, "sceKernelSetGPO", &SetGpo},
     {"UtilsForUser", 0xE860E75Eu, "sceKernelUtilsMt19937Init", &Mt19937Init},
     {"UtilsForUser", 0x06FB8A63u, "sceKernelUtilsMt19937UInt", &Mt19937UInt},
     {"sceRtc", 0x3F7AD767u, "sceRtcGetCurrentTick", &RtcGetCurrentTick},
