@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace mhf::host {
@@ -130,7 +131,7 @@ private:
         std::vector<std::uint32_t> inputs;
         ActionBinding::Mode mode{};
         bool wheel{};
-        std::vector<int> not_for; // an action of every weapon: those that have their own instead
+        std::vector<std::pair<int, std::uint32_t>> not_for; // an action of every weapon: those that have their own instead, and when
         // While playing.
         bool together{}, active{}, toggled{}, doubled{};
         int steps{};                   // wheel steps still to press

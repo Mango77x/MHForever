@@ -299,7 +299,7 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
             <div className="cbar">
               <div>
                 <b>{weaponName}</b>
-                <span>{weapon < 0 ? 'What every weapon starts from.' : 'In use whenever this weapon is out.'}</span>
+                <span>{weapon < 0 ? 'What every weapon starts from.' : 'In use whenever the hunter carries it.'}</span>
               </div>
               {weapon >= 0 && <button className="ghost" aria-expanded={copying} onClick={() => setCopying(!copying)}>Copy to…</button>}
             </div>

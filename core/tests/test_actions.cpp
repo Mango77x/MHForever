@@ -63,6 +63,14 @@ struct Player {
     }
 };
 
+std::size_t weapon_count(std::span<const ActionInfo> actions) {
+    std::vector<int> list;
+    for (const ActionInfo &a : actions) {
+        if (a.weapon != kAnyWeapon && std::ranges::count(list, a.weapon) == 0) list.push_back(a.weapon);
+    }
+    return list.size();
+}
+
 } // namespace
 
 int main() {
@@ -241,18 +249,38 @@ int main() {
         p.hold({}, 20);
         MHF_CHECK(p.hold({"KeyG"}, 12) == (kR | kCircle));
     }
+    { // Every weapon draws with its own bindings, or with every weapon's while it has none.
+        for (const std::string_view game : {"mhf1", "mhf2", "mhfu", "mhp3", "mhdos", "mh4u"}) {
+            const auto list = game_actions(game);
+            const std::uint32_t draw = std::ranges::find(list, "hunt.draw", &ActionInfo::id)->buttons;
+            for (const ActionInfo &own : list) {
+                if (own.base != "hunt.draw") continue;
+                ActionMapper mapper;
+                mapper.set(list, parse_action_map("hunt.draw=KeyI," + std::string(own.id) + "=pad.right_trigger"));
+                const auto pressed = [&](std::string_view input, int weapon) {
+                    std::vector<int> down(mapper.inputs().size(), 0);
+                    const ActionState state{when::kSheathed, weapon};
+                    std::uint64_t now = 10'000'000;
+                    (void)mapper.update(down, state, now);
+                    down[static_cast<std::size_t>(std::ranges::find(mapper.inputs(), input) - mapper.inputs().begin())] = 1;
+                    const std::uint32_t buttons = mapper.update(down, state, now += 16'000).buttons;
+                    std::ranges::fill(down, 0);
+                    for (int i = 0; i < 20; ++i) (void)mapper.update(down, state, now += 16'000);
+                    return buttons;
+                };
+                MHF_CHECK(pressed("pad.right_trigger", own.weapon) == draw && pressed("KeyI", own.weapon) == 0);
+                MHF_CHECK(pressed("pad.right_trigger", own.weapon + 100) == 0 && pressed("KeyI", own.weapon + 100) == draw);
+            }
+            MHF_CHECK(static_cast<std::size_t>(std::ranges::count(list, "hunt.draw", &ActionInfo::base)) == weapon_count(list));
+        }
+    }
     { // What the games list: each action once, with something to do, a base that exists, and a layout that can be read.
         const auto actions = game_actions("mhfu");
         MHF_CHECK(!actions.empty() && game_actions("none").empty());
         const auto freedom = game_actions("mhf1");
-        MHF_CHECK(std::ranges::count(freedom, "weapon", &ActionInfo::tab) == 5 + 5 + 6 + 4 + 3 + 5 + 6 + 6);
+        MHF_CHECK(std::ranges::count(freedom, "weapon", &ActionInfo::tab) == 6 + 6 + 7 + 5 + 4 + 6 + 7 + 7);
         MHF_CHECK(actions.back().command == "chat" && std::ranges::count(game_actions("mhf2"), "chat", &ActionInfo::command) == 0);
-        const auto weapons = [](std::string_view game) {
-            std::vector<int> list;
-            for (const ActionInfo &a : game_actions(game))
-                if (a.weapon != kAnyWeapon && std::ranges::count(list, a.weapon) == 0) list.push_back(a.weapon);
-            return list.size();
-        };
+        const auto weapons = [](std::string_view game) { return weapon_count(game_actions(game)); };
         MHF_CHECK(weapons("mhf1") == 7 && weapons("mhf2") == 11 && weapons("mhfu") == 11 && weapons("mhp3") == 12 && weapons("mhdos") == 11 && weapons("mh4u") == 14);
         const auto find = [](std::string_view game, std::string_view id) { return *std::ranges::find(game_actions(game), id, &ActionInfo::id); };
         MHF_CHECK(find("mhfu", "menu.confirm").buttons == 0x4000 && find("mhp3", "menu.confirm").buttons == 0x2000);

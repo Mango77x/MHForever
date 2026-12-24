@@ -32,7 +32,6 @@ constexpr ActionInfo kFreedom2[] = {
     {.id = "hunt.run", .tab = "hunt", .group = "Weapon away", .label = "Run", .when = kSheathed, .buttons = kR, .held = true, .preset = "ShiftLeft"},
     {.id = "hunt.crouch", .tab = "hunt", .group = "Weapon away", .label = "Crouch, or roll while moving", .when = kSheathed, .buttons = kCross, .preset = "Space|ControlLeft"},
     {.id = "hunt.gather", .tab = "hunt", .group = "Weapon away", .label = "Gather, carve and use", .when = kSheathed, .buttons = kCircle, .preset = "KeyE"},
-    {.id = "hunt.draw", .tab = "hunt", .group = "Weapon away", .label = "Draw the weapon", .when = kSheathed, .buttons = kTriangle, .preset = "Mouse1"},
 
     {.id = "items.use", .tab = "items", .group = "Items", .label = "Use the item", .when = kSheathed, .buttons = kSquare, .preset = "KeyF"},
     {.id = "items.next", .tab = "items", .group = "Items", .label = "Next item", .when = kSheathed, .buttons = kCircle, .with = kL, .with_ms = kWindowOpen, .preset = "WheelDown"},
@@ -66,6 +65,7 @@ constexpr ActionInfo kFreedom2[] = {
     {.id = "menu.start", .tab = "menu", .group = "Menus", .label = "Close the menu", .when = kMenu, .buttons = kStart, .preset = "Tab"},
 
     // What every weapon starts from.
+    {.id = "hunt.draw", .tab = "weapon", .group = "All weapons", .label = "Draw the weapon", .when = kSheathed, .buttons = kTriangle, .preset = "Mouse1"},
     {.id = "weapon.first", .tab = "weapon", .group = "All weapons", .label = "Main attack", .when = kDrawn, .buttons = kTriangle, .preset = "Mouse1"},
     {.id = "weapon.second", .tab = "weapon", .group = "All weapons", .label = "Second attack", .when = kDrawn, .buttons = kCircle, .preset = "Mouse2"},
     {.id = "weapon.third", .tab = "weapon", .group = "All weapons", .label = "Special attack", .when = kDrawn, .buttons = kTriangle | kCircle, .preset = "Mouse4"},
@@ -143,6 +143,35 @@ constexpr ActionInfo kFreedom2[] = {
     // Its key while the player's bindings leave it out: T (core/host/sdl_host.cpp).
     {.id = "online.chat", .tab = "village", .group = "Online", .label = "Hall chat", .when = kQuest | kVillage | kMenu, .preset = "KeyT", .command = "chat"},
 };
+
+// Every weapon draws with bindings of its own, or with those of "Draw the weapon" while it has none: the bow may come out
+// with the button that aims it, and the great sword with the one that charges it. First among the weapon's actions.
+constexpr std::string_view kDraws[] = {"great_sword.draw", "long_sword.draw", "sword_shield.draw", "dual_blades.draw", "hammer.draw",
+                                       "hunting_horn.draw", "lance.draw", "gunlance.draw", "switch_axe.draw", "insect_glaive.draw",
+                                       "charge_blade.draw", "light_bowgun.draw", "heavy_bowgun.draw", "bow.draw"};
+std::vector<ActionInfo> with_draws(std::span<const ActionInfo> actions) {
+    const ActionInfo general = *std::ranges::find(actions, "hunt.draw", &ActionInfo::id);
+    std::vector<ActionInfo> out;
+    int last = kAnyWeapon;
+    for (const ActionInfo &a : actions) {
+        if (a.weapon != last && a.weapon != kAnyWeapon) {
+            const std::string_view weapon = a.id.substr(0, a.id.find('.') + 1);
+            const auto id = std::ranges::find_if(kDraws, [&](std::string_view d) { return d.starts_with(weapon); });
+            if (id != std::end(kDraws)) {
+                ActionInfo draw = general;
+                draw.id = *id;
+                draw.group = a.group;
+                draw.weapon = a.weapon;
+                draw.base = general.id;
+                draw.preset = {};
+                out.push_back(draw);
+            }
+        }
+        last = a.weapon;
+        out.push_back(a);
+    }
+    return out;
+}
 
 // Freedom: Freedom 2's without the four weapons that came with it (they are numbered last), nor the great sword's charge.
 std::vector<ActionInfo> freedom_actions() {
@@ -521,7 +550,7 @@ std::vector<ActionInfo> actions() {
         else if (a.id == "menu.triangle") a.label = "X";
         else if (a.id == "menu.sort") a.label = "Select";
         out.push_back(a);
-        if (a.id == "hunt.draw") {
+        if (a.id == "hunt.gather") {
             out.push_back({.id = "hunt.kick", .tab = "hunt", .group = "Any time", .label = "Kick", .when = kQuest, .buttons = kKick, .preset = "KeyF"});
         } else if (a.id == "camera.center") {
             out.push_back({.id = "camera.target", .tab = "camera", .group = "Buttons", .label = "Target camera", .when = kQuest, .buttons = kTarget, .preset = "KeyT"});
@@ -536,23 +565,29 @@ std::vector<ActionInfo> actions() {
 } // namespace
 
 std::span<const ActionInfo> game_actions(std::string_view game) {
-    if (game == "mhfu") return kFreedom2;
-    if (game == "mhf2") return std::span(kFreedom2).first(std::size(kFreedom2) - 1); // without the hall's chat
+    if (game == "mhfu") {
+        static const std::vector<ActionInfo> list = with_draws(kFreedom2);
+        return list;
+    }
+    if (game == "mhf2") { // without the hall's chat
+        static const std::vector<ActionInfo> list = with_draws(std::span(kFreedom2).first(std::size(kFreedom2) - 1));
+        return list;
+    }
     if (game == "mhp3") {
-        static const std::vector<ActionInfo> list = p3rd::actions();
+        static const std::vector<ActionInfo> list = with_draws(p3rd::actions());
         return list;
     }
     if (game == "mh4u") {
-        static const std::vector<ActionInfo> list = mh4u::actions();
+        static const std::vector<ActionInfo> list = with_draws(mh4u::actions());
         return list;
     }
     if (game == "mhdos") {
-        static const std::vector<ActionInfo> list = dos::actions();
+        static const std::vector<ActionInfo> list = with_draws(dos::actions());
         return list;
     }
     if (game == "mhf1") {
-        static const std::vector<ActionInfo> freedom = freedom_actions();
-        return freedom;
+        static const std::vector<ActionInfo> list = with_draws(freedom_actions());
+        return list;
     }
     return {};
 }
