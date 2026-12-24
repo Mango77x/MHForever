@@ -347,7 +347,10 @@ int main(int argc, char** argv) {
         std::printf("%u of %u functions differ from the executable\n", code.check(process.memory()), code.function_count());
 
         mhf::host::HostOptions options;
-        options.title = "MHForever - 3DS runtime";
+        const char* known_name = mhf::mh4u::name_for(image.program_id());
+        const std::string game_name = known_name != nullptr ? known_name : "3DS";
+        const std::string window_title = "MHForever - " + game_name;
+        options.title = window_title.c_str();
         const mhf::mh4u::Addresses* mh4u_at = mhf::mh4u::addresses_for(
             image.program_id(), (update ? *update : image).exheader().text.size); // the releases games/mh4u knows
         const bool is_mh4u = mh4u_at != nullptr;
@@ -629,7 +632,7 @@ int main(int argc, char** argv) {
         // The in-game menu (the drawing on the graphics card only): its fonts are in fonts/ beside this program, as the
         // PSP games' are beside theirs.
         const char* base = SDL_GetBasePath();
-        mhf::ctr::PlayMenu menu(std::filesystem::path(base != nullptr ? base : "") / "fonts", is_mh4u ? "Monster Hunter 4 Ultimate" : "3DS");
+        mhf::ctr::PlayMenu menu(std::filesystem::path(base != nullptr ? base : "") / "fonts", game_name);
         menu.set_bindings(keymap, padmap);
         mhf::ctr::PlaySettings menu_settings;
         bool menu_changed_screens = false; // the menu changed the screens: they go to --controls-file at the end

@@ -91,4 +91,10 @@ inline const Addresses* addresses_for(std::uint64_t program_id, std::uint32_t te
     return nullptr;
 }
 
+// The game's name, for its window and menu, or nullptr when it is another game.
+inline const char* name_for(std::uint64_t program_id) {
+    if (program_id == kEurope || program_id == kNorthAmerica) return "Monster Hunter 4 Ultimate";
+    return program_id == kJapan ? "Monster Hunter 4G" : nullptr;
+}
+
 } // namespace mhf::mh4u
