@@ -163,6 +163,7 @@ sending newer commands. A lost control session still reports a disconnect to the
 | Freedom 2, EU ↔ NA | Works: hall, and a quest to its rewards (2026-12-17) | Same hall names, crosslinked product codes |
 | Freedom 2 ↔ Freedom or Freedom Unite | Do not meet | Different games for the servers |
 | Portable 3rd, Japanese ↔ English patch | Meet in the same halls (2026-12-17) | One product code (`ULJM05800`) and the same hall names |
+| Portable 3rd HD Ver. ↔ Portable 3rd | Meet in the same hall, and a quest posted by one is joined by the other from the board (2026-12-24) | The HD Ver. gives the network the PSP release's product code |
 | Freedom 2 or Portable 3rd ↔ PPSSPP | Expected to work, not tested | Same protocol and port offset as Freedom Unite's |
 | Freedom ↔ PPSSPP | Expected to work, not tested | Same protocol and port offset as Freedom Unite's |
 

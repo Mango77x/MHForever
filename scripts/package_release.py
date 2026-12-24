@@ -300,6 +300,8 @@ def main() -> int:
                     help="Freedom 2's North America program (mhf2-us[.exe])")
     ap.add_argument("--game-mhp3-jp", type=pathlib.Path, default=None,
                     help="the Portable 3rd program (mhp3-jp[.exe]): the Japanese release and its translations")
+    ap.add_argument("--game-mhp3-hd", type=pathlib.Path, default=None,
+                    help="the program of Portable 3rd HD Ver. (mhp3-hd[.exe]) and its translations")
     ap.add_argument("--game-mhdos-en", type=pathlib.Path, default=None,
                     help="the Dos program (mhdos-en[.exe], PlayStation 2) for images with the English patch")
     ap.add_argument("--runtime-3ds", type=pathlib.Path, default=None,
@@ -349,7 +351,8 @@ def main() -> int:
                              ("mhf1-fdx", args.game_mhf1_fdx), ("mhf1-fdx-us", args.game_mhf1_fdx_us),
                              ("mhf1-fdx-jp", args.game_mhf1_fdx_jp), ("mhf1-fdx-en", args.game_mhf1_fdx_en),
                              ("mhf2", args.game_mhf2), ("mhf2-us", args.game_mhf2_us),
-                             ("mhp3-jp", args.game_mhp3_jp), ("mhdos-en", args.game_mhdos_en)):
+                             ("mhp3-jp", args.game_mhp3_jp), ("mhp3-hd", args.game_mhp3_hd),
+                             ("mhdos-en", args.game_mhdos_en)):
         if program is None:
             continue
         name = game_name.replace("mhfu", variant)

@@ -69,7 +69,10 @@ inline constexpr std::uint32_t kNotImplemented = 0x80020001u;
 } // namespace error
 
 struct RuntimeOptions {
-    std::uint32_t ram_size = 32u * 1024u * 1024u;
+    std::uint32_t ram_size = 32u * 1024u * 1024u; // 64 MB for a PSP remaster (Portable 3rd HD Ver.)
+    // The game reads a second analog stick, as the PS3 gives it to a PSP remaster: the host's right stick is that stick
+    // and no longer presses the d-pad.
+    bool second_stick = false;
     std::size_t fiber_stack_size = 2u * 1024u * 1024u; // native stack per PSP thread
     bool trace_imports = false;                        // log every HLE call
     // Host folders behind the PSP devices ("ms0:", "disc0:/umd0:", "host0:").

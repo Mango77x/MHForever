@@ -17,6 +17,19 @@ platform, laid out as Freedom 2's (`18-mhf2-module.md`). Status: playable.
 The disc has Freedom Unite's layout: one `DATA.BIN` holding the data and the code overlays, no PRX modules, and the
 same cipher, so Freedom Unite's overlay extractor reads it unchanged.
 
+The **HD Ver.** (Japan, 2011) is the same game remastered for the PlayStation 3, which runs it as a PSP program. MHForever
+plays its PSP image (`.iso`):
+
+| | HD Ver. (Japan) | With the English patch |
+|---|---|---|
+| Disc id | NPJB40001, version 1.00 | the same |
+| Copy's id in the launcher | `NPJB40001` | `NPJB40001-EN` |
+| Executable | 2,274,224 bytes encrypted | the same file |
+| `DATA.BIN` | 1,208,858,624 bytes, 6,043 files | the same size and index, 386 files with other data |
+| Program | `mhp3-hd` | `mhp3-hd` |
+
+Its code is another build, with every address moved, so it has a program of its own. What sets it apart is in §7.
+
 Most players outside Japan play the English fan translation, which they patch into their own image; MHForever never
 patches anything. The two images have the same executable, the same overlays and the same file list, and differ only in
 text and pictures inside `DATA.BIN` (and the cover picture), so one program plays both.
@@ -31,6 +44,15 @@ copy. No version of the patch is listed by its own hash, so a newer one is taken
 `program_id` in that map makes the copy run the Japanese release's program, and `saves_disc_id` makes both copies share
 one saves folder, as they do on a PSP. Each copy keeps its own settings.
 
+The HD Ver.'s two copies are told apart the same way, by their own text file, and share a saves folder of their own
+(`NPJB40001`). The game names its save `ULJM05800`, exactly as the PSP release does, so in one folder each would
+overwrite the other's. `savedata_id` in the region map tells the launcher that name: **Import saves** takes a PSP save into
+the HD Ver.'s folder, or the other way round, as a copy.
+
+Images of the HD Ver. come with the same program signed in one of two ways: the two executables decrypt to the same
+code and differ only in the signature after it. The region map lists both (`[resigned_executable]`) and the launcher takes
+either. RetroAchievements knows only one of them (`21-retroachievements.md`).
+
 ## 3. Overlays
 
 Portable 3rd loads its overlays at fixed addresses like the other games, but they overlap without sharing a start: the
@@ -44,6 +66,8 @@ and drops those whose code overlaps the one just loaded (`Runtime::activate_over
    overlays and recompiles everything to `user_data/generated/mhp3/ULJM05800/` (git-ignored).
 3. Configure a build with `-DMHF_GAMES=mhp3 -DMHF_MHP3_GENERATED=<that folder>` and build the `mhp3` target.
 4. `mhp3-jp --iso <image.iso> --exe <prepared executable> --window`, with either image.
+
+For the HD Ver.: `prepare.py --region NPJB40001`, and `-DMHF_MHP3_PROGRAM_NAME=mhp3-hd` with its own generated folder.
 
 Code the recompiler did not find runs in the interpreter, which names each function the first time
 (`[interp] interpreting ...`): a handful in the village and in a quest, with no cost that can be measured.
@@ -74,3 +98,23 @@ On Linux (WSL), both images load the save and walk through the village, and the 
 emulator), the English image is added in the app, loads the save and plays in the village and in a quest at 28 to 30 fps;
 leaving the app and coming back keeps the game. Not tried yet: a real phone.
 Online play: `08-multiplayer.md` §1.6.
+
+## 7. The HD Ver.
+
+What it needs from the platform, set by the disc's product code (`games/mhp3/host/main.cpp`):
+
+- **64 MB of RAM** (`RuntimeOptions::ram_size`), as the PS3 gives it. Its executable's own memory ends past the PSP's 32 MB
+  and its overlays load above that.
+- **A second stick** (`RuntimeOptions::second_stick`): the game reads it in the two bytes after the first stick in the
+  pad's data, which a PSP leaves unused, and moves the camera with it: left, right, and freely up and down. The right stick
+  goes there and no longer presses the d-pad. The game itself ignores it below 60% of its travel.
+- **`sceKernelSetGPO`**: on a PSP it lights test LEDs; here the game uses it to tell the PS3 how to draw in stereoscopic 3D.
+  It is accepted and ignored: no 3D television mode.
+- **Online play** uses the product code the game itself gives the network library, the PSP release's `ULJM05800`, so both
+  releases are the same game on a server (`08-multiplayer.md` §1.6).
+
+It never asks for scePauth.
+
+Measured (2026-12-24): on Windows, both copies from a new character to a village quest cleared with its rewards, saved and
+loaded again; saves of the PSP release load in it and its saves load in the PSP release. On Linux (WSL), both copies load a
+save and reach the village. Not run on Android yet.

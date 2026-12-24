@@ -16,7 +16,7 @@ provides their own copy.
 **Modules today:** Freedom Unite (PSP, `games/mhfu`: EU, US, JP/2nd G and FUComplete), the first, and Freedom (PSP,
 `games/mhf1`: EU, US, JP/Portable and Freedom DX), playable since 0.11.0 (`16-mhf1-module.md`). Freedom 2 (PSP,
 `games/mhf2`: EU, US) is playable since 0.15.0, with widescreen and frame interpolation (`18-mhf2-module.md`). Portable
-3rd (PSP, `games/mhp3`: Japan and Asia, also with the English patch) is playable (`20-mhp3-module.md`). Dos (PS2,
+3rd (PSP, `games/mhp3`: Japan and Asia and the HD Ver., also with the English patch) is playable (`20-mhp3-module.md`). Dos (PS2,
 `games/mhdos`: Japan with the English patch) is playable on Windows, Linux and Android (`22-mhdos.md`). 4 Ultimate
 (3DS, `games/mh4u`: EU, US, and 4G in Japan) is playable on Windows and Linux, offline (`15-mh4u-plan.md`).
 

@@ -1047,6 +1047,7 @@ Launcher::SaveScan Launcher::scan_saves(const std::string &disc_id, const fs::pa
     const CatalogEntry *entry = entry_for(disc_id);
     // A patched edition reads the saves of the disc it was made from (Freedom DX: the European release's).
     if (entry != nullptr && *entry->sfo_disc_id != '\0') wanted = upper_ascii(entry->sfo_disc_id);
+    if (entry != nullptr && *entry->savedata_id != '\0') wanted = upper_ascii(entry->savedata_id);
     const bool fucomplete = entry != nullptr && std::string_view(entry->edition) == "fuc";
     if (fucomplete) {
         std::lock_guard lock(mutex_);
@@ -1356,7 +1357,7 @@ const CatalogEntry *identify(psp::IsoImage &image, const std::string &sfo_disc_i
                 if (marker->size != e.encrypted_executable_size) continue;
                 // Two editions of one release can have executables of the same size (Freedom DX's Japanese and
                 // English-translated patches): the hash tells them apart.
-                if (install::sha1_hex(image.read_file(*marker, 0, marker->size)) != e.encrypted_executable_sha1) continue;
+                if (!e.is_encrypted_executable(install::sha1_hex(image.read_file(*marker, 0, marker->size)))) continue;
             }
             // A translation that changes only the game's data: the release's own text is not there.
             if (e.release_bytes_size != 0) {
@@ -2691,7 +2692,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
             if (entry != nullptr && *entry->marker_file != 0 && entry->dumps.empty()) {
                 const auto exe = image.find("/PSP_GAME/SYSDIR/EBOOT.BIN");
                 edition_verified = exe && exe->size == entry->encrypted_executable_size &&
-                                   install::sha1_hex(image.read_file(*exe, 0, exe->size)) == entry->encrypted_executable_sha1;
+                                   entry->is_encrypted_executable(install::sha1_hex(image.read_file(*exe, 0, exe->size)));
             }
         }
     } catch (const std::exception &) {
@@ -2817,7 +2818,7 @@ bool Launcher::set_executable(const fs::path &path) {
     for (const auto &e : catalog()) {
         if (e.dev_executable_size == 0 || e.dev_executable_size != size) continue;
         const auto sha1 = sha1_file(path, size, nullptr);
-        if (sha1 && *sha1 == e.dev_executable_sha1) {
+        if (sha1 && (*sha1 == e.dev_executable_sha1 || (*e.resigned_executable_sha1 != '\0' && *sha1 == e.resigned_executable_sha1))) {
             data_["executablePath"] = platform::to_utf8(fs::weakly_canonical(path, ec));
             save();
             return true;

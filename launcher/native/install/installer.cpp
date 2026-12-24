@@ -118,7 +118,8 @@ InstallResult install_from_image(const fs::path &iso, const CatalogEntry &entry,
     };
 
     const ExecutableIdentity identity{entry.encrypted_executable_size, entry.encrypted_executable_sha1,
-                                      entry.dev_executable_size, entry.dev_executable_sha1};
+                                      entry.dev_executable_size, entry.dev_executable_sha1,
+                                      entry.resigned_encrypted_sha1, entry.resigned_executable_sha1};
     if (options.prepare_executable && !identity.known()) {
         return fail(InstallError::UnknownRelease, "This release cannot be set up from a disc image yet.");
     }

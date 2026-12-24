@@ -47,8 +47,8 @@ struct ControllerState {
     std::uint32_t dpad_buttons{};
     std::uint8_t lx{128};
     std::uint8_t ly{128};
-    // The host's right stick, which the PSP does not have (the game never reads it; host hooks can): -1 full left or
-    // up, 0 centred, 1 full right or down.
+    // The host's right stick, which the PSP does not have (only host hooks read it, and a game with
+    // RuntimeOptions::second_stick): -1 full left or up, 0 centred, 1 full right or down.
     float right_stick_x{};
     float right_stick_y{};
     // The host's mouse, while it is held for mouse look: its motion added up (pointer units, right and down positive).

@@ -1,4 +1,4 @@
-// Monster Hunter Portable 3rd (PSP) on the MHForever PSP platform (docs/20-mhp3-module.md).
+// Monster Hunter Portable 3rd (PSP), its HD Ver. included, on the MHForever PSP platform (docs/20-mhp3-module.md).
 //
 // The game program: loads the developer's prepared executable, installs the recompiled code (the executable's and its
 // overlays'), connects the hooks its region map names and runs the game, in a window (platforms/psp/frontend) or
@@ -316,7 +316,15 @@ int main(int argc, char **argv) {
         if (const char *server = std::getenv("MHF_ADHOC_SERVER")) options.adhoc_server = server;
     }
     options.adhoc_nickname = adhoc_nick.empty() ? options.osk_default_text : adhoc_nick;
-    if (!options.adhoc_server.empty()) options.adhoc_product_code = disc_product_code(options.disc_image);
+    const std::string product_code = disc_product_code(options.disc_image);
+    // The HD Ver. is a PSP remaster for the PS3: it needs the 64 MB and the second stick it had there.
+    const bool remaster = product_code == "NPJB40001";
+    if (remaster) {
+        options.ram_size = 64u * 1024u * 1024u;
+        options.second_stick = true;
+    }
+    // The HD Ver. gives the ad hoc library the PSP release's product code: the two play together.
+    if (!options.adhoc_server.empty()) options.adhoc_product_code = remaster ? "ULJM05800" : product_code;
     // The halls' names start with this in every release (docs/14-rooms-and-friends.md section 1). Any other prefix the
     // game uses is learnt when it joins a hall.
     options.adhoc_hall_prefixes = {"MHP3Q0", "MHP3A0"};
@@ -383,7 +391,7 @@ int main(int argc, char **argv) {
             frontend.set_smaa(smaa);
             frontend.set_widescreen(widescreen);
             if (!texture_pack.empty()) {
-                frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
+                frontend.set_texture_pack(texture_pack, product_code, pack_mipmaps, anisotropy);
             }
             if (!actions.empty()) {
                 frontend.set_actions(mhf::host::game_actions("mhp3"), actions, [rt = &runtime] { return mhf::mhp3::action_state(*rt); });

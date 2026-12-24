@@ -4,7 +4,8 @@
 // nothing but the disc image. Deliberately narrow, and the only place in the project that deals with the
 // executable's encryption; only the installer calls it.
 //
-//  * It accepts only the encrypted executable whose size and SHA-1 the region records, and refuses anything else.
+//  * It accepts only the encrypted executable whose size and SHA-1 the region records (and the same program signed another
+//    way, when the region records one), and refuses anything else.
 //  * It refuses any result that does not match the SHA-1 of the executable the recompiled code was generated from, so
 //    a wrong or partial decryption can never reach the game.
 //  * The decryption itself is a separate, replaceable step (`Decryptor`) so that this gate is testable without it.
@@ -25,6 +26,9 @@ struct ExecutableIdentity {
     std::string encrypted_sha1;
     std::uint64_t executable_size = 0;
     std::string executable_sha1;
+    // The same program signed another way: another encrypted file, whose prepared one differs only in the signing trailer.
+    std::string resigned_encrypted_sha1;
+    std::string resigned_executable_sha1;
     [[nodiscard]] bool known() const {
         return encrypted_size != 0 && !encrypted_sha1.empty() && executable_size != 0 && !executable_sha1.empty();
     }

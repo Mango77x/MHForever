@@ -66,7 +66,8 @@ void usage() {
                  "ULES01213 (Europe), ULUS10391 (North America), ULJM05500 (Japan) or ULJM05500-FUC (FUComplete) for\n"
                  "Freedom Unite, or ULES00318 (Europe), ULUS10084 (North America), ULJM05066 (Japan) or ULES00318-FDX\n"
                  "(Freedom DX) for Freedom, or ULES00851 (Europe) or ULUS10266 (North America) for Freedom 2, or\n"
-                 "ULJM05800 (Japan) or ULJM05800-EN (English patch) for Portable 3rd, or SLPM-66280-EN (English patch) for Dos, picks another.\n");
+                 "ULJM05800 (Japan), ULJM05800-EN (English patch), NPJB40001 (HD Ver.) or NPJB40001-EN (HD Ver., English\n"
+                 "patch) for Portable 3rd, or SLPM-66280-EN (English patch) for Dos, picks another.\n");
 }
 
 bool contains(const char *const *list, std::size_t count, const std::string &name) {
