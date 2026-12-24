@@ -135,6 +135,17 @@ int main() {
     CHECK(prepare_executable(plain, plain_on_disc, Decryptor{}).status == PrepareStatus::Ok);
     CHECK(prepare_executable(plain, plain_on_disc, Decryptor{}).executable == plain);
     CHECK(prepare_executable(wrong, plain_on_disc, Decryptor{}).status == PrepareStatus::EncryptedMismatch);
+    // The same program signed another way: either file is taken, and each only with its own result.
+    const Bytes resigned = pattern(5000, 7);
+    Bytes resigned_plain = plain;
+    resigned_plain.back() ^= 1;
+    const ExecutableIdentity both{encrypted.size(), encrypted_sha1, plain.size(), plain_sha1, sha1_hex(resigned), sha1_hex(resigned_plain)};
+    const auto gives = [](const Bytes &out) { return [out](const Bytes &) { return std::optional<Bytes>(out); }; };
+    CHECK(prepare_executable(encrypted, both, gives(plain)).status == PrepareStatus::Ok);
+    CHECK(prepare_executable(resigned, both, gives(resigned_plain)).status == PrepareStatus::Ok);
+    CHECK(prepare_executable(resigned, both, gives(plain)).status == PrepareStatus::ResultMismatch);
+    CHECK(prepare_executable(resigned, identity, gives(resigned_plain)).status == PrepareStatus::EncryptedMismatch);
+    CHECK(prepare_executable(altered, both, gives(plain)).status == PrepareStatus::EncryptedMismatch);
     // The built-in decryptor refuses anything that is not a genuine ~PSP executable.
     CHECK(builtin_decryptor());
     CHECK(!builtin_decryptor()(Bytes(4096, 0x41)));

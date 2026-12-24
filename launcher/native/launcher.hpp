@@ -64,6 +64,17 @@ struct CatalogEntry {
     const char *update_version = "";
     std::uint64_t update_executable_size = 0;
     const char *update_executable_sha1 = "";
+    // The id the game names its save folders by, when it is not its disc's: Portable 3rd HD Ver. writes the PSP
+    // release's, so that a save can move between the two.
+    const char *savedata_id = "";
+    // The same program signed another way (region.toml, [resigned_executable]): discs with either executable are this
+    // release. Its encrypted file's SHA-1 and its prepared one's, of the sizes above. "" when none is known.
+    const char *resigned_encrypted_sha1 = "";
+    const char *resigned_executable_sha1 = "";
+
+    [[nodiscard]] bool is_encrypted_executable(std::string_view sha1) const {
+        return sha1 == encrypted_executable_sha1 || (*resigned_encrypted_sha1 != '\0' && sha1 == resigned_encrypted_sha1);
+    }
 };
 
 const std::vector<CatalogEntry> &catalog();

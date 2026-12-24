@@ -17,7 +17,9 @@ PrepareResult prepare_executable(const Bytes &encrypted, const ExecutableIdentit
         result.status = PrepareStatus::UnknownRelease;
         return result;
     }
-    if (encrypted.size() != identity.encrypted_size || sha1_hex(encrypted) != identity.encrypted_sha1) {
+    const std::string encrypted_sha1 = sha1_hex(encrypted);
+    const bool resigned = !identity.resigned_encrypted_sha1.empty() && encrypted_sha1 == identity.resigned_encrypted_sha1;
+    if (encrypted.size() != identity.encrypted_size || (!resigned && encrypted_sha1 != identity.encrypted_sha1)) {
         result.status = PrepareStatus::EncryptedMismatch;
         return result;
     }
@@ -36,7 +38,8 @@ PrepareResult prepare_executable(const Bytes &encrypted, const ExecutableIdentit
         result.status = PrepareStatus::DecryptFailed;
         return result;
     }
-    if (plain->size() != identity.executable_size || sha1_hex(*plain) != identity.executable_sha1) {
+    const std::string &wanted = resigned ? identity.resigned_executable_sha1 : identity.executable_sha1;
+    if (plain->size() != identity.executable_size || sha1_hex(*plain) != wanted) {
         result.status = PrepareStatus::ResultMismatch;
         return result;
     }
