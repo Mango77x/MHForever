@@ -18,6 +18,8 @@
 #include "iso9660.hpp"
 #include "param_sfo.hpp"
 
+#include "host/actions.hpp"
+#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -28,6 +30,7 @@
 
 #if defined(MHF_HAS_FRONTEND)
 #include "achievement_notices.hpp"
+#include "action_state.hpp"
 #include "psp_frontend.hpp"
 #endif
 
@@ -225,6 +228,7 @@ int main(int argc, char **argv) {
     std::vector<ScriptedPress> script;
     mhf::host::KeyBindings keyboard;   // --keymap: the launcher's keyboard bindings
     mhf::host::PadBindings controller; // --padmap: the launcher's controller bindings
+    std::vector<mhf::host::ActionBindings> actions; // --actions: the advanced controls
     std::string controls_file;         // --controls-file: where the in-game menu writes the bindings the player changes
     std::string texture_pack;          // --texture-pack: a texture pack's folder
     bool pack_mipmaps = false;
@@ -273,6 +277,7 @@ int main(int argc, char **argv) {
         }
         else if (a == "--keymap" && i + 1 < argc) keyboard = mhf::host::parse_keymap(argv[++i]);
         else if (a == "--padmap" && i + 1 < argc) controller = mhf::host::parse_padmap(argv[++i]);
+        else if (a == "--actions" && i + 1 < argc) actions = mhf::host::parse_action_map(argv[++i]);
         else if (a == "--controls-file" && i + 1 < argc) controls_file = argv[++i];
         else if (a == "--texture-pack" && i + 1 < argc) texture_pack = argv[++i];
         else if (a == "--pack-mipmaps") pack_mipmaps = true;
@@ -380,6 +385,9 @@ int main(int argc, char **argv) {
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             }
+            if (!actions.empty()) {
+                frontend.set_actions(mhf::host::game_actions("mhp3"), actions, [rt = &runtime] { return mhf::mhp3::action_state(*rt); });
+            }
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());
@@ -400,6 +408,7 @@ int main(int argc, char **argv) {
         (void)smaa;
         (void)widescreen;
         (void)keyboard;
+        (void)actions;
         (void)controller;
         (void)controls_file;
         (void)friends_file;
