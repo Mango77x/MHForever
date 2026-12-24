@@ -75,6 +75,14 @@ VU1 and there is no matrix to blend (`gs_frame_blend.*` and `gs_gl_between.inl` 
   that slides in for the ones beside them.
 - **When.** The window's thread draws each picture for the moment it is shown, between two and three vblanks behind the
   console, following the speed the console really has.
+- **Where.** Finding a picture's triangles in the one before is a thread's whole job: in the village it takes 13 ms on
+  average and up to 22 of the 33 a picture has. On the game's own thread that left it no room, and with the computer busy
+  the village ran at half its speed: at 9x and 180 fps on a 6-core PC with every core taken, a vblank there lasted 38 to
+  40 ms. Now it lasts 18.5.
+- **How much.** Everything is drawn again for each picture shown, so the card is timed (`gs_between_pace.h`). When a picture
+  takes more than 85% of the time it has, the resolution goes down, first to no less than the window's; then half of the
+  pictures go, then more resolution. It comes back a step at a time when there is room. The time it has follows the
+  screen: at 180 fps on a 60 Hz one, a sixtieth of a second.
 
 What the game draws itself is then drawn small, only for the game to read back, so the card's work is that of the pictures
 shown. A picture that cannot be drawn again, because it does not start from nothing or part of it came from memory, is shown

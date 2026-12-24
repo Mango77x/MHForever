@@ -73,6 +73,9 @@ public:
     // How many pictures a second Acquire gives. Above 30, the ones between two of the game's are made by moving what one
     // was drawn with toward the next; what is shown is then a picture behind.
     virtual void SetFrameRate(int fps) = 0;
+    // The window's height in pixels and how many pictures a second its screen shows (0: not known). A card too slow for the
+    // resolution and rate asked for gives less of them, in that order and for as long as it needs to (gs_between_pace.h).
+    virtual void SetWindow(int height, float refresh) = 0;
     // The window's thread, with its context current. The picture stays valid until the next call.
     virtual Picture Acquire() = 0;
 };

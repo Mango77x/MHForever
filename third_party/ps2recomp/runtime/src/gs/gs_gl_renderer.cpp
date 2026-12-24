@@ -2,6 +2,7 @@
 #include "runtime/gs/ps2_gs_common.h"
 #include "runtime/gs/ps2_gs_memory.h"
 
+#include "gs_between_pace.h"
 #include "gs_frame_blend.h"
 #include "gs_gl_api.h"
 #include "gs_pages.h"
@@ -12,6 +13,7 @@
 #include <bitset>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 
@@ -76,23 +79,24 @@ namespace
         uint32_t idle = 0; // pictures shown since it was drawn into
     };
 
+    struct BlendVertex
+    {
+        Vertex now;
+        ps2_blend::Before before;
+    };
+
     // One of the game's pictures, ready to be drawn at any point between the one before it and itself.
     struct Step
     {
         uint64_t tick = 0; // the vblank it was shown at
         bool drawable = false, blend = false;
         std::vector<Run> runs;
+        std::vector<BlendVertex> vertices; // until the window's thread puts them in the buffer
         GLuint buffer = 0;
-        GLsync fence = nullptr;
+        GLsync fence = nullptr; // the console's side is done with its textures
         uint32_t targetWidth = 0, targetHeight = 0;
         uint32_t x = 0, y = 0, width = 0, height = 0; // of the target, what is shown
         int scale = 1;
-    };
-
-    struct BlendVertex
-    {
-        Vertex now;
-        ps2_blend::Before before;
     };
 
     struct Target
@@ -345,6 +349,16 @@ void main()
     class GlRenderer final : public GSGpuRenderer
     {
     public:
+        ~GlRenderer() override
+        {
+            {
+                std::lock_guard<std::mutex> lock(m_jobMutex);
+                m_leaving = true;
+            }
+            m_jobChange.notify_all();
+            if (m_matching.joinable())
+                m_matching.join();
+        }
         GlRenderer(int scale, std::function<void()> attach) : m_scale(std::clamp(scale, 1, 10)), m_detail(m_scale), m_wantedScale(m_scale), m_attach(std::move(attach)) {}
 
         void Initialize(uint8_t *vram, uint32_t vramSize) override
@@ -363,10 +377,16 @@ void main()
         void SetScale(int scale) override { m_wantedScale.store(std::clamp(scale, 1, 10)); }
         void SetTextureFilter(int filter) override { m_filter.store(filter, std::memory_order_relaxed); }
         void SetFrameRate(int fps) override { m_wantedRate.store(std::clamp(fps, 30, 240)); }
+        void SetWindow(int height, float refresh) override
+        {
+            m_windowHeight.store(height);
+            m_refresh.store(refresh);
+        }
         void SetWide(float stretch) override { m_wantedNarrow.store(1.0f / std::clamp(stretch, 1.0f, 3.0f)); }
         Picture Acquire() override;
 
     private:
+        struct Job;
         void setUp();
         Target &target(uint32_t fbp, uint32_t fbw, uint32_t psm, uint32_t height);
         Depth &depth(uint32_t zbp, uint32_t width, uint32_t height);
@@ -379,7 +399,11 @@ void main()
         void drawRuns(const std::vector<Run> &runs, const Program &program, int scale, bool alphaMatters, Bind &&bind);
         void record(const Run &run, const GSDrawState &state, size_t firstVertex, bool solid);
         void pushStep(const GSPresentationRequest &display, const Target &target, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-        void drawStep(const Step &step, float at);
+        void matchSteps();
+        void finishStep(Job &job);
+        void uploadStep(Step &step);
+        void drawStep(const Step &step, float at, int scale);
+        void takeTimes();
         void retire(std::shared_ptr<Step> step);
         double shownTick(double when) const;
         Picture newestFront();
@@ -479,21 +503,36 @@ void main()
         uint64_t m_serial = 0;
 
         // Pictures in between (SetFrameRate above the game's own). The console's thread keeps what each picture was drawn
-        // with and finds it in the next; the window's thread draws the moment it is about to show.
+        // with, a thread of its own finds it in the next, which would take the game up to half of its time, and the window's
+        // thread draws the moment it is about to show.
         std::atomic<int> m_wantedRate{30};
         std::map<uint32_t, Record> m_records; // by frame base page
         std::vector<ps2_blend::Place> m_places; // of the picture being drawn, until something is drawn into it
-        ps2_blend::Frame m_before;            // the last picture's
-        bool m_hasBefore = false;
         uint32_t m_lastShown = ~0u;
         uint32_t m_shownRows = 512; // of a target, from its top: what is shown, and more is not seen
+
+        struct Job
+        {
+            std::shared_ptr<Step> step;
+            ps2_blend::Frame frame;
+        };
+        std::thread m_matching;
+        std::mutex m_jobMutex;
+        std::condition_variable m_jobChange;
+        std::deque<Job> m_jobs;
+        std::vector<ps2_blend::Frame> m_freeFrames;
+        bool m_working = false, m_leaving = false;
+        // The matching thread's; the console's while there is nothing to match.
+        ps2_blend::Frame m_before; // the last picture's
+        bool m_hasBefore = false;
         ps2_blend::Matcher m_matcher;
         std::vector<ps2_blend::Before> m_beforeVertices;
-        std::vector<BlendVertex> m_blendVertices;
 
         std::mutex m_stepMutex;
         std::deque<std::shared_ptr<Step>> m_steps;
         std::vector<GLuint> m_freeBuffers;
+        std::vector<std::vector<BlendVertex>> m_freeVertices;
+        std::vector<GLsync> m_oldFences; // for the console's thread to delete: the matching one has no OpenGL
         struct Arrival
         {
             uint64_t tick;
@@ -509,6 +548,18 @@ void main()
         std::shared_ptr<Step> m_drawnStep;
         float m_drawnAt = -1.0f;
         double m_due = 0.0;
+        // How long the card takes for them.
+        struct Timer
+        {
+            GLuint query = 0;
+            bool running = false;
+            ps2_blend::Pace::Choice drawn;
+        };
+        std::array<Timer, 6> m_timers{};
+        size_t m_nextTimer = 0u;
+        ps2_blend::Pace m_pace;
+        std::atomic<int> m_windowHeight{0};
+        std::atomic<float> m_refresh{0.0f};
         double m_statSince = 0.0;
         uint32_t m_statMade = 0, m_statLate = 0;
         bool m_wasLate = false;

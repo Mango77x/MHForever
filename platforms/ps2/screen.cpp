@@ -207,6 +207,11 @@ std::unique_ptr<GSGpuRenderer> Screen::make_renderer(int scale) {
         [d] { d->use_console_context(); });
 }
 
+float Screen::refresh_rate() const {
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(impl_->window));
+    return mode != nullptr ? mode->refresh_rate : 0.0f;
+}
+
 void Screen::set_overlay(const std::vector<std::uint32_t>& pixels, int width, int height, const float place[4], float dim) {
     Impl& d = *impl_;
     d.overlay_shown = !pixels.empty() && width > 0 && height > 0;

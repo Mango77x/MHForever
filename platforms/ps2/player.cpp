@@ -537,6 +537,8 @@ int run(Arguments& a, const Game& game) {
 #endif
     int shown_width = 0, shown_height = 0;
     float stretch = 0; // how the picture is shown now; the game and its renderer are told of a change
+    int told_height = 0; // the window's, as the renderer knows it
+    auto next_told = start;
     GSGpuRenderer::Picture picture;
     while (!quit && host.poll()) {
         const auto action_time = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
@@ -643,6 +645,11 @@ int run(Arguments& a, const Game& game) {
                 if (game.widen) game.widen(now);
                 gpu->SetWide(now);
                 draw = true;
+            }
+            if (const auto now = Clock::now(); height != told_height || now >= next_told) { // it may be on another screen by now
+                told_height = height;
+                next_told = now + std::chrono::seconds(2);
+                gpu->SetWindow(height, screen.refresh_rate());
             }
             const GSGpuRenderer::Picture newest = gpu->Acquire();
             if (newest.serial != shown) draw = true;
