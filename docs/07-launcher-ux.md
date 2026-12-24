@@ -13,7 +13,7 @@ The desktop's launcher. Android runs the same one in its own app: `19-android.md
 
 1. Welcome + notice: "You need your own copy of the game. This program contains and downloads none of the game's assets."
 2. **Add game** → file picker (on Deck, SDL3's dialog / desktop portal; also "scan this folder").
-3. Hash identification → shows "Freedom Unite · Europe (ULES01213 v1.01) ✓" (or North America, ULUS10391) or an explained error.
+3. Identification of the disc and its program → shows "Freedom Unite · Europe (ULES01213 v1.01) ✓" (or North America, ULUS10391) or an explained error.
 4. **Prepare**: the installer checks the image, prepares the game's executable from it and, if the player wants, keeps a copy of
    the image, with a progress bar (§3b). The player never recompiles anything (model A); only model B would add local
    recompilation and compilation.
@@ -62,8 +62,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   `--true-weapon-values`, and FUComplete's minimap size stays at its default.
 - **Native host** (`launcher/native`): `launcher.cpp` keeps `launcher.json` in the per-user data folder (§7):
   pseudonym, identity seed, settings, library, stats. Adding a copy reads PARAM.SFO (`platforms/psp/tools/param_sfo`)
-  and compares size + SHA-1 with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
-  data only). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
+  and compares the game's program with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
+  data only; *Checking a copy*, below). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
   `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--fps-counter`, `--true-weapon-values`, `--fast-supply-box`, `--fast-transitions`, `--quest-return`, `--key-quests`, `--loadouts`, `--weapon-tree`, `--weapon-tree-all`, `--hall-chat`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records that copy's play time and
   sessions. The game also needs the prepared executable: the installer produces it (below); developer builds can instead use
   `../exe/<DISC_ID>_EBOOT.BIN` (or one next to the ISO), checked against `dev_executable` in region.toml.
@@ -74,7 +74,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **Windows details**: dark title bar (DWM), WebView2 background colour set before creation (no white flash), message
   if the WebView2 runtime is missing; the game starts without a console window.
 - Tests: `launcher_core` (hashes, JSON, PARAM.SFO, settings, identity persistence, `launcher.json` surviving a failed write;
-  with `MHF_TEST_ISO` it verifies a real copy, never in CI) and `launcher_install` (installer on a synthetic image). The UI was checked with screenshots in Chromium and WebKitGTK.
+  copies of older launchers checked again; with `MHF_TEST_ISO` it verifies a real copy, never in CI) and `launcher_install`
+  (installer and the check of a copy, on synthetic images). The UI was checked with screenshots in Chromium and WebKitGTK.
 - **Installer (2026-10-19)**, modelled on the first-run installer of TeamGDB/Yakumo (its issues #26/#27/#28, PR #35): adding
   a copy also *sets the game up* from the image, so a player needs nothing but the disc image. Code: `launcher/native/install/`.
   - *Per-user data* (`data_dir`): `MHF_DATA_DIR`, else `%APPDATA%/MHForever` or `$XDG_DATA_HOME/MHForever`
@@ -83,12 +84,32 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
     `launcher.json` lives in that folder too (an old one next to the executable is copied once); `game.log` is written in the release's `app/` folder (next to the launcher in a development build or a folder without `app/`); saves live in `<Documents>/MHForever/saves/<DISC_ID>` (`install::user_saves_dir()`, `MHF_SAVES_DIR` overrides), imported once from the old `<launcher>/memstick`. Settings → Storage → **Saves folder** picks another folder (`savesFolder` in `launcher.json`; "Use default" goes back): every game's saves are copied there, a game that already has saves in the new folder keeps them, and nothing is moved or deleted. Only the games' own folders (named by a disc id the launcher knows) are copied, since players keep their saves in folders other programs use too (issue #151); a folder inside the current one, a folder around it and a `PSP/SAVEDATA` folder are refused.
   - *Executable preparation* (`executable_preparation`): reads `PSP_GAME/SYSDIR/EBOOT.BIN` from the image, accepts it only if
     its size and SHA-1 equal `[encrypted_executable]` in `region.toml`, then refuses any output whose SHA-1 is not
-    `[dev_executable]`'s. The decryption itself is a replaceable `Decryptor`; `builtin_decryptor()` (`prx_decryptor.cpp`) wraps PPSSPP's PRX
+    `[dev_executable]`'s. Two more files are the same program: another print's executable, signed differently and listed in
+    `[[other_prints]]` (Freedom 2's Asian print), and the plain ELF that other tools leave in an image. Both are accepted by
+    size and SHA-1, and only when the ELF is `[dev_executable]`'s `elf_size` and `elf_sha1`; the signature after it is left
+    blank. A file that is not listed is never decrypted. The decryption itself is a replaceable `Decryptor`; `builtin_decryptor()` (`prx_decryptor.cpp`) wraps PPSSPP's PRX
     decrypter (`third_party/ppsspp_prx`) and rebuilds the signed-ELF layout (plain ELF + `FFEEDDCC` marker + the last bytes of
     the original file). Verified on the EU disc: output is byte for byte `[dev_executable]` (SHA-1 `04b60ee7…`).
   - *Setup flow* (`installer`): checks the image (compressed CSO/ZSO, not an image, another revision, damaged), prepares the
     executable, and with the **Keep a copy of my disc image** setting checks free space and copies it under a temporary name
     with progress. Nothing partial is left behind on failure. Removing a game deletes only what the installer stored.
+  - *Checking a copy* (`program_check`, 2026-12-24): a copy is judged by the program MHForever recompiled, not by the whole
+    image, so another edition, a re-dump, a padded image or one without its firmware update is still **Copy verified**.
+    Compared are the executable and the code overlays in `DATA.BIN`: `[code_overlays]` in `region.toml` has the files that
+    hold them and one SHA-1 of their code, each overlay's header and text one after another. An overlay's data and every other
+    file are not compared: the game reads them from the disc, so texts and pictures may differ. On the PS2 the executable is
+    the disc's boot file and the overlays are in `DATA.BIN`'s second archive; for a 3DS cartridge its code is compared with
+    the release's and the update's. It takes a second or less. The result is `verification` in `launcher.json`:
+    - `verified`;
+    - `different`, shown as **Unknown version**: another program, so parts of the game may not work;
+    - `incomplete`, shown as **Incomplete image**: the image is cut short or its files cannot be read;
+    - `unverified`: not looked at yet, or its file is not there. Nothing is shown.
+
+    The launcher checks the library again when it starts (`recheck_copies`, on a thread of its own; `--list` does it too).
+    `checked` keeps the check's version and the image's size and date, so a copy is read again only when one of them changes.
+    Launchers up to 0.20.1 compared the whole image with one known dump and never looked again; their copies get their state
+    here. When the check changes, raise `kCheckVersion` in `launcher.cpp`. `MHF_TRACE_COPY=1` prints the values found in an
+    image, which is how a new region's are measured. `[[accepted_dumps]]` only records the images the maps were made from.
   - `MHForever --install <image.iso> [--in-place | --copy]` runs the same setup without the window (Windows borrows the
     parent console).
 - **Release packaging (2026-10-19, Linux 2026-10-22)**: `scripts/package_release.py` assembles the Windows zip and the Linux

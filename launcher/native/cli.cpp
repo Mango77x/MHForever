@@ -110,6 +110,7 @@ int install(const std::vector<std::string> &args) {
     const std::string installed_disc = (*result.game)["discId"].as_string();
     std::printf("%s (%s) is ready. Image: %s\n", (*result.game)["title"].as_string().c_str(),
                 installed_disc.c_str(), (*result.game)["isoPath"].as_string().c_str());
+    if (const std::string notice = (*result.game)["notice"].as_string(); !notice.empty()) std::printf("Note: %s\n", notice.c_str());
     if (launcher.should_auto_fetch_art(installed_disc)) {
         const auto art = launcher.fetch_game_art(installed_disc, false);
         if (art.covers_updated > 0 || art.banners_updated > 0) {
@@ -157,6 +158,7 @@ bool choose_copy(Launcher &launcher, const std::string &disc_id) {
 }
 
 void print_copies(Launcher &launcher) {
+    launcher.recheck_copies();
     const Json state = launcher.state();
     const Json &games = state["games"];
     if (games.as_array().empty()) {
@@ -168,6 +170,7 @@ void print_copies(Launcher &launcher) {
         const bool chosen = g["discId"].as_string() == state["selectedDisc"].as_string();
         std::printf("%s %s  %s, %s\n    %s\n", chosen ? "*" : " ", g["discId"].as_string().c_str(), g["title"].as_string().c_str(),
                     g["region"].as_string().c_str(), g["isoPath"].as_string().c_str());
+        if (const std::string notice = g["notice"].as_string(); !notice.empty()) std::printf("    Note: %s\n", notice.c_str());
     }
     std::printf("\nSettings of the copy marked *:\n");
     for (const char *name : kNumberSettings) {

@@ -4,10 +4,13 @@
 // nothing but the disc image. Deliberately narrow, and the only place in the project that deals with the
 // executable's encryption; only the installer calls it.
 //
-//  * It accepts only the encrypted executable whose size and SHA-1 the region records (and the same program signed another
-//    way, when the region records one), and refuses anything else.
-//  * It refuses any result that does not match the SHA-1 of the executable the recompiled code was generated from, so
-//    a wrong or partial decryption can never reach the game.
+//  * It accepts the encrypted executable whose size and SHA-1 the region records, and refuses any result that does not
+//    match the SHA-1 of the executable the recompiled code was generated from, so a wrong or partial decryption can never
+//    reach the game.
+//  * Two more files hold the same program: the executable of another print of the release, signed differently, and the
+//    plain ELF that other tools leave in an image. Both are accepted only by the size and SHA-1 the region records, and
+//    only when the plain ELF is byte for byte the one the recompiled code was generated from. Anything else is refused
+//    without being decrypted.
 //  * The decryption itself is a separate, replaceable step (`Decryptor`) so that this gate is testable without it.
 
 #include <cstdint>
@@ -21,14 +24,18 @@ namespace mhf::launcher::install {
 using Bytes = std::vector<std::uint8_t>;
 
 // Identification data from games/<id>/regions/*/region.toml (hashes identify a file; they contain no game content).
+struct FileIdentity {
+    std::uint64_t size = 0;
+    std::string sha1;
+};
 struct ExecutableIdentity {
     std::uint64_t encrypted_size = 0;
     std::string encrypted_sha1;
     std::uint64_t executable_size = 0;
     std::string executable_sha1;
-    // The same program signed another way: another encrypted file, whose prepared one differs only in the signing trailer.
-    std::string resigned_encrypted_sha1;
-    std::string resigned_executable_sha1;
+    std::uint64_t elf_size = 0; // the program inside that executable, without the signature after it; 0 when not recorded
+    std::string elf_sha1 = {};
+    std::vector<FileIdentity> other_prints = {}; // the encrypted executables of the same program signed differently
     [[nodiscard]] bool known() const {
         return encrypted_size != 0 && !encrypted_sha1.empty() && executable_size != 0 && !executable_sha1.empty();
     }

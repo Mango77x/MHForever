@@ -50,7 +50,7 @@ overwrite the other's. `savedata_id` in the region map tells the launcher that n
 the HD Ver.'s folder, or the other way round, as a copy.
 
 Images of the HD Ver. come with the same program signed in one of two ways: the two executables decrypt to the same
-code and differ only in the signature after it. The region map lists both (`[resigned_executable]`) and the launcher takes
+code and differ only in the signature after it. The region map lists both (`[[other_prints]]`) and the launcher takes
 either. RetroAchievements knows only one of them (`21-retroachievements.md`).
 
 ## 3. Overlays

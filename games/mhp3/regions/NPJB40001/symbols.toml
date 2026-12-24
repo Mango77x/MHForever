@@ -12,6 +12,13 @@ mh_draw_wait        = 0x08876618 # (): returns once mh_draw_done is set
 [data]
 mh_draw_done        = 0x08AB3664 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
 
+# What the advanced controls read, as in the PSP release: found 2026-12-24 by the code that reads each one, the same in
+# both.
+mh_game_sys         = 0x08AB3640 # GameSys*: which player this machine plays, a menu being open
+mh_player_manager   = 0x09FBE794 # PlayerManager*: the Player* of each player slot
+mh_quest_menu       = 0x09FF53B0 # the quest's menu and supply box
+mh_village_control  = 0x0A25DD28 # u32 in lobby_task's data: the village's control state
+
 [patches]
 # As in the PSP release: a0 is the camera and f0 the aspect ratio about to be stored at camera + 8.
 mh_camera_aspect_made  = "executable 0x0882D5D4 call" # a camera is made

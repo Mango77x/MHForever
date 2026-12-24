@@ -925,11 +925,17 @@ const std::vector<Binding> &bindings() {
     return table;
 }
 
+// Copies whose check is missing or old (Launcher::recheck_copies), looked at while the launcher is already in use.
+std::thread g_check_thread;
+
 void call(Handler handler, const char *id, const char *request) { handler(id, args_of(request)); }
 
 void start(std::unique_ptr<Launcher> launcher, Host host, bool check_updates) {
     g_app.launcher = std::move(launcher);
     g_app.host = std::move(host);
+    g_check_thread = std::thread([] {
+        if (g_app.launcher->recheck_copies(&g_app.shutting_down)) g_app.emit_state();
+    });
     if (!check_updates) return;
     update::remove_old(platform::install_dir()); // what the last update replaced, now that it is not running
     if (g_app.launcher->state()["settings"]["checkUpdates"].as_bool()) check_for_update();
@@ -945,6 +951,7 @@ void stop() {
         }
         if (art.joinable()) art.join();
     }
+    if (g_check_thread.joinable()) g_check_thread.join(); // it stops after the copy it is reading
     if (g_app.worker.joinable()) g_app.worker.detach(); // a running game keeps going after the launcher closes
     if (g_wiki_worker.joinable()) g_wiki_worker.detach(); // an extraction under way finishes on its own
 }

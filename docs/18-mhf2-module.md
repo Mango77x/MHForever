@@ -20,7 +20,7 @@ same cipher, so Freedom Unite's overlay extractor reads it unchanged.
 
 An Asian print of the North American release (same disc id and version) has the same game code: its decrypted
 executable differs from the North American one only in the signing trailer after the ELF. Its encrypted executable
-differs, so the installer does not take it yet.
+differs, so the region lists it in `[[other_prints]]` and the installer takes it as the same release.
 
 ## 2. Region maps
 

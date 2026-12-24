@@ -38,6 +38,9 @@ struct InstallResult {
     std::filesystem::path executable; // the prepared executable, when one was prepared
 };
 
+// What the catalog records of a release's executable.
+ExecutableIdentity executable_identity(const CatalogEntry &entry);
+
 // `entry` is the catalog entry the image was identified as. Writes only under `data_dir`; on failure nothing partial is
 // left behind and the data directory is otherwise untouched.
 InstallResult install_from_image(const std::filesystem::path &iso, const CatalogEntry &entry,

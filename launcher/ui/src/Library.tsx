@@ -5,7 +5,7 @@ import { CardScenery, cardBorderColor, cardSky, gameAccent, useImageAccent } fro
 import { useGameArt } from './gameArtCache';
 import { AlertIcon, PlusIcon } from './icons';
 import { rise } from './rise';
-import { gameName } from './format';
+import { copyLabel, gameName } from './format';
 
 function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game: Game; selected: boolean; useCustomArt: boolean; showGameIcon: boolean; onOpen: () => void }) {
   const [t, setT] = useState({ x: 0, y: 0, on: false });
@@ -55,10 +55,10 @@ function GameCard({ game, selected, useCustomArt, showGameIcon, onOpen }: { game
       <div className="shine" style={{ background: `radial-gradient(60% 50% at ${(t.x + 0.5) * 100}% ${(t.y + 0.5) * 100}%, rgba(255,240,210,.28), transparent 60%)` }} />
       <div className="meta">
         {game.supported ? (
-          game.verification === 'verified' ? (
+          !game.notice ? (
             <span className="chip" style={{ alignSelf: 'flex-start' }}><span className="dot" /> {selected ? 'Selected · ready to play' : 'Ready to play'}</span>
           ) : (
-            <span className="chip warn" style={{ alignSelf: 'flex-start' }}><AlertIcon size={14} /> Unverified dump</span>
+            <span className="chip warn" style={{ alignSelf: 'flex-start' }}><AlertIcon size={14} /> {copyLabel(game.verification)}</span>
           )
         ) : (
           <span className="chip warn" style={{ alignSelf: 'flex-start' }}>Not supported yet</span>

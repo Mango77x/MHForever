@@ -11,7 +11,7 @@ size = 1207140352
 sha1 = "0680394e5bd35f428711d55cf674f42e780d00b6"
 md5 = "8e19a966356a83b8b395957671494bd8"
 
-# The encrypted executable on the disc (PSP_GAME/SYSDIR/EBOOT.BIN). The installer accepts only this file.
+# The encrypted executable on the disc (PSP_GAME/SYSDIR/EBOOT.BIN). The installer accepts only the files listed here.
 [encrypted_executable]
 size = 2247664
 sha1 = "ea49dc54ec8caf36b3e345451a079f6ddd2e104f"
@@ -21,5 +21,13 @@ sha1 = "ea49dc54ec8caf36b3e345451a079f6ddd2e104f"
 [dev_executable]
 size = 2247664
 sha1 = "8f17ef52dc421c30dfd2bb1acdd38c755b8f5d36"
+elf_size = 2247320 # the program itself, without the signing trailer
+elf_sha1 = "0f3c3185470dde43a1b194944041b9467bc6d3cf"
 entry = 0x088214C8
 text_base = 0x08804000
+
+# The 355 code overlays in DATA.BIN: the files that hold them and the SHA-1 of their code, each one's header and text one
+# after another (docs/07-launcher-ux.md, "Checking a copy").
+[code_overlays]
+files = "93-107 1422-1465 4590-4788 5139-5464"
+sha1 = "832b7fdd8d921976fb4cb96d2225234823b14542"

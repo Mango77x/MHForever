@@ -10,3 +10,15 @@ kind = "iso"
 size = 4333469696
 sha1 = "aa53a5244214f933cf7c2607573c69b8c6f18b8f"
 md5 = "2cff8ae6975e12858314567dbf888228"
+
+# The disc's own program (SLPM_662.80), the same in both copies.
+[dev_executable]
+size = 822368
+sha1 = "ffbc8d731049da3eb2efc055e086d1bcd779517b"
+entry = 0x00100008
+
+# The code overlays in DATA.BIN's second archive, by their number in it, and the SHA-1 of their code: each one's header
+# and text, one after another (docs/07-launcher-ux.md, "Checking a copy").
+[code_overlays]
+files = "1-11"
+sha1 = "d86562db2935594021d5a6df5744931960424707"

@@ -101,7 +101,8 @@ Enhancements and patches live in each module's `host/` and in the region maps (i
 ## 3. Player pipeline
 
 1. **Import**: the player picks their ISO (or, for the 3DS, their decrypted cartridge image).
-2. **Identify**: hash (SHA-1) of the ISO → known region in `games/*/regions/*/region.toml`. Unknown hash: clear message, stop.
+2. **Identify**: the image's disc id → known region in `games/*/regions/*/region.toml`, then its program (executable and code
+   overlays) against that region's SHA-1s (`07-launcher-ux.md` §3b, *Checking a copy*). Unknown disc: clear message, stop.
 3. **Prepare**: the launcher's installer reads the game's executable from the image, checks it against the region's
    identification values and prepares it in the per-user data folder (`07-launcher-ux.md` §3b). The image can optionally be
    copied there too.
@@ -153,13 +154,17 @@ disc_version = "1.01"
 market = "EU"
 languages = ["en", "fr", "de", "es", "it"]   # [VERIFY]
 
-[[accepted_dumps]]
+[[accepted_dumps]]                           # the image the maps were made from; not compared
 kind = "iso"
 size = 886702080
 sha1 = "631e3d1651550617ed4b83351d874e6c06bd56b0"
 
 [dev_executable]                             # developer-only input, never shipped
 sha1 = "04b60ee797bd628faa0525ebd52186fa05967963"
+
+[code_overlays]                              # the files of DATA.BIN with code, and the SHA-1 of that code
+files = "..."
+sha1 = "..."
 ```
 
 `symbols.toml`: canonical names → addresses in this region (`06-mhfu-module.md` §5).

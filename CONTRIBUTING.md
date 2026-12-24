@@ -22,7 +22,7 @@ everyone who works on it. If a change would break one of them, open an issue ins
 2. **Never** commit code generated from a game executable. Recompiler output lives in git-ignored folders.
 3. The game's executable is prepared on the player's machine, from the player's own disc image, by the installer
    (`launcher/native/install/`). That module accepts only the executables listed in `games/*/regions/*/region.toml`
-   (size and SHA-1), refuses any result that does not match the recorded SHA-1, and is used only by the installer. Its decryption comes from
+   (size and SHA-1), refuses any result whose program does not match the recorded SHA-1, and is used only by the installer. Its decryption comes from
    PPSSPP's PRX decrypter and libkirk (`third_party/ppsspp_prx/`, GPL-compatible, see `THIRD_PARTY.md`). Do not add
    any other DRM-related code, and never commit its inputs or outputs. There are two other exceptions, and no more:
    - The save-data module (`third_party/pokke_save_crypto`, used by the savedata HLE): it reads and writes the player's

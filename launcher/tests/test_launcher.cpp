@@ -115,7 +115,7 @@ int main(int argc, char **argv) {
 
     // Catalog comes from games/*/regions/*.toml.
     bool found = false;
-    for (const auto &e : catalog()) found |= std::string(e.disc_id) == "ULES01213" && !e.dumps.empty();
+    for (const auto &e : catalog()) found |= std::string(e.disc_id) == "ULES01213" && *e.overlay_files != '\0' && e.elf_size != 0;
     CHECK(found);
 
     // State, settings clamping, identity persistence.
@@ -1737,7 +1737,8 @@ int main(int argc, char **argv) {
         CHECK(!other.game && other.error.find("SLUS-20000") != std::string::npos);
         const auto added = l.add_game(disc("dos.iso", "SLPM_662.80"), {});
         CHECK(added.game && (*added.game)["discId"].as_string() == "SLPM-66280-EN" && (*added.game)["platform"].as_string() == "ps2");
-        CHECK(added.game && (*added.game)["verification"].as_string() == "unverified" && (*added.game)["supported"].as_bool());
+        CHECK(added.game && (*added.game)["verification"].as_string() == "different" && (*added.game)["supported"].as_bool());
+        CHECK(added.game && (*added.game)["notice"].as_string().find("another version") != std::string::npos); // its program is not the release's
         CHECK(l.plan_launch("mhdos").error.find("mhdos-en") != std::string::npos); // its program is not there
 #if defined(_WIN32)
         std::ofstream(base / "mhdos-en.exe") << "synthetic program";
@@ -1774,6 +1775,34 @@ int main(int argc, char **argv) {
             if (a["id"].as_string() == "lance.middle") CHECK(a["simple"].as_array()[0].as_string() == "right_up");
         }
         CHECK(value(changed, "--analog-camera-turn-speed") == "150" && !has(changed, "--analog-camera-tilt-speed"));
+        // A copy an older launcher marked "unverified" is looked at again, once, and again when its file changes.
+        {
+            const fs::path old = base / "old";
+            fs::create_directories(old);
+            const fs::path image = disc("old.iso", "SLPM_662.80");
+            const auto library = [&](const std::string &file) {
+                std::ofstream(old / "launcher.json") << "{\"games\":[{\"discId\":\"SLPM-66280-EN\",\"isoPath\":\"" << file
+                                                     << "\",\"verification\":\"unverified\"}]}";
+            };
+            const auto shown = [](Launcher &launcher, const char *what) {
+                const Json now = launcher.state();
+                return now["games"].as_array().empty() ? std::string("no copy") : now["games"].as_array()[0][what].as_string();
+            };
+            library(image.generic_string());
+            {
+                Launcher updated(base, old, old / "saves");
+                CHECK(shown(updated, "verification") == "unverified" && shown(updated, "notice").empty());
+                CHECK(updated.recheck_copies());
+                CHECK(shown(updated, "verification") == "different" && !shown(updated, "notice").empty());
+                CHECK(!updated.recheck_copies());
+            }
+            Launcher again(base, old, old / "saves");
+            CHECK(!again.recheck_copies() && shown(again, "verification") == "different"); // kept in launcher.json
+            fs::resize_file(image, 26 * 2048); // cut short
+            CHECK(again.recheck_copies() && shown(again, "verification") == "incomplete");
+            fs::remove(image); // its drive is not connected: what was known stays
+            CHECK(!again.recheck_copies() && shown(again, "verification") == "incomplete");
+        }
         bool listed = false;
         const Json state = l.state();
         for (const auto &g : state["games"].as_array()) listed |= g["platform"].as_string() == "ps2" && g["achievements"].as_bool();
@@ -1850,7 +1879,7 @@ int main(int argc, char **argv) {
             CHECK(r.game.has_value());
             if (r.game) {
                 CHECK((*r.game)["discId"].as_string() == "ULES01213");
-                CHECK((*r.game)["verification"].as_string() == "verified");
+                CHECK((*r.game)["verification"].as_string() == "verified" && (*r.game)["notice"].as_string().empty());
             }
             CHECK(last > 0.99);
             std::printf("identified %s\n", r.game ? r.game->dump().c_str() : r.error.c_str());
@@ -2012,7 +2041,7 @@ int main(int argc, char **argv) {
         const fs::path image = cartridge("mh4u.cci", 0x0004000000126100ull);
         const auto europe = l.add_game(image, {});
         CHECK(europe.game && (*europe.game)["discId"].as_string() == "CTR-P-BFGP" && (*europe.game)["supported"].as_bool());
-        CHECK(europe.game && (*europe.game)["platform"].as_string() == "3ds" && (*europe.game)["verification"].as_string() == "unverified");
+        CHECK(europe.game && (*europe.game)["platform"].as_string() == "3ds" && (*europe.game)["verification"].as_string() == "incomplete");
         CHECK(l.disc_id_for("mh4u") == "CTR-P-BFGP");
 #if defined(_WIN32)
         const std::string program = "mhf_3ds_play.exe", library = "0004000000126100.dll";

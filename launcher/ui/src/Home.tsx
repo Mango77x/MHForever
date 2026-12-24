@@ -4,7 +4,7 @@ import { selectedGame, type State } from './bridge';
 import { HeroScenery, gameAccent, heroBorderColor, heroSky, useImageAccent } from './GameArt';
 import { useGameArt } from './gameArtCache';
 import { AlertIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, SlidersIcon } from './icons';
-import { gameName, hours, lastPlayed, resolutions, resolutionsPs2 } from './format';
+import { copyLabel, gameName, hours, lastPlayed, resolutions, resolutionsPs2 } from './format';
 import { formatRoomCode, newRoomCode } from './rooms';
 import { copyEdition, editionName, formatInvite, readInvite, sharesHalls } from './roomInvite';
 import { rise } from './rise';
@@ -61,14 +61,15 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
         {game ? (
           <>
             <div className="row-wrap" style={{ gap: 8 }}>
-              {game.verification === 'verified' ? (
-                <span className="chip"><CheckIcon color="#6fd18b" /> Copy verified</span>
-              ) : (
-                <span className="chip warn"><AlertIcon size={14} /> Unverified dump</span>
+              {game.notice ? (
+                <span className="chip warn"><AlertIcon size={14} /> {copyLabel(game.verification)}</span>
+              ) : game.verification === 'verified' && (
+                <span className="chip"><CheckIcon color="#6fd18b" /> {copyLabel(game.verification)}</span>
               )}
               <span className="chip">{game.region} · {game.discId} · v{game.version}</span>
             </div>
             <h1>{gameName(game)}</h1>
+            {game.notice && <p className="muted" style={{ margin: 0, maxWidth: 560, lineHeight: 1.55 }}>{game.notice}</p>}
             <div className="row-wrap" role="group" aria-label="Launch settings" style={{ gap: 8 }}>
               {game.platform !== '3ds' && (
                 <>
