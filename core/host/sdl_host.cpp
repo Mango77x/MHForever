@@ -559,6 +559,31 @@ GamepadState SdlHost::input() const {
     return s;
 }
 
+GamepadState SdlHost::controllers() const {
+    GamepadState s;
+    for (auto *g : impl_->gamepads) {
+        const auto button = [g](SDL_GamepadButton b) { return SDL_GetGamepadButton(g, b); };
+        s.south |= button(SDL_GAMEPAD_BUTTON_SOUTH);
+        s.east |= button(SDL_GAMEPAD_BUTTON_EAST);
+        s.west |= button(SDL_GAMEPAD_BUTTON_WEST);
+        s.north |= button(SDL_GAMEPAD_BUTTON_NORTH);
+        s.left_shoulder |= button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        s.right_shoulder |= button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+        s.start |= button(SDL_GAMEPAD_BUTTON_START);
+        s.select |= button(SDL_GAMEPAD_BUTTON_BACK);
+        s.guide |= button(SDL_GAMEPAD_BUTTON_GUIDE);
+        s.up |= button(SDL_GAMEPAD_BUTTON_DPAD_UP);
+        s.down |= button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        s.left |= button(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        s.right |= button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        const auto axis = [g](SDL_GamepadAxis a) { return static_cast<float>(SDL_GetGamepadAxis(g, a)) / 32767.0f; };
+        const float x = axis(SDL_GAMEPAD_AXIS_LEFTX), y = axis(SDL_GAMEPAD_AXIS_LEFTY);
+        if (std::fabs(x) > std::fabs(s.left_x)) s.left_x = x;
+        if (std::fabs(y) > std::fabs(s.left_y)) s.left_y = y;
+    }
+    return s;
+}
+
 void SdlHost::queue_audio(const std::int16_t *stereo, std::size_t frames) {
     if (impl_->audio == nullptr) return;
     // Keep at most ~200 ms queued; beyond that the emulation is ahead of the device and old audio would only add lag.

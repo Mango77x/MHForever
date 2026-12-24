@@ -2303,7 +2303,7 @@ void step_song_placing(Frontend::Impl &impl) {
         }
     }
     const auto since = std::chrono::steady_clock::now() - impl.song_placing_started;
-    menu_pad_keys(impl.song_pad, impl.host.input(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
+    menu_pad_keys(impl.song_pad, impl.host.controllers(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
     const auto [w, h] = impl.menu_layouter->song_panel_size(*impl.songs_seen);
     bool keep = false, cancel = false;
     for (const Key key : keys) {
@@ -2406,7 +2406,7 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
         // What is held when the capture ends (the button just assigned) must not act in the menu.
         if (impl.capture_id == 0 && !impl.action_menu.capturing()) pad_state.accept = pad_state.back = pad_state.prev = pad_state.next = pad_state.up = pad_state.down = pad_state.left = pad_state.right = true;
     } else {
-        menu_pad_keys(pad_state, impl.host.input(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
+        menu_pad_keys(pad_state, impl.host.controllers(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
     }
     if (!keys.empty()) { // the hints and the way to type a code follow the last thing used
         const bool pad = keys.size() > from_keyboard;

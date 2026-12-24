@@ -93,6 +93,9 @@ public:
     void present(const std::uint32_t *pixels, int width, int height, int stride);
 
     [[nodiscard]] GamepadState input() const;
+    // The controllers alone, by their own buttons: what a menu of ours reads. In input() the keys count too, as the
+    // buttons they stand for in the game, and the menu takes the keyboard by itself.
+    [[nodiscard]] GamepadState controllers() const;
 
     // Advanced controls (host/actions.hpp): the inputs to answer for, by name; an unknown one never counts as held.
     void set_action_inputs(const std::vector<std::string> &names);
