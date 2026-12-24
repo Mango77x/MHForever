@@ -169,6 +169,12 @@ export default function App() {
   if (!state) return <div className="app"><div className="aurora" /></div>;
 
   const go = (s: Screen, section: '' | 'online' | 'achievements' = '') => { setOpenSection(section); setScreen(s); setProfileOpen(false); };
+  const openGame = (game: Game, to: Screen) => api.mhf_selectGame(game.discId).then((s) => { setState(s); go(to); });
+  const removeCopy = (id: string) => {
+    const g = state.games.find((g) => g.id === id || g.discId === id);
+    if (g) clearGameArt(g.discId);
+    api.mhf_removeGame(id).then((s) => { setState(s); say('Copy removed from the library'); });
+  };
   const setSettings = (s: Partial<Settings>) => {
     setState({ ...state, settings: { ...state.settings, ...s } });
     api.mhf_setSettings(s).then(setState);
@@ -368,7 +374,8 @@ export default function App() {
                   onOnlineSettings={() => go('settings', 'online')} onAccountSettings={() => go('settings', 'achievements')} onRoom={(adhocRoom, adhocServer) => setSettings(adhocServer ? { adhocRoom, adhocServer } : { adhocRoom })}
                   onCopy={(text, label) => api.mhf_copyText(text).then((ok) => say(ok ? `${label} copied` : 'Clipboard unavailable'), () => say('Clipboard unavailable'))} />
               )}
-              {screen === 'library' && <Library android={android} games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => api.mhf_selectGame(g.discId).then((s) => { setState(s); go('home'); })} />}
+              {screen === 'library' && <Library android={android} games={state.games} onAddCopy={addCopy} selectedDisc={selectedGame(state)?.discId ?? ''} useCustomArt={state.settings.useCustomArt ?? true} showGameIcon={state.settings.showGameIcon ?? true} onOpen={(g) => openGame(g, 'home')}
+                playing={launch?.phase === 'starting' || launch?.phase === 'running'} onSettings={(g) => openGame(g, 'game')} onControls={(g) => openGame(g, 'controls')} onRemove={(g) => removeCopy(g.discId)} />}
               {screen === 'wiki' && <WikiPage games={state.games} selectedDisc={state.selectedDisc} />}
               {screen === 'settings' && (
                 <SettingsPage
@@ -395,11 +402,7 @@ export default function App() {
                   state={state}
                   onChange={setSettings}
                   onChangeCopy={addCopy}
-                  onRemoveCopy={(id) => {
-                    const g = state.games.find((g) => g.id === id || g.discId === id);
-                    if (g) clearGameArt(g.discId);
-                    api.mhf_removeGame(id).then((s) => { setState(s); say('Copy removed from the library'); });
-                  }}
+                  onRemoveCopy={removeCopy}
                   onLocateExecutable={locateExe}
                   onState={setState}
                   say={say}
@@ -538,7 +541,7 @@ export default function App() {
           )}
         </AnimatePresence>
         {padMode && (
-          <div className="pad-hint" aria-hidden="true"><span><kbd>A</kbd>Select</span><span><kbd>B</kbd>Back</span></div>
+          <div className="pad-hint" aria-hidden="true"><span><kbd>A</kbd>Select</span>{screen === 'library' && state.games.length > 0 && <span><kbd>Y</kbd>Options</span>}<span><kbd>B</kbd>Back</span></div>
         )}
       </div>
     </MotionConfig>

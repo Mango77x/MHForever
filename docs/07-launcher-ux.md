@@ -43,7 +43,9 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   Dos has `mhdos-en`, for the English one.
   `plan_launch` picks the program by the disc of the chosen copy and names the one that is missing. With several copies in
   the library, the Library chooses which one Home, Game settings, Play and the save import work on (`mhf_selectGame`,
-  stored as `selectedDisc` in `launcher.json`); Remove deletes only that copy.
+  stored as `selectedDisc` in `launcher.json`); Remove takes only that copy out. A right click on a card
+  (its ⋯ button, a long press on a touch screen, or Y on a controller) has Game settings, Controls and Remove from library,
+  which asks first: the player's file, saves and settings stay, and only what the launcher made for that copy is deleted.
 - **Settings (2026-10-26)**: Home's **Game settings** are per copy (video, audio, controls, saves, the copy's files), titled with
   the game and its region tag, e.g. "Monster Hunter Freedom Unite (NA)": the Japanese release has other controls. A **Back**
   button above the title returns to Home with the same copy selected, as B or Escape do (issue #179).
