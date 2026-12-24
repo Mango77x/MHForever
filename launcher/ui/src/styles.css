@@ -566,7 +566,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .section.fold h3 svg { flex: none; color: var(--mute); transition: transform 0.2s; }
 .section.fold.open h3 svg { transform: rotate(180deg); color: var(--accent); }
 .settings { gap: 12px; }
-.settings .page-title { position: relative; margin-bottom: 10px; }
+.settings .page-title { position: relative; margin-bottom: 10px; padding-right: 110px; }
 .open-all { position: absolute; right: 0; bottom: 0; height: 36px; border-radius: 12px; font-size: 13px; padding: 0 14px; }
 
 /* ------------------------------------------------- Controls */
@@ -628,6 +628,7 @@ button { -webkit-tap-highlight-color: transparent; }
   .wlist { flex-direction: row; flex-wrap: wrap; }
   .arow, .arows.one .arow { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .arow.head { display: none; }
+  .settings .page-title { padding-right: 0; }
   .open-all { position: static; margin-top: 10px; }
   .fold-summary { font-size: 12px; }
 }
