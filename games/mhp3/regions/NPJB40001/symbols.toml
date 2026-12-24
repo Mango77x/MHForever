@@ -1,0 +1,18 @@
+# Monster Hunter Portable 3rd HD Ver., Japan (NPJB40001 v1.00). Canonical names, addresses in this release.
+#
+# Found 2026-12-24 from the PSP release's map (ULJM05800): each function's first 64 instructions, with their addresses
+# masked, are in this executable exactly once.
+
+[functions]
+mh_main             = 0x0882170C # entry point (the ELF's)
+mh_overlay_prepare  = 0x0891857C # (image, size): an overlay is in memory, its static initializers about to run
+mh_static_init_run  = 0x089184A8 # runs a module's static initializers
+mh_draw_wait        = 0x08876618 # (): returns once mh_draw_done is set
+
+[data]
+mh_draw_done        = 0x08AB3664 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
+
+[patches]
+# As in the PSP release: a0 is the camera and f0 the aspect ratio about to be stored at camera + 8.
+mh_camera_aspect_made  = "executable 0x0882D5D4 call" # a camera is made
+mh_camera_aspect_reset = "executable 0x0882D704 call" # a camera is set up again, as when a zone loads

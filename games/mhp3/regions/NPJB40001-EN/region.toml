@@ -1,0 +1,40 @@
+# The HD Ver. (Japan) with the English fan translation (measured with version 6.3.0). Identification data only (hashes
+# identify a file; they contain no game content). The player patches their own image with the translation's own tool;
+# MHForever never patches anything. The translation changes only data inside DATA.BIN (text and pictures) and the disc's
+# picture: the executable and every code overlay are the release's, so it runs on its program and uses its saves.
+disc_id = "NPJB40001-EN"
+sfo_disc_id = "NPJB40001"
+marker_file = "/PSP_GAME/USRDIR/DATA.BIN"
+edition = "hd-en"
+edition_name = "HD Ver. (English patch)"
+program_id = "mhp3-hd"
+saves_disc_id = "NPJB40001"
+savedata_id = "ULJM05800"
+disc_version = "1.00"
+market = "JP"
+languages = ["en"]
+status = "in-development"
+
+# The start of the file that holds the village's and the items' text, as the Japanese release stores it: the image is
+# this edition when these bytes are others. Any version of a translation changes them, so none is listed by its own hash.
+[release_bytes]
+offset = 623245312
+size = 2048
+sha1 = "6235273f59753c939b0519df1a8fcd7bf7a0efee"
+
+# The encrypted executable on the disc (PSP_GAME/SYSDIR/EBOOT.BIN), the release's.
+[encrypted_executable]
+size = 2274224
+sha1 = "803192a82e7b185c30aca7be8bee466aec17077f"
+
+# The prepared (plain) executable the recompiled code was generated from, the release's.
+[dev_executable]
+size = 2274224
+sha1 = "effd5811b68ecce8892826c216e154ed1d945c58"
+entry = 0x0882170C
+text_base = 0x08804000
+
+# The same program signed another way, as the release's region.toml says.
+[resigned_executable]
+encrypted_sha1 = "f009c90b69e45210c964308a56e3f3332ba50e27"
+sha1 = "6f3da0dd00581cd16cfd06bb831bc555b17aaebd"
