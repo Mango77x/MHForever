@@ -18,6 +18,7 @@ mh_game_sys         = 0x08AACE80 # GameSys*: which player this machine plays, a 
 mh_player_manager   = 0x09BB7A80 # PlayerManager*: the Player* of each player slot
 mh_quest_menu       = 0x09BEE670 # the quest's menu and supply box
 mh_village_control  = 0x09E5E1A8 # u32 in lobby_task's data: the village's control state
+mh_player_weapon_type = 0x479 # offset in Player, not an address: the kind of weapon worn (u8)
 
 [patches]
 # Call patches registered by the widescreen setting (found 2026-12-10, as Freedom Unite's): the two functions that set

@@ -113,6 +113,9 @@ What it needs from the platform, set by the disc's product code (`games/mhp3/hos
 - **Online play** uses the product code the game itself gives the network library, the PSP release's `ULJM05800`, so both
   releases are the same game on a server (`08-multiplayer.md` §1.6).
 
+The advanced controls read the same things in it as in the PSP release, at its own addresses (`symbols.toml`); the kind of
+weapon is 16 bytes further into the player.
+
 It never asks for scePauth.
 
 Measured (2026-12-24): on Windows, both copies from a new character to a village quest cleared with its rewards, saved and
