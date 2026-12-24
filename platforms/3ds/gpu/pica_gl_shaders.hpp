@@ -2,8 +2,37 @@
 
 // The shaders of pica_gl.cpp. The fragment shader follows pica_raster.cpp, pica_lighting.cpp and pica_proctex.cpp line by
 // line, so that the software picture stays a reference for this one. The block's layout is FragmentBlock's.
+//
+// They are written for desktop OpenGL 3.3; stage() makes them OpenGL ES 3.0's (Android), where MHF_ES is set. There the
+// depth goes through the position instead of being written pixel by pixel, which would turn off a phone's early depth
+// test and its hidden surface removal, the texture units' bias is added in the shader, and a shadow map's border is
+// worked out here for the devices whose samplers have none.
+
+#include <string>
+#include <string_view>
 
 namespace mhf::ctr::gl_shaders {
+
+inline std::string stage_es(std::string_view source) {
+    constexpr std::string_view kDesktop = "#version 330 core";
+    if (source.substr(0, kDesktop.size()) != kDesktop) return std::string(source);
+    std::string es = "#version 300 es\n"
+                     "#define MHF_ES 1\n"
+                     "precision highp float;\n"
+                     "precision highp int;\n"
+                     "precision highp sampler2D;\n"
+                     "precision highp sampler2DShadow;";
+    es.append(source.substr(kDesktop.size()));
+    return es;
+}
+
+inline std::string stage(std::string_view source) {
+#if defined(MHF_GLES)
+    return stage_es(source);
+#else
+    return std::string(source);
+#endif
+}
 
 inline constexpr const char* kVertex = R"(#version 330 core
 layout(location = 0) in vec4 a_clip;
@@ -12,22 +41,31 @@ layout(location = 2) in vec4 a_uv01;
 layout(location = 3) in vec3 a_uv2q;
 layout(location = 4) in vec4 a_quaternion;
 layout(location = 5) in vec3 a_view;
+#ifdef MHF_ES
+uniform vec4 u_flip; // the flip, and the title's depth scale and offset
+invariant gl_Position;
+#else
 uniform float u_flip;
+noperspective out float v_z;
+#endif
 out vec4 v_color;
 out vec4 v_uv01;
 out vec3 v_uv2q;
 out vec4 v_quaternion;
 out vec3 v_view;
-noperspective out float v_z;
 void main() {
     v_color = a_color;
     v_uv01 = a_uv01;
     v_uv2q = a_uv2q;
     v_quaternion = a_quaternion;
     v_view = a_view;
-    v_z = a_clip.z / a_clip.w;
     // The PICA's depth range runs from -w to 0.
+#ifdef MHF_ES
+    gl_Position = vec4(a_clip.x, a_clip.y * u_flip.x, (a_clip.z * u_flip.y + a_clip.w * u_flip.z) * 2.0 - a_clip.w, a_clip.w);
+#else
+    v_z = a_clip.z / a_clip.w;
     gl_Position = vec4(a_clip.x, a_clip.y * u_flip, a_clip.z * 2.0 + a_clip.w, a_clip.w);
+#endif
 }
 )";
 
@@ -37,7 +75,9 @@ in vec4 v_uv01;
 in vec3 v_uv2q;
 in vec4 v_quaternion;
 in vec3 v_view;
+#ifndef MHF_ES
 noperspective in float v_z;
+#endif
 out vec4 o_color;
 
 uniform sampler2D u_texture0;
@@ -76,7 +116,13 @@ layout(std140) uniform Fragment {
     vec4 proc_amplitude;     // amplitude u, v
     ivec4 table_rows[7];     // where each table is: 0-23 lighting, 24 fog, 25-27 procedural noise, color and alpha maps
     vec4 shadow_map;         // a shadow map's lookup: bias, a map is there, the border's depth and intensity
+    vec4 lod_bias;           // the three units', which only OpenGL ES's samplers do not add themselves
 };
+#ifdef MHF_ES
+#define UNIT(sampler, uv, unit) texture(sampler, uv, lod_bias[unit])
+#else
+#define UNIT(sampler, uv, unit) texture(sampler, uv)
+#endif
 
 // A variant made for one configuration (pica_gl.cpp) puts the block's settings here as constants, under the same names,
 // so that the compiler drops every branch the configuration does not take.
@@ -425,6 +471,9 @@ vec4 shadow_lookup(vec2 uv, float w) {
     if (shadow_map.y != 1.0) return vec4(1.0); // not drawn since the title cleared it: nothing casts a shadow
     if ((texturing.z & 4) == 0) uv /= w;
     float z = max(min(abs(w), 1.0) - shadow_map.x, 0.0);
+#ifdef MHF_ES
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(z < shadow_map.z ? 1.0 : 0.0);
+#endif
     return vec4(texture(u_shadow, vec3(uv, z)));
 }
 
@@ -435,9 +484,9 @@ void main() {
 
     vec2 uv0 = texturing.z == 1 ? uv[0] / v_uv2q.z : uv[0];
     vec2 uv2 = texturing.y != 0 ? uv[1] : uv[2];
-    vec4 t0 = (texturing.z & 2) != 0 ? shadow_lookup(uv[0], v_uv2q.z) : texture(u_texture0, uv0);
-    vec4 t1 = texture(u_texture1, uv[1]);
-    vec4 t2 = texture(u_texture2, uv2);
+    vec4 t0 = (texturing.z & 2) != 0 ? shadow_lookup(uv[0], v_uv2q.z) : UNIT(u_texture0, uv0, 0);
+    vec4 t1 = UNIT(u_texture1, uv[1], 1);
+    vec4 t2 = UNIT(u_texture2, uv2, 2);
     g_samples[0] = (texturing.x & 1) != 0 ? t0 : vec4(0.0, 0.0, 0.0, 1.0);
     g_samples[1] = (texturing.x & 2) != 0 ? t1 : vec4(0.0, 0.0, 0.0, 1.0);
     g_samples[2] = (texturing.x & 4) != 0 ? t2 : vec4(0.0, 0.0, 0.0, 1.0);
@@ -462,10 +511,20 @@ void main() {
     if (test.x != 0 && !compare(test.y, int(result.a), test.z)) discard;
 
     float w = 1.0 / gl_FragCoord.w;
+#ifdef MHF_ES
+    // The position already has the title's scale and offset, but for a depth by w: there it is the PICA's own, plus one.
+    float fragment_depth = gl_FragCoord.z;
+    if (texturing.w != 0) fragment_depth = ((fragment_depth - 1.0) * depth.x + depth.y) * w;
+    fragment_depth = clamp(fragment_depth, 0.0, 1.0);
+#if !defined(VARIANT) || defined(WRITES_DEPTH)
+    gl_FragDepth = fragment_depth;
+#endif
+#else
     float fragment_depth = v_z * depth.x + depth.y;
     if (texturing.w != 0) fragment_depth *= w;
     fragment_depth = clamp(fragment_depth, 0.0, 1.0);
     gl_FragDepth = fragment_depth;
+#endif
 
     if (modes.x != 0) {
         float place = (modes.y != 0 ? 1.0 - fragment_depth : fragment_depth) * 128.0;
@@ -475,7 +534,7 @@ void main() {
     }
     o_color = result / 255.0;
     // Drawn over a shadow map: the depth it holds is the color's red, green and blue, as the hardware reads it. Only
-    // in the variants made for such draws (and the shader for all), since writing the depth turns the early test off.
+    // in the variants made for such draws (and the shader for all).
 #if !defined(VARIANT) || defined(WRITES_SHADOW_DEPTH)
     if ((texturing.x & 8) != 0) gl_FragDepth = (result.r * 65536.0 + result.g * 256.0 + result.b) / 16777215.0;
 #endif
