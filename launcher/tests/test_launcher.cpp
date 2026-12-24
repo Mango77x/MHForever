@@ -1770,9 +1770,13 @@ int main(int argc, char **argv) {
         partial["actions"]["gunlance.reload"] = "KeyG";
         l.set_settings(partial);
         CHECK(value(l.plan_launch("mhdos"), "--actions") == "gunlance.reload=KeyG");
-        for (const auto &a : l.state()["actions"].as_array()) {
+        const Json with_actions = l.state(); // kept: a range over a temporary's member would dangle
+        for (const auto &a : with_actions["actions"].as_array()) {
             if (a["id"].as_string() == "lance.guard") CHECK(a["simple"].as_array().size() == 1 && a["simple"].as_array()[0].as_string() == "right_shoulder");
             if (a["id"].as_string() == "lance.middle") CHECK(a["simple"].as_array()[0].as_string() == "right_up");
+            if (a["id"].as_string() == "weapon.dodge") CHECK(a["simple"].as_array()[0].as_string() == "south");
+            if (a["id"].as_string() == "items.map") CHECK(a["simple"].as_array()[0].as_string() == "select");
+            CHECK(!a["simple"].as_array().empty()); // each one says how the game does it
         }
         CHECK(value(changed, "--analog-camera-turn-speed") == "150" && !has(changed, "--analog-camera-tilt-speed"));
         // A copy an older launcher marked "unverified" is looked at again, once, and again when its file changes.

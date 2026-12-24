@@ -225,7 +225,7 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
                 <div className="aname">
                   <b>{action.label}</b>
                   <span>
-                    {!(game?.platform === 'ps2' && s.pspControls && (action.tab === 'weapon' || action.simple.some((x) => x.startsWith('right_')))) && action.simple.map((b) => names[b] ?? b).join(' + ')}
+                    {!(game?.platform === 'ps2' && s.pspControls && (action.tab === 'weapon' || action.id === 'items.map' || action.id === 'items.chat' || action.simple.some((x) => x.startsWith('right_') && x !== 'right_shoulder'))) && action.simple.map((b) => names[b] ?? b).join(' + ')}
                     {own && <button className="link" onClick={() => { const next = { ...map }; delete next[action.id]; onChange({ actions: next }); setNote(null); }}>Same as All weapons</button>}
                   </span>
                 </div>

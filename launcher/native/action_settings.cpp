@@ -25,8 +25,11 @@ struct ButtonName {
 constexpr ButtonName kPspButtons[] = {{0x100, "left_shoulder"}, {0x200, "right_shoulder"}, {0x1000, "north"}, {0x2000, "east"},
                                       {0x4000, "south"}, {0x8000, "west"}, {0x1, "select"}, {0x8, "start"},
                                       {0x10, "up"}, {0x40, "down"}, {0x80, "left"}, {0x20, "right"}};
-// The right stick, which attacks, is in the high half (games/mhdos/host/controls.hpp).
+// The high half is what the hunter reads (games/mhdos/host/controls.cpp): the right stick, which attacks, the buttons again,
+// and the chat and the map in the places of L1 and L2, which are Triangle and Select in the game.
 constexpr ButtonName kPs2Buttons[] = {{0x400, "left_shoulder"}, {0x800, "right_shoulder"}, {0x100, "l2"}, {0x200, "r2"},
+                                      {0x8000000, "right_shoulder"}, {0x10000000, "north"}, {0x20000000, "east"},
+                                      {0x40000000, "south"}, {0x80000000, "west"}, {0x4000000, "north"}, {0x1000000, "select"},
                                       {0x1000, "north"}, {0x2000, "east"}, {0x4000, "south"}, {0x8000, "west"}, {0x1, "select"},
                                       {0x8, "start"}, {0x2, "l3"}, {0x4, "r3"}, {0x10, "up"}, {0x40, "down"}, {0x80, "left"},
                                       {0x20, "right"}, {0x100000, "right_up"}, {0x400000, "right_down"},
