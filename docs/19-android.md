@@ -41,8 +41,8 @@ by touch — are the base of this one.
   Opening the game's menu or using a controller lets go of the locked ones.
   The actions the player put on the screen (Settings, Controls, Touch; `07-launcher-ux.md`) are round buttons with their
   names. The game says what each does at the moment (`core/host/touch_buttons.*`), and one that does nothing is not shown:
-  "Reload" is there only with a gunlance or a bowgun out. They take the free places around the action buttons, in order,
-  until the player moves them; the editor shows the ones of the moment it was opened in.
+  "Reload" is there only with a gunlance or a bowgun out. Each takes a free place around the action buttons and keeps
+  it, until the player moves it; the editor shows the ones of the moment it was opened in.
 - **Few buffer uploads.** The renderer gathers a frame's batches and uploads their vertices together
   (`GlBackend::submit()`), only splitting where a texture or a target they use is about to change: one upload per batch
   took most of the time of a frame on Android. The desktop draws the same way.

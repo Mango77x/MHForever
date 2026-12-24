@@ -12,7 +12,7 @@ import java.util.Arrays;
 //
 // The D-pad and the action buttons are one control each until the player separates them into their four buttons, and the
 // player's own buttons press any number of the game's at once. A button that does an action (Settings, Controls) is there
-// while the action is possible; until the player moves it, it takes the first free place around the action buttons.
+// while the action is possible; until the player moves it, it takes a free place around the action buttons and keeps it.
 final class TouchLayout {
     static final int STICK = 0, DPAD = 1, FACE = 2, L = 3, R = 4, SELECT = 5, START = 6, MENU = 7;
     static final int L2 = 8, R2 = 9, L3 = 10, R3 = 11; // the ones a PlayStation 2 controller has and a PSP does not
@@ -45,6 +45,8 @@ final class TouchLayout {
     private String[] actions = {};                       // the names of the ones that do an action
     private final String[] labels = new String[ACTIONS]; // what each does now; null: nothing, it is not there
     private final boolean[] moved = new boolean[ACTIONS]; // the player chose its place
+    private final int[] spot = new int[ACTIONS]; // the place it last took by itself (ring * 100 + step), or -1
+    private final boolean[] placed = new boolean[ACTIONS];
     // The places around the action buttons: rings, by their radius in units, the first angle and the step to the next (degrees,
     // anticlockwise from the right).
     private static final float[][] RINGS = {{3.5f, 101, 30, 5}, {5.45f, 98, 20, 7}, {7.4f, 104, 15, 9}, {9.35f, 108, 12, 11}};
@@ -84,6 +86,7 @@ final class TouchLayout {
     void setActions(String[] names) {
         actions = names.length <= ACTIONS ? names : Arrays.copyOf(names, ACTIONS);
         Arrays.fill(labels, null);
+        Arrays.fill(spot, -1);
         for (int i = 0; i < actions.length; ++i) {
             int control = ACTION + i;
             moved[i] = saved.contains(name(control) + ".x");
@@ -110,32 +113,34 @@ final class TouchLayout {
         return changed;
     }
 
-    // The ones the player has not moved, in order, each in the first place that is free.
+    // The ones the player has not moved: each where it was the last time, if nothing took that place, and the others in order
+    // in the first one that is free. So a button does not jump when the ones around it come and go.
     private void placeActions() {
+        for (int i = 0; i < actions.length; ++i) placed[i] = moved[i];
         for (int i = 0; i < actions.length; ++i) {
-            if (moved[i] || labels[i] == null) continue;
-            int control = ACTION + i;
-            float r = HALF_CUSTOM * unit * size[control], x = 0, y = 0;
-            boolean free = false;
-            for (int ring = 0; ring < RINGS.length && !free; ++ring) {
-                for (int k = 0; k < RINGS[ring][3] && !free; ++k) {
-                    double angle = Math.toRadians(RINGS[ring][1] + RINGS[ring][2] * k);
-                    x = x(FACE) + (float) Math.cos(angle) * RINGS[ring][0] * unit;
-                    y = y(FACE) - (float) Math.sin(angle) * RINGS[ring][0] * unit;
-                    free = x > width * 0.4f && y > r && y < height - r && nothingAt(x, y, r, i);
-                }
+            if (!placed[i] && labels[i] != null && spot[i] >= 0) placed[i] = take(i, spot[i] / 100, spot[i] % 100);
+        }
+        for (int i = 0; i < actions.length; ++i) {
+            if (placed[i] || labels[i] == null) continue;
+            for (int ring = 0; ring < RINGS.length && !placed[i]; ++ring) {
+                for (int k = 0; k < RINGS[ring][3] && !placed[i]; ++k) placed[i] = take(i, ring, k);
             }
-            rects[control].set(x - r, y - r, x + r, y + r);
         }
     }
 
-    // Whether a round button there would touch no other: the ones placed before it and those the player has moved.
-    private boolean nothingAt(float x, float y, float r, int before) {
+    // Puts it there if it fits on the screen and touches no other; when no place does, it stays in the last one tried.
+    private boolean take(int action, int ring, int k) {
+        double angle = Math.toRadians(RINGS[ring][1] + RINGS[ring][2] * k);
+        float x = x(FACE) + (float) Math.cos(angle) * RINGS[ring][0] * unit, y = y(FACE) - (float) Math.sin(angle) * RINGS[ring][0] * unit;
+        float r = HALF_CUSTOM * unit * size[ACTION + action];
+        rects[ACTION + action].set(x - r, y - r, x + r, y + r);
+        if (x <= width * 0.4f || y <= r || y >= height - r) return false;
         for (int i = L; i < COUNT; ++i) {
-            if (!shown(i) || (i >= ACTION + before && !(i > ACTION + before && moved[i - ACTION]))) continue;
+            if (!shown(i) || (i >= ACTION && (i == ACTION + action || !placed[i - ACTION]))) continue;
             RectF o = rects[i];
             if (x + r > o.left && x - r < o.right && y + r > o.top && y - r < o.bottom) return false;
         }
+        spot[action] = ring * 100 + k;
         return true;
     }
 
