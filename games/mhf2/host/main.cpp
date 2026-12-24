@@ -233,6 +233,7 @@ int main(int argc, char **argv) {
     double dump_from = 0.0;
     double seconds = 0;
     bool window = false, auto_dialogs = false, fullscreen = false, smaa = false;
+    int hud_size = 100; // --hud-size N: the quest HUD's size in percent (enhancement)
     bool widescreen = false; // --widescreen: the 3D fills a window wider than the PSP's screen (enhancement)
     std::string texture_filter = "auto";
     int render_scale = 4, target_fps = 30;
@@ -274,6 +275,7 @@ int main(int argc, char **argv) {
             else std::fprintf(stderr, "[mhf2] --texture-filter: unknown mode '%s' (auto, linear, nearest), ignored\n", mode.c_str());
         }
         else if (a == "--smaa") smaa = true;
+        else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
         else if (a == "--widescreen") widescreen = true; // enhancement, off by default
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--sfx-volume" && i + 1 < argc) options.sfx_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
@@ -389,6 +391,7 @@ int main(int argc, char **argv) {
                                     filter_mode, target_fps, keyboard, controller)) {
             frontend.set_controls_file(controls_file);
             frontend.set_friends_files(friends_file, friend_actions_file);
+            frontend.set_hud(hud_size);
             frontend.set_smaa(smaa);
             frontend.set_widescreen(widescreen);
             if (!texture_pack.empty()) {
@@ -415,6 +418,7 @@ int main(int argc, char **argv) {
         (void)target_fps;
         (void)texture_filter;
         (void)smaa;
+        (void)hud_size;
         (void)widescreen;
         (void)keyboard;
         (void)actions;

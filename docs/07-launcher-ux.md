@@ -155,7 +155,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **Widescreen (2026-11-11)**: **Game settings → Video → Widescreen** (`widescreen` per copy, off by default, passed as `--widescreen`): in a window or on a screen wider than the PSP's, the 3D fills it with a wider view and the 2D keeps its shape (`05-runtime-hle.md`, GL backend). The in-game menu's Video tab turns it on and off while playing (GPU renderer only) and the launcher keeps it (`option.widescreen` in the controls file).
 - **HUD scale (2026-11-02)**: **Game settings → Video → HUD scale** (100% down to 50%, steps of 10; `hudSize` per copy,
   passed as `--hud-size`) shrinks the hunting HUD into its corners; the in-game menu's Video tab has the same choice for the
-  session. Only the quest HUD is sized: scaling the menus was tried and dropped (`05-runtime-hle.md`, HUD scale).
+  session. Every PSP game has it (Portable 3rd since 2026-12-24). Only the quest HUD is sized: scaling the menus was tried and dropped (`05-runtime-hle.md`, HUD scale).
 - **Hunting horn songs (2026-11-02)**: **Game settings → Game → Show hunting horn songs** (off by default; `hornSongs` per
   copy, passed as `--horn-songs`) lists the songs the hunter's horn can play over the quest HUD (`06-mhfu-module.md` §9).
   Its position (`hornSongsPlace`, `--horn-songs-place`): next to the horn's note sheet (default), top middle, under the

@@ -539,6 +539,11 @@ flip, and any flip with something in the clock's corner where no HUD was found. 
 flip, whether it found the quest HUD (`LiveSettings::quest_hud`): the hunting horn songs are shown only then, placed out of
 the HUD's way at its size (`psp_frontend.cpp`, `song_anchor`).
 
+Portable 3rd draws its whole quest HUD in one layer, in another order (`third_hud_clock`, 2026-12-24): the sharpness gauge,
+the minimap and the item panel, then the clock with the bars and the name plates, and last the text of both sides, often in
+one draw. The layer is known from the last flip until its clock comes, and that text is placed letter by letter. The four
+PSP games take `--hud-size`. In a wide window the pieces go to the edge they hang from, in Portable 3rd too.
+
 Scaling the menus too was tried and dropped: the game hands over loose 2D draws only, nothing says which belong to one
 panel or which corner a panel hangs from, and every rule that guessed it from positions pulled some menu apart or made
 screens change size back and forth. Doing it well needs the game's own layout code (where each element is anchored).

@@ -222,6 +222,7 @@ int main(int argc, char **argv) {
     double seconds = 0;
     bool window = false, auto_dialogs = false, fullscreen = false, smaa = false;
     bool widescreen = false; // --widescreen: the 3D fills a window wider than the PSP's screen (enhancement)
+    int hud_size = 100; // --hud-size N: the quest HUD's size in percent (enhancement)
     std::string texture_filter = "auto";
     int render_scale = 4, target_fps = 30;
     std::string renderer = "gl"; // --renderer gl|vulkan: the GPU renderer (Vulkan is experimental, issue #216)
@@ -263,6 +264,7 @@ int main(int argc, char **argv) {
         }
         else if (a == "--smaa") smaa = true;
         else if (a == "--widescreen") widescreen = true; // enhancement, off by default
+        else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--sfx-volume" && i + 1 < argc) options.sfx_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--language" && i + 1 < argc) {
@@ -389,6 +391,7 @@ int main(int argc, char **argv) {
             frontend.set_friends_files(friends_file, friend_actions_file);
             achievement_notice = mhf::psp::achievement_window_notices(frontend);
             frontend.set_smaa(smaa);
+            frontend.set_hud(hud_size);
             frontend.set_widescreen(widescreen);
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, product_code, pack_mipmaps, anisotropy);
@@ -414,6 +417,7 @@ int main(int argc, char **argv) {
         (void)target_fps;
         (void)texture_filter;
         (void)smaa;
+        (void)hud_size;
         (void)widescreen;
         (void)keyboard;
         (void)actions;
