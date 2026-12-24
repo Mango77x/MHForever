@@ -11,9 +11,8 @@
 class Spu2FrameRing
 {
 public:
-    // `targetLatencyFrames` (0 disables it) makes the consumer resample toward that fill level: the IOP
-    // mixes at 48 kHz of *emulated* time, which runs a few percent fast or slow against the device,
-    // so a fixed rate would alternate between skipping audio and running dry.
+    // `targetLatencyFrames` (0 disables it) is the fill level to keep near: the IOP mixes at 48 kHz of
+    // *emulated* time, which falls behind the device while the game loads and then catches up.
     Spu2FrameRing(size_t capacityFrames, size_t prebufferFrames, size_t maxLatencyFrames, size_t targetLatencyFrames = 0u);
 
     // Producer side. Frames that do not fit are dropped: the host is behind and old audio is stale anyway.
@@ -22,7 +21,8 @@ public:
     // Consumer side. Always fills `frames`, padding with silence. After running dry it waits for
     // `prebufferFrames` before resuming, so a slow producer gives gaps instead of a buzz of tiny chunks;
     // beyond `maxLatencyFrames` queued, the oldest frames are skipped to keep audio in sync. With a
-    // target latency, playback speeds up or slows down by up to 5% to hold the queue near it.
+    // target latency, a queue far from it is played faster or slower at the same pitch: small pieces of
+    // it are repeated or left out where the wave goes on the same way (WSOLA).
     // Returns the frames produced.
     size_t pop(int16_t *out, size_t frames);
 
@@ -36,7 +36,13 @@ private:
     size_t m_prebuffer;
     size_t m_maxLatency;
     size_t m_targetLatency;
-    double m_phase = 0.0; // fractional read position for resampling
+
+    // A piece of sound that lasts longer or shorter than what it is made of.
+    static constexpr size_t kPiece = 1440u, kFade = 240u, kSearch = 360u; // 30, 5 and 7.5 ms
+    size_t stretch(size_t read, size_t queued); // fills m_piece; the frames it used up, 0 with too few to work with
+    int m_pace = 0;                             // of playback: 1 faster, -1 slower, 0 as it comes
+    std::vector<int16_t> m_piece;               // made by stretch(), being played
+    size_t m_pieceAt = 0;
     std::atomic<size_t> m_readIndex{0};
     std::atomic<size_t> m_writeIndex{0};
     bool m_starving = true;
