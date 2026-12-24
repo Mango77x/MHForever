@@ -29,7 +29,8 @@ What you need
   Japanese (Monster Hunter Portable, ULJM05066) releases, and each of them patched with Freedom DX
   (v1.8.6, https://github.com/SilverJolteon/FreedomDX) as its own copy.
   Monster Hunter Freedom 2 plays too: the European (ULES00851) and North American (ULUS10266) releases.
-  Monster Hunter Portable 3rd plays too: the Japanese release (ULJM05800), as it is or with the English fan patch.
+  Monster Hunter Portable 3rd plays too: the Japanese release (ULJM05800) and its HD Ver. (NPJB40001, a PSP image in
+  .iso), each as it is or with the English fan patch.
   Monster Hunter 2 (Dos, PlayStation 2) plays too: an .iso of the Japanese disc (SLPM-66280) that you patched with the
   English fan patch. The original Japanese copy is not supported yet. It needs a processor with AVX2 (Intel from
   2013, AMD from 2015) and is offline only.
