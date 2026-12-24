@@ -376,8 +376,10 @@ one ubershader (texture functions, fog, alpha test, depth range) and fixed-funct
   turned too much (cuts), batches without a partner, flips whose render target was copied into or sampled while
   being drawn, flips at an already fast pace (< 22 ms) or after a stall (> 150 ms), and the first flip after any of
   those. The in-between pictures are made while the GE has no display list to run (`Backend::next_wakeup`/`tick`, honoured by
-  the GE worker) and, when there is time to spare, in the middle of one (below), so a heavy scene shows fewer of them
-  instead of slowing the game down. A picture goes out at
+  the GE worker) and, when there is time to spare, in the middle of one (below), so a heavy scene shows fewer of them.
+  Where even those slow the game down (each one still takes the drawing thread from the next list), `PictureRate`
+  (`picture_rate.hpp`, test `psp_picture_rate`) halves the rate, down to the game's own 30, when the flips keep coming late with
+  that thread busy, and tries again 2 s later, up to 60 s later each time it does not go well. A picture goes out at
   the next slot of 1/k of the flip interval or, if the GE was busy, as soon as it is free, and it always sits exactly
   on the slot nearest to that moment, so steady motion moves in whole shares of a flip's move; a late picture is shown
   rather than dropped. The GE runs the game's next display list right after each flip (10 to 20 ms in heavy scenes),

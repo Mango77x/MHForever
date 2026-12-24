@@ -11,6 +11,7 @@
 #include "gl_shaders.hpp"
 #include "fps_counter.hpp"
 #include "frame_matching.hpp"
+#include "picture_rate.hpp"
 #include "shadow_geometry.hpp"
 #include "sharpness_blade.hpp"
 #include "smaa_shaders.hpp"
@@ -556,7 +557,7 @@ public:
     GlBackend(SDL_Window *window, int scale, psprecomp::GuestMemory &memory, TextureFilter texture_filter,
               OverlayImage *overlay, int factor, LiveSettings *live)
         : window_(window), scale_(std::max(1, scale)), memory_(memory), live_(live != nullptr ? live : &own_live_),
-          overlay_(overlay), factor_(std::clamp(factor, 1, 6)), interpolate_(factor > 1) {
+          overlay_(overlay), factor_(std::clamp(factor, 1, 6)), interpolate_(factor > 1), picture_rate_(factor_) {
         if (live == nullptr) own_live_.texture_filter = texture_filter;
         open_texture_pack();
         const char *hud_log = std::getenv("MHF_HUD_LOG");
@@ -882,6 +883,7 @@ private:
     void apply_shadow(RenderTarget &rt, const ShadowPass &p, const float *eye_to_map);
     void apply_live_scale();
     void apply_live_fps();
+    void set_factor(int factor);
     void build_blur(GLuint source, float uv_max_x, float uv_max_y);
     void draw_blurred_background(int window_w, int window_h);
     struct RenderTarget {
@@ -1319,10 +1321,12 @@ private:
     // `factor_` times that: every flip is followed by factor_ - 1 pictures between it and the next one, each made by
     // drawing the flip's batches again through a camera between the two flips (3D), with things that moved on their
     // own placed between their two positions. Pictures are shown at even intervals on a timer the GE worker honours
-    // only while it has no display list to run, so they never slow the game down (late ones are dropped); a flip is
-    // shown (factor_ - 1)/factor_ of a frame late.
+    // only while it has no display list to run, and `picture_rate_` lowers `factor_` where they would still slow the game
+    // down; a flip is shown (factor_ - 1)/factor_ of a frame late.
     int factor_ = 1;
     bool interpolate_ = false;
+    PictureRate picture_rate_; // holds the rate the player chose
+    int next_factor_ = 0;      // what it says from the next flip on; 0: no change
     std::vector<TapeEntry> tape_;           // batches since the last flip
     std::vector<TapeEntry> previous_;       // the last flip's batches that drew to the picture it showed
     std::vector<Camera> cameras_;           // cameras used since the last flip (Origin::camera indexes them)
@@ -5862,7 +5866,13 @@ void GlBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32
     }
     copy_shown_to_vram(drawn);
     finish_flip();
-    apply_live_fps(); // after the flip: the next one is the first recorded for the new rate
+    // After the flip: the next one is the first recorded for the new rate.
+    if (next_factor_ > 0 && next_factor_ != factor_) {
+        set_factor(next_factor_);
+        static const bool log = std::getenv("MHF_INTERP_LOG") != nullptr;
+        if (log) std::fprintf(stderr, "[interp] the drawing thread sets the rate: %d fps\n", factor_ * 30);
+    }
+    apply_live_fps();
 }
 
 // Some games read the picture on screen with the CPU: Freedom Unite turns the last hunting picture into the background
@@ -6777,6 +6787,8 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
     const auto us = [](Clock::time_point from, Clock::time_point to) {
         return std::chrono::duration<double, std::micro>(to - from).count();
     };
+    // What each batch costs takes three clock reads, and on some devices a read is slow: only when the log is on.
+    static const bool timed = std::getenv("MHF_INTERP_LOG") != nullptr;
     // All the vertices of the picture first (one upload), then the batches draw from ranges of them.
     const auto t_calc = Clock::now();
     // Interpolation v2: the 3D batches are made again from their triangles before clipping, moved with their draw's
@@ -7050,7 +7062,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
                 apply_smaa(scratch_);
             }
         }
-        const auto t_state = Clock::now();
+        const auto t_state = timed ? Clock::now() : Clock::time_point{};
         emit_state(now[i].setup, scratch_);
         // Whether it is an effect: worked out the first time this flip's batch is drawn, then kept for its other pictures.
         std::uint8_t &checked = between_checks_[i];
@@ -7060,8 +7072,9 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         }
         const bool effect = (checked & 1u) != 0u;
         if (effect) send(kSentDepthMask, {0u}, [&] { gl_.DepthMask(GL_FALSE); });
-        const auto t_draw = Clock::now();
+        const auto t_draw = timed ? Clock::now() : Clock::time_point{};
         draw_range(ranges_[i].first, ranges_[i].count);
+        if (!timed) continue;
         cost_.state_us += us(t_state, t_draw);
         cost_.draw_us += us(t_draw, Clock::now());
     }
@@ -7166,6 +7179,8 @@ void GlBackend::pace_mid_list() {
     const auto now = std::chrono::steady_clock::now();
     const auto took = now - mid_list_flip_;
     mid_list_flip_ = now;
+    // The pictures in the middle of a list go first: the rest are counted only once there are none of those.
+    next_factor_ = picture_rate_.flip(took, mid_list_most_ > 0 && factor_ > 1 ? took : spare_);
     if (factor_ > 1 && took < 200ms) { // (a loading screen says nothing)
         spare_usual_ += (spare_ - spare_usual_) / 8;
         if (took > 41ms) mid_list_late_ += 8;
@@ -7590,12 +7605,20 @@ void GlBackend::apply_live_fps() {
     const int fps = live_->fps.exchange(0);
     if (fps <= 0) return;
     const int factor = std::clamp((fps + 15) / 30, 1, 6);
+    picture_rate_.want(factor);
+    next_factor_ = 0;
     if (factor == factor_) return;
+    set_factor(factor);
+    std::fprintf(stderr, "[gl] frame rate now %d fps\n", factor_ * 30);
+}
+
+void GlBackend::set_factor(int factor) {
+    if (pacing_.active) show_final(); // its pictures in between draw from what is let go here
     factor_ = factor;
+    if (interpolate_ == (factor > 1)) return; // the next flip still pairs with this one
     interpolate_ = factor > 1;
     previous_valid_ = false;
     previous_.clear();
-    std::fprintf(stderr, "[gl] frame rate now %d fps\n", factor_ * 30);
 }
 
 void GlBackend::draw_overlay() {
