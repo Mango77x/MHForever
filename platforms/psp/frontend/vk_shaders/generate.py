@@ -8,8 +8,9 @@ The normal build needs no shader compiler: run this after changing a shader, wit
     python3 platforms/psp/frontend/vk_shaders/generate.py --check  # test: is vk_shaders.inc made from these sources?
 
 The check (ctest psp_vk_shaders) compares the SHA-256 of every source with the one recorded next to its SPIR-V, so a
-shader changed without running this script fails. Where glslangValidator is found, it also compiles every source; with
-the same glslang version as the one recorded, the SPIR-V must come out word for word the same.
+shader changed without running this script fails; a source's hash takes in the files it includes (the SMAA passes
+include smaa.glsl, which includes third_party/smaa/SMAA.hlsl). Where glslangValidator is found, it also compiles every
+source; with the same glslang version as the one recorded, the SPIR-V must come out word for word the same.
 """
 from __future__ import annotations
 
@@ -23,7 +24,9 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = HERE.parent / "vk_shaders.inc"
-SHADERS = ["draw.vert", "draw.frag", "present.vert", "present.frag"]
+SHADERS = ["draw.vert", "draw.frag", "present.vert", "present.frag", "smaa_edge.vert", "smaa_edge.frag",
+           "smaa_weight.vert", "smaa_weight.frag", "smaa_blend.vert", "smaa_blend.frag", "blur.vert", "blur.frag"]
+INCLUDE = re.compile(rb'^\s*#\s*include\s+"([^"]+)"', re.M)
 
 
 def identifier(name: str) -> str:
@@ -53,7 +56,23 @@ def compile_one(tool: str, src: pathlib.Path) -> list[int]:
 
 
 def source_hash(src: pathlib.Path) -> str:
-    return hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    # A source's own text, then that of every file it includes (smaa.glsl and third_party/smaa/SMAA.hlsl), in order: a
+    # change to any of them changes the hash. A source that includes nothing hashes its text alone.
+    digest = hashlib.sha256()
+    seen: set[pathlib.Path] = set()
+
+    def add(path: pathlib.Path) -> None:
+        path = path.resolve()
+        if path in seen:
+            return
+        seen.add(path)
+        text = path.read_bytes().replace(b"\r\n", b"\n")
+        digest.update(text)
+        for name in INCLUDE.findall(text):
+            add(path.parent / name.decode())
+
+    add(src)
+    return digest.hexdigest()
 
 
 def render(version: str, compiled: dict[str, list[int]]) -> str:
