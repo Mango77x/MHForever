@@ -241,7 +241,8 @@ that stretched the launcher's own window over the game was dropped on purpose: l
 fullscreen, resizing, closing the game while it is up) is fragile on Windows and impossible on the Steam Deck's game
 mode, where no second window can be shown.
 
-**Comparing video settings.** With the OpenGL renderer, open **Video → Measure frame pacing**. The menu closes.
+**Comparing video settings.** With a GPU renderer (OpenGL, or Vulkan with `--renderer vulkan`, whose results start with
+"Vulkan"), open **Video → Measure frame pacing**. The menu closes.
 Play the same stretch of a quest for ten seconds, then reopen Video. Change one setting (for example, projected
 shadows), repeat the route and compare **Previous** and **Latest**. Opening the menu early ends the run at the
 last recorded frame. Both results stay in the menu until the game closes. **Copy results** puts the settings
@@ -253,7 +254,8 @@ per elapsed second. P99 is the time within which 99% of intervals finished, and 
 The interpolation count tells how many measured intervals ended with an in-between picture. These are host swap
 times, so the monitor's scanout and the game's simulation rate are separate measurements. The last figures say what
 holds the speed back: the CPU time of the game's thread and of the drawing thread, each as a share of one core, and how long
-a swap takes on average, which grows when the GPU cannot keep up.
+a swap takes on average, which grows when the GPU cannot keep up. The Vulkan renderer also says what its swap is made of
+(`05-runtime-hle.md` §6).
 
 **FPS counter** (`fpsCounter`, `--fps-counter`, Freedom Unite, off by default): the pictures put on the window per second,
 in-between ones included, in the window's top right corner, worked out again every half second (`fps_counter.hpp`). The

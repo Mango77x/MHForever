@@ -270,7 +270,7 @@ bool Presenter::acquire(VkSemaphore acquired, std::uint32_t &index) {
         return false;
     }
     if (!check(r, "vkAcquireNextImageKHR")) {
-        lost_ = r == VK_ERROR_DEVICE_LOST;
+        lost_ = r == VK_ERROR_DEVICE_LOST || r == VK_ERROR_SURFACE_LOST_KHR;
         return false;
     }
     return true;

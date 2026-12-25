@@ -441,14 +441,25 @@ interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measur
   drawn framebuffer samples the render target (a copy when it is the one being drawn). Block transfers between
   framebuffers are blits on the GPU, CPU pixels copied into a drawn framebuffer are uploaded, and copies out of one into
   RAM read the target back. The picture shown is copied back into its framebuffer at 480x272 every fourth flip
-  without waiting for the GPU (games read it, as with OpenGL). The system dialogs and the in-game menu are drawn over the
+  without waiting for the GPU (games read it, as with OpenGL). A change of the internal resolution
+  while playing keeps what the targets hold, as with OpenGL; a higher one there is no memory for is not taken, and one
+  that does not fit at the start is halved (`psp_vk_scale`). The system dialogs and the in-game menu are drawn over the
   picture with the same 150 ms fade, without the blur behind the menu. Render targets stay in the `GENERAL` layout with
   full barriers between passes: simple, and cheap on the GPUs measured so far, to be refined where measurements show it.
   Not yet (where the menu has a row for it, it is shown as unavailable): frame interpolation, SMAA, widescreen, HUD
-  size, texture packs and HD text, projected shadows, the frame pacing measurement, the sharpness gauge on the blade,
-  and what is shown over the quest HUD (the hunting horn's songs, the game's action prompts). Same gaps as OpenGL
-  besides: stencil, color test, logic ops. Debugging: `MHF_VK_DUMP=<dir>` (+ `MHF_VK_DUMP_EVERY=n`) writes the pictures
-  shown as PPM, like `MHF_GL_DUMP`; `MHF_VK_READBACK=1` copies drawn targets back into VRAM after every list, for tests.
+  size, texture packs and HD text, projected shadows, the sharpness gauge on the blade, and what is shown over the
+  quest HUD (the hunting horn's songs, the game's action prompts). Same gaps as OpenGL besides: stencil, color test,
+  logic ops. Debugging: `MHF_VK_DUMP=<dir>` (+ `MHF_VK_DUMP_EVERY=n`) writes the pictures shown as PPM, like
+  `MHF_GL_DUMP`; `MHF_VK_READBACK=1` copies drawn targets back into VRAM after every list, for tests.
+- *Frame pacing* (2026-12-25): the Video tab's **Measure frame pacing** works as with OpenGL (`07-launcher-ux.md`); a
+  picture counts once it was handed to the window. OpenGL's "swap" is one call, `SDL_GL_SwapWindow`, in which the
+  driver submits, presents and waits as it sees fit; Vulkan's is the sum of four, and the result gives each: the wait
+  for a window image (`vkAcquireNextImageKHR`), the submit (`vkQueueSubmit`), the present (`vkQueuePresentKHR`) and
+  the wait for the GPU to finish the picture two submits back (its fence). "Before it" are submits and waits made
+  earlier for the same picture: a game reading back what was drawn (a block transfer into RAM). Those fall into the
+  time of the display lists (`[perf]`), the swap does not. `MHF_PACING_CAPTURE=<seconds>` starts the same measurement
+  that long after the start, with either renderer, and logs the result (`[frontend] frame pacing: ...`).
+  `psp_frame_pacing_vk` checks what is counted.
 - *Shaders*: GLSL in `frontend/vk_shaders/`, compiled to SPIR-V by `frontend/vk_shaders/generate.py` (glslangValidator)
   into `frontend/vk_shaders.inc`, which is checked in, so the build needs no shader compiler. The file records the
   SHA-256 of every source and the glslang version: `psp_vk_shaders` fails when a source changed without running the

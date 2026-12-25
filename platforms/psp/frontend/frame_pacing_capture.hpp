@@ -24,6 +24,10 @@ struct FramePacingTotals {
     std::array<std::uint64_t, static_cast<std::size_t>(PacingEvent::Count)> events{};
     double show_us{}, swap_us{}, interpolation_vertices_us{};
     double game_cpu_us{}, drawing_cpu_us{}; // CPU time of the two threads that set the pace
+    // What swap_us is made of with the Vulkan renderer (OpenGL has one call for all of it, and leaves these at 0): the
+    // wait for a window image, the submit, the present, the wait for the GPU to be done with an earlier picture. And
+    // the submits and waits before the picture is complete, which no swap has: pixels the game reads back.
+    double image_wait_us{}, submit_us{}, present_us{}, gpu_wait_us{}, before_swap_us{};
 
     std::uint64_t &operator[](PacingEvent event) { return events[static_cast<std::size_t>(event)]; }
     std::uint64_t operator[](PacingEvent event) const { return events[static_cast<std::size_t>(event)]; }
@@ -36,6 +40,11 @@ struct FramePacingTotals {
         result.interpolation_vertices_us -= first.interpolation_vertices_us;
         result.game_cpu_us -= first.game_cpu_us;
         result.drawing_cpu_us -= first.drawing_cpu_us;
+        result.image_wait_us -= first.image_wait_us;
+        result.submit_us -= first.submit_us;
+        result.present_us -= first.present_us;
+        result.gpu_wait_us -= first.gpu_wait_us;
+        result.before_swap_us -= first.before_swap_us;
         return result;
     }
 };
@@ -52,8 +61,10 @@ public:
 
         double interpolated_fps() const { return static_cast<double>(interpolated) / seconds; }
         double non_interpolated_fps() const { return static_cast<double>(intervals - interpolated) / seconds; }
-        double show_ms() const { return diagnostics.show_us / static_cast<double>(intervals) / 1000.0; }
-        double swap_ms() const { return diagnostics.swap_us / static_cast<double>(intervals) / 1000.0; }
+        double per_picture_ms(double us) const { return us / static_cast<double>(intervals) / 1000.0; }
+        double show_ms() const { return per_picture_ms(diagnostics.show_us); }
+        double swap_ms() const { return per_picture_ms(diagnostics.swap_us); }
+        bool has_swap_parts() const { return diagnostics.submit_us > 0.0; } // the Vulkan renderer
         // As a share of one core: the one near 100 is what holds the speed back.
         double game_cpu_pct() const { return diagnostics.game_cpu_us / seconds / 10'000.0; }
         double drawing_cpu_pct() const { return diagnostics.drawing_cpu_us / seconds / 10'000.0; }
