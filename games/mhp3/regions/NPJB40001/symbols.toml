@@ -8,6 +8,7 @@ mh_main             = 0x0882170C # entry point (the ELF's)
 mh_overlay_prepare  = 0x0891857C # (image, size): an overlay is in memory, its static initializers about to run
 mh_static_init_run  = 0x089184A8 # runs a module's static initializers
 mh_draw_wait        = 0x08876618 # (): returns once mh_draw_done is set
+mh_intro_title_screen = 0x0A05F44C # (Screen*): the title screen, once per frame (demo_task.ovl)
 
 [data]
 mh_draw_done        = 0x08AB3664 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
@@ -25,7 +26,27 @@ mh_camera_presets      = 0x089F1C6C # the tilt presets Portable 3rd adds to Free
 mh_camera_pad_register = 16 # not an address: the register with the camera's button copy at mh_camera_buttons_copied
 mh_camera_second_stick = 0x180 # offset in the camera, not an address: the HD Ver.'s right stick as buttons held, then pressed (u32 each)
 
+# What the enhancements shared with Freedom Unite read (games/mhp3/host/enhancements.cpp; found 2026-12-25 by the code that
+# reads each one, the same as the PSP release's).
+mh_pad_pressed         = 0x09FBE768 # u32: the buttons pressed this frame (held, and not the frame before)
+mh_player_gather_spot  = 0x1544 # offset in Player, not an address: GatherSpot*, the one Circle last chose
+mh_weapon_record       = 0x0885D09C # function (unused, weapon) -> the weapon's record: its sharpness bar is the u8 at +8
+mh_sharpness_bars      = 0x08983060 # 12 bytes per bar: where each colour but the last ends (s16 each; the last ends at 400)
+mh_frame_started       = 0x08AB3665 # u8: the vblank handler has started the frame; 0 while the main thread waits for one
+mh_frame_vblanks       = 0x08AB3660 # u32: vblanks since the last frame started; the handler starts one at 2
+mh_fade_task           = 0x08A39C24 # FadeTask*: the fade over the whole screen
+mh_file_system         = 0x08A3A03C # FileSys*: holds the loading screen's switch
+mh_loading_screen_on   = 0x298CC # offset in FileSys of the u8 set while the loading screen is drawn
+mh_intro_title         = 0x0A05F44C # demo_task.ovl: mh_intro_title_screen, as the screens name the next one
+mh_intro_sound_sets    = 0x0A001970 # demo_sub.ovl: (Sub*) -> done; loads the next set of sound effects, one a call
+mh_intro_sound_banks   = 0x0A001A6C # demo_sub.ovl: (Sub*) -> done; loads the next sound bank, one a call
+mh_intro_sub           = 0x0A008C80 # u32 in demo_sub's data: the Sub* both functions take
+
 [patches]
+# Hold to gather and the sharpness gauge: the game has just read the pad.
+mh_pad_updated = "executable 0x088E87B0 call"
+# Skip intro: the memory stick has been looked at, and v0 is the screen that comes next, the logos.
+mh_intro_next_screen = "demo_task.ovl 0x0A05EB74 call"
 # As in the PSP release: a0 is the camera and f0 the aspect ratio about to be stored at camera + 8.
 mh_camera_aspect_made  = "executable 0x0882D5D4 call" # a camera is made
 mh_camera_aspect_reset = "executable 0x0882D704 call" # a camera is set up again, as when a zone loads

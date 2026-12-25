@@ -367,12 +367,12 @@ int main() {
         ControllerState square{};
         square.buttons = 0x8000;
         set_controller_state(rt, square);
-        farm.pad_updated(rt);
+        farm.pad_updated(rt, ctx);
         m.store8(player + 0x298, std::uint8_t{8});
-        farm.pad_updated(rt);
+        farm.pad_updated(rt, ctx);
         MHF_CHECK(m.load32(*region::mh_pad_pressed) == 0);
         m.store8(player + 0x298, std::uint8_t{0});
-        farm.pad_updated(rt);
+        farm.pad_updated(rt, ctx);
         MHF_CHECK(m.load32(*region::mh_pad_pressed) == square.buttons);
         MHF_CHECK(rt.activate_overlay(71));
     }

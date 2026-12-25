@@ -3198,12 +3198,14 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--mouse-camera-speed");
         plan.args.push_back(num("mouseCameraSpeed"));
     }
-    if (std::string_view(entry->game) == "mhfu" && s["skipIntro"].as_bool()) plan.args.push_back("--skip-intro");
+    const std::string_view played = entry->game;
+    const bool shares_enhancements = played == "mhfu" || played == "mhf2" || played == "mhp3";
+    if (shares_enhancements && s["skipIntro"].as_bool()) plan.args.push_back("--skip-intro");
     if (std::string_view(entry->game) == "mhfu" && s["gatheringAssistance"].as_bool()) {
         plan.args.push_back("--gathering-indicators");
         plan.args.push_back("--auto-gathering-tools");
     }
-    if (std::string_view(entry->game) == "mhfu" && s["holdToGather"].as_bool()) plan.args.push_back("--hold-to-gather");
+    if (shares_enhancements && s["holdToGather"].as_bool()) plan.args.push_back("--hold-to-gather");
     if (s["hornSongs"].as_bool()) plan.args.push_back("--horn-songs");
     if (s["hornSongsPlace"].is_string()) { // even with the songs off: the in-game menu can turn them on while playing
         plan.args.push_back("--horn-songs-place");

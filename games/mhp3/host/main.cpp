@@ -7,6 +7,7 @@
 // Usage: mhp3 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
 //             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
+//             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
 
 #include "mhf/psp/abi.hpp"
@@ -28,6 +29,8 @@
 #include "mhp3_region_data.hpp" // generated from this release's regions/<disc>/symbols.toml [data]
 
 #include "../../shared/analog_camera.hpp"
+#include "../../shared/enhancements.hpp"
+#include "enhancements.hpp"
 #if defined(MHF_HAS_FRONTEND)
 #include "achievement_notices.hpp"
 #include "action_state.hpp"
@@ -43,6 +46,7 @@
 #include <filesystem>
 #include <functional>
 #include <cstdlib>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -60,6 +64,32 @@ using mhf::psp::Runtime;
 namespace region = mhf::psp::generated::mhp3_region_data;
 
 bool g_log_overlays = true;
+
+// The enhancements Portable 3rd shares with Freedom Unite (docs/20-mhp3-module.md). Off by default; the in-game menu
+// turns them on and off, except Skip intro.
+mhf::shared::SkipIntro g_skip_intro{{.sound_sets = region::mh_intro_sound_sets.value_or(0),
+                                     .sound_banks = region::mh_intro_sound_banks.value_or(0),
+                                     .sub = region::mh_intro_sub.value_or(0)}};
+mhf::shared::FastTransitions g_fast_transitions{{.frame_started = region::mh_frame_started.value_or(0),
+                                                 .frame_vblanks = region::mh_frame_vblanks.value_or(0),
+                                                 .fade_task = region::mh_fade_task.value_or(0),
+                                                 .file_system = region::mh_file_system.value_or(0),
+                                                 .loading_screen_on = region::mh_loading_screen_on.value_or(0),
+                                                 .fade_fields = 0x18,
+                                                 .fade_held = 4}};
+mhf::mhp3::HoldToGather g_hold_to_gather;
+std::atomic<bool> g_sharpness_gauge{false};
+std::optional<float> g_sharpness_left; // read in on_pad_updated, shown at the next host poll (the same thread)
+
+// The start-up has looked at the memory stick (the menu's cursor depends on it); v0 is the screen that comes next.
+void on_intro_next_screen(Runtime &, Context &ctx) {
+    if (g_skip_intro.on && region::mh_intro_title) ctx.gpr[2] = *region::mh_intro_title;
+}
+void on_intro_title_screen(Runtime &rt, Context &ctx) { g_skip_intro.title_screen(rt, ctx); }
+void on_pad_updated(Runtime &rt, Context &ctx) {
+    g_hold_to_gather.pad_updated(rt);
+    g_sharpness_left = g_sharpness_gauge ? mhf::mhp3::sharpness_left(rt, ctx) : std::nullopt;
+}
 
 // Hook on mh_overlay_prepare(image, size): the overlay image (header included) is in guest memory and its static
 // initializers are about to run, so its recompiled code becomes the active one for its region now. The overlay's id is
@@ -339,6 +369,10 @@ int main(int argc, char **argv) {
         }
         else if (a == "--smaa") smaa = true;
         else if (a == "--widescreen") widescreen = true; // enhancement, off by default
+        else if (a == "--skip-intro") g_skip_intro.on = true; // enhancements, off by default
+        else if (a == "--fast-transitions") g_fast_transitions.on = true;
+        else if (a == "--hold-to-gather") g_hold_to_gather.on = true;
+        else if (a == "--sharpness-gauge") g_sharpness_gauge = true;
         else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--sfx-volume" && i + 1 < argc) options.sfx_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
@@ -424,6 +458,11 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_turn_amount_right", &on_camera_turn_amount_chosen);
         runtime.register_hook("mh_camera_low_views", &on_camera_low_views);
 
+        runtime.register_hook("mh_intro_next_screen", &on_intro_next_screen); // --skip-intro
+        runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen);
+        runtime.register_hook("mh_pad_updated", &on_pad_updated); // hold to gather and the sharpness gauge
+        if (g_fast_transitions.mapped()) runtime.kernel_idle_poll([rt = &runtime] { return g_fast_transitions.hurry(*rt); });
+
         // Unattended runs: a time limit, scripted input and dumps of the screen.
         std::function<void()> extra;
         if (!dump_folder.empty() || seconds > 0 || !script.empty()) {
@@ -490,9 +529,14 @@ int main(int argc, char **argv) {
             }
             mhf::shared::add_camera_options(frontend, false);
             frontend.set_actions("mhp3", actions, [rt = &runtime] { return mhf::mhp3::action_state(*rt); });
+            g_hold_to_gather.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
+            if (mhf::mhp3::hold_to_gather_mapped()) mhf::shared::offer_hold_to_gather(frontend, g_hold_to_gather.on);
+            if (mhf::mhp3::sharpness_mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
+            if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());
+                fe->set_sharpness(g_sharpness_left);
                 if (previous) previous();
             };
             frontend.attach(runtime, extra);

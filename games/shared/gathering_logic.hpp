@@ -5,7 +5,7 @@
 #include <optional>
 #include <span>
 
-namespace mhf::mhfu {
+namespace mhf::shared {
 enum class GatheringKind { none, gather, mining, bugs, carve };
 struct GatheringItem {
     std::uint16_t id{}, count{};
@@ -64,5 +64,10 @@ private:
 // std::nullopt for a type Square does not gather from (exits, ladders, fishing, the Felyne), otherwise whether the
 // spot has an item left: the game's own test before it starts gathering.
 inline constexpr std::size_t kFarmStateSize = 0x180;
-std::optional<bool> farm_spot_available(std::uint16_t type, std::uint16_t id, std::span<const std::uint8_t> farm);
-} // namespace mhf::mhfu
+struct FarmLists { // where the lists of each spot type start in the farm's state (Freedom Unite's)
+    std::size_t type15 = 0x08, type16 = 0x30, type17 = 0x48, type18 = 0x7C, type20 = 0xB4;
+    std::uint16_t numbered_lower = 0; // how much lower the game numbers the same types (Freedom 2: 1)
+};
+std::optional<bool> farm_spot_available(std::uint16_t type, std::uint16_t id, std::span<const std::uint8_t> farm,
+                                        const FarmLists &lists = {});
+} // namespace mhf::shared

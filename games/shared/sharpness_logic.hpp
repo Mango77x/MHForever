@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace mhf::mhfu {
+namespace mhf::shared {
 
 // Red, orange, yellow, green, blue, white, purple: the colours a blademaster weapon's bar is made of, from the
 // bottom. A weapon's bar gives each colour a length (0 for the colours it does not have).
@@ -37,4 +37,4 @@ struct SharpnessLevel {
 // `left` in whole steps of `step`, rounded up: a colour with anything left of it never shows empty.
 [[nodiscard]] float sharpness_steps(float left, float step = kSharpnessStep);
 
-} // namespace mhf::mhfu
+} // namespace mhf::shared

@@ -58,7 +58,12 @@ monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compi
 - HUD scale (`05-runtime-hle.md`) and the advanced controls (`07-launcher-ux.md` §5) work as in the other PSP games.
 - The analog and mouse cameras (`games/shared/analog_camera.cpp`): the camera's d-pad code is Freedom Unite's, with the same
   registers, so the same four call patches work (`06-mhfu-module.md` §9). The mouse does not aim bows and bowguns.
-- Not available: Freedom Unite's other enhancements (the Enhancements section's options).
+- Skip intro, Fast transitions, Hold to gather and the Sharpness gauge (since 2026-12-25; `--skip-intro`,
+  `--fast-transitions`, `--hold-to-gather`, `--sharpness-gauge`): Freedom Unite's own code, in `games/shared`, with this
+  game's addresses (`06-mhfu-module.md` §9). The structures are the same with some fields elsewhere; Pokke Farm numbers its
+  kinds of spot one lower (`FarmLists::numbered_lower`). As in Freedom Unite, a mining or bug spot in a quest is used with
+  Square and the tool selected, and holding Square repeats it.
+- Not available: Freedom Unite's other enhancements.
 
 ## 5. Measured (2026-12-08)
 

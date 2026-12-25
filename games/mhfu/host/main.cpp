@@ -22,6 +22,7 @@
 // (launcher/native/install/); developer builds can also point --exe at a file that matches region.toml's dev_executable.
 
 #include "../../shared/analog_camera.hpp"
+#include "../../shared/enhancements.hpp"
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
 #include "data_bin.hpp"
@@ -60,7 +61,6 @@
 
 #if defined(MHF_HAS_FRONTEND)
 #include "horn_songs.hpp"
-#include "sharpness.hpp"
 #include "action_state.hpp"
 #include "achievement_notices.hpp"
 #include "loadouts.hpp"
@@ -105,7 +105,7 @@ using mhf::psp::Runtime;
 namespace region = mhf::psp::generated::mhfu_region_data;
 mhf::mhfu::Gathering g_gathering;
 void on_gathering_update(Runtime &rt, Context &ctx) { g_gathering.update(rt, ctx); }
-void on_pad_updated(Runtime &rt, Context &) { g_gathering.pad_updated(rt); }
+void on_pad_updated(Runtime &rt, Context &ctx) { g_gathering.pad_updated(rt, ctx); }
 
 #if defined(MHF_HAS_FRONTEND)
 mhf::mhfu::damage::Hud g_damage;
@@ -243,66 +243,13 @@ std::vector<ScriptedPress> parse_input_script(const std::string &text) {
     return out;
 }
 
-// --skip-intro. The demo_task overlay runs the start-up screens one after another (the memory stick check, the violence
-// notice, the company and audio logos, the opening movie, the title screen): each, when it ends, names the next screen
-// by a record {0, -1, screen, 0} in the overlay's data. The region map names two of those words: the screen that follows
-// the memory stick check, and the title screen as the game's own shortcut to it names it. Copying the second into the
-// first sends the boot from the memory stick check straight to the title screen. The title's own wait still plays the
-// logos and the movie when left alone, as the original does.
-constexpr bool kSkipIntroMapped = region::mh_intro_first_scene.has_value() && region::mh_intro_title_scene.has_value();
-bool g_skip_intro = false;
-
-// A next-screen record of `overlay` around the screen word at `address`.
-bool scene_record_at(psprecomp::GuestMemory &memory, const mhf::psp::Program &overlay, std::uint32_t address) {
-    const std::uint32_t screen = memory.load32(address);
-    return memory.load32(address - 8) == 0u && memory.load32(address - 4) == 0xFFFFFFFFu && memory.load32(address + 4) == 0u &&
-           screen >= overlay.code_start && screen < overlay.code_end;
-}
-
-// The skipped screens are also where the game loads its sounds: the violence notice (Europe and North America) or the
-// company logo (Japan) loads the sound effects, one set a frame, and the company logo the sound banks, one a frame, each
-// by a step function of demo_sub.ovl that the screen calls every frame until it reports done. Without them the title
-// screen and the menus are silent. So while the title screen runs, the host takes the same steps for it, in the same
-// order; it is done within about a second. Once per start: later visits to the title (after quitting a game) come by
-// the game's own shortcut, with the sounds already in.
-constexpr bool kIntroSoundsMapped = kSkipIntroMapped && region::mh_intro_sound_sets.has_value() &&
-                                    region::mh_intro_sound_banks.has_value() && region::mh_intro_sub.has_value();
-bool g_intro_sounds_done = false;
-
-void on_intro_title_screen([[maybe_unused]] Runtime &rt, [[maybe_unused]] Context &ctx) {
-    if constexpr (kIntroSoundsMapped) {
-        if (!g_skip_intro || g_intro_sounds_done) return;
-        const mhf::psp::Program *sub = rt.active_overlay_at(*region::mh_intro_sound_banks);
-        if (sub == nullptr || !std::string_view(sub->name).ends_with("_ovl_demo_sub")) return;
-        const std::uint32_t object = rt.memory().load32(*region::mh_intro_sub);
-        if (object == 0 || !rt.memory().contains(object)) return;
-        constexpr std::uint8_t kSetsLoaded = 0x02, kBanksLoaded = 0x04; // the flags the two steps set when done
-        const std::uint8_t flags = rt.memory().load8(object);
-        if ((flags & kBanksLoaded) != 0) {
-            g_intro_sounds_done = true;
-            return;
-        }
-        Context call = ctx;
-        call.gpr[4] = object;
-        rt.call(call, (flags & kSetsLoaded) != 0 ? *region::mh_intro_sound_banks : *region::mh_intro_sound_sets);
-    }
-}
-
-// When demo_task has just been loaded: points the screen after the memory stick check at the title screen. Nothing is
-// written unless both words hold such records of that overlay, so a release whose data differs keeps its intro.
-void skip_intro(Runtime &rt) {
-    if constexpr (kSkipIntroMapped) {
-        const std::uint32_t first = *region::mh_intro_first_scene, title = *region::mh_intro_title_scene;
-        const mhf::psp::Program *overlay = rt.active_overlay_at(first);
-        if (overlay == nullptr || !std::string_view(overlay->name).ends_with("_ovl_demo_task")) return;
-        psprecomp::GuestMemory &memory = rt.memory();
-        if (!scene_record_at(memory, *overlay, first) || !scene_record_at(memory, *overlay, title)) {
-            std::fprintf(stderr, "[mhfu] --skip-intro: the start-up screens are not where the region map says, ignored\n");
-            return;
-        }
-        memory.store32(first, memory.load32(title));
-    }
-}
+// --skip-intro (games/shared/fast_start.hpp).
+mhf::shared::SkipIntro g_skip_intro{{.first_scene = region::mh_intro_first_scene.value_or(0),
+                                     .title_scene = region::mh_intro_title_scene.value_or(0),
+                                     .sound_sets = region::mh_intro_sound_sets.value_or(0),
+                                     .sound_banks = region::mh_intro_sound_banks.value_or(0),
+                                     .sub = region::mh_intro_sub.value_or(0)}};
+void on_intro_title_screen(Runtime &rt, Context &ctx) { g_skip_intro.title_screen(rt, ctx); }
 
 // Hook on mh_overlay_prepare(image, size): the overlay image (header included) is already in guest memory and its
 // static initializers are about to run, so its recompiled code must become the active one for its region now.
@@ -316,7 +263,7 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhfu] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
     }
-    if (ok && g_skip_intro) skip_intro(rt);
+    if (ok) g_skip_intro.overlay_loaded(rt);
 }
 
 // --fast-supply-box. Taking an item out of the supply box sets a cooldown in the Player to 30 frames, and the box ignores
@@ -725,11 +672,16 @@ void on_hall_seat_buttons(Runtime &rt, Context &ctx) {
         std::fprintf(stderr, "[hall-meal] menu open\n");
     }
 }
+constexpr mhf::shared::SharpnessLayout kSharpnessLayout{.game_sys = region::mh_game_sys.value_or(0),
+                                                        .player_manager = region::mh_player_manager.value_or(0),
+                                                        .cockpit = region::mh_cockpit.value_or(0),
+                                                        .weapons = region::mh_blademaster_weapons.value_or(0),
+                                                        .model_classes = region::mh_weapon_model_classes.value_or(0),
+                                                        .bars = region::mh_sharpness_bars.value_or(0),
+                                                        .cockpit_menu = 0x604, .most = 0x60C, .left = 0x10F2};
 std::atomic<bool> g_sharpness_gauge{false}; // --sharpness-gauge; the in-game menu turns it on and off while playing
 
 bool village_overlay_at(const Runtime &rt, std::uint32_t address);
-bool quest_overlay_at(const Runtime &rt, std::uint32_t address);
-bool training_overlay_at(const Runtime &rt, std::uint32_t address);
 
 // The game's wait for its draw-done flag (region map mh_draw_wait): it reads the flag in a loop until an interrupt (a
 // finished display list) sets it, which kept a core busy for as long as the drawing took and slowed busy scenes on
@@ -746,140 +698,12 @@ void on_draw_wait([[maybe_unused]] Runtime &rt, Context &) {
     }
 }
 
-// --fast-transitions. Going from one place to another (village, house, farm, kitchen, offline hall, Training School), or
-// between a solo quest's zones, takes the game tens of frames on a black or "Now Loading" screen, one step of the loading a frame, at 30 frames a second; the files themselves
-// are read at once. While such a screen hides everything, the frames follow each other without waiting: their number, so
-// everything the game counts in frames, stays the same. The sound threads keep their own clock.
-// The game's vblank handler starts a frame on every second vblank, and only when the main thread asked for one (the
-// frame flag is 0). When every thread waits and it has, the handler is run at once as that second vblank.
-std::atomic<bool> g_fast_transitions{false}; // the in-game menu turns it on and off while playing
-constexpr bool kFastTransitionsMapped = region::mh_frame_started && region::mh_frame_vblanks && region::mh_fade_task &&
-                                        region::mh_file_system &&
-                                        region::mh_loading_screen_on && region::mh_task_overlay_code;
-constexpr std::uint32_t kFadeState = 0x1C;         // FadeTask: u32, 3 = the screen is held covered
-constexpr std::uint32_t kFadeHeld = 3;
-constexpr std::uint32_t kFadeColour = 0x2C;        // FadeTask: u8 r, g, b, alpha
-constexpr std::uint32_t kLoadingScreenOn = region::mh_loading_screen_on.value_or(0); // FileSys: u8, the "Now Loading" screen is drawn
-constexpr unsigned kFastTransitionFrames = 150;    // at most for one screen (5 s of the game's time): never run away
-// Some loadings (the kitchen, the farm, the hall) first wait for the music to stop, about half a second on the sound
-// threads' own clock. Frames that follow each other at once used up the whole allowance there, and the loading itself
-// then went at 30 a second: in the village the frames keep a few milliseconds apart, with room for that wait.
-constexpr unsigned kFastVillageFrames = 600;
-constexpr unsigned kFastVillageAtOnce = 40; // the house's doors take 34: they never wait for the music
-constexpr std::uint64_t kFastVillageFrameUs = 3000;
-
-// The screen shows nothing of the game: black, or "Now Loading".
-bool transition_screen(const psprecomp::GuestMemory &memory) {
-    if constexpr (kFastTransitionsMapped) {
-        const std::uint32_t files = memory.load32(*region::mh_file_system);
-        if (files != 0 && memory.contains(files + kLoadingScreenOn) && memory.load8(files + kLoadingScreenOn) != 0) return true;
-        const std::uint32_t fade = memory.load32(*region::mh_fade_task);
-        return fade != 0 && memory.contains(fade + kFadeColour + 3) && memory.load32(fade + kFadeState) == kFadeHeld &&
-               memory.load32(fade + kFadeColour) == 0xFF000000u;
-    }
-    return false;
-}
-
-// The fades to black (FadeTask state 2) and back (1) take 16 frames each, all of the wait of "Select destination" in the
-// village. The hunter already answers the stick behind them, so the game must keep its speed: the fade's own step count
-// moves on instead, and it ends in a quarter of the frames. The last step is left to the game, which ends the fade.
-constexpr std::uint32_t kFadeFrames = 0x24; // FadeTask: u16, how many frames the fade takes
-constexpr std::uint32_t kFadeStep = 0x26;   // FadeTask: u16, the frames done
-constexpr std::uint16_t kFadeStepsSkipped = 3;
-void shorten_black_fade(psprecomp::GuestMemory &memory) {
-    if constexpr (kFastTransitionsMapped) {
-        static std::uint32_t seen_state = 0;
-        static std::uint16_t seen_step = 0;
-        const std::uint32_t fade = memory.load32(*region::mh_fade_task);
-        if (fade == 0 || !memory.contains(fade + kFadeColour + 3)) return;
-        const std::uint32_t state = memory.load32(fade + kFadeState);
-        if ((state != 1 && state != 2) || (memory.load32(fade + kFadeColour) & 0x00FFFFFFu) != 0) {
-            seen_state = 0;
-            return;
-        }
-        const std::uint16_t frames = memory.load16(fade + kFadeFrames), step = memory.load16(fade + kFadeStep);
-        if (state == seen_state && step == seen_step) return; // the same frame: the scheduler polls many times in one
-        seen_state = state;
-        seen_step = step;
-        if (frames < 2 || step == 0 || step + 1 >= frames) return;
-        seen_step = static_cast<std::uint16_t>(std::min<unsigned>(step + kFadeStepsSkipped, frames - 1u));
-        memory.store16(fade + kFadeStep, seen_step);
-    }
-}
-
-// How long each covered screen lasted, in real time, for game.log: "[transition] quest 0.42 s, 38 frames hurried".
-void log_transition(Runtime &rt, bool covered, const char *place, bool online, unsigned hurried) {
-    using Clock = std::chrono::steady_clock;
-    static std::optional<Clock::time_point> since;
-    static const char *where = "";
-    static bool with_others = false;
-    static unsigned hurried_frames = 0;
-    if (covered) {
-        if (!since) {
-            since = Clock::now();
-            hurried_frames = 0;
-        }
-        where = place;
-        with_others = online;
-        hurried_frames = std::max(hurried_frames, hurried);
-    } else if (since) {
-        const double seconds = std::chrono::duration<double>(Clock::now() - *since).count();
-        since.reset();
-        std::fprintf(stderr, "[transition] t=%.2f s, %s%s: covered %.2f s, %u frames hurried (option %s)\n",
-                     static_cast<double>(rt.now_us()) / 1e6, where, with_others ? " online" : "", seconds, hurried_frames,
-                     g_fast_transitions.load() ? "on" : "off");
-    }
-}
-
-// The scheduler's idle poll: every thread waits.
-bool hurry_transition([[maybe_unused]] Runtime &rt) {
-    if constexpr (kFastTransitionsMapped) {
-        static unsigned frames = 0;
-        psprecomp::GuestMemory &memory = rt.memory();
-        if (static const bool trace = std::getenv("MHF_TRANSITION_TRACE") != nullptr; trace) { // research: the fade's state
-            static std::array<std::uint32_t, 8> last{};
-            const std::uint32_t fade = memory.load32(*region::mh_fade_task), files = memory.load32(*region::mh_file_system);
-            std::array<std::uint32_t, 8> now{};
-            if (fade != 0 && memory.contains(fade + 0x40)) for (std::uint32_t i = 0; i < 6; ++i) now[i] = memory.load32(fade + 0x18 + 4 * i);
-            if (files != 0 && memory.contains(files + kLoadingScreenOn)) now[6] = memory.load8(files + kLoadingScreenOn);
-            if (now != last) {
-                last = now;
-                std::fprintf(stderr, "[fade] t=%.3f +18 %08X %08X %08X %08X %08X %08X loading %u\n",
-                             static_cast<double>(rt.now_us()) / 1e6, now[0], now[1], now[2], now[3], now[4], now[5], now[6]);
-            }
-        }
-        const bool covered = transition_screen(memory);
-        const bool village = village_overlay_at(rt, *region::mh_task_overlay_code) ||
-                             training_overlay_at(rt, *region::mh_task_overlay_code);
-        if (!covered) {
-            if (village && g_fast_transitions.load() && !rt.adhoc_in_hall()) shorten_black_fade(memory);
-            log_transition(rt, false, "", false, 0);
-            frames = 0;
-            return false;
-        }
-        const bool quest = !village && quest_overlay_at(rt, *region::mh_task_overlay_code);
-        const bool online = rt.adhoc_in_hall();
-        log_transition(rt, true, village ? "village" : quest ? "quest" : "other", online, frames);
-        if (!g_fast_transitions.load()) return false;
-        // Other players see this one's frames: never with them.
-        if ((!village && !quest) || online) {
-            frames = 0;
-            return false;
-        }
-        if (frames >= (quest ? kFastTransitionFrames : kFastVillageFrames)) return false;
-        // Each frame also waits for a vblank of its own, after its drawing.
-        if (memory.load8(*region::mh_frame_started) != 0) return rt.wake_vblank_waiters();
-        static std::uint64_t last_frame = 0;
-        const std::uint64_t now = rt.now_us();
-        if (!quest && frames >= kFastVillageAtOnce && now - last_frame < kFastVillageFrameUs) return false;
-        last_frame = now;
-        ++frames;
-        memory.store32(*region::mh_frame_vblanks, 1);
-        rt.run_vblank_handlers();
-        return memory.load8(*region::mh_frame_started) != 0;
-    }
-    return false;
-}
+// --fast-transitions (games/shared/fast_start.hpp).
+mhf::shared::FastTransitions g_fast_transitions{{.frame_started = region::mh_frame_started.value_or(0),
+                                                 .frame_vblanks = region::mh_frame_vblanks.value_or(0),
+                                                 .fade_task = region::mh_fade_task.value_or(0),
+                                                 .file_system = region::mh_file_system.value_or(0),
+                                                 .loading_screen_on = region::mh_loading_screen_on.value_or(0)}};
 
 void on_supply_box_update(Runtime &rt, Context &ctx) {
     if (!g_fast_supply_box.load()) return;
@@ -914,18 +738,6 @@ SmithyInfoState g_smithy_create_info, g_smithy_improve_info;
 bool village_overlay_at(const Runtime &rt, std::uint32_t address) {
     const mhf::psp::Program *overlay = rt.active_overlay_at(address);
     return overlay != nullptr && std::string_view(overlay->name).ends_with("_ovl_lobby_task");
-}
-
-// The same for a quest's overlay, which takes the village's place in memory.
-bool quest_overlay_at(const Runtime &rt, std::uint32_t address) {
-    const mhf::psp::Program *overlay = rt.active_overlay_at(address);
-    return overlay != nullptr && std::string_view(overlay->name).ends_with("_ovl_game_task");
-}
-
-// The same for the Training School's menu.
-bool training_overlay_at(const Runtime &rt, std::uint32_t address) {
-    const mhf::psp::Program *overlay = rt.active_overlay_at(address);
-    return overlay != nullptr && std::string_view(overlay->name).ends_with("_ovl_arcade_task");
 }
 
 // When Info is open and the cursor has moved since the panel was built, build it again with the game's own function
@@ -1577,7 +1389,7 @@ int main(int argc, char **argv) {
         else if (a == "--smithy-browse") smithy_browse = true; // enhancement, off by default
         else if (a == "--smithy-layout") smithy_layout = true; // enhancement, off by default; needs --smithy-browse
         else if (mhf::shared::camera_option(argc, argv, i)) {} // the analog and mouse cameras: enhancements, off by default
-        else if (a == "--skip-intro") g_skip_intro = true; // enhancement, off by default
+        else if (a == "--skip-intro") g_skip_intro.on = true; // enhancement, off by default
         else if (a == "--gathering-indicators") g_gathering.indicators = true;
         else if (a == "--auto-gathering-tools") g_gathering.automatic_tools = true;
         else if (a == "--hold-to-gather") g_gathering.hold_to_gather = true; // enhancement, off by default
@@ -1672,8 +1484,8 @@ int main(int argc, char **argv) {
         }
 #endif
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
-        g_fast_transitions = fast_transitions;
-        if (kFastTransitionsMapped) runtime.kernel_idle_poll([rt = &runtime] { return hurry_transition(*rt); });
+        g_fast_transitions.on = fast_transitions;
+        if (g_fast_transitions.mapped()) runtime.kernel_idle_poll([rt = &runtime] { return g_fast_transitions.hurry(*rt); });
         g_fast_supply_box = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
         if (hall_change_equipment && kHallEquipmentMapped) {
@@ -1873,7 +1685,7 @@ int main(int argc, char **argv) {
             // in-game menu turns them on and off, so they are read even while off.
             g_gathering.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
             frontend.offer_songs(horn_songs, mhf::overlay::parse_song_spot(horn_songs_place).value_or(mhf::overlay::SongSpot{}));
-            // The sharpness gauge (sharpness.hpp), read with them; the in-game menu turns it on and off.
+            // The sharpness gauge (sharpness_gauge.hpp), read with them; the in-game menu turns it on and off.
             g_sharpness_gauge = sharpness_gauge;
             if (g_damage.mapped()) {
                 for (auto &option : g_damage.options()) {
@@ -1888,7 +1700,7 @@ int main(int argc, char **argv) {
                 if (refresh) {
                     read_at = now;
                     frontend.set_song_panel(songs.read(*rt));
-                    frontend.set_sharpness(g_sharpness_gauge ? mhf::mhfu::SharpnessGaugeReader{}.read(*rt) : std::nullopt);
+                    frontend.set_sharpness(g_sharpness_gauge ? mhf::shared::sharpness_left(*rt, kSharpnessLayout) : std::nullopt);
                     auto sprites = g_gathering.sprites(*rt);
                     auto text = sprites.empty() ? g_gathering.hint(*rt) : std::string{};
                     g_damage.set_hints(std::move(text), std::move(sprites));
@@ -1906,10 +1718,7 @@ int main(int argc, char **argv) {
                     }, {}, true}); // its signs are shown over the quest HUD, which only the OpenGL renderer finds
             }
             if (region::mh_gathering_probe && region::mh_gathering_interact && region::mh_pad_pressed) {
-                frontend.add_enhancement("Hunting", {"holdToGather", "Hold to gather",
-                    "Holding Circle keeps gathering, carving or mining until the spot is used up.", false,
-                    g_gathering.hold_to_gather ? 1 : 0, 0, 1, 1, "",
-                    [](int v) { g_gathering.hold_to_gather = v != 0; }});
+                mhf::shared::offer_hold_to_gather(frontend, g_gathering.hold_to_gather);
             }
             // The enhancements the in-game menu changes while playing; the launcher keeps what is chosen there.
             const auto percent = [](float speed) { return static_cast<int>(std::lround(speed * 100.0f)); };
@@ -1919,12 +1728,7 @@ int main(int argc, char **argv) {
                                           g_true_weapon_values ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_true_weapon_values = v != 0; }});
             }
-            if (mhf::mhfu::SharpnessGaugeReader::mapped()) {
-                frontend.add_enhancement("Hunting", {"sharpnessGauge", "Sharpness gauge",
-                                          "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
-                                          g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; },
-                                          {}, true}); // drawn by the OpenGL renderer (LiveSettings::sharpness_left)
-            }
+            if (kSharpnessLayout.mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
             if (mhf::mhfu::weapon_tree_mapped()) {
                 mhf::mhfu::attach_weapon_tree(runtime, options.memstick_root / "MHForever" / "weapon-tree",
                                               [] { return g_true_weapon_values.load(); }, weapon_tree);
@@ -1946,12 +1750,7 @@ int main(int argc, char **argv) {
                                           false, loadouts ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_loadouts(v != 0); }});
             }
-            if (kFastTransitionsMapped) {
-                frontend.add_enhancement("Faster start", {"fastTransitions", "Fast transitions",
-                                          "Shortens the black and loading screens in the village, the farm, the offline hall and solo quests.",
-                                          false, g_fast_transitions ? 1 : 0, 0, 1, 1, "",
-                                          [](int v) { g_fast_transitions = v != 0; }});
-            }
+            if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
             if (mhf::mhfu::kQuestReturnMapped) {
                 frontend.add_enhancement("Village and hall", {"questReturn", "Return from Quest",
                                           "Once a solo quest is done, the Start menu's last entry goes to the rewards without the wait.",

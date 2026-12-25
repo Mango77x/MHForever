@@ -4827,8 +4827,11 @@ void GlBackend::draw_batch() {
             box.y2 = std::max(box.y2, v.y);
         }
         size_hud();
-        if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_ && batch_.size() == 6 && setup_.texture != 0 &&
-            is_sharpness_blade(box) && live_->sharpness_left.load(std::memory_order_relaxed) >= 0.0f) {
+        // (Portable 3rd draws it before the clock, in the layer known from the last flip.)
+        const bool blade = hud_layer_ != kNoLayer ? batch_layer_ == hud_layer_ && is_sharpness_blade(box)
+                                                  : last_third_hud_layer_ != kNoLayer && batch_layer_ == last_third_hud_layer_ &&
+                                                        is_third_sharpness_blade(box);
+        if (blade && batch_.size() == 6 && setup_.texture != 0 && live_->sharpness_left.load(std::memory_order_relaxed) >= 0.0f) {
             sharpness_overlay(box);
         }
     } else if (!batch_.empty() && shown_target(setup_.target)) {
@@ -5042,6 +5045,10 @@ void GlBackend::sharpness_overlay(const HudBox &box) {
     }
     auto blade = *blade_texels_->columns;
     if (std::fabs(blade[1] - u_at_left) < std::fabs(blade[0] - u_at_left)) std::swap(blade[0], blade[1]);
+    if (is_third_sharpness_blade(box)) {
+        const float *at = kThirdSharpnessBladeBox;
+        blade = blade_past_handle(blade, u_at_left, u_at_left == u_lo ? u_hi : u_lo, (kThirdSharpnessBladeShown - at[0]) / (at[2] - at[0]));
+    }
     // The light edge: 0.8 of the canvas's pixels wide, as the sprite measures them before sizing.
     const float edge = 0.8f * (u_hi - u_lo) / std::max(1.0f, box.x2 - box.x1);
     const BladeParts parts = blade_parts(blade, live_->sharpness_left.load(std::memory_order_relaxed), edge);

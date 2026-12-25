@@ -811,6 +811,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // Freedom Unite's own enhancements (widescreen, the Enhancements section); Freedom 2 has its widescreen. Frame
   // interpolation and the HUD scale are the frontend's and work for every PSP game.
   const enhanced = !game || game.id === 'mhfu';
+  const shared = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // the enhancements these have in common with it
   const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
@@ -827,19 +828,19 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   ].filter(Boolean).join(' · ');
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
-  const hunting = [s.sharpnessGauge, s.damageNumbers, s.gatheringAssistance, s.holdToGather, s.hornSongs];
-  const village = [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal];
-  const smithy = [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues];
-  const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
+  const hunting = [s.sharpnessGauge, s.holdToGather, ...(enhanced ? [s.damageNumbers, s.gatheringAssistance, s.hornSongs] : [])];
+  const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : [];
+  const smithy = enhanced ? [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues] : [];
+  const start = [s.skipIntro, s.fastTransitions, ...(enhanced ? [s.fastSupplyBox] : [])];
   const huntingSummary = count(...hunting), villageSummary = count(...village), startSummary = count(...start);
   const smithySummary = s.weaponTree ? `Weapon tree: ${weaponTrees[s.weaponTree].toLowerCase()}` : count(...smithy);
   const freedomDx = !!game?.discId.includes('-FDX');
   const enhancements = [
-    ...(enhanced ? ['game.hunting', 'game.village', 'game.smithy', 'game.start'] : []),
+    ...(enhanced ? ['game.hunting', 'game.village', 'game.smithy', 'game.start'] : shared ? ['game.hunting', 'game.start'] : []),
     ...(freedomDx ? ['game.fdx'] : []),
     ...(fucomplete ? ['game.fuc'] : []),
   ];
-  const enhancementsSummary = enhanced ? count(...hunting, ...village, ...smithy, ...start) : 'Freedom DX';
+  const enhancementsSummary = shared ? count(...hunting, ...village, ...smithy, ...start) : 'Freedom DX';
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
@@ -978,7 +979,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         </div>}
       </Section>
       {enhancements.length > 0 && <Section id="game.enhancements" title="Enhancements" summary={enhancementsSummary} holds={enhancements} delay={0.065}>
-        {enhanced && <Subsection id="game.hunting" title="Hunting" summary={huntingSummary}>
+        {shared && <Subsection id="game.hunting" title="Hunting" summary={huntingSummary}>
           {game?.id === 'mhfu' && <>
             <div className="srow">
               <div className="slabel"><b>Damage numbers</b><span>Show HP lost per hit during quests.</span></div>
@@ -1004,23 +1005,23 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <NumericSlider id="damage-spread" label="Spread" help="Separate nearby hits. At 0 they can overlap." min={0} max={200} step={10} value={s.damageSpread ?? 80} onCommit={(v) => onChange({ damageSpread: v })} />
             </>}
           </>}
-          <div className="srow">
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Gathering assistance</b><span>Shows nearby gathering and carving targets; Circle selects a usable pickaxe or bug net.</span></div>
             <Toggle on={s.gatheringAssistance ?? false} onToggle={() => onChange({ gatheringAssistance: !(s.gatheringAssistance ?? false) })} label="Gathering assistance" />
-          </div>
+          </div>}
           <div className="srow">
-            <div className="slabel"><b>Hold to gather</b><span>Holding Circle keeps gathering, carving or mining until the spot is used up, with the game's own animation.</span></div>
+            <div className="slabel"><b>Hold to gather</b><span>Holding the button keeps gathering, carving or mining until the spot is used up.</span></div>
             <Toggle on={s.holdToGather ?? false} onToggle={() => onChange({ holdToGather: !(s.holdToGather ?? false) })} label="Hold to gather" />
           </div>
           <div className="srow">
             <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
             <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
           </div>
-          <div className="srow">
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Show hunting horn songs</b><span>Displays the hunting horn's songs, the song being played and active effects during quests.</span></div>
             <Toggle on={s.hornSongs ?? false} onToggle={() => onChange({ hornSongs: !(s.hornSongs ?? false) })} label="Show hunting horn songs" />
-          </div>
-          {s.hornSongs && (
+          </div>}
+          {enhanced && s.hornSongs && (
             <div className="srow">
               <div className="slabel"><b>Hunting horn songs position</b><span>{(s.hornSongsPlace ?? '').startsWith('custom:') ? 'Custom position set in game.' : 'Position of the song list. It can also be moved in game from Esc > Enhancements.'}</span></div>
               <div className="seg wide" role="radiogroup" aria-label="Hunting horn songs position" style={{ '--n': songPlaces.length } as CSSProperties}>
@@ -1085,19 +1086,19 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           )}
         </Subsection>}
-        {enhanced && <Subsection id="game.start" title="Faster start" summary={startSummary}>
+        {shared && <Subsection id="game.start" title="Faster start" summary={startSummary}>
           <div className="srow">
             <div className="slabel"><b>Skip intro</b><span>Starts at the title screen, without the startup logos and the opening movie.</span></div>
             <Toggle on={s.skipIntro ?? false} onToggle={() => onChange({ skipIntro: !(s.skipIntro ?? false) })} label="Skip intro" />
           </div>
           <div className="srow">
-            <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall, the Training School and solo quests.</span></div>
+            <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall and solo quests.</span></div>
             <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
           </div>
-          <div className="srow">
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Fast supply box</b><span>Shortens the delay between items taken from the supply box.</span></div>
             <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
-          </div>
+          </div>}
         </Subsection>}
         {freedomDx && <Subsection id="game.fdx" title="Freedom DX">
           <div className="srow">

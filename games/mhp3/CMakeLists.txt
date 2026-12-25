@@ -33,7 +33,9 @@ if(MHF_MHP3_GENERATED)
     else()
         target_compile_options(mhp3_generated PRIVATE -w -O1)
     endif()
-    mhf_add_game_program(mhp3 host/main.cpp host/action_state.cpp ../shared/analog_camera.cpp)
+    mhf_add_game_program(mhp3 host/main.cpp host/action_state.cpp host/enhancements.cpp ../shared/analog_camera.cpp
+        ../shared/enhancements.cpp ../shared/fast_start.cpp ../shared/gathering_logic.cpp ../shared/hold_to_gather.cpp
+        ../shared/sharpness_logic.cpp)
     set(MHF_MHP3_PROGRAM_NAME "mhp3-jp" CACHE STRING "File name of the Portable 3rd program (one per region)")
     set_target_properties(mhp3 PROPERTIES OUTPUT_NAME ${MHF_MHP3_PROGRAM_NAME})
     target_include_directories(mhp3 PRIVATE ${MHF_MHP3_GENERATED})

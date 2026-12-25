@@ -1,6 +1,6 @@
 #include "gathering_logic.hpp"
 
-namespace mhf::mhfu {
+namespace mhf::shared {
 GatheringDecision decide_gathering(const GatheringInput &in) {
     GatheringDecision out;
     if (in.node_index >= 0xffff) return out;
@@ -15,8 +15,8 @@ GatheringDecision decide_gathering(const GatheringInput &in) {
     for (std::size_t i = 0; i < in.inventory.size() && i < 25; ++i) {
         const auto &item = in.inventory[i];
         const bool tool = out.kind == GatheringKind::mining
-                              ? ((item.id >= 0x90 && item.id <= 0x92) || item.id == 0x4ca)
-                              : ((item.id >= 0x94 && item.id <= 0x96) || item.id == 0x4c9);
+                              ? ((item.id >= 0x90 && item.id <= 0x92) || item.id == 0x4c9)
+                              : ((item.id >= 0x94 && item.id <= 0x96) || item.id == 0x4ca);
         if (tool && item.count) {
             out.tool_slot = static_cast<std::uint16_t>(i);
             break;
@@ -81,24 +81,25 @@ bool GatheringRepeat::update(const GatheringHold &in) {
     }
     return false;
 }
-std::optional<bool> farm_spot_available(std::uint16_t type, std::uint16_t id, std::span<const std::uint8_t> farm) {
+std::optional<bool> farm_spot_available(std::uint16_t type, std::uint16_t id, std::span<const std::uint8_t> farm,
+                                        const FarmLists &lists) {
     if (farm.size() < kFarmStateSize) return std::nullopt;
     const auto first_item = [&](std::size_t offset) {
         return offset + 1 < farm.size() && (farm[offset] | farm[offset + 1]) != 0;
     };
-    switch (type) {
+    switch (type + lists.numbered_lower) {
     case 15: // one list per open spot, 8 bytes each; farm[2] is the last open spot
-        return farm[2] >= id && first_item(0x08 + 8u * id);
+        return farm[2] >= id && first_item(lists.type15 + 8u * id);
     case 16: // likewise, farm[3]
-        return farm[3] >= id && first_item(0x30 + 8u * id);
+        return farm[3] >= id && first_item(lists.type16 + 8u * id);
     case 17: // one list per level, 16 bytes each; farm[4] is the level (0: closed)
-        return farm[4] != 0 && first_item(0x48 + 16u * farm[4]);
+        return farm[4] != 0 && first_item(lists.type17 + 16u * farm[4]);
     case 18: // one list per level, 12 bytes each; farm[5] is the level
-        return farm[5] != 0 && first_item(0x7C + 12u * farm[5]);
+        return farm[5] != 0 && first_item(lists.type18 + 12u * farm[5]);
     case 20: // one list per open spot, 40 bytes each; farm[0] is the last open spot
-        return farm[0] >= id && first_item(0xB4 + 40u * id);
+        return farm[0] >= id && first_item(lists.type20 + 40u * id);
     default:
         return std::nullopt;
     }
 }
-} // namespace mhf::mhfu
+} // namespace mhf::shared

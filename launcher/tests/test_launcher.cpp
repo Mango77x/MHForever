@@ -1683,6 +1683,16 @@ int main(int argc, char **argv) {
         std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageStyle=1\n";
         l.import_game_controls();
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        // The enhancements it shares with Freedom Unite, off until they are turned on.
+        for (const bool on : {true, false}) {
+            Json shared;
+            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge"}) shared[key] = on;
+            l.set_settings(shared);
+            const auto args = l.plan_launch("mhp3").args;
+            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge"}) {
+                CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
+            }
+        }
         const auto plan = l.plan_launch("mhp3");
         for (const auto &arg : plan.args) CHECK(!arg.starts_with("--damage-"));
         CHECK(plan.error.empty());

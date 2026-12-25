@@ -1,7 +1,7 @@
 #include "check.hpp"
-#include "gathering_logic.hpp"
+#include "../../shared/gathering_logic.hpp"
 #include <array>
-using namespace mhf::mhfu;
+using namespace mhf::shared;
 int main() {
     std::array<GatheringItem, 5> bag{{{0, 0}, {0x90, 0}, {0x91, 2}, {0x94, 1}, {0x123, 4}}};
     GatheringInput in{0, 3, bag};
@@ -25,10 +25,10 @@ int main() {
     in.node_index = 0;
     in.node_type = 3;
     in.inventory = bag;
-    bag[2] = {0x4ca, 1};
+    bag[2] = {0x4c9, 1};
     MHF_CHECK(decide_gathering(in).tool_slot == 2);
     in.node_type = 4;
-    bag[3] = {0x4c9, 1};
+    bag[3] = {0x4ca, 1};
     MHF_CHECK(decide_gathering(in).tool_slot == 3);
     bag[3].count = 0;
     MHF_CHECK(!decide_gathering(in).tool_slot);
@@ -149,6 +149,11 @@ int main() {
     MHF_CHECK(!farm_spot_available(1, 0, farm));  // an exit
     MHF_CHECK(!farm_spot_available(19, 0, farm)); // fishing
     MHF_CHECK(!farm_spot_available(21, 0, farm));
+    // Freedom 2 numbers the same types one lower.
+    const FarmLists freedom2{.numbered_lower = 1};
+    MHF_CHECK(farm_spot_available(14, 1, farm, freedom2) == true);
+    MHF_CHECK(farm_spot_available(16, 0, farm, freedom2) == true);
+    MHF_CHECK(!farm_spot_available(18, 0, farm, freedom2));
     MHF_CHECK(!farm_spot_available(15, 0, std::span(farm).first(0x100))); // too short
     return mhf::test::finish("test_gathering");
 }

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "gathering_logic.hpp"
+#include "../../shared/gathering_logic.hpp"
 #include "overlay/song_panel.hpp"
 #include <array>
 
 namespace mhf::mhfu {
+using namespace shared; // the gathering kinds and rules
 struct GatheringImage {
     int size{};
     std::shared_ptr<const std::vector<std::uint32_t>> pixels;

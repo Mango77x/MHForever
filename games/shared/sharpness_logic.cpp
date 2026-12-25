@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace mhf::mhfu {
+namespace mhf::shared {
 
 SharpnessBar sharpness_bar_from_ends(const std::array<std::int16_t, kSharpnessColours> &ends, std::int32_t max) {
     SharpnessBar bar{};
@@ -46,4 +46,4 @@ float sharpness_steps(float left, float step) {
     return std::min(1.0f, std::ceil(left * steps - 1e-3f) / steps);
 }
 
-} // namespace mhf::mhfu
+} // namespace mhf::shared

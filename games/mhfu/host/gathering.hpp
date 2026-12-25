@@ -1,7 +1,7 @@
 #pragma once
 
 #include "gathering_art.hpp"
-#include "gathering_logic.hpp"
+#include "../../shared/hold_to_gather.hpp"
 #include "mhf/psp/runtime.hpp"
 #include <functional>
 #include <string>
@@ -13,15 +13,15 @@ namespace mhf::mhfu {
 class Gathering {
 public:
     bool indicators = false, automatic_tools = false;
-    // Holding Circle keeps gathering, carving, mining or catching bugs in a quest, and holding Square keeps gathering at
-    // Pokke Farm (GatheringRepeat).
+    // Holding Circle keeps gathering or carving in a quest, and mining or catching bugs with automatic tools
+    // (GatheringRepeat); holding Square keeps using the selected tool, and gathering at Pokke Farm (HoldToGather).
     bool hold_to_gather = false;
     int language = 1; // PSP system language: Japanese, English, French, Spanish, German, Italian
     std::function<bool()> input_blocked; // frontend menu/dialog input and its release latch
     void update(psp::Runtime &rt, psp::Context &ctx);
     // Hook right after the game has read the pad (mh_pad_updated): gives it the press the hold asked for last frame in a
-    // quest, and at Pokke Farm the press it needs now.
-    void pad_updated(psp::Runtime &rt);
+    // quest, and the press a held Square needs now.
+    void pad_updated(psp::Runtime &rt, const psp::Context &ctx);
     std::string hint(psp::Runtime &rt) const;
     void set_icons(GatheringArt art) { art_ = std::move(art); }
     std::vector<overlay::HintSprite> sprites(psp::Runtime &rt) const;
@@ -36,9 +36,7 @@ private:
     bool held_ = false, busy_ = false;
     GatheringRepeat repeat_;
     bool give_press_ = false;
-    GatheringRepeat farm_repeat_; // the same at Pokke Farm, with Square (farm_press)
-    bool farm_held_ = false;
-    std::uint32_t farm_press(psp::Runtime &rt);
+    std::optional<HoldToGather> square_; // what a held Square repeats
     std::uint32_t scratch_ = 0;
     std::uint64_t updated_ = 0;
     std::string hint_;

@@ -133,3 +133,24 @@ the turn in two places, so it has two call patches. The mouse does not aim bows 
 
 The HD Ver. has a camera on its second stick already (section 7), at one speed and from 60% of the stick's travel. With the
 setting on, that input is cleared (`mh_camera_second_stick`) and the stick moves the camera as in the other games.
+
+## 9. The enhancements shared with Freedom Unite
+
+Since 2026-12-25, in both releases (`06-mhfu-module.md` §9 describes what each one does); in the launcher and, except Skip
+intro, in the in-game menu. The addresses are in the region maps, the HD Ver.'s found by the code that reads each one.
+
+- **Skip intro** (`--skip-intro`): each start-up screen names the next one in its code, not in a record. The first loads the
+  sounds' lists, the second looks at the memory stick (from which the menu puts its cursor on Continue), then come the logos
+  and the movie. The call patch `mh_intro_next_screen`, where the second names the logos, names the title screen instead,
+  and the title screen takes the steps that load the sound effects and banks (`mh_intro_sound_sets`,
+  `mh_intro_sound_banks`), as in Freedom Unite.
+- **Fast transitions** (`--fast-transitions`): the same frame clock; the fade's fields are 4 bytes lower than in Freedom
+  Unite and its covered state is 4 (`TransitionLayout`). A change of zone went from about 2 s to 0.3 s, a quest's start
+  0.63 s covered (Windows).
+- **Hold to gather** (`--hold-to-gather`, `games/mhp3/host/enhancements.cpp`): everything is Circle here, with the tool only
+  carried. The game keeps a structure per spot, a carcass being one too, and points the player at the one a press chooses
+  (`mh_player_gather_spot`). While Circle stays held, the game gets a new press each time the action ends, if that spot has
+  uses left and is still in reach by the game's own test. Checked in quests with plants, mining, bugs and a carcass.
+- **Sharpness gauge** (`--sharpness-gauge`): the bar comes from the weapon's record, which the game's own function finds
+  (`mh_weapon_record`), called at `mh_pad_updated`. The blade is a white sprite as in Freedom Unite, at (66,22)-(117,32),
+  drawn before the clock; the handle covers what is left of x 77 (`sharpness_blade.hpp`).
