@@ -428,7 +428,7 @@ interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measur
   made again for OpenGL (`[frontend] no Vulkan: using OpenGL`), which falls back to the software renderer as before.
 - *Presentation* (`frontend/vk_present.*`): pictures are letterboxed into the swapchain's image as OpenGL does. As in
   OpenGL, the emulated vblank paces and the swap never waits: `MAILBOX`, else `IMMEDIATE`, else `FIFO` (the only mode
-  every driver has). A resized window gets a new swapchain. The device and the swapchain are made on the main thread
+  every driver has; `MHF_VULKAN_PRESENT=mailbox|immediate|fifo` picks one, to compare them). A resized window gets a new swapchain. The device and the swapchain are made on the main thread
   when the window opens, so that a failure can still fall back to OpenGL; the renderer then uses them on the GE thread.
   Where the renderer itself cannot start, the software renderer draws and its 480x272 picture is shown through the
   same swapchain (nearest filtering, as SDL's 2D renderer shows it).
