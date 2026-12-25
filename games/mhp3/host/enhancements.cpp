@@ -42,16 +42,6 @@ constexpr std::uint32_t kSpotSize = 0x40;
 
 constexpr std::uint32_t kCircle = 0x2000;
 
-std::optional<std::uint32_t> local_player(const GuestMemory &m, std::uint32_t size) {
-    if (!region::mh_game_sys || !region::mh_player_manager) return std::nullopt;
-    const std::uint32_t sys = m.load32(*region::mh_game_sys), manager = m.load32(*region::mh_player_manager);
-    if (!m.contains(sys, kGameSysPlayerId + 1) || !m.contains(manager, kPlayers + kPlayerSlots * 4)) return std::nullopt;
-    const std::uint32_t slot = m.load8(sys + kGameSysPlayerId);
-    if (slot >= kPlayerSlots) return std::nullopt;
-    const std::uint32_t player = m.load32(manager + kPlayers + slot * 4);
-    return m.contains(player, size) ? std::optional(player) : std::nullopt;
-}
-
 float load_float(const GuestMemory &m, std::uint32_t address) { return std::bit_cast<float>(m.load32(address)); }
 
 // The game's own test of whether the hunter can use a spot from where they stand, and that it is not used up.
@@ -66,6 +56,16 @@ bool spot_available(const GuestMemory &m, std::uint32_t player, std::uint32_t sp
 }
 
 } // namespace
+
+std::optional<std::uint32_t> local_player(const GuestMemory &m, std::uint32_t size) {
+    if (!region::mh_game_sys || !region::mh_player_manager) return std::nullopt;
+    const std::uint32_t sys = m.load32(*region::mh_game_sys), manager = m.load32(*region::mh_player_manager);
+    if (!m.contains(sys, kGameSysPlayerId + 1) || !m.contains(manager, kPlayers + kPlayerSlots * 4)) return std::nullopt;
+    const std::uint32_t slot = m.load8(sys + kGameSysPlayerId);
+    if (slot >= kPlayerSlots) return std::nullopt;
+    const std::uint32_t player = m.load32(manager + kPlayers + slot * 4);
+    return m.contains(player, size) ? std::optional(player) : std::nullopt;
+}
 
 bool sharpness_mapped() {
     return region::mh_game_sys && region::mh_player_manager && region::mh_quest_menu && region::mh_player_weapon_type &&

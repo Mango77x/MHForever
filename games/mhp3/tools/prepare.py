@@ -44,7 +44,7 @@ def main():
                     "--overlays", os.path.join(overlays, "overlays.toml"),
                     "--symbols", os.path.join(region_dir, "symbols.toml"),
                     "--hook", "mh_overlay_prepare", "--hook", "mh_draw_wait",
-                    "--hook", "mh_intro_title_screen"], check=True)
+                    "--hook", "mh_intro_title_screen", "--hook", "mh_supply_box_update"], check=True)
     print(f"\nGenerated code: {generated}\nConfigure with: -DMHF_GAMES=mhp3 -DMHF_MHP3_GENERATED={generated}")
 
 

@@ -95,7 +95,25 @@ every release's addresses. Two things differ in Freedom's d-pad code: the turn t
 at the end of the button copy whether the camera took the whole pad, so a fifth call patch (`mh_camera_takes_pad`) is where
 it does. In some of the hunter's moves the game keeps Left and Right from the camera; the stick and the mouse then do not
 turn it either. Freedom DX rewrites a word of the camera's function (its field of view option), so there it runs in the
-interpreter, which runs call patches too; the curve takes the field of view the game sets. The mouse does not aim bowguns.
+interpreter, which runs call patches too; the curve takes the field of view the game sets.
+
+The mouse aims through a bowgun's scope as in Freedom Unite (since 2026-12-26; Freedom has no bows): the hunter's facing is at
++0x224 in the Player (copy at +0x350), the aim's height at +0x66C and its state, not 0 while the scope is up, at +0x544.
+Measured on EU with a light bowgun.
+
+## 3.4 The enhancements shared with Freedom Unite
+
+Since 2026-12-26, in every release and Freedom DX (`06-mhfu-module.md` §9 describes what each one does); in the launcher and,
+except Skip intro, in the in-game menu. The code is in `games/shared`, with Freedom's offsets in `games/mhf1/host/main.cpp`:
+
+- **Skip intro** and **Fast transitions**: Freedom Unite's records and frame clock.
+- **Hold to gather**: the item pouch is in the Player, and the hunter's state is elsewhere in it. The farm has its own lists
+  (`kFreedomFarm`): its kinds of spot are numbered two lower, and some open in another way (`FarmList::Open`).
+- **Sharpness gauge**: seven weapon classes and six colours, without purple.
+- **Fast supply box**: the cooldown is at +0x53E in the Player. Four items in 1.1 s, where one took a second.
+
+The European release was played with them, the farm and quests included. The other editions have the addresses found by
+matching its code; Freedom DX was started in all four with everything on, up to the village.
 
 ## 4. Freedom and Freedom Unite
 

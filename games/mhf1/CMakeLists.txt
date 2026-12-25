@@ -29,7 +29,9 @@ if(MHF_MHF1_GENERATED)
     else()
         target_compile_options(mhf1_generated PRIVATE -w -O1)
     endif()
-    mhf_add_game_program(mhf1 host/main.cpp ../shared/hunter_state.cpp ../shared/analog_camera.cpp)
+    mhf_add_game_program(mhf1 host/main.cpp ../shared/hunter_state.cpp ../shared/analog_camera.cpp
+        ../shared/enhancements.cpp ../shared/fast_start.cpp ../shared/gathering_logic.cpp ../shared/hold_to_gather.cpp
+        ../shared/sharpness_gauge.cpp ../shared/sharpness_logic.cpp)
     set(MHF_MHF1_PROGRAM_NAME "mhf1" CACHE STRING "File name of the Freedom program (one per region)")
     set_target_properties(mhf1 PROPERTIES OUTPUT_NAME ${MHF_MHF1_PROGRAM_NAME})
     target_include_directories(mhf1 PRIVATE ${MHF_MHF1_GENERATED})

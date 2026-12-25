@@ -1,7 +1,7 @@
 #pragma once
 
-// Skip intro (--skip-intro) and Fast transitions (--fast-transitions) of the PSP games that share Freedom Unite's
-// start-up screens and fades (docs/06-mhfu-module.md section 9). Each game's region map says where they are.
+// Skip intro (--skip-intro), Fast transitions (--fast-transitions) and Fast supply box (--fast-supply-box) of the PSP
+// games that share Freedom Unite's start-up screens, fades and quest camp (docs/06-mhfu-module.md section 9). Each game's region map says where they are.
 
 #include "mhf/psp/runtime.hpp"
 
@@ -84,6 +84,15 @@ private:
     std::uint64_t last_frame_ = 0;
     std::uint32_t fade_state_ = 0; // the fade's last frame seen: the scheduler polls many times in one
     std::uint16_t fade_step_ = 0;
+};
+
+// Taking an item out of the supply box sets a cooldown in the Player (30 frames, 20 in Portable 3rd), and the box ignores
+// every button until its menu's per-frame function (mh_supply_box_update) has counted it down to 0.
+struct FastSupplyBox {
+    std::uint32_t cooldown{};    // offset in Player, u8 (frames)
+    std::atomic<bool> on{false}; // the in-game menu turns it on and off while playing
+    // The hook on mh_supply_box_update, before the game counts the cooldown down.
+    void update(psp::Runtime &rt, std::uint32_t player) const;
 };
 
 } // namespace mhf::shared

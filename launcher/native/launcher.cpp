@@ -3214,7 +3214,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back(num("mouseCameraSpeed"));
     }
     const std::string_view played = entry->game;
-    const bool shares_enhancements = played == "mhfu" || played == "mhf2" || played == "mhp3";
+    const bool shares_enhancements = played == "mhfu" || played == "mhf1" || played == "mhf2" || played == "mhp3";
     if (shares_enhancements && s["skipIntro"].as_bool()) plan.args.push_back("--skip-intro");
     if (std::string_view(entry->game) == "mhfu" && s["gatheringAssistance"].as_bool()) {
         plan.args.push_back("--gathering-indicators");

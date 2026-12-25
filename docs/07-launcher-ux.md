@@ -176,11 +176,11 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   and `--analog-camera-tilt-speed` when not 100%) set how fast a full push goes, and **Mouse camera** (`mouseCamera`,
   `--mouse-camera`, off by default: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
   hidden while the game has the input; the in-game menu, a system dialog or another window lets it go) with **Mouse
-  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras are in every PSP game, aiming with the mouse in Freedom Unite only), **Sharpness gauge**
+  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras, and aiming with the mouse, are in every PSP game), **Sharpness gauge**
   (`sharpnessGauge`, `--sharpness-gauge`), **Gathering assistance** (`gatheringAssistance`, `--gathering-indicators` and
   `--auto-gathering-tools`) and **Hold to gather** (`holdToGather`, `--hold-to-gather`), all three off by default and
-  described in `06-mhfu-module.md` §9. Freedom 2 and Portable 3rd show the section with Hold to gather, Sharpness gauge, Skip
-  intro and Fast transitions. The game's options live there, Video keeps the picture's.
+  described in `06-mhfu-module.md` §9. Freedom, Freedom 2 and Portable 3rd show the section with Hold to gather, Sharpness
+  gauge, Skip intro, Fast transitions and Fast supply box. The game's options live there, Video keeps the picture's.
 - **Updates (2026-10-29)**: when the launcher starts (Settings > About > Check for updates, on by default) it asks GitHub for
   the latest release; when it is newer, Home offers "Update now". The launcher downloads the archive for its system with the
   system's `curl` (a connection that breaks or stalls is made again and goes on from where it stopped, also after "Retry

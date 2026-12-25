@@ -22,6 +22,7 @@ struct SharpnessLayout {
     std::uint32_t bars{};           // a pointer per weapon class: its bars, `colours` s16 each (where each colour ends)
     // Offsets that change from game to game.
     std::uint32_t cockpit_menu{};     // Cockpit: not 0 while a menu of the game is open
+    std::uint32_t cockpit_window = 0x52F; // Cockpit: not 0 while a window is open over the HUD
     std::uint32_t most{}, left{};     // Player: s16, the most the blade holds and what is left of it
     std::uint32_t colours = 7;        // how many colours a bar has: Freedom and Freedom 2 have no purple (6)
     std::uint32_t weapon = 0x4E8;     // Player: the weapon carried, its kind (u8 at +1) and its id (u16 at +2)

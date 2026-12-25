@@ -769,7 +769,7 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
   const is3ds = game?.platform === '3ds', isPs2 = game?.platform === 'ps2', android = state.platform === 'android';
-  const mouse = !game || isPsp(game), aims = !game || game.id === 'mhfu'; // aims: the mouse aims the bow and the bowguns too
+  const mouse = !game || isPsp(game);
   return (
     <ControlsPage state={state} onChange={onChange} onBack={onBack}
       buttons={<>
@@ -791,8 +791,8 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
         {s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
         {s.analogCamera && mouse && <div className="srow">
           <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android
-            ? `Drag on the right side of the screen to turn the camera${aims ? ' and to aim the bow and bowguns' : ''}.`
-            : `The mouse controls the camera${aims ? ' and bow and bowgun aiming' : ''}. Press Esc to release the mouse.`}</span></div>
+            ? 'Drag on the right side of the screen to turn the camera and to aim ranged weapons.'
+            : 'The mouse controls the camera and the aim of ranged weapons. Press Esc to release the mouse.'}</span></div>
           <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
         </div>}
         {s.analogCamera && mouse && s.mouseCamera && (
@@ -815,7 +815,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // Freedom Unite's own enhancements (widescreen, the Enhancements section); Freedom 2 has its widescreen. Frame
   // interpolation and the HUD scale are the frontend's and work for every PSP game.
   const enhanced = !game || game.id === 'mhfu';
-  const shared = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // the enhancements these have in common with it
+  const shared = enhanced || game.id === 'mhf1' || game.id === 'mhf2' || game.id === 'mhp3'; // the enhancements these have in common with it
   const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
@@ -835,7 +835,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const hunting = [s.sharpnessGauge, s.holdToGather, ...(enhanced ? [s.damageNumbers, s.gatheringAssistance, s.hornSongs] : [])];
   const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : [];
   const smithy = enhanced ? [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues] : [];
-  const start = [s.skipIntro, s.fastTransitions, ...(enhanced ? [s.fastSupplyBox] : [])];
+  const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
   const huntingSummary = count(...hunting), villageSummary = count(...village), startSummary = count(...start);
   const smithySummary = s.weaponTree ? `Weapon tree: ${weaponTrees[s.weaponTree].toLowerCase()}` : count(...smithy);
   const freedomDx = !!game?.discId.includes('-FDX');
@@ -844,7 +844,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
     ...(freedomDx ? ['game.fdx'] : []),
     ...(fucomplete ? ['game.fuc'] : []),
   ];
-  const enhancementsSummary = shared ? count(...hunting, ...village, ...smithy, ...start) : 'Freedom DX';
+  const enhancementsSummary = count(...hunting, ...village, ...smithy, ...start);
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
@@ -1099,10 +1099,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall and solo quests.</span></div>
             <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
           </div>
-          {enhanced && <div className="srow">
+          <div className="srow">
             <div className="slabel"><b>Fast supply box</b><span>Shortens the delay between items taken from the supply box.</span></div>
             <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
-          </div>}
+          </div>
         </Subsection>}
         {freedomDx && <Subsection id="game.fdx" title="Freedom DX">
           <div className="srow">

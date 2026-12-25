@@ -149,11 +149,28 @@ int main() {
     MHF_CHECK(!farm_spot_available(1, 0, farm));  // an exit
     MHF_CHECK(!farm_spot_available(19, 0, farm)); // fishing
     MHF_CHECK(!farm_spot_available(21, 0, farm));
-    // Freedom 2 numbers the same types one lower.
-    const FarmLists freedom2{.numbered_lower = 1};
-    MHF_CHECK(farm_spot_available(14, 1, farm, freedom2) == true);
-    MHF_CHECK(farm_spot_available(16, 0, farm, freedom2) == true);
-    MHF_CHECK(!farm_spot_available(18, 0, farm, freedom2));
+    // Freedom 2 numbers the same types one lower, and some lists start elsewhere.
+    farm[0x38 + 32 + 1] = 0x01;
+    MHF_CHECK(farm_spot_available(14, 1, farm, kFreedom2Farm) == true);
+    MHF_CHECK(farm_spot_available(16, 0, farm, kFreedom2Farm) == true);
+    MHF_CHECK(!farm_spot_available(18, 0, farm, kFreedom2Farm));
+    // Freedom's: a smaller farm.
+    farm = {};
+    farm[0x06 + 8] = 0x11; // type 13 spot 1: no byte says whether it is open
+    MHF_CHECK(farm_spot_available(13, 1, farm, kFreedomFarm) == true);
+    MHF_CHECK(farm_spot_available(13, 0, farm, kFreedomFarm) == false);
+    farm[4] = 1;           // type 15 at level 1, whose list is the first of 12 bytes
+    farm[0x36] = 0x11;
+    MHF_CHECK(farm_spot_available(15, 0, farm, kFreedomFarm) == true);
+    farm[0x5A] = 0x11;     // type 16: one list, once bit 3 is set
+    MHF_CHECK(farm_spot_available(16, 0, farm, kFreedomFarm) == false);
+    farm[5] = 0x0C;
+    MHF_CHECK(farm_spot_available(16, 2, farm, kFreedomFarm) == true);
+    farm[0x68 + 28] = 0x11; // type 18 spot 1, open once the last open spot is 1
+    MHF_CHECK(farm_spot_available(18, 1, farm, kFreedomFarm) == false);
+    farm[0] = 1;
+    MHF_CHECK(farm_spot_available(18, 1, farm, kFreedomFarm) == true);
+    MHF_CHECK(!farm_spot_available(17, 0, farm, kFreedomFarm)); // fishing
     MHF_CHECK(!farm_spot_available(15, 0, std::span(farm).first(0x100))); // too short
     return mhf::test::finish("test_gathering");
 }

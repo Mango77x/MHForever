@@ -243,6 +243,11 @@ void SdlHost::mouse_motion(double &x, double &y) const {
     y = impl_->mouse_y;
 }
 
+void SdlHost::script_mouse_motion(double x, double y) {
+    impl_->mouse_x = x;
+    impl_->mouse_y = y;
+}
+
 void SdlHost::set_mouse_events(bool on) {
     impl_->mouse_events = on;
     impl_->mouse.clear();

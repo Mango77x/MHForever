@@ -7,7 +7,7 @@
 // Usage: mhp3 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
 //             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
-//             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge]
+//             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge] [--fast-supply-box]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
 
 #include "mhf/psp/abi.hpp"
@@ -77,6 +77,10 @@ mhf::shared::FastTransitions g_fast_transitions{{.frame_started = region::mh_fra
                                                  .loading_screen_on = region::mh_loading_screen_on.value_or(0),
                                                  .fade_fields = 0x18,
                                                  .fade_held = 4}};
+mhf::shared::FastSupplyBox g_fast_supply_box{.cooldown = region::mh_player_supply_wait.value_or(0)};
+void on_supply_box_update(Runtime &rt, Context &) {
+    if (const auto player = mhf::mhp3::local_player(rt.memory(), g_fast_supply_box.cooldown + 1)) g_fast_supply_box.update(rt, *player);
+}
 mhf::mhp3::HoldToGather g_hold_to_gather;
 std::atomic<bool> g_sharpness_gauge{false};
 std::optional<float> g_sharpness_left; // read in on_pad_updated, shown at the next host poll (the same thread)
@@ -178,6 +182,17 @@ constexpr std::uint32_t kCameraButtons = 0x84;     // u16 in the camera: the but
 constexpr std::uint32_t kTiltLevel = 0x14;         // u8 in the tilt state: 0 (from above) to 4 (from below)
 constexpr std::uint32_t kGameSysCameraSetting = 0x5FBDD; // s8 in GameSys: the camera setting, not 0 reverses the tilt
 
+// While the hunter aims a bow or a bowgun, the camera does not take the whole pad: the mouse then moves the aim. The height
+// is after the weapon, which is later in the HD Ver.'s Player: it is given from the supply box's wait.
+constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x188, .yaw_copy = 0x74,
+                                            .height = region::mh_player_supply_wait.value_or(0) + (0xC12 - 0x516)};
+
+// The game moves a hunter's aim (their Player is in s1), once per frame while they aim.
+std::uint32_t g_aiming_player = 0;
+void on_player_aims(Runtime &rt, Context &ctx) {
+    if (mhf::mhp3::local_player(rt.memory(), kPlayerAim.height + 1) == ctx.gpr[kRegS1]) g_aiming_player = ctx.gpr[kRegS1];
+}
+
 // The camera takes this frame's whole pad; its last step comes right after (the next hook), whether it does or not.
 bool g_camera_takes_pad = false;
 void on_camera_takes_pad(Runtime &, Context &) { g_camera_takes_pad = true; }
@@ -185,7 +200,8 @@ void on_camera_takes_pad(Runtime &, Context &) { g_camera_takes_pad = true; }
 // The camera has its buttons, in the register the region map says (its button copy).
 void on_camera_buttons_copied(Runtime &rt, Context &ctx) {
     const std::uint32_t camera = ctx.gpr[region::mh_camera_pad_register.value_or(kRegS1)], copy = camera + kCameraButtons;
-    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, std::exchange(g_camera_takes_pad, false));
+    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, std::exchange(g_camera_takes_pad, false), true,
+                                       std::exchange(g_aiming_player, 0), &kPlayerAim);
     if constexpr (region::mh_camera_second_stick.has_value()) { // the HD Ver.'s own right stick would move the camera too
         const std::uint32_t stick = camera + *region::mh_camera_second_stick;
         if (mhf::shared::camera_settings.analog.load() && rt.memory().contains(stick, 8)) {
@@ -371,6 +387,7 @@ int main(int argc, char **argv) {
         else if (a == "--widescreen") widescreen = true; // enhancement, off by default
         else if (a == "--skip-intro") g_skip_intro.on = true; // enhancements, off by default
         else if (a == "--fast-transitions") g_fast_transitions.on = true;
+        else if (a == "--fast-supply-box") g_fast_supply_box.on = true;
         else if (a == "--hold-to-gather") g_hold_to_gather.on = true;
         else if (a == "--sharpness-gauge") g_sharpness_gauge = true;
         else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
@@ -457,9 +474,11 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
         runtime.register_hook("mh_camera_turn_amount_right", &on_camera_turn_amount_chosen);
         runtime.register_hook("mh_camera_low_views", &on_camera_low_views);
+        runtime.register_hook("mh_player_aims", &on_player_aims); // --mouse-camera
 
         runtime.register_hook("mh_intro_next_screen", &on_intro_next_screen); // --skip-intro
         runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen);
+        runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
         runtime.register_hook("mh_pad_updated", &on_pad_updated); // hold to gather and the sharpness gauge
         if (g_fast_transitions.mapped()) runtime.kernel_idle_poll([rt = &runtime] { return g_fast_transitions.hurry(*rt); });
 
@@ -527,12 +546,13 @@ int main(int argc, char **argv) {
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, product_code, pack_mipmaps, anisotropy);
             }
-            mhf::shared::add_camera_options(frontend, false);
+            mhf::shared::add_camera_options(frontend);
             frontend.set_actions("mhp3", actions, [rt = &runtime] { return mhf::mhp3::action_state(*rt); });
             g_hold_to_gather.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
             if (mhf::mhp3::hold_to_gather_mapped()) mhf::shared::offer_hold_to_gather(frontend, g_hold_to_gather.on);
             if (mhf::mhp3::sharpness_mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
+            if (region::mh_player_supply_wait) mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());

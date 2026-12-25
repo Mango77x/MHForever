@@ -9,6 +9,7 @@ mh_overlay_prepare  = 0x088E5D30 # (image, size): an overlay is in memory, its s
 mh_static_init_run  = 0x088E4290 # runs a module's static initializers
 mh_draw_wait        = 0x0884F178 # (): returns once mh_draw_done is set
 mh_intro_title_screen = 0x09925110 # (Screen*): the title screen, once per frame (demo_task.ovl)
+mh_supply_box_update  = 0x0884141C # (?, Player*): the supply box menu, once per frame while it is open
 
 [data]
 mh_draw_done        = 0x089DD0E5 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)

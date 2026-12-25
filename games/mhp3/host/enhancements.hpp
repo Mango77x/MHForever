@@ -12,6 +12,9 @@
 
 namespace mhf::mhp3 {
 
+// The local hunter's Player, if there is one with `size` bytes in memory.
+[[nodiscard]] std::optional<std::uint32_t> local_player(const psprecomp::GuestMemory &m, std::uint32_t size);
+
 // Whether the region map has what each one reads.
 [[nodiscard]] bool sharpness_mapped();
 [[nodiscard]] bool hold_to_gather_mapped();

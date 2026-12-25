@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -64,10 +65,35 @@ private:
 // std::nullopt for a type Square does not gather from (exits, ladders, fishing, the Felyne), otherwise whether the
 // spot has an item left: the game's own test before it starts gathering.
 inline constexpr std::size_t kFarmStateSize = 0x180;
-struct FarmLists { // where the lists of each spot type start in the farm's state (Freedom Unite's)
-    std::size_t type15 = 0x08, type16 = 0x30, type17 = 0x48, type18 = 0x7C, type20 = 0xB4;
-    std::uint16_t numbered_lower = 0; // how much lower the game numbers the same types (Freedom 2: 1)
+struct FarmList { // the lists of one spot type; 0 is no type of a spot to gather from
+    enum class Open : std::uint8_t {
+        always,  // the spots are there only when they can be used
+        up_to,   // farm[state] is the last open spot, and each spot has a list
+        level,   // farm[state] is the level (0: closed), and each level has a list
+        bit_3,   // farm[state] has its bit 3 set, and there is one list
+    };
+    std::uint16_t type = 0;
+    Open open = Open::always;
+    std::uint8_t state = 0;     // which byte of the farm's state says whether the spot is open
+    std::uint16_t first = 0;    // where its lists start in the farm's state: the one of spot 0, or of level 0
+    std::uint16_t size = 0;     // the bytes of a list
 };
+using FarmLists = std::array<FarmList, 5>;
+inline constexpr FarmLists kFreedomUniteFarm{{{15, FarmList::Open::up_to, 2, 0x08, 8},
+                                              {16, FarmList::Open::up_to, 3, 0x30, 8},
+                                              {17, FarmList::Open::level, 4, 0x48, 16},
+                                              {18, FarmList::Open::level, 5, 0x7C, 12},
+                                              {20, FarmList::Open::up_to, 0, 0xB4, 40}}};
+inline constexpr FarmLists kFreedom2Farm{{{14, FarmList::Open::up_to, 2, 0x08, 8},
+                                          {15, FarmList::Open::up_to, 3, 0x28, 8},
+                                          {16, FarmList::Open::level, 4, 0x38, 16},
+                                          {17, FarmList::Open::level, 5, 0x6C, 12},
+                                          {19, FarmList::Open::up_to, 0, 0xA4, 40}}};
+inline constexpr FarmLists kFreedomFarm{{{13, FarmList::Open::always, 0, 0x06, 8},
+                                         {14, FarmList::Open::up_to, 3, 0x1E, 8},
+                                         {15, FarmList::Open::level, 4, 0x2A, 12},
+                                         {16, FarmList::Open::bit_3, 5, 0x5A, 10},
+                                         {18, FarmList::Open::up_to, 0, 0x68, 28}}};
 std::optional<bool> farm_spot_available(std::uint16_t type, std::uint16_t id, std::span<const std::uint8_t> farm,
-                                        const FarmLists &lists = {});
+                                        const FarmLists &lists = kFreedomUniteFarm);
 } // namespace mhf::shared

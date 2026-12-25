@@ -11,7 +11,7 @@ namespace {
 // Struct offsets, found in Freedom Unite's European release (2026-12-07, PPSSPP's debugger and the code that wears the
 // blade); Freedom 2 has the same ones.
 constexpr std::uint32_t kGameSysPlayerId = 0x28;       // u8 in GameSys: the player slot this machine plays
-constexpr std::uint32_t kGameSysMenu = 0x10, kCockpitWindow = 0x52F; // a game menu is open
+constexpr std::uint32_t kGameSysMenu = 0x10;           // not 0 while a game menu is open
 constexpr std::uint32_t kPlayerManagerPlayers = 0x0C;  // Player*[6] in the PlayerManager, by player slot
 constexpr std::uint32_t kPlayerSlots = 6;
 // The Player's own copy of its weapon (u8 type at +1, 5 blademaster; u16 id at +2), what the game's sharpness reads.
@@ -28,7 +28,7 @@ std::optional<float> sharpness_left(psp::Runtime &rt, const SharpnessLayout &at)
         const std::uint32_t cockpit = memory.load32(at.cockpit);
         const bool menu = memory.load8(game_sys + kGameSysMenu) != 0 ||
                           (memory.contains(cockpit + at.cockpit_menu, 1) &&
-                           (memory.load8(cockpit + at.cockpit_menu) != 0 || memory.load8(cockpit + kCockpitWindow) != 0));
+                           (memory.load8(cockpit + at.cockpit_menu) != 0 || memory.load8(cockpit + at.cockpit_window) != 0));
         if (menu) return std::nullopt;
     }
     const std::uint32_t slot = memory.load8(game_sys + kGameSysPlayerId);

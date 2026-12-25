@@ -5,7 +5,8 @@
 //
 // Debugging: MHF_INPUT_SCRIPT="<seconds>:<input>/<held for>;..." holds inputs by their names ("12.5:KeyE/0.2"; for the
 // wheel, one step), in place of the real ones; "@<file>" holds those the file names now, with "#4000" for buttons of the
-// pad themselves and "~0.5,-1" for its right stick. MHF_ACTION_LOG=1 prints what they do.
+// pad themselves, "~0.5,-1" for its right stick and "%120,-40" for how far the held mouse has moved in all.
+// MHF_ACTION_LOG=1 prints what they do.
 
 #include "host/actions.hpp"
 
@@ -43,7 +44,7 @@ private:
         std::string name;
         bool turned{};
     };
-    void read_script(std::vector<int> &down, ActionOutput &pad, std::uint64_t now_us);
+    void read_script(SdlHost &host, std::vector<int> &down, ActionOutput &pad, std::uint64_t now_us);
 
     // What the touch screen's buttons do now; nothing while they do nothing at all.
     void show_touch(bool blocked);
