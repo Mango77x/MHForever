@@ -67,6 +67,34 @@ Frame town(const View& view, const Point& hunter, int from = 0) {
     return f;
 }
 
+// Four tiles about `middle`, whose z is Q. Each is mirrored in the next. `cut`: how far of its side one of them is cut at, in
+// thirds.
+void rays(Frame& f, const Point& middle, float turn, float cut) {
+    Packet p;
+    p.first = static_cast<std::uint32_t>(f.vertices.size());
+    p.texture = 77;
+    p.kind = 4;
+    p.solid = p.perspective = true;
+    const float c = std::cos(turn), s = std::sin(turn);
+    for (int tile = 0; tile < 4; ++tile) {
+        const float u = tile % 2 ? 1.0f : -1.0f, v = tile / 2 ? 1.0f : -1.0f, side = tile == 3 ? cut / 3.0f : 1.0f;
+        const float corners[6][2] = {{0, 0}, {side, 0}, {0, 1}, {side, 0}, {0, 1}, {side, 1}};
+        for (const auto& corner : corners) {
+            const float x = 400.0f * u * corner[0], y = 400.0f * v * corner[1];
+            Vertex out{};
+            out.x = middle.x + c * x - s * y;
+            out.y = middle.y + s * x + c * y;
+            out.z = out.q = middle.z;
+            out.s = corner[0] * out.q;
+            out.t = corner[1] * out.q;
+            out.rgba[3] = 128;
+            f.vertices.push_back(out);
+        }
+    }
+    p.count = static_cast<std::uint32_t>(f.vertices.size()) - p.first;
+    f.packets.push_back(p);
+}
+
 // One large triangle of its own packet.
 void slab(Frame& f, const View& view, const Point& at, std::uint32_t texture) {
     Packet p;
@@ -432,6 +460,26 @@ int main() {
         bool stay = true;
         for (std::size_t i = 0; i < before.size(); ++i) stay = stay && at(newer.vertices[i], before[i], 0.5f) == std::pair(newer.vertices[i].x, newer.vertices[i].y);
         MHF_CHECK(stay);
+    }
+
+    // The rays of the sun: four tiles, each its neighbour mirrored, flat before a camera that turns. They go across the screen
+    // on their own, and the edge of the screen cuts them elsewhere each time.
+    {
+        const View now{{0, 0, 0}, 0.12f};
+        const Point start{260, 60, 0.0127f}, end{210, 85, 0.0120f}; // their middle on the screen, and Q
+        Frame older = town({}, {-60, 80, 700}), newer = town(now, {-60, 80, 700});
+        rays(older, start, 0.30f, 3.0f);
+        const std::size_t first = newer.vertices.size();
+        rays(newer, end, 0.36f, 1.0f);
+        const Report r = matcher.match(older, newer, before);
+        MHF_CHECK(r.cut == nullptr);
+        float worst = 0;
+        for (std::size_t i = first; i < newer.vertices.size(); ++i) {
+            // Turned back about their middle, and as large as they were.
+            const float x = newer.vertices[i].x - end.x, y = newer.vertices[i].y - end.y, c = std::cos(-0.06f), s = std::sin(-0.06f);
+            worst = std::max(worst, std::hypot(before[i].x - (start.x + c * x - s * y), before[i].y - (start.y + s * x + c * y)));
+        }
+        MHF_CHECK(worst < 0.1f);
     }
 
     MHF_CHECK(matcher.match({}, {}, before).cut == nullptr && before.empty());
