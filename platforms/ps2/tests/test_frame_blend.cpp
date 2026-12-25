@@ -95,6 +95,23 @@ void rays(Frame& f, const Point& middle, float turn, float cut) {
     f.packets.push_back(p);
 }
 
+// A blade of 40 small triangles that do not touch, turned `turn` radians about its hilt.
+void blade(Frame& f, float turn) {
+    Packet p;
+    p.first = static_cast<std::uint32_t>(f.vertices.size());
+    p.texture = 88;
+    p.kind = 4;
+    p.solid = p.perspective = true;
+    const float c = std::cos(turn), s = std::sin(turn);
+    for (int i = 0; i < 40; ++i) {
+        const float along = 10.0f + 9.0f * static_cast<float>(i);
+        const float corners[3][2] = {{along, 0}, {along + 6, 0}, {along, 6}};
+        for (const auto& corner : corners) f.vertices.push_back(seen({}, {-100 + c * corner[0] - s * corner[1], s * corner[0] + c * corner[1], 500}, corner[0] / 40, corner[1] / 40));
+    }
+    p.count = static_cast<std::uint32_t>(f.vertices.size()) - p.first;
+    f.packets.push_back(p);
+}
+
 // One large triangle of its own packet.
 void slab(Frame& f, const View& view, const Point& at, std::uint32_t texture) {
     Packet p;
@@ -479,6 +496,19 @@ int main() {
             const float x = newer.vertices[i].x - end.x, y = newer.vertices[i].y - end.y, c = std::cos(-0.06f), s = std::sin(-0.06f);
             worst = std::max(worst, std::hypot(before[i].x - (start.x + c * x - s * y), before[i].y - (start.y + s * x + c * y)));
         }
+        MHF_CHECK(worst < 0.1f);
+    }
+
+    // A blow: a long blade of small triangles turns in the hands. Its point goes far from where its middle went, and no triangle
+    // may stay behind.
+    {
+        Frame older = town({}, {-60, 80, 700}), newer = older;
+        blade(older, 0.5f);
+        const std::size_t first = newer.vertices.size();
+        blade(newer, 0.1f);
+        MHF_CHECK(matcher.match(older, newer, before).cut == nullptr);
+        float worst = 0;
+        for (std::size_t i = first; i < newer.vertices.size(); ++i) worst = std::max(worst, std::hypot(before[i].x - older.vertices[i].x, before[i].y - older.vertices[i].y));
         MHF_CHECK(worst < 0.1f);
     }
 
