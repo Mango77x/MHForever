@@ -258,6 +258,7 @@ private:
     struct CachedTexture {
         Image image;
         std::uint64_t hash{};
+        std::uint64_t texels{}; // the hash of its bytes alone (Ge::texture_hash)
         std::uint64_t checked_frame{~0ull};
         std::uint64_t checked_clut{~0ull};
         std::uint64_t last_use{};
@@ -1155,7 +1156,8 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     if (indexed) key ^= static_cast<std::uint64_t>(ge.reg(kClutFormat)) * 0x9E3779B97F4A7C15ull;
     // The palette is in the key, as with OpenGL: a texture drawn with several palettes keeps an image for each instead of
     // being decoded again at every switch.
-    if (const std::uint64_t palette = ge.palette_hash(); palette != 0) {
+    const std::uint64_t palette = ge.palette_hash();
+    if (palette != 0) {
         const std::uint64_t texture = key;
         key ^= palette * 0xC2B2AE3D27D4EB4Full;
         if (textures_.find(key) == textures_.end()) keep_palette(texture, key);
@@ -1165,11 +1167,16 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     const bool stale = t.image.image == VK_NULL_HANDLE || t.checked_frame != frame_ ||
                        (indexed && t.checked_clut != ge.clut_generation());
     if (!stale) return t.image.view;
-    const std::uint64_t hash = ge.texture_hash();
+    std::uint64_t texels = 0;
+    const std::uint64_t hash = ge.texture_hash(&texels);
+    // The palette is in the key: only the bytes can have changed. The hash also has the palette memory the texture does not
+    // use (a 4-bit texture reads 16 of its colors), which other textures load theirs into.
+    const bool changed = palette != 0 ? texels != t.texels : hash != t.hash;
     t.checked_frame = frame_;
     t.checked_clut = ge.clut_generation();
-    if (t.image.image != VK_NULL_HANDLE && hash == t.hash) return t.image.view;
     t.hash = hash;
+    t.texels = texels;
+    if (t.image.image != VK_NULL_HANDLE && !changed) return t.image.view;
     // New content goes into a new image: the draws recorded so far still read the old one.
     discard_image(t.image);
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(info.width) * info.height * 4u;
