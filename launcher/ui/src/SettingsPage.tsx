@@ -979,10 +979,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
       </Section>
       {enhancements.length > 0 && <Section id="game.enhancements" title="Enhancements" summary={enhancementsSummary} holds={enhancements} delay={0.065}>
         {enhanced && <Subsection id="game.hunting" title="Hunting" summary={huntingSummary}>
-          <div className="srow">
-            <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
-            <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
-          </div>
           {game?.id === 'mhfu' && <>
             <div className="srow">
               <div className="slabel"><b>Damage numbers</b><span>Show HP lost per hit during quests.</span></div>
@@ -1015,6 +1011,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="srow">
             <div className="slabel"><b>Hold to gather</b><span>Holding Circle keeps gathering, carving or mining until the spot is used up, with the game's own animation.</span></div>
             <Toggle on={s.holdToGather ?? false} onToggle={() => onChange({ holdToGather: !(s.holdToGather ?? false) })} label="Hold to gather" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
+            <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
           </div>
           <div className="srow">
             <div className="slabel"><b>Show hunting horn songs</b><span>Displays the hunting horn's songs, the song being played and active effects during quests.</span></div>
@@ -1060,6 +1060,12 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         </Subsection>}
         {enhanced && <Subsection id="game.smithy" title="Smithy" summary={smithySummary}>
           <div className="srow">
+            <div className="slabel"><b>Show true weapon values</b><span>{fucomplete
+              ? "Uses FUComplete's true raw display for attack, element and status."
+              : "Displays attack and element without the game's display multipliers."}</span></div>
+            <Toggle on={s.trueWeaponValues} onToggle={() => onChange({ trueWeaponValues: !s.trueWeaponValues })} label="Show true weapon values" />
+          </div>
+          <div className="srow">
             <div className="slabel"><b>Weapon tree</b><span>Create Weapon shows a class's weapon tree and its required materials. In Improve Weapon, choose a weapon from the equipment box to see its tree. Show only the weapons you have discovered, or all of them.</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Smithy: weapon tree" style={{ '--n': weaponTrees.length } as CSSProperties}>
               <span className="pill" style={{ transform: `translateX(${(s.weaponTree ?? 0) * 100}%)` }} />
@@ -1078,12 +1084,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <Toggle on={s.smithyLayout ?? false} onToggle={() => onChange({ smithyLayout: !(s.smithyLayout ?? false) })} label="Smithy: improved layout" />
             </div>
           )}
-          <div className="srow">
-            <div className="slabel"><b>Show true weapon values</b><span>{fucomplete
-              ? "Uses FUComplete's true raw display for attack, element and status."
-              : "Displays attack and element without the game's display multipliers."}</span></div>
-            <Toggle on={s.trueWeaponValues} onToggle={() => onChange({ trueWeaponValues: !s.trueWeaponValues })} label="Show true weapon values" />
-          </div>
         </Subsection>}
         {enhanced && <Subsection id="game.start" title="Faster start" summary={startSummary}>
           <div className="srow">

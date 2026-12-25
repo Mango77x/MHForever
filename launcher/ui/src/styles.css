@@ -315,7 +315,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .srow:last-child { border-bottom: 0; }
 .slabel { display: flex; flex-direction: column; gap: 4px; min-width: 200px; flex: 1; }
 .slabel b { font-weight: 700; }
-.slabel span { color: var(--mute); font-size: 13px; word-break: break-all; }
+.slabel span { color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }
 .seg { position: relative; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 14px; padding: 4px; width: min(360px, 100%); }
 .seg.wide { width: min(480px, 100%); }
 .seg button { position: relative; z-index: 1; border: 0; background: transparent; height: 40px; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 14px; color: var(--mute); transition: color 0.25s; }
