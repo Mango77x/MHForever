@@ -110,5 +110,44 @@ int main() {
     MHF_CHECK(!inside.functions.contains(base + 16u));
     MHF_CHECK(inside.functions.at(base).instructions.contains(base + 16u));
 
+
+    // A switch in a loop whose table address was built before the loop, in a callee-saved register: the cases are places
+    // in the function, not functions (Portable 3rd HD Ver.'s file loader, which called itself once per file otherwise).
+    {
+        constexpr std::uint32_t table = base + 0x800u;
+        const auto hoisted = [&](std::uint32_t between) {
+            psprecomp::GuestMemory memory(32u * 1024u * 1024u);
+            const std::uint32_t words[] = {
+                addiu(29u, 29u, 0xFFF0u), lui(30u, 0x0800u), 0u, between, // the prologue; $fp = the table's high half
+                0x2CA30002u,                                              // loop (+0x10): sltiu $v1, $a1, 2
+                0x10600009u, 0u,                                          // beqz $v1, end (+0x3C)
+                0x00051080u, addiu(3u, 30u, 0x800u), 0x00431021u,         // sll $v0, $a1, 2; $v1 = table; addu
+                0x8C440000u, 0x00800008u, 0u,                             // lw $a0, 0($v0); jr $a0
+                0x1000FFF6u, 0u,                                          // case 0 (+0x34): b loop
+                0x8FBE0000u, jr_ra, 0u,                                   // end (+0x3C): lw $fp, 0($sp); jr $ra
+                0x1000FFF1u, 0u,                                          // case 1 (+0x48): b loop
+            };
+            std::uint32_t pc = base;
+            for (const auto word : words) {
+                memory.store32(pc, word);
+                pc += 4u;
+            }
+            memory.store32(table, base + 0x34u);
+            memory.store32(table + 4u, base + 0x48u);
+            mhf::psp::recomp::ProgramInput input;
+            input.memory = &memory;
+            input.code = {{base, pc}};
+            input.data = {{table, table + 8u}};
+            input.extra_entries = {base};
+            return mhf::psp::recomp::analyze(input);
+        };
+        const auto found = hoisted(0u);
+        MHF_CHECK(found.jump_tables == 1u);
+        MHF_CHECK(found.unresolved_jumps == 0u);
+        MHF_CHECK(found.functions.size() == 1u);
+        MHF_CHECK(found.functions.at(base).labels.contains(base + 0x48u));
+        // A register that something else writes is no constant.
+        MHF_CHECK(hoisted(addiu(30u, 4u, 0u)).jump_tables == 0u);
+    }
     return mhf::test::finish("recomp_analysis");
 }

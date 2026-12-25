@@ -10,6 +10,12 @@
 #include <memory>
 #include <vector>
 
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 using mhf::psp::Fiber;
 
 namespace {
@@ -51,10 +57,35 @@ void worker_entry(void *argument) {
     for (;;) Fiber::switch_to(*w.fiber, *g_main);
 }
 
+#if defined(_WIN32)
+// Whether the running fiber's stack still ends in a guard page: without one, an overflow writes over other memory.
+bool g_guarded = false;
+void guard_entry(void *argument) {
+    auto &fiber = *static_cast<std::unique_ptr<Fiber> *>(argument);
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    MEMORY_BASIC_INFORMATION region{};
+    for (ULONG_PTR at = low; at < high && VirtualQuery(reinterpret_cast<void *>(at), &region, sizeof region) != 0;
+         at = reinterpret_cast<ULONG_PTR>(region.BaseAddress) + region.RegionSize) {
+        if (region.State == MEM_COMMIT && (region.Protect & PAGE_GUARD) != 0) g_guarded = true;
+    }
+    for (;;) Fiber::switch_to(*fiber, *g_main);
+}
+#endif
+
 } // namespace
 
 int main() {
     g_main = Fiber::from_current_thread();
+#if defined(_WIN32)
+    for (const std::size_t size : {std::size_t{256} * 1024, std::size_t{16} * 1024 * 1024}) {
+        std::unique_ptr<Fiber> fiber;
+        fiber = std::make_unique<Fiber>(size, &guard_entry, &fiber);
+        g_guarded = false;
+        Fiber::switch_to(*g_main, *fiber);
+        MHF_CHECK(g_guarded);
+    }
+#endif
     std::vector<int> log;
     constexpr int kWorkers = 8;
     std::vector<std::unique_ptr<Worker>> workers;

@@ -135,6 +135,30 @@ public:
         return psprecomp::decode_allegrex(input_.memory->load32(address));
     }
 
+    // The constant a callee-saved register holds all through the function, if there is one. Compilers build a switch's
+    // table address once, before the loop the switch is in, and keep it in $s0-$s7 or $fp: far from the jump, or on the
+    // other side of a branch. Every write of the register between the entry and the jump has to build that one constant;
+    // the reload from the stack at the end of the function does not count.
+    [[nodiscard]] std::optional<std::uint32_t> function_constant(std::uint32_t reg, std::uint32_t function_entry,
+                                                                 std::uint32_t jump_pc) const {
+        if ((reg < 16u || reg > 23u) && reg != 30u) return std::nullopt;
+        if (jump_pc < function_entry || jump_pc - function_entry > 0x40000u) return std::nullopt;
+        std::optional<std::uint32_t> value;
+        for (std::uint32_t pc = function_entry; pc < jump_pc; pc += 4u) {
+            if (!is_code(pc)) return std::nullopt;
+            const auto d = decode(pc);
+            if (written_gpr(d) != reg || (d.kind == OpcodeKind::Lw && d.rs == 29u)) continue;
+            if (d.kind == OpcodeKind::Lui && !value) {
+                value = static_cast<std::uint32_t>(static_cast<std::uint16_t>(d.immediate)) << 16u;
+            } else if (d.kind == OpcodeKind::Addiu && d.rs == reg && value && (*value & 0xFFFFu) == 0u) {
+                *value += static_cast<std::uint32_t>(static_cast<std::int32_t>(d.immediate));
+            } else {
+                return std::nullopt;
+            }
+        }
+        return value;
+    }
+
     // Recognizes `lui/addiu/addu/lw/jr` (and close variants) ending at `jump_pc` and reads the table.
     [[nodiscard]] std::optional<JumpTable> find_jump_table(std::uint32_t jump_pc, std::uint32_t function_entry) const {
         const auto jr = decode(jump_pc);
@@ -143,6 +167,13 @@ public:
             start -= 4u;
         }
         std::array<RegisterValue, 32> regs{};
+        std::array<bool, 32> fixed{}; // already known for the whole function: the run below does not build them again
+        for (std::uint32_t r = 16u; r <= 30u; ++r) {
+            if (const auto value = function_constant(r, function_entry, jump_pc)) {
+                regs[r] = {true, *value, false, false};
+                fixed[r] = true;
+            }
+        }
         std::optional<std::uint32_t> bound;
         for (std::uint32_t pc = start; pc < jump_pc; pc += 4u) {
             const auto d = decode(pc);
@@ -185,7 +216,7 @@ public:
             default:
                 break;
             }
-            if (dest != 0u) {
+            if (dest != 0u && !fixed[dest]) {
                 regs[dest] = result;
             }
         }

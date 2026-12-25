@@ -46,6 +46,8 @@ public:
         Context ctx{};
         std::unique_ptr<Fiber> fiber;
         bool fiber_finished{};
+        std::uintptr_t native_stack_top{};  // where the fiber's stack starts, and how much of it the log already told
+        std::size_t native_stack_logged{};
         ThreadState state{ThreadState::Dormant};
         std::int64_t ready_order{};
         // Wait bookkeeping.
@@ -214,6 +216,7 @@ public:
 private:
     static void thread_main(void *argument);
     void switch_to_scheduler();
+    void watch_native_stack(Thread &t);
     void remove_from_wait_queue(Thread &thread);
     [[nodiscard]] Thread *pick_ready();
     void wake_timeouts();

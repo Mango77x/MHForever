@@ -3,19 +3,59 @@
 #include <cstdint>
 #include <cstdlib>
 #include <stdexcept>
+#include <utility>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#elif defined(__ANDROID__) || defined(MHF_FIBER_ASM)
-#include <vector>
 #else
+#include <sys/mman.h>
+#include <unistd.h>
+#if !defined(__ANDROID__) && !defined(MHF_FIBER_ASM)
 #include <ucontext.h>
-#include <vector>
+#endif
 #endif
 
 namespace mhf::psp {
+
+#if !defined(_WIN32)
+namespace {
+// A stack of its own mapping, with a page below it that nothing may touch: an overflow stops the program there instead of
+// writing over other memory. The system gives it memory as it grows.
+class Stack {
+public:
+    Stack() = default;
+    explicit Stack(std::size_t size) {
+        const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+        const std::size_t total = (size + page - 1u) / page * page + page;
+        void *memory = mmap(nullptr, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (memory == MAP_FAILED) throw std::runtime_error("no memory for a fiber's stack");
+        base_ = static_cast<unsigned char *>(memory);
+        total_ = total;
+        guard_ = page;
+        if (mprotect(base_, page, PROT_NONE) != 0) throw std::runtime_error("cannot protect a fiber's stack");
+    }
+    ~Stack() {
+        if (base_ != nullptr) munmap(base_, total_);
+    }
+    Stack(const Stack &) = delete;
+    Stack &operator=(const Stack &) = delete;
+    Stack &operator=(Stack &&other) noexcept {
+        std::swap(base_, other.base_);
+        std::swap(total_, other.total_);
+        std::swap(guard_, other.guard_);
+        return *this;
+    }
+    [[nodiscard]] unsigned char *data() const { return base_ + guard_; }
+    [[nodiscard]] std::size_t size() const { return total_ - guard_; }
+
+private:
+    unsigned char *base_ = nullptr;
+    std::size_t total_ = 0, guard_ = 0;
+};
+} // namespace
+#endif
 
 #if defined(_WIN32)
 
@@ -48,9 +88,12 @@ Fiber::Fiber(std::size_t stack_size, Entry entry, void *argument) : impl_(std::m
     impl_->entry = entry;
     impl_->argument = argument;
     impl_->owns = true;
-    impl_->handle = CreateFiber(stack_size, &fiber_start, impl_.get());
+    // CreateFiber commits stack_size, and a stack committed whole has no guard page: a thread that overflowed it wrote
+    // over whatever lay below, another thread's stack for one, and that one crashed instead. Reserved and committed as it
+    // grows, the stack keeps its guard page.
+    impl_->handle = CreateFiberEx(64u * 1024u, stack_size, 0, &fiber_start, impl_.get());
     if (impl_->handle == nullptr) {
-        throw std::runtime_error("CreateFiber failed");
+        throw std::runtime_error("CreateFiberEx failed");
     }
 }
 
@@ -174,7 +217,7 @@ mhf_fiber_trampoline:
 
 struct Fiber::Impl {
     void *sp{};
-    std::vector<unsigned char> stack;
+    Stack stack;
     Entry entry{};
     void *argument{};
 };
@@ -193,7 +236,7 @@ std::unique_ptr<Fiber> Fiber::from_current_thread() {
 Fiber::Fiber(std::size_t stack_size, Entry entry, void *argument) : impl_(std::make_unique<Impl>()) {
     impl_->entry = entry;
     impl_->argument = argument;
-    impl_->stack.resize(stack_size);
+    impl_->stack = Stack(stack_size);
     const auto top = reinterpret_cast<std::uintptr_t>(impl_->stack.data() + impl_->stack.size()) & ~std::uintptr_t{15};
     auto *frame = reinterpret_cast<std::uint64_t *>(top - kFrameWords * 8);
     for (std::size_t i = 0; i < kFrameWords; ++i) frame[i] = 0;
@@ -213,7 +256,7 @@ void Fiber::switch_to(Fiber &from, Fiber &to) { mhf_fiber_swap(&from.impl_->sp, 
 
 struct Fiber::Impl {
     ucontext_t context{};
-    std::vector<unsigned char> stack;
+    Stack stack;
     Entry entry{};
     void *argument{};
 };
@@ -237,7 +280,7 @@ std::unique_ptr<Fiber> Fiber::from_current_thread() {
 Fiber::Fiber(std::size_t stack_size, Entry entry, void *argument) : impl_(std::make_unique<Impl>()) {
     impl_->entry = entry;
     impl_->argument = argument;
-    impl_->stack.resize(stack_size);
+    impl_->stack = Stack(stack_size);
     if (getcontext(&impl_->context) != 0) {
         throw std::runtime_error("getcontext failed");
     }

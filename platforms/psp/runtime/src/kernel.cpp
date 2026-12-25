@@ -178,6 +178,9 @@ std::int32_t Kernel::start_thread(int uid, std::uint32_t arg_size, std::uint32_t
 void Kernel::thread_main(void *argument) {
     auto *t = static_cast<Thread *>(argument);
     Runtime &rt = *Runtime::active();
+    const char top{};
+    t->native_stack_top = reinterpret_cast<std::uintptr_t>(&top);
+    t->native_stack_logged = 0;
     std::string error;
     try {
         rt.call(t->ctx, t->entry);
@@ -332,8 +335,27 @@ void Kernel::yield() {
     switch_to_scheduler();
 }
 
+// A PSP thread's native stack stays small: it only follows the game's own calls. One that keeps growing is a loop that the
+// recompiled code turned into calls that never return (a switch it did not recognise), and the game stops when it is used
+// up, minutes or hours later. The log names the thread long before that.
+void Kernel::watch_native_stack(Thread &t) {
+    static const std::size_t step = [] {
+        const char *kb = std::getenv("MHF_STACK_LOG");
+        const long value = kb != nullptr ? std::strtol(kb, nullptr, 10) : 0;
+        return value > 0 ? static_cast<std::size_t>(value) * 1024u : std::size_t{1024u * 1024u};
+    }();
+    const char here{};
+    const auto at = reinterpret_cast<std::uintptr_t>(&here);
+    const std::size_t used = t.native_stack_top > at ? t.native_stack_top - at : 0;
+    if (used < t.native_stack_logged + step) return;
+    t.native_stack_logged = used;
+    std::fprintf(stderr, "[kernel] thread '%s' uses %zu KB of native stack ($ra=%s, $sp=%s)\n", t.name.c_str(), used / 1024u,
+                 psprecomp::hex32(t.ctx.gpr[31]).c_str(), psprecomp::hex32(t.ctx.gpr[29]).c_str());
+}
+
 void Kernel::switch_to_scheduler() {
     Thread *t = current_;
+    watch_native_stack(*t);
     Fiber::switch_to(*t->fiber, *scheduler_fiber_);
 }
 
