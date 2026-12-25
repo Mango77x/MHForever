@@ -2,6 +2,7 @@
 
 #include "ge.hpp"
 #include "mhf/psp/host_threads.hpp"
+#include "smaa_shaders.hpp"
 
 #include <algorithm>
 #include <array>
@@ -75,6 +76,13 @@ struct DrawConstants {
     std::int32_t alpha[4]; // reference, mask
 };
 static_assert(sizeof(DrawConstants) == 112);
+
+// Matches the push constants of vk_shaders/smaa.glsl (the picture's metrics: 1 / width, 1 / height, width, height) and
+// vk_shaders/blur.* (uv_off, uv_scale, dir, dim).
+struct PostConstants {
+    float v[8];
+};
+static_assert(sizeof(PostConstants) == 32);
 
 std::uint8_t to_byte(float v) { return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 255.0f) + 0.5f); }
 
@@ -325,6 +333,23 @@ private:
     void finish_flip();
     void apply_live_scale();
 
+    // ---- post-processing (docs/05-runtime-hle.md §6): SMAA on the 3D of a picture before the 2D over it, and the
+    // in-game menu's blurred background, as the OpenGL renderer does them. Made on first use.
+    [[nodiscard]] static bool screen_sized(const Target &rt) {
+        return rt.width >= 480u && rt.width <= 512u && rt.height >= 272u && rt.height <= 274u;
+    }
+    VkShaderModule shader_module(const std::uint32_t *code, std::size_t bytes);
+    bool ensure_post();
+    VkPipeline make_post_pipeline(VkShaderModule vs, VkShaderModule fs, VkRenderPass pass);
+    bool make_post_framebuffer(const Image &image, VkFramebuffer &out);
+    void drop_framebuffer(VkFramebuffer &fb);
+    void post_draw(VkRenderPass pass, VkFramebuffer framebuffer, VkExtent2D area, VkPipeline pipeline,
+                   const VkDescriptorSet *sets, std::uint32_t count, const PostConstants &constants);
+    bool ensure_smaa(std::uint32_t w, std::uint32_t h);
+    void drop_smaa_targets();
+    void apply_smaa(Target &rt);
+    const Image *blur(const Image &picture, float uv_max_x, float uv_max_y, VkExtent2D window);
+
     vk::Context *c_;
     vk::Presenter *presenter_; // nullptr: nothing is shown (tests)
     const vk::Api &api_;
@@ -410,6 +435,27 @@ private:
     std::uint64_t frame_{1}; // flips so far, from 1
     std::uint64_t shown_{};
     std::uint64_t draws_this_frame_{};
+
+    // post-processing
+    VkRenderPass post_pass_{};          // one color image, cleared: SMAA's edges and weights, the blur
+    VkPipelineLayout post_layout_{};    // up to three images (set_layout_ each), PostConstants
+    std::vector<VkShaderModule> post_modules_;
+    // SMAA 1x (enhancement, off by default; LiveSettings::smaa): the visible 480x272 of a screen-sized target is copied
+    // into smaa_color_, its edges and blending weights worked out, and the blended picture drawn back into the target.
+    VkPipeline smaa_edge_{}, smaa_weight_{}, smaa_blend_{};
+    Image smaa_area_, smaa_search_, smaa_color_, smaa_edges_, smaa_weights_;
+    VkFramebuffer smaa_edges_fb_{}, smaa_weights_fb_{};
+    bool smaa_ready_{}, smaa_failed_{};
+    std::uint32_t smaa_scene_address_{};
+    std::uint64_t smaa_scene_frame_{}, smaa_done_frame_{}; // the flip whose 3D was drawn, whose SMAA ran
+    // The in-game menu's background: the picture shrunk, cropped to the window's shape, blurred and darkened.
+    static constexpr std::uint32_t kBlurW = 320, kBlurH = 180;
+    VkPipeline blur_pipeline_{};
+    Image blur_[2];
+    VkFramebuffer blur_fb_[2]{};
+    bool blur_failed_{};
+    bool blur_ready_{}; // blur_ was made from the last picture, for a window of blur_window_: a redraw (tick) keeps it
+    VkExtent2D blur_window_{};
 };
 
 // ---------------------------------------------------------------- memory
@@ -643,6 +689,16 @@ VulkanBackend::~VulkanBackend() {
         destroy_image(*i);
     }
     destroy_buffer(readback_buffer_);
+    for (VkFramebuffer fb : {smaa_edges_fb_, smaa_weights_fb_, blur_fb_[0], blur_fb_[1]}) {
+        if (fb != VK_NULL_HANDLE) api_.vkDestroyFramebuffer(dev_, fb, nullptr);
+    }
+    for (Image *i : {&smaa_area_, &smaa_search_, &smaa_color_, &smaa_edges_, &smaa_weights_, &blur_[0], &blur_[1]}) destroy_image(*i);
+    for (VkPipeline p : {smaa_edge_, smaa_weight_, smaa_blend_, blur_pipeline_}) {
+        if (p != VK_NULL_HANDLE) api_.vkDestroyPipeline(dev_, p, nullptr);
+    }
+    for (VkShaderModule m : post_modules_) api_.vkDestroyShaderModule(dev_, m, nullptr);
+    if (post_layout_ != VK_NULL_HANDLE) api_.vkDestroyPipelineLayout(dev_, post_layout_, nullptr);
+    if (post_pass_ != VK_NULL_HANDLE) api_.vkDestroyRenderPass(dev_, post_pass_, nullptr);
     for (auto &[key, p] : pipelines_) api_.vkDestroyPipeline(dev_, p, nullptr);
     for (VkSampler s : samplers_) {
         if (s != VK_NULL_HANDLE) api_.vkDestroySampler(dev_, s, nullptr);
@@ -1276,6 +1332,19 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
 
     const bool clear = (R(kClearMode) & 1u) != 0;
     const bool textured = !clear && (R(kTextureMapEnable) & 1u) != 0;
+    // SMAA, as the OpenGL renderer runs it: once a flip, on the 3D drawn into a screen-sized target, where the 2D over it
+    // (the HUD, text) begins. The batches before were drawn (prepare); a texture this draw takes of the target is copied
+    // after it.
+    if (!clear && screen_sized(rt)) {
+        if (!through_) {
+            smaa_scene_address_ = rt.address;
+            smaa_scene_frame_ = frame_;
+        } else if (live_->smaa.load(std::memory_order_relaxed) && smaa_scene_frame_ == frame_ && smaa_done_frame_ != frame_ &&
+                   smaa_scene_address_ == rt.address) {
+            smaa_done_frame_ = frame_;
+            apply_smaa(rt);
+        }
+    }
     tex_width_ = tex_height_ = 1.0f;
     DrawConstants &k = s.constants;
     k.uv_xform[0] = k.uv_xform[1] = 1.0f;
@@ -1683,6 +1752,7 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
     // A target the GE drew since the last flip (or the one before) shows what the game rendered; otherwise the CPU
     // made this screen (movies, loading screens), so show guest memory.
     last_picture_ = {false, offset};
+    blur_ready_ = false;
     if (it != targets_.end() && it->second.last_draw + 1 >= frame_) {
         last_picture_.target = true;
         drawn = &it->second;
@@ -1719,6 +1789,12 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
                 picture = &display_image_;
             }
         }
+    }
+    // A picture whose 3D no 2D followed has not had its SMAA yet.
+    if (drawn != nullptr && live_->smaa.load(std::memory_order_relaxed) && smaa_scene_frame_ == frame_ &&
+        smaa_done_frame_ != frame_ && smaa_scene_address_ == drawn->address && screen_sized(*drawn)) {
+        smaa_done_frame_ = frame_;
+        apply_smaa(*drawn);
     }
     if (picture != nullptr) {
         dump(*picture, static_cast<std::uint32_t>(std::lround(uv_max[0] * static_cast<float>(picture->width))),
@@ -1884,13 +1960,26 @@ void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
             }
         }
     }
+    bool menu = false;
+    if (overlay_ != nullptr) {
+        std::lock_guard lock(overlay_->mutex);
+        menu = overlay_->continuous;
+    }
     vk::Presenter::Layer layers[2];
     std::size_t count = 0;
     if (picture != nullptr) {
         vk::Presenter::Layer &layer = layers[count++];
-        layer.set = descriptor_for(picture->view, samplers_[1 | 2 | 4]);
-        layer.uv_max[0] = uv_max_x;
-        layer.uv_max[1] = uv_max_y;
+        const VkExtent2D window = c_->swapchain_extent;
+        // The menu is open: the whole window shows the game running behind it, blurred and darkened (cropped to its shape).
+        const Image *blurred = menu ? blur(*picture, uv_max_x, uv_max_y, window) : nullptr;
+        if (blurred != nullptr) {
+            layer.set = descriptor_for(blurred->view, samplers_[1 | 2 | 4]);
+            layer.aspect = static_cast<float>(window.width) / static_cast<float>(window.height);
+        } else {
+            layer.set = descriptor_for(picture->view, samplers_[1 | 2 | 4]);
+            layer.uv_max[0] = uv_max_x;
+            layer.uv_max[1] = uv_max_y;
+        }
     }
     if (overlay_visible_) {
         vk::Presenter::Layer &layer = layers[count++];
@@ -1994,10 +2083,316 @@ void VulkanBackend::apply_live_scale() {
     for (auto &[address, rt] : targets_) destroy_target(rt);
     targets_ = std::move(made);
     unusable_addresses_.clear();
+    drop_smaa_targets();
+    if (smaa_ready_) smaa_failed_ = false; // only its images were missing: they may fit at the new size
     std::fprintf(stderr, "[vulkan] internal resolution x%d\n", scale_);
     for (int i = 0; !fits && i < kFrames; ++i) { // the old ones' memory is needed now
         if (!submit(true)) return;
     }
+}
+
+// ---------------------------------------------------------------- post-processing: SMAA and the menu's blur
+
+VkShaderModule VulkanBackend::shader_module(const std::uint32_t *code, std::size_t bytes) {
+    auto info = vk::make<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
+    info.codeSize = bytes;
+    info.pCode = code;
+    VkShaderModule m{};
+    if (!vk::check(api_.vkCreateShaderModule(dev_, &info, nullptr, &m), "vkCreateShaderModule")) return VK_NULL_HANDLE;
+    post_modules_.push_back(m);
+    return m;
+}
+
+// The render pass and the pipeline layout both effects draw with.
+bool VulkanBackend::ensure_post() {
+    if (post_pass_ != VK_NULL_HANDLE && post_layout_ != VK_NULL_HANDLE) return true;
+    if (post_pass_ == VK_NULL_HANDLE) {
+        // One color image, cleared (SMAA's passes discard where there is nothing to write), kept in GENERAL as every image here.
+        VkAttachmentDescription attachment{};
+        attachment.format = kColorFormat;
+        attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachment.initialLayout = attachment.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+        VkAttachmentReference color_ref{0, VK_IMAGE_LAYOUT_GENERAL};
+        VkSubpassDescription subpass{};
+        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.colorAttachmentCount = 1;
+        subpass.pColorAttachments = &color_ref;
+        auto pass = vk::make<VkRenderPassCreateInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO);
+        pass.attachmentCount = 1;
+        pass.pAttachments = &attachment;
+        pass.subpassCount = 1;
+        pass.pSubpasses = &subpass;
+        if (!vk::check(api_.vkCreateRenderPass(dev_, &pass, nullptr, &post_pass_), "vkCreateRenderPass (post)")) return false;
+    }
+    const VkDescriptorSetLayout sets[3] = {set_layout_, set_layout_, set_layout_};
+    VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostConstants)};
+    auto info = vk::make<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
+    info.setLayoutCount = 3;
+    info.pSetLayouts = sets;
+    info.pushConstantRangeCount = 1;
+    info.pPushConstantRanges = &range;
+    return vk::check(api_.vkCreatePipelineLayout(dev_, &info, nullptr, &post_layout_), "vkCreatePipelineLayout (post)");
+}
+
+// A rectangle over the viewport (four vertices, no vertex buffer), nothing blended or tested. `pass` is post_pass_ or
+// target_pass_ (SMAA's last pass draws into the render target itself).
+VkPipeline VulkanBackend::make_post_pipeline(VkShaderModule vs, VkShaderModule fs, VkRenderPass pass) {
+    if (vs == VK_NULL_HANDLE || fs == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
+    stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", nullptr};
+    auto input = vk::make<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
+    auto assembly = vk::make<VkPipelineInputAssemblyStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO);
+    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+    auto viewport = vk::make<VkPipelineViewportStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO);
+    viewport.viewportCount = 1;
+    viewport.scissorCount = 1;
+    auto raster = vk::make<VkPipelineRasterizationStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO);
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    auto multisample = vk::make<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    auto depth = vk::make<VkPipelineDepthStencilStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
+    depth.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+    VkPipelineColorBlendAttachmentState blend{};
+    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    auto blending = vk::make<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
+    blending.attachmentCount = 1;
+    blending.pAttachments = &blend;
+    const VkDynamicState dynamic_states[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    auto dynamic = vk::make<VkPipelineDynamicStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamic_states;
+    auto info = vk::make<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+    info.stageCount = 2;
+    info.pStages = stages;
+    info.pVertexInputState = &input;
+    info.pInputAssemblyState = &assembly;
+    info.pViewportState = &viewport;
+    info.pRasterizationState = &raster;
+    info.pMultisampleState = &multisample;
+    info.pDepthStencilState = &depth;
+    info.pColorBlendState = &blending;
+    info.pDynamicState = &dynamic;
+    info.layout = post_layout_;
+    info.renderPass = pass;
+    VkPipeline p{};
+    if (!vk::check(api_.vkCreateGraphicsPipelines(dev_, cache_, 1, &info, nullptr, &p), "vkCreateGraphicsPipelines (post)")) {
+        return VK_NULL_HANDLE;
+    }
+    cache_dirty_ = true;
+    return p;
+}
+
+bool VulkanBackend::make_post_framebuffer(const Image &image, VkFramebuffer &out) {
+    auto fb = vk::make<VkFramebufferCreateInfo>(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO);
+    fb.renderPass = post_pass_;
+    fb.attachmentCount = 1;
+    fb.pAttachments = &image.view;
+    fb.width = image.width;
+    fb.height = image.height;
+    fb.layers = 1;
+    return vk::check(api_.vkCreateFramebuffer(dev_, &fb, nullptr, &out), "vkCreateFramebuffer (post)");
+}
+
+// Destroyed once the GPU is done with this frame.
+void VulkanBackend::drop_framebuffer(VkFramebuffer &fb) {
+    if (fb == VK_NULL_HANDLE) return;
+    const VkFramebuffer gone = fb;
+    fb = VK_NULL_HANDLE;
+    frames_[static_cast<std::size_t>(current_frame_)].garbage.push_back([this, gone] { api_.vkDestroyFramebuffer(dev_, gone, nullptr); });
+}
+
+// One pass of an effect: `area` of `framebuffer` drawn over with `pipeline`, reading `sets`. Begins and ends its own
+// render pass, and leaves what it drew ready to be read. No pass of the game's may be open (end_pass): what is bound here
+// replaces what bound_ remembers, which the game's next pass forgets when it begins (begin_pass).
+void VulkanBackend::post_draw(VkRenderPass pass, VkFramebuffer framebuffer, VkExtent2D area, VkPipeline pipeline,
+                              const VkDescriptorSet *sets, std::uint32_t count, const PostConstants &constants) {
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    const VkClearValue clear{};
+    auto info = vk::make<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
+    info.renderPass = pass;
+    info.framebuffer = framebuffer;
+    info.renderArea = {{0, 0}, area};
+    info.clearValueCount = pass == post_pass_ ? 1u : 0u; // target_pass_ loads what is there
+    info.pClearValues = &clear;
+    api_.vkCmdBeginRenderPass(cmd, &info, VK_SUBPASS_CONTENTS_INLINE);
+    api_.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    const VkViewport viewport{0.0f, 0.0f, static_cast<float>(area.width), static_cast<float>(area.height), 0.0f, 1.0f};
+    api_.vkCmdSetViewport(cmd, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, area};
+    api_.vkCmdSetScissor(cmd, 0, 1, &scissor);
+    api_.vkCmdPushConstants(cmd, post_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants, &constants);
+    api_.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, post_layout_, 0, count, sets, 0, nullptr);
+    api_.vkCmdDraw(cmd, 4, 1, 0, 0);
+    api_.vkCmdEndRenderPass(cmd);
+    barrier(cmd);
+}
+
+void VulkanBackend::drop_smaa_targets() {
+    drop_framebuffer(smaa_edges_fb_);
+    drop_framebuffer(smaa_weights_fb_);
+    discard_image(smaa_color_);
+    discard_image(smaa_edges_);
+    discard_image(smaa_weights_);
+}
+
+// SMAA's pipelines and look-up textures (once), and its images at `w` x `h`. False, and SMAA off (logged), when something
+// cannot be made: the pictures are shown without it. Images that did not fit are tried again at another internal resolution.
+bool VulkanBackend::ensure_smaa(std::uint32_t w, std::uint32_t h) {
+    if (smaa_failed_) return false;
+    const auto fail = [&](const char *what) {
+        std::fprintf(stderr, "[vulkan] SMAA: %s; SMAA off\n", what);
+        drop_smaa_targets();
+        smaa_failed_ = true;
+        return false;
+    };
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    if (!smaa_ready_) {
+        if (!ensure_post()) return fail("no render pass");
+        smaa_edge_ = make_post_pipeline(shader_module(vk::kSmaaEdgeVertSpirv, sizeof vk::kSmaaEdgeVertSpirv),
+                                        shader_module(vk::kSmaaEdgeFragSpirv, sizeof vk::kSmaaEdgeFragSpirv), post_pass_);
+        smaa_weight_ = make_post_pipeline(shader_module(vk::kSmaaWeightVertSpirv, sizeof vk::kSmaaWeightVertSpirv),
+                                          shader_module(vk::kSmaaWeightFragSpirv, sizeof vk::kSmaaWeightFragSpirv), post_pass_);
+        smaa_blend_ = make_post_pipeline(shader_module(vk::kSmaaBlendVertSpirv, sizeof vk::kSmaaBlendVertSpirv),
+                                         shader_module(vk::kSmaaBlendFragSpirv, sizeof vk::kSmaaBlendFragSpirv), target_pass_);
+        if (smaa_edge_ == VK_NULL_HANDLE || smaa_weight_ == VK_NULL_HANDLE || smaa_blend_ == VK_NULL_HANDLE) return fail("no pipelines");
+        // The look-up textures (third_party/smaa), row 0 at the top as they are stored.
+        const auto upload = [&](const smaa::LutView &lut, VkFormat format, Image &out) {
+            const VkDeviceSize bytes = lut.size;
+            const Slice staging = allocate(bytes, 16);
+            if (staging.data == nullptr ||
+                !create_image(static_cast<std::uint32_t>(lut.width), static_cast<std::uint32_t>(lut.height), format,
+                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, out)) {
+                return false;
+            }
+            std::memcpy(staging.data, lut.data, lut.size);
+            initialize_layout(cmd, out.image, VK_IMAGE_ASPECT_COLOR_BIT);
+            VkBufferImageCopy copy{};
+            copy.bufferOffset = staging.offset;
+            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            copy.imageExtent = {out.width, out.height, 1};
+            api_.vkCmdCopyBufferToImage(cmd, staging.buffer, out.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+            return true;
+        };
+        if (!upload(smaa::area_tex(), VK_FORMAT_R8G8_UNORM, smaa_area_) || !upload(smaa::search_tex(), VK_FORMAT_R8_UNORM, smaa_search_)) {
+            return fail("no look-up textures");
+        }
+        barrier(cmd);
+        smaa_ready_ = true;
+    }
+    if (smaa_color_.image != VK_NULL_HANDLE && smaa_color_.width == w && smaa_color_.height == h) return true;
+    drop_smaa_targets();
+    const VkImageUsageFlags drawn = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (!create_image(w, h, kColorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, smaa_color_) ||
+        !create_image(w, h, kColorFormat, drawn, VK_IMAGE_ASPECT_COLOR_BIT, smaa_edges_) ||
+        !create_image(w, h, kColorFormat, drawn, VK_IMAGE_ASPECT_COLOR_BIT, smaa_weights_) ||
+        !make_post_framebuffer(smaa_edges_, smaa_edges_fb_) || !make_post_framebuffer(smaa_weights_, smaa_weights_fb_)) {
+        return fail("no images");
+    }
+    for (const Image *i : {&smaa_color_, &smaa_edges_, &smaa_weights_}) initialize_layout(cmd, i->image, VK_IMAGE_ASPECT_COLOR_BIT);
+    return true;
+}
+
+// SMAA 1x on what is drawn in `rt` so far (the 3D of the picture): the visible 480x272 at the internal resolution is
+// copied out (so the unused columns past 480 cannot bleed into its edges), and the blended picture drawn back over it.
+void VulkanBackend::apply_smaa(Target &rt) {
+    if (failed_ || smaa_failed_ || rt.framebuffer == VK_NULL_HANDLE) return;
+    const std::uint32_t s = static_cast<std::uint32_t>(scale_);
+    const std::uint32_t w = std::min(480u, rt.width) * s, h = std::min(272u, rt.height) * s;
+    if (w == 0 || h == 0 || w > rt.color.width || h > rt.color.height) return;
+    end_pass();
+    if (!ensure_smaa(w, h)) return;
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    barrier(cmd); // what read the images last is done
+    VkImageCopy copy{};
+    copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.dstSubresource = copy.srcSubresource;
+    copy.extent = {w, h, 1};
+    api_.vkCmdCopyImage(cmd, rt.color.image, VK_IMAGE_LAYOUT_GENERAL, smaa_color_.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    barrier(cmd);
+    const float fw = static_cast<float>(w), fh = static_cast<float>(h);
+    const PostConstants metrics{{1.0f / fw, 1.0f / fh, fw, fh, 0.0f, 0.0f, 0.0f, 0.0f}};
+    const VkSampler linear = samplers_[1 | 2 | 4];
+    const VkExtent2D area{w, h};
+    const VkDescriptorSet edges[1] = {descriptor_for(smaa_color_.view, linear)};
+    const VkDescriptorSet weights[3] = {descriptor_for(smaa_edges_.view, linear), descriptor_for(smaa_area_.view, linear),
+                                        descriptor_for(smaa_search_.view, linear)};
+    const VkDescriptorSet blend[2] = {descriptor_for(smaa_color_.view, linear), descriptor_for(smaa_weights_.view, linear)};
+    for (const VkDescriptorSet set : {edges[0], weights[0], weights[1], weights[2], blend[1]}) {
+        if (set == VK_NULL_HANDLE) return;
+    }
+    post_draw(post_pass_, smaa_edges_fb_, area, smaa_edge_, edges, 1, metrics);
+    post_draw(post_pass_, smaa_weights_fb_, area, smaa_weight_, weights, 3, metrics);
+    post_draw(target_pass_, rt.framebuffer, area, smaa_blend_, blend, 2, metrics); // its depth is left as it is
+}
+
+// The in-game menu's background, made from `picture` (its part up to uv_max) for a window of `window`'s size: the picture
+// cropped to the window's shape (not stretched) and shrunk, blurred horizontally and vertically three times, wider each
+// time, and darkened, as the OpenGL renderer does it. Shown stretched over the whole window. The same picture shown again
+// (tick) keeps what was made. nullptr when it cannot be made (the picture is shown as it is then).
+const VulkanBackend::Image *VulkanBackend::blur(const Image &picture, float uv_max_x, float uv_max_y, VkExtent2D window) {
+    if (blur_failed_ || failed_ || window.width == 0 || window.height == 0) return nullptr;
+    if (redraw_only_ && blur_ready_ && blur_window_.width == window.width && blur_window_.height == window.height) return &blur_[0];
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    if (blur_pipeline_ == VK_NULL_HANDLE) {
+        const VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (ensure_post()) {
+            blur_pipeline_ = make_post_pipeline(shader_module(vk::kBlurVertSpirv, sizeof vk::kBlurVertSpirv),
+                                                shader_module(vk::kBlurFragSpirv, sizeof vk::kBlurFragSpirv), post_pass_);
+        }
+        bool made = blur_pipeline_ != VK_NULL_HANDLE;
+        for (int i = 0; made && i < 2; ++i) {
+            made = create_image(kBlurW, kBlurH, kColorFormat, usage, VK_IMAGE_ASPECT_COLOR_BIT, blur_[i]) &&
+                   make_post_framebuffer(blur_[i], blur_fb_[i]);
+            if (made) initialize_layout(cmd, blur_[i].image, VK_IMAGE_ASPECT_COLOR_BIT);
+        }
+        if (!made) {
+            std::fprintf(stderr, "[vulkan] the menu's blurred background cannot be made: the picture is shown as it is\n");
+            blur_failed_ = true;
+            return nullptr;
+        }
+    }
+    const VkSampler linear = samplers_[1 | 2 | 4];
+    const VkDescriptorSet sets[3] = {descriptor_for(picture.view, linear), descriptor_for(blur_[0].view, linear),
+                                     descriptor_for(blur_[1].view, linear)};
+    for (const VkDescriptorSet set : sets) {
+        if (set == VK_NULL_HANDLE) return nullptr;
+    }
+    barrier(cmd); // the last picture shown from them is done
+    // The picture's part the window's shape covers: wider than the picture, its top and bottom are cropped; taller, its sides.
+    const float aspect = 480.0f / 272.0f, shape = static_cast<float>(window.width) / static_cast<float>(window.height);
+    float off_x = 0.0f, off_y = 0.0f, scale_x = 1.0f, scale_y = 1.0f;
+    if (shape > aspect) {
+        scale_y = aspect / shape;
+        off_y = (1.0f - scale_y) * 0.5f;
+    } else {
+        scale_x = shape / aspect;
+        off_x = (1.0f - scale_x) * 0.5f;
+    }
+    const VkExtent2D area{kBlurW, kBlurH};
+    const PostConstants shrink{{off_x * uv_max_x, off_y * uv_max_y, scale_x * uv_max_x, scale_y * uv_max_y, 0.0f, 0.0f, 1.0f, 0.0f}};
+    post_draw(post_pass_, blur_fb_[0], area, blur_pipeline_, &sets[0], 1, shrink);
+    const float widths[3] = {1.0f, 2.0f, 4.0f};
+    int from = 0;
+    for (const float width : widths) {
+        for (int vertical = 0; vertical < 2; ++vertical) {
+            const bool last = width == widths[2] && vertical == 1;
+            const PostConstants pass{{0.0f, 0.0f, 1.0f, 1.0f, vertical != 0 ? 0.0f : width / static_cast<float>(kBlurW),
+                                      vertical != 0 ? width / static_cast<float>(kBlurH) : 0.0f, last ? 0.55f : 1.0f, 0.0f}};
+            post_draw(post_pass_, blur_fb_[1 - from], area, blur_pipeline_, &sets[1 + from], 1, pass);
+            from = 1 - from;
+        }
+    }
+    blur_ready_ = true;
+    blur_window_ = window;
+    return &blur_[from]; // blur_[0], after an even number of passes
 }
 
 } // namespace

@@ -1622,7 +1622,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     }
     if (impl.gpu_state == 1 && impl.vulkan) {
         // What only the OpenGL renderer does so far is shown as unavailable, never drawn wrong (issue #216).
-        static constexpr int kOpenGlOnly[] = {kFps, kSmaa, kWidescreen, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
+        static constexpr int kOpenGlOnly[] = {kFps, kWidescreen, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
                                               kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize};
         for (auto *rows : {&video, &pack}) {
             for (overlay::MenuItem &item : *rows) {
@@ -1931,7 +1931,7 @@ void start_frame_pacing(Frontend::Impl &impl) {
     std::string &label = impl.capture_settings;
     const std::string filter = ", filter " + std::string(texture_filter_name(impl.live.texture_filter.load()));
     if (impl.vulkan) { // the other settings are OpenGL's so far
-        label = "Vulkan, " + std::to_string(impl.render_scale) + "x" + filter;
+        label = "Vulkan, " + std::to_string(impl.render_scale) + "x" + filter + (impl.live.smaa ? ", SMAA on" : ", SMAA off");
     } else {
         label = std::to_string(impl.target_fps) + " fps target, " + std::to_string(impl.render_scale) + "x";
         if (impl.shadows_offered) {
