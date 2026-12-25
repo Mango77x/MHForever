@@ -1272,6 +1272,7 @@ int extract_wiki(const std::filesystem::path &iso_path, const std::string &exe_p
         {
             std::ofstream o(partial, std::ios::binary | std::ios::trunc);
             o.write(result.json.data(), static_cast<std::streamsize>(result.json.size()));
+            o.close(); // the last of it may still be in the stream's buffer
             if (!o) throw std::runtime_error("cannot write " + partial.string());
         }
         std::filesystem::rename(partial, out); // all or nothing: the launcher never reads a half-written file
