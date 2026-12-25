@@ -1,6 +1,7 @@
 #include "vk_backend.hpp"
 
 #include "ge.hpp"
+#include "mhf/psp/host_threads.hpp"
 
 #include <algorithm>
 #include <array>
@@ -148,6 +149,10 @@ struct PipelineKey {
 };
 
 using Clock = std::chrono::steady_clock;
+
+double microseconds_since(Clock::time_point start) {
+    return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+}
 
 class VulkanBackend final : public gpu::Backend {
 public:
@@ -314,6 +319,7 @@ private:
                      std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy, std::uint32_t width, std::uint32_t height);
     void copy_shown_to_vram(Target *shown);
     void show(const Image *picture, float uv_max_x, float uv_max_y);
+    void count_picture(bool handed_over, double before_swap_us);
     void dump(const Image &picture, std::uint32_t w, std::uint32_t h);
     void read_back();
     void finish_flip();
@@ -375,6 +381,13 @@ private:
     bool overlay_visible_{};
     Clock::time_point overlay_shown_at_{};
     Clock::time_point last_show_{};
+    // Frame pacing (the Video tab's measurement): what the calls that can wait took since the last picture.
+    struct Cost {
+        double image_wait_us{}, submit_us{}, present_us{}, gpu_wait_us{};
+        [[nodiscard]] double sum() const { return image_wait_us + submit_us + present_us + gpu_wait_us; }
+    } cost_;
+    FramePacingTotals pacing_totals_;
+    bool redraw_only_ = false; // show() draws the same picture again (tick): not counted
     // The last picture shown, for tick: a render target (by its address) or display_image_.
     struct {
         bool target{};
@@ -424,7 +437,10 @@ bool VulkanBackend::create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, b
     api_.vkBindBufferMemory(dev_, out.buffer, out.memory, 0);
     if (host) {
         void *p = nullptr;
-        api_.vkMapMemory(dev_, out.memory, 0, VK_WHOLE_SIZE, 0, &p);
+        if (!vk::check(api_.vkMapMemory(dev_, out.memory, 0, VK_WHOLE_SIZE, 0, &p), "vkMapMemory")) {
+            destroy_buffer(out);
+            return false;
+        }
         out.mapped = static_cast<std::uint8_t *>(p);
     }
     out.size = size;
@@ -494,9 +510,11 @@ void VulkanBackend::keep_palette(std::uint64_t texture, std::uint64_t key) {
         const auto oldest = std::min_element(keys.begin(), keys.end(), [&](std::uint64_t a, std::uint64_t b) {
             return textures_.at(a).last_use < textures_.at(b).last_use;
         });
-        discard_image(textures_.at(*oldest).image); // destroyed once the GPU is done with it
-        textures_.erase(*oldest);
-        keys.erase(oldest);
+        if (textures_.at(*oldest).last_use + 1 < frame_) { // all in use: one more
+            discard_image(textures_.at(*oldest).image);    // destroyed once the GPU is done with it
+            textures_.erase(*oldest);
+            keys.erase(oldest);
+        }
     }
     keys.push_back(key);
 }
@@ -870,7 +888,9 @@ VkDescriptorSet VulkanBackend::descriptor_for(VkImageView view, VkSampler sample
 bool VulkanBackend::begin_frame() {
     Frame &f = frames_[static_cast<std::size_t>(current_frame_)];
     if (f.submitted) {
+        const auto start = Clock::now();
         api_.vkWaitForFences(dev_, 1, &f.fence, VK_TRUE, UINT64_MAX);
+        cost_.gpu_wait_us += microseconds_since(start);
         f.submitted = false;
     }
     api_.vkResetFences(dev_, 1, &f.fence);
@@ -919,15 +939,25 @@ bool VulkanBackend::submit(bool wait, bool presenting, std::uint32_t image_index
     }
     info.commandBufferCount = 2;
     info.pCommandBuffers = cmds;
+    auto start = Clock::now();
     const VkResult r = api_.vkQueueSubmit(c_->queue, 1, &info, f.fence);
+    cost_.submit_us += microseconds_since(start);
     if (!vk::check(r, "vkQueueSubmit")) {
         failed_ = true;
         return false;
     }
     f.submitted = true;
     f.serial = ++serial_;
-    if (presenting && !presenter_->present(image_index)) failed_ = true;
-    if (wait) api_.vkWaitForFences(dev_, 1, &f.fence, VK_TRUE, UINT64_MAX);
+    if (presenting) {
+        start = Clock::now();
+        if (!presenter_->present(image_index)) failed_ = true;
+        cost_.present_us += microseconds_since(start);
+    }
+    if (wait) {
+        start = Clock::now();
+        api_.vkWaitForFences(dev_, 1, &f.fence, VK_TRUE, UINT64_MAX);
+        cost_.gpu_wait_us += microseconds_since(start);
+    }
     current_frame_ = (current_frame_ + 1) % kFrames;
     return begin_frame();
 }
@@ -1495,8 +1525,8 @@ void VulkanBackend::upload_rect(Target &rt, std::uint32_t x, std::uint32_t y, st
     if (upload_image_.width < w || upload_image_.height < h) {
         discard_image(upload_image_);
         if (!create_image(std::max(w, 512u), std::max(h, 512u), kColorFormat,
-                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
-                          upload_image_)) {
+                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // it has a view
+                          VK_IMAGE_ASPECT_COLOR_BIT, upload_image_)) {
             return;
         }
         initialize_layout(cmd, upload_image_.image, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -1606,16 +1636,18 @@ void VulkanBackend::block_transfer(std::uint32_t src, std::uint32_t, std::uint32
         VkImageBlit blit{};
         blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         blit.dstSubresource = blit.srcSubresource;
-        const auto clamp_x = [](std::uint32_t v, const Target &t) { return static_cast<std::int32_t>(std::min(v, t.width)); };
-        const auto clamp_y = [](std::uint32_t v, const Target &t) { return static_cast<std::int32_t>(std::min(v, t.height)); };
-        blit.srcOffsets[0] = {clamp_x(fx, *from) * s, clamp_y(fy, *from) * s, 0};
-        blit.srcOffsets[1] = {clamp_x(fx + width, *from) * s, clamp_y(fy + height, *from) * s, 1};
-        blit.dstOffsets[0] = {clamp_x(dx, to) * s, clamp_y(dy, to) * s, 0};
-        blit.dstOffsets[1] = {clamp_x(dx + width, to) * s, clamp_y(dy + height, to) * s, 1};
-        if (blit.srcOffsets[0].x == blit.srcOffsets[1].x || blit.srcOffsets[0].y == blit.srcOffsets[1].y ||
-            blit.dstOffsets[0].x == blit.dstOffsets[1].x || blit.dstOffsets[0].y == blit.dstOffsets[1].y) {
-            return;
-        }
+        // Only what both of them hold: cut on one side alone, the blit would stretch the picture.
+        if (fx >= from->width || fy >= from->height || dx >= to.width || dy >= to.height) return;
+        const std::uint32_t w = std::min({width, from->width - fx, to.width - dx});
+        const std::uint32_t h = std::min({height, from->height - fy, to.height - dy});
+        if (w == 0 || h == 0) return;
+        const auto corner = [s](std::uint32_t x, std::uint32_t y, std::int32_t z) {
+            return VkOffset3D{static_cast<std::int32_t>(x) * s, static_cast<std::int32_t>(y) * s, z};
+        };
+        blit.srcOffsets[0] = corner(fx, fy, 0);
+        blit.srcOffsets[1] = corner(fx + w, fy + h, 1);
+        blit.dstOffsets[0] = corner(dx, dy, 0);
+        blit.dstOffsets[1] = corner(dx + w, dy + h, 1);
         VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
         api_.vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_GENERAL, to.color.image, VK_IMAGE_LAYOUT_GENERAL, 1, &blit,
                             VK_FILTER_NEAREST);
@@ -1693,6 +1725,7 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
              static_cast<std::uint32_t>(std::lround(uv_max[1] * static_cast<float>(picture->height))));
     }
     copy_shown_to_vram(drawn);
+    ++pacing_totals_[PacingEvent::Disabled]; // no interpolation yet
     show(picture, uv_max[0], uv_max[1]);
     finish_flip();
 }
@@ -1801,16 +1834,22 @@ void VulkanBackend::tick() {
     } else if (display_image_.image != VK_NULL_HANDLE) {
         picture = &display_image_;
     }
+    redraw_only_ = true;
     show(picture, uv_max[0], uv_max[1]);
+    redraw_only_ = false;
 }
 
 void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
     ++shown_;
     last_show_ = Clock::now();
+    const double before_swap_us = std::exchange(cost_, Cost{}).sum();
     Frame &f = frames_[static_cast<std::size_t>(current_frame_)];
     std::uint32_t index = 0;
-    if (presenter_ == nullptr || !presenter_->acquire(f.acquired, index)) {
+    const bool acquired = presenter_ != nullptr && presenter_->acquire(f.acquired, index);
+    cost_.image_wait_us = microseconds_since(last_show_);
+    if (!acquired) {
         submit(false); // off screen, or the window is minimized, say: draw on, show nothing
+        count_picture(false, before_swap_us);
         return;
     }
     // Overlay: uploaded when it changed.
@@ -1866,6 +1905,33 @@ void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
     }
     presenter_->record(f.main, index, layers, count);
     submit(false, true, index);
+    count_picture(!failed_, before_swap_us);
+}
+
+// For the frame pacing measurement, as the OpenGL renderer counts its swaps: a picture counts once it was handed to the
+// window, and not while the menu is up. "swap" is all that can wait there, which OpenGL does in one call.
+void VulkanBackend::count_picture(bool handed_over, double before_swap_us) {
+    const Cost swap = std::exchange(cost_, Cost{});
+    if (redraw_only_ || !live_->frame_pacing.active()) return;
+    if (overlay_ != nullptr) {
+        std::lock_guard lock(overlay_->mutex);
+        if (overlay_->continuous) return;
+    }
+    if (!handed_over) {
+        ++pacing_totals_[PacingEvent::NonInterpolatedSwapFailed];
+        return;
+    }
+    const auto now = Clock::now();
+    pacing_totals_.swap_us += swap.sum();
+    pacing_totals_.show_us += std::chrono::duration<double, std::micro>(now - last_show_).count();
+    pacing_totals_.image_wait_us += swap.image_wait_us;
+    pacing_totals_.submit_us += swap.submit_us;
+    pacing_totals_.present_us += swap.present_us;
+    pacing_totals_.gpu_wait_us += swap.gpu_wait_us;
+    pacing_totals_.before_swap_us += before_swap_us;
+    pacing_totals_.game_cpu_us = static_cast<double>(game_thread_cpu_us().load(std::memory_order_relaxed));
+    pacing_totals_.drawing_cpu_us = static_cast<double>(host_thread_cpu_us());
+    live_->frame_pacing.presented(now, false, pacing_totals_);
 }
 
 void VulkanBackend::finish_flip() {
@@ -1884,18 +1950,54 @@ void VulkanBackend::finish_flip() {
     }
 }
 
-// The player changed the internal resolution: the targets are made again at the new one (drawn anew from the next
-// picture on).
+// The player changed the internal resolution, or there was no room for a target at the one in use: the targets are made
+// again at the new one with the picture they hold, which a screen that draws only what changed still needs. A higher one
+// there is no memory for is not taken; a lower one always is.
 void VulkanBackend::apply_live_scale() {
-    const int wanted = live_->scale.exchange(0, std::memory_order_relaxed);
+    int wanted = live_->scale.exchange(0, std::memory_order_relaxed);
+    if (wanted <= 0 && !unusable_addresses_.empty() && scale_ > 1) wanted = scale_ / 2;
+    wanted = std::min(wanted, 10);
     if (wanted <= 0 || wanted == scale_) return;
+    const int before = std::exchange(scale_, wanted);
+    std::map<std::uint32_t, Target> made;
+    bool fits = true;
+    for (const auto &[address, rt] : targets_) {
+        Target t = rt;
+        t.color = t.depth = {};
+        t.framebuffer = VK_NULL_HANDLE;
+        t.cannot_grow = false;
+        if (!(fits = allocate_target(t, rt.height))) break;
+        made.emplace(address, t);
+    }
+    if (!fits) {
+        for (auto &[address, t] : made) destroy_target(t);
+        made.clear();
+        if (wanted > before) {
+            std::fprintf(stderr, "[vulkan] no memory for internal resolution x%d: it stays x%d\n", wanted, before);
+            scale_ = before;
+            return;
+        }
+    }
+    VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
+    for (auto &[address, t] : made) {
+        const Image &old = targets_.at(address).color;
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        blit.dstSubresource = blit.srcSubresource;
+        blit.srcOffsets[1] = {static_cast<std::int32_t>(old.width), static_cast<std::int32_t>(old.height), 1};
+        blit.dstOffsets[1] = {static_cast<std::int32_t>(t.color.width), static_cast<std::int32_t>(t.color.height), 1};
+        api_.vkCmdBlitImage(cmd, old.image, VK_IMAGE_LAYOUT_GENERAL, t.color.image, VK_IMAGE_LAYOUT_GENERAL, 1, &blit, VK_FILTER_LINEAR);
+    }
+    if (!made.empty()) barrier(cmd);
     current_ = nullptr;
     setup_.target = nullptr;
     for (auto &[address, rt] : targets_) destroy_target(rt);
-    targets_.clear();
+    targets_ = std::move(made);
     unusable_addresses_.clear();
-    scale_ = std::clamp(wanted, 1, 10);
     std::fprintf(stderr, "[vulkan] internal resolution x%d\n", scale_);
+    for (int i = 0; !fits && i < kFrames; ++i) { // the old ones' memory is needed now
+        if (!submit(true)) return;
+    }
 }
 
 } // namespace

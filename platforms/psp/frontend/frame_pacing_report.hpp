@@ -20,7 +20,17 @@ struct FramePacingReport {
                       "Game thread %.0f%%, drawing thread %.0f%%, swap %.1f ms.",
                       result.fps, result.seconds, result.p99_ms, result.worst_ms, result.interpolated, result.intervals,
                       result.game_cpu_pct(), result.drawing_cpu_pct(), result.swap_ms());
-        return settings + ". " + metrics;
+        std::string text = settings + ". " + metrics;
+        if (result.has_swap_parts()) {
+            const FramePacingTotals &d = result.diagnostics;
+            std::snprintf(metrics, sizeof metrics,
+                          " Of the swap: image wait %.2f, submit %.2f, present %.2f, GPU wait %.2f ms. Before it: %.2f ms.",
+                          result.per_picture_ms(d.image_wait_us), result.per_picture_ms(d.submit_us),
+                          result.per_picture_ms(d.present_us), result.per_picture_ms(d.gpu_wait_us),
+                          result.per_picture_ms(d.before_swap_us));
+            text += metrics;
+        }
+        return text;
     }
 
     void write_csv_row(std::ostream &out, std::string_view run, std::string_view version, std::string_view revision) const {
@@ -38,6 +48,11 @@ struct FramePacingReport {
         if (generated != 0) out << result.diagnostics.interpolation_vertices_us / static_cast<double>(generated) / 1000.0;
         for (const auto count : result.diagnostics.events) out << ',' << count;
         out << ',' << result.game_cpu_pct() << ',' << result.drawing_cpu_pct();
+        const FramePacingTotals &d = result.diagnostics;
+        for (const double us : {d.image_wait_us, d.submit_us, d.present_us, d.gpu_wait_us, d.before_swap_us}) {
+            out << ',';
+            if (result.has_swap_parts()) out << result.per_picture_ms(us); // empty with OpenGL: not measured
+        }
         out << "\r\n";
     }
 
@@ -57,6 +72,8 @@ struct FramePacingReport {
                "mean_show_wall_ms,mean_sdl_swap_wall_ms,mean_interpolation_vertices_wall_ms";
         for (const auto *name : event_columns) out << ',' << name;
         out << ",game_thread_cpu_pct,drawing_thread_cpu_pct";
+        out << ",mean_vk_image_wait_wall_ms,mean_vk_submit_wall_ms,mean_vk_present_wall_ms,mean_vk_gpu_wait_wall_ms,"
+               "mean_vk_before_swap_wall_ms";
         out << "\r\n";
     }
 };

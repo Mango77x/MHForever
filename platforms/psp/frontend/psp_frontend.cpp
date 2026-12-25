@@ -157,6 +157,8 @@ struct Frontend::Impl {
     bool capture_copied_csv = false; // the note is about the diagnostics, not the results
     std::uint64_t last_poll_us = 0;
     std::optional<FramePacingReport> last_capture, previous_capture;
+    enum class AutoCapture { Waiting, Running, Done } auto_capture{AutoCapture::Waiting}; // MHF_PACING_CAPTURE
+    std::optional<FramePacingCapture::Clock::time_point> first_poll;
     bool capture_too_short{};
     bool open{};
     bool gpu{};
@@ -1621,7 +1623,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     if (impl.gpu_state == 1 && impl.vulkan) {
         // What only the OpenGL renderer does so far is shown as unavailable, never drawn wrong (issue #216).
         static constexpr int kOpenGlOnly[] = {kFps, kSmaa, kWidescreen, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
-                                              kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize, kMeasureFramePacing};
+                                              kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize};
         for (auto *rows : {&video, &pack}) {
             for (overlay::MenuItem &item : *rows) {
                 if (std::find(std::begin(kOpenGlOnly), std::end(kOpenGlOnly), item.id) == std::end(kOpenGlOnly)) continue;
@@ -1924,6 +1926,28 @@ void apply_actions(Frontend::Impl &impl) {
     save_controls(impl);
 }
 
+// Starts a frame pacing measurement (frame_pacing_capture.hpp) of the next 10 seconds, labelled with the settings.
+void start_frame_pacing(Frontend::Impl &impl) {
+    std::string &label = impl.capture_settings;
+    const std::string filter = ", filter " + std::string(texture_filter_name(impl.live.texture_filter.load()));
+    if (impl.vulkan) { // the other settings are OpenGL's so far
+        label = "Vulkan, " + std::to_string(impl.render_scale) + "x" + filter;
+    } else {
+        label = std::to_string(impl.target_fps) + " fps target, " + std::to_string(impl.render_scale) + "x";
+        if (impl.shadows_offered) {
+            constexpr const char *quality[] = {"low", "medium", "high"};
+            label += ", shadows ";
+            label += impl.live.shadow ? quality[std::clamp(impl.live.shadow_quality.load(), 0, 2)] : "off";
+            if (impl.live.shadow && impl.live.shadow_whole_map) label += " (whole map)";
+        }
+        if (!impl.live.texture_pack_folder.empty()) label += impl.live.texture_pack ? ", pack on" : ", pack off";
+        label += filter;
+        label += impl.live.smaa ? ", SMAA on" : ", SMAA off";
+        label += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
+    }
+    impl.live.frame_pacing.start(FramePacingCapture::Clock::now());
+}
+
 // What the menu reported (a key, a click, a drag). False once the menu should close.
 bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &e) {
     if (host::ActionMenu::owns(e.id) && (e.kind == overlay::Menu::Event::Kind::Activated || e.kind == overlay::Menu::Event::Kind::Changed)) {
@@ -1948,22 +1972,9 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
     case overlay::Menu::Event::Kind::Activated:
         switch (e.id) {
         case kResume: return false;
-        case kMeasureFramePacing: {
-            impl.capture_settings = std::to_string(impl.target_fps) + " fps target, " + std::to_string(impl.render_scale) + "x";
-            if (impl.shadows_offered) {
-                constexpr const char *quality[] = {"low", "medium", "high"};
-                impl.capture_settings += ", shadows ";
-                impl.capture_settings += impl.live.shadow ? quality[std::clamp(impl.live.shadow_quality.load(), 0, 2)] : "off";
-                if (impl.live.shadow && impl.live.shadow_whole_map) impl.capture_settings += " (whole map)";
-            }
-            if (!impl.live.texture_pack_folder.empty()) impl.capture_settings += impl.live.texture_pack ? ", pack on" : ", pack off";
-            impl.capture_settings += ", filter ";
-            impl.capture_settings += texture_filter_name(impl.live.texture_filter.load());
-            impl.capture_settings += impl.live.smaa ? ", SMAA on" : ", SMAA off";
-            impl.capture_settings += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
-            impl.live.frame_pacing.start(FramePacingCapture::Clock::now());
+        case kMeasureFramePacing:
+            start_frame_pacing(impl);
             return false;
-        }
         case kCopyFramePacing: {
             if (!impl.last_capture) return true;
             std::string report = "MHForever frame pacing\n";
@@ -2654,6 +2665,38 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     return open;
 }
 
+// Debugging: MHF_PACING_CAPTURE=<seconds> starts the menu's frame pacing measurement that long after the first poll and
+// logs its result, so that renderers and machines can be compared without the menu. Opening the menu ends it, and the
+// result is there instead.
+void step_auto_capture(Frontend::Impl &impl) {
+    using State = Frontend::Impl::AutoCapture;
+    if (impl.auto_capture == State::Done || impl.gpu_state != 1) return;
+    if (impl.auto_capture == State::Waiting) {
+        static const char *const after = std::getenv("MHF_PACING_CAPTURE");
+        if (after == nullptr) {
+            impl.auto_capture = State::Done;
+            return;
+        }
+        const auto now = FramePacingCapture::Clock::now();
+        if (!impl.first_poll) impl.first_poll = now;
+        if (std::chrono::duration<double>(now - *impl.first_poll).count() < std::atof(after) || impl.menu_open) return;
+        impl.auto_capture = State::Running;
+        start_frame_pacing(impl);
+        return;
+    }
+    if (impl.capture_settings.empty()) { // the menu took it
+        impl.auto_capture = State::Done;
+        return;
+    }
+    if (impl.live.frame_pacing.active()) return;
+    impl.auto_capture = State::Done;
+    if (const auto result = impl.live.frame_pacing.finish()) {
+        const std::string summary = FramePacingReport{impl.capture_settings, *result}.summary();
+        std::fprintf(stderr, "[frontend] frame pacing: %s\n", summary.c_str());
+    }
+    impl.capture_settings.clear();
+}
+
 ControllerState map_input(const host::GamepadState &g) {
     ControllerState s;
     auto set = [&](bool on, std::uint32_t bit) { if (on) s.buttons |= bit; };
@@ -2820,6 +2863,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 }
                 impl->menu_requested = false;
             }
+            step_auto_capture(*impl);
             const std::uint64_t now = runtime->now_us();
             const std::uint64_t vblank = now / kVblankPeriodUs;
             if (vblank != impl->last_vblank && impl->gpu_state == 2) {

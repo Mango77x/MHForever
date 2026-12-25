@@ -112,7 +112,31 @@ int main() {
         FramePacingReport::write_csv_header(csv);
         FramePacingReport{"60 fps, \"test\"", *diagnostics}.write_csv_row(csv, "latest", "0.13.2", "abc");
         MHF_CHECK(csv.str().find("latest,0.13.2,abc,\"60 fps, \"\"test\"\"\",0.04,50,20,20,50,50,1,1,25,25,6,3,0.5,") != std::string::npos);
-        MHF_CHECK(csv.str().ends_with("1,0,0,0,0,1,0,0,0,2,1,0,1,0,1,1,25,75\r\n"));
+        MHF_CHECK(csv.str().ends_with("1,0,0,0,0,1,0,0,0,2,1,0,1,0,1,1,25,75,,,,,\r\n"));
+    }
+
+    // The Vulkan renderer also says what its swap is made of.
+    capture.start(start);
+    FramePacingTotals vulkan;
+    vulkan.submit_us = 700; // before the first picture counted
+    capture.presented(start, false, vulkan);
+    vulkan.swap_us += 2000;
+    vulkan.image_wait_us += 100;
+    vulkan.submit_us += 400;
+    vulkan.present_us += 1000;
+    vulkan.gpu_wait_us += 500;
+    vulkan.before_swap_us += 3000;
+    capture.presented(start + 20ms, false, vulkan);
+    capture.presented(start + 40ms, false, vulkan);
+    const auto parts = capture.finish();
+    MHF_CHECK(parts.has_value());
+    if (parts) {
+        const FramePacingReport report{"Vulkan", *parts};
+        MHF_CHECK(report.summary().ends_with("swap 1.0 ms. Of the swap: image wait 0.05, submit 0.20, present 0.50, "
+                                             "GPU wait 0.25 ms. Before it: 1.50 ms."));
+        std::ostringstream csv;
+        report.write_csv_row(csv, "latest", "0.21.0", "abc");
+        MHF_CHECK(csv.str().ends_with(",0,0,0.05,0.2,0.5,0.25,1.5\r\n"));
     }
 
     // Beyond 100 intervals, the 1% tail includes the next-slowest interval while the 0.1% tail still has one.
