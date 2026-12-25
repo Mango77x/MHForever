@@ -544,6 +544,13 @@ int main(int argc, char **argv) {
         privacy["shareFriendLocation"] = false;
         l.set_settings(privacy);
         CHECK(!Launcher(dir, dir).state()["settings"]["shareFriendLocation"].as_bool());
+        // Discord: the copy being played, unless the player turned it off. A launcher setting, the same for every copy.
+        CHECK(l.playing("ULES01213", 5) && l.playing("ULES01213", 5)->details == "MH: Freedom Unite" && l.playing("ULES01213", 5)->since == 5);
+        CHECK(!l.playing("no such disc", 5));
+        Json hidden;
+        hidden["discordPresence"] = false;
+        l.set_settings(hidden);
+        CHECK(!l.playing("ULES01213", 5) && !Launcher(dir, dir).playing("ULES01213", 5));
 
         // The online server: an address is kept, anything else is refused.
         CHECK(state["settings"]["adhocServer"].as_string().empty());

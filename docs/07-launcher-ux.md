@@ -194,6 +194,16 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   The migration is marked complete once, so later personal backups are not removed.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
   (tests use a `file://` or `http://127.0.0.1` one). Saves and settings live outside the program folder, so they are never touched.
+- **Show my game on Discord (2026-12-25, `discordPresence`, on by default)**: while a game runs, the player's Discord
+  profile says "Playing MHForever" with the game, its edition when it has a name of its own (FUComplete, Freedom DX, HD
+  Ver.), its picture and the time played (`launcher/native/discord_presence.cpp`). The launcher does it, not the games: it
+  stays open until the game ends, with a window or with `--play`, so one connection serves every console. It writes to the
+  Discord program on the same computer, through the named pipe `discord-ipc-0`..`9` (Windows) or the socket of that name
+  in `XDG_RUNTIME_DIR` or the temporary folder (Linux; also inside the folders of Discord's Flatpak and Snap). Nothing
+  goes anywhere else, and there is no token: the application id is public. Without Discord it tries again every 15
+  seconds. Discord removes the activity when the connection closes. The pictures (`logo`, `freedom`, `freedom_2`,
+  `freedom_unite`, `portable_3rd`, `dos`, `4_ultimate`) are uploaded to the application on Discord's developer site, and
+  a new game needs one there and a line in `discord_activity`. Android's Discord offers no such connection.
 - **Library scenery (2026-11-24)**: Home's hero and each Library card draw the game's own original, abstract scenery:
   Freedom a blue mountain valley, Freedom Unite a brighter green one, and any other game the same mountain range
   tinted from its own icon. No art from the series is shipped (§1), and copies of different games no longer share

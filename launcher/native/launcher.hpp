@@ -3,6 +3,7 @@
 // The launcher's state and actions, independent of the UI toolkit: the library of the player's copies, settings,
 // local identity, play statistics, and launching the game. Persisted in launcher.json in the per-user data folder.
 
+#include "discord_presence.hpp"
 #include "install/executable_preparation.hpp"
 #include "json.hpp"
 #include "steamgriddb.hpp"
@@ -187,6 +188,8 @@ public:
         std::string error;
     };
     LaunchPlan plan_launch(const std::string &game_id);
+    // What Discord shows while that copy is played, started `since` (seconds since 1970): nothing when the player turned it off.
+    std::optional<DiscordActivity> playing(const std::string &disc_id, std::int64_t since);
     // The game wiki (docs/17-wiki.md): the game program reads it from the player's copy (--extract-wiki) into
     // wiki_file(). `file` is where it goes; an error when the chosen copy of `game_id` has no wiki or cannot be read.
     struct WikiPlan {

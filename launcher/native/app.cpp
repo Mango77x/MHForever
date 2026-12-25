@@ -4,6 +4,7 @@
 
 #include "app.hpp"
 
+#include "discord_presence.hpp"
 #include "install/data_dir.hpp"
 #include "platform.hpp"
 #include "probe.hpp"
@@ -29,6 +30,7 @@
 
 namespace {
 
+using mhf::launcher::DiscordPresence;
 using mhf::launcher::Json;
 using mhf::launcher::Launcher;
 namespace platform = mhf::launcher::platform;
@@ -833,6 +835,9 @@ void on_play(const char *id, const Json &args) {
         phase("starting");
         const auto started = std::chrono::steady_clock::now();
         auto looked = started;
+        const std::int64_t since = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        DiscordPresence discord;
+        discord.show(g_app.launcher->playing(plan.disc_id, since));
         bool running = false;
         int code = 0;
         while (true) {
@@ -849,6 +854,7 @@ void on_play(const char *id, const Json &args) {
                     g_app.launcher->import_game_controls();
                     g_app.emit_state();
                 }
+                discord.show(g_app.launcher->playing(plan.disc_id, since)); // the switch in Settings acts at once
                 for (const auto &[action, key] : g_app.launcher->take_friend_actions()) { // Invite, Not now in the game's menu
                     Json e;
                     e["type"] = "gameFriend";
@@ -864,6 +870,7 @@ void on_play(const char *id, const Json &args) {
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
+        discord.show(std::nullopt);
         if (running) show_launcher(true);
         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
         if (code != 0 && seconds < 10) {

@@ -573,6 +573,10 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
             <button className="copy" onClick={onCopyCode} aria-label="Copy friend code"><CopyIcon /> Copy</button>
           </div>
         </div>
+        {!android && <div className="srow">
+          <div className="slabel"><b>Show my game on Discord</b><span>Your Discord profile shows which game you are playing and for how long.</span></div>
+          <Toggle on={s.discordPresence ?? true} onToggle={() => onChange({ discordPresence: !(s.discordPresence ?? true) })} label="Show my game on Discord" />
+        </div>}
       </Section>
       <Section id="app.achievements" title={<span className="ra-heading"><RaLogo size={17} />RetroAchievements</span>} summary={state.retroAchievements?.signedIn ? state.retroAchievements.displayName || state.retroAchievements.user : 'Not signed in'} headingRef={achievementsHeading} delay={0.19}>
         <RetroAchievementsSection state={state} />
