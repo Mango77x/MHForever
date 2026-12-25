@@ -35,7 +35,7 @@ public:
     Outcome step(host::SdlHost& host, const std::vector<host::KeyEvent>& keys, PlaySettings& settings);
 
 private:
-    [[nodiscard]] std::vector<Item> game_rows() const override;
+    [[nodiscard]] std::vector<Item> enhancements() const;
     [[nodiscard]] std::vector<overlay::MenuTab> sections() const override;
     void changed(int id, int value) override;
     [[nodiscard]] bool reserved_key(const std::string& name) const override;

@@ -42,7 +42,7 @@ const std::span<const unsigned char> kLauncherFonts[4] = {${_list}};
 }
 ")
 
-add_library(mhf_overlay STATIC overlay/painter.cpp overlay/menu.cpp overlay/controls_page.cpp overlay/icon.cpp
+add_library(mhf_overlay STATIC overlay/painter.cpp overlay/menu.cpp overlay/controls_page.cpp overlay/settings_page.cpp overlay/icon.cpp
             ${CMAKE_CURRENT_BINARY_DIR}/launcher_fonts.cpp)
 target_include_directories(mhf_overlay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mhf_overlay PRIVATE mhf_stb_truetype)
@@ -89,6 +89,13 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_menu PRIVATE mhf_overlay)
     mhf_target_warnings(test_menu)
     add_test(NAME overlay_menu COMMAND test_menu)
+
+    add_executable(test_settings_page tests/test_settings_page.cpp)
+    target_include_directories(test_settings_page PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_compile_definitions(test_settings_page PRIVATE MHF_FONT_DIR="${PROJECT_SOURCE_DIR}/third_party/fonts/liberation-sans")
+    target_link_libraries(test_settings_page PRIVATE mhf_overlay)
+    mhf_target_warnings(test_settings_page)
+    add_test(NAME settings_page COMMAND test_settings_page)
 
     add_executable(test_actions tests/test_actions.cpp)
     target_include_directories(test_actions PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)

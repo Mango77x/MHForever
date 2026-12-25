@@ -11,8 +11,8 @@ using Kind = overlay::MenuItem::Kind;
 
 enum Id { kScale = 100, kFps, kTextureFilter, kFullscreen, kWidescreen, kVolume, kOptions = 120 };
 
-// They are on the Controls page, as in the launcher.
-bool camera_option(const GameOption& o) { return o.setting.starts_with("analogCamera"); }
+// These are on the Controls page, as in the launcher.
+bool controls_option(const GameOption& o) { return o.setting.starts_with("analogCamera") || o.setting == "pspControls"; }
 
 } // namespace
 
@@ -62,10 +62,10 @@ overlay::MenuItem PlayMenu::option_row(std::size_t index) const {
     return row;
 }
 
-std::vector<overlay::MenuItem> PlayMenu::game_rows() const {
+std::vector<overlay::MenuItem> PlayMenu::enhancements() const {
     std::vector<Item> rows;
     for (std::size_t i = 0; i < settings_.options.size(); ++i) {
-        if (const GameOption& o = settings_.options[i]; !camera_option(o) && option_shown(o)) rows.push_back(option_row(i));
+        if (const GameOption& o = settings_.options[i]; !controls_option(o) && option_shown(o)) rows.push_back(option_row(i));
     }
     return rows;
 }
@@ -88,27 +88,32 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     volume.detail = "Music and sound effects together.";
 
     Item scale = item(Kind::Choice, kScale, "Internal resolution", settings_.scale - 1);
-    for (int n = 1; n <= kMaxScale; ++n) scale.options.push_back(std::to_string(n) + "x");
-    scale.detail = "Lower it if the game runs slowly.";
+    for (int n = 1; n <= kMaxScale; ++n) scale.options.push_back(std::to_string(n) + "\xC3\x97");
+    scale.detail = std::to_string(640 * settings_.scale) + " \xC3\x97 " + std::to_string(448 * settings_.scale) + (settings_.scale == 4 ? " (recommended)" : "");
     Item fps = item(Kind::Choice, kFps, "Frame rate", settings_.fps / kFpsStep - 1);
-    for (int n = kFpsStep; n <= kMaxFps; n += kFpsStep) fps.options.push_back(std::to_string(n) + " fps");
-    fps.detail = "Frames above 30 fps are interpolated.";
+    for (int n = kFpsStep; n <= kMaxFps; n += kFpsStep) fps.options.push_back(std::to_string(n));
+    fps.detail = settings_.fps == 30 ? std::string("Original frame rate.") : std::to_string(settings_.fps) + " fps with interpolated frames.";
     Item filter = item(Kind::Choice, kTextureFilter, "Texture filtering", settings_.texture_filter);
     filter.options = {"Auto", "Linear", "Nearest"};
-    filter.detail = "Controls how the game's textures are filtered.";
-    std::vector<Item> video{scale, fps, filter};
+    filter.detail = settings_.texture_filter == 1   ? "Applies bilinear filtering to 3D textures."
+                    : settings_.texture_filter == 2 ? "Sharp, pixelated textures without smoothing."
+                                                    : "Uses the game's own texture filtering.";
+    std::vector<Item> video{scale, fps}; // in the launcher's order (launcher/ui/src/SettingsPage.tsx)
 #if !defined(__ANDROID__) // always fullscreen there
     video.push_back(item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0));
-    video.back().detail = "F11 also switches it.";
+    video.back().detail = "Press F11 to switch while playing.";
 #endif
     if (widescreen_) {
         video.push_back(item(Kind::Toggle, kWidescreen, "Widescreen", settings_.widescreen ? 1 : 0));
-        video.back().detail = "Fills wide windows and screens with a wider view.";
+        video.back().detail = "The original game is 4:3. Turn it on for 16:9 or wider screens.";
     }
+    video.push_back(filter);
 
-    return {{"Audio", {volume}, "Changes apply immediately."},
-            {"Video", video, "Changes apply immediately."},
-            controls_section()};
+    std::vector<overlay::MenuTab> out{settings_section("Video", video)};
+    if (const std::vector<Item> rows = enhancements(); !rows.empty()) out.push_back(settings_section("Enhancements", rows));
+    out.push_back(controls_section());
+    out.push_back(settings_section("Audio", {volume}));
+    return out;
 }
 
 void PlayMenu::changed(int id, int value) {

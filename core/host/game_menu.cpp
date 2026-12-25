@@ -146,16 +146,24 @@ void GameMenu::rebuild() {
     overlay::MenuItem quit = item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
-    overlay::MenuTab game{"Game", {resume}, v.subtitle};
-    for (overlay::MenuItem& row : game_rows()) game.items.push_back(std::move(row));
+    resume.text = "Resume";
+    quit.text = "Quit";
+    std::vector<overlay::MenuItem> game{resume};
 #if defined(__ANDROID__)
-    game.items.push_back(item(Kind::Button, kTouchEdit, "Edit touch controls"));
-    game.items.back().detail = "Move, resize, lock and add on-screen buttons.";
+    game.push_back(item(Kind::Button, kTouchEdit, "Edit touch controls"));
+    game.back().detail = "Move, resize, lock and add on-screen buttons.";
+    game.back().text = "Edit";
 #endif
-    game.items.push_back(quit);
-    v.tabs = {std::move(game)};
+    game.push_back(quit);
+    v.tabs = {settings_section("Game", game)};
     for (overlay::MenuTab& tab : sections()) v.tabs.push_back(std::move(tab));
     menu_.set(std::move(v));
+}
+
+overlay::MenuTab GameMenu::settings_section(const char* name, const std::vector<Item>& rows) const {
+    overlay::MenuTab tab{name, {}, ""};
+    tab.page = overlay::settings_page(name, ActionMenu::short_name(game_), rows);
+    return tab;
 }
 
 overlay::MenuTab GameMenu::controls_section() const {

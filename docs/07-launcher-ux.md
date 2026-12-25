@@ -158,15 +158,15 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 - **HUD scale (2026-11-02)**: **Game settings → Video → HUD scale** (100% down to 50%, steps of 10; `hudSize` per copy,
   passed as `--hud-size`) shrinks the hunting HUD into its corners; the in-game menu's Video tab has the same choice for the
   session. Every PSP game has it (Portable 3rd since 2026-12-24). Only the quest HUD is sized: scaling the menus was tried and dropped (`05-runtime-hle.md`, HUD scale).
-- **Hunting horn songs (2026-11-02)**: **Game settings → Game → Show hunting horn songs** (off by default; `hornSongs` per
+- **Hunting horn songs (2026-11-02)**: **Game settings → Enhancements → Hunting → Show hunting horn songs** (off by default; `hornSongs` per
   copy, passed as `--horn-songs`) lists the songs the hunter's horn can play over the quest HUD (`06-mhfu-module.md` §9).
   Its position (`hornSongsPlace`, `--horn-songs-place`): next to the horn's note sheet (default), top middle, under the
-  name plates, bottom left, or `custom:X,Y`. The in-game menu's Game tab picks the position or drags the list anywhere;
-  the game writes the choice to the controls file and the launcher keeps it. The same Game section holds **Skip intro**
+  name plates, bottom left, or `custom:X,Y`. The in-game menu picks the position or drags the list anywhere;
+  the game writes the choice to the controls file and the launcher keeps it. The Enhancements section also holds **Skip intro**
   (`skipIntro`, `--skip-intro`, off by default: the boot goes from the memory stick check straight to the title screen,
   without the violence notice, the logos and the opening movie; issue #106), **Show true weapon
-  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Return from Quest** (`questReturn`, `--quest-return`, off by default), **Key quest labels** (`keyQuests`, `--key-quests`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their screen, drawn with the game's windows), **Smithy: weapon tree** (`weaponTree`: 0 off, the default, 1 the weapons the hunter has discovered, `--weapon-tree`, 2 all of them, `--weapon-tree-all`; Create Weapon opens a class tree, Improve Weapon opens the equipment box before showing the selected weapon's tree), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
-  off by default: the supply box takes the next button 2 frames after a take-out instead of 30), **Smithy: browse
+  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Return from Quest** (`questReturn`, `--quest-return`, off by default), **Key quest labels** (`keyQuests`, `--key-quests`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their screen, drawn with the game's windows), **Weapon tree** (`weaponTree`: 0 off, the default, 1 the weapons the hunter has discovered, `--weapon-tree`, 2 all of them, `--weapon-tree-all`; Create Weapon opens a class tree, Improve Weapon opens the equipment box before showing the selected weapon's tree), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
+  off by default: the supply box takes the next button 2 frames after a take-out instead of 30), **Browse
   with panels open** (`smithyBrowse`, `--smithy-browse`, off by default: the smithy's lists scroll with the materials
   or Info panel open), and under it, once that is on, **Smithy: improved layout** (`smithyLayout`, `--smithy-layout`,
   off by default: with Info open, Info on the left, the list with the materials on the right), and **Analog camera**
@@ -259,10 +259,13 @@ a swap takes on average, which grows when the GPU cannot keep up.
 in-between ones included, in the window's top right corner, worked out again every half second (`fps_counter.hpp`). The
 OpenGL renderer draws it with the picture; it is hidden while the in-game menu is open.
 
-- Sections: **Game** (back to the game, quit with a confirmation), **Audio** (music, sound effects), **Video** (internal
-  resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, texture filtering, anti-aliasing (SMAA), fps counter (Freedom Unite), texture pack, HUD scale), **Controls**, and **Online** when a server
-  is set. Since 2026-11-09 the Game section also changes, while playing, the enhancements whose hooks read a switch every
-  time (`Frontend::add_game_option`): true weapon values (not for FUComplete, which has its own), fast supply box, the
+- Sections: **Game** (back to the game, quit with a confirmation), then the launcher's game settings with the same names,
+  order, words and look (`core/overlay/settings_page.cpp`, 2026-12-25), without what only applies before the game starts:
+  **Video** (internal
+  resolution 1x to 10x, frame rate 30 to 180 fps, fullscreen, texture filtering, anti-aliasing (SMAA), fps counter (Freedom Unite), HUD scale), **Enhancements** in the launcher's parts (Hunting, Village and hall, Smithy,
+  Faster start), **Texture pack** when one is in use, **Controls**, **Audio** (music, sound effects), and **Online** when a server
+  is set. Enhancements changes, while playing, the ones whose hooks read a switch every
+  time (`Frontend::add_enhancement`): true weapon values (not for FUComplete, which has its own), fast supply box, the
   sharpness gauge, gathering assistance, hold to gather, the analog camera with its turn and tilt speeds and the mouse camera with its sensitivity, and the hunting horn songs on or off. The controls file
   carries them back to the launcher (`option.<setting>=`, `horn-songs=`, and `hud-size=` for the Video section's HUD
   scale), which keeps only those settings. The smithy options, the language and FUComplete's own options stay in the
@@ -304,7 +307,7 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
 
 ### Freedom Unite damage display
 
-The launcher and the in-game Game tab offer the same per-copy settings for Europe, North America, Japan and FUComplete. Turning on
+The launcher and the in-game menu offer the same per-copy settings for Europe, North America, Japan and FUComplete. Turning on
 **Damage numbers** reveals the other controls. The launcher reads changes on return from the game. It sends
 the saved preferences on the next launch, including the style and sliders when the master switch is off.
 

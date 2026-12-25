@@ -587,6 +587,15 @@ button { -webkit-tap-highlight-color: transparent; }
 .fold-summary { font-family: var(--body); font-size: 13px; font-weight: 500; color: var(--mute); text-align: right; }
 .section.fold h3 svg { flex: none; color: var(--mute); transition: transform 0.2s; }
 .section.fold.open h3 svg { transform: rotate(180deg); color: var(--accent); }
+.fold.sub { border-bottom: 1px solid var(--line); }
+.fold.sub:last-child { border-bottom: 0; }
+.fold.sub h4 { margin: 0; font-family: var(--display); font-size: 15.5px; }
+.fold.sub h4 button { display: flex; align-items: center; gap: 14px; width: calc(100% + 52px); margin: 0 -26px; padding: 15px 26px; border: 0; background: none; color: var(--ink-2); font: inherit; text-align: left; cursor: pointer; }
+.fold.sub h4 button:hover, .fold.sub.open h4 button { color: var(--ink); }
+.fold.sub h4 button:hover { background: rgba(255, 236, 210, 0.03); }
+.fold.sub h4 svg { flex: none; color: var(--mute); transition: transform 0.2s; }
+.fold.sub.open h4 svg { transform: rotate(180deg); color: var(--accent); }
+.fold.sub > div { margin: 0 0 14px; padding: 0 0 0 18px; border-left: 2px solid rgba(242, 165, 65, 0.35); }
 .settings { gap: 12px; }
 .settings .page-title { position: relative; margin-bottom: 10px; padding-right: 110px; }
 .open-all { position: absolute; right: 0; bottom: 0; height: 36px; border-radius: 12px; font-size: 13px; padding: 0 14px; }
@@ -654,4 +663,4 @@ button { -webkit-tap-highlight-color: transparent; }
   .open-all { position: static; margin-top: 10px; }
   .fold-summary { font-size: 12px; }
 }
-@media (prefers-reduced-motion: reduce) { .section.fold h3 svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .section.fold h3 svg, .fold.sub h4 svg { transition: none; } }

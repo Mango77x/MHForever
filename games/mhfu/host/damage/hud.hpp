@@ -64,15 +64,16 @@ public:
             true, tuning.style, 0, 1, 1, "damageNumbers", [this](int v) { adjust(&Tuning::style, v); },
             {{Tuning::classic_mode, "Classic"}, {Tuning::modern, "Modern"}}});
         const auto slider = [&](const char *key, const char *label, const char *detail,
-                                int Tuning::*member, int lo, int hi, int step) {
+                                int Tuning::*member, int lo, int hi, int step, const char *unit = "%") {
             rows.push_back({key, label, detail, true, tuning.*member, lo, hi, step, "damageNumbers",
                                       [this, member](int v) { adjust(member, v); }});
+            rows.back().unit = unit;
         };
-        slider("damageSize", "Number size (%)", "Scale both styles from 30% to 300%.",
+        slider("damageSize", "Number size", "Scale both styles.",
                &Tuning::size, Tuning::min_size, Tuning::max_size, Tuning::size_step);
-        slider("damageDuration", "Duration (ms)", "900 keeps each hit visible for 0.9 seconds.",
-               &Tuning::duration_ms, 400, 2000, 100);
-        slider("damageSpread", "Spread (%)", "Separate nearby hits. At 0 they can overlap.",
+        slider("damageDuration", "Duration", "How long each hit stays visible.",
+               &Tuning::duration_ms, 400, 2000, 100, " ms");
+        slider("damageSpread", "Spread", "Separate nearby hits. At 0 they can overlap.",
                &Tuning::spread, 0, 200, 10);
         return rows;
     }

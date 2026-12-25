@@ -288,6 +288,10 @@ void ActionMenu::add_buttons(Page &page, const Simple &simple) const {
         page.rows.push_back(std::move(row));
         return page.rows.back();
     };
+    // A PS2 game with the PSP's buttons as a choice.
+    if (const auto psp = std::ranges::find(simple.camera, "pspControls", &Camera::setting); psp != simple.camera.end()) {
+        setting("PSP controls", psp->item.detail, Control::Switch, psp->item.id).value = psp->item.value;
+    }
     if (kAndroid && !phone_pad_ && available()) {
         setting("The game's buttons", "Move, resize, separate and lock them with Edit touch controls, in this menu's Game section. The actions you put on the screen are moved there too.");
         return;

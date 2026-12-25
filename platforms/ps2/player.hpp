@@ -15,7 +15,7 @@ class PS2Runtime;
 
 namespace mhf::ps2 {
 
-// A setting of the game's own, in the Game section of the in-game menu and on the command line: "--<flag>" for a switch,
+// A setting of the game's own, in the in-game menu and on the command line: "--<flag>" for a switch,
 // "--<flag> <value>" for a slider. A change goes to the launcher as "option.<setting>=".
 struct GameOption {
     std::string setting; // the launcher's name for it: "analogCamera"

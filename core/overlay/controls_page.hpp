@@ -1,8 +1,9 @@
 #pragma once
 
-// The Controls section of the in-game menu: the launcher's Controls page (launcher/ui/src/ControlsPage.tsx), drawn with the
-// same measures, letters and colors as its style sheet. The program that owns the menu fills it in (host/action_menu.hpp);
-// what the player presses comes back as Menu::Event, with the ids given here.
+// A section of the in-game menu as the launcher shows it, drawn with the same measures, letters and colors as its style
+// sheet: its Controls page (launcher/ui/src/ControlsPage.tsx), filled in by host/action_menu.hpp, and the sections of its
+// game settings (launcher/ui/src/SettingsPage.tsx), which settings_page() of menu.hpp makes from a list of rows. What the
+// player presses comes back as Menu::Event, with the ids given here.
 
 #include <string>
 #include <vector>
@@ -34,13 +35,17 @@ struct ControlsPage {
         bool unset = false, asking = false;
     };
     struct Row {
-        enum class Kind { Heading, Action, Setting, Empty } kind = Kind::Setting;
+        // Fold: a title that folds the rows after it away, up to the next Fold or Heading (the menu keeps which are open);
+        // `detail` is what it says while it is closed.
+        enum class Kind { Heading, Action, Setting, Empty, Fold } kind = Kind::Setting;
         std::string label, detail;
         std::string link; // Action: after the detail
         int link_id = 0;
         std::vector<Cell> cells; // Action: by column
         enum class Control { None, Segments, Caps, Button, Switch, Slider } control = Control::None;
         int id = 0, value = 0, min = 0, max = 100, step = 5; // Setting: Segments, Switch and Slider are Changed
+        std::string unit = "%";                              // Slider: after the number
+        bool danger = false;                                 // Button: red
         std::vector<std::string> options;                    // Segments; a Button's label
         std::vector<Cap> caps;
         bool enabled = true;
@@ -55,7 +60,8 @@ struct ControlsPage {
         int changed = 0; // actions with bindings of their own
     };
 
-    std::string game; // under the title
+    std::string title = "Controls";
+    std::string game; // after the title
     int search_id = 0; // 0: no search field
     std::string search;
     bool typing = false;
@@ -79,7 +85,7 @@ struct ControlsPage {
     std::vector<Choice> links; // after the note
 
     // Which list this is: another one starts from its top.
-    [[nodiscard]] std::string list() const { return std::to_string(tab) + search; }
+    [[nodiscard]] std::string list() const { return title + std::to_string(tab) + search; }
 };
 
 // Places the page inside the menu's panel (logical units) and, with `draw`, draws it.

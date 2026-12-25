@@ -9,6 +9,7 @@
 #include "overlay/controls_page.hpp"
 #include "overlay/song_panel.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -39,6 +40,7 @@ struct MenuItem {
     std::string placeholder;
     int value = 0;
     int min = 0, max = 100, step = 5;
+    std::string unit = "%"; // Slider, on a settings page: after the number
     std::vector<std::string> options;
     std::vector<std::string> option_details; // Choice: a line under each option, which turns them into cards
     std::vector<std::string> actions;        // Banner, Text: small buttons on the right
@@ -52,6 +54,11 @@ struct MenuItem {
 };
 
 class MenuRenderer;
+
+// The rows as a section of the launcher's game settings, `title` over them and `game` after it: for MenuTab::page. A Heading
+// with an id is a title that folds its rows away, its detail being what it says while it is closed; a Button's `text` is
+// what its button says, its label being what it is about; an Info is a line of text.
+[[nodiscard]] std::shared_ptr<const ControlsPage> settings_page(std::string title, std::string game, const std::vector<MenuItem> &rows);
 
 struct MenuTab {
     std::string name;
@@ -71,6 +78,7 @@ struct MenuView {
     bool follow = true;   // keys moved the selection: the rows scroll to keep it in view (the wheel and the mouse do not)
     int next_row = 0;     // the row (its id) to select when the selected one has gone, 0 the first
     int page_id = 0, page_value = 0; // what a page's focus is on, or the pointer
+    std::vector<int> open;           // the ids of a page's folds that are open
     bool tabs_focused = false; // the focus is in the sidebar (Up/Down change the section)
     bool pointer = true;  // the mouse was used last: no focus ring, no key hints
     std::string title, subtitle;          // the sidebar's heading (the program, the game)
@@ -78,6 +86,7 @@ struct MenuView {
     std::string hint;     // input hint, shown at the bottom while keys or a controller are used
     std::uint64_t version = 0; // changes whenever anything above changes
 
+    [[nodiscard]] bool unfolded(int id) const { return std::find(open.begin(), open.end(), id) != open.end(); }
     [[nodiscard]] const ControlsPage *page() const {
         return tab >= 0 && tab < static_cast<int>(tabs.size()) ? tabs[static_cast<std::size_t>(tab)].page.get() : nullptr;
     }
@@ -110,6 +119,7 @@ struct MenuLayout {
         bool change = false; // it changes `id` to `value`; otherwise it activates it
         bool fixed = false;  // not in the part that scrolls
         std::string tip;
+        bool fold = false;   // it opens and closes a fold: the menu's own, no event
         bool slider = false; // along its width, from `min` to `max`; it is `at` now
         int at = 0, min = 0, max = 0, step = 1;
     };
@@ -188,6 +198,7 @@ private:
     void focus_tabs();
     Event press_page(Key key);
     Event slide(const MenuLayout::Spot &spot, int value);
+    void toggle_fold(int id);
     void focus_spot(const MenuLayout::Spot &spot);
     void enter_page(); // the focus goes to the first thing of its list, when it is on nothing
     void find_spot(); // the focus' spot has gone: the nearest one takes it

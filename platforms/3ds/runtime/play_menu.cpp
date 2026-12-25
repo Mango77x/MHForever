@@ -57,28 +57,27 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     corner.step = 10;
     corner.detail = "The small screen and the map and target panels during quests.";
     overlay::MenuItem integer = item(Kind::Toggle, kIntegerScale, "Integer scaling", settings_.integer_scale ? 1 : 0);
-    integer.detail = "Screens at whole multiples of the 3DS's size.";
+    integer.detail = "Shows the screens at whole multiples of the 3DS's size, so fullscreen is pixel for pixel.";
     overlay::MenuItem resolution = item(Kind::Choice, kResolution, "Internal resolution", std::clamp(settings_.render, 0, kMaxRender));
     resolution.options = {"Auto"};
-    for (int n = 1; n <= kMaxRender; ++n) resolution.options.push_back(std::to_string(n) + "x");
-    resolution.detail = "Auto matches the display. Lower it if the game runs slowly.";
+    for (int n = 1; n <= kMaxRender; ++n) resolution.options.push_back(std::to_string(n) + "\xC3\x97");
+    resolution.detail = resolution.value == 0 ? std::string("Matches your display. Lower it if the game runs slowly.")
+                                              : std::to_string(400 * resolution.value) + " \xC3\x97 " + std::to_string(240 * resolution.value) +
+                                                    " for the top screen. Lower is faster.";
     overlay::MenuItem filter = item(Kind::Choice, kScreenFilter, "Screen filter", settings_.sharp ? 1 : 0);
     filter.options = {"Smooth", "Sharp"};
-    filter.detail = "How the screens are fitted to the window.";
-    overlay::MenuTab video{"Video", {resolution, screens, corner}, "Changes apply immediately."};
+    filter.detail = settings_.sharp ? "Sharp pixels, without smoothing." : "Smooths the screens as they are fitted to the window.";
+    // In the launcher's order (launcher/ui/src/SettingsPage.tsx).
+    std::vector<overlay::MenuItem> video{resolution, screens, corner, integer, filter};
 #if !defined(__ANDROID__) // always fullscreen there
     overlay::MenuItem fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0);
-    fullscreen.detail = "F11 also switches it.";
-    video.items.push_back(std::move(fullscreen));
+    fullscreen.detail = "Press F11 to switch while playing.";
+    video.push_back(std::move(fullscreen));
 #endif
-    video.items.push_back(std::move(integer));
-    video.items.push_back(std::move(filter));
 
     overlay::MenuItem volume = item(Kind::Slider, kVolume, "Volume", settings_.volume);
     volume.detail = "Music and sound effects together.";
-    overlay::MenuTab audio{"Audio", {volume}, "Changes apply immediately."};
-    return {audio, video,
-            controls_section()};
+    return {settings_section("Video", video), controls_section(), settings_section("Audio", {volume})};
 }
 
 void PlayMenu::changed(int id, int value) {

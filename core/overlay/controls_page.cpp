@@ -94,10 +94,18 @@ struct Page {
             border(x - o - 2.0f, y - o - 2.0f, w + 2.0f * o + 4.0f, h + 2.0f * o + 4.0f, radius + o + 2.0f, kAccent, 1.0f, 2.0f);
         }
     }
-    void button(float x, float y, float w, float h, float radius, const std::string &label, float size, int id, bool on = false) {
+    // The launcher's chevron, 20 x 20: down while what it opens is closed, then up and amber.
+    void chevron(float x, float y, bool open) {
+        if (!draw) return;
+        const Color c = open ? kAccent : kDim;
+        const float side = y + (open ? 12.5f : 7.5f), tip = y + (open ? 7.5f : 12.5f);
+        d.stroke(left + (x + 5) * kUnit, top + side * kUnit, left + (x + 10) * kUnit, top + tip * kUnit, 1.7f * kUnit, c, 1.0f);
+        d.stroke(left + (x + 10) * kUnit, top + tip * kUnit, left + (x + 15) * kUnit, top + side * kUnit, 1.7f * kUnit, c, 1.0f);
+    }
+    void button(float x, float y, float w, float h, float radius, const std::string &label, float size, int id, bool on = false, Color ink = kText) {
         box(x, y, w, h, radius, on ? kAccent : kSand, on ? 0.12f : hover(id) ? 0.09f : 0.04f);
         border(x, y, w, h, radius, on ? kAccent : kSand, on ? 1.0f : hover(id) ? kLine2 : kLine);
-        middle(x, y, w, h, label, size, Face::semibold, on ? kAccent : kText);
+        middle(x, y, w, h, label, size, Face::semibold, on ? kAccent : ink);
         if (!on) spot(x, y, w, h, radius, id, 0, false);
     }
     void toggle(float x, float y, bool on, int id, bool enabled = true) {
@@ -106,16 +114,26 @@ struct Page {
         box(x + (on ? 28.0f : 4.0f), y + 4, 24, 24, 12, kText, a);
         if (enabled) spot(x, y, 56, 32, 16, id, on ? 0 : 1, true);
     }
-    void segments(float x, float y, float w, const std::vector<std::string> &options, int value, int id) {
+    // A size at which every option fits its share of `w`.
+    [[nodiscard]] float option_size(const std::vector<std::string> &options, float w) const {
+        const float each = (w - 10.0f) / static_cast<float>(std::max<std::size_t>(options.size(), 1)) - 10.0f;
+        float size = 14.0f;
+        for (const std::string &o : options) {
+            while (size > 10.0f && wide(o, size, Face::bold) > each) size -= 0.5f;
+        }
+        return size;
+    }
+    void segments(float x, float y, float w, const std::vector<std::string> &options, int value, int id, bool enabled = true) {
+        const float size = option_size(options, w), a = enabled ? 1.0f : 0.4f;
         box(x, y, w, 50, 14, kBlack, 0.35f);
         border(x, y, w, 50, 14, kSand, kLine);
         const float each = (w - 10.0f) / static_cast<float>(std::max<std::size_t>(options.size(), 1));
         for (std::size_t i = 0; i < options.size(); ++i) {
             const float at_x = x + 5.0f + each * static_cast<float>(i);
             const bool on = static_cast<int>(i) == value;
-            if (on) box(at_x, y + 5, each, 40, 10, kAccent, 1.0f);
-            middle(at_x, y + 5, each, 40, options[i], 14, Face::bold, on ? kInk : hover(id, static_cast<int>(i)) ? kInk2 : kDim);
-            spot(at_x, y + 5, each, 40, 10, id, static_cast<int>(i), true);
+            if (on) box(at_x, y + 5, each, 40, 10, kAccent, a);
+            middle(at_x, y + 5, each, 40, options[i], size, Face::bold, on ? kInk : hover(id, static_cast<int>(i)) ? kInk2 : kDim, a);
+            if (enabled) spot(at_x, y + 5, each, 40, 10, id, static_cast<int>(i), true);
         }
     }
 
@@ -239,11 +257,11 @@ struct Page {
         const float name_size = page.actions ? 14.0f : 16.0f, detail_size = page.actions ? 12.0f : 13.0f;
         const float room = w - 2.0f * side;
         const float a = row.enabled ? 1.0f : 0.5f;
-        float control_w = 0.0f, control_h = 0.0f;
+        float control_w = 0.0f, control_h = 0.0f, number_w = 56.0f;
         std::vector<float> cap_w;
         switch (row.control) {
         case Row::Control::Segments:
-            control_w = std::min(480.0f, room - 220.0f);
+            control_w = std::max(200.0f, std::min(480.0f, room - 220.0f));
             control_h = 50.0f;
             break;
         case Row::Control::Caps:
@@ -258,26 +276,30 @@ struct Page {
             control_h = 48.0f;
             break;
         case Row::Control::Switch: control_w = 56.0f, control_h = 32.0f; break;
-        case Row::Control::Slider: control_w = std::min(420.0f, room - 220.0f), control_h = 24.0f; break;
+        case Row::Control::Slider:
+            number_w = std::max({56.0f, wide(std::to_string(row.max) + row.unit, 14, Face::bold) + 14.0f});
+            control_w = std::max(160.0f, std::min(420.0f, room - 220.0f)), control_h = 24.0f;
+            break;
         case Row::Control::None: break;
         }
         const float name_w = room - (control_w > 0.0f ? control_w + 20.0f : 0.0f);
         const bool below = name_w < 120.0f; // caps too wide for one line go under their label
         const std::vector<std::string> detail = wrap(row.detail, detail_size, Face::regular, below ? room : name_w);
-        const float label_h = line_height(name_size) + (detail.empty() ? 0.0f : 4.0f + line_height(detail_size) * static_cast<float>(detail.size()));
+        const float name_h = row.label.empty() ? 0.0f : line_height(name_size) + (detail.empty() ? 0.0f : 4.0f);
+        const float label_h = name_h + line_height(detail_size) * static_cast<float>(detail.size());
         const float inner = below ? label_h + 10.0f + control_h : std::max(label_h, control_h);
         const float h = inner + pad * 2.0f + (last ? 0.0f : 1.0f);
         if (!show) return h;
         float ty = below ? y + pad : y + pad + (inner - label_h) * 0.5f;
         text(x + side, ty, row.label, name_size, Face::bold, kText, a);
-        ty += line_height(name_size) + 4.0f;
+        ty += name_h;
         for (const std::string &l : detail) {
             text(x + side, ty, l, detail_size, Face::regular, kDim, a);
             ty += line_height(detail_size);
         }
         const float cx = below ? x + side : x + side + room - control_w, cy = below ? y + pad + label_h + 10.0f : y + pad + (inner - control_h) * 0.5f;
         switch (row.control) {
-        case Row::Control::Segments: segments(cx, cy, control_w, row.options, row.value, row.id); break;
+        case Row::Control::Segments: segments(cx, cy, control_w, row.options, row.value, row.id, row.enabled); break;
         case Row::Control::Caps: {
             float at_x = cx;
             for (std::size_t i = 0; i < row.caps.size(); ++i) {
@@ -293,17 +315,23 @@ struct Page {
             break;
         }
         case Row::Control::Button:
-            if (!row.options.empty()) button(cx, cy, control_w, 48, 14, row.options.front(), 14, row.id);
+            if (row.options.empty()) break;
+            if (row.enabled) {
+                button(cx, cy, control_w, 48, 14, row.options.front(), 14, row.id, false, row.danger ? kDanger : kText);
+            } else {
+                border(cx, cy, control_w, 48, 14, kSand, kLine);
+                middle(cx, cy, control_w, 48, row.options.front(), 14, Face::semibold, kDim, a);
+            }
             break;
         case Row::Control::Switch: toggle(cx, cy, row.value != 0, row.id, row.enabled); break;
         case Row::Control::Slider: {
-            const float bar = control_w - 56.0f, t = std::clamp(static_cast<float>(row.value - row.min) / static_cast<float>(std::max(row.max - row.min, 1)), 0.0f, 1.0f);
+            const float bar = control_w - number_w, t = std::clamp(static_cast<float>(row.value - row.min) / static_cast<float>(std::max(row.max - row.min, 1)), 0.0f, 1.0f);
             box(cx, cy + 9, bar, 6, 3, kSand, 0.12f * a);
             const float thumb = cx + (bar - 22.0f) * t;
             box(cx, cy + 9, thumb - cx + 11.0f, 6, 3, kAccent, a);
             box(thumb, cy + 1, 22, 22, 11, kAccent, a);
             box(thumb + 4, cy + 5, 14, 14, 7, kText, a);
-            const std::string number = std::to_string(row.value) + "%";
+            const std::string number = std::to_string(row.value) + row.unit;
             text(cx + control_w - wide(number, 14, Face::bold), cy + (24.0f - line_height(14)) * 0.5f, number, 14, Face::bold, kText, a);
             if (row.enabled) {
                 spot(cx, cy, bar, 24, 12, row.id, 0, true);
@@ -319,6 +347,21 @@ struct Page {
         case Row::Control::None: break;
         }
         if (!last) line(x + side, y + h - 1.0f, room);
+        return h;
+    }
+    // A title that folds the rows after it: the launcher's .fold.sub.
+    float fold(const Row &row, float x, float y, float w, bool open, bool line_over, bool show) {
+        const float h = 30.0f + line_height(15);
+        if (!show) return h;
+        if (line_over) line(x + 26, y, w - 52);
+        const bool lit = hover(row.id);
+        if (lit) box(x + 8, y + 4, w - 16, h - 7, 12, kSand, 0.04f);
+        const Color c = lit || open ? kText : kInk2;
+        if (draw) d.text(left + (x + 26) * kUnit, top + (y + 15 + 15.5f * 1.0f) * kUnit, row.label, 15.5f * kUnit, c, 1.0f, Face::title);
+        if (!open) text(x + w - 26 - 20 - 14 - wide(row.detail, 13, Face::regular), y + (h - line_height(13)) * 0.5f, row.detail, 13, Face::regular, kDim);
+        chevron(x + w - 26 - 20, y + (h - 20) * 0.5f, open);
+        spot(x + 8, y + 4, w - 16, h - 7, 12, row.id, 0, false, {}, 5.0f);
+        out.spots.back().fold = true;
         return h;
     }
     static std::string caps(std::string s) {
@@ -377,14 +420,33 @@ struct Page {
             }
             y += 16.0f + line_height(12);
         }
-        bool heading = false;
+        bool heading = false, folded = false; // what is inside a fold is set in, with a line on its left
+        float inside = -1.0f;                 // where the open fold's rows start
+        const auto close = [&] {
+            if (inside >= 0.0f) {
+                if (show) box(x + 26, inside, 2, y - inside, 0, kAccent, 0.35f);
+                y += 14.0f;
+            }
+            inside = -1.0f;
+            folded = false;
+        };
         for (std::size_t i = 0; i < page.rows.size(); ++i) {
             const Row &row = page.rows[i];
+            if (row.kind == Row::Kind::Fold) {
+                close();
+                const bool open = v.unfolded(row.id);
+                y += fold(row, x, y, w, open, i > 0, show);
+                folded = !open;
+                if (open) inside = y;
+                continue;
+            }
+            if (row.kind == Row::Kind::Heading) close();
+            if (folded) continue;
             const float h = row.kind == Row::Kind::Heading ? 19.0f + line_height(12) : row.kind == Row::Kind::Empty ? 36.0f + line_height(16) : 0.0f;
             switch (row.kind) {
             case Row::Kind::Heading:
-                if (show && y > start) line(x, y, w);
-                if (show) text(x + 18, y + 14, row.label, 12, Face::bold, kAccent);
+                if (show && i > 0) line(x, y, w);
+                if (show) text(x + (page.actions ? 18.0f : 26.0f), y + 14, row.label, 12, Face::bold, kAccent);
                 y += h;
                 break;
             case Row::Kind::Empty:
@@ -392,10 +454,16 @@ struct Page {
                 y += h;
                 break;
             case Row::Kind::Action: y += action(row, x, y, w, heading, show); break;
-            case Row::Kind::Setting: y += setting(row, x, y, w, i + 1 == page.rows.size() || page.rows[i + 1].kind != Row::Kind::Setting, show); break;
+            case Row::Kind::Setting: {
+                const float in = inside >= 0.0f ? 20.0f : 0.0f;
+                y += setting(row, x + in, y, w - in, i + 1 == page.rows.size() || page.rows[i + 1].kind != Row::Kind::Setting, show);
+                break;
+            }
+            case Row::Kind::Fold: break;
             }
             heading = row.kind == Row::Kind::Heading;
         }
+        close();
         if (!page.actions) y += 14.0f;
         return y - start;
     }
@@ -433,8 +501,8 @@ void place_controls_page(Painter &painter, const MenuView &view, const ControlsP
     float y = 14.0f;
     if (draw) {
         // Sora's line is 1.26 of its size, its baseline at 0.97.
-        painter.text(x0 + kSide * kUnit, y0 + (y + 32.0f * 0.97f) * kUnit, "Controls", 32.0f * kUnit, kText, 1.0f, Face::title, -0.64f * kUnit);
-        const float title_w = painter.measure("Controls", 32.0f * kUnit, Face::title, -0.64f * kUnit) / kUnit;
+        painter.text(x0 + kSide * kUnit, y0 + (y + 32.0f * 0.97f) * kUnit, page.title, 32.0f * kUnit, kText, 1.0f, Face::title, -0.64f * kUnit);
+        const float title_w = painter.measure(page.title, 32.0f * kUnit, Face::title, -0.64f * kUnit) / kUnit;
         p.text(kSide + title_w + 14.0f, y + 32.0f * 0.97f - 15.0f * 1.066f, p.fit(page.game, 15, Face::regular, w - title_w - 80.0f), 15, Face::regular, kDim);
     }
     y += 52.0f;
