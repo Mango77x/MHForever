@@ -2028,22 +2028,21 @@ void PS2Memory::serviceIpuDma()
     uint32_t drainedTo = 0u;
     while ((qwc & 0xFFFFu) != 0u && m_ipu.outputBytes() >= 16u)
     {
-        alignas(16) uint8_t quadword[16];
-        m_ipu.takeOutput(quadword, sizeof(quadword));
         const uint32_t eeAddress = ps2DmacAddressToEe(madr);
         const bool scratch = isScratchpad(eeAddress);
         const uint32_t offset = translateAddress(eeAddress);
-        uint8_t *base = scratch ? m_scratchpad : m_rdram;
         const uint32_t limit = scratch ? PS2_SCRATCHPAD_SIZE : PS2_RAM_SIZE;
         if (offset + 16u > limit)
             break;
-        std::memcpy(base + offset, quadword, sizeof(quadword));
+        const uint32_t quadwords = std::min({qwc & 0xFFFFu, static_cast<uint32_t>(m_ipu.outputBytes() / 16u), (limit - offset) / 16u});
+        const uint32_t bytes = quadwords * 16u;
+        m_ipu.takeOutput((scratch ? m_scratchpad : m_rdram) + offset, bytes);
         if (!scratch)
-            markModified(offset, sizeof(quadword));
-        madr += 16u;
-        qwc = (qwc & 0xFFFF0000u) | ((qwc & 0xFFFFu) - 1u);
+            markModified(offset, bytes);
+        madr += bytes;
+        qwc -= quadwords;
         if (!scratch)
-            drainedTo = offset + 16u;
+            drainedTo = offset + bytes;
     }
     if (drainedTo != 0u)
         advanceDmaStallAddress(kStallSourceFromIpu, drainedTo);
