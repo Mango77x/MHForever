@@ -96,6 +96,11 @@ float dot(const Vec4& a, const Vec4& b, int count) {
     return sum;
 }
 
+// The whole part, and the lowest integer for what does not fit in one, as x86's conversion gives.
+std::int32_t whole(float v) {
+    return v >= -2147483648.0f && v < 2147483648.0f ? static_cast<std::int32_t>(v) : INT32_MIN;
+}
+
 bool compare(std::uint32_t mode, float a, float b) {
     switch (mode) {
     case 0: return a == b;
@@ -456,8 +461,8 @@ void run_vector(const Pica::ShaderUnit& unit, const std::array<Vec4, 16>& input,
                 case 0x0E: store(dest, mask, all(1.0f / a[0])); break;
                 case 0x0F: store(dest, mask, all(1.0f / std::sqrt(a[0]))); break;
                 case 0x12:
-                    if (mask & 8) address[0] = static_cast<std::int32_t>(a[0]);
-                    if (mask & 4) address[1] = static_cast<std::int32_t>(a[1]);
+                    if (mask & 8) address[0] = whole(a[0]);
+                    if (mask & 4) address[1] = whole(a[1]);
                     break;
                 case 0x2E: case 0x2F:
                     condition[0] = compare(word >> 24 & 7, a[0], b[0]);
@@ -1025,8 +1030,8 @@ void Pica::ShaderUnit::run_scalar(const std::array<Vec4, 16>& input, std::array<
             case 0x0E: store(dest, mask, all(1.0f / a[0])); break;
             case 0x0F: store(dest, mask, all(1.0f / std::sqrt(a[0]))); break;
             case 0x12: // mova
-                if (mask & 8) address[0] = static_cast<std::int32_t>(a[0]);
-                if (mask & 4) address[1] = static_cast<std::int32_t>(a[1]);
+                if (mask & 8) address[0] = whole(a[0]);
+                if (mask & 4) address[1] = whole(a[1]);
                 break;
             case 0x13: store(dest, mask, a); break;
             case 0x2E: case 0x2F: // cmp

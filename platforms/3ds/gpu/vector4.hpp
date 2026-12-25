@@ -58,7 +58,10 @@ inline __m128 _mm_cmpunord_ps(__m128 a, __m128 b) { return _mm_or_ps(_mm_cmpneq_
 inline __m128 _mm_max_ps(__m128 a, __m128 b) { const __m128 m = _mm_cmpgt_ps(a, b); return _mm_or_ps(_mm_and_ps(m, a), _mm_andnot_ps(m, b)); }
 inline __m128 _mm_min_ps(__m128 a, __m128 b) { const __m128 m = _mm_cmplt_ps(a, b); return _mm_or_ps(_mm_and_ps(m, a), _mm_andnot_ps(m, b)); }
 
-inline __m128i _mm_cvttps_epi32(__m128 v) { return __builtin_convertvector(v, __m128i); }
+inline __m128i _mm_cvttps_epi32(__m128 v) { // the lowest integer for what does not fit in one
+    const __m128i fits = reinterpret_cast<__m128i>(v >= -2147483648.0f) & reinterpret_cast<__m128i>(v < 2147483648.0f);
+    return __builtin_convertvector(reinterpret_cast<__m128>(reinterpret_cast<__m128i>(v) & fits), __m128i) | (~fits & _mm_set1_epi32(INT32_MIN));
+}
 
 inline int _mm_movemask_ps(__m128 v) {
     const __m128i bits = (_mm_castps_si128(v) >> 31) & __m128i{1, 2, 4, 8};

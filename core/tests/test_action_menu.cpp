@@ -204,7 +204,8 @@ int main() {
     shown.dump("copy");
     change(page->copy_id, 0);
     MHF_CHECK(menu.page(simple())->copies.empty());
-    if (const auto *undo = choice(menu.page(simple())->links, "Undo")) press(undo->id);
+    page = menu.page(simple());
+    if (const auto *undo = choice(page->links, "Undo")) press(undo->id);
     MHF_CHECK(host::format_action_map(menu.map()) == before);
 
     // Every tab has its rows, and none of them two spots with the same id and value. The keys reach all of it.
