@@ -427,6 +427,7 @@ void save_changes(const std::string& path, const PlaySettings& before, const Pla
         if (o.value == before.options[i].value) continue;
         out << "option." << o.setting << "=" << (o.slider ? std::to_string(o.value) : o.value != 0 ? "true" : "false") << "\n";
     }
+    if (menu.actions().changed()) out << "actions=" << host::format_action_map(menu.actions().map()) << "\n";
     if (menu.bindings_changed()) out << "keymap=" << host::format_keymap(menu.keys()) << "\npadmap=" << host::format_padmap(menu.pad()) << "\n";
     if (!out.str().empty()) std::ofstream(path_from(path), std::ios::binary | std::ios::trunc) << out.str();
 }
@@ -480,7 +481,7 @@ int run(Arguments& a, const Game& game) {
 
     auto runtime = std::make_unique<PS2Runtime>();
     host::ActionPlayer actions;
-    if (game.action_state && !a.actions.empty()) {
+    if (game.action_state) {
         actions.set(host, host::game_actions(game.actions), a.actions, [&game, &runtime] { return game.action_state(*runtime); });
     }
     if (!runtime->initialize()) return failed(game.name, "The console could not be started.", a.hidden);
@@ -514,6 +515,7 @@ int run(Arguments& a, const Game& game) {
 
     PlayMenu menu(fonts, game.name, game.widen != nullptr);
     menu.set_bindings(a.keys, a.pad);
+    if (game.action_state) menu.set_actions(game.actions, a.actions);
 
     std::uint64_t shot_frame = 0;
     std::string shot_file, shot_keys;
@@ -577,6 +579,7 @@ int run(Arguments& a, const Game& game) {
             if (settings.scale != before.scale) gpu->SetScale(settings.scale);
             if (settings.fps != before.fps) gpu->SetFrameRate(settings.fps);
             if (settings.texture_filter != before.texture_filter) gpu->SetTextureFilter(settings.texture_filter);
+            if (menu.take_action_change()) actions.bind(host, menu.actions().map());
             for (std::size_t i = 0; i < settings.options.size(); ++i) {
                 if (settings.options[i].value != before.options[i].value) settings.options[i].changed(settings.options[i].value);
             }
@@ -605,6 +608,7 @@ int run(Arguments& a, const Game& game) {
                 runtime->setPaused(true);
                 sound->set_paused(true);
                 settings.fullscreen = host.window_rect().fullscreen;
+                menu.look_at(actions.look());
                 menu.open(settings);
             }
         }

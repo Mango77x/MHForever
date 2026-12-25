@@ -290,6 +290,12 @@ final class LauncherBridge {
         }
     }
 
+    // The app's own files (assets), which the native side reads itself (android_bridge.cpp, copy_asset).
+    android.content.res.AssetManager assets() {
+        MainActivity a = activity;
+        return a != null ? a.getApplicationContext().getAssets() : null;
+    }
+
     private ContentResolver resolver() {
         MainActivity a = activity;
         return a != null ? a.getContentResolver() : null;

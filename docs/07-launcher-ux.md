@@ -43,7 +43,9 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   Dos has `mhdos-en`, for the English one.
   `plan_launch` picks the program by the disc of the chosen copy and names the one that is missing. With several copies in
   the library, the Library chooses which one Home, Game settings, Play and the save import work on (`mhf_selectGame`,
-  stored as `selectedDisc` in `launcher.json`); Remove deletes only that copy.
+  stored as `selectedDisc` in `launcher.json`); Remove takes only that copy out. A right click on a card
+  (its ⋯ button, a long press on a touch screen, or Y on a controller) has Game settings, Controls and Remove from library,
+  which asks first: the player's file, saves and settings stay, and only what the launcher made for that copy is deleted.
 - **Settings (2026-10-26)**: Home's **Game settings** are per copy (video, audio, controls, saves, the copy's files), titled with
   the game and its region tag, e.g. "Monster Hunter Freedom Unite (NA)": the Japanese release has other controls. A **Back**
   button above the title returns to Home with the same copy selected, as B or Escape do (issue #179).
@@ -174,7 +176,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   and `--analog-camera-tilt-speed` when not 100%) set how fast a full push goes, and **Mouse camera** (`mouseCamera`,
   `--mouse-camera`, off by default: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
   hidden while the game has the input; the in-game menu, a system dialog or another window lets it go) with **Mouse
-  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%)), **Sharpness gauge**
+  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras are in every PSP game, aiming with the mouse in Freedom Unite only), **Sharpness gauge**
   (`sharpnessGauge`, `--sharpness-gauge`), **Gathering assistance** (`gatheringAssistance`, `--gathering-indicators` and
   `--auto-gathering-tools`) and **Hold to gather** (`holdToGather`, `--hold-to-gather`), all three off by default and
   described in `06-mhfu-module.md` §9: the game's options live there, Video keeps the picture's.
@@ -232,7 +234,8 @@ pause either). The game runs on behind it, blurred and darkened, filling the win
 2026-10-29 the menu is made for the mouse first (the owner found the keyboard-first one hard to use): the sections sit in
 a sidebar on the left with "Back to the game" at its foot, the selected section's rows fill a panel on the right with a ×
 in its corner, and every option is on screen (chips for the resolution and the frame rate, switches, sliders with their
-value, cards for the Online section's public or private halls). It is not a second window and not
+value, cards for the Online section's public or private halls). Its colors and letters are the launcher's (Manrope and
+Sora, inside the program: `overlay/launcher_fonts.hpp`). It is not a second window and not
 the launcher: the launcher stays what it is, the screen where you add games, set them up and press Play. A first attempt
 that stretched the launcher's own window over the game was dropped on purpose: laying one window over another (focus,
 fullscreen, resizing, closing the game while it is up) is fragile on Windows and impossible on the Steam Deck's game
@@ -387,8 +390,14 @@ the saved preferences on the next launch, including the style and sliders when t
   - The "Keyboard and mouse" layout fills in every action's `preset` and turns the mouse camera on; "Original" empties them.
 - The sections of the settings fold under their titles, with a line that says what they hold; the ones left open stay open
   the next time (`launcher/ui/src/Section.tsx`).
-- In the game: the in-game menu has a **Controls** tab with the bindings of the Buttons tab. Pick a row, press the new key or button and it
-  applies at once; Esc or a click cancels, Backspace unbinds, F11 stays reserved. The host reports the next key or button by
+- In the game: the **Controls** section of every game's in-game menu is this same page, with its tabs, words, colors and
+  letters (`core/host/action_menu.*` says what is on it, as `ControlsPage.tsx` does; `core/overlay/controls_page.*` draws
+  it with the measures of the launcher's style sheet, 1280 pixels across). A change to one goes to the other. It opens on
+  what the hunter is doing, and Weapons on the weapon worn. The mouse works as in the launcher; with the keyboard or a
+  controller the arrows go to the nearest thing that way. The camera's options are in its Camera tab, not in Game. A
+  change works at once (`ActionPlayer::bind`) and reaches the launcher as `actions=` in the controls file below.
+- There too, a button of the Buttons tab waits for the new key or button and it
+  applies at once; Esc cancels, Backspace unbinds, F11 stays reserved. The host reports the next key or button by
   name while the menu waits for one (`SdlHost::set_capture`). The game writes every change, and the Audio tab's volumes, to
   the file the launcher gave it (`--controls-file`, `game_controls.txt` in the data folder) and the launcher folds it into
   `launcher.json` when it starts, before a launch and when the game ends, so a change made while playing is kept.

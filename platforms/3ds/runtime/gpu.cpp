@@ -5,6 +5,7 @@
 #include "process.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdarg>
 #include <cstdio>
 #include <vector>
@@ -170,12 +171,17 @@ void Process::vblank() {
 
 void Process::memory_fill(std::uint32_t start, std::uint32_t end, std::uint32_t value, std::uint32_t control) {
     const std::uint32_t width = (control & 0x300) == 0 ? 2 : (control & 0x300) == 0x100 ? 3 : 4;
-    std::vector<std::uint8_t> bytes(end - start);
+    // A stretch of whole values, written again and again: buffers are a megabyte, and most are cleared every frame.
+    std::array<std::uint8_t, 3072> bytes;
     for (std::size_t i = 0; i < bytes.size(); ++i) {
         bytes[i] = static_cast<std::uint8_t>(value >> (8 * (i % width)));
     }
-    memory_.write(start, bytes.data(), bytes.size());
-    pica_.invalidate(to_physical(start), end - start);
+    for (std::uint32_t at = start; at < end;) {
+        const std::uint32_t size = std::min<std::uint32_t>(end - at, static_cast<std::uint32_t>(bytes.size()));
+        memory_.write(at, bytes.data(), size);
+        at += size;
+    }
+    pica_.filled(to_physical(start), end - start, value, width);
 }
 
 void Process::display_transfer(std::uint32_t from, std::uint32_t to, std::uint32_t input_size,

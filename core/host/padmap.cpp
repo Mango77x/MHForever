@@ -11,12 +11,13 @@ std::string_view trim(std::string_view text) {
     return text;
 }
 
+// As the launcher writes them (launcher/ui/src/pad.ts): the PlayStation's name, then the Xbox's.
 constexpr std::pair<std::string_view, std::string_view> kSourceLabels[] = {
-    {"south", "A (Cross)"},       {"east", "B (Circle)"},      {"west", "X (Square)"},       {"north", "Y (Triangle)"},
-    {"left_shoulder", "LB (L1)"}, {"right_shoulder", "RB (R1)"}, {"left_trigger", "LT (L2)"}, {"right_trigger", "RT (R2)"},
-    {"back", "Back (Select)"},    {"start", "Start"},          {"guide", "Guide"},           {"left_stick", "L3"},
-    {"right_stick", "R3"},        {"dpad_up", "D-pad Up"},     {"dpad_down", "D-pad Down"},  {"dpad_left", "D-pad Left"},
-    {"dpad_right", "D-pad Right"},
+    {"south", "\xE2\x9C\x95 \xC2\xB7 A"},   {"east", "\xE2\x97\x8B \xC2\xB7 B"},    {"west", "\xE2\x96\xA1 \xC2\xB7 X"},     {"north", "\xE2\x96\xB3 \xC2\xB7 Y"},
+    {"left_shoulder", "L1 \xC2\xB7 LB"},   {"right_shoulder", "R1 \xC2\xB7 RB"},  {"left_trigger", "L2 \xC2\xB7 LT"},    {"right_trigger", "R2 \xC2\xB7 RT"},
+    {"back", "Select \xC2\xB7 Back"},      {"start", "Start"},                   {"guide", "Guide"},                   {"left_stick", "L3"},
+    {"right_stick", "R3"},                {"dpad_up", "D-pad \xE2\x86\x91"},     {"dpad_down", "D-pad \xE2\x86\x93"}, {"dpad_left", "D-pad \xE2\x86\x90"},
+    {"dpad_right", "D-pad \xE2\x86\x92"},
 };
 
 std::string PadBindings::*member_for(std::string_view action) {

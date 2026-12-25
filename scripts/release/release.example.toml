@@ -98,6 +98,11 @@ sdk = 'C:/Users/YOU/AppData/Local/Android/Sdk'
 keystore = 'C:/Users/YOU/Documents/MHForever-key/android.keystore'
 password_file = 'C:/Users/YOU/Documents/MHForever-key/password.txt'
 
+# The 3DS games' code for arm64, in the same WSL: a folder with <title id>.so and their updates' <update id>.so, anywhere
+# inside (docs/19-android.md, section 3), and this machine's mhf_code_patch for the updates. Empty for an app without them.
+code_3ds = '/home/YOU/3ds-code-arm64'
+patch_tool = '/home/YOU/mhf/build_eu/platforms/3ds/mhf_code_patch'
+
 # user_data/generated/<folder> -> the game's program, the name the launcher looks for (game_program_name, launcher.cpp).
 [android.games]
 'ULES01213' = 'mhfu'

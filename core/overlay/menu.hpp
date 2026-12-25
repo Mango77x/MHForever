@@ -6,6 +6,7 @@
 // Console- and game-independent: the program that owns the menu builds the sections and rows, reacts to what changed
 // and rebuilds them.
 
+#include "overlay/controls_page.hpp"
 #include "overlay/song_panel.hpp"
 
 #include <cstdint>
@@ -50,11 +51,14 @@ struct MenuItem {
     bool enabled = true; // disabled rows are shown dim and skipped
 };
 
+class MenuRenderer;
+
 struct MenuTab {
     std::string name;
     std::vector<MenuItem> items;
     std::string subtitle; // under the section's title
     std::string badge;    // a short tag next to its name in the sidebar ("Private")
+    std::shared_ptr<const ControlsPage> page = nullptr; // in place of the rows, the title and the subtitle
 };
 
 struct MenuView {
@@ -65,6 +69,8 @@ struct MenuView {
     int key = 0;          // the focused key of an open on-screen keyboard
     float scroll = 0;     // how far the section's rows are scrolled (logical units; the renderer keeps it in range)
     bool follow = true;   // keys moved the selection: the rows scroll to keep it in view (the wheel and the mouse do not)
+    int next_row = 0;     // the row (its id) to select when the selected one has gone, 0 the first
+    int page_id = 0, page_value = 0; // what a page's focus is on, or the pointer
     bool tabs_focused = false; // the focus is in the sidebar (Up/Down change the section)
     bool pointer = true;  // the mouse was used last: no focus ring, no key hints
     std::string title, subtitle;          // the sidebar's heading (the program, the game)
@@ -72,6 +78,9 @@ struct MenuView {
     std::string hint;     // input hint, shown at the bottom while keys or a controller are used
     std::uint64_t version = 0; // changes whenever anything above changes
 
+    [[nodiscard]] const ControlsPage *page() const {
+        return tab >= 0 && tab < static_cast<int>(tabs.size()) ? tabs[static_cast<std::size_t>(tab)].page.get() : nullptr;
+    }
     [[nodiscard]] const std::vector<MenuItem> &items() const {
         static const std::vector<MenuItem> none;
         return tab >= 0 && tab < static_cast<int>(tabs.size()) ? tabs[static_cast<std::size_t>(tab)].items : none;
@@ -95,10 +104,20 @@ struct MenuLayout {
     Rect resume, close;       // the sidebar's main button and the panel's ×
     Rect content;             // where the rows show; a row scrolled partly out of it is picked only inside it
     float scroll = 0, max_scroll = 0; // how far the rows are scrolled as drawn, and how far they can be
+    struct Spot { // what can be pressed on a page
+        Rect rect;
+        int id = 0, value = 0;
+        bool change = false; // it changes `id` to `value`; otherwise it activates it
+        bool fixed = false;  // not in the part that scrolls
+        std::string tip;
+        bool slider = false; // along its width, from `min` to `max`; it is `at` now
+        int at = 0, min = 0, max = 0, step = 1;
+    };
+    std::vector<Spot> spots;
 
     struct Hit {
-        enum class Kind { None, Tab, Row, Option, Action, Resume, Close, Key, Keypad } kind = Kind::None;
-        int index = 0;       // the tab, or the row (Key, Keypad: the keyboard's row)
+        enum class Kind { None, Tab, Row, Option, Action, Resume, Close, Key, Keypad, Spot } kind = Kind::None;
+        int index = 0;       // the tab, the spot, or the row (Key, Keypad: the keyboard's row)
         int sub = 0;         // Option, Action, Key: which one in the row
         bool on_bar = false; // a slider's track is under the pointer
         float along = 0;     // across the slider track (on_bar) or across the row: 0..1
@@ -141,11 +160,20 @@ public:
     bool drag_rows(float distance, const MenuLayout &layout);
     // Where the rows are as drawn (MenuLayout::scroll): kept, so that the mouse taking over from the keys moves nothing.
     void sync_scroll(float scroll) { view_.scroll = scroll; }
+    // A page's: the pointer is over a spot (or none, -1); it presses one; it goes on dragging the slider it pressed.
+    void hover_spot(int spot, const MenuLayout &layout);
+    Event click_spot(const MenuLayout::Hit &hit, const MenuLayout &layout);
+    Event drag_spot(float x, const MenuLayout &layout);
+    void let_go() { dragged_ = 0; }
+    [[nodiscard]] bool dragging() const { return dragged_ != 0; }
     void hover_key(int key);                  // the pointer is over a key of the on-screen keyboard
     Event click_key(int key);
 
     // The row of the shown section whose on-screen keyboard is open, -1 none. While one is, the keys move across it.
     [[nodiscard]] int keypad_row() const;
+
+    // Where a page's spots are, for the keys to move between them: needed by a menu that has a page.
+    void measure_with(const MenuRenderer *renderer) { renderer_ = renderer; }
 
     // A row the focus can rest on (not a heading, a note, a disabled row or a banner without actions).
     [[nodiscard]] static bool selectable(const MenuItem &item);
@@ -158,7 +186,15 @@ private:
     void move(int direction);
     void change_tab(int direction);
     void focus_tabs();
+    Event press_page(Key key);
+    Event slide(const MenuLayout::Spot &spot, int value);
+    void focus_spot(const MenuLayout::Spot &spot);
+    void enter_page(); // the focus goes to the first thing of its list, when it is on nothing
+    void find_spot(); // the focus' spot has gone: the nearest one takes it
 
+    const MenuRenderer *renderer_ = nullptr;
+    MenuLayout::Rect spot_at_; // where the focus was last
+    int dragged_ = 0;          // the slider the mouse holds
     MenuView view_;
     std::uint64_t version_ = 0;
 };

@@ -560,11 +560,17 @@ uint32_t Ps2Ipu::peekBits(uint32_t count)
     if (!ensureBits(count))
         throw NeedInput{};
     uint64_t window = 0;
-    const uint32_t firstByte = m_bitPos / 8u;
-    for (uint32_t i = 0; i < 5u; ++i)
+    const size_t firstByte = m_bitPos / 8u;
+    if (firstByte + 5u <= m_fifo.size())
     {
-        const size_t index = firstByte + i;
-        window = (window << 8u) | (index < m_fifo.size() ? m_fifo[index] : 0u);
+        const uint8_t *bytes = m_fifo.data() + firstByte;
+        window = (static_cast<uint64_t>(bytes[0]) << 32u) | (static_cast<uint64_t>(bytes[1]) << 24u) |
+                 (static_cast<uint64_t>(bytes[2]) << 16u) | (static_cast<uint64_t>(bytes[3]) << 8u) | bytes[4];
+    }
+    else
+    {
+        for (size_t i = firstByte; i < firstByte + 5u; ++i)
+            window = (window << 8u) | (i < m_fifo.size() ? m_fifo[i] : 0u);
     }
     const uint32_t shift = 40u - (m_bitPos % 8u) - count;
     return static_cast<uint32_t>((window >> shift) & ((1ull << count) - 1ull));

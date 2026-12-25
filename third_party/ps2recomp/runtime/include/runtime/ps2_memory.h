@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <atomic>
 #include <iostream>
+#include <algorithm>
 #include <mutex>
 
 #include "gs/ps2_gif_arbiter.h"
@@ -269,6 +270,49 @@ struct JumpTable
     std::vector<uint32_t> targets; // Jump targets
 };
 
+// The hardware registers written so far, by address. The first 64 KB, where nearly all are, sit in a plain table: the timers
+// and the DMA channels are looked at each time the game's code branches.
+class IoRegisters
+{
+public:
+    struct Entry
+    {
+        uint32_t second = 0;
+        bool there = false;
+    };
+
+    uint32_t &operator[](uint32_t address)
+    {
+        Entry &entry = isNear(address) ? m_near[(address - kFirst) >> 2u] : m_far[address];
+        entry.there = true;
+        return entry.second;
+    }
+    Entry *find(uint32_t address)
+    {
+        if (isNear(address))
+        {
+            Entry &entry = m_near[(address - kFirst) >> 2u];
+            return entry.there ? &entry : nullptr;
+        }
+        const auto it = m_far.find(address);
+        return it != m_far.end() ? &it->second : nullptr;
+    }
+    const Entry *find(uint32_t address) const { return const_cast<IoRegisters *>(this)->find(address); }
+    static constexpr std::nullptr_t end() { return nullptr; }
+    size_t count(uint32_t address) const { return find(address) != nullptr ? 1u : 0u; }
+    void clear()
+    {
+        std::fill(m_near.begin(), m_near.end(), Entry{});
+        m_far.clear();
+    }
+
+private:
+    static constexpr uint32_t kFirst = 0x10000000u, kBytes = 0x10000u;
+    static bool isNear(uint32_t address) { return address - kFirst < kBytes && (address & 3u) == 0u; }
+    std::vector<Entry> m_near = std::vector<Entry>(kBytes / 4u);
+    std::unordered_map<uint32_t, Entry> m_far;
+};
+
 class PS2Memory
 {
 public:
@@ -389,7 +433,7 @@ public:
     std::atomic<uint64_t> m_vu0CodeGeneration{0};
     std::atomic<uint64_t> m_vu1CodeGeneration{0};
     // I/O registers
-    std::unordered_map<uint32_t, uint32_t> m_ioRegisters;
+    IoRegisters m_ioRegisters;
 
     // Registers
     GSRegisters gs_regs;

@@ -79,6 +79,8 @@ public class GameActivity extends SDLActivity {
                 || (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
     }
 
+    private boolean endedEdit; // Back ended the editing of the touch controls and is still held
+
     // Back opens the game's menu (SDL_HINT_ANDROID_TRAP_BACK_BUTTON, core/host/sdl_host.cpp). Handhelds with a built-in
     // controller send it from the controller, which SDL would take as the controller's Back button: it goes on as the
     // key, whatever its source.
@@ -92,6 +94,15 @@ public class GameActivity extends SDLActivity {
                 touch.setPaddle(code == KeyEvent.KEYCODE_BUTTON_C ? TouchControls.LEFT_PADDLE : TouchControls.RIGHT_PADDLE,
                         event.getAction() == KeyEvent.ACTION_DOWN);
             }
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_DOWN && touch != null && touch.editing()) {
+            touch.endEdit();
+            endedEdit = true; // and its release is not the game's either
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_BACK && endedEdit) {
+            if (event.getAction() == KeyEvent.ACTION_UP) endedEdit = false;
             return true;
         }
         if (code == KeyEvent.KEYCODE_BACK && fromController(event)) {

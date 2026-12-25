@@ -20,7 +20,20 @@ mh_quest_menu       = 0x09FF53B0 # the quest's menu and supply box
 mh_village_control  = 0x0A25DD28 # u32 in lobby_task's data: the village's control state
 mh_player_weapon_type = 0x489 # offset in Player, not an address: the kind of weapon worn (u8)
 
+# The analog camera (found 2026-12-24 by reading the camera's d-pad code).
+mh_camera_presets      = 0x089F1C6C # the tilt presets Portable 3rd adds to Freedom Unite's table, 0x20 bytes each
+mh_camera_pad_register = 16 # not an address: the register with the camera's button copy at mh_camera_buttons_copied
+mh_camera_second_stick = 0x180 # offset in the camera, not an address: the HD Ver.'s right stick as buttons held, then pressed (u32 each)
+
 [patches]
 # As in the PSP release: a0 is the camera and f0 the aspect ratio about to be stored at camera + 8.
 mh_camera_aspect_made  = "executable 0x0882D5D4 call" # a camera is made
 mh_camera_aspect_reset = "executable 0x0882D704 call" # a camera is set up again, as when a zone loads
+# Call patches registered by --analog-camera (found 2026-12-24): the camera's d-pad code, as Freedom Unite's.
+mh_camera_takes_pad          = "executable 0x088E4A8C call" # the camera has taken all the buttons of the pad
+mh_camera_buttons_copied     = "executable 0x088E4A34 call" # the camera has its buttons, all of them or not
+mh_camera_low_views          = "executable 0x088E774C call" # the tilt level picks among the lower views
+mh_camera_tilt_preset_chosen = "executable 0x088E6168 call" # the tilt level has picked the preset the camera moves to
+mh_camera_turn_buttons_test  = "executable 0x088E77DC call" # the camera tests whether Left or Right is held (a1, a2)
+mh_camera_turn_amount_chosen = "executable 0x088E7830 call" # v1 holds this frame's turn amount, about to be added for Left
+mh_camera_turn_amount_right  = "executable 0x088E7840 call" # and here before it is subtracted for Right

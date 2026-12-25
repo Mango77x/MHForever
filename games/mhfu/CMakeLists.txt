@@ -125,7 +125,7 @@ if(MHF_MHFU_GENERATED)
     else()
         target_compile_options(mhfu_generated PRIVATE -w -O1)
     endif()
-    mhf_add_game_program(mhfu host/main.cpp host/action_state.cpp ../shared/hunter_state.cpp host/horn_songs.cpp host/gathering.cpp host/gathering_logic.cpp host/gathering_art.cpp
+    mhf_add_game_program(mhfu host/main.cpp host/action_state.cpp ../shared/hunter_state.cpp ../shared/analog_camera.cpp host/horn_songs.cpp host/gathering.cpp host/gathering_logic.cpp host/gathering_art.cpp
         host/gathering_game_art.cpp host/sharpness.cpp host/sharpness_logic.cpp host/loadouts.cpp host/loadout_logic.cpp
         host/weapon_tree.cpp host/weapon_tree_logic.cpp host/game_ui.cpp host/quest_return.cpp host/key_quests.cpp)
     # One program per region; the launcher picks it by the disc (launcher.cpp, game_program_name).

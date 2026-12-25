@@ -556,7 +556,7 @@ class GlBackend final : public gpu::Backend {
 public:
     GlBackend(SDL_Window *window, int scale, psprecomp::GuestMemory &memory, TextureFilter texture_filter,
               OverlayImage *overlay, int factor, LiveSettings *live)
-        : window_(window), scale_(std::max(1, scale)), memory_(memory), live_(live != nullptr ? live : &own_live_),
+        : window_(window), scale_(std::max(1, scale)), memory_(memory), live_(live != nullptr ? live : &own_live_), world_scale_(live_->world_scale),
           overlay_(overlay), factor_(std::clamp(factor, 1, 6)), interpolate_(factor > 1), picture_rate_(factor_) {
         if (live == nullptr) own_live_.texture_filter = texture_filter;
         open_texture_pack();
@@ -697,6 +697,7 @@ public:
         if (!interpolate_) return;
         draw_use_ = ++draw_uses_[draw.vertex_address];
         recording_.push_back(interpolation::summarize(draw));
+        if (world_scale_ != 1.0f) interpolation::rescale(recording_.back(), world_scale_);
         recording_viewports_.push_back(draw.viewport);
     }
 
@@ -719,7 +720,7 @@ public:
             // share a matrix.
             interpolation::DrawSummary &summary = recording_.back();
             for (const gpu::Vertex *v : {&a, &b, &c}) {
-                for (int k = 0; k < 3; ++k) summary.world_sum[static_cast<std::size_t>(k)] += v->world[k];
+                for (int k = 0; k < 3; ++k) summary.world_sum[static_cast<std::size_t>(k)] += v->world[k] * world_scale_;
             }
             summary.world_points += 3u;
         }
@@ -728,7 +729,7 @@ public:
             const gpu::Vertex &v = *in[i];
             const gpu::Vertex &col = flat ? c : v; // flat shading: the last vertex's colour
             RawVertex &r = t.v[i];
-            std::copy(v.world, v.world + 3, r.world);
+            for (int k = 0; k < 3; ++k) r.world[k] = v.world[k] * world_scale_;
             r.u = v.u;
             r.v = v.v;
             r.color[0] = to_byte(col.r); r.color[1] = to_byte(col.g); r.color[2] = to_byte(col.b); r.color[3] = to_byte(col.a);
@@ -1169,6 +1170,7 @@ private:
     float quest_tag_anchor(float x1, float x2, float y2);
     // Portable 3rd draws those names in the layer right before its HUD's: where the HUD was in the last flip.
     std::uint32_t third_hud_layer_ = 0xFFFFFFFFu, last_third_hud_layer_ = 0xFFFFFFFFu;
+    std::optional<std::array<float, 2>> hud_icon_; // the middle of Portable 3rd's icon over the hunter, this flip
     float picture_aspect_ = 480.0f / 272.0f;
     void update_stretch() {
         const float aspect = live_->wide_aspect.load(std::memory_order_relaxed);
@@ -1336,6 +1338,7 @@ private:
     std::unordered_map<std::uint32_t, std::uint32_t> draw_uses_; // drawing commands per vertex address since the flip
     // The second design of frame interpolation (frame_matching.hpp): the draws of the flip being drawn and of the one
     // before, and how they match (MHF_INTERP_V2_LOG=1 reports it).
+    float world_scale_ = 1.0f; // LiveSettings::world_scale: the draws and points kept for interpolation are in centimetres
     std::vector<interpolation::DrawSummary> recording_, summaries_before_;
     interpolation::Matcher matcher_;
     interpolation::CutThresholds cut_thresholds_ = [] {
@@ -5392,6 +5395,20 @@ template <typename Box> bool hud_name_plate(const Box &b) {
 template <typename Box> bool third_hud_clock(const Box &b) {
     return std::fabs(b.x1 - 2.0f) < 1.5f && std::fabs(b.y1 - 4.0f) < 1.5f && std::fabs(b.x2 - 69.0f) < 1.5f && std::fabs(b.y2 - 50.0f) < 1.5f;
 }
+// The icon over the hunter where there is something to gather, take or use (measured 2026-12-24): after the clock, in the
+// same layer, five pieces: the button's shadow and the button, the two halves of a 38x37 diamond, and the picture on it.
+// They follow the hunter, so they are no part of a corner; text is lower than any of them (14).
+template <typename Box> bool third_hud_icon(const Box &b, std::size_t vertices) {
+    const float w = b.x2 - b.x1, h = b.y2 - b.y1;
+    return vertices == 6 && w >= 15.5f && w <= 40.0f && h >= 15.5f && h <= 40.0f && b.x1 >= 104.0f && b.y1 >= 56.0f;
+}
+// The middle of that icon's diamond, from the first of its pieces: the button hangs from its lower right.
+template <typename Box> std::array<float, 2> third_hud_icon_middle(const Box &b) {
+    const float w = b.x2 - b.x1, h = b.y2 - b.y1;
+    if (h > 30.0f && w < 0.6f * h) return {b.x2, 0.5f * (b.y1 + b.y2)}; // the diamond's left half
+    if (w < 20.0f) return {b.x2 - 24.0f, b.y2 - 25.5f};                 // the button
+    return {0.5f * (b.x1 + b.x2), 0.5f * (b.y1 + b.y2)};
+}
 constexpr float kThirdHudTop = 100.0f; // its health bar, which reaches past the middle, is above this; the item panel's text below
 // There all the names may come in one draw, a letter of 8x14 every two triangles. Calls f(first vertex, count, left, right)
 // for each name; returns false, without a call, when the draw holds anything else.
@@ -5466,7 +5483,8 @@ void GlBackend::size_hud() {
         skip = "whole screen";
     }
     const char *what = "";
-    bool sized = false, text = false; // text: Portable 3rd's, a letter every two triangles
+    bool sized = false;
+    bool text = false, icon = false; // Portable 3rd's: a letter every two triangles, the icon over the hunter
     float ax = 0.0f, ay = 0.0f;
     if (skip == nullptr) {
         ++hud_drawn_;
@@ -5490,12 +5508,14 @@ void GlBackend::size_hud() {
             // sharpness, the minimap and the item panel, then the clock and what hangs from it, and last the text of
             // both sides, often in one draw.
             const bool before = third_hud_layer_ == kNoLayer, right = before && box.x2 > 240.0f;
+            icon = !before && setup_.texture != 0 && third_hud_icon(box, batch_.size());
+            if (icon && !hud_icon_) hud_icon_ = third_hud_icon_middle(box);
             if (right && hud_right_ != HudRight::items) hud_right_ = hud_item_panel_start(box) ? HudRight::items : HudRight::map;
-            text = !before && box.x2 > 240.0f && box.y2 > kThirdHudTop && batch_.size() % 6u == 0;
-            what = text ? "HUD text" : !right ? "health" : hud_right_ == HudRight::map ? "minimap" : "items";
+            text = !before && !icon && box.x2 > 240.0f && box.y2 > kThirdHudTop && batch_.size() % 6u == 0;
+            what = icon ? "over the hunter" : text ? "HUD text" : !right ? "health" : hud_right_ == HudRight::map ? "minimap" : "items";
             sized = true;
-            ax = right ? 480.0f : 0.0f;
-            ay = right && hud_right_ == HudRight::items ? 272.0f : 0.0f;
+            ax = icon ? (*hud_icon_)[0] : right ? 480.0f : 0.0f;
+            ay = icon ? (*hud_icon_)[1] : right && hud_right_ == HudRight::items ? 272.0f : 0.0f;
         } else if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_) {
             if (hud_name_plate(box)) name_plates_.push_back({box.x1, box.y1, box.x2, box.y2});
             // All of it but the names over the hunters, wherever it reaches: shrinking toward the top left corner keeps
@@ -5567,7 +5587,8 @@ void GlBackend::size_hud() {
     const bool names = what[0] == 'N'; // Portable 3rd's: one or more names in one draw
     if (skip == nullptr && (frame_has_3d_ || last_flip_had_3d_) && frame_stretch_ > 1.0f) {
         narrow = 1.0f / frame_stretch_;
-        if (what[0] == 'h') toward = 0.0f;                          // health: the clock's layer
+        if (icon) toward = ax;                                      // it stays over the hunter
+        else if (what[0] == 'h') toward = 0.0f;                     // health: the clock's layer
         else if (what[0] == 'm' || what[0] == 'i') toward = 480.0f; // minimap, items, items (cursor)
         else if (what[0] == 'n') toward = quest_tag_anchor(box.x1, box.x2, box.y2); // a name over a hunter
         else if (!names) toward = tag_anchor(box.x1, box.y1, box.x2, box.y2); // a name tag: its figure; else the middle
@@ -5651,6 +5672,7 @@ void GlBackend::finish_hud_flip() {
     name_plates_.clear();
     last_third_hud_layer_ = third_hud_layer_;
     third_hud_layer_ = kNoLayer;
+    hud_icon_.reset();
 }
 
 void GlBackend::submit() {
@@ -7706,6 +7728,7 @@ void GlBackend::dump_window(int w, int h) {
         return v != nullptr ? std::strtoul(v, nullptr, 10) : 0ul;
     }();
     if (folder == nullptr || w <= 0 || h <= 0 || shown_ < from || shown_ % every != 0) return;
+    if (std::error_code ec; !std::filesystem::is_directory(folder, ec)) return; // made and removed to say when
     gl_.PixelStorei(GL_PACK_ALIGNMENT, 1);
 #if defined(MHF_GLES)
     // Read as RGBA, the one format OpenGL ES must give back, and written without the alpha.

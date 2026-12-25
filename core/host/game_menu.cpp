@@ -102,14 +102,14 @@ overlay::MenuItem GameMenu::item(Kind kind, int id, std::string label, int value
     return i;
 }
 
-overlay::MenuItem GameMenu::info(const std::string& label, const std::string& detail) { return item(Kind::Info, 0, label + ": " + detail); }
-
 GameMenu::GameMenu(std::filesystem::path font_directory, std::string game) : font_directory_(std::move(font_directory)), game_(std::move(game)) {}
 
 GameMenu::~GameMenu() = default;
 
 void GameMenu::show() {
     if (!renderer_) renderer_ = std::make_unique<overlay::MenuRenderer>(font_directory_);
+    menu_.measure_with(renderer_.get());
+    menu_.let_go();
     open_ = true;
     confirming_quit_ = false;
     dragging_ = -1;
@@ -129,8 +129,10 @@ void GameMenu::show() {
 void GameMenu::rebuild() {
     overlay::MenuView v;
     v.title = "MHForever";
-    v.subtitle = game_;
-    if (capture_id_ != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
+    v.subtitle = ActionMenu::short_name(game_);
+    if (actions_.capturing()) v.hint = "Press the keys or buttons, together if you like  |  Esc cancels";
+    else if (actions_.typing()) v.hint = "Type a part of its name  |  Enter goes back to the list  |  Esc clears it";
+    else if (capture_id_ != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
     else v.hint = pad_used_ ? "A choose  |  B back  |  LB RB sections" : "Arrows move  |  Enter choose  |  Q E sections  |  Esc back to the game";
     if (confirming_quit_) {
         overlay::MenuItem yes = item(Kind::Button, kQuitYes, "Quit without saving");
@@ -144,7 +146,7 @@ void GameMenu::rebuild() {
     overlay::MenuItem quit = item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
-    overlay::MenuTab game{"Game", {resume}, game_};
+    overlay::MenuTab game{"Game", {resume}, v.subtitle};
     for (overlay::MenuItem& row : game_rows()) game.items.push_back(std::move(row));
 #if defined(__ANDROID__)
     game.items.push_back(item(Kind::Button, kTouchEdit, "Edit touch controls"));
@@ -156,38 +158,31 @@ void GameMenu::rebuild() {
     menu_.set(std::move(v));
 }
 
-overlay::MenuTab GameMenu::controls_section(std::span<const std::string_view, 16> labels, const std::string& stick_label, const std::string& stick_detail,
-                                            std::vector<overlay::MenuItem> also) const {
-    // Select one, then press the new key or button.
-    overlay::MenuTab controls{"Controls", {item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
-    for (std::size_t i = 0; i < kKeyActions.size(); ++i) {
-        const int id = kKeyBase + static_cast<int>(i);
-        overlay::MenuItem row = item(Kind::Binding, id, std::string(labels[i]), capture_id_ == id ? 1 : 0);
-        row.text = key_label(*key_binding(keys_, kKeyActions[i]));
-        controls.items.push_back(row);
-    }
-    controls.items.push_back(item(Kind::Button, kRestoreKeys, "Restore keyboard defaults"));
-    controls.items.push_back(item(Kind::Heading, 0, "Controller"));
-    for (std::size_t i = 0; i < kPadButtons; ++i) {
-        const int id = kPadBase + static_cast<int>(i);
-        overlay::MenuItem row = item(Kind::Binding, id, std::string(labels[i]), capture_id_ == id ? 1 : 0);
-        row.text = pad_label(*pad_binding(pad_bindings_, kPadActions[i]));
-        controls.items.push_back(row);
-    }
-    overlay::MenuItem stick = item(Kind::Choice, kPadStick, stick_label);
-    stick.options = {"Left stick", "Right stick", "None"};
-    for (std::size_t i = 0; i < std::size(kStickChoices); ++i) {
-        if (pad_bindings_.stick == kStickChoices[i]) stick.value = static_cast<int>(i);
-    }
-    stick.detail = stick_detail;
-    controls.items.push_back(stick);
-    controls.items.push_back(item(Kind::Button, kRestorePad, "Restore controller defaults"));
-    controls.items.push_back(item(Kind::Heading, 0, "Also"));
-    for (overlay::MenuItem& row : also) controls.items.push_back(std::move(row));
+overlay::MenuTab GameMenu::controls_section() const {
+    ActionMenu::Simple simple;
+    simple.game = game_;
+    simple.keys = &keys_;
+    simple.pad = &pad_bindings_;
+    simple.key_base = kKeyBase;
+    simple.pad_base = kPadBase;
+    simple.restore_keys = kRestoreKeys;
+    simple.restore_pad = kRestorePad;
+    simple.stick = kPadStick;
+    simple.asking = capture_id_;
+    simple.pad_connected = pad_connected_;
+    simple.camera = camera();
+    overlay::MenuTab controls{"Controls", {}, ""};
+    controls.page = actions_.page(simple);
     return controls;
 }
 
 void GameMenu::handle(const overlay::Menu::Event& e, Outcome& outcome) {
+    if (ActionMenu::owns(e.id) && (e.kind == overlay::Menu::Event::Kind::Activated || e.kind == overlay::Menu::Event::Kind::Changed)) {
+        actions_.handle(e, camera());
+        if (const auto chosen = actions_.take_camera()) set_camera(*chosen);
+        rebuild();
+        return;
+    }
     switch (e.kind) {
     case overlay::Menu::Event::Kind::Back:
         if (confirming_quit_) {
@@ -266,11 +261,15 @@ void GameMenu::handle_capture(SdlHost& host) {
             end_capture(host);
             return;
         }
-        if (c.pad != pad_row) continue;
+        const bool clear = !c.pad && (c.name == "Backspace" || c.name == "Delete");
+        if (pad_row && !c.pad && c.name.starts_with("Mouse")) { // a click elsewhere gives up
+            end_capture(host);
+            return;
+        }
+        if (c.pad != pad_row && !clear) continue;
         if (!c.pad && reserved_key(c.name)) continue;
         if (c.pad && c.name == "guide") continue; // it opens this menu
-        std::string value = c.name;
-        if (!c.pad && (c.name == "Backspace" || c.name == "Delete")) value.clear();
+        const std::string value = clear ? std::string() : c.name;
         if (pad_row) {
             assign_binding(pad_bindings_, [](PadBindings& b, std::string_view a) { return pad_binding(b, a); }, kPadActions[index], value, true);
         } else {
@@ -291,6 +290,13 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
         (void)host.take_captured();
         host.set_capture(true);
     }
+    if (actions_.capturing()) {
+        if (actions_.capture(host)) {
+            if (actions_.capturing()) rebuild(); // it says something, and goes on
+            else end_capture(host);
+        }
+        return outcome;
+    }
     if (capture_id_ != 0) { // nothing else acts until a key or a button comes, or a click elsewhere gives up
         handle_capture(host);
         for (const MouseEvent& m : host.take_mouse_events()) {
@@ -301,8 +307,13 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
     const PadBindings pad_before = pad_bindings_;
     const KeyBindings keys_before = keys_;
     std::vector<Key> keys;
+    bool typed = false;
     for (const KeyEvent& k : key_events) {
         using K = KeyEvent::Kind;
+        if (actions_.typing()) { // the search on the Controls page
+            typed = actions_.type(k) || typed;
+            continue;
+        }
         switch (k.kind) {
         case K::Up: keys.push_back(Key::Up); break;
         case K::Down: keys.push_back(Key::Down); break;
@@ -315,6 +326,11 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
         case K::NextTab: keys.push_back(Key::NextTab); break;
         case K::Text: break;
         }
+    }
+    if (typed) rebuild();
+    if (const bool connected = SdlHost::controller_connected(); connected != pad_connected_) {
+        pad_connected_ = connected;
+        rebuild();
     }
     const std::size_t from_keyboard = keys.size();
 
@@ -367,11 +383,19 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
             const float x = (m.x - place_[0]) / std::max(place_[2] - place_[0], 1e-6f) * 480.0f;
             const float y = (m.y - place_[1]) / std::max(place_[3] - place_[1], 1e-6f) * 272.0f;
             using Hit = overlay::MenuLayout::Hit;
+            if (menu_.view().page() != nullptr && menu_.view().version != layout_version_) { // it moves as it is used
+                layout_ = renderer_->layout(menu_.view());
+                layout_version_ = menu_.view().version;
+            }
             const Hit hit = layout_.hit(x, y);
             if (m.kind == MouseEvent::Kind::Move) {
                 menu_.set_pointer(true);
                 pointer_row_ = hit.kind == Hit::Kind::Row || hit.kind == Hit::Kind::Option ? hit.index : -1;
-                if (dragging_ >= 0 && dragging_ < static_cast<int>(layout_.bars.size())) {
+                if (menu_.dragging()) {
+                    handle(menu_.drag_spot(x, layout_), outcome);
+                } else if (menu_.view().page() != nullptr) {
+                    menu_.hover_spot(hit.kind == Hit::Kind::Spot ? hit.index : -1, layout_);
+                } else if (dragging_ >= 0 && dragging_ < static_cast<int>(layout_.bars.size())) {
                     const auto& bar = layout_.bars[static_cast<std::size_t>(dragging_)];
                     if (bar.w > 0) handle(menu_.drag_slider(dragging_, (x - bar.x) / bar.w), outcome);
                 } else if (hit.kind == Hit::Kind::Row || hit.kind == Hit::Kind::Option) {
@@ -389,6 +413,7 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
                         outcome = Outcome::Closed;
                     }
                     break;
+                case Hit::Kind::Spot: handle(menu_.click_spot(hit, layout_), outcome); break;
                 case Hit::Kind::Tab: menu_.click_tab(hit.index); break;
                 case Hit::Kind::Option: handle(menu_.click_option(hit.index, hit.sub), outcome); break;
                 case Hit::Kind::Row:
@@ -399,6 +424,7 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
                 }
             } else if (m.kind == MouseEvent::Kind::Up) {
                 dragging_ = -1;
+                menu_.let_go();
             } else if (m.kind == MouseEvent::Kind::Wheel) {
                 handle(menu_.scroll(m.wheel, pointer_row_, layout_), outcome);
                 layout_ = renderer_->layout(menu_.view()); // the next notch scrolls from here
@@ -411,6 +437,7 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
     if (!(pad_bindings_ == pad_before)) host.set_padmap(pad_bindings_); // the stick's choice, or the defaults restored
     if (!(keys_ == keys_before)) host.set_keymap(keys_);
     if (outcome != Outcome::Open) open_ = false;
+    host.set_text_input(open_ && actions_.typing());
     return outcome;
 }
 

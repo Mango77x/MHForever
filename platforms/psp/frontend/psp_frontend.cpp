@@ -5,7 +5,9 @@
 #include "frame_pacing_report.hpp"
 #include "gl_backend.hpp"
 #include "host/action_player.hpp"
+#include "host/action_menu.hpp"
 #include "host/actions.hpp"
+#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
@@ -240,6 +242,7 @@ struct Frontend::Impl {
     std::vector<Frontend::GameOption> game_options; // add_game_option: the Game tab's options of the game
     std::function<bool()> mouse_look;               // set_mouse_look
     host::ActionPlayer actions;                     // set_actions
+    host::ActionMenu action_menu;                   // and their rows in the Controls tab
     bool hud_size_changed{}; // the Video tab changed the HUD's size: the controls file keeps it
     bool widescreen_known{}; // widescreen came from the launcher or the Video tab changed it: the controls file keeps it
     bool smaa_known{}; // SMAA came from the launcher or the Video tab changed it: the controls file keeps it
@@ -559,6 +562,10 @@ void Frontend::set_texture_pack(const std::string &folder, const std::string &ga
     impl_->live.texture_pack_anisotropy = std::clamp(anisotropy, 1, 16);
 }
 
+void Frontend::set_world_scale(float centimetres) {
+    impl_->live.world_scale = centimetres;
+}
+
 void Frontend::set_shadow_textures(std::vector<std::uint64_t> air, std::vector<std::uint64_t> solid, std::vector<std::uint64_t> cave) {
     impl_->live.shadow_air_textures = std::move(air);
     impl_->live.shadow_solid_textures = std::move(solid);
@@ -619,9 +626,10 @@ void Frontend::offer_hall_chat(bool on) {
 
 void Frontend::set_mouse_look(std::function<bool()> wanted) { impl_->mouse_look = std::move(wanted); }
 
-void Frontend::set_actions(std::span<const host::ActionInfo> actions, const std::vector<host::ActionBindings> &bindings,
+void Frontend::set_actions(std::string_view game, const std::vector<host::ActionBindings> &bindings,
                            std::function<host::ActionState()> state) {
-    impl_->actions.set(impl_->host, actions, bindings, std::move(state));
+    impl_->actions.set(impl_->host, host::game_actions(game), bindings, std::move(state));
+    impl_->action_menu.set(game, bindings);
 }
 
 bool Frontend::game_input_blocked() const {
@@ -1176,9 +1184,6 @@ void friend_action(const std::filesystem::path &file, const char *action, const 
 // The Controls tab: one Binding row per key action (ids from kKeyBase, in the order of host::kKeyActions) and per pad button
 // (from kPadBase, in the order of host::kPadActions).
 constexpr int kKeyBase = 1000, kPadBase = 2000;
-constexpr std::string_view kActionLabels[] = {"Cross", "Circle", "Square", "Triangle", "L", "R", "Start", "Select",
-                                              "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right",
-                                              "Stick Up", "Stick Down", "Stick Left", "Stick Right"};
 constexpr std::size_t kPadButtons = 12; // the pad actions before the stick
 constexpr std::string_view kStickChoices[] = {"left", "right", ""};
 
@@ -1204,8 +1209,10 @@ overlay::MenuItem menu_item(overlay::MenuItem::Kind kind, int id, std::string la
 void menu_heading(overlay::MenuView &v, const Frontend::Impl &impl) {
     v.title = "MHForever";
     const std::size_t dash = impl.title.find(" - ");
-    v.subtitle = dash == std::string::npos ? std::string() : impl.title.substr(dash + 3);
-    if (impl.capture_id != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
+    v.subtitle = dash == std::string::npos ? std::string() : host::ActionMenu::short_name(impl.title.substr(dash + 3));
+    if (impl.action_menu.capturing()) v.hint = "Press the keys or buttons, together if you like  |  Esc cancels";
+    else if (impl.capture_id != 0) v.hint = "Press the new key or button  |  Backspace removes it  |  Esc cancels";
+    else if (impl.action_menu.typing()) v.hint = "Type a part of its name  |  Enter goes back to the list  |  Esc clears it";
     else if (impl.code_keyboard) v.hint = "A types  |  B closes the keyboard  |  Join when the code is complete";
     else if (impl.code_typing) v.hint = "Type the code  |  Enter joins  |  Esc stops typing";
     else if (impl.menu_pad_used) v.hint = "A choose  |  B back  |  LB RB sections";
@@ -1356,6 +1363,51 @@ overlay::MenuTab menu_online(const Frontend::Impl &impl) {
     return tab;
 }
 
+// Whether a game option's row shows: while its switch is on, and that switch's own (the mouse's sensitivity needs the mouse
+// camera, which needs the analog camera).
+bool option_shown(const Frontend::Impl &impl, const Frontend::GameOption &option) {
+    for (std::string above = option.shown_with; !above.empty();) {
+        const auto with = std::ranges::find(impl.game_options, above, &Frontend::GameOption::setting);
+        if (with == impl.game_options.end()) return true;
+        if (with->value == 0) return false;
+        above = with->shown_with;
+    }
+    return true;
+}
+
+overlay::MenuItem option_row(const Frontend::Impl &impl, std::size_t index) {
+    using Kind = overlay::MenuItem::Kind;
+    const Frontend::GameOption &o = impl.game_options[index];
+    overlay::MenuItem row = menu_item(!o.choices.empty() ? Kind::Choice : o.slider ? Kind::Slider : Kind::Toggle, kGameOptionBase + static_cast<int>(index), o.label, o.value);
+    row.detail = o.detail;
+    if (o.opengl_only && impl.gpu_state == 1 && impl.vulkan) {
+        row.enabled = false;
+        row.detail = kNotYetWithVulkan;
+    }
+    if (!o.choices.empty()) {
+        row.value = o.choice_index();
+        for (const auto &choice : o.choices) row.options.push_back(choice.label);
+    } else if (o.slider) {
+        row.min = o.min;
+        row.max = o.max;
+        row.step = o.step;
+    }
+    return row;
+}
+
+// The camera's options are on the Controls page, as in the launcher.
+constexpr std::string_view kCameraOptions[] = {"analogCamera", "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCamera", "mouseCameraSpeed"};
+bool camera_option(const Frontend::GameOption &option) { return std::ranges::find(kCameraOptions, option.setting) != std::end(kCameraOptions); }
+
+std::vector<host::ActionMenu::Camera> camera_options(const Frontend::Impl &impl) {
+    std::vector<host::ActionMenu::Camera> out;
+    for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
+        const Frontend::GameOption &o = impl.game_options[i];
+        if (camera_option(o) && option_shown(impl, o)) out.push_back({o.setting, option_row(impl, i)});
+    }
+    return out;
+}
+
 overlay::MenuView menu_main(const Frontend::Impl &impl) {
     using Kind = overlay::MenuItem::Kind;
     overlay::MenuView v;
@@ -1379,34 +1431,10 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     overlay::MenuTab game{"Game", {resume, quit}, v.subtitle};
 #endif
     // The game's options that change while playing (add_game_option); a row shown with a switch only while it is on.
-    if (!impl.game_options.empty()) game.items.push_back(menu_item(Kind::Heading, 0, "Enhancements"));
+    if (!std::ranges::all_of(impl.game_options, camera_option)) game.items.push_back(menu_item(Kind::Heading, 0, "Enhancements"));
     for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
         const Frontend::GameOption &o = impl.game_options[i];
-        // Shown while its switch is on, and that switch's own switch (the mouse's sensitivity needs the mouse camera,
-        // which needs the analog camera).
-        bool shown = true;
-        for (const std::string *with_setting = &o.shown_with; shown && !with_setting->empty();) {
-            const auto with = std::ranges::find(impl.game_options, *with_setting, &Frontend::GameOption::setting);
-            if (with == impl.game_options.end()) break;
-            shown = with->value != 0;
-            with_setting = &with->shown_with;
-        }
-        if (!shown) continue;
-        overlay::MenuItem row = menu_item(!o.choices.empty() ? Kind::Choice : o.slider ? Kind::Slider : Kind::Toggle, kGameOptionBase + static_cast<int>(i), o.label, o.value);
-        row.detail = o.detail;
-        if (o.opengl_only && impl.gpu_state == 1 && impl.vulkan) {
-            row.enabled = false;
-            row.detail = kNotYetWithVulkan;
-        }
-        if (!o.choices.empty()) {
-            row.value = o.choice_index();
-            for (const auto &choice : o.choices) row.options.push_back(choice.label);
-        } else if (o.slider) {
-            row.min = o.min;
-            row.max = o.max;
-            row.step = o.step;
-        }
-        game.items.push_back(row);
+        if (!camera_option(o) && option_shown(impl, o)) game.items.push_back(option_row(impl, i));
     }
     // Only the OpenGL renderer finds the quest HUD, which the songs are shown over (set_song_panel).
     const bool songs_shown = !(impl.gpu_state == 1 && impl.vulkan);
@@ -1545,28 +1573,20 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
             item.detail = kNotYetWithVulkan;
         }
     }
-    overlay::MenuTab controls{"Controls", {menu_item(Kind::Heading, 0, "Keyboard")}, "Select an action, then press the new key or button."};
-    for (std::size_t i = 0; i < host::kKeyActions.size(); ++i) {
-        const int id = kKeyBase + static_cast<int>(i);
-        overlay::MenuItem row = menu_item(Kind::Binding, id, std::string(kActionLabels[i]), impl.capture_id == id ? 1 : 0);
-        row.text = host::key_label(*host::key_binding(impl.keys, host::kKeyActions[i]));
-        controls.items.push_back(row);
-    }
-    controls.items.push_back(menu_item(Kind::Button, kRestoreKeys, "Restore keyboard defaults"));
-    controls.items.push_back(menu_item(Kind::Heading, 0, "Controller"));
-    for (std::size_t i = 0; i < kPadButtons; ++i) {
-        const int id = kPadBase + static_cast<int>(i);
-        overlay::MenuItem row = menu_item(Kind::Binding, id, std::string(kActionLabels[i]), impl.capture_id == id ? 1 : 0);
-        row.text = host::pad_label(*host::pad_binding(impl.pad, host::kPadActions[i]));
-        controls.items.push_back(row);
-    }
-    overlay::MenuItem stick = menu_item(Kind::Choice, kPadStick, "Analog stick");
-    stick.options = {"Left stick", "Right stick", "None"};
-    for (std::size_t i = 0; i < std::size(kStickChoices); ++i) {
-        if (impl.pad.stick == kStickChoices[i]) stick.value = static_cast<int>(i);
-    }
-    controls.items.push_back(stick);
-    controls.items.push_back(menu_item(Kind::Button, kRestorePad, "Restore controller defaults"));
+    host::ActionMenu::Simple simple;
+    simple.game = v.subtitle;
+    simple.keys = &impl.keys;
+    simple.pad = &impl.pad;
+    simple.key_base = kKeyBase;
+    simple.pad_base = kPadBase;
+    simple.restore_keys = kRestoreKeys;
+    simple.restore_pad = kRestorePad;
+    simple.stick = kPadStick;
+    simple.asking = impl.capture_id;
+    simple.pad_connected = impl.host.controller_connected();
+    simple.camera = camera_options(impl);
+    overlay::MenuTab controls{"Controls", {}, ""};
+    controls.page = impl.action_menu.page(simple);
     v.tabs = {game, audio, video, controls};
     if (impl.online) v.tabs.push_back(menu_online(impl));
     return v;
@@ -1592,6 +1612,7 @@ void save_controls(const Frontend::Impl &impl) {
     {
         std::ofstream out(temp, std::ios::trunc);
         out << "keymap=" << host::format_keymap(impl.keys) << "\npadmap=" << host::format_padmap(impl.pad) << "\n";
+        if (impl.action_menu.changed()) out << "actions=" << host::format_action_map(impl.action_menu.map()) << "\n";
         out << "music-volume=" << impl.music_volume << "\nsfx-volume=" << impl.sfx_volume << "\n";
         if (impl.song_spot) out << "horn-songs-place=" << overlay::format_song_spot(*impl.song_spot) << "\n";
         if (impl.songs_offered) out << "horn-songs=" << (impl.songs_on ? "true" : "false") << "\n";
@@ -1807,14 +1828,14 @@ void handle_capture(Frontend::Impl &impl) {
     const bool pad_row = impl.capture_id >= kPadBase;
     const std::size_t index = static_cast<std::size_t>(impl.capture_id - (pad_row ? kPadBase : kKeyBase));
     for (const host::CapturedInput &c : impl.host.take_captured()) {
-        if (c.pad != pad_row) continue; // a keyboard row takes a key, a controller row a button
-        if (!c.pad && c.name == "Escape") {
+        const bool clear = !c.pad && (c.name == "Backspace" || c.name == "Delete");
+        if (!c.pad && (c.name == "Escape" || (pad_row && c.name.starts_with("Mouse")))) { // or a click elsewhere
             end_capture(impl);
             return;
         }
+        if (c.pad != pad_row && !clear) continue; // a keyboard row takes a key, a controller row a button
         if (!c.pad && c.name == "F11") continue; // the game keeps it for fullscreen
-        std::string value = c.name;
-        if (!c.pad && (c.name == "Backspace" || c.name == "Delete")) value.clear();
+        const std::string value = clear ? std::string() : c.name;
         if (pad_row) {
             assign_binding(impl.pad, [](host::PadBindings &b, std::string_view a) { return host::pad_binding(b, a); }, host::kPadActions[index], value, true);
         } else {
@@ -1826,8 +1847,30 @@ void handle_capture(Frontend::Impl &impl) {
     }
 }
 
+// The advanced controls the player changed in the menu: they work from now on, and the launcher keeps them.
+void apply_actions(Frontend::Impl &impl) {
+    if (!impl.action_menu.take_change()) return;
+    impl.actions.bind(impl.host, impl.action_menu.map());
+    if (const auto camera = impl.action_menu.take_camera()) { // the layout has the mouse on the camera
+        for (Frontend::GameOption &o : impl.game_options) {
+            const int wanted = o.setting == "analogCamera" ? camera->analog : o.setting == "mouseCamera" ? camera->mouse : o.value;
+            if (wanted == o.value) continue;
+            o.value = wanted;
+            if (o.changed) o.changed(wanted);
+        }
+    }
+    save_controls(impl);
+}
+
 // What the menu reported (a key, a click, a drag). False once the menu should close.
 bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &e) {
+    if (host::ActionMenu::owns(e.id) && (e.kind == overlay::Menu::Event::Kind::Activated || e.kind == overlay::Menu::Event::Kind::Changed)) {
+        impl.action_menu.handle(e, camera_options(impl));
+        impl.host.set_text_input(impl.action_menu.typing());
+        apply_actions(impl);
+        refresh_menu(impl);
+        return true;
+    }
     switch (e.kind) {
     case overlay::Menu::Event::Kind::Back:
         if (impl.code_typing || impl.code_keyboard) {
@@ -1982,7 +2025,7 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
                                          : (e.value != 0 ? 1 : 0);
             if (o.changed) o.changed(o.value);
             save_controls(impl); // the launcher keeps it for the next time
-            if (!o.slider) refresh_menu(impl); // rows shown with this switch come and go
+            if (!o.slider || camera_option(o)) refresh_menu(impl); // rows shown with this switch come and go
             return true;
         }
         switch (e.id) {
@@ -2089,6 +2132,7 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
         case kPadStick:
             impl.pad.stick = std::string(kStickChoices[std::clamp(e.value, 0, static_cast<int>(std::size(kStickChoices)) - 1)]);
             apply_bindings(impl);
+            refresh_menu(impl);
             break;
         case kFps:
             impl.target_fps = kFpsChoices[std::clamp(e.value, 0, static_cast<int>(std::size(kFpsChoices)) - 1)];
@@ -2158,6 +2202,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     if (impl.font_directory.empty()) impl.font_directory = rt.options().font_directory;
     if (!impl.dialog_thread.joinable() && impl.gpu_state == 1) impl.dialog_thread = std::thread([&impl] { impl.dialog_worker(); });
     impl.menu_confirming_quit = false;
+    impl.action_menu.open(impl.actions.look());
     impl.online = !rt.options().adhoc_server.empty();
     impl.server = rt.adhoc_server();
     impl.code_keyboard = false;
@@ -2173,6 +2218,8 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.nickname = rt.options().adhoc_nickname;
     impl.hall_looked = {};
     if (impl.online) look_at_hall(impl, rt);
+    if (!impl.menu_layouter) impl.menu_layouter = std::make_unique<overlay::MenuRenderer>(impl.font_directory);
+    impl.menu.measure_with(impl.menu_layouter.get());
     impl.menu.set(menu_main(impl));
     impl.menu_open = true;
     {
@@ -2185,7 +2232,6 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.host.set_text_input(false);
     impl.host.set_mouse_events(true);
     impl.host.show_cursor(true);
-    if (!impl.menu_layouter) impl.menu_layouter = std::make_unique<overlay::MenuRenderer>(impl.font_directory);
     impl.menu_started = std::chrono::steady_clock::now();
     impl.menu_layout_version = ~0ull;
     impl.menu_shown_version = ~0ull;
@@ -2203,6 +2249,8 @@ void close_menu(Frontend::Impl &impl) {
     impl.code_keyboard = false;
     impl.capture_id = 0;
     impl.host.set_capture(false);
+    impl.action_menu.cancel(impl.host);
+    impl.menu.let_go();
     impl.game_hint_input_latched = impl.host.input().east;
     impl.menu_open = false;
     {
@@ -2263,7 +2311,7 @@ void step_song_placing(Frontend::Impl &impl) {
         }
     }
     const auto since = std::chrono::steady_clock::now() - impl.song_placing_started;
-    menu_pad_keys(impl.song_pad, impl.host.input(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
+    menu_pad_keys(impl.song_pad, impl.host.controllers(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
     const auto [w, h] = impl.menu_layouter->song_panel_size(*impl.songs_seen);
     bool keep = false, cancel = false;
     for (const Key key : keys) {
@@ -2313,8 +2361,9 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     bool open = true;
     const bool friends_changed = look_at_friends(impl);
     const bool hall_changed = impl.online && look_at_hall(impl, rt);
-    if ((friends_changed || hall_changed || impl.chat_came) && impl.capture_id == 0) refresh_menu(impl); // who is online and in the hall, as it changes
-    const bool capturing = impl.capture_id != 0; // a Controls row waits for a key or a button: nothing else acts
+    if ((friends_changed || hall_changed || impl.chat_came) && impl.capture_id == 0 && !impl.action_menu.capturing()) refresh_menu(impl); // who is online and in the hall, as it changes
+    const bool binding = impl.action_menu.capturing(); // or a new binding of an action
+    const bool capturing = impl.capture_id != 0 || binding; // a Controls row waits for a key or a button: nothing else acts
     std::vector<Key> keys;
     bool typed = false;
     for (const auto &k : impl.host.take_key_events()) {
@@ -2337,6 +2386,11 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
             }
             continue;
         }
+        if (impl.action_menu.typing()) { // the search on the Controls page
+            typed = impl.action_menu.type(k) || typed;
+            if (!impl.action_menu.typing()) impl.host.set_text_input(false);
+            continue;
+        }
         switch (k.kind) {
         case K::Up: keys.push_back(Key::Up); break;
         case K::Down: keys.push_back(Key::Down); break;
@@ -2356,11 +2410,17 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
     const auto since = std::chrono::steady_clock::now() - impl.menu_started;
     MenuPad &pad_state = impl.menu_pad;
     if (capturing) {
-        handle_capture(impl);
+        if (!binding) {
+            handle_capture(impl);
+            if (impl.capture_id == 0) (void)impl.host.take_mouse_events(); // the click that was bound does nothing else
+        } else if (impl.action_menu.capture(impl.host)) {
+            apply_actions(impl);
+            refresh_menu(impl);
+        }
         // What is held when the capture ends (the button just assigned) must not act in the menu.
-        if (impl.capture_id == 0) pad_state.accept = pad_state.back = pad_state.prev = pad_state.next = pad_state.up = pad_state.down = pad_state.left = pad_state.right = true;
+        if (impl.capture_id == 0 && !impl.action_menu.capturing()) pad_state.accept = pad_state.back = pad_state.prev = pad_state.next = pad_state.up = pad_state.down = pad_state.left = pad_state.right = true;
     } else {
-        menu_pad_keys(pad_state, impl.host.input(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
+        menu_pad_keys(pad_state, impl.host.controllers(), static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(since).count()), keys);
     }
     if (!keys.empty()) { // the hints and the way to type a code follow the last thing used
         const bool pad = keys.size() > from_keyboard;
@@ -2390,11 +2450,15 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
         for (const auto &m : mouse) {
             float x = 0.0f, y = 0.0f;
             menu_point(window, m.x, m.y, x, y);
+            if (impl.menu.view().page() != nullptr && impl.menu.view().version != impl.menu_layout_version) { // it moves as it is used
+                layout = impl.menu_layouter->layout(impl.menu.view());
+                impl.menu_layout_version = impl.menu.view().version;
+            }
             using Hit = overlay::MenuLayout::Hit;
             Hit hit = layout.hit(x, y);
             auto kind = m.kind;
             auto &finger = impl.menu_finger;
-            if (m.touch && m.kind == host::MouseEvent::Kind::Down && !(hit.kind == Hit::Kind::Row && hit.on_bar)) {
+            if (m.touch && m.kind == host::MouseEvent::Kind::Down && !((hit.kind == Hit::Kind::Row || hit.kind == Hit::Kind::Spot) && hit.on_bar)) {
                 const bool moving = std::fabs(finger.speed) > kFlingStop;
                 finger = {}; // a slider's track takes the finger at once, as the mouse: it drags it
                 finger.down = true;
@@ -2428,12 +2492,16 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
                 hit = landed; // a tap clicks where it landed
                 kind = host::MouseEvent::Kind::Down;
             }
-            if (m.touch && kind == host::MouseEvent::Kind::Move && impl.menu_dragging < 0) continue; // a finger does not hover
+            if (m.touch && kind == host::MouseEvent::Kind::Move && impl.menu_dragging < 0 && !impl.menu.dragging()) continue; // a finger does not hover
             if (kind == host::MouseEvent::Kind::Move) {
                 impl.menu.set_pointer(true);
                 impl.menu_pointer_row = hit.kind == Hit::Kind::Row || hit.kind == Hit::Kind::Option || hit.kind == Hit::Kind::Action ? hit.index : -1;
                 if (hit.kind == Hit::Kind::Key) impl.menu.hover_key(hit.sub);
-                if (impl.menu_dragging >= 0 && impl.menu_dragging < static_cast<int>(layout.bars.size())) {
+                if (impl.menu.dragging()) {
+                    open = menu_handle(impl, rt, impl.menu.drag_spot(x, layout)) && open;
+                } else if (impl.menu.view().page() != nullptr) {
+                    impl.menu.hover_spot(hit.kind == Hit::Kind::Spot ? hit.index : -1, layout);
+                } else if (impl.menu_dragging >= 0 && impl.menu_dragging < static_cast<int>(layout.bars.size())) {
                     const auto &bar = layout.bars[static_cast<std::size_t>(impl.menu_dragging)];
                     if (bar.w > 0) open = menu_handle(impl, rt, impl.menu.drag_slider(impl.menu_dragging, (x - bar.x) / bar.w)) && open;
                 } else if (hit.kind == Hit::Kind::Row || hit.kind == Hit::Kind::Option) {
@@ -2457,6 +2525,7 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
                 switch (hit.kind) {
                 case Hit::Kind::Key: open = menu_handle(impl, rt, impl.menu.click_key(hit.sub)) && open; break;
                 case Hit::Kind::Keypad: break;
+                case Hit::Kind::Spot: open = menu_handle(impl, rt, impl.menu.click_spot(hit, layout)) && open; break;
                 case Hit::Kind::Resume:
                 case Hit::Kind::Close: open = false; break;
                 case Hit::Kind::Tab: impl.menu.click_tab(hit.index); break;
@@ -2471,6 +2540,7 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
                 }
             } else if (kind == host::MouseEvent::Kind::Up) {
                 impl.menu_dragging = -1;
+                impl.menu.let_go();
             } else if (kind == host::MouseEvent::Kind::Wheel) {
                 open = menu_handle(impl, rt, impl.menu.scroll(m.wheel, impl.menu_pointer_row, layout)) && open;
                 layout = impl.menu_layouter->layout(impl.menu.view()); // the next notch scrolls from here
@@ -2661,6 +2731,8 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 state.dpad_buttons |= acted.buttons & (buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight);
                 if (acted.stick_x != 0) state.lx = acted.stick_x < 0 ? 1 : 255;
                 if (acted.stick_y != 0) state.ly = acted.stick_y < 0 ? 1 : 255;
+                if (acted.right_x != 0.0f) state.right_stick_x = acted.right_x;
+                if (acted.right_y != 0.0f) state.right_stick_y = acted.right_y;
                 if (impl->chat_requested) open_chat(*impl, *runtime, kTouchKeyboard || impl->menu_pad_used);
                 impl->chat_requested = false;
                 if (impl->chat.writing()) { // writing has the input, the game runs on without it

@@ -20,6 +20,11 @@ extern "C" bool mhf_android_menu_open() __attribute__((weak));
 extern "C" bool mhf_android_mouse_look() __attribute__((weak));
 // The game is of the PlayStation 2 (platforms/ps2/player.cpp): its controller has L2, R2, L3 and R3 too.
 extern "C" bool mhf_android_ps2_pad() __attribute__((weak));
+// The game is of the 3DS (platforms/3ds/runtime/play_main.cpp): its buttons are letters, and part of the window is its touch
+// screen. Points are fractions of the window, from its top left.
+extern "C" bool mhf_android_3ds_pad() __attribute__((weak));
+extern "C" bool mhf_android_touch_screen_at(float x, float y) __attribute__((weak));
+extern "C" void mhf_android_touch_screen(float x, float y, bool down) __attribute__((weak));
 // The menu's "Edit touch controls" was chosen since the last call.
 extern "C" bool mhf_android_take_touch_edit() __attribute__((weak));
 
@@ -91,8 +96,20 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControl
     (void)pad();
 }
 
-extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativePs2Pad(JNIEnv *, jclass) {
-    return mhf_android_ps2_pad != nullptr && mhf_android_ps2_pad() ? JNI_TRUE : JNI_FALSE;
+// The console whose buttons the controls have (TouchArt.java): 0 the PSP, 1 the PlayStation 2, 2 the 3DS.
+extern "C" JNIEXPORT jint JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeConsole(JNIEnv *, jclass) {
+    if (mhf_android_ps2_pad != nullptr && mhf_android_ps2_pad()) return 1;
+    return mhf_android_3ds_pad != nullptr && mhf_android_3ds_pad() ? 2 : 0;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeTouchScreenAt(JNIEnv *, jclass, jfloat x,
+                                                                                                           jfloat y) {
+    return mhf_android_touch_screen_at != nullptr && mhf_android_touch_screen_at(x, y) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeTouchScreen(JNIEnv *, jclass, jfloat x, jfloat y,
+                                                                                                    jboolean down) {
+    if (mhf_android_touch_screen != nullptr) mhf_android_touch_screen(x, y, down == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeDragCamera(JNIEnv *, jclass) {

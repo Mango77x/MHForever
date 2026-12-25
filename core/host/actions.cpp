@@ -114,12 +114,12 @@ void ActionMapper::set(std::span<const ActionInfo> actions, const std::vector<Ac
     for (Binding &general : bindings_) {
         if (actions_[general.action].weapon != kAnyWeapon) continue;
         for (const ActionInfo &a : actions_) {
-            if (a.weapon != kAnyWeapon && a.base == actions_[general.action].id) general.not_for.push_back(a.weapon);
+            if (a.weapon != kAnyWeapon && a.base == actions_[general.action].id) general.not_for.emplace_back(a.weapon, a.when);
         }
         for (const Binding &own : bindings_) {
             const ActionInfo &a = actions_[own.action];
             if (a.weapon != kAnyWeapon && (a.when & actions_[general.action].when) != 0 && std::ranges::is_permutation(own.inputs, general.inputs)) {
-                general.not_for.push_back(a.weapon);
+                general.not_for.emplace_back(a.weapon, a.when);
             }
         }
     }
@@ -140,8 +140,10 @@ void ActionMapper::release() {
 bool ActionMapper::exists(const Binding &b, const ActionState &state) const {
     const ActionInfo &a = actions_[b.action];
     if ((a.when & state.now) == 0) return false;
-    // A weapon's own actions are for when it is out, so only there can they take the place of a general one.
-    if (a.weapon == kAnyWeapon) return (state.now & when::kDrawn) == 0 || std::ranges::find(b.not_for, state.weapon) == b.not_for.end();
+    // A weapon's own action takes the place of a general one only where it exists itself.
+    if (a.weapon == kAnyWeapon) {
+        return std::ranges::none_of(b.not_for, [&](const auto &own) { return own.first == state.weapon && (own.second & state.now) != 0; });
+    }
     return a.weapon == state.weapon;
 }
 

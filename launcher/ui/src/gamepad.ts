@@ -1,12 +1,12 @@
 // Gamepad and arrow-key navigation: the whole launcher can be used without a mouse (docs/07-launcher-ux.md §1).
 //
-// D-pad / left stick (or arrow keys) move the focus spatially between controls, A activates, B goes back. Range inputs
+// D-pad / left stick (or arrow keys) move the focus spatially between controls, A activates, B goes back, Y opens the focused card's menu. Range inputs
 // take left/right as value changes. Navigation is confined to the topmost open layer (an element with
 // `data-nav-scope`), so menus, drawers and dialogs trap the focus like a console UI.
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not(:disabled):not([data-nav-skip]), input:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 function scopeRoot(): ParentNode {
   const scopes = Array.from(document.querySelectorAll<HTMLElement>('[data-nav-scope]'));
@@ -65,7 +65,12 @@ export function move(dir: Dir) {
   if (best) focusEl(best);
 }
 
+// A menu open over the page: B and Escape close it and nothing else.
+let closeMenu: (() => void) | null = null;
+export function setOpenMenu(close: (() => void) | null) { closeMenu = close; }
+
 export function back() {
+  if (closeMenu) { closeMenu(); return; }
   window.dispatchEvent(new CustomEvent('mhf-back'));
 }
 
@@ -73,6 +78,14 @@ function activate() {
   const el = document.activeElement as HTMLElement | null;
   if (el && el !== document.body && scopeRoot().contains(el)) el.click();
   else move('down');
+}
+
+// Y: what a right click on the focused element does.
+function openMenu() {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el || el === document.body || !scopeRoot().contains(el)) return;
+  const r = el.getBoundingClientRect();
+  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 3 }));
 }
 
 let started = false;
@@ -146,6 +159,7 @@ export function startNavigation(onPadUsed: (used: boolean) => void) {
       press(pad.index + 'right', b(15) || ax > 0.55, now, () => move('right'), true);
       press(pad.index + 'a', b(0), now, activate, false);
       press(pad.index + 'b', b(1), now, back, false);
+      press(pad.index + 'y', b(3), now, openMenu, false);
     }
     requestAnimationFrame(loop);
   };

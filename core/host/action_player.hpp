@@ -5,7 +5,7 @@
 //
 // Debugging: MHF_INPUT_SCRIPT="<seconds>:<input>/<held for>;..." holds inputs by their names ("12.5:KeyE/0.2"; for the
 // wheel, one step), in place of the real ones; "@<file>" holds those the file names now, with "#4000" for buttons of the
-// pad themselves. MHF_ACTION_LOG=1 prints what they do.
+// pad themselves and "~0.5,-1" for its right stick. MHF_ACTION_LOG=1 prints what they do.
 
 #include "host/actions.hpp"
 
@@ -24,6 +24,10 @@ public:
     // `state` reads the game: what the hunter is doing and the weapon at hand.
     void set(SdlHost &host, std::span<const ActionInfo> actions, const std::vector<ActionBindings> &bindings,
              std::function<ActionState()> state);
+    // The player changed the bindings while playing.
+    void bind(SdlHost &host, const std::vector<ActionBindings> &bindings);
+    // What the hunter is doing, asked of the game now.
+    [[nodiscard]] ActionState look() const { return read_ ? read_() : ActionState{}; }
 
     // Once per poll, before the host's input(): the host leaves out of it the inputs that belong to an action now.
     // `screen`: something of MHForever's own takes the place of the game's screens, and counts as a menu; `blocked`: the
@@ -39,11 +43,12 @@ private:
         std::string name;
         bool turned{};
     };
-    void read_script(std::vector<int> &down, std::uint32_t &buttons, std::uint64_t now_us);
+    void read_script(std::vector<int> &down, ActionOutput &pad, std::uint64_t now_us);
 
     // What the touch screen's buttons do now; nothing while they do nothing at all.
     void show_touch(bool blocked);
 
+    std::span<const ActionInfo> actions_;
     ActionMapper mapper_;
     std::vector<std::size_t> touch_; // its buttons, among the mapper's inputs
     std::function<ActionState()> read_;

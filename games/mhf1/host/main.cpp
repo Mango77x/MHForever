@@ -19,7 +19,6 @@
 #include "param_sfo.hpp"
 
 #include "host/actions.hpp"
-#include "host/game_actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 
@@ -28,6 +27,7 @@
 #endif
 #include "mhf1_region_data.hpp" // generated from this release's regions/<disc>/symbols.toml [data]
 
+#include "../../shared/analog_camera.hpp"
 #if defined(MHF_HAS_FRONTEND)
 #include "../../shared/hunter_state.hpp"
 #include "achievement_notices.hpp"
@@ -105,13 +105,53 @@ void on_draw_wait([[maybe_unused]] Runtime &rt, Context &) {
     }
 }
 
+// --analog-camera and --mouse-camera (games/shared/analog_camera.hpp): the hooks in the camera's d-pad code. The camera
+// is in s4 and its tilt state in s0.
+constexpr int kRegV0 = 2, kRegV1 = 3, kRegS0 = 16, kRegS2 = 18, kRegS4 = 20;
+constexpr std::uint32_t kCameraPresetTable = 0x6C; // u32 in the camera: the presets (the area's own, or the default)
+constexpr std::uint32_t kCameraButtons = 0x84;     // u16 in the camera: the buttons held, copied from the pad each frame
+constexpr std::uint32_t kTiltLevel = 0x14;         // u8 in the tilt state: 0 (from above) to 4 (from below)
+constexpr std::uint32_t kGameSysCameraSetting = 0x492F; // s8 in GameSys: the camera setting, not 0 reverses the tilt
+
+constexpr std::uint32_t kPlayerFlags = 0x4A0, kPlayerFlagKeepsTurn = 0x100; // u32 in the Player
+
+// The camera takes this frame's whole pad; its last step comes right after (the next hook), whether it does or not.
+bool g_camera_takes_pad = false;
+void on_camera_takes_pad(Runtime &, Context &) { g_camera_takes_pad = true; }
+
+// The camera has its buttons (into s0, its button copy). In some of the hunter's moves (v0 is 1, a flag in the Player,
+// s2) it leaves Left and Right out.
+void on_camera_buttons_copied(Runtime &rt, Context &ctx) {
+    const bool whole = std::exchange(g_camera_takes_pad, false);
+    const std::uint32_t copy = ctx.gpr[kRegS0] + kCameraButtons, flags = ctx.gpr[kRegS2] + kPlayerFlags;
+    const bool turns = !whole || (ctx.gpr[kRegV0] & 0xFFu) != 1u || !rt.memory().contains(flags, 4) ||
+                       (rt.memory().load32(flags) & kPlayerFlagKeepsTurn) == 0;
+    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, whole, turns);
+}
+
+// Before the camera tests the turn buttons (its button copy is in v0 as well).
+void on_camera_turn_buttons_test(Runtime &rt, Context &ctx) {
+    if (const auto held = mhf::shared::camera_turn_buttons(rt, ctx.gpr[kRegS4] + kCameraButtons)) ctx.gpr[kRegV0] = *held;
+}
+
+void on_camera_turn_amount_chosen(Runtime &, Context &ctx) { ctx.gpr[kRegV1] = mhf::shared::camera_turn_amount(ctx.gpr[kRegV1]); }
+
+void on_camera_tilt_preset_chosen(Runtime &rt, Context &ctx) {
+    const auto &memory = rt.memory();
+    const std::uint32_t camera = ctx.gpr[kRegS4], setting = memory.load32(*region::mh_game_sys) + kGameSysCameraSetting;
+    if (!memory.contains(camera + kCameraPresetTable, 4)) return;
+    const bool reversed = memory.contains(setting) && memory.load8(setting) != 0;
+    mhf::shared::camera_tilt(rt, camera, ctx.gpr[kRegS0] + kTiltLevel, mhf::shared::table_views(memory.load32(camera + kCameraPresetTable)), reversed);
+}
+
 // Scripted input for unattended runs: "12.5:cross,15:start" presses each button for 150 ms at that time; "20:sup/3"
-// holds the analog stick up (sup, sdown, sleft, sright) or a button for 3 seconds.
+// holds the analog stick up (sup, sdown, sleft, sright), the right one (rup, rdown, rleft, rright) or a button for 3 seconds.
 struct ScriptedPress {
     double at_seconds;
     std::uint32_t buttons;
     double duration = 0.15;
     int stick_x = 0, stick_y = 0;
+    float right_x = 0.0f, right_y = 0.0f;
 };
 
 std::vector<ScriptedPress> parse_input_script(const std::string &text) {
@@ -143,6 +183,11 @@ std::vector<ScriptedPress> parse_input_script(const std::string &text) {
             if (name == "sdown") out.push_back({at, 0, duration, 0, 127});
             if (name == "sleft") out.push_back({at, 0, duration, -127, 0});
             if (name == "sright") out.push_back({at, 0, duration, 127, 0});
+            // The right stick, which the frontend also makes the d-pad (map_input).
+            if (name == "rup") out.push_back({at, mhf::psp::buttons::kUp, duration, 0, 0, 0.0f, -1.0f});
+            if (name == "rdown") out.push_back({at, mhf::psp::buttons::kDown, duration, 0, 0, 0.0f, 1.0f});
+            if (name == "rleft") out.push_back({at, mhf::psp::buttons::kLeft, duration, 0, 0, -1.0f, 0.0f});
+            if (name == "rright") out.push_back({at, mhf::psp::buttons::kRight, duration, 0, 0, 1.0f, 0.0f});
         }
         if (comma == std::string::npos) break;
         start = comma + 1;
@@ -260,6 +305,7 @@ int main(int argc, char **argv) {
                 std::fprintf(stderr, "[mhf1] --adhoc-mac: not a MAC address, ignored\n");
             }
         }
+        else if (mhf::shared::camera_option(argc, argv, i)) {} // the analog and mouse cameras: enhancements, off by default
         else if (a.starts_with("--")) {
             // An option of another game's enhancements (the launcher passes the player's settings to every game):
             // not available in Freedom yet, so it is skipped with its value, if it has one.
@@ -295,6 +341,12 @@ int main(int argc, char **argv) {
         for (std::size_t i = 1; i < programs.size(); ++i) runtime.add_overlay(*programs[i]);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         runtime.register_hook("mh_draw_wait", &on_draw_wait);
+        // The analog camera (region map call patches); each reads the switch, so the in-game menu turns it on and off.
+        runtime.register_hook("mh_camera_takes_pad", &on_camera_takes_pad);
+        runtime.register_hook("mh_camera_buttons_copied", &on_camera_buttons_copied);
+        runtime.register_hook("mh_camera_turn_buttons_test", &on_camera_turn_buttons_test);
+        runtime.register_hook("mh_camera_turn_amount_chosen", &on_camera_turn_amount_chosen);
+        runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
 
         // Unattended runs: a time limit, scripted input and dumps of the screen.
         std::function<void()> extra;
@@ -302,6 +354,7 @@ int main(int argc, char **argv) {
             if (!dump_folder.empty()) std::filesystem::create_directories(dump_folder);
             std::uint64_t last_slot = 0;
             unsigned frame = 0;
+            bool was_active = false;
             extra = [=, rt = &runtime]() mutable {
                 const std::uint64_t now = rt->now_us();
                 if (seconds > 0 && static_cast<double>(now) > seconds * 1e6) {
@@ -311,16 +364,23 @@ int main(int argc, char **argv) {
                 }
                 if (!script.empty()) {
                     mhf::psp::ControllerState pad;
+                    bool active = false;
                     const double t = static_cast<double>(now) / 1e6;
                     for (const auto &p : script) {
                         if (t < p.at_seconds || t >= p.at_seconds + p.duration) continue;
+                        active = true;
                         pad.buttons |= p.buttons;
+                        if (p.right_x == 0.0f && p.right_y == 0.0f) { // the d-pad itself, not the right stick
+                            pad.dpad_buttons |= p.buttons & (mhf::psp::buttons::kUp | mhf::psp::buttons::kDown |
+                                                             mhf::psp::buttons::kLeft | mhf::psp::buttons::kRight);
+                        }
                         if (p.stick_x != 0) pad.lx = static_cast<std::uint8_t>(128 + p.stick_x);
                         if (p.stick_y != 0) pad.ly = static_cast<std::uint8_t>(128 + p.stick_y);
+                        if (p.right_x != 0.0f) pad.right_stick_x = p.right_x;
+                        if (p.right_y != 0.0f) pad.right_stick_y = p.right_y;
                     }
-                    pad.dpad_buttons = pad.buttons & (mhf::psp::buttons::kUp | mhf::psp::buttons::kDown |
-                                                      mhf::psp::buttons::kLeft | mhf::psp::buttons::kRight);
-                    mhf::psp::set_controller_state(*rt, pad);
+                    if (active || was_active) mhf::psp::set_controller_state(*rt, pad); // else the window's own input
+                    was_active = active;
                 }
                 const std::uint64_t slot = now / mhf::psp::kVblankPeriodUs / dump_every;
                 if (dump_folder.empty() || slot == last_slot || static_cast<double>(now) < dump_from * 1e6) return;
@@ -347,13 +407,13 @@ int main(int argc, char **argv) {
             frontend.set_friends_files(friends_file, friend_actions_file);
             achievement_notice = mhf::psp::achievement_window_notices(frontend);
             frontend.set_hud(hud_size);
+            frontend.set_world_scale(1000.0f); // it draws a hunter's step as 0.1, Freedom Unite as 100
             frontend.set_smaa(smaa);
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             }
-            if (!actions.empty()) {
-                frontend.set_actions(mhf::host::game_actions("mhf1"), actions, [rt = &runtime] { return mhf::shared::hunter_state(*rt, kHunterLayout); });
-            }
+            mhf::shared::add_camera_options(frontend, false);
+            frontend.set_actions("mhf1", actions, [rt = &runtime] { return mhf::shared::hunter_state(*rt, kHunterLayout); });
             frontend.attach(runtime, extra);
         } else if (window) {
             std::fprintf(stderr, "error: the game window could not be opened (see the messages above)\n");

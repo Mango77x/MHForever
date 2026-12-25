@@ -11,8 +11,13 @@
 #include <cstdlib>
 #include <unordered_map>
 
-#if defined(_M_X64) || defined(__x86_64__)
+#if (defined(__aarch64__) || defined(MHF_VECTOR4_PORTABLE)) && (defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 12))
 #define MHF_SHADER_VECTOR 1
+#define MHF_SSSE3
+#include "vector4.hpp"
+#elif defined(_M_X64) || defined(__x86_64__)
+#define MHF_SHADER_VECTOR 1
+#define MHF_SHADER_SSE 1
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
 #define MHF_SSSE3
@@ -29,7 +34,7 @@ namespace {
 
 constexpr std::size_t kProgramWords = 512; // a unit's program memory
 
-#if defined(MHF_SHADER_VECTOR)
+#if defined(MHF_SHADER_SSE)
 bool has_ssse3() {
 #if defined(_MSC_VER) && !defined(__clang__)
     int info[4]{};
@@ -46,6 +51,13 @@ const bool kVector = has_ssse3() && std::getenv("MHF_SHADER_SCALAR") == nullptr;
 MHF_SSSE3 __m128 shuffle_bytes(__m128 v, const std::uint8_t* mask) {
     return _mm_castsi128_ps(_mm_shuffle_epi8(_mm_castps_si128(v), _mm_loadu_si128(reinterpret_cast<const __m128i*>(mask))));
 }
+
+inline void transpose4(__m128& a, __m128& b, __m128& c, __m128& d) { _MM_TRANSPOSE4_PS(a, b, c, d); }
+#elif defined(MHF_SHADER_VECTOR)
+const bool kVector = std::getenv("MHF_SHADER_SCALAR") == nullptr;
+#endif
+
+#if defined(MHF_SHADER_VECTOR)
 
 // The shader's multiply: zero, not NaN, for zero times infinity.
 inline __m128 multiply4(__m128 a, __m128 b) {
@@ -82,6 +94,11 @@ float dot(const Vec4& a, const Vec4& b, int count) {
         sum += multiply(a[static_cast<std::size_t>(i)], b[static_cast<std::size_t>(i)]);
     }
     return sum;
+}
+
+// The whole part, and the lowest integer for what does not fit in one, as x86's conversion gives.
+std::int32_t whole(float v) {
+    return v >= -2147483648.0f && v < 2147483648.0f ? static_cast<std::int32_t>(v) : INT32_MIN;
 }
 
 bool compare(std::uint32_t mode, float a, float b) {
@@ -444,8 +461,8 @@ void run_vector(const Pica::ShaderUnit& unit, const std::array<Vec4, 16>& input,
                 case 0x0E: store(dest, mask, all(1.0f / a[0])); break;
                 case 0x0F: store(dest, mask, all(1.0f / std::sqrt(a[0]))); break;
                 case 0x12:
-                    if (mask & 8) address[0] = static_cast<std::int32_t>(a[0]);
-                    if (mask & 4) address[1] = static_cast<std::int32_t>(a[1]);
+                    if (mask & 8) address[0] = whole(a[0]);
+                    if (mask & 4) address[1] = whole(a[1]);
                     break;
                 case 0x2E: case 0x2F:
                     condition[0] = compare(word >> 24 & 7, a[0], b[0]);
@@ -480,13 +497,13 @@ Soa transpose_in(const Pica::ShaderUnit::Registers4& r, std::size_t reg) {
     __m128 b = _mm_loadu_ps(r[1][reg].data());
     __m128 c = _mm_loadu_ps(r[2][reg].data());
     __m128 d = _mm_loadu_ps(r[3][reg].data());
-    _MM_TRANSPOSE4_PS(a, b, c, d);
+    transpose4(a, b, c, d);
     return {{a, b, c, d}};
 }
 
 void transpose_out(const Soa& s, Pica::ShaderUnit::Registers4& r, std::size_t reg) {
     __m128 a = s.c[0], b = s.c[1], c = s.c[2], d = s.c[3];
-    _MM_TRANSPOSE4_PS(a, b, c, d);
+    transpose4(a, b, c, d);
     _mm_storeu_ps(r[0][reg].data(), a);
     _mm_storeu_ps(r[1][reg].data(), b);
     _mm_storeu_ps(r[2][reg].data(), c);
@@ -572,10 +589,11 @@ bool Pica::ShaderUnit::run4(const Registers4& input4, Registers4& output4) const
                 alignas(16) std::int32_t lanes[4];
                 _mm_store_si128(reinterpret_cast<__m128i*>(lanes), address01[mode - 1]);
                 alignas(16) float g[4][4];
+                const float outside = o.negate ? -0.0f : 0.0f; // zero once negated below, as run_scalar has it
                 for (int l = 0; l < 4; ++l) {
                     const std::int32_t u = static_cast<std::int32_t>(o.index) + lanes[l];
                     for (int k = 0; k < 4; ++k) {
-                        g[k][l] = u < 0 || u >= 96 ? 0.0f : floats[static_cast<std::size_t>(u)][o.swizzle[static_cast<std::size_t>(k)]];
+                        g[k][l] = u < 0 || u >= 96 ? outside : floats[static_cast<std::size_t>(u)][o.swizzle[static_cast<std::size_t>(k)]];
                     }
                 }
                 for (int k = 0; k < 4; ++k) {
@@ -1012,8 +1030,8 @@ void Pica::ShaderUnit::run_scalar(const std::array<Vec4, 16>& input, std::array<
             case 0x0E: store(dest, mask, all(1.0f / a[0])); break;
             case 0x0F: store(dest, mask, all(1.0f / std::sqrt(a[0]))); break;
             case 0x12: // mova
-                if (mask & 8) address[0] = static_cast<std::int32_t>(a[0]);
-                if (mask & 4) address[1] = static_cast<std::int32_t>(a[1]);
+                if (mask & 8) address[0] = whole(a[0]);
+                if (mask & 4) address[1] = whole(a[1]);
                 break;
             case 0x13: store(dest, mask, a); break;
             case 0x2E: case 0x2F: // cmp

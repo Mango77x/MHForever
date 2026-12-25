@@ -93,6 +93,10 @@ public:
     void present(const std::uint32_t *pixels, int width, int height, int stride);
 
     [[nodiscard]] GamepadState input() const;
+    // The controllers alone, by their own buttons: what a menu of ours reads. In input() the keys count too, as the
+    // buttons they stand for in the game, and the menu takes the keyboard by itself.
+    [[nodiscard]] GamepadState controllers() const;
+    [[nodiscard]] static bool controller_connected();
 
     // Advanced controls (host/actions.hpp): the inputs to answer for, by name; an unknown one never counts as held.
     void set_action_inputs(const std::vector<std::string> &names);
@@ -108,7 +112,9 @@ public:
     void set_mouse_events(bool on);
     // While on, every new key press and controller button press is also reported by take_captured(), by name, whatever the
     // bindings are: the in-game menu uses it to learn the button a player wants to assign.
-    void set_capture(bool on);
+    void set_capture(bool on, bool wheel = false); // `wheel`: its steps too ("WheelUp", "WheelDown")
+    // Whether one input is held now, by its name in actions.hpp ("KeyE", "Mouse1", "pad.south").
+    [[nodiscard]] bool holds(const std::string &input) const;
     [[nodiscard]] std::vector<CapturedInput> take_captured();
     // The system clipboard's text ("" when it holds none), and putting text there.
     [[nodiscard]] std::string clipboard_text() const;

@@ -752,10 +752,12 @@ function CameraSpeeds({ s, onChange }: { s: Settings; onChange: (s: Partial<Sett
 // The saved value is independent of a style's position in the menu.
 const damageStyles = [{ name: 'Classic', value: 1 }, { name: 'Modern', value: 0 }] as const;
 
+const isPsp = (game: { platform?: string }) => game.platform !== '3ds' && game.platform !== 'ps2';
+
 // The games whose right stick can turn the camera in proportion.
 function hasAnalogCamera(state: State): boolean {
   const game = selectedGame(state) ?? state.games[0];
-  return !game || game.id === 'mhfu' || (game.platform === 'ps2' && !!state.settings.pspControls);
+  return !game || isPsp(game) || (game.platform === 'ps2' && !!state.settings.pspControls);
 }
 
 // The controls of the chosen copy, a page of their own: the simple buttons and, for a game with a list of them, its actions.
@@ -763,7 +765,7 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
   const is3ds = game?.platform === '3ds', isPs2 = game?.platform === 'ps2', android = state.platform === 'android';
-  const mouse = !game || game.id === 'mhfu';
+  const mouse = !game || isPsp(game), aims = !game || game.id === 'mhfu'; // aims: the mouse aims the bow and the bowguns too
   return (
     <ControlsPage state={state} onChange={onChange} onBack={onBack}
       buttons={<>
@@ -773,7 +775,7 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
             ? 'L2, R2, L3 and R3 are on the screen. Drag on the right half of the screen for the right stick. On a controller, the triggers and stick clicks.'
             : 'Z and C are L2 and R2, F and T are L3 and R3, and the numeric keypad is the right stick. Esc opens the menu. On a controller, the triggers and stick clicks.'}</span></div>
         </div>}
-        {is3ds && <div className="srow">
+        {is3ds && !android && <div className="srow">
           <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
         </div>}
       </>}
@@ -784,7 +786,9 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
         </div>
         {s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
         {s.analogCamera && mouse && <div className="srow">
-          <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android ? 'Drag on the right side of the screen to turn the camera and to aim the bow and bowguns.' : 'The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse.'}</span></div>
+          <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android
+            ? `Drag on the right side of the screen to turn the camera${aims ? ' and to aim the bow and bowguns' : ''}.`
+            : `The mouse controls the camera${aims ? ' and bow and bowgun aiming' : ''}. Press Esc to release the mouse.`}</span></div>
           <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
         </div>}
         {s.analogCamera && mouse && s.mouseCamera && (
@@ -836,7 +840,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
 
       <Section id="game.video" title="Video" summary={videoSummary} delay={0.06}>
         {is3ds && <>
-          <div className="srow">
+          {!android && <div className="srow">
             <div className="slabel"><b>Window size</b><span>The size the window opens at, times the 3DS's.</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Window size" style={{ '--n': windowScales3ds.length } as CSSProperties}>
               <span className="pill" style={{ transform: `translateX(${Math.max(0, windowScales3ds.indexOf(s.scale)) * 100}%)` }} />
@@ -844,7 +848,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
                 <button key={n} className={s.scale === n ? 'on' : ''} role="radio" aria-checked={s.scale === n} onClick={() => onChange({ scale: n })}>{n}×</button>
               ))}
             </div>
-          </div>
+          </div>}
           <div className="srow">
             <div className="slabel"><b>Internal resolution</b><span>{s.renderScale ? `${400 * s.renderScale} × ${240 * s.renderScale} for the top screen. Lower is faster.` : 'Matches your display. Lower it if the game runs slowly.'}</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Internal resolution" style={{ '--n': renderScales3ds.length } as CSSProperties}>
@@ -855,7 +859,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </div>
           <div className="srow">
-            <div className="slabel"><b>Screens</b><span>Where the touch screen goes. F9 changes it while playing, F10 moves the small screen.</span></div>
+            <div className="slabel"><b>Screens</b><span>Where the touch screen goes.{android ? '' : ' F9 changes it while playing, F10 moves the small screen.'}</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Screens" style={{ '--n': screenLayouts.length } as CSSProperties}>
               <span className="pill" style={{ transform: `translateX(${Math.max(0, screenLayouts.findIndex((l) => l.id === (s.screenLayout ?? 'top-corner'))) * 100}%)` }} />
               {screenLayouts.map((l) => (

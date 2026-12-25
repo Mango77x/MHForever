@@ -83,6 +83,9 @@ struct LiveSettings {
     // inside the scenery slender pieces up to shadow_max_piece (0: none).
     std::atomic<float> shadow_max_object{39450.0f};
     std::atomic<float> shadow_max_piece{39450.0f};
+    // How many centimetres one unit of the game's 3D world is, set before the backend is made: what frame interpolation takes
+    // for one object or for a cut of the camera is measured in them. Freedom Unite draws in centimetres, Freedom in units of ten metres.
+    float world_scale{1.0f};
     // HUD size in percent (100: as the game draws it): in quests, the HUD shrinks into the corners it sits in.
     std::atomic<int> hud_size{100};
     // Widescreen (enhancement, off by default): the game's 3D is drawn at the window's shape and the picture stretched

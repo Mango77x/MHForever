@@ -46,7 +46,11 @@ void Menu::set(MenuView view) {
     const bool focus = view_.tabs_focused, pointer = view_.pointer, follow = view_.follow;
     const int key = keypad_row() >= 0 ? view_.key : 0;
     const float scroll = view_.scroll;
+    const int page_id = view_.page_id, page_value = view_.page_value;
+    const std::string list = view_.page() != nullptr ? view_.page()->list() : std::string();
     view_ = std::move(view);
+    view_.page_id = page_id;
+    view_.page_value = page_value;
     view_.version = ++version_;
     view_.pointer = pointer;
     view_.key = key;
@@ -65,10 +69,18 @@ void Menu::set(MenuView view) {
     if (!keep_tab.empty() && view_.tabs[static_cast<std::size_t>(tab)].name == keep_tab) view_.scroll = scroll; // the same section
     view_.tab = tab;
     view_.tabs_focused = focus && view_.tabs.size() > 1;
+    if (view_.page() != nullptr) {
+        if (view_.page()->list() != list) view_.scroll = 0.0f;
+        if (!view_.pointer && !view_.tabs_focused && view_.page_id != 0) find_spot();
+        return;
+    }
     int found = -1;
     const auto &rows = view_.items();
     for (std::size_t i = 0; i < rows.size() && found < 0; ++i) {
         if (had_row && rows[i].id == keep_id && selectable(rows[i])) found = static_cast<int>(i);
+    }
+    for (std::size_t i = 0; i < rows.size() && found < 0 && had_row && view_.next_row != 0; ++i) {
+        if (rows[i].id == view_.next_row && selectable(rows[i])) found = static_cast<int>(i);
     }
     view_.selected = found >= 0 ? found : first_selectable();
     if (const int k = keypad_row(); k >= 0) {
@@ -108,6 +120,7 @@ void Menu::change_tab(int direction) {
     const int count = static_cast<int>(view_.tabs.size());
     if (count < 2) return;
     view_.tab = ((view_.tab + direction) % count + count) % count;
+    view_.scroll = 0.0f;
     view_.selected = first_selectable();
     const auto &rows = view_.items();
     view_.action = rows.empty() ? -1 : first_action(rows[static_cast<std::size_t>(view_.selected)]);
@@ -192,9 +205,11 @@ Menu::Event Menu::press(Key key) {
         if (key == Key::Right || key == Key::Accept) {
             view_.tabs_focused = false;
             view_.version = ++version_;
+            enter_page();
         }
         return {};
     }
+    if (view_.page() != nullptr) return press_page(key);
     auto &rows = items();
     if (rows.empty()) {
         if (key == Key::Left) focus_tabs();
@@ -288,7 +303,17 @@ MenuLayout::Hit MenuLayout::hit(float x, float y) const {
             return h;
         }
     }
-    if (!content.contains(x, y)) return h; // above or below the rows: the header, the hints
+    const bool inside = content.contains(x, y);
+    for (std::size_t i = 0; i < spots.size(); ++i) {
+        const Spot &s = spots[i];
+        if (!s.rect.contains(x, y) || (!s.fixed && !inside)) continue;
+        h.kind = Hit::Kind::Spot;
+        h.index = static_cast<int>(i);
+        h.on_bar = s.slider;
+        h.along = std::clamp((x - s.rect.x) / s.rect.w, 0.0f, 1.0f);
+        return h;
+    }
+    if (!inside) return h; // above or below the rows: the header, the hints
     for (std::size_t i = 0; i < rows.size(); ++i) {
         if (!rows[i].contains(x, y)) continue;
         h.index = static_cast<int>(i);
@@ -345,12 +370,140 @@ void Menu::hover_row(int row, int action) {
 void Menu::click_tab(int tab) {
     if (tab < 0 || tab >= static_cast<int>(view_.tabs.size())) return;
     if (tab == view_.tab && !view_.tabs_focused) return;
+    if (tab != view_.tab) view_.scroll = 0.0f;
     view_.tab = tab;
     view_.selected = first_selectable();
     const auto &rows = view_.items();
     view_.action = rows.empty() ? -1 : first_action(rows[static_cast<std::size_t>(view_.selected)]);
     view_.tabs_focused = false;
     view_.version = ++version_;
+}
+
+// ---------------------------------------------------------------- a page
+
+void Menu::focus_spot(const MenuLayout::Spot &spot) {
+    spot_at_ = spot.rect;
+    if (view_.page_id == spot.id && view_.page_value == spot.value && !view_.tabs_focused) return;
+    view_.page_id = spot.id;
+    view_.page_value = spot.value;
+    view_.tabs_focused = false;
+    view_.version = ++version_;
+}
+
+void Menu::find_spot() {
+    if (renderer_ == nullptr) return;
+    const MenuLayout layout = renderer_->layout(view_);
+    const MenuLayout::Spot *best = nullptr;
+    float distance = 0.0f;
+    for (const auto &s : layout.spots) {
+        if (s.id == view_.page_id && s.value == view_.page_value) {
+            spot_at_ = s.rect;
+            return;
+        }
+        const float dx = s.rect.x + s.rect.w * 0.5f - (spot_at_.x + spot_at_.w * 0.5f), dy = s.rect.y + s.rect.h * 0.5f - (spot_at_.y + spot_at_.h * 0.5f);
+        const float d = dx * dx + dy * dy * 4.0f;
+        if (best == nullptr || d < distance) {
+            best = &s;
+            distance = d;
+        }
+    }
+    if (best == nullptr) return;
+    view_.page_id = best->id;
+    view_.page_value = best->value;
+    spot_at_ = best->rect;
+}
+
+void Menu::enter_page() {
+    if (renderer_ == nullptr || view_.page() == nullptr) return;
+    const MenuLayout layout = renderer_->layout(view_);
+    const auto &spots = layout.spots;
+    if (std::any_of(spots.begin(), spots.end(), [&](const auto &s) { return s.id == view_.page_id && s.value == view_.page_value; })) return;
+    const auto first = std::find_if(spots.begin(), spots.end(), [](const auto &s) { return !s.fixed; });
+    if (first != spots.end()) focus_spot(*first);
+    else if (!spots.empty()) focus_spot(spots.front());
+}
+
+Menu::Event Menu::slide(const MenuLayout::Spot &spot, int value) {
+    const int step = std::max(spot.step, 1);
+    value = std::clamp(spot.min + (value - spot.min + step / 2) / step * step, spot.min, spot.max);
+    if (value == spot.at) return {};
+    view_.version = ++version_;
+    return {Event::Kind::Changed, spot.id, value};
+}
+
+Menu::Event Menu::press_page(Key key) {
+    if (renderer_ == nullptr) {
+        if (key == Key::Left) focus_tabs();
+        return {};
+    }
+    const MenuLayout layout = renderer_->layout(view_);
+    view_.scroll = layout.scroll;
+    const auto &spots = layout.spots;
+    const auto now = std::find_if(spots.begin(), spots.end(), [&](const auto &s) { return s.id == view_.page_id && s.value == view_.page_value; });
+    if (now == spots.end()) {
+        enter_page();
+        return {};
+    }
+    if (key == Key::Accept) {
+        if (now->slider) return {};
+        spot_at_ = now->rect;
+        return {now->change ? Event::Kind::Changed : Event::Kind::Activated, now->id, now->change ? now->value : 0};
+    }
+    if (now->slider && (key == Key::Left || key == Key::Right)) return slide(*now, now->at + (key == Key::Left ? -1 : 1) * std::max(now->step, 1));
+    // The nearest one that way, those straight ahead before those aside.
+    const bool across = key == Key::Left || key == Key::Right;
+    const float way = key == Key::Left || key == Key::Up ? -1.0f : 1.0f;
+    const auto from = [&](const MenuLayout::Rect &r, bool x) { return x ? std::pair{r.x, r.x + r.w} : std::pair{r.y, r.y + r.h}; };
+    const auto [a0, a1] = from(now->rect, across);
+    const auto [b0, b1] = from(now->rect, !across);
+    const MenuLayout::Spot *best = nullptr;
+    float distance = 0.0f;
+    for (const auto &s : spots) {
+        const auto [c0, c1] = from(s.rect, across);
+        const auto [d0, d1] = from(s.rect, !across);
+        const float ahead = ((c0 + c1) - (a0 + a1)) * 0.5f * way;
+        if (&s == &*now || ahead < 1.0f) continue;
+        const float gap = std::max(way > 0 ? c0 - a1 : a0 - c1, 0.0f), aside = std::max({d0 - b1, b0 - d1, 0.0f});
+        if (across && aside > 0.0f) continue; // only along the line
+        if (!across && gap <= 0.0f) continue; // the same line
+        const float d = gap + aside * 3.0f + std::fabs((d0 + d1) - (b0 + b1)) * 0.05f;
+        if (best == nullptr || d < distance) {
+            best = &s;
+            distance = d;
+        }
+    }
+    if (best != nullptr) focus_spot(*best);
+    else if (key == Key::Left) focus_tabs();
+    return {};
+}
+
+void Menu::hover_spot(int spot, const MenuLayout &layout) {
+    if (spot >= 0 && spot < static_cast<int>(layout.spots.size())) {
+        focus_spot(layout.spots[static_cast<std::size_t>(spot)]);
+    } else if (view_.page_id != 0) {
+        view_.page_id = view_.page_value = 0;
+        view_.version = ++version_;
+    }
+}
+
+Menu::Event Menu::click_spot(const MenuLayout::Hit &hit, const MenuLayout &layout) {
+    if (hit.kind != MenuLayout::Hit::Kind::Spot || hit.index < 0 || hit.index >= static_cast<int>(layout.spots.size())) return {};
+    const MenuLayout::Spot &s = layout.spots[static_cast<std::size_t>(hit.index)];
+    focus_spot(s);
+    if (s.slider) {
+        dragged_ = s.id;
+        return drag_spot(s.rect.x + hit.along * s.rect.w, layout);
+    }
+    return {s.change ? Event::Kind::Changed : Event::Kind::Activated, s.id, s.change ? s.value : 0};
+}
+
+Menu::Event Menu::drag_spot(float x, const MenuLayout &layout) {
+    for (const auto &s : layout.spots) {
+        if (dragged_ == 0 || s.id != dragged_ || !s.slider) continue;
+        const float t = std::clamp((x - s.rect.x) / std::max(s.rect.w, 1.0f), 0.0f, 1.0f);
+        return slide(s, s.min + static_cast<int>(std::lround(t * static_cast<float>(s.max - s.min))));
+    }
+    return {};
 }
 
 Menu::Event Menu::click_row(int row, float along, bool on_bar) {
@@ -435,16 +588,16 @@ std::string upper(std::string s) {
     return s;
 }
 
-constexpr Color kPanel{0.094f, 0.067f, 0.106f};
+constexpr Color kPanel{0.055f, 0.052f, 0.053f};   // the launcher's dark, over the game
 constexpr Color kWarm{0.969f, 0.847f, 0.651f};   // text on an amber tint
-constexpr Color kSoft{0.847f, 0.812f, 0.851f};   // labels that are not focused
+constexpr Color kSoft{0.851f, 0.812f, 0.761f};   // labels that are not focused
 constexpr Color kGreen{0.435f, 0.820f, 0.545f};
 constexpr Color kBlue{0.561f, 0.722f, 0.910f};
 
 } // namespace
 
 struct MenuRenderer::Impl : Painter {
-    explicit Impl(const std::filesystem::path &font_directory) : Painter(font_directory) {}
+    explicit Impl(const std::filesystem::path &font_directory) : Painter(font_directory) { use_launcher_faces(); }
 
     // Logical units of the 480x272 canvas (the mockup at 1280 px wide, times 0.375).
     static constexpr float kW = 480.0f, kH = 272.0f;
@@ -474,12 +627,28 @@ struct MenuRenderer::Impl : Painter {
         case MenuItem::Kind::Info: return static_cast<float>(std::max<std::size_t>(1, wrap(item.label, 5.2f, w - 22.0f).size())) * 7.2f + 8.0f;
         case MenuItem::Kind::Choice:
             if (!item.option_details.empty()) return item.label.empty() ? 30.0f : 40.0f;
-            return 31.0f;
+            return item.options.empty() ? 31.0f : chips(item, 0.0f, 0.0f, w).back().y + 17.0f;
         case MenuItem::Kind::Banner: return 30.0f;
         case MenuItem::Kind::Person: return 24.0f;
         case MenuItem::Kind::Text: return 28.0f;
         default: return detail ? 26.0f : 20.0f;
         }
+    }
+
+    // A Choice's chips under its label, for a row at (x, y) `w` wide: more lines of them when they do not fit in one.
+    std::vector<MenuLayout::Rect> chips(const MenuItem &item, float x, float y, float w) const {
+        std::vector<MenuLayout::Rect> out;
+        float at = x + 8.0f, line = y + 14.0f;
+        for (const std::string &o : item.options) {
+            const float cw = std::max(16.0f, measure(o, 5.2f, true) + 9.0f);
+            if (at + cw > x + w - 6.0f && at > x + 8.0f) {
+                at = x + 8.0f;
+                line += 15.5f;
+            }
+            out.push_back({at, line, cw, 13.0f});
+            at += cw + 2.2f;
+        }
+        return out;
     }
 
     // Buttons laid right to left from `right`, at (y, h): the rects in the order given.
@@ -503,7 +672,13 @@ struct MenuRenderer::Impl : Painter {
         float scroll = 0.0f, total = 0.0f;
     };
 
-    Placed place(const MenuView &v) const {
+    // The page fills the panel, but for the key hints.
+    void place_page(const MenuView &v, const ControlsPage &page, MenuLayout &layout, bool draw) {
+        const auto main = panels(v).main;
+        place_controls_page(*this, v, page, main.x, main.y, main.w, main.h - (!v.pointer && !v.hint.empty() ? 12.0f : 0.0f), layout, draw);
+    }
+
+    Placed place(const MenuView &v) {
         Placed p;
         p.panels = panels(v);
         const auto &side = p.panels.side;
@@ -512,6 +687,10 @@ struct MenuRenderer::Impl : Painter {
         }
         p.layout.resume = {side.x + 5.0f, side.y + side.h - 30.0f, side.w - 10.0f, 17.0f};
         p.layout.close = {p.panels.main.x + p.panels.main.w - 23.0f, p.panels.main.y + 6.0f, 17.0f, 17.0f};
+        if (const ControlsPage *page = v.page()) {
+            place_page(v, *page, p.layout, false);
+            return p;
+        }
 
         const auto &rows = v.items();
         const auto &c = p.panels.content;
@@ -556,12 +735,7 @@ struct MenuRenderer::Impl : Painter {
                         const float w = (c.w - (n - 1.0f) * 4.0f) / std::max(n, 1.0f);
                         for (std::size_t o = 0; o < item.options.size(); ++o) options.push_back({c.x + static_cast<float>(o) * (w + 4.0f), top, w, h - (top - y)});
                     } else {
-                        float x = c.x + 8.0f;
-                        for (const std::string &o : item.options) {
-                            const float w = std::max(16.0f, measure(o, 5.2f, true) + 9.0f);
-                            options.push_back({x, y + 14.0f, w, 13.0f});
-                            x += w + 2.2f;
-                        }
+                        options = chips(item, c.x, y, c.w);
                     }
                     break;
                 case MenuItem::Kind::Banner: actions = buttons(item.actions, c.x + c.w - 8.0f, y + 7.0f, 16.0f); break;
@@ -801,7 +975,7 @@ struct MenuRenderer::Impl : Painter {
         const auto &side = p.panels.side, &main = p.panels.main;
 
         // ---- the sidebar: the program and the game, the sections, the way back to the game
-        rrect(side.x, side.y, side.w, side.h, kRadius, kPanel, 0.88f);
+        rrect(side.x, side.y, side.w, side.h, kRadius, kPanel, 0.93f);
         rrect(side.x, side.y, side.w, side.h, kRadius, kWhite, 0.07f, 0.5f);
         image(side.x + 7.0f, side.y + 8.0f, 15.0f, kIcon, kIconSize);
         if (!v.title.empty()) text(side.x + 27.0f, side.y + 14.5f, fit(v.title, 5.8f, side.w - 32.0f), 5.8f, kText, 1.0f, true);
@@ -831,10 +1005,14 @@ struct MenuRenderer::Impl : Painter {
         text(side.x + (side.w - measure(esc, 4.2f)) * 0.5f, side.y + side.h - 5.5f, esc, 4.2f, kDim, 0.9f);
 
         // ---- the panel: the section's title, its rows, the key hints
-        rrect(main.x, main.y, main.w, main.h, kRadius, kPanel, 0.88f);
+        rrect(main.x, main.y, main.w, main.h, kRadius, kPanel, 0.93f);
         rrect(main.x, main.y, main.w, main.h, kRadius, kWhite, 0.07f, 0.5f);
+        if (const ControlsPage *page = v.page()) {
+            MenuLayout drawn;
+            place_page(v, *page, drawn, true);
+        }
         centered(p.layout.close, "\xC3\x97", 10.0f, kDim, 1.0f, false);
-        if (v.tab >= 0 && v.tab < static_cast<int>(v.tabs.size())) {
+        if (v.page() == nullptr && v.tab >= 0 && v.tab < static_cast<int>(v.tabs.size())) {
             const MenuTab &tab = v.tabs[static_cast<std::size_t>(v.tab)];
             text(main.x + 14.0f, main.y + 19.0f, tab.name, 9.5f, kText, 1.0f, true);
             if (!tab.subtitle.empty()) text(main.x + 14.0f, main.y + 27.5f, fit(tab.subtitle, 5.2f, main.w - 46.0f), 5.2f, kDim, 1.0f);

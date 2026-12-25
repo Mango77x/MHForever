@@ -177,6 +177,7 @@ void apply(PS2Runtime& runtime) {
     Part<0x34B530, Right>::install(runtime); // the map
     Part<0x34B610, Right>::install(runtime); // the item in hand
     Part<0x34DC60, Right>::install(runtime); // and its name
+    Part<0x34D760, Right>::install(runtime); // the frame and the buttons of a gunner's ammunition list
 }
 
 } // namespace

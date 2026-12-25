@@ -288,6 +288,192 @@ namespace ps2_blend
             std::nth_element(values.begin(), middle, values.end());
             return *middle;
         }
+
+        // A picture flat to the screen, as the rays of the sun: how all of it went from the newer picture to the older one.
+        // The game holds it before the viewer, so the camera says nothing of it, and it is cut at the edges of the screen, so
+        // its corners are not the same points each time. But its texture says where each point of it is.
+        struct Card
+        {
+            double m[2][3]{};
+            float z = 0.0f, q = 0.0f;
+            uint8_t rgba[4]{};
+
+            void apply(float fromX, float fromY, float &x, float &y) const
+            {
+                x = static_cast<float>(m[0][0] * fromX + m[0][1] * fromY + m[0][2]);
+                y = static_cast<float>(m[1][0] * fromX + m[1][1] * fromY + m[1][2]);
+            }
+        };
+
+        // Triangles over their first vertices.
+        bool isFlat(const Frame &frame, const std::vector<uint64_t> &triangles)
+        {
+            const Vertex &first = frame.vertices[static_cast<uint32_t>(triangles[0])];
+            for (const uint64_t t : triangles)
+                for (uint32_t k = 0; k < 3u; ++k)
+                    if (const Vertex &v = frame.vertices[static_cast<uint32_t>(t) + k]; std::fabs(v.q - first.q) > 1e-4f * first.q || std::memcmp(v.rgba, first.rgba, 4) != 0)
+                        return false;
+            return first.q > 0.0f;
+        }
+
+        // The affine that takes `from` to `to`, or false for a sliver.
+        bool affine(const float from[3][2], const float to[3][2], float least, double out[2][3])
+        {
+            const double ax = from[1][0] - from[0][0], ay = from[1][1] - from[0][1], bx = from[2][0] - from[0][0], by = from[2][1] - from[0][1];
+            const double area = ax * by - bx * ay;
+            if (std::fabs(area) < least)
+                return false;
+            for (int c = 0; c < 2; ++c)
+            {
+                const double a = to[1][c] - to[0][c], b = to[2][c] - to[0][c];
+                out[c][0] = (a * by - b * ay) / area;
+                out[c][1] = (b * ax - a * bx) / area;
+                out[c][2] = to[0][c] - out[c][0] * from[0][0] - out[c][1] * from[0][1];
+            }
+            return true;
+        }
+
+        bool findCard(const Frame &older, const std::vector<uint64_t> &was, const Frame &newer, const std::vector<uint64_t> &is, Card &card)
+        {
+            constexpr float kLeast = 128.0f; // the console's pixels: anything smaller goes as the rest does
+            if (was.size() > 64u || is.size() > 64u || !isFlat(older, was) || !isFlat(newer, is))
+                return false;
+            const auto corners = [](const Vertex *v, float place[3][2], float texel[3][2])
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    place[k][0] = v[k].x;
+                    place[k][1] = v[k].y;
+                    texel[k][0] = v[k].s / v[k].q;
+                    texel[k][1] = v[k].t / v[k].q;
+                }
+            };
+            const auto areaOf = [&](const Vertex *v) { return std::fabs((v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y)); };
+            const Vertex *largest = nullptr;
+            float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
+            for (const uint64_t t : is)
+            {
+                const Vertex *v = &newer.vertices[static_cast<uint32_t>(t)];
+                if (!largest || areaOf(v) > areaOf(largest))
+                    largest = v;
+                for (int k = 0; k < 3; ++k)
+                {
+                    left = std::min(left, v[k].x);
+                    right = std::max(right, v[k].x);
+                    top = std::min(top, v[k].y);
+                    bottom = std::max(bottom, v[k].y);
+                }
+            }
+            if (std::max(right - left, bottom - top) < kLeast)
+                return false;
+            float place[3][2], texel[3][2];
+            corners(largest, place, texel);
+            // The tile that takes it the least far: its neighbours show the same mirrored.
+            float best = 0.35f * std::max(right - left, bottom - top);
+            bool found = false;
+            for (const uint64_t t : was)
+            {
+                const Vertex *o = &older.vertices[static_cast<uint32_t>(t)];
+                float from[3][2], shows[3][2], there[3][2];
+                corners(o, from, shows);
+                double tile[2][3], whole[2][3];
+                if (areaOf(o) < 256.0f || !affine(shows, from, 1e-4f, tile))
+                    continue;
+                float off = 0.0f;
+                for (int k = 0; k < 3; ++k)
+                {
+                    for (int c = 0; c < 2; ++c)
+                        there[k][c] = static_cast<float>(tile[c][0] * texel[k][0] + tile[c][1] * texel[k][1] + tile[c][2]);
+                    off = std::max(off, length(there[k][0] - place[k][0], there[k][1] - place[k][1]));
+                }
+                if (off >= best || !affine(place, there, 256.0f, whole))
+                    continue;
+                best = off;
+                found = true;
+                std::memcpy(card.m, whole, sizeof(whole));
+                card.z = o->z;
+                card.q = o->q;
+                std::memcpy(card.rgba, o->rgba, 4);
+            }
+            const double turned = card.m[0][0] * card.m[1][1] - card.m[0][1] * card.m[1][0];
+            if (!found || turned < 0.25 || turned > 4.0)
+                return false;
+            // It is one thing only if the other tiles went that way too.
+            uint32_t with = 0, apart = 0;
+            for (const uint64_t t : is)
+            {
+                const Vertex *v = &newer.vertices[static_cast<uint32_t>(t)];
+                if (areaOf(v) < 256.0f)
+                    continue;
+                corners(v, place, texel);
+                bool agrees = false;
+                for (size_t i = 0; i < was.size() && !agrees; ++i)
+                {
+                    const Vertex *o = &older.vertices[static_cast<uint32_t>(was[i])];
+                    float from[3][2], shows[3][2];
+                    corners(o, from, shows);
+                    double tile[2][3];
+                    agrees = areaOf(o) >= 256.0f && affine(shows, from, 1e-4f, tile);
+                    for (int k = 0; k < 3 && agrees; ++k)
+                    {
+                        float x = 0.0f, y = 0.0f;
+                        card.apply(place[k][0], place[k][1], x, y);
+                        agrees = length(static_cast<float>(tile[0][0] * texel[k][0] + tile[0][1] * texel[k][1] + tile[0][2]) - x,
+                                        static_cast<float>(tile[1][0] * texel[k][0] + tile[1][1] * texel[k][1] + tile[1][2]) - y) < 4.0f;
+                    }
+                }
+                ++(agrees ? with : apart);
+            }
+            return with >= apart;
+        }
+
+        // How the triangles found of a thing went across the screen, from the newer picture to the older one: moved, turned and
+        // stretched as one.
+        struct Along
+        {
+            double count = 0.0;
+            double apart = 0.0; // how far from where the camera says, all together
+            double depth = 0.0; // the older Q over the newer one, on the whole
+            double sum[5][5]{}; // of 1, x, y and where they were, against each other
+            double m[2][3]{};
+
+            void add(const Vertex &n, const Before &was, float fromCamera)
+            {
+                const double of[5] = {1.0, n.x - kCentreX, n.y - kCentreY, was.x - n.x, was.y - n.y};
+                for (int a = 0; a < 5; ++a)
+                    for (int b = 0; b < 5; ++b)
+                        sum[a][b] += of[a] * of[b];
+                depth += was.q / n.q;
+                apart += fromCamera;
+                count += 1.0;
+            }
+
+            bool solve()
+            {
+                depth /= count;
+                // About the middle, and held a little so that a few in a row say nothing across it.
+                const double x = sum[0][1] / count, y = sum[0][2] / count, held = count * 4.0;
+                const double xx = sum[1][1] - x * sum[0][1] + held, yy = sum[2][2] - y * sum[0][2] + held, xy = sum[1][2] - x * sum[0][2];
+                const double d = xx * yy - xy * xy;
+                if (!(d > 0.0))
+                    return false;
+                for (int c = 0; c < 2; ++c)
+                {
+                    const double mean = sum[0][3 + c] / count, byX = sum[1][3 + c] - x * sum[0][3 + c], byY = sum[2][3 + c] - y * sum[0][3 + c];
+                    m[c][0] = (byX * yy - byY * xy) / d;
+                    m[c][1] = (byY * xx - byX * xy) / d;
+                    m[c][2] = mean - m[c][0] * x - m[c][1] * y;
+                }
+                return true;
+            }
+
+            void apply(const Vertex &v, float &x, float &y) const
+            {
+                const double fromX = v.x - kCentreX, fromY = v.y - kCentreY;
+                x = v.x + static_cast<float>(m[0][0] * fromX + m[0][1] * fromY + m[0][2]);
+                y = v.y + static_cast<float>(m[1][0] * fromX + m[1][1] * fromY + m[1][2]);
+            }
+        };
     }
 
     // Bodies bend: while a hunter walks as the camera goes, an arm that goes elsewhere looks like a tile taken for another. But
@@ -817,10 +1003,16 @@ namespace ps2_blend
             return std::pair(from, to);
         };
 
+        std::unordered_map<uint32_t, Card> cards;
+        for (const auto &[texture, place] : places)
+            if (Card card; !place.older.empty() && findCard(older, place.older, newer, place.newer, card))
+                cards.emplace(texture, card);
+
         m_chosen.assign(newer.vertices.size() / 3u, -1);
         m_sure.assign(newer.vertices.size() / 3u, 0);
         m_doubts.clear();
         m_could.clear();
+        std::vector<uint8_t> ofPlace(newer.packets.size(), 0);
         uint32_t solid = 0, matched = 0;
         std::vector<float> dx, dy, moves;
         std::vector<int32_t> triangles; // for each of the packet's, the older frame's first vertex
@@ -875,8 +1067,26 @@ namespace ps2_blend
                 }
             }
 
+            // What the game holds before the viewer goes as a whole.
+            if (const auto card = p.perspective ? cards.find(p.texture) : cards.end(); card != cards.end())
+            {
+                matched += count;
+                for (uint32_t i = 0; i < p.count; ++i)
+                {
+                    Vertex was = v[i];
+                    card->second.apply(v[i].x, v[i].y, was.x, was.y);
+                    was.z = card->second.z;
+                    was.q = card->second.q;
+                    std::memcpy(was.rgba, card->second.rgba, 4);
+                    put(b[i], was, InSpace);
+                }
+                std::fill_n(m_sure.begin() + p.first / 3u, count, uint8_t{1});
+                continue;
+            }
+
             const auto found = p.perspective ? places.find(p.texture) : places.end();
             Place *place = found != places.end() && found->second.with >= found->second.apart ? &found->second : nullptr;
+            ofPlace[j] = place != nullptr;
 
             // How far the packet went on its own.
             float ownX = 0.0f, ownY = 0.0f;
@@ -1024,6 +1234,91 @@ namespace ps2_blend
                 follow(&newer.vertices[d.newer], &before[d.newer], true);
                 m_sure[d.newer / 3u] = 0;
             }
+
+        // A blow takes a weapon far in one picture, and turns it: its small triangles go farther from the rest than they may.
+        // They are looked for again where the others of their packet, or of those beside it, say; and go along if they are not there.
+        std::vector<uint32_t> loose;
+        const auto addTo = [&](Along &along, const Packet &p)
+        {
+            for (uint32_t v = p.first; v < p.first + p.count; ++v)
+                if (m_sure[v / 3u] && newer.vertices[v].q > 0.0f)
+                    along.add(newer.vertices[v], before[v], length(before[v].x - m_expected[v].x, before[v].y - m_expected[v].y));
+        };
+        for (uint32_t j = 0; j < newer.packets.size(); ++j)
+        {
+            const Packet &p = newer.packets[j];
+            if (!report.camera || !p.solid || !p.perspective || ofPlace[j])
+                continue;
+            const auto look = places.find(p.texture);
+            if (look == places.end() || cards.contains(p.texture))
+                continue;
+            loose.clear();
+            for (uint32_t v = p.first; v < p.first + p.count; v += 3u)
+                if (!m_sure[v / 3u])
+                    loose.push_back(v);
+            for (int round = 0; round < 4 && !loose.empty(); ++round)
+            {
+                Along along;
+                addTo(along, p);
+                for (uint32_t beside = 1; beside < 4u && along.count < 9.0; ++beside)
+                    for (const uint32_t other : {j - beside, j + beside})
+                        if (other < newer.packets.size() && newer.packets[other].texture == p.texture && newer.packets[other].kind == p.kind && !ofPlace[other])
+                            addTo(along, newer.packets[other]);
+                if (along.count < 6.0 || along.apart < 4.0 * along.count || !along.solve())
+                    break; // or it stands in the world, and the camera knows better
+                sorted(look->second);
+                size_t left = 0;
+                for (const uint32_t v : loose)
+                {
+                    const Vertex *n = &newer.vertices[v];
+                    float x[3], y[3];
+                    for (int k = 0; k < 3; ++k)
+                        along.apply(n[k], x[k], y[k]);
+                    const float size = std::max({std::fabs(n[1].x - n[0].x), std::fabs(n[2].x - n[0].x), std::fabs(n[1].y - n[0].y), std::fabs(n[2].y - n[0].y)});
+                    float best = 8.0f + std::min(0.5f * size, 40.0f) + 0.15f * length(x[0] - n->x, y[0] - n->y);
+                    const Vertex *was = nullptr;
+                    for (auto [c, end] = alikeIn(look->second.older, lookOf(n)); c != end; ++c)
+                    {
+                        const Vertex *t = &older.vertices[static_cast<uint32_t>(*c)];
+                        if (!sameTriangle(t, n) || std::fabs(t->q - n->q * static_cast<float>(along.depth)) > 0.3f * n->q)
+                            continue;
+                        float off = 0.0f;
+                        for (int k = 0; k < 3; ++k)
+                            off = std::max(off, length(t[k].x - x[k], t[k].y - y[k]));
+                        if (off < best)
+                        {
+                            best = off;
+                            was = t;
+                        }
+                    }
+                    if (!was)
+                    {
+                        loose[left++] = v;
+                        continue;
+                    }
+                    for (uint32_t k = 0; k < 3u; ++k)
+                        put(before[v + k], was[k], InSpace);
+                    m_sure[v / 3u] = 1;
+                    ++matched;
+                    report.followed -= std::min(report.followed, 1u);
+                }
+                const bool more = left < loose.size();
+                loose.resize(left);
+                if (more)
+                    continue;
+                for (const uint32_t v : loose)
+                    for (uint32_t k = 0; k < 3u; ++k)
+                    {
+                        const Vertex &n = newer.vertices[v + k];
+                        Before &b = before[v + k];
+                        put(b, n, InSpace);
+                        along.apply(n, b.x, b.y);
+                        b.q = n.q * static_cast<float>(along.depth);
+                        b.z = n.z + static_cast<float>(depthSlope * (static_cast<double>(b.q) - n.q));
+                    }
+                break;
+            }
+        }
 
         findTorn(newer, before);
         if (!m_torn.empty())

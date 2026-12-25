@@ -45,6 +45,7 @@
 #include "ctr_image.hpp"
 #include "action_state.hpp"
 #include "host/action_player.hpp"
+#include "host/cores.hpp"
 #include "host/game_actions.hpp"
 #include "host/sdl_host.hpp"
 #include "pica_gl.hpp"
@@ -60,6 +61,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -69,16 +71,29 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
 
 constexpr int kWidth = 400;
 constexpr int kHeight = 480;
+#if defined(__ANDROID__)
+// What the app's touch controls ask the game and tell it (platforms/android/touch_pad.cpp), on their own thread.
+std::atomic<bool> android_menu_open{false}, android_touch_edit{false};
+std::mutex android_touch_mutex;                // what follows
+mhf::ctr::ScreenPlacement android_placement;  // where the touch screen is shown now
+struct {
+    int x{}, y{};
+    bool down{}, fresh{}; // fresh: came down since the game last looked
+} android_touch;
+#endif
+
 constexpr int kBottomLeft = 40; // the bottom screen is 320 wide, centred under the 400 of the top one
 
 // The 3DS's buttons: A 0, B 1, Select 2, Start 3, right 4, left 5, up 6, down 7, R 8, L 9, X 10, Y 11.
@@ -223,6 +238,7 @@ int main(int argc, char** argv) {
     std::string wav;
     int cushion_ms = 100;
     std::vector<ScriptStep> script;
+    std::uint64_t script_end = 0;
     mhf::ctr::ScreenLayout layout = mhf::ctr::ScreenLayout::Stacked;
     float top_aspect = mhf::ctr::kTopAspect; // --widescreen: MH4U's top screen as wide as this (width over height)
     std::string textures_path;      // --textures: a texture pack in Azahar's format
@@ -324,6 +340,7 @@ int main(int argc, char** argv) {
             window_dump = argv[++i];
         } else if (arg == "--script" && i + 1 < argc) {
             script = read_script(argv[++i]);
+            for (const ScriptStep& step : script) script_end = std::max<std::uint64_t>(script_end, step.to);
         } else if (arg == "--wav" && i + 1 < argc) {
             wav = argv[++i];
         } else if (image_path.empty() && arg[0] != '-') {
@@ -372,6 +389,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         host.set_mouse_events(true);
+        mhf::host::use_cores(mhf::host::Cores::Fast); // the graphics' threads take it from here
         host.set_keymap(keymap);
         host.set_padmap(padmap);
         if (fullscreen && !hidden) host.toggle_fullscreen();
@@ -467,6 +485,9 @@ int main(int argc, char** argv) {
         std::uint64_t last_svcs = 0;
         auto clock = std::chrono::steady_clock::now();
         auto last_frame = clock;
+        std::uint64_t refreshes = 0;                         // for the log of a game being played:
+        std::uint64_t reported_refreshes = 0, reported_flips = 0; // what the last report had seen
+        std::uint64_t reported_idle = 0;
         double longest_frame = 0;
         std::uint64_t flips = 0;
         std::uint32_t last_top = 0;
@@ -534,6 +555,7 @@ int main(int argc, char** argv) {
                 last_top = process.screen_address(0);
                 ++flips;
             }
+            ++refreshes;
             if (hidden) { // the longest refresh of the report, where a stall shows that an average hides
                 const auto now = std::chrono::steady_clock::now();
                 longest_frame = std::max(longest_frame, std::chrono::duration<double, std::milli>(now - last_frame).count());
@@ -623,9 +645,16 @@ int main(int argc, char** argv) {
         bool stopped = false;
         bool f9_held = false;
         bool f10_held = false;
+#if defined(__ANDROID__)
+        mhf::ctr::ScreenCorner corner = mhf::ctr::ScreenCorner::TopRight; // the thumbs and their buttons have the lower ones
+#else
         mhf::ctr::ScreenCorner corner = mhf::ctr::ScreenCorner::BottomRight;
+#endif
         mhf::ctr::ScreenPlacement placement = mhf::ctr::place_screens(layout, 400, 480, mhf::ctr::ScreenCorner::BottomRight, top_aspect);
         bool touching = false;
+#if defined(__ANDROID__)
+        std::uint64_t touch_until = 0; // the frame a finger's touch lasts to, at least
+#endif
         bool target_held = false;
         bool paused = false;
         bool p_held = false;
@@ -658,7 +687,11 @@ int main(int argc, char** argv) {
         // at --mouse-camera pointer units a frame (12 unless set).
         // The kick and the target camera are on keys the console does not have (the touch screen's panels give them):
         // the first time a run shows the quest's panels, a notice says which for 8 s (--no-quest-hud, none).
+#if defined(__ANDROID__)
+        bool hint_given = true; // they have buttons on the screen
+#else
         bool hint_given = !quest_hud_on || hint_seen;
+#endif
         bool hint_shown_now = false; // shown in this session: the controls file says so, and the launcher never asks again
         std::uint64_t hint_until = 0; // the frame the notice goes, 0 none shown
         bool mouse_looking = false;
@@ -666,7 +699,8 @@ int main(int argc, char** argv) {
         double mouse_last_y = 0;
         bool quit = false;
         mhf::host::ActionPlayer action_player;
-        if (is_mh4u && !actions.empty()) {
+        if (is_mh4u) {
+            menu.set_actions("mh4u", actions);
             action_player.set(host, mhf::host::game_actions("mh4u"), actions,
                               [&] { return mhf::mh4u::action_state(process.memory(), *mh4u_at, quest); });
         }
@@ -713,6 +747,10 @@ int main(int argc, char** argv) {
                     }
                     menu_changed_screens = true;
                 }
+                if (menu.take_action_change()) action_player.bind(host, menu.actions().map());
+#if defined(__ANDROID__)
+                if (menu.take_touch_edit()) android_touch_edit = true;
+#endif
                 if (outcome == mhf::ctr::PlayMenu::Outcome::Quit) quit = true;
                 if (outcome != mhf::ctr::PlayMenu::Outcome::Open) {
                     gl->set_overlay({}, 0, 0, 0, 0, 0, 0, 0);
@@ -733,6 +771,7 @@ int main(int argc, char** argv) {
                     menu_settings.sharp = sharp;
                     menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
+                    menu.look_at(action_player.look());
                     menu.open(menu_settings);
                     if (mouse_looking) {
                         mouse_looking = false;
@@ -743,6 +782,9 @@ int main(int argc, char** argv) {
                 }
             }
             guide_held = pad.guide;
+#if defined(__ANDROID__)
+            android_menu_open = menu.is_open();
+#endif
             process.input.buttons = buttons(pad);
             if (input_latched) {
                 if (process.input.buttons == 0) input_latched = false;
@@ -826,6 +868,18 @@ int main(int argc, char** argv) {
                 }
             }
             process.input.touching = touching;
+#if defined(__ANDROID__)
+            {
+                const std::lock_guard lock(android_touch_mutex);
+                android_placement = placement;
+                if (std::exchange(android_touch.fresh, false)) touch_until = frame_number + 4; // a quick tap is seen all the same
+                if ((android_touch.down || frame_number < touch_until) && !menu.is_open()) {
+                    process.input.touching = true;
+                    process.input.touch_x = static_cast<std::uint16_t>(android_touch.x);
+                    process.input.touch_y = static_cast<std::uint16_t>(android_touch.y);
+                }
+            }
+#endif
             if (is_mh4u) {
                 // The kick (F, or a click of the left stick) and the target camera (T, or the right stick), which only
                 // the touch screen's panels give on the console.
@@ -854,7 +908,7 @@ int main(int argc, char** argv) {
             if (press_a != 0) {
                 process.input.buttons = frame_number % press_a < 10 ? 1 : 0;
             }
-            if (!script.empty()) {
+            if (!script.empty() && frame_number < script_end) { // after its last step the controls are the player's again
                 process.input = {};
                 for (const ScriptStep& step : script) {
                     if (frame_number < step.from || frame_number >= step.to) continue;
@@ -941,6 +995,15 @@ int main(int argc, char** argv) {
                 if (std::chrono::steady_clock::now() >= next_report) { // what the device went through, for the log
                     std::printf("sound: lowest queue %zu of %zu frames, speed %.3f, ran dry %u times, made %.1f%% of real time, longest wait %.0f ms\n", lowest_queue, cushion,
                                 static_cast<double>(sound_speed), underruns, static_cast<double>(sound_made) * 100.0 / (32728.0 * 10.0), longest_gap * 1000.0);
+                    const std::uint64_t idle = process.counters().idle_ticks;
+                    std::printf("[perf] %.1f of 59.8 refreshes a second, %.1f new pictures, the title waiting %.0f%% of its time\n",
+                                static_cast<double>(refreshes - reported_refreshes) / 10.0, static_cast<double>(flips - reported_flips) / 10.0,
+                                refreshes == reported_refreshes ? 0.0
+                                    : 100.0 * static_cast<double>(idle - reported_idle) / (static_cast<double>(mhf::ctr::kTicksPerSecond) / 59.83 * static_cast<double>(refreshes - reported_refreshes)));
+                    reported_refreshes = refreshes;
+                    reported_flips = flips;
+                    reported_idle = idle;
+                    if (gl != nullptr && std::getenv("MHF_GL_STATS") != nullptr) std::printf("  gl: %s\n", gl->take_stats().c_str());
                     std::fflush(stdout);
                     lowest_queue = ~std::size_t{0};
                     sound_made = 0;
@@ -1036,7 +1099,7 @@ int main(int argc, char** argv) {
             }
         }
         // What the in-game menu changed, for the launcher to keep (it reads the file when the game ends).
-        if ((menu_changed_screens || menu_changed_volume || menu.bindings_changed() || hint_shown_now) && !controls_file.empty()) {
+        if ((menu_changed_screens || menu_changed_volume || menu.bindings_changed() || menu.actions().changed() || hint_shown_now) && !controls_file.empty()) {
             std::ofstream out(controls_file, std::ios::binary | std::ios::trunc);
             if (hint_shown_now) out << "option.controlsHintSeen=true\n";
             if (menu_changed_volume) out << "volume=" << volume << "\n";
@@ -1047,6 +1110,7 @@ int main(int argc, char** argv) {
                 out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
                 out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }
+            if (menu.actions().changed()) out << "actions=" << mhf::host::format_action_map(menu.actions().map()) << "\n";
             if (menu.bindings_changed()) {
                 out << "keymap=" << mhf::host::format_keymap(menu.keys()) << "\n";
                 out << "padmap=" << mhf::host::format_padmap(menu.pad()) << "\n";
@@ -1062,3 +1126,28 @@ int main(int argc, char** argv) {
         return 1;
     }
 }
+
+#if defined(__ANDROID__)
+// The touch controls (platforms/android/touch_pad.cpp) have the buttons of this console, leave the touch screen's own part of
+// the window to it, step aside while the menu takes the touches, and are edited when the menu asks for it.
+#define MHF_FOR_APP extern "C" __attribute__((visibility("default")))
+MHF_FOR_APP bool mhf_android_3ds_pad() { return true; }
+MHF_FOR_APP bool mhf_android_menu_open() { return android_menu_open.load(); }
+MHF_FOR_APP bool mhf_android_take_touch_edit() { return android_touch_edit.exchange(false); }
+// A point of the window, in fractions of it from its top left: whether the touch screen is there.
+MHF_FOR_APP bool mhf_android_touch_screen_at(float x, float y) {
+    const std::lock_guard lock(android_touch_mutex);
+    int tx = 0;
+    int ty = 0;
+    return mhf::ctr::touch_at(android_placement, x, y, tx, ty);
+}
+// The finger that touches it now: where, or no longer (`down` false).
+MHF_FOR_APP void mhf_android_touch_screen(float x, float y, bool down) {
+    const std::lock_guard lock(android_touch_mutex);
+    if (down) {
+        (void)mhf::ctr::touch_at(android_placement, x, y, android_touch.x, android_touch.y); // past its edge: the last place on it
+        android_touch.fresh = android_touch.fresh || !android_touch.down;
+    }
+    android_touch.down = down;
+}
+#endif

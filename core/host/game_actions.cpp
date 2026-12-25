@@ -32,7 +32,6 @@ constexpr ActionInfo kFreedom2[] = {
     {.id = "hunt.run", .tab = "hunt", .group = "Weapon away", .label = "Run", .when = kSheathed, .buttons = kR, .held = true, .preset = "ShiftLeft"},
     {.id = "hunt.crouch", .tab = "hunt", .group = "Weapon away", .label = "Crouch, or roll while moving", .when = kSheathed, .buttons = kCross, .preset = "Space|ControlLeft"},
     {.id = "hunt.gather", .tab = "hunt", .group = "Weapon away", .label = "Gather, carve and use", .when = kSheathed, .buttons = kCircle, .preset = "KeyE"},
-    {.id = "hunt.draw", .tab = "hunt", .group = "Weapon away", .label = "Draw the weapon", .when = kSheathed, .buttons = kTriangle, .preset = "Mouse1"},
 
     {.id = "items.use", .tab = "items", .group = "Items", .label = "Use the item", .when = kSheathed, .buttons = kSquare, .preset = "KeyF"},
     {.id = "items.next", .tab = "items", .group = "Items", .label = "Next item", .when = kSheathed, .buttons = kCircle, .with = kL, .with_ms = kWindowOpen, .preset = "WheelDown"},
@@ -66,6 +65,7 @@ constexpr ActionInfo kFreedom2[] = {
     {.id = "menu.start", .tab = "menu", .group = "Menus", .label = "Close the menu", .when = kMenu, .buttons = kStart, .preset = "Tab"},
 
     // What every weapon starts from.
+    {.id = "hunt.draw", .tab = "weapon", .group = "All weapons", .label = "Draw the weapon", .when = kSheathed, .buttons = kTriangle, .preset = "Mouse1"},
     {.id = "weapon.first", .tab = "weapon", .group = "All weapons", .label = "Main attack", .when = kDrawn, .buttons = kTriangle, .preset = "Mouse1"},
     {.id = "weapon.second", .tab = "weapon", .group = "All weapons", .label = "Second attack", .when = kDrawn, .buttons = kCircle, .preset = "Mouse2"},
     {.id = "weapon.third", .tab = "weapon", .group = "All weapons", .label = "Special attack", .when = kDrawn, .buttons = kTriangle | kCircle, .preset = "Mouse4"},
@@ -143,6 +143,35 @@ constexpr ActionInfo kFreedom2[] = {
     // Its key while the player's bindings leave it out: T (core/host/sdl_host.cpp).
     {.id = "online.chat", .tab = "village", .group = "Online", .label = "Hall chat", .when = kQuest | kVillage | kMenu, .preset = "KeyT", .command = "chat"},
 };
+
+// Every weapon draws with bindings of its own, or with those of "Draw the weapon" while it has none: the bow may come out
+// with the button that aims it, and the great sword with the one that charges it. First among the weapon's actions.
+constexpr std::string_view kDraws[] = {"great_sword.draw", "long_sword.draw", "sword_shield.draw", "dual_blades.draw", "hammer.draw",
+                                       "hunting_horn.draw", "lance.draw", "gunlance.draw", "switch_axe.draw", "insect_glaive.draw",
+                                       "charge_blade.draw", "light_bowgun.draw", "heavy_bowgun.draw", "bow.draw"};
+std::vector<ActionInfo> with_draws(std::span<const ActionInfo> actions) {
+    const ActionInfo general = *std::ranges::find(actions, "hunt.draw", &ActionInfo::id);
+    std::vector<ActionInfo> out;
+    int last = kAnyWeapon;
+    for (const ActionInfo &a : actions) {
+        if (a.weapon != last && a.weapon != kAnyWeapon) {
+            const std::string_view weapon = a.id.substr(0, a.id.find('.') + 1);
+            const auto id = std::ranges::find_if(kDraws, [&](std::string_view d) { return d.starts_with(weapon); });
+            if (id != std::end(kDraws)) {
+                ActionInfo draw = general;
+                draw.id = *id;
+                draw.group = a.group;
+                draw.weapon = a.weapon;
+                draw.base = general.id;
+                draw.preset = {};
+                out.push_back(draw);
+            }
+        }
+        last = a.weapon;
+        out.push_back(a);
+    }
+    return out;
+}
 
 // Freedom: Freedom 2's without the four weapons that came with it (they are numbered last), nor the great sword's charge.
 std::vector<ActionInfo> freedom_actions() {
@@ -521,7 +550,7 @@ std::vector<ActionInfo> actions() {
         else if (a.id == "menu.triangle") a.label = "X";
         else if (a.id == "menu.sort") a.label = "Select";
         out.push_back(a);
-        if (a.id == "hunt.draw") {
+        if (a.id == "hunt.gather") {
             out.push_back({.id = "hunt.kick", .tab = "hunt", .group = "Any time", .label = "Kick", .when = kQuest, .buttons = kKick, .preset = "KeyF"});
         } else if (a.id == "camera.center") {
             out.push_back({.id = "camera.target", .tab = "camera", .group = "Buttons", .label = "Target camera", .when = kQuest, .buttons = kTarget, .preset = "KeyT"});
@@ -536,25 +565,95 @@ std::vector<ActionInfo> actions() {
 } // namespace
 
 std::span<const ActionInfo> game_actions(std::string_view game) {
-    if (game == "mhfu") return kFreedom2;
-    if (game == "mhf2") return std::span(kFreedom2).first(std::size(kFreedom2) - 1); // without the hall's chat
+    if (game == "mhfu") {
+        static const std::vector<ActionInfo> list = with_draws(kFreedom2);
+        return list;
+    }
+    if (game == "mhf2") { // without the hall's chat
+        static const std::vector<ActionInfo> list = with_draws(std::span(kFreedom2).first(std::size(kFreedom2) - 1));
+        return list;
+    }
     if (game == "mhp3") {
-        static const std::vector<ActionInfo> list = p3rd::actions();
+        static const std::vector<ActionInfo> list = with_draws(p3rd::actions());
         return list;
     }
     if (game == "mh4u") {
-        static const std::vector<ActionInfo> list = mh4u::actions();
+        static const std::vector<ActionInfo> list = with_draws(mh4u::actions());
         return list;
     }
     if (game == "mhdos") {
-        static const std::vector<ActionInfo> list = dos::actions();
+        static const std::vector<ActionInfo> list = with_draws(dos::actions());
         return list;
     }
     if (game == "mhf1") {
-        static const std::vector<ActionInfo> freedom = freedom_actions();
-        return freedom;
+        static const std::vector<ActionInfo> list = with_draws(freedom_actions());
+        return list;
     }
     return {};
+}
+
+namespace {
+
+struct ButtonName {
+    std::uint32_t bit;
+    const char *name;
+};
+
+// Each console's buttons as its actions have them (game_actions.cpp), by their names in the simple bindings (keymap.hpp),
+// where the player holds L and R before the others. The page knows the rest of the names too, and that nothing in those
+// bindings gives them.
+constexpr ButtonName kPspButtons[] = {{0x100, "left_shoulder"}, {0x200, "right_shoulder"}, {0x1000, "north"}, {0x2000, "east"},
+                                      {0x4000, "south"}, {0x8000, "west"}, {0x1, "select"}, {0x8, "start"},
+                                      {0x10, "up"}, {0x40, "down"}, {0x80, "left"}, {0x20, "right"}};
+// The high half is what the hunter reads (games/mhdos/host/controls.cpp): the right stick, which attacks, the buttons again,
+// and the chat and the map in the places of L1 and L2, which are Triangle and Select in the game.
+constexpr ButtonName kPs2Buttons[] = {{0x400, "left_shoulder"}, {0x800, "right_shoulder"}, {0x100, "l2"}, {0x200, "r2"},
+                                      {0x8000000, "right_shoulder"}, {0x10000000, "north"}, {0x20000000, "east"},
+                                      {0x40000000, "south"}, {0x80000000, "west"}, {0x4000000, "north"}, {0x1000000, "select"},
+                                      {0x1000, "north"}, {0x2000, "east"}, {0x4000, "south"}, {0x8000, "west"}, {0x1, "select"},
+                                      {0x8, "start"}, {0x2, "l3"}, {0x4, "r3"}, {0x10, "up"}, {0x40, "down"}, {0x80, "left"},
+                                      {0x20, "right"}, {0x100000, "right_up"}, {0x400000, "right_down"},
+                                      {0x800000, "right_left"}, {0x200000, "right_right"}, {0x40000, "r3"}};
+constexpr ButtonName k3dsButtons[] = {{0x200, "left_shoulder"}, {0x100, "right_shoulder"}, {0x400, "north"}, {0x1, "east"},
+                                      {0x2, "south"}, {0x800, "west"}, {0x4, "select"}, {0x8, "start"}, {0x40, "up"},
+                                      {0x80, "down"}, {0x20, "left"}, {0x10, "right"}, {0x10000, "kick"}, {0x20000, "target"}};
+
+std::span<const ButtonName> button_names(std::string_view game) {
+    return game == "mhdos" ? std::span<const ButtonName>(kPs2Buttons) : game == "mh4u" ? std::span<const ButtonName>(k3dsButtons) : std::span<const ButtonName>(kPspButtons);
+}
+
+// What the player calls them. The consoles' own names come first.
+struct ButtonLabel {
+    std::string_view name, label;
+};
+constexpr ButtonLabel kPs2Labels[] = {{"left_shoulder", "L1"}, {"right_shoulder", "R1"}};
+constexpr ButtonLabel k3dsLabels[] = {{"south", "B"}, {"east", "A"}, {"west", "Y"}, {"north", "X"}, {"stick_up", "Circle Pad up"},
+                                      {"stick_down", "Circle Pad down"}, {"stick_left", "Circle Pad left"}, {"stick_right", "Circle Pad right"}};
+constexpr ButtonLabel kLabels[] = {{"south", "Cross"}, {"east", "Circle"}, {"west", "Square"}, {"north", "Triangle"}, {"left_shoulder", "L"},
+                                   {"right_shoulder", "R"}, {"start", "Start"}, {"select", "Select"}, {"up", "D-pad up"}, {"down", "D-pad down"},
+                                   {"left", "D-pad left"}, {"right", "D-pad right"}, {"stick_up", "Stick up"}, {"stick_down", "Stick down"},
+                                   {"stick_left", "Stick left"}, {"stick_right", "Stick right"}, {"right_up", "Right stick up"},
+                                   {"right_down", "Right stick down"}, {"right_left", "Right stick left"}, {"right_right", "Right stick right"},
+                                   {"l2", "L2"}, {"r2", "R2"}, {"l3", "L3"}, {"r3", "R3"}, {"kick", "Kick panel"}, {"target", "Target panel"}};
+
+} // namespace
+
+std::vector<std::string_view> action_buttons(std::string_view game, const ActionInfo &a) {
+    std::vector<std::string_view> out;
+    if (a.stick_y != 0) out.emplace_back(a.stick_y < 0 ? "stick_up" : "stick_down");
+    if (a.stick_x != 0) out.emplace_back(a.stick_x < 0 ? "stick_left" : "stick_right");
+    for (const ButtonName &n : button_names(game)) {
+        if (((a.with | a.buttons) & n.bit) != 0) out.emplace_back(n.name);
+    }
+    return out;
+}
+
+std::string button_label(std::string_view game, std::string_view button) {
+    const std::span<const ButtonLabel> own = game == "mhdos" ? std::span<const ButtonLabel>(kPs2Labels) : game == "mh4u" ? std::span<const ButtonLabel>(k3dsLabels) : std::span<const ButtonLabel>{};
+    for (const std::span<const ButtonLabel> labels : {own, std::span<const ButtonLabel>(kLabels)}) {
+        if (const auto at = std::ranges::find(labels, button, &ButtonLabel::name); at != labels.end()) return std::string(at->label);
+    }
+    return std::string(button);
 }
 
 } // namespace mhf::host

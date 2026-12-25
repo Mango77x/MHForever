@@ -8,6 +8,7 @@
 // Triangle, Circle, both together   the weapon's three moves (table below)
 // Select                            kick; R3 opens the chat and L3 changes the map, which Triangle and Select did
 // Square                            puts the weapon away; with Sword and Shield, R1 + Square uses an item
+// L2 held                           the item bar: Square and Circle choose there, and a gunner's Triangle and Cross
 //
 // With "--analog-camera" as well, the right stick turns the camera as fast as it is pushed and tilts it smoothly
 // between the game's highest and lowest views, inside the game's own D-pad camera code. The option and its two speeds
@@ -35,7 +36,7 @@ namespace
     enum : uint16_t
     {
         PadUp = 0x2000, PadDown = 0x1000, PadLeft = 0x800, PadRight = 0x400,
-        Square = 0x200, Triangle = 0x100, R1 = 0x80, Cross = 0x40, Circle = 0x20, L3 = 0x2, R3 = 0x1, Select = 0x4000,
+        Square = 0x200, Triangle = 0x100, R1 = 0x80, Cross = 0x40, Circle = 0x20, L2 = 0x4, L3 = 0x2, R3 = 0x1, Select = 0x4000,
         StickLeft = 0x800,                                                // left stick, in the stick word
         AimUp = 0x20, AimDown = 0x10, AimLeft = 0x8, AimRight = 0x4, AimAll = 0x3C, // right stick, in the stick word
     };
@@ -43,7 +44,7 @@ namespace
     // This frame's copies of the first pad, which the hunter's input is made from.
     constexpr uint32_t kButtons = 0x6AE0A0, kSticks = 0x6AE098, kAimAngle = 0x6AE092, kAimPush = 0x6AE08A;
     constexpr uint32_t kPadPressed = 0x6AE0B4;
-    constexpr uint32_t kHunters = 0x5F89D0, kHunterSize = 0x970, kWeapon = 0x2, kWeaponDrawn = 0x12;
+    constexpr uint32_t kHunters = 0x5F89D0, kHunterSize = 0x970, kWeapon = 0x2, kGunner = 0x3, kWeaponDrawn = 0x12;
 
     constexpr uint32_t kReadPads = 0x36CD10;   // makes the copies above, once a frame
     constexpr uint32_t kHunterInput = 0x3AC6C0; // (hunter) copies them into the hunter
@@ -248,6 +249,7 @@ namespace
     // Sword and Shield moves that need the shield lowered first: R1 is let go and the button tapped for a moment.
     int g_lowerShield = 0;
     uint16_t g_lowerFor = 0, g_lastButtons = 0;
+    uint16_t g_chosenWith = 0; // held since the item bar took them: no attack, even once L2 is let go
 
     // The hunter's copy of the right stick: one direction, or none.
     void pushRightStick(uint8_t *rdram, uint16_t aim)
@@ -263,7 +265,10 @@ namespace
         const uint16_t pad = read16(rdram, kButtons), sticks = read16(rdram, kSticks);
         const uint8_t weapon = rdram[hunter + kWeapon];
         const bool drawn = rdram[hunter + kWeaponDrawn] != 0;
-        const uint16_t pressed = pad & ~g_lastButtons;
+        // What the item bar takes, for the game to read as it is.
+        const uint16_t bar = g_chosenWith | (!(pad & L2) ? 0 : rdram[hunter + kGunner] == 1 ? Square | Circle | Triangle | Cross : Square | Circle);
+        g_chosenWith = bar & pad;
+        const uint16_t pressed = pad & ~g_lastButtons & ~bar;
         g_lastButtons = pad;
 
         uint16_t out = pad & ~(Triangle | Select | R3 | L3);
@@ -274,7 +279,7 @@ namespace
         if (sticks & AimRight) out |= PadRight;
 
         const bool guard = (pad & R1) != 0;
-        const uint16_t attack = g_attack.next(pad & (drawn ? Triangle | Circle : Triangle));
+        const uint16_t attack = g_attack.next(pad & ~bar & (drawn ? Triangle | Circle : Triangle));
         Move move = None;
         if (weapon < std::size(kMoves))
         {
@@ -326,7 +331,7 @@ namespace
         case Click: out |= R3; break;
         case None: break;
         }
-        write16(rdram, kButtons, out);
+        write16(rdram, kButtons, static_cast<uint16_t>((out & ~bar) | (pad & bar)));
         pushRightStick(rdram, aim);
     }
 

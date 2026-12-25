@@ -19,7 +19,31 @@ target_include_directories(mhf_net PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 mhf_target_warnings(mhf_net)
 
 # Overlays drawn over a game: text and shapes (Painter) and the in-game menu (docs/07-launcher-ux.md section 3c).
-add_library(mhf_overlay STATIC overlay/painter.cpp overlay/menu.cpp overlay/icon.cpp)
+# The launcher's fonts, inside the program (overlay/launcher_fonts.hpp), in the order of overlay::Face.
+set(_fonts "")
+set(_list "")
+foreach(_font manrope/Manrope-Regular manrope/Manrope-SemiBold manrope/Manrope-Bold sora/Sora-Bold)
+    set(_file ${PROJECT_SOURCE_DIR}/third_party/fonts/${_font}.ttf)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_file})
+    file(READ ${_file} _bytes HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _bytes "${_bytes}")
+    string(REGEX REPLACE "((0x..,){32})" "\\1\n" _bytes "${_bytes}")
+    get_filename_component(_name ${_font} NAME)
+    string(REPLACE "-" "_" _name ${_name})
+    string(APPEND _fonts "constexpr unsigned char ${_name}[] = {\n${_bytes}};\n")
+    string(APPEND _list "${_name}, ")
+endforeach()
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/launcher_fonts.cpp @ONLY CONTENT
+"#include \"overlay/launcher_fonts.hpp\"
+namespace mhf::overlay {
+namespace {
+${_fonts}}
+const std::span<const unsigned char> kLauncherFonts[4] = {${_list}};
+}
+")
+
+add_library(mhf_overlay STATIC overlay/painter.cpp overlay/menu.cpp overlay/controls_page.cpp overlay/icon.cpp
+            ${CMAKE_CURRENT_BINARY_DIR}/launcher_fonts.cpp)
 target_include_directories(mhf_overlay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mhf_overlay PRIVATE mhf_stb_truetype)
 mhf_target_warnings(mhf_overlay)
@@ -98,9 +122,14 @@ if(MHF_WITH_SDL)
     target_link_libraries(mhf_core_host PUBLIC SDL3::SDL3-static mhf_core)
     mhf_target_warnings(mhf_core_host)
 
+    # The advanced controls in the in-game menu, every console's.
+    add_library(mhf_action_menu STATIC host/action_menu.cpp)
+    target_link_libraries(mhf_action_menu PUBLIC mhf_core_host mhf_overlay)
+    mhf_target_warnings(mhf_action_menu)
+
     # The in-game menu of the consoles that show their picture themselves (platforms/3ds, platforms/ps2).
     add_library(mhf_game_menu STATIC host/game_menu.cpp)
-    target_link_libraries(mhf_game_menu PUBLIC mhf_core_host mhf_overlay)
+    target_link_libraries(mhf_game_menu PUBLIC mhf_core_host mhf_action_menu mhf_overlay)
     mhf_target_warnings(mhf_game_menu)
 
     if(MHF_BUILD_TESTS)
@@ -115,5 +144,12 @@ if(MHF_WITH_SDL)
         target_link_libraries(test_padmap PRIVATE mhf_core_host)
         mhf_target_warnings(test_padmap)
         add_test(NAME host_padmap COMMAND test_padmap)
+
+        add_executable(test_action_menu tests/test_action_menu.cpp)
+        target_include_directories(test_action_menu PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+        target_compile_definitions(test_action_menu PRIVATE MHF_FONT_DIR="${PROJECT_SOURCE_DIR}/third_party/fonts/liberation-sans")
+        target_link_libraries(test_action_menu PRIVATE mhf_action_menu)
+        mhf_target_warnings(test_action_menu)
+        add_test(NAME host_action_menu COMMAND test_action_menu)
     endif()
 endif()

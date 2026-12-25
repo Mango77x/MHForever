@@ -16,7 +16,7 @@ rm -rf "$TREE/src.new"
 mkdir -p "$TREE/src/launcher/ui/dist" # the UI is built on Windows (npm)
 cp "$WT/launcher/ui/dist/index.html" "$TREE/src/launcher/ui/dist/index.html"
 
-launcher=ON # in the first folder; the rest have only their game
+launcher=ON # in the first folder; the rest have only their game (and the 3DS program, the same in all: stage.py takes one)
 stage=()
 for pair in "${GAMES[@]}"; do
   name=${pair%%:*}
@@ -37,6 +37,9 @@ for pair in "${GAMES[@]}"; do
 done
 
 echo "== stage"
+if [ -n "$CODE_3DS" ]; then # the 3DS games' recompiled code (docs/19-android.md, section 3)
+  stage+=(--code "arm64-v8a=$CODE_3DS" --patch-tool "$PATCH_TOOL")
+fi
 python3 "$TREE/src/platforms/android/stage.py" "${stage[@]}" --ui "$TREE/src/launcher/ui/dist/index.html" --out "$TREE/stage"
 tar cf "$OUT/android-stage.tar" -C "$TREE/stage" .
 echo ANDROID_BUILD_DONE

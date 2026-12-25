@@ -307,5 +307,33 @@ int main() {
         MHF_CHECK(!rigid_between(older, grown, own));
     }
 
+    // A game that draws in larger units (metres here; Freedom's are ten metres): two people stand 90 cm apart, and the game draws their shadows the other way
+    // round in the next frame. In centimetres each is found again where it was; and the draw still lands on the same pixels.
+    {
+        const auto town = [&](float x_first, float x_second, float scale) {
+            std::vector<DrawSummary> draws;
+            for (int i = 0; i < 12; ++i) draws.push_back(draw(0x08900000u + static_cast<std::uint32_t>(i) * 0x1000u, camera(0, 0, 0), at(static_cast<float>(i) * 3.0f - 18.0f, 0, -6.0f)));
+            for (const float x : {x_first, x_second}) draws.push_back(draw(0x090D0B3Cu, camera(0, 0, 0), at(x, 0, -4.0f)));
+            for (DrawSummary &d : draws) rescale(d, scale);
+            mark_eligible(draws, 0x88000u);
+            return draws;
+        };
+        Matcher matcher;
+        const Matching &m = matcher.match(town(0, 0.9f, 100.0f), town(0.9f, 0, 100.0f), CutThresholds{});
+        MHF_CHECK(m.camera_found && m.cut == nullptr);
+        MHF_CHECK(m.newer_of[12] == 13 && m.newer_of[13] == 12);
+
+        const DrawSummary metres = town(0, 0.9f, 1.0f)[13], centimetres = town(0, 0.9f, 100.0f)[13];
+        const auto pixel = [](const DrawSummary &d, float scale) {
+            const Matrix all = multiply(d.projection, multiply(d.view, d.world));
+            const float p[3] = {0.3f * scale, 0.5f * scale, -0.2f * scale};
+            std::array<float, 4> out{};
+            for (std::size_t row = 0; row < 4u; ++row) out[row] = all[row] * p[0] + all[4u + row] * p[1] + all[8u + row] * p[2] + all[12u + row];
+            return out;
+        };
+        const auto one = pixel(metres, 1.0f), other = pixel(centimetres, 100.0f);
+        for (std::size_t k = 0; k < 4u; ++k) MHF_CHECK(std::fabs(one[k] - other[k]) < 1e-3f);
+    }
+
     return mhf::test::finish("frame_matching");
 }

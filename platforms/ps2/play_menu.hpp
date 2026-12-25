@@ -40,6 +40,10 @@ private:
     void changed(int id, int value) override;
     [[nodiscard]] bool reserved_key(const std::string& name) const override;
     [[nodiscard]] host::PadBindings default_pad() const override;
+    [[nodiscard]] std::vector<host::ActionMenu::Camera> camera() const override;
+    void set_camera(host::ActionMenu::CameraChoice choice) override;
+    [[nodiscard]] bool option_shown(const GameOption& option) const;
+    [[nodiscard]] Item option_row(std::size_t index) const;
 
     PlaySettings settings_;
     bool widescreen_;

@@ -50,6 +50,9 @@ LICENSES = {
     "licenses/psprecomp-LICENSE.txt": ROOT / "third_party/psprecomp/LICENSE",
     "licenses/ppsspp_prx-NOTICE.md": ROOT / "third_party/ppsspp_prx/NOTICE.md",
     "licenses/pokke_save_crypto-LICENSE.txt": ROOT / "third_party/pokke_save_crypto/LICENSE",
+    # The launcher's fonts, inside the launcher and the games.
+    "licenses/Manrope-LICENSE.txt": ROOT / "third_party/fonts/manrope/LICENSE",
+    "licenses/Sora-LICENSE.txt": ROOT / "third_party/fonts/sora/LICENSE",
     "licenses/ps2recomp-LICENSE.txt": ROOT / "third_party/ps2recomp/LICENSE",
     "licenses/ps2recomp-NOTICE.md": ROOT / "third_party/ps2recomp/README.md",
     # The online client (GPL-3.0, the same licence as the programs) and ENet, which it includes (MIT, below).

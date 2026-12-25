@@ -11,9 +11,8 @@ using Kind = overlay::MenuItem::Kind;
 
 enum Id { kScale = 100, kFps, kTextureFilter, kFullscreen, kWidescreen, kVolume, kOptions = 120 };
 
-// host::kKeyActions under the console's names, by position.
-constexpr std::string_view kLabels[] = {"Cross", "Circle", "Square", "Triangle", "L1", "R1", "Start", "Select", "D-pad Up", "D-pad Down", "D-pad Left",
-                                        "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right"};
+// They are on the Controls page, as in the launcher.
+bool camera_option(const GameOption& o) { return o.setting.starts_with("analogCamera"); }
 
 } // namespace
 
@@ -41,28 +40,47 @@ PlayMenu::Outcome PlayMenu::step(host::SdlHost& host, const std::vector<host::Ke
     return outcome;
 }
 
+// A row under a switch shows while that switch, and the one it may be under, is on.
+bool PlayMenu::option_shown(const GameOption& option) const {
+    for (std::string above = option.shown_with; !above.empty();) {
+        const auto it = std::ranges::find(settings_.options, above, &GameOption::setting);
+        if (it == settings_.options.end() || it->value == 0) return false;
+        above = it->shown_with;
+    }
+    return true;
+}
+
+overlay::MenuItem PlayMenu::option_row(std::size_t index) const {
+    const GameOption& o = settings_.options[index];
+    Item row = item(o.slider ? Kind::Slider : Kind::Toggle, kOptions + static_cast<int>(index), o.label, o.value);
+    row.detail = o.detail;
+    if (o.slider) {
+        row.min = o.min;
+        row.max = o.max;
+        row.step = o.step;
+    }
+    return row;
+}
+
 std::vector<overlay::MenuItem> PlayMenu::game_rows() const {
     std::vector<Item> rows;
     for (std::size_t i = 0; i < settings_.options.size(); ++i) {
-        const GameOption& o = settings_.options[i];
-        // A row under a switch shows while that switch, and the one it may be under, is on.
-        bool shown = true;
-        for (std::string above = o.shown_with; !above.empty() && shown;) {
-            const auto it = std::ranges::find(settings_.options, above, &GameOption::setting);
-            shown = it != settings_.options.end() && it->value != 0;
-            above = it != settings_.options.end() ? it->shown_with : std::string();
-        }
-        if (!shown) continue;
-        Item row = item(o.slider ? Kind::Slider : Kind::Toggle, kOptions + static_cast<int>(i), o.label, o.value);
-        row.detail = o.detail;
-        if (o.slider) {
-            row.min = o.min;
-            row.max = o.max;
-            row.step = o.step;
-        }
-        rows.push_back(std::move(row));
+        if (const GameOption& o = settings_.options[i]; !camera_option(o) && option_shown(o)) rows.push_back(option_row(i));
     }
     return rows;
+}
+
+std::vector<host::ActionMenu::Camera> PlayMenu::camera() const {
+    std::vector<host::ActionMenu::Camera> out;
+    for (std::size_t i = 0; i < settings_.options.size(); ++i) {
+        if (const GameOption& o = settings_.options[i]; option_shown(o)) out.push_back({o.setting, option_row(i)});
+    }
+    return out;
+}
+
+void PlayMenu::set_camera(host::ActionMenu::CameraChoice choice) {
+    const auto it = std::ranges::find(settings_.options, "analogCamera", &GameOption::setting);
+    if (it != settings_.options.end()) it->value = choice.analog ? 1 : 0;
 }
 
 std::vector<overlay::MenuTab> PlayMenu::sections() const {
@@ -88,17 +106,9 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
         video.back().detail = "Fills wide windows and screens with a wider view.";
     }
 
-#if defined(__ANDROID__)
-    const std::vector<Item> also{info("L2, R2, L3 and R3", "On the screen, or the controller's triggers and stick clicks."),
-                                  info("Right stick", "Drag on the right half of the screen."), info("Menu", "Back or the menu button opens this menu.")};
-#else
-    const std::vector<Item> also{info("L2 and R2", "Z and C, or the triggers."), info("L3 and R3", "F and T, or click the sticks."),
-                                  info("Right stick", "The numeric keypad: 8, 4, 6 and 2."), info("Menu", "Esc or the guide button opens this menu.")};
-#endif
     return {{"Audio", {volume}, "Changes apply immediately."},
             {"Video", video, "Changes apply immediately."},
-            controls_section(kLabels, "Left stick", "Which stick of the controller moves the hunter.",
-                             also)};
+            controls_section()};
 }
 
 void PlayMenu::changed(int id, int value) {

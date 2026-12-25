@@ -88,6 +88,8 @@ public:
     // 8 or 16) filters them (gl_backend.hpp, LiveSettings). Before attach(). The Video tab of the in-game menu then
     // turns the pack on and off.
     void set_texture_pack(const std::string &folder, const std::string &game_id, bool mipmaps = false, int anisotropy = 16);
+    // How many centimetres one unit of the game's 3D world is (LiveSettings), 1 when not said. Before attach().
+    void set_world_scale(float centimetres);
     // What a game knows about its textures, for the projected shadows (LiveSettings). Before attach().
     void set_shadow_textures(std::vector<std::uint64_t> air, std::vector<std::uint64_t> solid, std::vector<std::uint64_t> cave);
     void set_shadow_cave_zones(std::vector<std::string> zones);
@@ -163,9 +165,10 @@ public:
     // is held in the window and its motion reaches the game's hooks (ControllerState::mouse_x and mouse_y). Asked on the
     // game's thread at every poll.
     void set_mouse_look(std::function<bool()> wanted);
-    // Advanced controls (core/host/actions.hpp): the game's actions, the player's bindings and the situation the game is
-    // in, asked on its thread at every poll. No bindings: the simple ones alone, as without this call.
-    void set_actions(std::span<const host::ActionInfo> actions, const std::vector<host::ActionBindings> &bindings,
+    // Advanced controls (core/host/actions.hpp): the game's id in the launcher (game_actions.hpp), the player's bindings
+    // and the situation the game is in, asked on its thread at every poll. The menu's Controls tab changes them. No
+    // bindings: the simple ones alone.
+    void set_actions(std::string_view game, const std::vector<host::ActionBindings> &bindings,
                      std::function<host::ActionState()> state);
 
     // Installs the runtime's host hook. `extra` runs on every poll too (frame dumps, time limits...).

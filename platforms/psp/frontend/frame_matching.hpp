@@ -45,6 +45,9 @@ struct DrawSummary {
 };
 
 DrawSummary summarize(const gpu::DrawInfo &draw);
+// The same draw in a world whose units are `scale` times smaller, for a game that does not draw in centimetres, which every
+// limit here is in. The points it is drawn with are to be multiplied by `scale` too; it lands on the same pixels.
+void rescale(DrawSummary &draw, float scale) noexcept;
 // Marks the perspective draws into `displayed` eligible.
 void mark_eligible(std::vector<DrawSummary> &draws, std::uint32_t displayed) noexcept;
 [[nodiscard]] bool is_orthographic(const Matrix &projection) noexcept;

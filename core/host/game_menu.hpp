@@ -6,13 +6,13 @@
 // console's own menu says what its other sections hold and what changes with them (platforms/3ds/runtime/play_menu.hpp,
 // platforms/ps2/play_menu.hpp).
 
+#include "host/action_menu.hpp"
 #include "host/sdl_host.hpp"
 #include "overlay/menu.hpp"
 
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +36,13 @@ public:
     [[nodiscard]] const PadBindings& pad() const { return pad_bindings_; }
     // Whether the player changed a binding in the Controls section since the game started.
     [[nodiscard]] bool bindings_changed() const { return bindings_changed_; }
+    // The advanced controls the Controls section shows too: the game's id in the launcher, and what the player has bound.
+    // With a change, take_action_change() is true once and actions() has the bindings.
+    void set_actions(std::string_view game, std::vector<ActionBindings> map) { actions_.set(game, std::move(map)); }
+    // Before the menu opens: what the hunter is doing, for it to show that first.
+    void look_at(const ActionState& state) { actions_.open(state); }
+    [[nodiscard]] bool take_action_change() { return actions_.take_change(); }
+    [[nodiscard]] const ActionMenu& actions() const { return actions_; }
     // Android: whether the player chose "Edit touch controls", which closes the menu, since the last call.
     [[nodiscard]] bool take_touch_edit() { return std::exchange(touch_edit_, false); }
 
@@ -69,12 +76,12 @@ protected:
     // What "Restore controller defaults" gives.
     [[nodiscard]] virtual PadBindings default_pad() const { return {}; }
 
-    // The Controls section: `labels` are kKeyActions under the console's names, `also` the notes at its end.
-    [[nodiscard]] overlay::MenuTab controls_section(std::span<const std::string_view, 16> labels, const std::string& stick_label,
-                                                    const std::string& stick_detail, std::vector<Item> also) const;
+    // The Controls section, the last of sections().
+    [[nodiscard]] overlay::MenuTab controls_section() const;
+    // The game's options the page is about, under the console's ids; and the ones the layouts change.
+    [[nodiscard]] virtual std::vector<ActionMenu::Camera> camera() const { return {}; }
+    virtual void set_camera(ActionMenu::CameraChoice) {}
     [[nodiscard]] static Item item(Item::Kind kind, int id, std::string label, int value = 0);
-    // A note (shown wrapped, never selected): what `label` names, then `detail`.
-    [[nodiscard]] static Item info(const std::string& label, const std::string& detail);
 
 private:
     void rebuild();
@@ -86,6 +93,7 @@ private:
     std::string game_;
     KeyBindings keys_;
     PadBindings pad_bindings_;
+    ActionMenu actions_;
     overlay::Menu menu_;
     std::unique_ptr<overlay::MenuRenderer> renderer_;
     overlay::MenuLayout layout_;
@@ -100,6 +108,7 @@ private:
     bool confirming_quit_ = false;
     bool touch_edit_ = false;
     bool pad_used_ = false;
+    bool pad_connected_ = false;
     int dragging_ = -1;
     int pointer_row_ = -1;
     // The controllers' buttons as last seen, so that a press acts once; held when the menu opens.

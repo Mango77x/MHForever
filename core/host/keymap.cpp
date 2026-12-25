@@ -33,14 +33,14 @@ std::string KeyBindings::*member_for(std::string_view action) {
 }
 
 constexpr std::pair<std::string_view, std::string_view> kLabels[] = {
-    {"ArrowUp", "Up"},           {"ArrowDown", "Down"},       {"ArrowLeft", "Left"},        {"ArrowRight", "Right"},
+    {"ArrowUp", "\xE2\x86\x91"}, {"ArrowDown", "\xE2\x86\x93"}, {"ArrowLeft", "\xE2\x86\x90"}, {"ArrowRight", "\xE2\x86\x92"},
     {"ShiftLeft", "Left Shift"}, {"ShiftRight", "Right Shift"}, {"ControlLeft", "Left Ctrl"}, {"ControlRight", "Right Ctrl"},
     {"AltLeft", "Left Alt"},     {"AltRight", "Right Alt"},   {"MetaLeft", "Left Win"},     {"MetaRight", "Right Win"},
     {"Backquote", "`"},          {"Minus", "-"},              {"Equal", "="},               {"BracketLeft", "["},
     {"BracketRight", "]"},       {"Backslash", "\\"},         {"Semicolon", ";"},           {"Quote", "'"},
     {"Comma", ","},              {"Period", "."},             {"Slash", "/"},
     {"Mouse1", "Left Click"},    {"Mouse2", "Right Click"},   {"Mouse3", "Middle Click"},   {"Mouse4", "Mouse 4"},
-    {"Mouse5", "Mouse 5"},
+    {"Mouse5", "Mouse 5"},       {"WheelUp", "Wheel \xE2\x86\x91"}, {"WheelDown", "Wheel \xE2\x86\x93"},
 };
 
 } // namespace
