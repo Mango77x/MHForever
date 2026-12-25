@@ -258,6 +258,7 @@ private:
     struct CachedTexture {
         Image image;
         std::uint64_t hash{};
+        std::uint64_t texels{}; // the hash of its bytes alone (Ge::texture_hash)
         std::uint64_t checked_frame{~0ull};
         std::uint64_t checked_clut{~0ull};
         std::uint64_t last_use{};
@@ -349,6 +350,17 @@ private:
 
     std::map<std::uint32_t, Target> targets_;
     Target *open_target_{}; // the render pass being recorded into
+    // What the draws of the open render pass have bound and set: a draw records only what changed, as the OpenGL renderer
+    // sends only that. Drivers do work for every bind, the same as before or not. Forgotten when a pass begins.
+    struct Bound {
+        bool valid{};
+        VkPipeline pipeline{};
+        VkDescriptorSet set{};
+        VkBuffer vertices{};
+        VkRect2D scissor{};
+        float blend_constant[4]{};
+        DrawConstants constants{};
+    } bound_;
     std::unordered_map<std::uint64_t, CachedTexture> textures_;
     static constexpr std::size_t kPalettesKept = 16;
     std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> palettes_; // keep_palette: a texture's keys, one a palette
@@ -960,6 +972,7 @@ void VulkanBackend::begin_pass(Target &target) {
     info.renderArea = {{0, 0}, {target.color.width, target.color.height}};
     api_.vkCmdBeginRenderPass(frames_[static_cast<std::size_t>(current_frame_)].main, &info, VK_SUBPASS_CONTENTS_INLINE);
     open_target_ = &target;
+    bound_.valid = false;
 }
 
 // ---------------------------------------------------------------- render targets
@@ -1155,7 +1168,8 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     if (indexed) key ^= static_cast<std::uint64_t>(ge.reg(kClutFormat)) * 0x9E3779B97F4A7C15ull;
     // The palette is in the key, as with OpenGL: a texture drawn with several palettes keeps an image for each instead of
     // being decoded again at every switch.
-    if (const std::uint64_t palette = ge.palette_hash(); palette != 0) {
+    const std::uint64_t palette = ge.palette_hash();
+    if (palette != 0) {
         const std::uint64_t texture = key;
         key ^= palette * 0xC2B2AE3D27D4EB4Full;
         if (textures_.find(key) == textures_.end()) keep_palette(texture, key);
@@ -1165,11 +1179,16 @@ VkImageView VulkanBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     const bool stale = t.image.image == VK_NULL_HANDLE || t.checked_frame != frame_ ||
                        (indexed && t.checked_clut != ge.clut_generation());
     if (!stale) return t.image.view;
-    const std::uint64_t hash = ge.texture_hash();
+    std::uint64_t texels = 0;
+    const std::uint64_t hash = ge.texture_hash(&texels);
+    // The palette is in the key: only the bytes can have changed. The hash also has the palette memory the texture does not
+    // use (a 4-bit texture reads 16 of its colors), which other textures load theirs into.
+    const bool changed = palette != 0 ? texels != t.texels : hash != t.hash;
     t.checked_frame = frame_;
     t.checked_clut = ge.clut_generation();
-    if (t.image.image != VK_NULL_HANDLE && hash == t.hash) return t.image.view;
     t.hash = hash;
+    t.texels = texels;
+    if (t.image.image != VK_NULL_HANDLE && !changed) return t.image.view;
     // New content goes into a new image: the draws recorded so far still read the old one.
     discard_image(t.image);
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(info.width) * info.height * 4u;
@@ -1343,7 +1362,7 @@ void VulkanBackend::draw_batch() {
         return;
     }
     const VkDeviceSize bytes = batch_.size() * sizeof(GpuVertex);
-    const Slice slice = allocate(bytes, 4);
+    const Slice slice = allocate(bytes, sizeof(GpuVertex)); // a whole number of vertices from the buffer's start
     const VkPipeline pipeline = pipeline_for(setup_.pipeline);
     const VkDescriptorSet set = descriptor_for(setup_.texture, samplers_[setup_.sampler]);
     if (slice.data == nullptr || pipeline == VK_NULL_HANDLE || set == VK_NULL_HANDLE) {
@@ -1354,19 +1373,42 @@ void VulkanBackend::draw_batch() {
     Target &rt = *setup_.target;
     begin_pass(rt);
     VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
-    api_.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-    const VkViewport viewport{0.0f, 0.0f, static_cast<float>(rt.color.width), static_cast<float>(rt.color.height), 0.0f, 1.0f};
-    api_.vkCmdSetViewport(cmd, 0, 1, &viewport);
+    const bool all = !bound_.valid;
+    if (all) { // the target's size: the same for the whole pass
+        const VkViewport viewport{0.0f, 0.0f, static_cast<float>(rt.color.width), static_cast<float>(rt.color.height), 0.0f, 1.0f};
+        api_.vkCmdSetViewport(cmd, 0, 1, &viewport);
+    }
+    if (all || bound_.pipeline != pipeline) {
+        api_.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        bound_.pipeline = pipeline;
+    }
     VkRect2D scissor = setup_.scissor;
     scissor.extent.width = std::min<std::uint32_t>(scissor.extent.width, rt.color.width - std::min<std::uint32_t>(rt.color.width, scissor.offset.x));
     scissor.extent.height = std::min<std::uint32_t>(scissor.extent.height, rt.color.height - std::min<std::uint32_t>(rt.color.height, scissor.offset.y));
-    api_.vkCmdSetScissor(cmd, 0, 1, &scissor);
-    api_.vkCmdSetBlendConstants(cmd, setup_.blend_constant);
-    api_.vkCmdPushConstants(cmd, draw_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                            sizeof(DrawConstants), &setup_.constants);
-    api_.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, draw_layout_, 0, 1, &set, 0, nullptr);
-    api_.vkCmdBindVertexBuffers(cmd, 0, 1, &slice.buffer, &slice.offset);
-    api_.vkCmdDraw(cmd, static_cast<std::uint32_t>(batch_.size()), 1, 0, 0);
+    if (all || std::memcmp(&bound_.scissor, &scissor, sizeof scissor) != 0) {
+        api_.vkCmdSetScissor(cmd, 0, 1, &scissor);
+        bound_.scissor = scissor;
+    }
+    if (all || std::memcmp(bound_.blend_constant, setup_.blend_constant, sizeof setup_.blend_constant) != 0) {
+        api_.vkCmdSetBlendConstants(cmd, setup_.blend_constant);
+        std::memcpy(bound_.blend_constant, setup_.blend_constant, sizeof setup_.blend_constant);
+    }
+    if (all || std::memcmp(&bound_.constants, &setup_.constants, sizeof(DrawConstants)) != 0) {
+        api_.vkCmdPushConstants(cmd, draw_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                                sizeof(DrawConstants), &setup_.constants);
+        bound_.constants = setup_.constants;
+    }
+    if (all || bound_.set != set) {
+        api_.vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, draw_layout_, 0, 1, &set, 0, nullptr);
+        bound_.set = set;
+    }
+    if (all || bound_.vertices != slice.buffer) { // from its start: the draws of one arena chunk share the binding
+        const VkDeviceSize start = 0;
+        api_.vkCmdBindVertexBuffers(cmd, 0, 1, &slice.buffer, &start);
+        bound_.vertices = slice.buffer;
+    }
+    bound_.valid = true;
+    api_.vkCmdDraw(cmd, static_cast<std::uint32_t>(batch_.size()), 1, static_cast<std::uint32_t>(slice.offset / sizeof(GpuVertex)), 0);
     batch_.clear();
     ++draws_this_frame_;
 }
