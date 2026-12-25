@@ -1688,7 +1688,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     }
     if (impl.gpu_state == 1 && impl.vulkan) {
         // What only the OpenGL renderer does so far is shown as unavailable, never drawn wrong (issue #216).
-        static constexpr int kOpenGlOnly[] = {kFps, kWidescreen, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
+        static constexpr int kOpenGlOnly[] = {kFps, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
                                               kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize};
         for (auto *rows : {&video, &pack}) {
             for (overlay::MenuItem &item : *rows) {
@@ -2022,8 +2022,8 @@ void start_frame_pacing(Frontend::Impl &impl) {
         if (!impl.live.texture_pack_folder.empty()) label += impl.live.texture_pack ? ", pack on" : ", pack off";
         label += filter;
         label += impl.live.smaa ? ", SMAA on" : ", SMAA off";
-        label += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
     }
+    label += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
     impl.live.frame_pacing.start(FramePacingCapture::Clock::now());
 }
 
@@ -2875,7 +2875,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 return;
             }
             // Widescreen: the shape the game draws its 3D at, the window's (from the PSP's 480:272 up to 32:9). Only the
-            // GPU renderer stretches the picture; a window narrower than 480:272 keeps the game as it is.
+            // GPU renderers stretch the picture; a window narrower than 480:272 keeps the game as it is.
             {
                 float aspect = 0.0f;
                 int pixel_w = 0, pixel_h = 0;
@@ -2885,9 +2885,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                                                  static_cast<std::uint32_t>(pixel_h),
                                              std::memory_order_relaxed);
 #endif
-                // The Vulkan renderer (issue #216) does not stretch it yet.
-                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && !impl->vulkan && pixel_w > 0 &&
-                    pixel_h > 0) {
+                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && pixel_w > 0 && pixel_h > 0) {
                     const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);
                     if (window > 480.0f / 272.0f * 1.01f) aspect = std::min(window, 32.0f / 9.0f);
                 }

@@ -1,6 +1,7 @@
 #include "vk_backend.hpp"
 
 #include "ge.hpp"
+#include "hud_layout.hpp"
 #include "mhf/psp/host_threads.hpp"
 #include "smaa_shaders.hpp"
 
@@ -14,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -182,7 +184,11 @@ public:
         push(c, nullptr);
     }
 
-    void draw_started(const gpu::DrawInfo &) override { ++draw_serial_; }
+    void draw_started(const gpu::DrawInfo &draw) override {
+        ++draw_serial_;
+        if (draw.layer != draw_layer_) draw_batch(); // a batch holds draws of one layer (HudLayout places 2D by it)
+        draw_layer_ = draw.layer;
+    }
 
     void sprite(const gpu::Ge &ge, const gpu::Vertex &a, const gpu::Vertex &b) override {
         prepare(ge);
@@ -286,6 +292,10 @@ private:
         VkRect2D scissor{};
         DrawConstants constants{};
         std::uint32_t sampler{};
+        // For the HUD size and widescreen (place_batch): the batch as HudLayout asks for it, whether the game filters its
+        // texture, and what tells a 3D overlay or a figure (HudLayout::note_3d).
+        HudLayout::Batch2d layout;
+        bool game_linear{}, overlay{}, skinned{};
     };
 
     bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool host, Buffer &out);
@@ -321,12 +331,13 @@ private:
     void apply_state(const gpu::Ge &ge);
     void push(const gpu::Vertex &v, const gpu::Vertex *color_from);
     void draw_batch();
+    void place_batch(std::uint32_t &sampler, VkRect2D &scissor);
 
     void upload_rect(Target &rt, std::uint32_t x, std::uint32_t y, std::uint32_t w, std::uint32_t h);
     void copy_to_ram(Target &from, std::uint32_t src, std::uint32_t sx, std::uint32_t sy, std::uint32_t dst,
                      std::uint32_t dst_stride, std::uint32_t dx, std::uint32_t dy, std::uint32_t width, std::uint32_t height);
     void copy_shown_to_vram(Target *shown);
-    void show(const Image *picture, float uv_max_x, float uv_max_y);
+    void show(const Image *picture, float uv_max_x, float uv_max_y, float aspect);
     void count_picture(bool handed_over, double before_swap_us);
     void dump(const Image &picture, std::uint32_t w, std::uint32_t h);
     void read_back();
@@ -348,7 +359,7 @@ private:
     bool ensure_smaa(std::uint32_t w, std::uint32_t h);
     void drop_smaa_targets();
     void apply_smaa(Target &rt);
-    const Image *blur(const Image &picture, float uv_max_x, float uv_max_y, VkExtent2D window);
+    const Image *blur(const Image &picture, float uv_max_x, float uv_max_y, float aspect, VkExtent2D window);
 
     vk::Context *c_;
     vk::Presenter *presenter_; // nullptr: nothing is shown (tests)
@@ -417,6 +428,7 @@ private:
     struct {
         bool target{};
         std::uint32_t address{};
+        float aspect{HudLayout::kPspAspect}; // the shape it was shown at (widescreen)
     } last_picture_;
 
     // the batch being gathered
@@ -427,6 +439,8 @@ private:
     // its draws are dropped. Such framebuffers are not tried again until the internal resolution changes.
     Target unusable_;
     std::unordered_set<std::uint32_t> unusable_addresses_;
+    HudLayout hud_; // widescreen: where the game's 2D goes, as the OpenGL renderer places it
+    std::uint32_t draw_layer_{gpu::DrawInfo::kNoLayer}, batch_layer_{gpu::DrawInfo::kNoLayer}; // of the draw under way, of the batch
     DrawKey state_key_{};
     bool have_state_{};
     std::uint64_t draw_serial_{}, prepared_serial_{~0ull};
@@ -1355,11 +1369,23 @@ void VulkanBackend::apply_state(const gpu::Ge &ge) {
             (R(kTexFilter) & 0x100u) != 0,
             through_,
         });
+        s.game_linear = (R(kTexFilter) & 0x100u) != 0;
+        s.layout.self_sampled = s.texture == copy_image_.view;
         s.sampler = (sampling.linear ? 1u : 0u) | ((R(kTexWrap) & 1u) != 0 ? 2u : 0u) | ((R(kTexWrap) & 0x100u) != 0 ? 4u : 0u);
     } else {
         s.texture = fallback_texture_.view;
     }
     s.textured = textured;
+    s.layout.target = rt.address;
+    s.layout.clear = clear;
+    s.layout.textured = textured;
+    s.layout.tex_width = tex_width_;
+    s.layout.tex_height = tex_height_;
+    s.layout.scissor1 = R(kScissor1);
+    s.layout.scissor2 = R(kScissor2);
+    s.layout.blend = R(kAlphaBlendEnable);
+    s.overlay = textured && (R(kZWriteDisable) & 1u) != 0 && (R(kAlphaBlendEnable) & 1u) != 0;
+    s.skinned = ((R(kVertexType) >> 9u) & 3u) != 0;
 
     // Scissor, in the target's pixels at the internal resolution.
     const std::uint32_t sc = static_cast<std::uint32_t>(scale_);
@@ -1451,7 +1477,37 @@ void VulkanBackend::push(const gpu::Vertex &v, const gpu::Vertex *color_from) {
     g.color[0] = to_byte(c.r); g.color[1] = to_byte(c.g); g.color[2] = to_byte(c.b); g.color[3] = to_byte(c.a);
     g.spec[0] = to_byte(c.sr); g.spec[1] = to_byte(c.sg); g.spec[2] = to_byte(c.sb); g.spec[3] = 0;
     g.fog = v.fog;
+    if (batch_.empty()) batch_layer_ = draw_layer_;
     batch_.push_back(g);
+}
+
+// HUD size and widescreen for the batch about to be drawn (hud_layout.hpp): 2D on a shown screen is placed, its scissor
+// following it and its texture filtered (and clamped, when it stays inside the texture), as the OpenGL renderer does
+// (emit_state); a 3D overlay is widened with a wider picture.
+void VulkanBackend::place_batch(std::uint32_t &sampler, VkRect2D &scissor) {
+    if (!setup_.through) {
+        if (!hud_.is_shown(setup_.layout.target)) return;
+        const float by = hud_.note_3d(std::span<const GpuVertex>(batch_), setup_.layout.clear, setup_.overlay, setup_.skinned);
+        HudLayout::widen(std::span<GpuVertex>(batch_), by);
+        return;
+    }
+    HudLayout::Batch2d batch = setup_.layout;
+    batch.layer = batch_layer_;
+    const HudLayout::Placement p = hud_.place_2d(std::span<GpuVertex>(batch_), batch, 100);
+    if (!p.resized()) return;
+    if (setup_.textured) {
+        const bool linear = resolve_texture_sampling({live_->texture_filter.load(std::memory_order_relaxed), setup_.game_linear, true, true}).linear;
+        sampler = (linear ? 1u : 0u) | (p.clamp ? 2u | 4u : sampler & (2u | 4u));
+    }
+    if (p.keep_scissor) return;
+    // The scissor's edges in PSP pixels, placed, and back at the internal resolution.
+    const float scale = static_cast<float>(scale_);
+    const auto x = [&](std::int64_t v) { return static_cast<std::int32_t>(std::lround(p.x(static_cast<float>(v) / scale) * scale)); };
+    const auto y = [&](std::int64_t v) { return static_cast<std::int32_t>(std::lround(p.y(static_cast<float>(v) / scale) * scale)); };
+    const std::int32_t left = std::max(0, x(scissor.offset.x)), top = std::max(0, y(scissor.offset.y));
+    const std::int32_t right = x(std::int64_t{scissor.offset.x} + scissor.extent.width);
+    const std::int32_t bottom = y(std::int64_t{scissor.offset.y} + scissor.extent.height);
+    scissor = {{left, top}, {static_cast<std::uint32_t>(std::max(0, right - left)), static_cast<std::uint32_t>(std::max(0, bottom - top))}};
 }
 
 void VulkanBackend::draw_batch() {
@@ -1460,10 +1516,13 @@ void VulkanBackend::draw_batch() {
         batch_.clear();
         return;
     }
+    std::uint32_t sampler = setup_.sampler;
+    VkRect2D scissor = setup_.scissor;
+    place_batch(sampler, scissor);
     const VkDeviceSize bytes = batch_.size() * sizeof(GpuVertex);
     const Slice slice = allocate(bytes, sizeof(GpuVertex)); // a whole number of vertices from the buffer's start
     const VkPipeline pipeline = pipeline_for(setup_.pipeline);
-    const VkDescriptorSet set = descriptor_for(setup_.texture, samplers_[setup_.sampler]);
+    const VkDescriptorSet set = descriptor_for(setup_.texture, samplers_[sampler]);
     if (slice.data == nullptr || pipeline == VK_NULL_HANDLE || set == VK_NULL_HANDLE) {
         batch_.clear();
         return;
@@ -1481,7 +1540,6 @@ void VulkanBackend::draw_batch() {
         api_.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         bound_.pipeline = pipeline;
     }
-    VkRect2D scissor = setup_.scissor;
     scissor.extent.width = std::min<std::uint32_t>(scissor.extent.width, rt.color.width - std::min<std::uint32_t>(rt.color.width, scissor.offset.x));
     scissor.extent.height = std::min<std::uint32_t>(scissor.extent.height, rt.color.height - std::min<std::uint32_t>(rt.color.height, scissor.offset.y));
     if (all || std::memcmp(&bound_.scissor, &scissor, sizeof scissor) != 0) {
@@ -1751,11 +1809,13 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
     const auto it = targets_.find(offset);
     // A target the GE drew since the last flip (or the one before) shows what the game rendered; otherwise the CPU
     // made this screen (movies, loading screens), so show guest memory.
-    last_picture_ = {false, offset};
+    last_picture_.target = false;
+    last_picture_.address = offset;
     blur_ready_ = false;
     if (it != targets_.end() && it->second.last_draw + 1 >= frame_) {
         last_picture_.target = true;
         drawn = &it->second;
+        hud_.shown(offset); // the HUD is sized on the screens the game shows (two or three, in turn)
         picture = &drawn->color;
         uv_max[0] = 480.0f / static_cast<float>(drawn->width);
         uv_max[1] = 272.0f / static_cast<float>(drawn->height);
@@ -1802,7 +1862,9 @@ void VulkanBackend::present(std::uint32_t address, std::uint32_t stride, std::ui
     }
     copy_shown_to_vram(drawn);
     ++pacing_totals_[PacingEvent::Disabled]; // no interpolation yet
-    show(picture, uv_max[0], uv_max[1]);
+    // Widescreen: a picture with 3D in it is stretched to the window's shape; the rest keeps the PSP's.
+    last_picture_.aspect = hud_.picture_aspect(drawn != nullptr);
+    show(picture, uv_max[0], uv_max[1], last_picture_.aspect);
     finish_flip();
 }
 
@@ -1890,8 +1952,6 @@ void VulkanBackend::dump(const Image &picture, std::uint32_t w, std::uint32_t h)
     }
 }
 
-// Puts a picture in the window (vk::Presenter): letterboxed to the PSP's 480:272, with the overlay (system dialogs, the
-// menu) on top.
 // Called by the GE worker while the menu is up and no picture came (next_wakeup): the last picture again, with the menu
 // over it.
 void VulkanBackend::tick() {
@@ -1911,11 +1971,13 @@ void VulkanBackend::tick() {
         picture = &display_image_;
     }
     redraw_only_ = true;
-    show(picture, uv_max[0], uv_max[1]);
+    show(picture, uv_max[0], uv_max[1], last_picture_.aspect);
     redraw_only_ = false;
 }
 
-void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
+// Puts a picture in the window (vk::Presenter): letterboxed to `aspect` (the PSP's 480:272, or wider for a 3D picture with
+// widescreen on), with the overlay (system dialogs, the menu) on top, at a shape of its own.
+void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y, float aspect) {
     ++shown_;
     last_show_ = Clock::now();
     const double before_swap_us = std::exchange(cost_, Cost{}).sum();
@@ -1971,7 +2033,7 @@ void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
         vk::Presenter::Layer &layer = layers[count++];
         const VkExtent2D window = c_->swapchain_extent;
         // The menu is open: the whole window shows the game running behind it, blurred and darkened (cropped to its shape).
-        const Image *blurred = menu ? blur(*picture, uv_max_x, uv_max_y, window) : nullptr;
+        const Image *blurred = menu ? blur(*picture, uv_max_x, uv_max_y, aspect, window) : nullptr;
         if (blurred != nullptr) {
             layer.set = descriptor_for(blurred->view, samplers_[1 | 2 | 4]);
             layer.aspect = static_cast<float>(window.width) / static_cast<float>(window.height);
@@ -1979,6 +2041,7 @@ void VulkanBackend::show(const Image *picture, float uv_max_x, float uv_max_y) {
             layer.set = descriptor_for(picture->view, samplers_[1 | 2 | 4]);
             layer.uv_max[0] = uv_max_x;
             layer.uv_max[1] = uv_max_y;
+            layer.aspect = aspect;
         }
     }
     if (overlay_visible_) {
@@ -2024,7 +2087,9 @@ void VulkanBackend::count_picture(bool handed_over, double before_swap_us) {
 }
 
 void VulkanBackend::finish_flip() {
+    hud_.finish_flip(frame_);
     ++frame_;
+    hud_.set_wide_aspect(live_->wide_aspect.load(std::memory_order_relaxed)); // the next flip's (the window or the setting may have changed)
     save_pipeline_cache(false);
     // Textures unused for 600 flips are dropped, every 256 flips.
     if ((frame_ & 255u) == 0) {
@@ -2333,12 +2398,12 @@ void VulkanBackend::apply_smaa(Target &rt) {
     post_draw(target_pass_, rt.framebuffer, area, smaa_blend_, blend, 2, metrics); // its depth is left as it is
 }
 
-// The in-game menu's background, made from `picture` (its part up to uv_max) for a window of `window`'s size: the picture
+// The in-game menu's background, made from `picture` (its part up to uv_max, shown at `aspect`) for a window of `window`'s size: the picture
 // cropped to the window's shape (not stretched) and shrunk, blurred horizontally and vertically three times, wider each
 // time, and darkened, as the OpenGL renderer does it. Shown stretched over the whole window. The same picture shown again
 // (tick) keeps what was made. nullptr when it cannot be made (the picture is shown as it is then).
-const VulkanBackend::Image *VulkanBackend::blur(const Image &picture, float uv_max_x, float uv_max_y, VkExtent2D window) {
-    if (blur_failed_ || failed_ || window.width == 0 || window.height == 0) return nullptr;
+const VulkanBackend::Image *VulkanBackend::blur(const Image &picture, float uv_max_x, float uv_max_y, float aspect, VkExtent2D window) {
+    if (blur_failed_ || failed_ || window.width == 0 || window.height == 0 || aspect <= 0.0f) return nullptr;
     if (redraw_only_ && blur_ready_ && blur_window_.width == window.width && blur_window_.height == window.height) return &blur_[0];
     VkCommandBuffer cmd = frames_[static_cast<std::size_t>(current_frame_)].main;
     if (blur_pipeline_ == VK_NULL_HANDLE) {
@@ -2367,7 +2432,7 @@ const VulkanBackend::Image *VulkanBackend::blur(const Image &picture, float uv_m
     }
     barrier(cmd); // the last picture shown from them is done
     // The picture's part the window's shape covers: wider than the picture, its top and bottom are cropped; taller, its sides.
-    const float aspect = 480.0f / 272.0f, shape = static_cast<float>(window.width) / static_cast<float>(window.height);
+    const float shape = static_cast<float>(window.width) / static_cast<float>(window.height);
     float off_x = 0.0f, off_y = 0.0f, scale_x = 1.0f, scale_y = 1.0f;
     if (shape > aspect) {
         scale_y = aspect / shape;

@@ -303,9 +303,15 @@ if(MHF_BUILD_TESTS)
             target_link_libraries(test_post_vk PRIVATE mhf_psp_frontend mhf_core_host)
             mhf_target_warnings(test_post_vk)
             add_test(NAME psp_post_vk COMMAND test_post_vk)
-            set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vulkan)
+            # Widescreen: the 2D placed as the OpenGL renderer places it, the picture at the window's shape.
+            add_executable(test_widescreen_vk tests/test_widescreen_vk.cpp)
+            target_include_directories(test_widescreen_vk PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
+            target_link_libraries(test_widescreen_vk PRIVATE mhf_psp_frontend mhf_core_host)
+            mhf_target_warnings(test_widescreen_vk)
+            add_test(NAME psp_widescreen_vk COMMAND test_widescreen_vk)
+            set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk psp_widescreen_vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vulkan)
             if(NOT WIN32)
-                set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk PROPERTIES
+                set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk psp_widescreen_vk PROPERTIES
                     ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
             endif()
             # The internal resolution changed while playing, also without memory for it, and a copy past a target's edge.
