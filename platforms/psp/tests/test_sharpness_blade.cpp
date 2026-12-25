@@ -35,6 +35,11 @@ int main() {
     MHF_CHECK(is_sharpness_blade(Box{60.5f, 31.5f, 104, 40}));
     MHF_CHECK(!is_sharpness_blade(Box{60, 29, 104, 41}));
     MHF_CHECK(!is_sharpness_blade(Box{8, 8, 60, 56}));
+    // Portable 3rd's, and not its outline or its clock.
+    MHF_CHECK(is_third_sharpness_blade(Box{66, 22, 117, 32}));
+    MHF_CHECK(!is_third_sharpness_blade(Box{73, 19, 120, 35}));
+    MHF_CHECK(!is_third_sharpness_blade(Box{2, 4, 69, 50}));
+    MHF_CHECK(!is_third_sharpness_blade(Box{60, 32, 104, 40}));
 
     // Its columns: the first and past-the-last column with a texel more than a quarter opaque.
     {
@@ -63,6 +68,16 @@ int main() {
         auto slanted = sprite(60, 104, 0.0f, 1.0f);
         slanted[1].x = 100; // not a rectangle
         MHF_CHECK(!cut_sprite_to_columns(std::span<Vertex>(slanted), 0.5f, 0.75f));
+    }
+
+    // What the handle covers is no part of the blade, whichever way u runs; a blade that starts past it keeps its start.
+    {
+        const auto covered = blade_past_handle({0.1f, 0.6f}, 0.1f, 0.6f, 0.2f);
+        MHF_CHECK(near(covered[0], 0.2f) && near(covered[1], 0.6f));
+        const auto reversed = blade_past_handle({0.6f, 0.1f}, 0.6f, 0.1f, 0.2f);
+        MHF_CHECK(near(reversed[0], 0.5f) && near(reversed[1], 0.1f));
+        const auto smaller = blade_past_handle({0.3f, 0.6f}, 0.1f, 0.6f, 0.2f);
+        MHF_CHECK(near(smaller[0], 0.3f) && near(smaller[1], 0.6f));
     }
 
     // The parts: worn from where what is left ends to the tip, the edge across that point.

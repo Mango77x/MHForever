@@ -10,6 +10,7 @@ mh_main             = 0x088AB8A0 # entry point (the ELF's)
 mh_overlay_prepare  = 0x088E6FBC # (image, size): an overlay is in memory, its static initializers about to run
 mh_static_init_run  = 0x088E551C # runs a module's static initializers
 mh_draw_wait        = 0x0884F470 # (): returns once mh_draw_done is set
+mh_intro_title_screen = 0x099264F8 # (Screen*): the title screen, once per frame (demo_task.ovl)
 
 [data]
 mh_draw_done        = 0x089DE345 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
@@ -21,8 +22,25 @@ mh_farm_control         = 0x099C07D0 # u32 in lobby_task's data: the village's c
 mh_blademaster_weapons  = 0x08924078 # 24 bytes per blademaster weapon id: model id u16 at +0x00
 mh_gun_weapons          = 0x089278D0 # 28 bytes per gunner weapon id: model id u16 at +0x00
 mh_weapon_model_classes = 0x0893534C # u8 per weapon model id: its weapon class
+# What the enhancements shared with Freedom Unite read (games/shared; found 2026-12-25 by matching Freedom Unite's code).
+mh_sharpness_bars          = 0x08935D5C # u32[11]: a pointer per weapon class to its sharpness bars, 6 colours each
+mh_pad_pressed             = 0x089DE36C # u32: the buttons pressed this frame (held, and not the frame before)
+mh_stage_manager           = 0x089DE37C # StageManager*: the areas' gathering spots
+mh_stage_gathering_nodes   = 0x0885F314 # function (StageManager*, area) -> spots of 24 bytes, x = -1 ends them
+mh_gathering_dynamic_nodes = 0x0991ECA0 # pointer; 20 spots at +4, 28 bytes each (carcasses and tails)
+mh_frame_started           = 0x089DE344 # u8: the vblank handler has started the frame; 0 while the main thread waits for one
+mh_frame_vblanks           = 0x089DE348 # u32: vblanks since the last frame started; the handler starts one at 2
+mh_fade_task               = 0x08957B2C # FadeTask*: the fade over the whole screen
+mh_file_system             = 0x08957B30 # FileSys*: holds the "Now Loading" screen's switch
+mh_intro_first_scene       = 0x09927D38 # u32 in demo_task's data: the start-up screen after the memory stick check
+mh_intro_title_scene       = 0x09927D28 # u32 in demo_task's data: the title screen, where the game's own shortcut goes
+mh_intro_sound_sets        = 0x09A81D58 # demo_sub.ovl: (Sub*) -> done; loads the next set of sound effects, one a call
+mh_intro_sound_banks       = 0x09A81E30 # demo_sub.ovl: (Sub*) -> done; loads the next sound bank, one a call
+mh_intro_sub               = 0x09A84120 # u32 in demo_sub's data: the Sub* both functions take
 
 [patches]
+# Hold to gather: the game has just read the pad.
+mh_pad_updated = "executable 0x0887F5D8 call"
 # Call patches registered by the widescreen setting (found 2026-12-08, as Freedom Unite's): the two functions that set
 # up a camera store its aspect ratio (the PSP's 480:272, 0x3FE1E1E2, built with lui/ori into v0) at camera + 8. The
 # hook runs before that store and changes v0.

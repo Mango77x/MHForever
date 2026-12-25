@@ -125,7 +125,7 @@ export interface Settings {
   mouseCamera?: boolean; // with the analog camera: the mouse turns and tilts it too
   mouseCameraSpeed?: number; // its sensitivity in percent: 25..300 in steps of 25
   gatheringAssistance?: boolean; // nearby indicators and automatic gathering tools
-  holdToGather?: boolean; // holding Circle keeps gathering until the spot is used up
+  holdToGather?: boolean; // holding the button keeps gathering until the spot is used up
   skipIntro?: boolean; // start at the title screen, without the start-up logos and the opening movie
   hornSongs?: boolean; // the hunting horn's songs over the quest HUD
   hornSongsPlace?: string; // and where: 'next-to-sheet', 'top-middle', 'under-names', 'bottom-left', or 'custom:X,Y' (moved in the game)

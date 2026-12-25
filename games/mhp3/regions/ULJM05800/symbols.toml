@@ -8,6 +8,7 @@ mh_main             = 0x088214C8 # entry point (the ELF's)
 mh_overlay_prepare  = 0x08915200 # (image, size): an overlay is in memory, its static initializers about to run
 mh_static_init_run  = 0x0891512C # runs a module's static initializers
 mh_draw_wait        = 0x0887548C # (): returns once mh_draw_done is set
+mh_intro_title_screen = 0x09C58840 # (Screen*): the title screen, once per frame (demo_task.ovl)
 
 [data]
 mh_draw_done        = 0x08AACEB4 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
@@ -24,7 +25,27 @@ mh_player_weapon_type = 0x479 # offset in Player, not an address: the kind of we
 mh_camera_presets      = 0x089EBC5C # the tilt presets Portable 3rd adds to Freedom Unite's table, 0x20 bytes each
 mh_camera_pad_register = 17 # not an address: the register with the camera's button copy at mh_camera_buttons_copied
 
+# What the enhancements shared with Freedom Unite read (games/mhp3/host/enhancements.cpp; found 2026-12-25 by reading the
+# code and watching the game's memory).
+mh_pad_pressed         = 0x09BB7A68 # u32: the buttons pressed this frame (held, and not the frame before)
+mh_player_gather_spot  = 0x1534 # offset in Player, not an address: GatherSpot*, the one Circle last chose
+mh_weapon_record       = 0x0885BE6C # function (unused, weapon) -> the weapon's record: its sharpness bar is the u8 at +8
+mh_sharpness_bars      = 0x0897D728 # 12 bytes per bar: where each colour but the last ends (s16 each; the last ends at 400)
+mh_frame_started       = 0x08AACEB5 # u8: the vblank handler has started the frame; 0 while the main thread waits for one
+mh_frame_vblanks       = 0x08AACEB0 # u32: vblanks since the last frame started; the handler starts one at 2
+mh_fade_task           = 0x08A33464 # FadeTask*: the fade over the whole screen
+mh_file_system         = 0x08A3387C # FileSys*: holds the loading screen's switch
+mh_loading_screen_on   = 0x2978C # offset in FileSys of the u8 set while the loading screen is drawn
+mh_intro_title         = 0x09C58840 # demo_task.ovl: mh_intro_title_screen, as the screens name the next one
+mh_intro_sound_sets    = 0x09BFAFF0 # demo_sub.ovl: (Sub*) -> done; loads the next set of sound effects, one a call
+mh_intro_sound_banks   = 0x09BFB0EC # demo_sub.ovl: (Sub*) -> done; loads the next sound bank, one a call
+mh_intro_sub           = 0x09C01D00 # u32 in demo_sub's data: the Sub* both functions take
+
 [patches]
+# Hold to gather and the sharpness gauge: the game has just read the pad.
+mh_pad_updated = "executable 0x088E6CF8 call"
+# Skip intro: the memory stick has been looked at, and v0 is the screen that comes next, the logos.
+mh_intro_next_screen = "demo_task.ovl 0x09C582F4 call"
 # Call patches registered by the widescreen setting (found 2026-12-10, as Freedom Unite's): the two functions that set
 # up a camera store its aspect ratio (the PSP's 480:272, loaded into f0) at camera + 8 (a0 is the camera in both). The
 # hook runs before that store and changes f0.

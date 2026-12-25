@@ -179,7 +179,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras are in every PSP game, aiming with the mouse in Freedom Unite only), **Sharpness gauge**
   (`sharpnessGauge`, `--sharpness-gauge`), **Gathering assistance** (`gatheringAssistance`, `--gathering-indicators` and
   `--auto-gathering-tools`) and **Hold to gather** (`holdToGather`, `--hold-to-gather`), all three off by default and
-  described in `06-mhfu-module.md` §9: the game's options live there, Video keeps the picture's.
+  described in `06-mhfu-module.md` §9. Freedom 2 and Portable 3rd show the section with Hold to gather, Sharpness gauge, Skip
+  intro and Fast transitions. The game's options live there, Video keeps the picture's.
 - **Updates (2026-10-29)**: when the launcher starts (Settings > About > Check for updates, on by default) it asks GitHub for
   the latest release; when it is newer, Home offers "Update now". The launcher downloads the archive for its system with the
   system's `curl` (a connection that breaks or stalls is made again and goes on from where it stopped, also after "Retry

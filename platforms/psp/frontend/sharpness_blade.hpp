@@ -26,6 +26,16 @@ template <typename Box> bool is_sharpness_blade(const Box &b) {
            std::fabs(b.x2 - kSharpnessBladeBox[2]) < 1.5f && std::fabs(b.y2 - kSharpnessBladeBox[3]) < 1.5f;
 }
 
+// Portable 3rd's, white too and drawn before its outline, at (73,19)-(120,35) (measured 2026-12-25; the HD Ver. alike).
+// Its hilt end reaches under the outline's handle: what shows starts at x 77.
+inline constexpr float kThirdSharpnessBladeBox[4] = {66.0f, 22.0f, 117.0f, 32.0f};
+inline constexpr float kThirdSharpnessBladeShown = 77.0f;
+
+template <typename Box> bool is_third_sharpness_blade(const Box &b) {
+    return std::fabs(b.x1 - kThirdSharpnessBladeBox[0]) < 1.5f && std::fabs(b.y1 - kThirdSharpnessBladeBox[1]) < 1.5f &&
+           std::fabs(b.x2 - kThirdSharpnessBladeBox[2]) < 1.5f && std::fabs(b.y2 - kThirdSharpnessBladeBox[3]) < 1.5f;
+}
+
 // The columns of the blade in the picture: among `width` x `height` RGBA8 texels (rows from the top), the first and
 // past-the-last column with a texel more than a quarter opaque, as fractions of `width`. std::nullopt when none is.
 inline std::optional<std::array<float, 2>> blade_columns(std::span<const std::uint8_t> rgba, int width, int height) {
@@ -71,6 +81,15 @@ template <typename Vertex> bool cut_sprite_to_columns(std::span<Vertex> sprite, 
         v.u = u;
     }
     return true;
+}
+
+// The blade's columns (hilt side first) without what a handle covers, up to `shown` of the way from the sprite's hilt
+// edge (column `hilt_edge`) to its other edge (column `tip_edge`).
+inline std::array<float, 2> blade_past_handle(std::array<float, 2> blade, float hilt_edge, float tip_edge, float shown) {
+    const float start = hilt_edge + (tip_edge - hilt_edge) * shown;
+    const bool covered = tip_edge > hilt_edge ? blade[0] < start && start < blade[1] : blade[0] > start && start > blade[1];
+    if (covered) blade[0] = start;
+    return blade;
 }
 
 // The parts to draw over the blade, in texture columns: `worn` from where what is left ends to the tip, and `edge`, a

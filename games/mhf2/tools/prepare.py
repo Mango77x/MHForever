@@ -43,7 +43,8 @@ def main():
     subprocess.run([tool(a.tools, "mhf_recomp"), "--elf", a.exe, "--out", generated, "--name", "mhf2", "--parts", a.parts,
                     "--overlays", os.path.join(overlays, "overlays.toml"),
                     "--symbols", os.path.join(region_dir, "symbols.toml"),
-                    "--hook", "mh_overlay_prepare", "--hook", "mh_draw_wait"], check=True)
+                    "--hook", "mh_overlay_prepare", "--hook", "mh_draw_wait",
+                    "--hook", "mh_intro_title_screen"], check=True)
     print(f"\nGenerated code: {generated}\nConfigure with: -DMHF_GAMES=mhf2 -DMHF_MHF2_GENERATED={generated}")
 
 

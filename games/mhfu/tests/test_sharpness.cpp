@@ -1,12 +1,12 @@
-// The sharpness gauge's logic (games/mhfu/host/sharpness_logic.hpp): which colour a value falls in, how much of it is
+// The sharpness gauge's logic (games/shared/sharpness_logic.hpp): which colour a value falls in, how much of it is
 // left, and the 5 % steps the gauge shows. Made-up bars: no game data.
 
 #include "check.hpp"
-#include "sharpness_logic.hpp"
+#include "../../shared/sharpness_logic.hpp"
 
 #include <cmath>
 
-using namespace mhf::mhfu;
+using namespace mhf::shared;
 
 namespace {
 

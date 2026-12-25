@@ -35,7 +35,7 @@ if(MHF_BUILD_TESTS)
             COMMAND mhfu_test_region_data ${CMAKE_CURRENT_SOURCE_DIR}/regions/${test_region}/symbols.toml ${test_data} ${disc}
             DEPENDS mhfu_test_region_data ${gathering_region_maps})
         set(test_name test_mhfu_gathering_runtime_${disc})
-        add_executable(${test_name} tests/test_gathering_runtime.cpp host/gathering.cpp host/gathering_logic.cpp
+        add_executable(${test_name} tests/test_gathering_runtime.cpp host/gathering.cpp ../shared/hold_to_gather.cpp ../shared/gathering_logic.cpp
             host/gathering_art.cpp ${test_header})
         target_include_directories(${test_name} PRIVATE host ${test_data} ${PROJECT_SOURCE_DIR}/tests/support)
         target_link_libraries(${test_name} PRIVATE mhf_psp_runtime mhf_core)
@@ -62,7 +62,7 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_mhfu_gathering_art PRIVATE mhf_core)
     mhf_target_warnings(test_mhfu_gathering_art)
     add_test(NAME mhfu_gathering_art COMMAND test_mhfu_gathering_art)
-    add_executable(test_mhfu_gathering tests/test_gathering.cpp host/gathering_logic.cpp)
+    add_executable(test_mhfu_gathering tests/test_gathering.cpp ../shared/gathering_logic.cpp)
     target_include_directories(test_mhfu_gathering PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
     mhf_target_warnings(test_mhfu_gathering)
     add_test(NAME mhfu_gathering COMMAND test_mhfu_gathering)
@@ -74,7 +74,7 @@ if(MHF_BUILD_TESTS)
     target_include_directories(test_mhfu_weapon_tree PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
     mhf_target_warnings(test_mhfu_weapon_tree)
     add_test(NAME mhfu_weapon_tree COMMAND test_mhfu_weapon_tree)
-    add_executable(test_mhfu_sharpness tests/test_sharpness.cpp host/sharpness_logic.cpp)
+    add_executable(test_mhfu_sharpness tests/test_sharpness.cpp ../shared/sharpness_logic.cpp)
     target_include_directories(test_mhfu_sharpness PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
     mhf_target_warnings(test_mhfu_sharpness)
     add_test(NAME mhfu_sharpness COMMAND test_mhfu_sharpness)
@@ -125,8 +125,9 @@ if(MHF_MHFU_GENERATED)
     else()
         target_compile_options(mhfu_generated PRIVATE -w -O1)
     endif()
-    mhf_add_game_program(mhfu host/main.cpp host/action_state.cpp ../shared/hunter_state.cpp ../shared/analog_camera.cpp host/horn_songs.cpp host/gathering.cpp host/gathering_logic.cpp host/gathering_art.cpp
-        host/gathering_game_art.cpp host/sharpness.cpp host/sharpness_logic.cpp host/loadouts.cpp host/loadout_logic.cpp
+    mhf_add_game_program(mhfu host/main.cpp host/action_state.cpp ../shared/hunter_state.cpp ../shared/analog_camera.cpp
+        ../shared/enhancements.cpp ../shared/fast_start.cpp ../shared/hold_to_gather.cpp host/horn_songs.cpp host/gathering.cpp ../shared/gathering_logic.cpp host/gathering_art.cpp
+        host/gathering_game_art.cpp ../shared/sharpness_gauge.cpp ../shared/sharpness_logic.cpp host/loadouts.cpp host/loadout_logic.cpp
         host/weapon_tree.cpp host/weapon_tree_logic.cpp host/game_ui.cpp host/quest_return.cpp host/key_quests.cpp)
     # One program per region; the launcher picks it by the disc (launcher.cpp, game_program_name).
     set(MHF_MHFU_PROGRAM_NAME "mhfu" CACHE STRING "File name of the Freedom Unite program: mhfu (EU), mhfu-us (NA), mhfu-jp (JP) or mhfu-fuc (FUComplete)")
