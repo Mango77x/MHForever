@@ -208,8 +208,8 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       interpolation (0.15.0); online play in the hall and in quests (0.18.0). Pending: the Japanese release.
 - [ ] 4 Ultimate and 4G (3DS, `games/mh4u`): native, on 3dsrecomp's generated code and our own 3DS runtime; the plan and
       its milestones are in `15-mh4u-plan.md`. Playable since 0.14.0, offline: the European 1.0 (0.14.0), the North
-      American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), and the 1.1 update of the first two (0.18.0).
-      Pending: hunting together and Android.
+      American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), the 1.1 update of the first two (0.18.0), and
+      Android (0.22.0). Pending: hunting together.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
 - [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux (0.20.0) and Android, on PS2Recomp's runtime with
       our own window, menu and renderer, with widescreen and frame interpolation. Pending: the original Japanese copy
