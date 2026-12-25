@@ -186,6 +186,11 @@ walking on the sandship's deck:
   81 to 105 on average and from 54 to 80 at its slowest. The pictures stayed the same to the pixel throughout. The
   sound cuts the owner heard came from the game running under real time in heavy moments; paced, it now makes 100% of
   real time and the sound never runs dry, windowed or not.
+- **Sound of a late game (2026-12-25)**: when the game loses time (a loading, a device too slow for it) the device gets
+  less sound than it plays. Playing it up to 20 % slower paid for that, and was heard: the music went flat, then sharp.
+  `core/host/audio_stretch.hpp` now plays a few hundredths of a second twice, or leaves them out, where the wave matches,
+  so the pitch stays; the speed only moves within 0.6 %, for the two clocks. On one processor core (75-80 % of real
+  time) the sound ran dry 33 times in 20 seconds before and never after.
 - **Screens**: `mhf_3ds_play --layout` (`screen_layout.hpp`) shows them stacked, side by side, one filling the window
   with the other in a corner (F10 picks the corner), or the top screen alone; F9 changes layout while playing, and the
   mouse touches the bottom screen wherever it is. Every feature of the touch screen stays reachable in one window.

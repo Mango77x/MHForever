@@ -56,6 +56,7 @@
 #include "frame_rate.hpp"
 #include "sampler.hpp"
 #include "screen_layout.hpp"
+#include "host/audio_stretch.hpp"
 #include "play_menu.hpp"
 
 #include <SDL3/SDL.h>
@@ -467,9 +468,11 @@ int main(int argc, char** argv) {
         std::size_t lowest_queue = ~std::size_t{0};
         std::size_t sound_made = 0;
         double longest_gap = 0;
-        float sound_trim = 0;
+        mhf::host::AudioStretch stretch(32728);
+        float sound_level = 1.0f; // how full the cushion is, smoothed
+        int stretched = 0;        // frames, since the last report
         auto last_sound = std::chrono::steady_clock::now();
-        auto last_trim = last_sound;
+        auto last_level = last_sound;
         auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         float sound_speed = 1;
         mhf::ctr::PicaGl::Screen screens[2];
@@ -976,7 +979,8 @@ int main(int argc, char** argv) {
             std::vector<std::int16_t> sound = process.take_audio();
             if (paced) {
                 // The device plays on whatever happens here, so it gets a cushion to live on through a late frame, filled
-                // again if it ever runs dry, and plays a little slower or faster to keep the cushion its size.
+                // again if it ever runs dry. Time the game loses is made up without changing the sound's pitch
+                // (host/audio_stretch.hpp).
                 const std::size_t waiting = waiting_sound.size();
                 waiting_sound.insert(waiting_sound.end(), sound.begin(), sound.end());
                 if (volume < 100) { // the player's volume, on what the device plays only
@@ -993,8 +997,9 @@ int main(int argc, char** argv) {
                 const std::size_t queued = host.queued_audio_frames();
                 lowest_queue = std::min(lowest_queue, queued);
                 if (std::chrono::steady_clock::now() >= next_report) { // what the device went through, for the log
-                    std::printf("sound: lowest queue %zu of %zu frames, speed %.3f, ran dry %u times, made %.1f%% of real time, longest wait %.0f ms\n", lowest_queue, cushion,
-                                static_cast<double>(sound_speed), underruns, static_cast<double>(sound_made) * 100.0 / (32728.0 * 10.0), longest_gap * 1000.0);
+                    std::printf("sound: lowest queue %zu of %zu frames, speed %.3f, ran dry %u times, made %.1f%% of real time, longest wait %.0f ms, stretched %+d ms\n", lowest_queue, cushion,
+                                static_cast<double>(sound_speed), underruns, static_cast<double>(sound_made) * 100.0 / (32728.0 * 10.0), longest_gap * 1000.0, stretched * 1000 / 32728);
+                    stretched = 0;
                     const std::uint64_t idle = process.counters().idle_ticks;
                     std::printf("[perf] %.1f of 59.8 refreshes a second, %.1f new pictures, the title waiting %.0f%% of its time\n",
                                 static_cast<double>(refreshes - reported_refreshes) / 10.0, static_cast<double>(flips - reported_flips) / 10.0,
@@ -1019,6 +1024,14 @@ int main(int argc, char** argv) {
                 // Filling again is silence heard, so it waits for half a cushion, and the speed brings the other half.
                 if (!filling || waiting_sound.size() / 2 >= (sound_started ? cushion / 2 : cushion)) {
                     if (!waiting_sound.empty()) {
+                        if (cushion != 0) {
+                            using Want = mhf::host::AudioStretch::Want;
+                            if (filling) stretch.reset();
+                            const float level = static_cast<float>(queued) / static_cast<float>(cushion);
+                            const bool low = sound_started && level < 0.4f;
+                            const Want want = low || sound_level < 0.75f ? Want::Longer : sound_level > 1.6f ? Want::Shorter : Want::AsIs;
+                            stretched += stretch.next(waiting_sound, want, low);
+                        }
                         host.queue_audio(waiting_sound.data(), waiting_sound.size() / 2);
                         waiting_sound.clear();
                         sound_started = true;
@@ -1026,17 +1039,14 @@ int main(int argc, char** argv) {
                     filling = false;
                 }
                 if (cushion != 0) {
-                    const float off = (static_cast<float>(queued) - static_cast<float>(cushion)) / static_cast<float>(cushion);
-                    // Sound is made on the game's clock, so a game running slow makes less of it than the device plays. The trim
-                    // learns how far under the game runs, so the whole cushion stays there for a late frame instead of being
-                    // what pays for the slowness, and slow motion sounds like slow motion rather than like a hole at every frame.
+                    // The game's clock and the device's differ a little: a speed too close to 1 to be heard keeps them together.
                     const auto now = std::chrono::steady_clock::now();
-                    const float elapsed = std::min(std::chrono::duration<float>(now - last_trim).count(), 0.1f);
-                    last_trim = now;
-                    if (sound_started && !filling) {
-                        sound_trim = std::clamp(sound_trim + off * 0.2f * elapsed, -0.2f, 0.04f);
-                    }
-                    sound_speed += (std::clamp(1.0f + sound_trim + off * 0.2f, 0.8f, 1.06f) - sound_speed) * 0.02f;
+                    const float elapsed = std::min(std::chrono::duration<float>(now - last_level).count(), 0.1f);
+                    last_level = now;
+                    const float level = static_cast<float>(queued) / static_cast<float>(cushion);
+                    if (sound_started && !filling) sound_level += (level - sound_level) * std::min(elapsed * 5.0f, 1.0f);
+                    else sound_level = 1.0f;
+                    sound_speed = std::clamp(1.0f + (sound_level - 1.0f) * 0.015f, 0.994f, 1.006f);
                     host.set_audio_speed(sound_speed);
                 }
             }
