@@ -13,8 +13,8 @@
 MHForever turns the PSP versions of *Monster Hunter Freedom Unite*, *Monster Hunter Freedom*, *Monster Hunter Freedom 2*
 and *Monster Hunter Portable 3rd* into native programs for Windows, Linux and Android: no emulator, any
 controller, and a launcher that sets everything up from your own disc image. *Monster Hunter 2* (*Dos*, PlayStation 2)
-plays there too, and *Monster Hunter 4 Ultimate* (3DS) on Windows and Linux. Each game is a module of its own, and more
-games of the series are planned.
+and *Monster Hunter 4 Ultimate* (3DS) play there too. Each game is a module of its own, and more games of the series are
+planned.
 
 > Not affiliated with, endorsed by or sponsored by Capcom, Sony or Nintendo. Requires your own legitimate copy of the game.
 > No game assets are included or downloaded: no disc image, textures, models, audio, text or saves. "Monster Hunter" is
@@ -39,8 +39,8 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | **Monster Hunter Portable 3rd** | Japan and Asia (`ULJM05800`, v1.02), also with the English fan patch | **Playable** |
 | Monster Hunter Portable 3rd HD Ver. | Japan (`NPJB40001`, v1.00), a PSP image (`.iso`), also with the English fan patch | **Playable** |
 | **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04) with the English fan patch (the original Japanese copy comes later) | **Playable**, offline |
-| **Monster Hunter 4 Ultimate** (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Playable** on Windows and Linux, offline |
-| Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Playable** on Windows and Linux, offline |
+| **Monster Hunter 4 Ultimate** (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Playable**, offline |
+| Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Other Monster Hunter games | | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
 
 It is still early software: expect rough edges, and reports are welcome.
@@ -79,13 +79,13 @@ If you enjoy the project and would like to support its continued development, yo
 - **Windows and Linux** (64-bit), Steam Deck included: the Linux archive carries WebKitGTK, so the launcher opens on
   SteamOS with nothing to install. It is tested on SteamOS's own system in CI and players report it working; the
   maintainers have no Deck.
-- **Android**: the PSP games and Dos on 64-bit ARM phones and tablets with Android 8 or newer, with touch
+- **Android**: every game on 64-bit ARM phones and tablets with Android 8 or newer, with touch
   controls or a controller. It is tested on an emulator, not on a phone yet; reports are welcome.
 
 ## How to play
 
 On Android, download the `.apk` from the [Releases](../../releases) page on your phone, open it, and allow your browser to
-install apps when Android asks. Then add your own `.iso` in the app. On a PC:
+install apps when Android asks. Then add your own `.iso` (or `.cci`, for 4 Ultimate and 4G) in the app. On a PC:
 
 1. Download MHForever from the [Releases](../../releases) page and unzip it anywhere (on Linux, see
    [BUILDING.md](BUILDING.md#running-on-linux) for what the launcher needs).
