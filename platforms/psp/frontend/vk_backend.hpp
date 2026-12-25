@@ -6,9 +6,10 @@
 //
 // The core of the GE's drawing: render targets, textures and palettes, blending, depth, alpha test, fog, scissor, block
 // transfers, render to texture and the screen copy games read back, with the system dialogs and the in-game menu drawn
-// over the picture, SMAA, the in-game menu's blurred background, and widescreen, its 2D placed as the OpenGL renderer places
-// it (hud_layout.hpp). Frame interpolation, texture packs, HD text, projected shadows, the HUD size, the sharpness gauge
-// and what is shown over the quest HUD are the OpenGL renderer's for now. Runs on the GE thread, like the OpenGL renderer.
+// over the picture, SMAA, the in-game menu's blurred background, and widescreen and the HUD size, the 2D placed as the
+// OpenGL renderer places it (hud_layout.hpp). Frame interpolation, texture packs, HD text, projected shadows, the sharpness
+// gauge and what is shown over the quest HUD are the OpenGL renderer's for now. Runs on the GE thread, like the OpenGL
+// renderer.
 
 #include "backend.hpp"
 #include "gl_backend.hpp" // OverlayImage, LiveSettings

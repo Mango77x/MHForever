@@ -1,9 +1,10 @@
-// Widescreen with the Vulkan renderer (issue #216), as the OpenGL renderer does it (frontend/hud_layout.hpp): in a window
-// wider than the PSP's screen, a picture with 3D in it is stretched to the window and the 2D drawn over it is narrowed so
-// it keeps its shape, the clock's corner toward the left edge, its scissor with it; a picture without 3D keeps the PSP's
-// shape. The targets are read back into VRAM (MHF_VK_READBACK) and the window from the swapchain, where the driver allows
-// it. Made-up draws in a window of 2:1 (lavapipe in CI, SDL's offscreen video driver); exits with code 77 (CTest
-// SKIP_RETURN_CODE) only when there is no Vulkan.
+// Widescreen and the HUD size with the Vulkan renderer (issue #216), as the OpenGL renderer does them
+// (frontend/hud_layout.hpp): in a window wider than the PSP's screen, a picture with 3D in it is stretched to the window
+// and the 2D drawn over it is narrowed so it keeps its shape, the clock's corner toward the left edge, its scissor with
+// it; a picture without 3D keeps the PSP's shape; at a smaller HUD size the quest HUD shrinks into its corner. The targets
+// are read back into VRAM (MHF_VK_READBACK) and the window from the swapchain, where the driver allows it. Made-up draws
+// in a window of 2:1 (lavapipe in CI, SDL's offscreen video driver); exits with code 77 (CTest SKIP_RETURN_CODE) only
+// when there is no Vulkan.
 
 #include "check.hpp"
 #include "ge.hpp"
@@ -245,6 +246,23 @@ int exercise(mhf::psp::vk::Context &context, mhf::psp::vk::Presenter &presenter)
         MHF_CHECK(window[272u * w + 2u] == kBlack && window[272u * w + 70u] == kGreen);
     }
 
+    // HUD size: the clock's layer shrinks into the top left corner (half its size, 8,8-60,56 to 4,4-30,28), what else
+    // is drawn keeps its size; with widescreen on it is narrowed after that.
+    live.hud_size = 50;
+    draw();
+    end_list();
+    MHF_CHECK(scene.vram(5, 5) == kBlue && scene.vram(28, 26) == kBlue && scene.vram(32, 20) == kGreen);
+    MHF_CHECK(scene.vram(20, 30) == kGreen && scene.vram(202, 120) == kRed);
+    flip(false);
+    live.wide_aspect = 2.0f;
+    draw();
+    end_list();
+    flip(false);
+    draw();
+    end_list();
+    MHF_CHECK(scene.vram(static_cast<std::uint32_t>(30.0f / stretch) - 2u, 20) == kBlue);
+    MHF_CHECK(scene.vram(static_cast<std::uint32_t>(30.0f / stretch) + 2u, 20) == kGreen && scene.vram(20, 30) == kGreen);
+    flip(false);
     return mhf::test::finish("widescreen Vulkan");
 }
 

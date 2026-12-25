@@ -439,7 +439,7 @@ private:
     // its draws are dropped. Such framebuffers are not tried again until the internal resolution changes.
     Target unusable_;
     std::unordered_set<std::uint32_t> unusable_addresses_;
-    HudLayout hud_; // widescreen: where the game's 2D goes, as the OpenGL renderer places it
+    HudLayout hud_; // HUD size and widescreen: where the game's 2D goes, as the OpenGL renderer places it
     std::uint32_t draw_layer_{gpu::DrawInfo::kNoLayer}, batch_layer_{gpu::DrawInfo::kNoLayer}; // of the draw under way, of the batch
     DrawKey state_key_{};
     bool have_state_{};
@@ -1493,7 +1493,7 @@ void VulkanBackend::place_batch(std::uint32_t &sampler, VkRect2D &scissor) {
     }
     HudLayout::Batch2d batch = setup_.layout;
     batch.layer = batch_layer_;
-    const HudLayout::Placement p = hud_.place_2d(std::span<GpuVertex>(batch_), batch, 100);
+    const HudLayout::Placement p = hud_.place_2d(std::span<GpuVertex>(batch_), batch, live_->hud_size.load(std::memory_order_relaxed));
     if (!p.resized()) return;
     if (setup_.textured) {
         const bool linear = resolve_texture_sampling({live_->texture_filter.load(std::memory_order_relaxed), setup_.game_linear, true, true}).linear;

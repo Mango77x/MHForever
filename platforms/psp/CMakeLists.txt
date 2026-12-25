@@ -303,7 +303,7 @@ if(MHF_BUILD_TESTS)
             target_link_libraries(test_post_vk PRIVATE mhf_psp_frontend mhf_core_host)
             mhf_target_warnings(test_post_vk)
             add_test(NAME psp_post_vk COMMAND test_post_vk)
-            # Widescreen: the 2D placed as the OpenGL renderer places it, the picture at the window's shape.
+            # Widescreen and the HUD size: the 2D placed as the OpenGL renderer places it, the picture at the window's shape.
             add_executable(test_widescreen_vk tests/test_widescreen_vk.cpp)
             target_include_directories(test_widescreen_vk PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
             target_link_libraries(test_widescreen_vk PRIVATE mhf_psp_frontend mhf_core_host)

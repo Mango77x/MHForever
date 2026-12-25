@@ -1689,7 +1689,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     if (impl.gpu_state == 1 && impl.vulkan) {
         // What only the OpenGL renderer does so far is shown as unavailable, never drawn wrong (issue #216).
         static constexpr int kOpenGlOnly[] = {kFps, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
-                                              kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize};
+                                              kShadowWholeMap, kShadowQuality, kShadowStrength};
         for (auto *rows : {&video, &pack}) {
             for (overlay::MenuItem &item : *rows) {
                 if (std::find(std::begin(kOpenGlOnly), std::end(kOpenGlOnly), item.id) == std::end(kOpenGlOnly)) continue;
