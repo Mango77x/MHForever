@@ -161,7 +161,7 @@ public:
     void offer_hall_chat(bool on);
     // The hunting horn's songs (overlay/song_panel.hpp), from the `extra` poll: shown at their place while the game draws
     // its quest HUD and no menu, system dialog or notice is up; std::nullopt (no horn, not in a quest) hides them. Only
-    // the OpenGL renderer finds the quest HUD, so the software renderer never shows them.
+    // the GPU renderers find the quest HUD, so the software renderer never shows them.
     void set_song_panel(std::optional<overlay::SongPanel> panel);
     // A short game-provided action prompt; hidden with the quest HUD and while menus are open.
     void set_game_hint(std::string hint, std::vector<overlay::HintSprite> sprites = {});

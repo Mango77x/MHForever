@@ -1680,10 +1680,7 @@ int main(int argc, char **argv) {
             // The sharpness gauge (sharpness_gauge.hpp), read with them; the in-game menu turns it on and off.
             g_sharpness_gauge = sharpness_gauge;
             if (g_damage.mapped()) {
-                for (auto &option : g_damage.options()) {
-                    option.opengl_only = true; // shown over the quest HUD, which only the OpenGL renderer finds
-                    frontend.add_enhancement("Hunting", std::move(option));
-                }
+                for (auto &option : g_damage.options()) frontend.add_enhancement("Hunting", std::move(option));
             }
             extra = [&frontend, rt = &runtime, songs = mhf::mhfu::HornSongs{}, read_at = std::uint64_t{0},
                      previous = std::move(extra)]() mutable {
@@ -1707,7 +1704,7 @@ int main(int argc, char **argv) {
                     [&load_gathering_icons](int v) {
                         if (v != 0) load_gathering_icons();
                         g_gathering.indicators = g_gathering.automatic_tools = v != 0;
-                    }, {}, true}); // its signs are shown over the quest HUD, which only the OpenGL renderer finds
+                    }});
             }
             if (region::mh_gathering_probe && region::mh_gathering_interact && region::mh_pad_pressed) {
                 mhf::shared::offer_hold_to_gather(frontend, g_gathering.hold_to_gather);

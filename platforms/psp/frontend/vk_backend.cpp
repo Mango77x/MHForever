@@ -2087,7 +2087,7 @@ void VulkanBackend::count_picture(bool handed_over, double before_swap_us) {
 }
 
 void VulkanBackend::finish_flip() {
-    hud_.finish_flip(frame_);
+    live_->quest_hud.store(hud_.finish_flip(frame_), std::memory_order_relaxed); // what is shown over it waits for this
     ++frame_;
     hud_.set_wide_aspect(live_->wide_aspect.load(std::memory_order_relaxed)); // the next flip's (the window or the setting may have changed)
     save_pipeline_cache(false);

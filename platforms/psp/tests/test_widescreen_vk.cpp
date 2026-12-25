@@ -1,7 +1,8 @@
 // Widescreen and the HUD size with the Vulkan renderer (issue #216), as the OpenGL renderer does them
 // (frontend/hud_layout.hpp): in a window wider than the PSP's screen, a picture with 3D in it is stretched to the window
 // and the 2D drawn over it is narrowed so it keeps its shape, the clock's corner toward the left edge, its scissor with
-// it; a picture without 3D keeps the PSP's shape; at a smaller HUD size the quest HUD shrinks into its corner. The targets
+// it; a picture without 3D keeps the PSP's shape; at a smaller HUD size the quest HUD shrinks into its corner; and the
+// renderer reports a flip that drew the quest HUD, for what the frontend shows over it (the horn's songs). The targets
 // are read back into VRAM (MHF_VK_READBACK) and the window from the swapchain, where the driver allows it. Made-up draws
 // in a window of 2:1 (lavapipe in CI, SDL's offscreen video driver); exits with code 77 (CTest SKIP_RETURN_CODE) only
 // when there is no Vulkan.
@@ -11,11 +12,15 @@
 #include "host/sdl_host.hpp"
 #include "vk_backend.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -23,7 +28,7 @@ namespace {
 constexpr int kSkipCode = 77;
 constexpr std::uint32_t kList = 0x08100000u; // a display list that only sets the state, in user memory
 constexpr std::uint32_t kTexels = 0x08200000u; // a texture
-constexpr std::uint32_t kGreen = 0xFF00FF00u, kRed = 0xFF0000FFu, kBlue = 0xFFFF0000u, kBlack = 0xFF000000u;
+constexpr std::uint32_t kGreen = 0xFF00FF00u, kRed = 0xFF0000FFu, kBlue = 0xFFFF0000u, kBlack = 0xFF000000u, kYellow = 0xFF00FFFFu;
 
 using mhf::psp::gpu::DrawInfo;
 using mhf::psp::gpu::Vertex;
@@ -161,6 +166,31 @@ int exercise(mhf::psp::vk::Context &context, mhf::psp::vk::Presenter &presenter)
     } else {
         std::printf("the swapchain cannot be read back here (%ux%u): the window was not checked\n", w, h);
     }
+    // The quest HUD (the clock) was found: the frontend shows the horn's songs over it, a card in the overlay at the shape
+    // of the stretched picture, here at the window's left edge.
+    MHF_CHECK(live.quest_hud.load());
+    const auto card = [&](bool visible) {
+        std::lock_guard lock(overlay.mutex);
+        overlay.visible = visible;
+        overlay.width = 544;
+        overlay.height = 272;
+        overlay.aspect = 2.0f;
+        overlay.pixels.assign(544u * 272u, 0u); // see-through
+        for (std::size_t y = 100; y < 140; ++y) std::fill_n(overlay.pixels.begin() + static_cast<std::ptrdiff_t>(y * 544u + 2u), 80, kYellow);
+        ++overlay.generation;
+    };
+    card(true);
+    draw();
+    end_list();
+    flip(false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200)); // it fades in for 150 ms
+    draw();
+    end_list();
+    flip(true);
+    if (captured && w == 1088u && h == 544u) {
+        MHF_CHECK(window[240u * w + 8u] == kYellow && window[240u * w + 160u] == kYellow && window[240u * w + 170u] == kGreen);
+    }
+    card(false);
 
     // The scissor goes with a narrowed draw and comes back for the next one: three draws with the same state of the GE, only
     // their layers differ (the renderer records only what changed).
@@ -222,6 +252,7 @@ int exercise(mhf::psp::vk::Context &context, mhf::psp::vk::Presenter &presenter)
     menu();
     end_list();
     flip(true);
+    MHF_CHECK(!live.quest_hud.load());
     if (captured && w == 1088u && h == 544u) {
         MHF_CHECK(window[272u * w + 2u] == kBlack && window[272u * w + 70u] == kGreen);
     }

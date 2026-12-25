@@ -1433,12 +1433,9 @@ std::vector<host::ActionMenu::Camera> camera_options(const Frontend::Impl &impl)
 void add_song_rows(const Frontend::Impl &impl, std::vector<overlay::MenuItem> &rows) {
     using Kind = overlay::MenuItem::Kind;
     if (!impl.song_spot) return;
-    // Only the OpenGL renderer finds the quest HUD, which the songs are shown over (set_song_panel).
-    const bool shown = !(impl.gpu_state == 1 && impl.vulkan);
     if (impl.songs_offered) { // the songs can be shown: the player turns them on and off here
         overlay::MenuItem on = menu_item(Kind::Toggle, kSongsOn, "Show hunting horn songs", impl.songs_on ? 1 : 0);
-        on.detail = shown ? "Displays the hunting horn's songs, the song being played and active effects during quests." : kNotYetWithVulkan;
-        on.enabled = shown;
+        on.detail = "Displays the hunting horn's songs, the song being played and active effects during quests.";
         rows.push_back(on);
     }
     if (!impl.songs_on) return;
@@ -1447,12 +1444,11 @@ void add_song_rows(const Frontend::Impl &impl, std::vector<overlay::MenuItem> &r
     overlay::MenuItem place = menu_item(Kind::Choice, kSongPlace, "Hunting horn songs position", own ? -1 : static_cast<int>(impl.song_spot->place));
     for (const std::string_view label : overlay::kSongPlaceLabels) place.options.emplace_back(label);
     place.detail = own ? "Custom position." : "Position of the song list.";
-    place.enabled = shown;
     rows.push_back(place);
     overlay::MenuItem move = menu_item(Kind::Button, kSongMove, "Move the songs anywhere");
     move.text = "Move";
     move.detail = impl.songs_seen ? "Drag with the mouse, or use the arrow keys or the D-pad." : "Available after a quest with a hunting horn.";
-    move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1 && shown;
+    move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1;
     rows.push_back(move);
 }
 
