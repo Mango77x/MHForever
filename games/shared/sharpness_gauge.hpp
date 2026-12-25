@@ -17,12 +17,17 @@ struct SharpnessLayout {
     std::uint32_t game_sys{};       // GameSys*
     std::uint32_t player_manager{}; // PlayerManager*
     std::uint32_t cockpit{};        // Cockpit*: the quest's HUD and its menus (0: not looked at)
-    std::uint32_t weapons{};        // 24 bytes per blademaster weapon: its model (u16 at +0) and its bar (u8 at +8)
+    std::uint32_t weapons{};        // a record per blademaster weapon: its model (at +0) and its bar (u8 at weapon_bar)
     std::uint32_t model_classes{};  // u8 per weapon model: its class
-    std::uint32_t bars{};           // a pointer per weapon class: its bars, 7 s16 each (where each colour ends)
+    std::uint32_t bars{};           // a pointer per weapon class: its bars, `colours` s16 each (where each colour ends)
     // Offsets that change from game to game.
     std::uint32_t cockpit_menu{};     // Cockpit: not 0 while a menu of the game is open
     std::uint32_t most{}, left{};     // Player: s16, the most the blade holds and what is left of it
+    std::uint32_t colours = 7;        // how many colours a bar has: Freedom and Freedom 2 have no purple (6)
+    std::uint32_t weapon = 0x4E8;     // Player: the weapon carried, its kind (u8 at +1) and its id (u16 at +2)
+    std::uint32_t weapon_bytes = 24, weapon_bar = 8; // the size of a weapon's record, and where its bar is in it
+    std::uint32_t weapon_classes = 11;               // a table of bars per weapon class
+    bool wide_model = true;                          // the model is a u16 (else a u8)
     [[nodiscard]] constexpr bool mapped() const {
         return game_sys != 0 && player_manager != 0 && weapons != 0 && model_classes != 0 && bars != 0;
     }

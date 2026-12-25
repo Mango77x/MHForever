@@ -21,7 +21,7 @@ mh_blademaster_weapons  = 0x08922E24 # 24 bytes per blademaster weapon id: model
 mh_gun_weapons          = 0x0892667C # 28 bytes per gunner weapon id: model id u16 at +0x00
 mh_weapon_model_classes = 0x089340F8 # u8 per weapon model id: its weapon class
 # What the enhancements shared with Freedom Unite read (games/shared; found 2026-12-25 by matching Freedom Unite's code).
-mh_sharpness_bars          = 0x08934B08 # u32[11]: a pointer per weapon class to its sharpness bars
+mh_sharpness_bars          = 0x08934B08 # u32[11]: a pointer per weapon class to its sharpness bars, 6 colours each
 mh_pad_pressed             = 0x089DD10C # u32: the buttons pressed this frame (held, and not the frame before)
 mh_stage_manager           = 0x089DD11C # StageManager*: the areas' gathering spots
 mh_stage_gathering_nodes   = 0x0885F01C # function (StageManager*, area) -> spots of 24 bytes, x = -1 ends them

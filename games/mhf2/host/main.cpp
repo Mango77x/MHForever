@@ -100,7 +100,8 @@ mhf::shared::HoldToGather g_hold_to_gather{kHoldLayout};
                                                         .weapons = region::mh_blademaster_weapons.value_or(0),
                                                         .model_classes = region::mh_weapon_model_classes.value_or(0),
                                                         .bars = region::mh_sharpness_bars.value_or(0),
-                                                        .cockpit_menu = kCockpitMenu, .most = 0x5F2, .left = 0x1072};
+                                                        .cockpit_menu = kCockpitMenu, .most = 0x5F2, .left = 0x1072,
+                                                        .colours = 6};
 std::atomic<bool> g_sharpness_gauge{false};
 
 void on_intro_title_screen(Runtime &rt, Context &ctx) { g_skip_intro.title_screen(rt, ctx); }
