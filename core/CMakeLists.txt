@@ -42,7 +42,7 @@ const std::span<const unsigned char> kLauncherFonts[4] = {${_list}};
 }
 ")
 
-add_library(mhf_overlay STATIC overlay/painter.cpp overlay/menu.cpp overlay/controls_page.cpp overlay/icon.cpp
+add_library(mhf_overlay STATIC overlay/painter.cpp overlay/menu.cpp overlay/controls_page.cpp overlay/settings_page.cpp overlay/icon.cpp
             ${CMAKE_CURRENT_BINARY_DIR}/launcher_fonts.cpp)
 target_include_directories(mhf_overlay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mhf_overlay PRIVATE mhf_stb_truetype)
@@ -90,6 +90,13 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_menu)
     add_test(NAME overlay_menu COMMAND test_menu)
 
+    add_executable(test_settings_page tests/test_settings_page.cpp)
+    target_include_directories(test_settings_page PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_compile_definitions(test_settings_page PRIVATE MHF_FONT_DIR="${PROJECT_SOURCE_DIR}/third_party/fonts/liberation-sans")
+    target_link_libraries(test_settings_page PRIVATE mhf_overlay)
+    mhf_target_warnings(test_settings_page)
+    add_test(NAME settings_page COMMAND test_settings_page)
+
     add_executable(test_actions tests/test_actions.cpp)
     target_include_directories(test_actions PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_actions PRIVATE mhf_core)
@@ -117,7 +124,7 @@ mhf_target_warnings(mhf)
 # Desktop host (window, input, audio) on SDL3.
 if(MHF_WITH_SDL)
     include(${PROJECT_SOURCE_DIR}/cmake/sdl3.cmake)
-    add_library(mhf_core_host STATIC host/action_player.cpp host/sdl_host.cpp host/keymap_sdl.cpp host/padmap_sdl.cpp)
+    add_library(mhf_core_host STATIC host/action_player.cpp host/audio_stretch.cpp host/sdl_host.cpp host/keymap_sdl.cpp host/padmap_sdl.cpp)
     target_include_directories(mhf_core_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(mhf_core_host PUBLIC SDL3::SDL3-static mhf_core)
     mhf_target_warnings(mhf_core_host)
@@ -133,6 +140,12 @@ if(MHF_WITH_SDL)
     mhf_target_warnings(mhf_game_menu)
 
     if(MHF_BUILD_TESTS)
+        add_executable(test_audio_stretch tests/test_audio_stretch.cpp)
+        target_include_directories(test_audio_stretch PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+        target_link_libraries(test_audio_stretch PRIVATE mhf_core_host)
+        mhf_target_warnings(test_audio_stretch)
+        add_test(NAME host_audio_stretch COMMAND test_audio_stretch)
+
         add_executable(test_keymap tests/test_keymap.cpp)
         target_include_directories(test_keymap PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
         target_link_libraries(test_keymap PRIVATE mhf_core_host)

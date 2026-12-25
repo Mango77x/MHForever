@@ -48,7 +48,9 @@ void Menu::set(MenuView view) {
     const float scroll = view_.scroll;
     const int page_id = view_.page_id, page_value = view_.page_value;
     const std::string list = view_.page() != nullptr ? view_.page()->list() : std::string();
+    std::vector<int> open = std::move(view_.open);
     view_ = std::move(view);
+    view_.open = std::move(open);
     view_.page_id = page_id;
     view_.page_value = page_value;
     view_.version = ++version_;
@@ -71,7 +73,10 @@ void Menu::set(MenuView view) {
     view_.tabs_focused = focus && view_.tabs.size() > 1;
     if (view_.page() != nullptr) {
         if (view_.page()->list() != list) view_.scroll = 0.0f;
-        if (!view_.pointer && !view_.tabs_focused && view_.page_id != 0) find_spot();
+        if (!view_.pointer && !view_.tabs_focused) {
+            if (view_.page_id != 0) find_spot();
+            else enter_page(); // the menu opens with its first control in focus
+        }
         return;
     }
     int found = -1;
@@ -125,6 +130,7 @@ void Menu::change_tab(int direction) {
     const auto &rows = view_.items();
     view_.action = rows.empty() ? -1 : first_action(rows[static_cast<std::size_t>(view_.selected)]);
     view_.version = ++version_;
+    if (!view_.tabs_focused && !view_.pointer) enter_page();
 }
 
 void Menu::focus_tabs() {
@@ -447,6 +453,10 @@ Menu::Event Menu::press_page(Key key) {
     if (key == Key::Accept) {
         if (now->slider) return {};
         spot_at_ = now->rect;
+        if (now->fold) {
+            toggle_fold(now->id);
+            return {};
+        }
         return {now->change ? Event::Kind::Changed : Event::Kind::Activated, now->id, now->change ? now->value : 0};
     }
     if (now->slider && (key == Key::Left || key == Key::Right)) return slide(*now, now->at + (key == Key::Left ? -1 : 1) * std::max(now->step, 1));
@@ -494,7 +504,17 @@ Menu::Event Menu::click_spot(const MenuLayout::Hit &hit, const MenuLayout &layou
         dragged_ = s.id;
         return drag_spot(s.rect.x + hit.along * s.rect.w, layout);
     }
+    if (s.fold) {
+        toggle_fold(s.id);
+        return {};
+    }
     return {s.change ? Event::Kind::Changed : Event::Kind::Activated, s.id, s.change ? s.value : 0};
+}
+
+void Menu::toggle_fold(int id) {
+    if (const auto at = std::find(view_.open.begin(), view_.open.end(), id); at != view_.open.end()) view_.open.erase(at);
+    else view_.open.push_back(id);
+    view_.version = ++version_;
 }
 
 Menu::Event Menu::drag_spot(float x, const MenuLayout &layout) {

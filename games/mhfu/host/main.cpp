@@ -1873,12 +1873,12 @@ int main(int argc, char **argv) {
             // in-game menu turns them on and off, so they are read even while off.
             g_gathering.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
             frontend.offer_songs(horn_songs, mhf::overlay::parse_song_spot(horn_songs_place).value_or(mhf::overlay::SongSpot{}));
-            // The sharpness gauge (sharpness.hpp), read with them; the Game tab turns it on and off.
+            // The sharpness gauge (sharpness.hpp), read with them; the in-game menu turns it on and off.
             g_sharpness_gauge = sharpness_gauge;
             if (g_damage.mapped()) {
                 for (auto &option : g_damage.options()) {
                     option.opengl_only = true; // shown over the quest HUD, which only the OpenGL renderer finds
-                    frontend.add_game_option(std::move(option));
+                    frontend.add_enhancement("Hunting", std::move(option));
                 }
             }
             extra = [&frontend, rt = &runtime, songs = mhf::mhfu::HornSongs{}, read_at = std::uint64_t{0},
@@ -1897,7 +1897,7 @@ int main(int argc, char **argv) {
                 if (previous) previous();
             };
             if (region::mh_gathering_probe && region::mh_gathering_interact) {
-                frontend.add_game_option({"gatheringAssistance", "Gathering assistance",
+                frontend.add_enhancement("Hunting", {"gatheringAssistance", "Gathering assistance",
                     "Shows nearby targets; Circle selects a usable pickaxe or bug net.",
                     false, g_gathering.indicators && g_gathering.automatic_tools ? 1 : 0, 0, 1, 1, "",
                     [&load_gathering_icons](int v) {
@@ -1906,7 +1906,7 @@ int main(int argc, char **argv) {
                     }, {}, true}); // its signs are shown over the quest HUD, which only the OpenGL renderer finds
             }
             if (region::mh_gathering_probe && region::mh_gathering_interact && region::mh_pad_pressed) {
-                frontend.add_game_option({"holdToGather", "Hold to gather",
+                frontend.add_enhancement("Hunting", {"holdToGather", "Hold to gather",
                     "Holding Circle keeps gathering, carving or mining until the spot is used up.", false,
                     g_gathering.hold_to_gather ? 1 : 0, 0, 1, 1, "",
                     [](int v) { g_gathering.hold_to_gather = v != 0; }});
@@ -1914,13 +1914,13 @@ int main(int argc, char **argv) {
             // The enhancements the in-game menu changes while playing; the launcher keeps what is chosen there.
             const auto percent = [](float speed) { return static_cast<int>(std::lround(speed * 100.0f)); };
             if (kTrueWeaponValuesMapped && !kFucomplete) {
-                frontend.add_game_option({"trueWeaponValues", "Show true weapon values",
+                frontend.add_enhancement("Smithy", {"trueWeaponValues", "Show true weapon values",
                                           "Displays attack and element without the game's display multipliers.", false,
                                           g_true_weapon_values ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_true_weapon_values = v != 0; }});
             }
             if (mhf::mhfu::SharpnessGaugeReader::mapped()) {
-                frontend.add_game_option({"sharpnessGauge", "Sharpness gauge",
+                frontend.add_enhancement("Hunting", {"sharpnessGauge", "Sharpness gauge",
                                           "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,
                                           g_sharpness_gauge ? 1 : 0, 0, 1, 1, "", [](int v) { g_sharpness_gauge = v != 0; },
                                           {}, true}); // drawn by the OpenGL renderer (LiveSettings::sharpness_left)
@@ -1928,7 +1928,7 @@ int main(int argc, char **argv) {
             if (mhf::mhfu::weapon_tree_mapped()) {
                 mhf::mhfu::attach_weapon_tree(runtime, options.memstick_root / "MHForever" / "weapon-tree",
                                               [] { return g_true_weapon_values.load(); }, weapon_tree);
-                frontend.add_game_option({"weaponTree", "Smithy: weapon tree",
+                frontend.add_enhancement("Smithy", {"weaponTree", "Weapon tree",
                                           "Create Weapon shows a class's weapons as a tree; Improve Weapon, what one weapon comes from and improves into.",
                                           false, static_cast<int>(weapon_tree), 0, 2, 1, "",
                                           [](int v) { mhf::mhfu::set_weapon_tree(static_cast<mhf::mhfu::WeaponTreeMode>(v)); },
@@ -1941,37 +1941,37 @@ int main(int argc, char **argv) {
                 const int language = options.system_language;
                 mhf::mhfu::attach_loadouts(runtime, options.memstick_root / "MHForever" / "loadouts",
                     [iso_path, exe_path, language]() { return read_menu_text(iso_path, exe_path, language); }, loadouts);
-                frontend.add_game_option({"loadouts", "Item and equipment sets",
+                frontend.add_enhancement("Village and hall", {"loadouts", "Item and equipment sets",
                                           "SELECT in an item box's menu: item sets for the pouch, names and five pages for the equipment sets.",
                                           false, loadouts ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_loadouts(v != 0); }});
             }
             if (kFastTransitionsMapped) {
-                frontend.add_game_option({"fastTransitions", "Fast transitions",
+                frontend.add_enhancement("Faster start", {"fastTransitions", "Fast transitions",
                                           "Shortens the black and loading screens in the village, the farm, the offline hall and solo quests.",
                                           false, g_fast_transitions ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_fast_transitions = v != 0; }});
             }
             if (mhf::mhfu::kQuestReturnMapped) {
-                frontend.add_game_option({"questReturn", "Return from Quest",
+                frontend.add_enhancement("Village and hall", {"questReturn", "Return from Quest",
                                           "Once a solo quest is done, the Start menu's last entry goes to the rewards without the wait.",
                                           false, quest_return ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_quest_return(v != 0); }});
             }
             if (mhf::mhfu::kKeyQuestsMapped) {
-                frontend.add_game_option({"keyQuests", "Key quest labels",
+                frontend.add_enhancement("Village and hall", {"keyQuests", "Key quest labels",
                                           "The quest counters mark the key quests on their cards.",
                                           false, key_quests ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_key_quests(v != 0); }});
             }
             if (!options.adhoc_server.empty()) {
                 frontend.offer_hall_chat(hall_chat);
-                frontend.add_game_option({"hallChat", "Hall chat",
+                frontend.add_enhancement("Village and hall", {"hallChat", "Hall chat",
                                           "Write to the hunters of your online hall with the T key, or from the Online tab. Their messages show in the corner.",
                                           false, hall_chat ? 1 : 0, 0, 1, 1, "",
                                           [&frontend](int v) { frontend.offer_hall_chat(v != 0); }});
             }
-            frontend.add_game_option({"fastSupplyBox", "Fast supply box",
+            frontend.add_enhancement("Faster start", {"fastSupplyBox", "Fast supply box",
                                       "Shortens the delay between items taken from the supply box.",
                                       false, g_fast_supply_box ? 1 : 0, 0, 1, 1, "",
                                       [](int v) { g_fast_supply_box = v != 0; }});

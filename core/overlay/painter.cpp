@@ -116,6 +116,20 @@ void Painter::blend(int x, int y, Color c, float a) {
              byte(c.g), byte(c.b), byte(std::min(a, 1.0f)));
 }
 
+void Painter::stroke(float x0, float y0, float x1, float y1, float width, Color c, float alpha) {
+    const float s = scale_, ax = x0 * s, ay = y0 * s, dx = (x1 - x0) * s, dy = (y1 - y0) * s, r = width * s * 0.5f;
+    const float length2 = std::max(dx * dx + dy * dy, 1e-6f);
+    const int left = static_cast<int>(std::floor(std::min(ax, ax + dx) - r - 1.0f)), right = static_cast<int>(std::ceil(std::max(ax, ax + dx) + r + 1.0f));
+    const int top = static_cast<int>(std::floor(std::min(ay, ay + dy) - r - 1.0f)), bottom = static_cast<int>(std::ceil(std::max(ay, ay + dy) + r + 1.0f));
+    for (int y = top; y < bottom; ++y) {
+        for (int x = left; x < right; ++x) {
+            const float px = static_cast<float>(x) + 0.5f - ax, py = static_cast<float>(y) + 0.5f - ay;
+            const float t = std::clamp((px * dx + py * dy) / length2, 0.0f, 1.0f);
+            blend(x, y, c, alpha * std::clamp(r + 0.5f - std::hypot(px - dx * t, py - dy * t), 0.0f, 1.0f));
+        }
+    }
+}
+
 // Only the corners need the distance function; straight edges and the interior take fast paths.
 void Painter::rrect(float x, float y, float w, float h, float radius, Color top, float alpha, float border,
                     const Color *bottom, float dash) {

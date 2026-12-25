@@ -237,9 +237,9 @@ struct Frontend::Impl {
         bool operator==(const SongsView &) const = default;
     };
     std::optional<overlay::SongSpot> song_spot; // where the player wants them (std::nullopt: the songs are off)
-    bool songs_offered{}; // offer_songs: the Game tab turns them on and off
+    bool songs_offered{}; // offer_songs: the in-game menu turns them on and off
     bool songs_on{true};  // and they are on
-    std::vector<Frontend::GameOption> game_options; // add_game_option: the Game tab's options of the game
+    std::vector<Frontend::GameOption> game_options; // add_game_option: the game's options
     std::function<bool()> mouse_look;               // set_mouse_look
     host::ActionPlayer actions;                     // set_actions
     host::ActionMenu action_menu;                   // and their rows in the Controls tab
@@ -257,7 +257,7 @@ struct Frontend::Impl {
     std::vector<overlay::HintSprite> game_hint_sprites;
     std::optional<overlay::SongPanel> songs;
     std::optional<overlay::SongPanel> songs_seen; // the last songs the host gave, for moving them from the menu
-    // Moving the songs (the Game tab's "Move them anywhere"): where the card's top left corner is now, and the mouse's
+    // Moving the songs (the in-game menu's "Move the songs anywhere"): where the card's top left corner is now, and the mouse's
     // grip on it while a button is held.
     bool song_placing{}, song_placing_requested{};
     float song_x{}, song_y{}, song_grip_x{}, song_grip_y{};
@@ -619,6 +619,10 @@ void Frontend::offer_songs(bool on, overlay::SongSpot spot) {
 }
 
 void Frontend::add_game_option(GameOption option) { impl_->game_options.push_back(std::move(option)); }
+void Frontend::add_enhancement(std::string section, GameOption option) {
+    option.section = std::move(section);
+    add_game_option(std::move(option));
+}
 void Frontend::offer_hall_chat(bool on) {
     impl_->chat_offered = true;
     impl_->chat_on = on;
@@ -1107,7 +1111,8 @@ enum MenuId {
 };
 // The detail of a row for what only the OpenGL renderer does so far (issue #216).
 constexpr const char *kNotYetWithVulkan = "Not yet with the Vulkan renderer (experimental).";
-constexpr int kGameOptionBase = 3000; // the Game tab's options of the game: kGameOptionBase + an index into Impl::game_options
+constexpr int kGameOptionBase = 3000; // the game's options: kGameOptionBase + an index into Impl::game_options
+constexpr int kFoldBase = 3900;       // the titles that fold the enhancements away, by section
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
 
 // The ad hoc servers the Online section offers: the launcher's list (launcher/ui/src/servers.ts, keep the two alike).
@@ -1391,6 +1396,7 @@ overlay::MenuItem option_row(const Frontend::Impl &impl, std::size_t index) {
         row.min = o.min;
         row.max = o.max;
         row.step = o.step;
+        row.unit = o.unit;
     }
     return row;
 }
@@ -1408,6 +1414,78 @@ std::vector<host::ActionMenu::Camera> camera_options(const Frontend::Impl &impl)
     return out;
 }
 
+// The hunting horn's songs, the last of the hunting enhancements.
+void add_song_rows(const Frontend::Impl &impl, std::vector<overlay::MenuItem> &rows) {
+    using Kind = overlay::MenuItem::Kind;
+    if (!impl.song_spot) return;
+    // Only the OpenGL renderer finds the quest HUD, which the songs are shown over (set_song_panel).
+    const bool shown = !(impl.gpu_state == 1 && impl.vulkan);
+    if (impl.songs_offered) { // the songs can be shown: the player turns them on and off here
+        overlay::MenuItem on = menu_item(Kind::Toggle, kSongsOn, "Show hunting horn songs", impl.songs_on ? 1 : 0);
+        on.detail = shown ? "Displays the hunting horn's songs, the song being played and active effects during quests." : kNotYetWithVulkan;
+        on.enabled = shown;
+        rows.push_back(on);
+    }
+    if (!impl.songs_on) return;
+    // A spot of the player's own selects none of the places.
+    const bool own = impl.song_spot->place == overlay::SongPlace::custom;
+    overlay::MenuItem place = menu_item(Kind::Choice, kSongPlace, "Hunting horn songs position", own ? -1 : static_cast<int>(impl.song_spot->place));
+    for (const std::string_view label : overlay::kSongPlaceLabels) place.options.emplace_back(label);
+    place.detail = own ? "Custom position." : "Position of the song list.";
+    place.enabled = shown;
+    rows.push_back(place);
+    overlay::MenuItem move = menu_item(Kind::Button, kSongMove, "Move the songs anywhere");
+    move.text = "Move";
+    move.detail = impl.songs_seen ? "Drag with the mouse, or use the arrow keys or the D-pad." : "Available after a quest with a hunting horn.";
+    move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1 && shown;
+    rows.push_back(move);
+}
+
+// The game's options that change while playing (add_game_option), by section as in the launcher; a row shown with a switch
+// only while it is on.
+std::vector<overlay::MenuItem> enhancement_rows(const Frontend::Impl &impl) {
+    using Kind = overlay::MenuItem::Kind;
+    std::vector<overlay::MenuItem> rows;
+    std::vector<std::string_view> sections;
+    for (const Frontend::GameOption &o : impl.game_options) {
+        if (!camera_option(o) && std::ranges::find(sections, o.section) == sections.end()) sections.push_back(o.section);
+    }
+    constexpr std::string_view kSongsSection = "Hunting";
+    if (impl.song_spot && std::ranges::find(sections, kSongsSection) == sections.end()) sections.push_back(kSongsSection);
+    static constexpr std::string_view kOrder[] = {"Hunting", "Village and hall", "Smithy", "Faster start"}; // the launcher's
+    std::ranges::stable_sort(sections, {}, [](std::string_view s) { return std::ranges::find(kOrder, s) - std::begin(kOrder); });
+    for (std::size_t n = 0; n < sections.size(); ++n) {
+        const std::size_t title = rows.size();
+        if (!sections[n].empty()) rows.push_back(menu_item(Kind::Heading, kFoldBase + static_cast<int>(n), std::string(sections[n])));
+        int on = 0, of = 0;
+        for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
+            const Frontend::GameOption &o = impl.game_options[i];
+            if (camera_option(o) || o.section != sections[n]) continue;
+            if (o.shown_with.empty()) {
+                ++of;
+                on += o.value != 0 ? 1 : 0;
+            }
+            if (option_shown(impl, o)) rows.push_back(option_row(impl, i));
+        }
+        if (sections[n] == kSongsSection) {
+            if (impl.songs_offered) {
+                ++of;
+                on += impl.songs_on ? 1 : 0;
+            }
+            add_song_rows(impl, rows);
+        }
+        if (!sections[n].empty()) rows[title].detail = on == 0 ? "All off" : std::to_string(on) + " of " + std::to_string(of) + " on";
+    }
+    return rows;
+}
+
+// A section as the launcher's game settings show it.
+overlay::MenuTab settings_tab(const char *name, const std::string &game, const std::vector<overlay::MenuItem> &rows) {
+    overlay::MenuTab tab{name, {}, ""};
+    tab.page = overlay::settings_page(name, game, rows);
+    return tab;
+}
+
 overlay::MenuView menu_main(const Frontend::Impl &impl) {
     using Kind = overlay::MenuItem::Kind;
     overlay::MenuView v;
@@ -1423,154 +1501,133 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     overlay::MenuItem quit = menu_item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
+    resume.text = "Resume";
+    quit.text = "Quit";
 #if defined(__ANDROID__)
     overlay::MenuItem touch = menu_item(Kind::Button, kTouchEdit, "Edit touch controls");
     touch.detail = "Move, resize, lock and add on-screen buttons.";
-    overlay::MenuTab game{"Game", {resume, quit, touch}, v.subtitle};
+    touch.text = "Edit";
+    const std::vector<overlay::MenuItem> game{resume, touch, quit};
 #else
-    overlay::MenuTab game{"Game", {resume, quit}, v.subtitle};
+    const std::vector<overlay::MenuItem> game{resume, quit};
 #endif
-    // The game's options that change while playing (add_game_option); a row shown with a switch only while it is on.
-    if (!std::ranges::all_of(impl.game_options, camera_option)) game.items.push_back(menu_item(Kind::Heading, 0, "Enhancements"));
-    for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
-        const Frontend::GameOption &o = impl.game_options[i];
-        if (!camera_option(o) && option_shown(impl, o)) game.items.push_back(option_row(impl, i));
-    }
-    // Only the OpenGL renderer finds the quest HUD, which the songs are shown over (set_song_panel).
-    const bool songs_shown = !(impl.gpu_state == 1 && impl.vulkan);
-    if (impl.song_spot && impl.songs_offered) { // the songs can be shown: the player turns them on and off here
-        game.items.push_back(menu_item(Kind::Heading, 0, "Hunting horn songs"));
-        overlay::MenuItem on = menu_item(Kind::Toggle, kSongsOn, "Show hunting horn songs", impl.songs_on ? 1 : 0);
-        on.detail = "Shows the horn's songs, the song being played and active effects during quests.";
-        if (!songs_shown) {
-            on.enabled = false;
-            on.detail = kNotYetWithVulkan;
-        }
-        game.items.push_back(on);
-    }
-    if (impl.song_spot && impl.songs_on) { // the hunting horn's songs are on (the launcher's setting, or the switch above)
-        if (!impl.songs_offered) game.items.push_back(menu_item(Kind::Heading, 0, "Hunting horn songs"));
-        // A spot of the player's own selects none of the places.
-        const bool own = impl.song_spot->place == overlay::SongPlace::custom;
-        overlay::MenuItem place = menu_item(Kind::Choice, kSongPlace, "Position", own ? -1 : static_cast<int>(impl.song_spot->place));
-        for (const std::string_view label : overlay::kSongPlaceLabels) place.options.emplace_back(label);
-        place.detail = own ? "Custom position." : "Position of the song list during quests.";
-        place.enabled = songs_shown;
-        game.items.push_back(place);
-        overlay::MenuItem move = menu_item(Kind::Button, kSongMove, "Move them anywhere");
-        move.detail = impl.songs_seen ? "Drag with the mouse, or use the arrow keys or the D-pad."
-                                      : "Available after a quest with a hunting horn.";
-        move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1 && songs_shown;
-        game.items.push_back(move);
-    }
+    const std::vector<overlay::MenuItem> audio{menu_item(Kind::Slider, kMusic, "Music", impl.music_volume),
+                                               menu_item(Kind::Slider, kSfx, "Sound effects", impl.sfx_volume)};
 
-    overlay::MenuTab audio{"Audio", {menu_item(Kind::Slider, kMusic, "Music", impl.music_volume),
-                                      menu_item(Kind::Slider, kSfx, "Sound effects", impl.sfx_volume)},
-                           "Changes apply immediately."};
-
+    // The launcher's Video section: its rows, in its order and words (launcher/ui/src/SettingsPage.tsx).
+    std::vector<overlay::MenuItem> video, pack;
     overlay::MenuItem scale = menu_item(Kind::Choice, kScale, "Internal resolution", impl.render_scale - 1);
-    for (int n = 1; n <= kMaxScale; ++n) scale.options.push_back(std::to_string(n) + "x");
-    scale.detail = std::to_string(480 * impl.render_scale) + " x " + std::to_string(272 * impl.render_scale);
+    for (int n = 1; n <= kMaxScale; ++n) scale.options.push_back(std::to_string(n) + "\xC3\x97");
+    scale.detail = std::to_string(480 * impl.render_scale) + " \xC3\x97 " + std::to_string(272 * impl.render_scale) + (impl.render_scale == 4 ? " (recommended)" : "");
+    video.push_back(scale);
     overlay::MenuItem fps = menu_item(Kind::Choice, kFps, "Frame rate");
-    int fps_index = 0;
     for (std::size_t i = 0; i < std::size(kFpsChoices); ++i) {
-        fps.options.push_back(std::to_string(kFpsChoices[i]) + " fps");
-        if (kFpsChoices[i] <= impl.target_fps) fps_index = static_cast<int>(i);
+        fps.options.push_back(std::to_string(kFpsChoices[i]));
+        if (kFpsChoices[i] <= impl.target_fps) fps.value = static_cast<int>(i);
     }
-    fps.value = fps_index;
-    fps.detail = "Frames above 30 fps are interpolated.";
-    overlay::MenuItem tex_filter = menu_item(Kind::Choice, kTextureFilter, "Texture filtering",
-                                             static_cast<int>(impl.live.texture_filter.load()));
-    tex_filter.options = {"Auto", "Linear", "Nearest"};
-    tex_filter.detail = "Controls how the game's textures are filtered.";
-    overlay::MenuItem smaa = menu_item(Kind::Toggle, kSmaa, "Anti-aliasing (SMAA)", impl.live.smaa ? 1 : 0);
-    smaa.detail = "Smooths jagged 3D edges without blurring textures.";
-    overlay::MenuTab video{"Video", {scale, fps,
-#if !defined(__ANDROID__) // always fullscreen there
-                                      menu_item(Kind::Toggle, kFullscreen, "Fullscreen", impl.host.window_rect().fullscreen ? 1 : 0),
-#endif
-                                      tex_filter, smaa},
-                           "Changes apply immediately."};
+    fps.detail = impl.target_fps == 30 ? std::string("Original frame rate.") : std::to_string(impl.target_fps) + " fps with interpolated frames.";
+    video.push_back(fps);
     if (impl.gpu_state == 1 && !impl.vulkan && impl.fps_counter_offered) { // the OpenGL renderer draws it
         overlay::MenuItem counter = menu_item(Kind::Toggle, kFpsCounter, "FPS counter", impl.live.fps_counter ? 1 : 0);
-        counter.detail = "Frames shown per second, in the top right corner.";
-        video.items.push_back(counter);
+        counter.detail = "Shows the frames per second in the top right corner of the game.";
+        video.push_back(counter);
     }
+#if !defined(__ANDROID__) // always fullscreen there
+    overlay::MenuItem fullscreen = menu_item(Kind::Toggle, kFullscreen, "Fullscreen", impl.host.window_rect().fullscreen ? 1 : 0);
+    fullscreen.detail = "Press F11 or Alt+Enter to switch while playing.";
+    video.push_back(fullscreen);
+#endif
     if (impl.gpu_state == 1 && impl.widescreen_offered) { // the GPU renderer stretches the picture; the software one draws the PSP's screen as it is
         overlay::MenuItem wide = menu_item(Kind::Toggle, kWidescreen, "Widescreen", impl.live.widescreen ? 1 : 0);
         wide.detail = "Fills wide windows and screens with a wider view.";
-        video.items.push_back(wide);
-    }
-    if (!impl.live.texture_pack_folder.empty()) {
-        overlay::MenuItem pack = menu_item(Kind::Toggle, kTexturePack, "Texture pack", impl.live.texture_pack ? 1 : 0);
-        pack.detail = "Replaces the game's textures with the selected pack.";
-        video.items.push_back(pack);
-    }
-    if (!impl.live.texture_pack_folder.empty() && impl.live.texture_pack) { // its filtering, shown only while it is on
-        overlay::MenuItem mips = menu_item(Kind::Toggle, kPackMipmaps, "Texture pack mipmaps", impl.live.texture_pack_mipmaps ? 1 : 0);
-        mips.detail = "Smooths distant textures and reduces shimmering.";
-        video.items.push_back(mips);
-        overlay::MenuItem aniso = menu_item(Kind::Choice, kAnisotropy, "Anisotropic filtering");
-        for (std::size_t i = 0; i < std::size(kAnisotropyLevels); ++i) {
-            aniso.options.push_back(kAnisotropyLevels[i] == 1 ? std::string("Off") : std::to_string(kAnisotropyLevels[i]) + "x");
-            if (kAnisotropyLevels[i] <= impl.live.texture_pack_anisotropy) aniso.value = static_cast<int>(i);
-        }
-        aniso.detail = "Sharpens textures viewed at an angle.";
-        video.items.push_back(aniso);
+        video.push_back(wide);
     }
     if (impl.shadows_offered) {
         overlay::MenuItem shadow = menu_item(Kind::Toggle, kShadow, "Projected shadows", impl.live.shadow ? 1 : 0);
         shadow.detail = "Characters and scenery cast shadows.";
-        video.items.push_back(shadow);
+        video.push_back(shadow);
     }
     if (impl.shadows_offered && impl.live.shadow) { // its settings unfold under the switch while it is on
         overlay::MenuItem whole = menu_item(Kind::Toggle, kShadowWholeMap, "Whole map shadows", impl.live.shadow_whole_map ? 1 : 0);
         whole.detail = "Scenery casts shadows too.";
-        video.items.push_back(whole);
-        overlay::MenuItem quality = menu_item(Kind::Choice, kShadowQuality, "Shadow quality");
+        video.push_back(whole);
+        overlay::MenuItem quality = menu_item(Kind::Choice, kShadowQuality, "Shadow quality", impl.live.shadow_quality.load());
         quality.options = {"Low", "Medium", "High"};
-        quality.value = impl.live.shadow_quality.load();
         quality.detail = "Higher quality costs more performance.";
-        video.items.push_back(quality);
+        video.push_back(quality);
         overlay::MenuItem dark = menu_item(Kind::Slider, kShadowStrength, "Shadow darkness", static_cast<int>(impl.live.shadow_strength * 100.0f + 0.5f));
         dark.detail = "Adjusts how dark shadows are.";
-        video.items.push_back(dark);
+        video.push_back(dark);
     }
+    const TextureFilter filter = impl.live.texture_filter.load();
+    overlay::MenuItem tex_filter = menu_item(Kind::Choice, kTextureFilter, "Texture filtering", static_cast<int>(filter));
+    tex_filter.options = {"Auto", "Linear", "Nearest"};
+    tex_filter.detail = tex_filter.value == 1   ? "Applies bilinear filtering to 3D textures."
+                        : tex_filter.value == 2 ? "Sharp, pixelated textures without smoothing."
+                                                : "Uses the game's own texture filtering.";
+    video.push_back(tex_filter);
+    overlay::MenuItem smaa = menu_item(Kind::Toggle, kSmaa, "Anti-aliasing (SMAA)", impl.live.smaa ? 1 : 0);
+    smaa.detail = "Smooths jagged 3D edges without blurring textures.";
+    video.push_back(smaa);
+    const int hud_size = impl.live.hud_size;
     overlay::MenuItem hud = menu_item(Kind::Choice, kHudSize, "HUD scale");
     for (std::size_t i = 0; i < std::size(kHudSizes); ++i) {
         hud.options.push_back(std::to_string(kHudSizes[i]) + "%");
-        if (kHudSizes[i] == impl.live.hud_size) hud.value = static_cast<int>(i);
+        if (kHudSizes[i] == hud_size) hud.value = static_cast<int>(i);
     }
-    hud.detail = "Size of the quest HUD.";
-    video.items.push_back(hud);
+    hud.detail = hud_size == 100 ? std::string("Original size.") : "Quest HUD at " + std::to_string(hud_size) + "% of its original size.";
+    video.push_back(hud);
+
+    if (!impl.live.texture_pack_folder.empty()) {
+        overlay::MenuItem on = menu_item(Kind::Toggle, kTexturePack, "HD textures", impl.live.texture_pack ? 1 : 0);
+        on.detail = "Replaces the game's textures with the selected pack.";
+        pack.push_back(on);
+    }
+    if (!impl.live.texture_pack_folder.empty() && impl.live.texture_pack) { // its filtering, shown only while it is on
+        overlay::MenuItem mips = menu_item(Kind::Toggle, kPackMipmaps, "Mipmaps", impl.live.texture_pack_mipmaps ? 1 : 0);
+        mips.detail = "Smooths distant textures and reduces shimmering.";
+        pack.push_back(mips);
+        overlay::MenuItem aniso = menu_item(Kind::Choice, kAnisotropy, "Anisotropic filtering");
+        for (std::size_t i = 0; i < std::size(kAnisotropyLevels); ++i) {
+            aniso.options.push_back(kAnisotropyLevels[i] == 1 ? std::string("Off") : std::to_string(kAnisotropyLevels[i]) + "\xC3\x97");
+            if (kAnisotropyLevels[i] <= impl.live.texture_pack_anisotropy) aniso.value = static_cast<int>(i);
+        }
+        aniso.detail = "Sharpens textures viewed at an angle.";
+        pack.push_back(aniso);
+    }
     if (impl.gpu_state == 1) {
-        video.items.push_back(menu_item(Kind::Heading, 0, "Frame pacing"));
-        if (impl.previous_capture) video.items.push_back(menu_item(Kind::Info, 0, "Previous: " + impl.previous_capture->summary()));
-        if (impl.last_capture) video.items.push_back(menu_item(Kind::Info, 0, "Latest: " + impl.last_capture->summary()));
-        if (impl.capture_too_short) video.items.push_back(menu_item(Kind::Info, 0, "Too few frames to measure. Try again."));
+        video.push_back(menu_item(Kind::Heading, 0, "Frame pacing"));
+        if (impl.previous_capture) video.push_back(menu_item(Kind::Info, 0, "Previous: " + impl.previous_capture->summary()));
+        if (impl.last_capture) video.push_back(menu_item(Kind::Info, 0, "Latest: " + impl.last_capture->summary()));
+        if (impl.capture_too_short) video.push_back(menu_item(Kind::Info, 0, "Too few frames to measure. Try again."));
         auto measure = menu_item(Kind::Button, kMeasureFramePacing, "Measure frame pacing");
+        measure.text = "Measure";
         measure.detail = "Play for 10 seconds, then return here for results.";
-        video.items.push_back(measure);
+        video.push_back(measure);
         if (impl.last_capture) {
             // What came of it goes on the button itself: a row after the last one can be out of sight.
             const bool copied = !impl.capture_copy_note.empty();
             auto results = menu_item(Kind::Button, kCopyFramePacing, "Copy results");
+            results.text = "Copy";
             results.detail = copied && !impl.capture_copied_csv ? impl.capture_copy_note : "Copies the summary as text.";
-            video.items.push_back(std::move(results));
+            video.push_back(std::move(results));
             auto csv = menu_item(Kind::Button, kCopyFramePacingCsv, "Copy diagnostics as CSV");
+            csv.text = "Copy";
             csv.detail = copied && impl.capture_copied_csv ? impl.capture_copy_note
                                                            : "Includes interpolation decisions, swap rates and host timings.";
-            video.items.push_back(std::move(csv));
+            video.push_back(std::move(csv));
         }
     }
     if (impl.gpu_state == 1 && impl.vulkan) {
         // What only the OpenGL renderer does so far is shown as unavailable, never drawn wrong (issue #216).
         static constexpr int kOpenGlOnly[] = {kFps, kSmaa, kWidescreen, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
                                               kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize, kMeasureFramePacing};
-        for (overlay::MenuItem &item : video.items) {
-            if (std::find(std::begin(kOpenGlOnly), std::end(kOpenGlOnly), item.id) == std::end(kOpenGlOnly)) continue;
-            item.enabled = false;
-            item.detail = kNotYetWithVulkan;
+        for (auto *rows : {&video, &pack}) {
+            for (overlay::MenuItem &item : *rows) {
+                if (std::find(std::begin(kOpenGlOnly), std::end(kOpenGlOnly), item.id) == std::end(kOpenGlOnly)) continue;
+                item.enabled = false;
+                item.detail = kNotYetWithVulkan;
+            }
         }
     }
     host::ActionMenu::Simple simple;
@@ -1587,7 +1644,12 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     simple.camera = camera_options(impl);
     overlay::MenuTab controls{"Controls", {}, ""};
     controls.page = impl.action_menu.page(simple);
-    v.tabs = {game, audio, video, controls};
+    // The launcher's sections, in its order.
+    v.tabs = {settings_tab("Game", v.subtitle, game), settings_tab("Video", v.subtitle, video)};
+    if (const auto rows = enhancement_rows(impl); !rows.empty()) v.tabs.push_back(settings_tab("Enhancements", v.subtitle, rows));
+    if (!pack.empty()) v.tabs.push_back(settings_tab("Texture pack", v.subtitle, pack));
+    v.tabs.push_back(controls);
+    v.tabs.push_back(settings_tab("Audio", v.subtitle, audio));
     if (impl.online) v.tabs.push_back(menu_online(impl));
     return v;
 }
@@ -2272,7 +2334,7 @@ void close_menu(Frontend::Impl &impl) {
     impl.guide_down = true; // the guide button that closed the menu is still down: it must not reopen it
 }
 
-// Moving the hunting horn's songs (the Game tab's "Move them anywhere"): the game runs on without input, the card
+// Moving the hunting horn's songs (the in-game menu's "Move the songs anywhere"): the game runs on without input, the card
 // shows where it is, and the mouse drags it, the arrows and the D-pad nudge it; Enter or A keeps the spot (a place of
 // the player's own, saved for the launcher), Esc or B leaves it where it was.
 void start_song_placing(Frontend::Impl &impl) {

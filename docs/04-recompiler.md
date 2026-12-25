@@ -127,7 +127,10 @@ point, `jal` targets, `lui`+`addiu/ori` constants that point into code (scanned 
 data words that point into code. Code pointers that land inside a known body are labels, not functions. `j` to another
 function is a tail call, and so is one to a stack-frame prologue (`addiu $sp, $sp, -N`), which makes its target a function.
 A `jr` that follows the release of the stack frame, or whose target was loaded from a table that was itself loaded from
-memory, is a virtual call at the end of a function, not a switch (newer compilers, Portable 3rd). Jump tables are decoded from the `lui/addiu/addu/lw/jr` pattern bounded by `sltiu`; for computed
+memory, is a virtual call at the end of a function, not a switch (newer compilers, Portable 3rd). Jump tables are decoded from the `lui/addiu/addu/lw/jr` pattern bounded by `sltiu`; the
+half of the address that a compiler builds before a loop and keeps in a callee-saved register is followed there. A switch in a
+loop that is missed is worse than slow: its cases become functions that run the loop themselves, so each turn is a call that
+never returns and the thread's native stack runs out (Portable 3rd HD Ver.'s file loader, 752 bytes a file, 2026-12-25). For computed
 jumps it cannot decode, runs of three or more data words pointing into the function's address range are taken as its tables,
 unless one points at a prologue (then it is a table of functions).
 The fallback for any remaining computed jump is a `switch` over every block of the function, one for all of its computed

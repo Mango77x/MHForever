@@ -121,6 +121,23 @@ int main() {
     const auto plain = none.page(simple());
     MHF_CHECK(!none.available() && plain->search_id == 0 && plain->tabs == std::vector<std::string>({"Buttons", "Camera"}) && plain->tab == 0);
 
+    // A PS2 game's choice of the PSP's buttons is with the simple ones, as in the launcher.
+    {
+        ActionMenu dos;
+        dos.set("mhdos", {});
+        ActionMenu::Simple s = simple(0);
+        overlay::MenuItem psp;
+        psp.id = 3010;
+        psp.value = 1;
+        s.camera.push_back({"pspControls", psp});
+        auto page = dos.page(s);
+        dos.handle({Event::Kind::Changed, page->tab_id, static_cast<int>(std::ranges::find(page->tabs, "Buttons") - page->tabs.begin())}, s.camera);
+        page = dos.page(s);
+        const Row *choice = row(*page, "PSP controls");
+        MHF_CHECK(choice != nullptr && choice->id == 3010 && choice->value == 1 && choice->control == Row::Control::Switch);
+        MHF_CHECK(row(*none.page(s), "PSP controls") != nullptr && row(*plain, "PSP controls") == nullptr);
+    }
+
     ActionMenu menu;
     menu.set("mhfu", host::parse_action_map("weapon.first=Mouse1|KeyJ@hold,hunt.gather=KeyE,hunt.draw=pad.right_trigger"));
     MHF_CHECK(menu.available());

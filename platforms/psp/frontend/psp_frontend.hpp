@@ -114,15 +114,15 @@ public:
     // The projected shadows as the launcher keeps them (gl_backend.hpp, LiveSettings): on, whole map, quality 0..2,
     // darkness 0..100. The Video tab changes them while playing, and the controls file keeps them for the launcher.
     void set_shadows(bool on, bool whole_map, int quality, int darkness);
-    // Turns the hunting horn's songs on (an enhancement, off unless called) at the place the player chose; the Game tab
-    // of the in-game menu changes the place or lets the player drag them anywhere, and the controls file keeps the new
+    // Turns the hunting horn's songs on (an enhancement, off unless called) at the place the player chose; the in-game menu
+    // changes the place or lets the player drag them anywhere, and the controls file keeps the new
     // spot for the launcher.
     void set_song_spot(overlay::SongSpot spot);
-    // The songs can be shown at all (the game maps them): the Game tab then turns them on and off, and the controls file
+    // The songs can be shown at all (the game maps them): the in-game menu then turns them on and off, and the controls file
     // keeps the choice (`horn-songs`). Without a call, set_song_spot turns them on with no switch.
     void offer_songs(bool on, overlay::SongSpot spot);
 
-    // An option of the game the Game tab changes while playing (an enhancement whose hook reads it every time). The
+    // An option of the game the in-game menu changes while playing (an enhancement whose hook reads it every time). The
     // controls file keeps its value for the launcher as "option.<setting>=true|false" (a switch) or "=<number>" (a
     // slider, or the place of a choice), where <setting> is the launcher's name for it.
     struct GameOption {
@@ -146,8 +146,11 @@ public:
             return i < choices.size() ? choices[i].value : value;
         }
         bool opengl_only = false;         // only the OpenGL renderer draws it: shown as unavailable with Vulkan's
+        std::string section{};            // the part of the menu's Enhancements it is in, as in the launcher: "Hunting"
+        std::string unit = "%";           // after a slider's number
     };
     void add_game_option(GameOption option);
+    void add_enhancement(std::string section, GameOption option);
     // The Gathering Hall's chat over the ad hoc server (docs/08-multiplayer.md): the T key, or the Online tab, writes a
     // message; what the others write shows in the corner. Called again to turn it on and off while playing.
     void offer_hall_chat(bool on);

@@ -58,7 +58,7 @@ monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compi
 - HUD scale (`05-runtime-hle.md`) and the advanced controls (`07-launcher-ux.md` §5) work as in the other PSP games.
 - The analog and mouse cameras (`games/shared/analog_camera.cpp`): the camera's d-pad code is Freedom Unite's, with the same
   registers, so the same four call patches work (`06-mhfu-module.md` §9). The mouse does not aim bows and bowguns.
-- Not available: Freedom Unite's other enhancements (the Game section's options).
+- Not available: Freedom Unite's other enhancements (the Enhancements section's options).
 
 ## 5. Measured (2026-12-08)
 

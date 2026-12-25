@@ -54,7 +54,10 @@ strict development mode).
 
 **Implemented (2026-10-16, `platforms/psp/runtime/src/kernel.cpp`)**: option 2, one host **fiber** per PSP thread
 (Windows fibers / `ucontext`), the scheduler on the host thread's own fiber. Recompiled code keeps using the native stack of
-the fiber, so no generated code has to know about threads. Semantics:
+the fiber, so no generated code has to know about threads. Each stack reserves 16 MB, takes memory as it grows and ends in a
+guard page, so an overflow stops the program there instead of writing over another thread's stack. The log names a thread
+whose native stack passes each megabyte (`[kernel] thread '...' uses ... KB of native stack`; `MHF_STACK_LOG=<KB>` for a smaller
+step): the PSP thread's own stack does not show it. Semantics:
 - strict priority (lower value first), FIFO among equal priorities; a thread runs until it blocks, yields, exits or a
   higher-priority thread becomes ready (checked after every HLE call that wakes threads or changes priorities); a preempted
   thread resumes first among its priority;

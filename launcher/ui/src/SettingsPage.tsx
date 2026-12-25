@@ -14,7 +14,7 @@ import { groupTitles3ds, keyGroups, keyLabel, labels3ds, labelsPs2, reservedKeys
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 import { rise } from './rise';
 import { ControlsPage } from './ControlsPage';
-import { OpenAll, openSection as unfold, Section } from './Section';
+import { OpenAll, openSection as unfold, Section, Subsection } from './Section';
 import { RaLogo, RetroAchievementsSection } from './RetroAchievements';
 
 // The languages every regional disc of the game offers. '' leaves the choice to the game's own language screen, which is
@@ -808,7 +808,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const game = selectedGame(state) ?? state.games[0];
   const fucomplete = game?.discId === 'ULJM05500-FUC'; // FUComplete's own options apply
   const damageStyleIndex = Math.max(0, damageStyles.findIndex((style) => style.value === s.damageStyle));
-  // Freedom Unite's own enhancements (widescreen, the Game section); Freedom 2 has its widescreen. Frame
+  // Freedom Unite's own enhancements (widescreen, the Enhancements section); Freedom 2 has its widescreen. Frame
   // interpolation and the HUD scale are the frontend's and work for every PSP game.
   const enhanced = !game || game.id === 'mhfu';
   const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
@@ -825,10 +825,21 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
     !is3ds && `${s.fps} fps`,
     (widescreen || is3ds || isPs2) && s.widescreen && 'Widescreen',
   ].filter(Boolean).join(' · ');
-  const huntingSummary = count(s.sharpnessGauge, s.damageNumbers, s.gatheringAssistance, s.holdToGather, s.hornSongs);
-  const villageSummary = count(s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal);
-  const smithySummary = s.weaponTree ? `Weapon tree: ${weaponTrees[s.weaponTree].toLowerCase()}` : count(s.smithyBrowse, s.trueWeaponValues);
-  const startSummary = count(s.skipIntro, s.fastTransitions, s.fastSupplyBox);
+  // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
+  // section with its first one.
+  const hunting = [s.sharpnessGauge, s.damageNumbers, s.gatheringAssistance, s.holdToGather, s.hornSongs];
+  const village = [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal];
+  const smithy = [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues];
+  const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
+  const huntingSummary = count(...hunting), villageSummary = count(...village), startSummary = count(...start);
+  const smithySummary = s.weaponTree ? `Weapon tree: ${weaponTrees[s.weaponTree].toLowerCase()}` : count(...smithy);
+  const freedomDx = !!game?.discId.includes('-FDX');
+  const enhancements = [
+    ...(enhanced ? ['game.hunting', 'game.village', 'game.smithy', 'game.start'] : []),
+    ...(freedomDx ? ['game.fdx'] : []),
+    ...(fucomplete ? ['game.fuc'] : []),
+  ];
+  const enhancementsSummary = enhanced ? count(...hunting, ...village, ...smithy, ...start) : 'Freedom DX';
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
@@ -966,126 +977,147 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
         </div>}
       </Section>
-      {enhanced && <Section id="game.hunting" title="Hunting" summary={huntingSummary} delay={0.065}>
-        <div className="srow">
-          <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
-          <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
-        </div>
-        {game?.id === 'mhfu' && <>
-          <div className="srow">
-            <div className="slabel"><b>Damage numbers</b><span>Show HP lost per hit during quests.</span></div>
-            <Toggle on={s.damageNumbers ?? false} onToggle={() => onChange({ damageNumbers: !s.damageNumbers })} label="Damage numbers" />
-          </div>
-          {s.damageNumbers && <>
+      {enhancements.length > 0 && <Section id="game.enhancements" title="Enhancements" summary={enhancementsSummary} holds={enhancements} delay={0.065}>
+        {enhanced && <Subsection id="game.hunting" title="Hunting" summary={huntingSummary}>
+          {game?.id === 'mhfu' && <>
             <div className="srow">
-              <div className="slabel"><b>Only my damage</b><span>Hide Felyne hits, other hunters' hits and hits with no confirmed source.</span></div>
-              <Toggle on={s.damageOnlyMine ?? false} onToggle={() => onChange({ damageOnlyMine: !s.damageOnlyMine })} label="Only my damage" />
+              <div className="slabel"><b>Damage numbers</b><span>Show HP lost per hit during quests.</span></div>
+              <Toggle on={s.damageNumbers ?? false} onToggle={() => onChange({ damageNumbers: !s.damageNumbers })} label="Damage numbers" />
             </div>
+            {s.damageNumbers && <>
+              <div className="srow">
+                <div className="slabel"><b>Only my damage</b><span>Hide Felyne hits, other hunters' hits and hits with no confirmed source.</span></div>
+                <Toggle on={s.damageOnlyMine ?? false} onToggle={() => onChange({ damageOnlyMine: !s.damageOnlyMine })} label="Only my damage" />
+              </div>
+              <div className="srow">
+                <div className="slabel"><b>Number style</b></div>
+                <div className="seg wide" role="radiogroup" aria-label="Number style" style={{ '--n': damageStyles.length } as CSSProperties}>
+                  <span className="pill" style={{ transform: `translateX(${damageStyleIndex * 100}%)` }} />
+                  {damageStyles.map(({ name, value }, i) => (
+                    <button key={name} className={damageStyleIndex === i ? 'on' : ''} role="radio" aria-checked={damageStyleIndex === i}
+                      onClick={() => onChange({ damageStyle: value })}>{name}</button>
+                  ))}
+                </div>
+              </div>
+              <NumericSlider id="damage-size" label="Number size" help="Scale both styles." min={30} max={300} step={5} value={s.damageSize ?? 100} onCommit={(v) => onChange({ damageSize: v })} />
+              <NumericSlider id="damage-duration" label="Duration" help="How long each hit stays visible." unit=" ms" min={400} max={2000} step={100} value={s.damageDuration ?? 900} onCommit={(v) => onChange({ damageDuration: v })} />
+              <NumericSlider id="damage-spread" label="Spread" help="Separate nearby hits. At 0 they can overlap." min={0} max={200} step={10} value={s.damageSpread ?? 80} onCommit={(v) => onChange({ damageSpread: v })} />
+            </>}
+          </>}
+          <div className="srow">
+            <div className="slabel"><b>Gathering assistance</b><span>Shows nearby gathering and carving targets; Circle selects a usable pickaxe or bug net.</span></div>
+            <Toggle on={s.gatheringAssistance ?? false} onToggle={() => onChange({ gatheringAssistance: !(s.gatheringAssistance ?? false) })} label="Gathering assistance" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Hold to gather</b><span>Holding Circle keeps gathering, carving or mining until the spot is used up, with the game's own animation.</span></div>
+            <Toggle on={s.holdToGather ?? false} onToggle={() => onChange({ holdToGather: !(s.holdToGather ?? false) })} label="Hold to gather" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
+            <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Show hunting horn songs</b><span>Displays the hunting horn's songs, the song being played and active effects during quests.</span></div>
+            <Toggle on={s.hornSongs ?? false} onToggle={() => onChange({ hornSongs: !(s.hornSongs ?? false) })} label="Show hunting horn songs" />
+          </div>
+          {s.hornSongs && (
             <div className="srow">
-              <div className="slabel"><b>Number style</b></div>
-              <div className="seg wide" role="radiogroup" aria-label="Number style" style={{ '--n': damageStyles.length } as CSSProperties}>
-                <span className="pill" style={{ transform: `translateX(${damageStyleIndex * 100}%)` }} />
-                {damageStyles.map(({ name, value }, i) => (
-                  <button key={name} className={damageStyleIndex === i ? 'on' : ''} role="radio" aria-checked={damageStyleIndex === i}
-                    onClick={() => onChange({ damageStyle: value })}>{name}</button>
+              <div className="slabel"><b>Hunting horn songs position</b><span>{(s.hornSongsPlace ?? '').startsWith('custom:') ? 'Custom position set in game.' : 'Position of the song list. It can also be moved in game from Esc > Enhancements.'}</span></div>
+              <div className="seg wide" role="radiogroup" aria-label="Hunting horn songs position" style={{ '--n': songPlaces.length } as CSSProperties}>
+                {!(s.hornSongsPlace ?? '').startsWith('custom:') && <span className="pill" style={{ transform: `translateX(${Math.max(0, songPlaces.findIndex((p) => p.id === (s.hornSongsPlace ?? 'next-to-sheet'))) * 100}%)` }} />}
+                {songPlaces.map((p) => (
+                  <button key={p.id} className={(s.hornSongsPlace ?? 'next-to-sheet') === p.id ? 'on' : ''} role="radio" aria-checked={(s.hornSongsPlace ?? 'next-to-sheet') === p.id} onClick={() => onChange({ hornSongsPlace: p.id })}>{p.label}</button>
                 ))}
               </div>
             </div>
-            <NumericSlider id="damage-size" label="Number size" help="Scale both styles." min={30} max={300} step={5} value={s.damageSize ?? 100} onCommit={(v) => onChange({ damageSize: v })} />
-            <NumericSlider id="damage-duration" label="Duration" help="How long each hit stays visible." unit=" ms" min={400} max={2000} step={100} value={s.damageDuration ?? 900} onCommit={(v) => onChange({ damageDuration: v })} />
-            <NumericSlider id="damage-spread" label="Spread" help="Separate nearby hits. At 0 they can overlap." min={0} max={200} step={10} value={s.damageSpread ?? 80} onCommit={(v) => onChange({ damageSpread: v })} />
-          </>}
-        </>}
-        <div className="srow">
-          <div className="slabel"><b>Gathering assistance</b><span>Shows nearby gathering and carving targets; Circle selects a usable pickaxe or bug net.</span></div>
-          <Toggle on={s.gatheringAssistance ?? false} onToggle={() => onChange({ gatheringAssistance: !(s.gatheringAssistance ?? false) })} label="Gathering assistance" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Hold to gather</b><span>Holding Circle keeps gathering, carving or mining until the spot is used up, with the game's own animation.</span></div>
-          <Toggle on={s.holdToGather ?? false} onToggle={() => onChange({ holdToGather: !(s.holdToGather ?? false) })} label="Hold to gather" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Show hunting horn songs</b><span>Displays the hunting horn's songs, the song being played and active effects during quests.</span></div>
-          <Toggle on={s.hornSongs ?? false} onToggle={() => onChange({ hornSongs: !(s.hornSongs ?? false) })} label="Show hunting horn songs" />
-        </div>
-        {s.hornSongs && (
+          )}
+        </Subsection>}
+        {enhanced && <Subsection id="game.village" title="Village and hall" summary={villageSummary}>
           <div className="srow">
-            <div className="slabel"><b>Hunting horn songs position</b><span>{(s.hornSongsPlace ?? '').startsWith('custom:') ? 'Custom position set in game.' : 'Position of the song list. It can also be moved in game from Esc > Game.'}</span></div>
-            <div className="seg wide" role="radiogroup" aria-label="Hunting horn songs position" style={{ '--n': songPlaces.length } as CSSProperties}>
-              {!(s.hornSongsPlace ?? '').startsWith('custom:') && <span className="pill" style={{ transform: `translateX(${Math.max(0, songPlaces.findIndex((p) => p.id === (s.hornSongsPlace ?? 'next-to-sheet'))) * 100}%)` }} />}
-              {songPlaces.map((p) => (
-                <button key={p.id} className={(s.hornSongsPlace ?? 'next-to-sheet') === p.id ? 'on' : ''} role="radio" aria-checked={(s.hornSongsPlace ?? 'next-to-sheet') === p.id} onClick={() => onChange({ hornSongsPlace: p.id })}>{p.label}</button>
+            <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
+            <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Return from Quest</b><span>Once a solo quest is done, the last entry of the Start menu goes to the rewards without the wait.</span></div>
+            <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
+            <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
+            <Toggle on={s.hallChat ?? false} onToggle={() => onChange({ hallChat: !(s.hallChat ?? false) })} label="Hall chat" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
+            <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>
+            <Toggle on={s.hallFelyneMeal ?? false} onToggle={() => onChange({ hallFelyneMeal: !(s.hallFelyneMeal ?? false) })} label="Felyne meal in the hall" />
+          </div>
+        </Subsection>}
+        {enhanced && <Subsection id="game.smithy" title="Smithy" summary={smithySummary}>
+          <div className="srow">
+            <div className="slabel"><b>Show true weapon values</b><span>{fucomplete
+              ? "Uses FUComplete's true raw display for attack, element and status."
+              : "Displays attack and element without the game's display multipliers."}</span></div>
+            <Toggle on={s.trueWeaponValues} onToggle={() => onChange({ trueWeaponValues: !s.trueWeaponValues })} label="Show true weapon values" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Weapon tree</b><span>Create Weapon shows a class's weapon tree and its required materials. In Improve Weapon, choose a weapon from the equipment box to see its tree. Show only the weapons you have discovered, or all of them.</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Smithy: weapon tree" style={{ '--n': weaponTrees.length } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${(s.weaponTree ?? 0) * 100}%)` }} />
+              {weaponTrees.map((name, n) => (
+                <button key={name} className={(s.weaponTree ?? 0) === n ? 'on' : ''} role="radio" aria-checked={(s.weaponTree ?? 0) === n} onClick={() => onChange({ weaponTree: n })}>{name}</button>
               ))}
             </div>
           </div>
-        )}
-      </Section>}
-      {enhanced && <Section id="game.village" title="Village and hall" summary={villageSummary} delay={0.065}>
-        <div className="srow">
-          <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
-          <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Return from Quest</b><span>Once a solo quest is done, the last entry of the Start menu goes to the rewards without the wait.</span></div>
-          <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
-          <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
-          <Toggle on={s.hallChat ?? false} onToggle={() => onChange({ hallChat: !(s.hallChat ?? false) })} label="Hall chat" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
-          <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>
-          <Toggle on={s.hallFelyneMeal ?? false} onToggle={() => onChange({ hallFelyneMeal: !(s.hallFelyneMeal ?? false) })} label="Felyne meal in the hall" />
-        </div>
-      </Section>}
-      {enhanced && <Section id="game.smithy" title="Smithy" summary={smithySummary} delay={0.065}>
-        <div className="srow">
-          <div className="slabel"><b>Weapon tree</b><span>Create Weapon shows a class's weapon tree and its required materials. In Improve Weapon, choose a weapon from the equipment box to see its tree. Show only the weapons you have discovered, or all of them.</span></div>
-          <div className="seg wide" role="radiogroup" aria-label="Smithy: weapon tree" style={{ '--n': weaponTrees.length } as CSSProperties}>
-            <span className="pill" style={{ transform: `translateX(${(s.weaponTree ?? 0) * 100}%)` }} />
-            {weaponTrees.map((name, n) => (
-              <button key={name} className={(s.weaponTree ?? 0) === n ? 'on' : ''} role="radio" aria-checked={(s.weaponTree ?? 0) === n} onClick={() => onChange({ weaponTree: n })}>{name}</button>
-            ))}
-          </div>
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Browse with panels open</b><span>Keeps the smithy list scrollable while the materials or Info panel is open.</span></div>
-          <Toggle on={s.smithyBrowse ?? false} onToggle={() => onChange({ smithyBrowse: !(s.smithyBrowse ?? false) })} label="Smithy: browse with panels open" />
-        </div>
-        {s.smithyBrowse && (
           <div className="srow">
-            <div className="slabel"><b>Improved layout</b><span>Shows the Info panel beside the item list and its materials.</span></div>
-            <Toggle on={s.smithyLayout ?? false} onToggle={() => onChange({ smithyLayout: !(s.smithyLayout ?? false) })} label="Smithy: improved layout" />
+            <div className="slabel"><b>Browse with panels open</b><span>Keeps the smithy list scrollable while the materials or Info panel is open.</span></div>
+            <Toggle on={s.smithyBrowse ?? false} onToggle={() => onChange({ smithyBrowse: !(s.smithyBrowse ?? false) })} label="Smithy: browse with panels open" />
           </div>
-        )}
-        <div className="srow">
-          <div className="slabel"><b>Show true weapon values</b><span>{fucomplete
-            ? "Uses FUComplete's true raw display for attack, element and status."
-            : "Displays attack and element without the game's display multipliers."}</span></div>
-          <Toggle on={s.trueWeaponValues} onToggle={() => onChange({ trueWeaponValues: !s.trueWeaponValues })} label="Show true weapon values" />
-        </div>
-      </Section>}
-      {enhanced && <Section id="game.start" title="Faster start" summary={startSummary} delay={0.065}>
-        <div className="srow">
-          <div className="slabel"><b>Skip intro</b><span>Starts at the title screen, without the startup logos and the opening movie.</span></div>
-          <Toggle on={s.skipIntro ?? false} onToggle={() => onChange({ skipIntro: !(s.skipIntro ?? false) })} label="Skip intro" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall, the Training School and solo quests.</span></div>
-          <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
-        </div>
-        <div className="srow">
-          <div className="slabel"><b>Fast supply box</b><span>Shortens the delay between items taken from the supply box.</span></div>
-          <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
-        </div>
+          {s.smithyBrowse && (
+            <div className="srow">
+              <div className="slabel"><b>Improved layout</b><span>Shows the Info panel beside the item list and its materials.</span></div>
+              <Toggle on={s.smithyLayout ?? false} onToggle={() => onChange({ smithyLayout: !(s.smithyLayout ?? false) })} label="Smithy: improved layout" />
+            </div>
+          )}
+        </Subsection>}
+        {enhanced && <Subsection id="game.start" title="Faster start" summary={startSummary}>
+          <div className="srow">
+            <div className="slabel"><b>Skip intro</b><span>Starts at the title screen, without the startup logos and the opening movie.</span></div>
+            <Toggle on={s.skipIntro ?? false} onToggle={() => onChange({ skipIntro: !(s.skipIntro ?? false) })} label="Skip intro" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Fast transitions</b><span>Shortens the black and loading screens in the village, the farm, the offline hall, the Training School and solo quests.</span></div>
+            <Toggle on={s.fastTransitions ?? false} onToggle={() => onChange({ fastTransitions: !(s.fastTransitions ?? false) })} label="Fast transitions" />
+          </div>
+          <div className="srow">
+            <div className="slabel"><b>Fast supply box</b><span>Shortens the delay between items taken from the supply box.</span></div>
+            <Toggle on={s.fastSupplyBox ?? false} onToggle={() => onChange({ fastSupplyBox: !(s.fastSupplyBox ?? false) })} label="Fast supply box" />
+          </div>
+        </Subsection>}
+        {freedomDx && <Subsection id="game.fdx" title="Freedom DX">
+          <div className="srow">
+            <div className="slabel">
+              <b>FDXDAT folder</b>
+              <span>{state.fdxData
+                ? 'In place: its event quests are available.'
+                : 'Needed for the event quests. Choose the FDXDAT folder from your Freedom DX download.'}</span>
+            </div>
+            <button className="ghost mid" onClick={() => api.mhf_fdxData().then((r) => {
+              onState(r.state);
+              if (r.error) say(r.error);
+              else if (r.picked) say('FDXDAT folder copied');
+            })}>{state.fdxData ? 'Replace…' : 'Choose…'}</button>
+          </div>
+          <FdxOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
+        </Subsection>}
+        {fucomplete && <Subsection id="game.fuc" title="FUComplete">
+          <FucOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
+        </Subsection>}
       </Section>}
       {game?.update && <Section id="game.update" title="Game update" summary={`Version ${game.version}`} delay={0.07}>
         <div className="srow">
@@ -1107,12 +1139,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             onState(r.state);
             say(r.error ?? 'Update removed');
           })}>Remove update</button>}
-        </div>
-      </Section>}
-      {isPs2 && <Section id="game.game" title="Game" summary={s.pspControls ? 'PSP controls' : undefined} delay={0.07}>
-        <div className="srow">
-          <div className="slabel"><b>PSP controls</b><span>Attack with Triangle and Circle. The right stick turns the camera.</span></div>
-          <Toggle on={!!s.pspControls} onToggle={() => onChange({ pspControls: !s.pspControls })} label="PSP controls" />
         </div>
       </Section>}
       {is3ds && game && <Section id="game.textures" title="Texture pack" summary={isPsp ? (s.texturePack && s.texturePackEnabled ? 'On' : 'None') : undefined} delay={0.07}>
@@ -1143,25 +1169,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </>
         )}
       </Section>}
-      {game?.discId.includes('-FDX') && <Section id="game.fdx" title="Freedom DX" delay={0.07}>
-        <div className="srow">
-          <div className="slabel">
-            <b>FDXDAT folder</b>
-            <span>{state.fdxData
-              ? 'In place: its event quests are available.'
-              : 'Needed for the event quests. Choose the FDXDAT folder from your Freedom DX download.'}</span>
-          </div>
-          <button className="ghost mid" onClick={() => api.mhf_fdxData().then((r) => {
-            onState(r.state);
-            if (r.error) say(r.error);
-            else if (r.picked) say('FDXDAT folder copied');
-          })}>{state.fdxData ? 'Replace…' : 'Choose…'}</button>
-        </div>
-        <FdxOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
-      </Section>}
-      {fucomplete && <Section id="game.fuc" title="FUComplete" delay={0.07}>
-        <FucOptions s={s} onChange={onChange} toggle={(p) => <Toggle {...p} />} />
-      </Section>}
       {game?.market !== 'JP' && isPsp && <Section id="game.language" title="Language" summary={s.language ? languageNames[s.language] : 'Asked at every start'} delay={0.07}>
         <div className="srow">
           <div className="slabel">
@@ -1188,6 +1195,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             : 'The keys and controller buttons of the game.'}{hasAnalogCamera(state) ? ' The camera too.' : ''}</span></div>
           <button className="ghost mid" onClick={onControls}>Edit controls</button>
         </div>
+        {isPs2 && <div className="srow">
+          <div className="slabel"><b>PSP controls</b><span>Attack with Triangle and Circle. The right stick turns the camera.</span></div>
+          <Toggle on={!!s.pspControls} onToggle={() => onChange({ pspControls: !s.pspControls })} label="PSP controls" />
+        </div>}
       </Section>
       {!isPsp && <Section id="game.audio" title="Audio" summary={isPsp ? `Music ${s.musicVolume}% · Effects ${s.sfxVolume}%` : `${s.volume ?? 100}%`} delay={0.12}>
         <Volume id="vol-all" label="Volume" value={s.volume ?? 100} onCommit={(v) => onChange({ volume: v })} />

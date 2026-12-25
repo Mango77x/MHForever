@@ -315,7 +315,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .srow:last-child { border-bottom: 0; }
 .slabel { display: flex; flex-direction: column; gap: 4px; min-width: 200px; flex: 1; }
 .slabel b { font-weight: 700; }
-.slabel span { color: var(--mute); font-size: 13px; word-break: break-all; }
+.slabel span { color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }
 .seg { position: relative; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 14px; padding: 4px; width: min(360px, 100%); }
 .seg.wide { width: min(480px, 100%); }
 .seg button { position: relative; z-index: 1; border: 0; background: transparent; height: 40px; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 14px; color: var(--mute); transition: color 0.25s; }
@@ -587,6 +587,15 @@ button { -webkit-tap-highlight-color: transparent; }
 .fold-summary { font-family: var(--body); font-size: 13px; font-weight: 500; color: var(--mute); text-align: right; }
 .section.fold h3 svg { flex: none; color: var(--mute); transition: transform 0.2s; }
 .section.fold.open h3 svg { transform: rotate(180deg); color: var(--accent); }
+.fold.sub { border-bottom: 1px solid var(--line); }
+.fold.sub:last-child { border-bottom: 0; }
+.fold.sub h4 { margin: 0; font-family: var(--display); font-size: 15.5px; }
+.fold.sub h4 button { display: flex; align-items: center; gap: 14px; width: calc(100% + 52px); margin: 0 -26px; padding: 15px 26px; border: 0; background: none; color: var(--ink-2); font: inherit; text-align: left; cursor: pointer; }
+.fold.sub h4 button:hover, .fold.sub.open h4 button { color: var(--ink); }
+.fold.sub h4 button:hover { background: rgba(255, 236, 210, 0.03); }
+.fold.sub h4 svg { flex: none; color: var(--mute); transition: transform 0.2s; }
+.fold.sub.open h4 svg { transform: rotate(180deg); color: var(--accent); }
+.fold.sub > div { margin: 0 0 14px; padding: 0 0 0 18px; border-left: 2px solid rgba(242, 165, 65, 0.35); }
 .settings { gap: 12px; }
 .settings .page-title { position: relative; margin-bottom: 10px; padding-right: 110px; }
 .open-all { position: absolute; right: 0; bottom: 0; height: 36px; border-radius: 12px; font-size: 13px; padding: 0 14px; }
@@ -654,4 +663,4 @@ button { -webkit-tap-highlight-color: transparent; }
   .open-all { position: static; margin-top: 10px; }
   .fold-summary { font-size: 12px; }
 }
-@media (prefers-reduced-motion: reduce) { .section.fold h3 svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .section.fold h3 svg, .fold.sub h4 svg { transition: none; } }

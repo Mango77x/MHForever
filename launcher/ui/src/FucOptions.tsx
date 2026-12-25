@@ -2,7 +2,7 @@ import type { CSSProperties, ReactElement } from 'react';
 import type { Settings } from './bridge';
 
 // FUComplete's own options (launcher/native/fuc_config.hpp), written into its CONFIG.BIN before each start. Its true raw
-// display is the "Show true weapon values" switch of the Game section, and its minimap size is not offered: the HUD size
+// display is the "Show true weapon values" switch of Enhancements > Smithy, and its minimap size is not offered: the HUD size
 // scales the whole quest HUD instead.
 
 const saveRegions = [['ULJM05500', 'JP'], ['ULUS10391', 'NA'], ['ULES01213', 'EU']] as const;

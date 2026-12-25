@@ -66,8 +66,7 @@ protected:
     // One poll with the menu open: the key events taken from the host this poll, the controllers and the mouse's events.
     Outcome step(SdlHost& host, const std::vector<KeyEvent>& keys);
 
-    // Between "Back to the game" and "Quit the game" in the first section, and the sections after it.
-    [[nodiscard]] virtual std::vector<Item> game_rows() const { return {}; }
+    // The sections after the first one, which goes back to the game and quits it: the launcher's, in its order.
     [[nodiscard]] virtual std::vector<overlay::MenuTab> sections() const = 0;
     // The player changed a row of the console's.
     virtual void changed(int id, int value) = 0;
@@ -76,7 +75,9 @@ protected:
     // What "Restore controller defaults" gives.
     [[nodiscard]] virtual PadBindings default_pad() const { return {}; }
 
-    // The Controls section, the last of sections().
+    // A section with these rows, as the launcher's game settings show it.
+    [[nodiscard]] overlay::MenuTab settings_section(const char* name, const std::vector<Item>& rows) const;
+    // The Controls section.
     [[nodiscard]] overlay::MenuTab controls_section() const;
     // The game's options the page is about, under the console's ids; and the ones the layouts change.
     [[nodiscard]] virtual std::vector<ActionMenu::Camera> camera() const { return {}; }

@@ -77,6 +77,8 @@ public:
     void image(float x, float y, float size, const std::uint32_t *source, int source_size, float opacity = 1.0f);
     // A line of `thickness` logical units: an axis-aligned filled rectangle without rounding.
     void rect(float x, float y, float w, float h, Color c, float alpha);
+    // A straight stroke with round ends, `width` logical units thick.
+    void stroke(float x0, float y0, float x1, float y1, float width, Color c, float alpha);
     // Shortens `str` with an ellipsis to fit `max_width`.
     [[nodiscard]] std::string fit(const std::string &str, float size, float max_width) const;
     // Greedy word wrap.
