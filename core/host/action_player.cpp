@@ -47,7 +47,7 @@ void ActionPlayer::bind(SdlHost &host, const std::vector<ActionBindings> &bindin
     TouchButtons::shared().set(std::move(names));
 }
 
-void ActionPlayer::read_script(std::vector<int> &down, ActionOutput &pad, std::uint64_t now_us) {
+void ActionPlayer::read_script(SdlHost &host, std::vector<int> &down, ActionOutput &pad, std::uint64_t now_us) {
     if (script_file_.empty() && script_.empty()) return;
     std::ranges::fill(down, 0);
     const std::vector<std::string> &inputs = mapper_.inputs();
@@ -56,6 +56,7 @@ void ActionPlayer::read_script(std::vector<int> &down, ActionOutput &pad, std::u
         for (std::string name; in >> name;) {
             if (name[0] == '#') pad.buttons |= static_cast<std::uint32_t>(std::strtoul(name.c_str() + 1, nullptr, 16));
             if (name[0] == '~') std::sscanf(name.c_str() + 1, "%f,%f", &pad.right_x, &pad.right_y);
+            if (double x = 0.0, y = 0.0; name[0] == '%' && std::sscanf(name.c_str() + 1, "%lf,%lf", &x, &y) == 2) host.script_mouse_motion(x, y);
             for (std::size_t i = 0; i < down.size(); ++i) {
                 if (inputs[i] == name) down[i] = 1;
             }
@@ -87,7 +88,7 @@ ActionOutput ActionPlayer::update(SdlHost &host, std::uint64_t now, bool screen,
     std::vector<int> down = host.take_action_inputs();
     for (const std::size_t i : touch_) down[i] = TouchButtons::shared().take(std::string_view(mapper_.inputs()[i]).substr(TouchButtons::kPrefix.size()));
     ActionOutput script;
-    read_script(down, script, now);
+    read_script(host, down, script, now);
 
     // The game changes several values over a frame, and a poll may fall between them: a situation counts once it lasts.
     constexpr std::uint64_t kSettledUs = 25'000;

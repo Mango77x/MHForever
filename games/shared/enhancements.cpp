@@ -26,5 +26,10 @@ void offer_fast_transitions(psp::Frontend &frontend, FastTransitions &transition
                              false, transitions.on ? 1 : 0, 0, 1, 1, "", [&transitions](int v) { transitions.on = v != 0; }});
 }
 
+void offer_fast_supply_box(psp::Frontend &frontend, FastSupplyBox &box) {
+    frontend.add_enhancement("Faster start", {"fastSupplyBox", "Fast supply box", "Shortens the delay between items taken from the supply box.",
+                             false, box.on ? 1 : 0, 0, 1, 1, "", [&box](int v) { box.on = v != 0; }});
+}
+
 } // namespace mhf::shared
 #endif

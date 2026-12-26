@@ -266,13 +266,8 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
     if (ok) g_skip_intro.overlay_loaded(rt);
 }
 
-// --fast-supply-box. Taking an item out of the supply box sets a cooldown in the Player to 30 frames, and the box ignores
-// every button until mh_supply_box_update has counted it down to 0. The offset is the same in the three releases.
-constexpr std::uint32_t kPlayerSupplyBoxCooldown = 0x55E; // u8, frames
-constexpr std::uint8_t kFastSupplyBoxFrames = 2;          // what is left of it: the box takes the next button 2 frames later
-
-// Hook on mh_supply_box_update(?, Player*), before the game counts the cooldown down.
-std::atomic<bool> g_fast_supply_box{false}; // the in-game menu turns it on and off while playing
+// --fast-supply-box (games/shared/fast_start.hpp). The offset is the same in the three releases.
+mhf::shared::FastSupplyBox g_fast_supply_box{.cooldown = 0x55E};
 
 // --hall-change-equipment. The hall's Small Item Box refuses Change Equipment (mh_hall_box_change_equipment_gate), and
 // the swap the home chest runs loads the new pieces into model slot 1, then trades them with the player's (slot 0). In
@@ -705,13 +700,7 @@ mhf::shared::FastTransitions g_fast_transitions{{.frame_started = region::mh_fra
                                                  .file_system = region::mh_file_system.value_or(0),
                                                  .loading_screen_on = region::mh_loading_screen_on.value_or(0)}};
 
-void on_supply_box_update(Runtime &rt, Context &ctx) {
-    if (!g_fast_supply_box.load()) return;
-    const std::uint32_t cooldown = ctx.gpr[5] + kPlayerSupplyBoxCooldown;
-    if (rt.memory().contains(cooldown) && rt.memory().load8(cooldown) > kFastSupplyBoxFrames) {
-        rt.memory().store8(cooldown, kFastSupplyBoxFrames);
-    }
-}
+void on_supply_box_update(Runtime &rt, Context &ctx) { g_fast_supply_box.update(rt, ctx.gpr[5]); }
 
 // --smithy-browse. The smithy's lists ignore the d-pad while the R panel (the materials) or the Info panel is open; the
 // region map's [patches] take those tests away, so the cursor moves under the panel. The R panel reads the item under
@@ -1486,7 +1475,7 @@ int main(int argc, char **argv) {
         // Hooks that read a switch every time, so the in-game menu can turn their enhancement on and off.
         g_fast_transitions.on = fast_transitions;
         if (g_fast_transitions.mapped()) runtime.kernel_idle_poll([rt = &runtime] { return g_fast_transitions.hurry(*rt); });
-        g_fast_supply_box = fast_supply_box;
+        g_fast_supply_box.on = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
         if (hall_change_equipment && kHallEquipmentMapped) {
             for (const char *patch : kHallEquipmentPatches) runtime.enable_patch(patch);
@@ -1770,11 +1759,8 @@ int main(int argc, char **argv) {
                                           false, hall_chat ? 1 : 0, 0, 1, 1, "",
                                           [&frontend](int v) { frontend.offer_hall_chat(v != 0); }});
             }
-            frontend.add_enhancement("Faster start", {"fastSupplyBox", "Fast supply box",
-                                      "Shortens the delay between items taken from the supply box.",
-                                      false, g_fast_supply_box ? 1 : 0, 0, 1, 1, "",
-                                      [](int v) { g_fast_supply_box = v != 0; }});
-            mhf::shared::add_camera_options(frontend, true);
+            mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
+            mhf::shared::add_camera_options(frontend);
             frontend.set_actions("mhfu", actions, [rt = &runtime] { return mhf::mhfu::action_state(*rt); });
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {

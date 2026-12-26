@@ -129,14 +129,19 @@ follows the touch actions, at its own 30 fps. Not run on a real phone yet.
 camera is the same structure, with more views: levels 1 and 3 have closer presets of Portable 3rd's own, some places use
 lower ones (`mh_camera_low_views`), and one state of the hunter has a wider set of five. `tilt_views` in
 `games/mhp3/host/main.cpp` says which presets the five levels stand for; the curve goes through those. Left and Right use
-the turn in two places, so it has two call patches. The mouse does not aim bows and bowguns.
+the turn in two places, so it has two call patches.
+
+The mouse aims bows and bowguns (since 2026-12-26). A heavy bowgun and a bow aim over the shoulder here, without the state
+the other games keep, so the game's own aiming function in `game_task.ovl`, which runs once a frame while a hunter aims, has
+a call patch (`mh_player_aims`). The hunter's facing is at +0x188 in the Player (copy at +0x74), the aim's height at +0xC12
+(+0xC22 in the HD Ver.). Measured with a light and a heavy bowgun and a bow, also while it charges.
 
 The HD Ver. has a camera on its second stick already (section 7), at one speed and from 60% of the stick's travel. With the
 setting on, that input is cleared (`mh_camera_second_stick`) and the stick moves the camera as in the other games.
 
 ## 9. The enhancements shared with Freedom Unite
 
-Since 2026-12-25, in both releases (`06-mhfu-module.md` §9 describes what each one does); in the launcher and, except Skip
+Since 2026-12-25 (the Fast supply box: 2026-12-26), in both releases (`06-mhfu-module.md` §9 describes what each one does); in the launcher and, except Skip
 intro, in the in-game menu. The addresses are in the region maps, the HD Ver.'s found by the code that reads each one.
 
 - **Skip intro** (`--skip-intro`): each start-up screen names the next one in its code, not in a record. The first loads the
@@ -147,6 +152,8 @@ intro, in the in-game menu. The addresses are in the region maps, the HD Ver.'s 
 - **Fast transitions** (`--fast-transitions`): the same frame clock; the fade's fields are 4 bytes lower than in Freedom
   Unite and its covered state is 4 (`TransitionLayout`). A change of zone went from about 2 s to 0.3 s, a quest's start
   0.63 s covered (Windows).
+- **Fast supply box** (`--fast-supply-box`): the game waits 20 frames after a take-out (`mh_player_supply_wait`); 2 with the
+  setting. Five items in 1.4 s.
 - **Hold to gather** (`--hold-to-gather`, `games/mhp3/host/enhancements.cpp`): everything is Circle here, with the tool only
   carried. The game keeps a structure per spot, a carcass being one too, and points the player at the one a press chooses
   (`mh_player_gather_spot`). While Circle stays held, the game gets a new press each time the action ends, if that spot has

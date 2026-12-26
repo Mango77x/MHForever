@@ -176,11 +176,11 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   and `--analog-camera-tilt-speed` when not 100%) set how fast a full push goes, and **Mouse camera** (`mouseCamera`,
   `--mouse-camera`, off by default: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
   hidden while the game has the input; the in-game menu, a system dialog or another window lets it go) with **Mouse
-  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras are in every PSP game, aiming with the mouse in Freedom Unite only), **Sharpness gauge**
+  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras, and aiming with the mouse, are in every PSP game), **Sharpness gauge**
   (`sharpnessGauge`, `--sharpness-gauge`), **Gathering assistance** (`gatheringAssistance`, `--gathering-indicators` and
   `--auto-gathering-tools`) and **Hold to gather** (`holdToGather`, `--hold-to-gather`), all three off by default and
-  described in `06-mhfu-module.md` §9. Freedom 2 and Portable 3rd show the section with Hold to gather, Sharpness gauge, Skip
-  intro and Fast transitions. The game's options live there, Video keeps the picture's.
+  described in `06-mhfu-module.md` §9. Freedom, Freedom 2 and Portable 3rd show the section with Hold to gather, Sharpness
+  gauge, Skip intro, Fast transitions and Fast supply box. The game's options live there, Video keeps the picture's.
 - **Updates (2026-10-29)**: when the launcher starts (Settings > About > Check for updates, on by default) it asks GitHub for
   the latest release; when it is newer, Home offers "Update now". The launcher downloads the archive for its system with the
   system's `curl` (a connection that breaks or stalls is made again and goes on from where it stopped, also after "Retry
@@ -194,6 +194,16 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   The migration is marked complete once, so later personal backups are not removed.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
   (tests use a `file://` or `http://127.0.0.1` one). Saves and settings live outside the program folder, so they are never touched.
+- **Show my game on Discord (2026-12-25, `discordPresence`, on by default)**: while a game runs, the player's Discord
+  profile says "Playing MHForever" with the game, its edition when it has a name of its own (FUComplete, Freedom DX, HD
+  Ver.), its picture and the time played (`launcher/native/discord_presence.cpp`). The launcher does it, not the games: it
+  stays open until the game ends, with a window or with `--play`, so one connection serves every console. It writes to the
+  Discord program on the same computer, through the named pipe `discord-ipc-0`..`9` (Windows) or the socket of that name
+  in `XDG_RUNTIME_DIR` or the temporary folder (Linux; also inside the folders of Discord's Flatpak and Snap). Nothing
+  goes anywhere else, and there is no token: the application id is public. Without Discord it tries again every 15
+  seconds. Discord removes the activity when the connection closes. The pictures (`logo`, `freedom`, `freedom_2`,
+  `freedom_unite`, `portable_3rd`, `dos`, `4_ultimate`) are uploaded to the application on Discord's developer site, and
+  a new game needs one there and a line in `discord_activity`. Android's Discord offers no such connection.
 - **Library scenery (2026-11-24)**: Home's hero and each Library card draw the game's own original, abstract scenery:
   Freedom a blue mountain valley, Freedom Unite a brighter green one, and any other game the same mountain range
   tinted from its own icon. No art from the series is shipped (§1), and copies of different games no longer share

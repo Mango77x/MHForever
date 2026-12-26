@@ -89,8 +89,7 @@ constexpr mhf::shared::HoldLayout kHoldLayout{.game_sys = region::mh_game_sys.va
                                               .dynamic_node_size = 28,
                                               .farm = 0x13B6C,
                                               .farm_spot = 0x550,
-                                              .farm_lists = {.type15 = 0x08, .type16 = 0x28, .type17 = 0x38, .type18 = 0x6C, .type20 = 0xA4,
-                                                             .numbered_lower = 1},
+                                              .farm_lists = mhf::shared::kFreedom2Farm,
                                               .pickaxes = {0x8C, 0x8D, 0x8E, 0x3A0},
                                               .bug_nets = {0x90, 0x91, 0x92, 0x3A1}};
 mhf::shared::HoldToGather g_hold_to_gather{kHoldLayout};
@@ -104,6 +103,8 @@ mhf::shared::HoldToGather g_hold_to_gather{kHoldLayout};
                                                         .colours = 6};
 std::atomic<bool> g_sharpness_gauge{false};
 
+mhf::shared::FastSupplyBox g_fast_supply_box{.cooldown = 0x55A};
+void on_supply_box_update(Runtime &rt, Context &ctx) { g_fast_supply_box.update(rt, ctx.gpr[5]); }
 void on_intro_title_screen(Runtime &rt, Context &ctx) { g_skip_intro.title_screen(rt, ctx); }
 void on_pad_updated(Runtime &rt, Context &ctx) { g_hold_to_gather.pad_updated(rt, ctx); }
 
@@ -207,10 +208,15 @@ constexpr std::uint32_t kCameraButtons = 0x84;     // u16 in the camera: the but
 constexpr std::uint32_t kTiltLevel = 0x14;         // u8 in the tilt state: 0 (from above) to 4 (from below)
 constexpr std::uint32_t kGameSysCameraSetting = 0x14320; // s8 in GameSys: the camera setting, not 0 reverses the tilt
 
+// While the hunter aims a bowgun or a bow, the camera does not take the whole pad and the hunter's aim state is not 0
+// (each step of the aim sets it to 5 or 10 and it counts down): the mouse then moves the aim.
+constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x1F4, .yaw_copy = 0x320, .state = 0x560, .height = 0x65D};
+
 // The camera has copied this frame's buttons from the pad (into s0, its button copy): a0 is 1 when it took them all.
 void on_camera_buttons_copied(Runtime &rt, Context &ctx) {
     const std::uint32_t copy = ctx.gpr[kRegS0] + kCameraButtons;
-    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, ctx.gpr[kRegA0] == 1u);
+    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, ctx.gpr[kRegA0] == 1u, true,
+                                       g_hold_to_gather.player(rt.memory(), kPlayerAim.height + 1).value_or(0), &kPlayerAim);
 }
 
 // Before the camera tests the turn buttons (its button copy is in a1 as well).
@@ -363,6 +369,7 @@ int main(int argc, char **argv) {
         else if (a == "--widescreen") widescreen = true; // enhancement, off by default
         else if (a == "--skip-intro") g_skip_intro.on = true; // enhancements, off by default
         else if (a == "--fast-transitions") g_fast_transitions.on = true;
+        else if (a == "--fast-supply-box") g_fast_supply_box.on = true;
         else if (a == "--hold-to-gather") g_hold_to_gather.on = true;
         else if (a == "--sharpness-gauge") g_sharpness_gauge = true;
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
@@ -440,6 +447,7 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
 
         runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen); // --skip-intro's sounds
+        runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
         runtime.register_hook("mh_pad_updated", &on_pad_updated);               // hold to gather
         if (g_fast_transitions.mapped()) runtime.kernel_idle_poll([rt = &runtime] { return g_fast_transitions.hurry(*rt); });
 
@@ -503,12 +511,13 @@ int main(int argc, char **argv) {
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             }
-            mhf::shared::add_camera_options(frontend, false);
+            mhf::shared::add_camera_options(frontend);
             frontend.set_actions("mhf2", actions, [rt = &runtime] { return mhf::shared::hunter_state(*rt, kHunterLayout); });
             g_hold_to_gather.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
             if (kHoldLayout.quest_mapped()) mhf::shared::offer_hold_to_gather(frontend, g_hold_to_gather);
             if (kSharpnessLayout.mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
+            mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, read_at = std::uint64_t{0}, previous = std::move(extra)]() mutable {
                 keep_camera_aspect(*rt, fe->game_aspect());

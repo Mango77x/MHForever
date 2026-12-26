@@ -175,6 +175,7 @@ export interface Settings {
   // The private room's code ("K7QF29XM"), '' for the public halls (docs/14-rooms-and-friends.md section 3).
   adhocRoom: string;
   checkUpdates: boolean; // ask GitHub for a newer release when the launcher starts
+  discordPresence?: boolean; // the game being played shows on the player's Discord profile
   friendRelays: string[]; // the public Nostr relays friends meet through (wss:// addresses)
   // This copy's texture pack (Game settings > Texture pack): its folder ('' or missing: none), whether the game gets
   // it, and "6124 textures (textures_FU_EU.ini)".
@@ -504,7 +505,7 @@ function simulated(): Native {
       scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
-      keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true,
+      keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],
     },
     keyDefaults: defaultKeys,

@@ -9,6 +9,8 @@ mh_main             = 0x0889AF1C # entry point (the ELF's)
 mh_overlay_prepare  = 0x088B0B30 # (image, size): an overlay is in memory, its static initializers about to run
 mh_static_init_run  = 0x088AF0C4 # runs a module's static initializers
 mh_draw_wait        = 0x0884A1DC # (): returns once mh_draw_done is set
+mh_intro_title_screen = 0x098D6B60 # (Screen*): the title screen, once per frame (demo_task.ovl)
+mh_supply_box_update  = 0x0882CC8C # (?, Player*): the supply box menu, once per frame while it is open
 
 [data]
 mh_draw_done        = 0x0897AFC5 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
@@ -20,8 +22,25 @@ mh_farm_control         = 0x099430B8 # u32 in lobby_task's data: the village's c
 mh_blademaster_weapons  = 0x088FEF84 # 20 bytes per blademaster weapon id: model id u8 at +0x00
 mh_gun_weapons          = 0x089011D0 # 20 bytes per gunner weapon id: model id u8 at +0x00
 mh_weapon_model_classes = 0x0890AE5C # u8 per weapon model id: its weapon class
+# What the enhancements shared with Freedom Unite read (games/shared; found 2026-12-25 by matching Freedom 2's code).
+mh_sharpness_bars          = 0x0890B4B8 # u32[7]: a pointer per weapon class to its sharpness bars, 6 colours each
+mh_pad_pressed             = 0x0897B3A8 # u32: the buttons pressed this frame (held, and not the frame before)
+mh_stage_manager           = 0x0897B3D4 # StageManager*: the areas' gathering spots
+mh_stage_gathering_nodes   = 0x08859C48 # function (StageManager*, area) -> spots of 24 bytes, x = -1 ends them
+mh_gathering_dynamic_nodes = 0x098D5BE0 # pointer; 20 spots at +4, 28 bytes each (carcasses and tails)
+mh_frame_started           = 0x0897AFC4 # u8: the vblank handler has started the frame; 0 while the main thread waits for one
+mh_frame_vblanks           = 0x0897AFC8 # u32: vblanks since the last frame started; the handler starts one at 2
+mh_fade_task               = 0x089247A8 # FadeTask*: the fade over the whole screen
+mh_file_system             = 0x089247AC # FileSys*: holds the "Now Loading" screen's switch
+mh_intro_first_scene       = 0x098D81C8 # u32 in demo_task's data: the start-up screen after the memory stick check
+mh_intro_title_scene       = 0x098D81B8 # u32 in demo_task's data: the title screen, where the game's own shortcut goes
+mh_intro_sound_sets        = 0x09A5BC58 # demo_sub.ovl: (Sub*) -> done; loads the next set of sound effects, one a call
+mh_intro_sound_banks       = 0x09A5BD30 # demo_sub.ovl: (Sub*) -> done; loads the next sound bank, one a call
+mh_intro_sub               = 0x09A5DCA0 # u32 in demo_sub's data: the Sub* both functions take
 
 [patches]
+# Hold to gather: the game has just read the pad.
+mh_pad_updated = "executable 0x08871358 call"
 # Call patches registered by --analog-camera (found 2026-12-24 by matching Freedom Unite's code): the camera's d-pad code,
 # which runs only where the d-pad moves the camera.
 mh_camera_takes_pad          = "executable 0x0886F848 call" # the camera is taking all the buttons of the pad

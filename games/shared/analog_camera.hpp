@@ -38,16 +38,16 @@ extern CameraSettings camera_settings;
 
 // Reads a command line option of the camera at argv[i], with its value; false when it is another option.
 bool camera_option(int argc, char **argv, int &i);
-// The camera's options in the in-game menu, and the mouse held in the window while it moves the camera. `aims`: the game
-// has the mouse aim bows and bowguns too (mouse_aim).
-void add_camera_options(psp::Frontend &frontend, bool aims);
+// The camera's options in the in-game menu, and the mouse held in the window while it moves the camera.
+void add_camera_options(psp::Frontend &frontend);
 
 // The hunter of this machine while they aim a bow or a bowgun: the d-pad then moves the aim, not the camera, and the
 // mouse does the same (mouse_aim). Offsets in the game's Player.
 struct AimLayout {
     std::uint32_t yaw{};      // u16: where the hunter faces and aims
     std::uint32_t yaw_copy{}; // u16: its copy, kept equal while aiming
-    std::uint32_t state{};    // u8: one of `aiming` while the hunter aims
+    std::uint32_t state{};    // u8: one of `aiming` while the hunter aims; anything but 0 when `aiming` is left out.
+                              // 0 here: the game's own aiming code is hooked, and `player` is given only while they aim
     std::uint32_t height{};   // s8: the aim's height, -100 (down) to 100 (up)
     std::array<std::uint8_t, 2> aiming{};
 };

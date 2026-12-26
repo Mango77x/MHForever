@@ -103,8 +103,12 @@ CameraView tilt_curve_view(const TiltCurve &curve, float pitch) {
 
 void mouse_aim(psp::Runtime &rt, std::uint32_t player, const AimLayout &aim, float dx, float dy) {
     auto &memory = rt.memory();
-    const std::uint32_t state = player != 0 && memory.contains(player + aim.state) ? memory.load8(player + aim.state) : 0u;
-    if (state == 0u || std::ranges::find(aim.aiming, state) == aim.aiming.end()) {
+    bool aiming = player != 0u && memory.contains(player + aim.height);
+    if (aiming && aim.state != 0u) {
+        const std::uint32_t state = memory.load8(player + aim.state);
+        aiming = state != 0u && (aim.aiming[0] == 0u || std::ranges::find(aim.aiming, state) != aim.aiming.end());
+    }
+    if (!aiming) {
         g_aim_turn_rest = g_aim_raise_rest = 0.0f;
         return;
     }
@@ -146,7 +150,7 @@ bool camera_option(int argc, char **argv, int &i) {
 }
 
 #if defined(MHF_HAS_FRONTEND)
-void add_camera_options(psp::Frontend &frontend, bool aims) {
+void add_camera_options(psp::Frontend &frontend) {
     const auto percent = [](const std::atomic<float> &v) { return static_cast<int>(std::lround(v.load() * 100.0f)); };
     frontend.add_game_option({"analogCamera", "Analog camera",
                               "The right stick turns and tilts the camera in proportion to how far it is pushed.",
@@ -161,16 +165,15 @@ void add_camera_options(psp::Frontend &frontend, bool aims) {
                               [](int v) { camera_settings.tilt_speed = static_cast<float>(v) / 100.0f; }});
 #if defined(__ANDROID__) // a finger's drag arrives as the mouse's motion (platforms/android/touch_pad.cpp)
     constexpr const char *kDragCamera = "Touch camera", *kDragSpeed = "Touch sensitivity";
-    const char *drag_detail = aims ? "Dragging on the right side controls the camera and bow and bowgun aiming."
-                                   : "Dragging on the right side controls the camera.";
+    constexpr const char *kDragDetail = "Dragging on the right side controls the camera and the aim of ranged weapons.";
     constexpr const char *kDragSpeedDetail = "Camera sensitivity to dragging.";
 #else
     constexpr const char *kDragCamera = "Mouse camera", *kDragSpeed = "Mouse sensitivity";
-    const char *drag_detail = aims ? "The mouse controls the camera and bow and bowgun aiming. Press Esc to release the mouse."
-                                   : "The mouse controls the camera. Press Esc to release the mouse.";
+    constexpr const char *kDragDetail =
+        "The mouse controls the camera and the aim of ranged weapons. Press Esc to release the mouse.";
     constexpr const char *kDragSpeedDetail = "Camera sensitivity to mouse movement.";
 #endif
-    frontend.add_game_option({"mouseCamera", kDragCamera, drag_detail, false,
+    frontend.add_game_option({"mouseCamera", kDragCamera, kDragDetail, false,
                               camera_settings.mouse ? 1 : 0, 0, 1, 1, "analogCamera",
                               [](int v) { camera_settings.mouse = v != 0; }});
     frontend.add_game_option({"mouseCameraSpeed", kDragSpeed, kDragSpeedDetail,

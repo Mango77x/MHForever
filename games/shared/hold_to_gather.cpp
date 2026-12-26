@@ -14,11 +14,8 @@ using psprecomp::GuestMemory;
 
 constexpr std::uint32_t kCircle = 0x2000, kSquare = 0x8000;
 // Struct offsets that are the same in the games (games/mhfu/host/gathering.cpp).
-constexpr std::uint32_t kGameSysPlayerSlot = 0x28, kGameSysMenu = 0x10, kCockpitWindow = 0x52F;
+constexpr std::uint32_t kGameSysPlayerSlot = 0x28, kGameSysMenu = 0x10;
 constexpr std::uint32_t kPlayerManagerPlayers = 0x0C, kPlayerSlots = 6;
-constexpr std::uint32_t kPlayerPosition = 0x200, kPlayerArea = 0x29A, kPlayerReady = 0x325;
-constexpr std::uint32_t kPlayerActionGroup = 0x298, kPlayerAction = 0x299, kPlayerActionPhase = 0x1D5;
-constexpr std::uint32_t kPlayerStance = 0x410;
 constexpr std::uint8_t kWeaponDrawn = 0x08;
 constexpr std::uint32_t kPlayerSize = 0x696, kInventorySlots = 25;
 // A gathering spot: its place (3 floats) and radius, then its id, how many times it can still be used and its type.
@@ -27,7 +24,7 @@ constexpr std::uint32_t kStaticNodeSize = 24, kMostStaticNodes = 512, kDynamicNo
 constexpr std::uint16_t kMiningSpot = 3, kBugSpot = 4;
 // Pokke Farm.
 constexpr std::uint32_t kFarmSpotSize = 24, kFarmSpotType = 2, kFarmSpotId = 0x16;
-constexpr std::uint32_t kFarmControlMode = 0, kFarmControlBusy = 0x1A; // both 0 while Square is taken
+constexpr std::uint32_t kFarmControlMode = 0; // 0, as HoldLayout::farm_busy, while Square is taken
 
 struct Spot {
     std::uint16_t type = 0, remaining = 0;
@@ -55,9 +52,9 @@ bool within_reach(const GuestMemory &m, const Place &hunter, std::uint32_t node)
 // The spots the hunter can use from where they stand: the area's own, then the ones that come and go.
 std::optional<Spot> spot_in_reach(psp::Runtime &rt, const psp::Context &ctx, const HoldLayout &at, std::uint32_t player) {
     const GuestMemory &m = rt.memory();
-    const auto hunter = place_at(m, player + kPlayerPosition);
+    const auto hunter = place_at(m, player + at.position);
     if (!hunter) return std::nullopt;
-    const std::uint32_t area = at.wide_area ? m.load16(player + kPlayerArea) : m.load8(player + kPlayerArea);
+    const std::uint32_t area = at.wide_area ? m.load16(player + at.area) : m.load8(player + at.area);
     std::optional<Spot> used_up;
     const std::uint32_t stage = m.load32(at.stage_manager);
     if (m.contains(stage, 0x64)) {
@@ -135,13 +132,13 @@ std::uint32_t HoldToGather::quest_press(psp::Runtime &rt, const psp::Context &ct
     const auto hunter = player(m, kPlayerSize);
     if (!hunter) return end();
     const std::uint32_t sys = m.load32(at_.game_sys), cockpit = m.load32(at_.cockpit);
-    if (!m.contains(cockpit, at_.cockpit_menu + 1) || !m.contains(cockpit, kCockpitWindow + 1) ||
+    if (!m.contains(cockpit, at_.cockpit_menu + 1) || !m.contains(cockpit, at_.cockpit_window + 1) ||
         m.load8(sys + kGameSysMenu) != 0 || m.load8(cockpit + at_.cockpit_menu) != 0) {
         return end();
     }
     // A message ("... obtained"), an action that is not over or a spot that is not seen for a moment pauses the hold
     // rather than ending it: between two carves or two strikes of the pickaxe the hunter passes through them.
-    if (m.load8(cockpit + kCockpitWindow) != 0 || m.load8(*hunter + kPlayerReady) > 1) return 0;
+    if (m.load8(cockpit + at_.cockpit_window) != 0 || (at_.ready != 0 && m.load8(*hunter + at_.ready) > 1)) return 0;
     const auto spot = spot_in_reach(rt, ctx, at_, *hunter);
     if (!spot) return 0;
     const bool takes_tool = spot->type == kMiningSpot || spot->type == kBugSpot;
@@ -149,14 +146,14 @@ std::uint32_t HoldToGather::quest_press(psp::Runtime &rt, const psp::Context &ct
     if (!takes_tool && !circle) return end();
     bool available = spot->remaining != 0;
     if (takes_tool) {
-        const std::uint32_t slot = m.load16(*hunter + at_.selected_item), item = sys + at_.inventory + slot * 4;
+        const std::uint32_t slot = m.load16(*hunter + at_.selected_item), item = (at_.player_inventory ? *hunter : sys) + at_.inventory + slot * 4;
         const auto &tools = spot->type == kMiningSpot ? at_.pickaxes : at_.bug_nets;
         available = available && slot < kInventorySlots && m.contains(item, 4) && m.load16(item + 2) != 0 &&
                     std::ranges::find(tools, m.load16(item)) != tools.end();
     }
-    const std::uint8_t action = m.load8(*hunter + kPlayerAction);
-    const bool sheathed = (m.load8(*hunter + kPlayerStance) & kWeaponDrawn) == 0;
-    const bool ready = gathering_allowed(m.load8(*hunter + kPlayerActionGroup), action, m.load8(*hunter + kPlayerActionPhase));
+    const std::uint8_t group = m.load8(*hunter + at_.action_group), action = m.load8(*hunter + at_.action_group + 1);
+    const bool sheathed = (m.load8(*hunter + at_.stance) & kWeaponDrawn) == 0;
+    const bool ready = gathering_allowed(group, action, m.load8(*hunter + at_.action_phase));
     // Between two repeats the hunter is not ready yet, which only pauses the hold; the first press must count.
     const bool first = (pressed & button) != 0;
     GatheringRepeat &repeat = takes_tool ? tool_ : gather_;
@@ -174,7 +171,7 @@ std::uint32_t HoldToGather::farm_press(psp::Runtime &rt, std::uint32_t held, std
     };
     const auto hunter = player(m, at_.farm_spot + 4);
     const std::uint32_t sys = m.load32(at_.game_sys), control = m.load32(at_.farm_control);
-    if (!hunter || !m.contains(sys, at_.farm + static_cast<std::uint32_t>(kFarmStateSize)) || !m.contains(control, kFarmControlBusy + 2)) return end();
+    if (!hunter || !m.contains(sys, at_.farm + static_cast<std::uint32_t>(kFarmStateSize)) || !m.contains(control, at_.farm_busy + 2)) return end();
     const std::uint32_t spot = m.load32(*hunter + at_.farm_spot);
     if (!m.contains(spot, kFarmSpotSize)) return end();
     std::array<std::uint8_t, kFarmStateSize> farm{};
@@ -182,9 +179,10 @@ std::uint32_t HoldToGather::farm_press(psp::Runtime &rt, std::uint32_t held, std
     const auto available = farm_spot_available(m.load16(spot + kFarmSpotType), m.load16(spot + kFarmSpotId), farm, at_.farm_lists);
     if (!available) return end();
     // The game takes Square only while the village is free (no gathering under way, no menu or message).
-    const bool free = m.load32(control + kFarmControlMode) == 0 && m.load16(control + kFarmControlBusy) == 0;
+    const std::uint32_t busy = at_.wide_farm_busy ? m.load16(control + at_.farm_busy) : m.load8(control + at_.farm_busy);
+    const bool free = m.load32(control + kFarmControlMode) == 0 && busy == 0;
     const bool repeat = farm_.update({(held & kSquare) != 0, (pressed & kSquare) != 0, *available, true,
-                                      farm_action(m.load8(*hunter + kPlayerActionGroup), m.load8(*hunter + kPlayerAction))});
+                                      farm_action(m.load8(*hunter + at_.action_group), m.load8(*hunter + at_.action_group + 1))});
     return repeat && free ? kSquare : 0;
 }
 

@@ -357,7 +357,6 @@ void ActionMenu::add_buttons(Page &page, const Simple &simple) const {
 }
 
 void ActionMenu::add_camera(Page &page, const Simple &simple) const {
-    const bool aims = game_ == "mhfu"; // there the mouse aims the bow and the bowguns too
     struct Words {
         std::string_view setting;
         std::string label, detail;
@@ -367,8 +366,8 @@ void ActionMenu::add_camera(Page &page, const Simple &simple) const {
         {"analogCameraTurnSpeed", "Analog camera turn speed", "Turn speed at full stick deflection. 100% matches the D-pad."},
         {"analogCameraTiltSpeed", "Analog camera tilt speed", "Tilt speed at full stick deflection."},
         {"mouseCamera", kAndroid ? "Touch camera" : "Mouse camera",
-         kAndroid ? std::string("Drag on the right side of the screen to turn the camera") + (aims ? " and to aim the bow and bowguns." : ".")
-                  : std::string("The mouse controls the camera") + (aims ? " and bow and bowgun aiming" : "") + ". Press Esc to release the mouse."},
+         kAndroid ? "Drag on the right side of the screen to turn the camera and to aim ranged weapons."
+                  : "The mouse controls the camera and the aim of ranged weapons. Press Esc to release the mouse."},
         {"mouseCameraSpeed", kAndroid ? "Touch sensitivity" : "Mouse sensitivity", kAndroid ? "Camera sensitivity to touch." : "Camera sensitivity to mouse movement."},
     };
     bool heading = false;

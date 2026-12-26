@@ -1,5 +1,6 @@
 #include "cli.hpp"
 
+#include "discord_presence.hpp"
 #include "launcher.hpp"
 #include "platform.hpp"
 #include "steamgriddb.hpp"
@@ -27,14 +28,16 @@ namespace {
 constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine",
                                          "fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
                                          "smithyBrowse", "smithyLayout", "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
-                                         "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork"};
+                                         "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork",
+                                         "discordPresence"};
 constexpr const char *kNumberSettings[] = {"damageStyle", "damageSize", "damageDuration", "damageSpread",
                                            "scale", "fps", "hudSize", "musicVolume", "sfxVolume",
                                            "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
                                            "shadowQuality", "shadowDarkness", "renderScale", "weaponTree", "volume"};
 
 bool is_launcher_only_setting(const std::string &name) {
-    return name == "useCustomArt" || name == "showGameIcon" || name == "autoFetchArtwork" || name == "steamGridDbApiKey";
+    return name == "useCustomArt" || name == "showGameIcon" || name == "autoFetchArtwork" || name == "steamGridDbApiKey" ||
+           name == "discordPresence";
 }
 
 void usage() {
@@ -45,7 +48,7 @@ void usage() {
                  "  --set <name>=<value>... [--disc <disc id>]    change a copy's settings\n"
                  "        fullscreen, smoothTextures, smaa, fpsCounter, packMipmaps, trueWeaponValues, fastSupplyBox, fastTransitions, questReturn, keyQuests, loadouts, hallChat, hallChangeEquipment, hallFelyneMeal, sharpnessGauge,\n"
                  "        smithyBrowse, smithyLayout, holdToGather, projectedShadows, wholeMapShadows, widescreen, useCustomArt,\n"
-                 "        showGameIcon, autoFetchArtwork: true or false\n"
+                 "        showGameIcon, autoFetchArtwork, discordPresence: true or false\n"
                  "        Freedom Unite: damageNumbers and damageOnlyMine true or false, damageStyle 1 (Classic, default) or 0 (Modern),\n"
                  "        damageSize 30-300, damageDuration 400-2000, damageSpread 0-200\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
@@ -412,6 +415,8 @@ int play(const std::vector<std::string> &args) {
     std::fprintf(stderr, "Playing. The game's log is %s\n", platform::to_utf8(plan.log).c_str());
     const auto started = std::chrono::steady_clock::now();
     auto looked = started;
+    DiscordPresence discord;
+    discord.show(launcher.playing(plan.disc_id, std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()));
     int code = 0;
     while (true) {
         if (auto exited = process->poll()) {
@@ -425,6 +430,7 @@ int play(const std::vector<std::string> &args) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
+    discord.show(std::nullopt);
     const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
     if (code != 0 && seconds < 10) {
         std::fprintf(stderr, "The game closed right away (code %d). Its log is in %s\n", code, platform::to_utf8(plan.log).c_str());

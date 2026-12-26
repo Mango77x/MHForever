@@ -449,7 +449,8 @@ Json no_stats() {
 bool is_launcher_setting(const std::string &key) {
     return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" ||
            key == "steamGridDbApiKey" || key == "autoFetchArtwork" || key == "adhocServer" ||
-           key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "friendRelays";
+           key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "discordPresence" ||
+           key == "friendRelays";
 }
 
 // What a copy's settings start as: what the launcher.json "settings" hold. A PlayStation 2 game starts with its wide
@@ -563,6 +564,7 @@ Json default_settings() {
     s["autoFetchArtwork"] = true; // download missing covers/banners from SteamGridDB when a copy is added (if key is set)
     s["shareFriendLocation"] = true; // existing players share their server and room through friend presence
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
+    s["discordPresence"] = true; // the game being played shows on the player's Discord profile (discord_presence.hpp)
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
     s["pspControls"] = false; // Dos: attacks on Triangle and Circle, the camera on the right stick
@@ -2348,6 +2350,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     if (partial["copyImage"].is_bool()) launcher_settings["copyImage"] = partial["copyImage"];
     if (partial["shareFriendLocation"].is_bool()) launcher_settings["shareFriendLocation"] = partial["shareFriendLocation"];
     if (partial["checkUpdates"].is_bool()) launcher_settings["checkUpdates"] = partial["checkUpdates"];
+    if (partial["discordPresence"].is_bool()) launcher_settings["discordPresence"] = partial["discordPresence"];
     if (partial["adhocServer"].is_string() && valid_server(partial["adhocServer"].as_string())) launcher_settings["adhocServer"] = partial["adhocServer"];
     if (partial["adhocRoom"].is_string()) { // "" or a valid code; anything else is ignored
         const std::string text = partial["adhocRoom"].as_string(), code = room_code(text);
@@ -3022,6 +3025,18 @@ Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
     return plan;
 }
 
+std::optional<DiscordActivity> Launcher::playing(const std::string &disc_id, std::int64_t since) {
+    std::lock_guard lock(mutex_);
+    if (!data_["settings"]["discordPresence"].as_bool(true)) return std::nullopt;
+    for (const auto &entry : catalog()) {
+        if (entry.disc_id != disc_id) continue;
+        DiscordActivity activity = discord_activity(entry.game, entry.title, entry.edition_name);
+        activity.since = since;
+        return activity;
+    }
+    return std::nullopt;
+}
+
 Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     LaunchPlan plan;
     const CatalogEntry *cartridge = nullptr;
@@ -3199,7 +3214,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back(num("mouseCameraSpeed"));
     }
     const std::string_view played = entry->game;
-    const bool shares_enhancements = played == "mhfu" || played == "mhf2" || played == "mhp3";
+    const bool shares_enhancements = played == "mhfu" || played == "mhf1" || played == "mhf2" || played == "mhp3";
     if (shares_enhancements && s["skipIntro"].as_bool()) plan.args.push_back("--skip-intro");
     if (std::string_view(entry->game) == "mhfu" && s["gatheringAssistance"].as_bool()) {
         plan.args.push_back("--gathering-indicators");

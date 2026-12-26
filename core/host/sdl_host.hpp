@@ -127,6 +127,8 @@ public:
     void set_relative_mouse(bool on);
     // The mouse's motion while held, added up since the window opened (pointer units; right and down positive).
     void mouse_motion(double &x, double &y) const;
+    // Debugging (MHF_INPUT_SCRIPT): says how far it has moved instead.
+    void script_mouse_motion(double x, double y);
     // Text entry (IME, typed characters). While it is on, the keyboard no longer acts as a gamepad.
     void set_text_input(bool on);
 

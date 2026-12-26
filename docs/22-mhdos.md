@@ -33,6 +33,11 @@ window: `platforms/ps2` gives it one.
 The game runs from the player's image, without extracting it. The memory card is `<saves>/SLPM-66280/mc0.ps2`. Opening
 the menu pauses the console. On a PC the runtime needs a processor with AVX2.
 
+The game keeps its code in modules that it loads over each other. A shorter one leaves the end of the one before it in
+memory, and the game counts on that: on the way out of the village (Quit to Main Menu, Quit to Mode Select) the menu's module
+is loaded and the village's code still returns through its own. The generated dispatcher
+therefore remembers which modules a region has held and how far each one reaches, instead of only the last one.
+
 ## 3. Settings
 
 The launcher's own settings, under the same names as the other games': internal resolution, texture filtering,

@@ -8,6 +8,7 @@
 //             [--fps 30..180] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
+//             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge]
 
 #include "mhf/psp/abi.hpp"
 #include "mhf/psp/achievements.hpp"
@@ -28,6 +29,7 @@
 #include "mhf1_region_data.hpp" // generated from this release's regions/<disc>/symbols.toml [data]
 
 #include "../../shared/analog_camera.hpp"
+#include "../../shared/enhancements.hpp"
 #if defined(MHF_HAS_FRONTEND)
 #include "../../shared/hunter_state.hpp"
 #include "achievement_notices.hpp"
@@ -58,6 +60,66 @@ using mhf::psp::Context;
 using mhf::psp::Runtime;
 namespace region = mhf::psp::generated::mhf1_region_data;
 
+// The enhancements Freedom shares with Freedom Unite (games/shared, docs/06-mhfu-module.md section 9): where this release
+// keeps what they read. Off by default; the in-game menu turns them on and off, except Skip intro.
+constexpr std::uint32_t kCockpitMenu = 0x2CB, kCockpitWindow = 0x22F; // Cockpit: not 0 while a menu, a window is open
+mhf::shared::SkipIntro g_skip_intro{{.first_scene = region::mh_intro_first_scene.value_or(0),
+                                     .title_scene = region::mh_intro_title_scene.value_or(0),
+                                     .sound_sets = region::mh_intro_sound_sets.value_or(0),
+                                     .sound_banks = region::mh_intro_sound_banks.value_or(0),
+                                     .sub = region::mh_intro_sub.value_or(0)}};
+mhf::shared::FastTransitions g_fast_transitions{{.frame_started = region::mh_frame_started.value_or(0),
+                                                 .frame_vblanks = region::mh_frame_vblanks.value_or(0),
+                                                 .fade_task = region::mh_fade_task.value_or(0),
+                                                 .file_system = region::mh_file_system.value_or(0),
+                                                 .loading_screen_on = 0x2660C,
+                                                 .fade_fields = 0x18}};
+constexpr mhf::shared::HoldLayout kHoldLayout{.game_sys = region::mh_game_sys.value_or(0),
+                                              .player_manager = region::mh_player_manager.value_or(0),
+                                              .cockpit = region::mh_cockpit.value_or(0),
+                                              .pad_pressed = region::mh_pad_pressed.value_or(0),
+                                              .stage_manager = region::mh_stage_manager.value_or(0),
+                                              .stage_nodes = region::mh_stage_gathering_nodes.value_or(0),
+                                              .dynamic_nodes = region::mh_gathering_dynamic_nodes.value_or(0),
+                                              .farm_control = region::mh_farm_control.value_or(0),
+                                              .cockpit_menu = kCockpitMenu,
+                                              .inventory = 0x5AA,
+                                              .player_inventory = true,
+                                              .selected_item = 0x62E,
+                                              .wide_area = false,
+                                              .dynamic_node_size = 28,
+                                              .farm = 0x4730,
+                                              .farm_spot = 0x534,
+                                              .farm_lists = mhf::shared::kFreedomFarm,
+                                              .cockpit_window = kCockpitWindow,
+                                              .position = 0x230,
+                                              .area = 0x2CA,
+                                              .action_group = 0x2C8,
+                                              .action_phase = 0x1F5,
+                                              .stance = 0x42C,
+                                              .ready = 0,
+                                              .farm_busy = 0x21,
+                                              .wide_farm_busy = false,
+                                              .pickaxes = {0x71, 0x72, 0x73, 0xBD},
+                                              .bug_nets = {0x75, 0x76, 0x77, 0xBE}};
+mhf::shared::HoldToGather g_hold_to_gather{kHoldLayout};
+[[maybe_unused]] constexpr mhf::shared::SharpnessLayout kSharpnessLayout{.game_sys = region::mh_game_sys.value_or(0),
+                                                        .player_manager = region::mh_player_manager.value_or(0),
+                                                        .cockpit = region::mh_cockpit.value_or(0),
+                                                        .weapons = region::mh_blademaster_weapons.value_or(0),
+                                                        .model_classes = region::mh_weapon_model_classes.value_or(0),
+                                                        .bars = region::mh_sharpness_bars.value_or(0),
+                                                        .cockpit_menu = kCockpitMenu, .cockpit_window = kCockpitWindow,
+                                                        .most = 0x10F6, .left = 0x10F4, .colours = 6, .weapon = 0x508,
+                                                        .weapon_bytes = 20, .weapon_bar = 2, .weapon_classes = 7,
+                                                        .wide_model = false};
+std::atomic<bool> g_sharpness_gauge{false};
+
+mhf::shared::FastSupplyBox g_fast_supply_box{.cooldown = 0x53E};
+void on_supply_box_update(Runtime &rt, Context &ctx) { g_fast_supply_box.update(rt, ctx.gpr[5]); }
+void on_intro_title_screen(Runtime &rt, Context &ctx) { g_skip_intro.title_screen(rt, ctx); }
+void on_pad_updated(Runtime &rt, Context &ctx) { g_hold_to_gather.pad_updated(rt, ctx); }
+
 #if defined(MHF_HAS_FRONTEND)
 // The advanced controls: where this release keeps what they read. All 0 (nothing is known, every button keeps its simple
 // meaning) in a release whose map lacks them.
@@ -69,7 +131,7 @@ constexpr mhf::shared::HunterLayout kHunterLayout{.game_sys = region::mh_game_sy
                                                   .gun_weapons = region::mh_gun_weapons.value_or(0),
                                                   .model_classes = region::mh_weapon_model_classes.value_or(0),
                                                   .weapon_classes = 7,
-                                                  .cockpit_menu = 0x2CB,
+                                                  .cockpit_menu = kCockpitMenu,
                                                   .control_busy = 0x12,
                                                   .stance = 0x42C,
                                                   .weapon = 0x508,
@@ -90,6 +152,7 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhf1] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
     }
+    if (ok) g_skip_intro.overlay_loaded(rt);
 }
 
 // The game's wait for its draw-done flag (region map mh_draw_wait): a loop that reads the flag until an interrupt (a
@@ -115,6 +178,10 @@ constexpr std::uint32_t kGameSysCameraSetting = 0x492F; // s8 in GameSys: the ca
 
 constexpr std::uint32_t kPlayerFlags = 0x4A0, kPlayerFlagKeepsTurn = 0x100; // u32 in the Player
 
+// While the hunter aims through a bowgun's scope, the camera does not take the whole pad and the hunter's aim state is
+// not 0 (each step of the aim sets it to 5 or 10 and it counts down): the mouse then moves the aim.
+constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x224, .yaw_copy = 0x350, .state = 0x544, .height = 0x66C};
+
 // The camera takes this frame's whole pad; its last step comes right after (the next hook), whether it does or not.
 bool g_camera_takes_pad = false;
 void on_camera_takes_pad(Runtime &, Context &) { g_camera_takes_pad = true; }
@@ -126,7 +193,7 @@ void on_camera_buttons_copied(Runtime &rt, Context &ctx) {
     const std::uint32_t copy = ctx.gpr[kRegS0] + kCameraButtons, flags = ctx.gpr[kRegS2] + kPlayerFlags;
     const bool turns = !whole || (ctx.gpr[kRegV0] & 0xFFu) != 1u || !rt.memory().contains(flags, 4) ||
                        (rt.memory().load32(flags) & kPlayerFlagKeepsTurn) == 0;
-    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, whole, turns);
+    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, whole, turns, ctx.gpr[kRegS2], &kPlayerAim);
 }
 
 // Before the camera tests the turn buttons (its button copy is in v0 as well).
@@ -305,6 +372,11 @@ int main(int argc, char **argv) {
                 std::fprintf(stderr, "[mhf1] --adhoc-mac: not a MAC address, ignored\n");
             }
         }
+        else if (a == "--skip-intro") g_skip_intro.on = true; // enhancements, off by default
+        else if (a == "--fast-transitions") g_fast_transitions.on = true;
+        else if (a == "--fast-supply-box") g_fast_supply_box.on = true;
+        else if (a == "--hold-to-gather") g_hold_to_gather.on = true;
+        else if (a == "--sharpness-gauge") g_sharpness_gauge = true;
         else if (mhf::shared::camera_option(argc, argv, i)) {} // the analog and mouse cameras: enhancements, off by default
         else if (a.starts_with("--")) {
             // An option of another game's enhancements (the launcher passes the player's settings to every game):
@@ -347,6 +419,10 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_turn_buttons_test", &on_camera_turn_buttons_test);
         runtime.register_hook("mh_camera_turn_amount_chosen", &on_camera_turn_amount_chosen);
         runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
+        runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen); // --skip-intro's sounds
+        runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
+        runtime.register_hook("mh_pad_updated", &on_pad_updated);               // hold to gather
+        if (g_fast_transitions.mapped()) runtime.kernel_idle_poll([rt = &runtime] { return g_fast_transitions.hurry(*rt); });
 
         // Unattended runs: a time limit, scripted input and dumps of the screen.
         std::function<void()> extra;
@@ -412,7 +488,19 @@ int main(int argc, char **argv) {
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             }
-            mhf::shared::add_camera_options(frontend, false);
+            mhf::shared::add_camera_options(frontend);
+            g_hold_to_gather.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
+            if (kHoldLayout.quest_mapped()) mhf::shared::offer_hold_to_gather(frontend, g_hold_to_gather);
+            if (kSharpnessLayout.mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
+            if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
+            mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
+            extra = [rt = &runtime, fe = &frontend, read_at = std::uint64_t{0}, previous = std::move(extra)]() mutable {
+                if (previous) previous();
+                if (const std::uint64_t now = rt->now_us(); now < read_at || now - read_at >= 50'000) { // a few times a second
+                    read_at = now;
+                    fe->set_sharpness(g_sharpness_gauge ? mhf::shared::sharpness_left(*rt, kSharpnessLayout) : std::nullopt);
+                }
+            };
             frontend.set_actions("mhf1", actions, [rt = &runtime] { return mhf::shared::hunter_state(*rt, kHunterLayout); });
             frontend.attach(runtime, extra);
         } else if (window) {

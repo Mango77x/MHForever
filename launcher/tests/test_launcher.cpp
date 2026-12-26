@@ -544,6 +544,13 @@ int main(int argc, char **argv) {
         privacy["shareFriendLocation"] = false;
         l.set_settings(privacy);
         CHECK(!Launcher(dir, dir).state()["settings"]["shareFriendLocation"].as_bool());
+        // Discord: the copy being played, unless the player turned it off. A launcher setting, the same for every copy.
+        CHECK(l.playing("ULES01213", 5) && l.playing("ULES01213", 5)->details == "MH: Freedom Unite" && l.playing("ULES01213", 5)->since == 5);
+        CHECK(!l.playing("no such disc", 5));
+        Json hidden;
+        hidden["discordPresence"] = false;
+        l.set_settings(hidden);
+        CHECK(!l.playing("ULES01213", 5) && !Launcher(dir, dir).playing("ULES01213", 5));
 
         // The online server: an address is kept, anything else is refused.
         CHECK(state["settings"]["adhocServer"].as_string().empty());
@@ -1853,6 +1860,16 @@ int main(int argc, char **argv) {
             const auto plan = l.plan_launch("mhf1");
             CHECK(plan.error.empty());
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--smaa") != plan.args.end()) == enabled);
+        }
+        // The enhancements it shares with Freedom Unite, in every release of it.
+        for (const bool on : {true, false}) {
+            Json shared;
+            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge"}) shared[key] = on;
+            l.set_settings(shared);
+            const auto args = l.plan_launch("mhf1").args;
+            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge"}) {
+                CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
+            }
         }
     }
 

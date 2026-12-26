@@ -9,6 +9,7 @@ mh_overlay_prepare  = 0x08915200 # (image, size): an overlay is in memory, its s
 mh_static_init_run  = 0x0891512C # runs a module's static initializers
 mh_draw_wait        = 0x0887548C # (): returns once mh_draw_done is set
 mh_intro_title_screen = 0x09C58840 # (Screen*): the title screen, once per frame (demo_task.ovl)
+mh_supply_box_update  = 0x088F0110 # (SupplyBox*): the supply box menu, once per frame while it is open
 
 [data]
 mh_draw_done        = 0x08AACEB4 # u8: set when the game's drawing for the frame is done (mh_draw_wait waits for it)
@@ -29,6 +30,7 @@ mh_camera_pad_register = 17 # not an address: the register with the camera's but
 # code and watching the game's memory).
 mh_pad_pressed         = 0x09BB7A68 # u32: the buttons pressed this frame (held, and not the frame before)
 mh_player_gather_spot  = 0x1534 # offset in Player, not an address: GatherSpot*, the one Circle last chose
+mh_player_supply_wait  = 0x516 # offset in Player, not an address: u8, frames until the supply box takes the next button
 mh_weapon_record       = 0x0885BE6C # function (unused, weapon) -> the weapon's record: its sharpness bar is the u8 at +8
 mh_sharpness_bars      = 0x0897D728 # 12 bytes per bar: where each colour but the last ends (s16 each; the last ends at 400)
 mh_frame_started       = 0x08AACEB5 # u8: the vblank handler has started the frame; 0 while the main thread waits for one
@@ -59,3 +61,4 @@ mh_camera_tilt_preset_chosen = "executable 0x088E477C call" # the tilt level has
 mh_camera_turn_buttons_test  = "executable 0x088E5DA4 call" # the camera tests whether Left or Right is held (a1, a2)
 mh_camera_turn_amount_chosen = "executable 0x088E5DD8 call" # v1 holds this frame's turn amount, about to be added for Left
 mh_camera_turn_amount_right  = "executable 0x088E5DE8 call" # and here before it is subtracted for Right
+mh_player_aims               = "game_task.ovl 0x09CF75D0 call" # a hunter (s1) aims a bow or a bowgun this frame

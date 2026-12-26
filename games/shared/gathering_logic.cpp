@@ -83,23 +83,28 @@ bool GatheringRepeat::update(const GatheringHold &in) {
 }
 std::optional<bool> farm_spot_available(std::uint16_t type, std::uint16_t id, std::span<const std::uint8_t> farm,
                                         const FarmLists &lists) {
-    if (farm.size() < kFarmStateSize) return std::nullopt;
-    const auto first_item = [&](std::size_t offset) {
+    if (farm.size() < kFarmStateSize || type == 0) return std::nullopt;
+    for (const FarmList &list : lists) {
+        if (list.type != type) continue;
+        const std::uint8_t state = farm[list.state];
+        std::size_t which = id;
+        switch (list.open) {
+        case FarmList::Open::always: break;
+        case FarmList::Open::up_to:
+            if (state < id) return false;
+            break;
+        case FarmList::Open::level:
+            if (state == 0) return false;
+            which = state;
+            break;
+        case FarmList::Open::bit_3:
+            if ((state & 8) == 0) return false;
+            which = 0;
+            break;
+        }
+        const std::size_t offset = list.first + which * list.size; // its first item; 0 ends a list
         return offset + 1 < farm.size() && (farm[offset] | farm[offset + 1]) != 0;
-    };
-    switch (type + lists.numbered_lower) {
-    case 15: // one list per open spot, 8 bytes each; farm[2] is the last open spot
-        return farm[2] >= id && first_item(lists.type15 + 8u * id);
-    case 16: // likewise, farm[3]
-        return farm[3] >= id && first_item(lists.type16 + 8u * id);
-    case 17: // one list per level, 16 bytes each; farm[4] is the level (0: closed)
-        return farm[4] != 0 && first_item(lists.type17 + 16u * farm[4]);
-    case 18: // one list per level, 12 bytes each; farm[5] is the level
-        return farm[5] != 0 && first_item(lists.type18 + 12u * farm[5]);
-    case 20: // one list per open spot, 40 bytes each; farm[0] is the last open spot
-        return farm[0] >= id && first_item(lists.type20 + 40u * id);
-    default:
-        return std::nullopt;
     }
+    return std::nullopt;
 }
 } // namespace mhf::shared

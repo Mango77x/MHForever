@@ -163,4 +163,10 @@ bool FastTransitions::hurry(psp::Runtime &rt) {
     return memory.load8(at_.frame_started) != 0;
 }
 
+void FastSupplyBox::update(psp::Runtime &rt, std::uint32_t player) const {
+    constexpr std::uint8_t kFrames = 2; // what is left of it: the box takes the next button 2 frames later
+    const std::uint32_t at = player + cooldown;
+    if (on.load() && rt.memory().contains(at) && rt.memory().load8(at) > kFrames) rt.memory().store8(at, kFrames);
+}
+
 } // namespace mhf::shared
