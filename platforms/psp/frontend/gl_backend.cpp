@@ -7624,7 +7624,8 @@ bool GlBackend::start_window() {
 #if defined(_WIN32)
     SDL_GL_MakeCurrent(window_, context_);
 #else
-    if (!SDL_GL_MakeCurrent(nullptr, context_)) SDL_GL_MakeCurrent(window_, context_);
+    // SDL may say yes and leave none current (its offscreen driver does): OpenGL then answers nothing.
+    if (!SDL_GL_MakeCurrent(nullptr, context_) || gl_.GetString(GL_VERSION) == nullptr) SDL_GL_MakeCurrent(window_, context_);
 #endif
     if (other->context_ == nullptr) {
         std::fprintf(stderr, "[gl] no second context for the window (%s): the pictures share the drawing thread\n", SDL_GetError());
