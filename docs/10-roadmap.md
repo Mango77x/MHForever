@@ -95,7 +95,7 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
   the game's own screen at every start.
 - [ ] Launcher: signed updates.
 - [x] Windows zip with `scripts/package_release.py`; v0.1.0 published (2026-10-19), and a release every few days since
-      (v0.22.1 on 2026-12-25). What each one brought is in the GitHub Releases' notes.
+      (v0.23.0 on 2026-12-26). What each one brought is in the GitHub Releases' notes.
 - [x] Linux release (2026-10-22): portable `MHForever-<version>-linux-x64.tar.gz` from
       `scripts/package_release.py --platform linux` (programs, fonts, licenses, `dist/PLAYER_README_LINUX.txt`), embedded
       application icon, and a `cmake --install` layout with the desktop entry and the icon. CI builds and packages the layout
@@ -157,6 +157,9 @@ Done too: true weapon values in menus, attack and element without the display mu
 launcher setting; `06-mhfu-module.md` §9).
 Done too: a fast supply box, the box takes the next button 2 frames after a take-out instead of 30 (`--fast-supply-box`,
 launcher setting; `06-mhfu-module.md` §9).
+Done too: Skip intro, Fast transitions, Hold to gather, the Sharpness gauge, the Fast supply box and aiming with the mouse
+in Freedom, Freedom 2 and Portable 3rd as well (0.23.0; `06-mhfu-module.md` §9).
+Done too: the game being played on the player's Discord profile (0.23.0; `07-launcher-ux.md`).
 Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd (0.19.0) and Dos (0.20.0), with
 RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
 Done too: "Return from Quest" in the Start menu, to the rewards without the wait once a solo quest is done
