@@ -2677,8 +2677,8 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
 }
 
 // Debugging: MHF_PACING_CAPTURE=<seconds> starts the menu's frame pacing measurement that long after the first poll and
-// logs its result, so that renderers and machines can be compared without the menu. Opening the menu ends it, and the
-// result is there instead.
+// logs its result, then measures again, so that renderers, machines and places can be compared without the menu. Opening
+// the menu ends it, and the result is there instead.
 void step_auto_capture(Frontend::Impl &impl) {
     using State = Frontend::Impl::AutoCapture;
     if (impl.auto_capture == State::Done || impl.gpu_state != 1) return;
@@ -2700,7 +2700,7 @@ void step_auto_capture(Frontend::Impl &impl) {
         return;
     }
     if (impl.live.frame_pacing.active()) return;
-    impl.auto_capture = State::Done;
+    impl.auto_capture = State::Waiting;
     if (const auto result = impl.live.frame_pacing.finish()) {
         const std::string summary = FramePacingReport{impl.capture_settings, *result}.summary();
         std::fprintf(stderr, "[frontend] frame pacing: %s\n", summary.c_str());

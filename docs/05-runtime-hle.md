@@ -458,7 +458,7 @@ interpolation, HD texture packs, projected shadows). What it does so far:
   for a window image (`vkAcquireNextImageKHR`), the submit (`vkQueueSubmit`), the present (`vkQueuePresentKHR`) and
   the wait for the GPU to finish the picture two submits back (its fence). "Before it" are submits and waits made
   earlier for the same picture: a game reading back what was drawn (a block transfer into RAM). Those fall into the
-  time of the display lists (`[perf]`), the swap does not. `MHF_PACING_CAPTURE=<seconds>` starts the same measurement
+  time of the display lists (`[perf]`), the swap does not. `MHF_PACING_CAPTURE=<seconds>` starts the same measurement, over and over,
   that long after the start, with either renderer, and logs the result (`[frontend] frame pacing: ...`).
   `psp_frame_pacing_vk` checks what is counted.
 - *SMAA and the menu's blur* (2026-12-25): as with OpenGL. SMAA 1x (the same `third_party/smaa/SMAA.hlsl` and preset,
