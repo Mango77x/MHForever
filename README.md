@@ -61,16 +61,17 @@ If you enjoy the project and would like to support its continued development, yo
 - **Resolution** up to 10 times the console's, **widescreen** for wide windows and screens, and an optional smoother texture filter.
 - **HD text** by default, or any `.ttf`/`.otf` font of your own.
 - **HD texture packs** made for PPSSPP (such as KHD), one per copy of the game. None is included.
-- **Analog, mouse and touch cameras** in every PSP game, optional.
-- **Projected shadows**, **HUD scale** down to 50%, and optional extras for Freedom Unite: hold to gather, gathering
-  indicators, a sharpness gauge, the hunting horn's songs, a fast supply box, true weapon values, item and equipment sets, a
-  weapon tree in the smithy, fast transitions, chat in the online hall and more.
+- **Analog, mouse and touch cameras** in every PSP game, optional; the mouse aims bows and bowguns too.
+- **Projected shadows**, **HUD scale** down to 50%, and optional extras in every PSP game: hold to gather, a sharpness
+  gauge, a fast supply box, fast transitions and skipping the intro. Freedom Unite has more: gathering indicators, the
+  hunting horn's songs, true weapon values, item and equipment sets, a weapon tree in the smithy, chat in the online hall.
 - **Dos** with the PSP games' controls and an analog camera, both optional.
 - **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.
 - **Game wiki** (Freedom Unite): items, weapons, armor, monsters, drops and quests, read from your own copy.
 - **Online play** in every PSP game (Freedom, Freedom 2, Freedom Unite and Portable 3rd) on the PSP ad hoc servers PPSSPP
   uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code and friends added by code.
+- **Discord** shows the game you are playing on your profile (Windows and Linux; it can be turned off).
 - **Controllers** work out of the box (tested with a PS5 DualSense); keyboard and mouse too. Buttons can be changed in the
   launcher or the in-game menu (Esc).
 - **Advanced controls**: bind what the hunter does instead of a button, with several keys, mouse buttons or controller
