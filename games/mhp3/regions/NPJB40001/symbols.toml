@@ -47,6 +47,8 @@ mh_intro_sub           = 0x0A008C80 # u32 in demo_sub's data: the Sub* both func
 [patches]
 # Hold to gather and the sharpness gauge: the game has just read the pad.
 mh_pad_updated = "executable 0x088E87B0 call"
+# As in the PSP release: the number (t0) of the piece of armour (a1) whose defence is worked out; 0 means no piece.
+mh_armour_defence = "executable 0x0885F410 call"
 # Skip intro: the memory stick has been looked at, and v0 is the screen that comes next, the logos.
 mh_intro_next_screen = "demo_task.ovl 0x0A05EB74 call"
 # As in the PSP release: a0 is the camera and f0 the aspect ratio about to be stored at camera + 8.

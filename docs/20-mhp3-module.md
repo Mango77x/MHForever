@@ -83,6 +83,12 @@ Code the recompiler did not find runs in the interpreter, which names each funct
 - **Interpreter**: code interpreted halfway through a function goes on from there (`resume.hpp`).
 - **Drawing**: the villages draw one texture with several palettes many times in a picture. The OpenGL backend keeps a
   copy of a texture for each of its palettes (up to 16) instead of decoding it again at every change.
+- **A weapon in an armour's place** (2026-12-26, a player's report): a set registered in Manage Equipment keeps the numbers of
+  seven box slots, not the pieces. A slot can hold something else by the time the set is looked at; with a weapon in it,
+  Equip Set shows the armour that has the weapon's number, and works out its defence with a table of the five kinds of
+  armour, reading past its end an address outside the memory. PPSSPP ignores such a read by default; here it ended the
+  game. The call patch `mh_armour_defence`, where the game has just read the piece's number, makes a piece that is not
+  armour count as none. The other readers of that table check the kind, or take it from the place in the set.
 
 ## 6. Measured (2026-12-10 and 11)
 

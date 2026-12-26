@@ -46,6 +46,9 @@ mh_intro_sub           = 0x09C01D00 # u32 in demo_sub's data: the Sub* both func
 [patches]
 # Hold to gather and the sharpness gauge: the game has just read the pad.
 mh_pad_updated = "executable 0x088E6CF8 call"
+# The defence of a piece of armour: the game has just read the piece's number (t0; a1 is the piece), and 0 means no piece.
+# Found 2026-12-26.
+mh_armour_defence = "executable 0x0885E1E0 call"
 # Skip intro: the memory stick has been looked at, and v0 is the screen that comes next, the logos.
 mh_intro_next_screen = "demo_task.ovl 0x09C582F4 call"
 # Call patches registered by the widescreen setting (found 2026-12-10, as Freedom Unite's): the two functions that set
