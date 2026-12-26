@@ -330,6 +330,13 @@ public:
     // Memory access methods
     uint8_t *getRDRAM() { return m_rdram; }
     uint8_t *getScratchpad() { return m_scratchpad; }
+    // An aligned value in the scratchpad at its usual address, which is most of what the generated code does not read or write
+    // directly; nullptr for everything else (see PS2Runtime::Load32 and the others).
+    uint8_t *scratchpadAt(uint32_t address, uint32_t size)
+    {
+        const uint32_t offset = address - PS2_SCRATCHPAD_BASE;
+        return offset < PS2_SCRATCHPAD_SIZE && (address & (size - 1u)) == 0u ? m_scratchpad + offset : nullptr;
+    }
     Ps2Ipu &ipu() { return m_ipu; }
     uint8_t *getIOPRAM() { return iop_ram; }
     uint64_t dmaStartCount() const { return m_dmaStartCount.load(std::memory_order_relaxed); }
@@ -479,6 +486,7 @@ public:
     std::vector<PendingTransfer> m_pendingVif1Transfers;
     std::mutex m_completedDmacMutex;
     std::vector<uint32_t> m_completedDmacCauses;
+    std::atomic<bool> m_dmacCausesWaiting{false}; // m_completedDmacCauses holds something, to be read without its lock
 
     struct CodeRegion
     {

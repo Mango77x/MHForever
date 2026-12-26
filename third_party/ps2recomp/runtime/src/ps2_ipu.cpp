@@ -9,6 +9,14 @@
 #include <iostream>
 #include <iterator>
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#elif defined(USE_SSE2NEON)
+#include "sse2neon.h"
+#else
+#include <smmintrin.h>
+#endif
+
 namespace
 {
     std::atomic<uint32_t> g_pictures{0u};
@@ -362,22 +370,6 @@ void Ps2Ipu::writeInputFifo(const uint8_t *quadword)
     m_fifo.insert(m_fifo.end(), quadword, quadword + 16u);
     if (m_pending)
         runCommand();
-}
-
-void Ps2Ipu::advance(uint64_t eeCycles)
-{
-    if (m_releasedBytes >= m_output.size() - m_outputHead)
-    {
-        m_releaseCycles = 0;
-        return;
-    }
-    // Output appears after a short latency and then flows freely: the lag is what games that re-arm
-    // fromIPU rely on, while throttling throughput starves movie players that busy-wait on the drain.
-    m_releaseCycles += eeCycles;
-    if (m_releaseCycles < kEeCyclesPerMacroblock)
-        return;
-    m_releaseCycles = 0;
-    m_releasedBytes = m_output.size() - m_outputHead;
 }
 
 bool Ps2Ipu::readOutputFifo(uint8_t *quadword)
@@ -1121,38 +1113,65 @@ void Ps2Ipu::emitMacroblock(const uint8_t *luma, const uint8_t *cb, const uint8_
     static constexpr int kDither[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
     uint8_t pixels[1024];
     uint8_t *out = pixels;
-    const int threshold0 = static_cast<int>(std::min<uint32_t>(m_threshold0, 256u)), threshold1 = static_cast<int>(std::min<uint32_t>(m_threshold1, 256u));
+    if (!rgb16)
+    {
+        // The same arithmetic as below, for 16 pixels at a time.
+        const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi16(1), half = _mm_set1_epi16(128);
+        const __m128i ofLuma = _mm_set1_epi32((-16 * 0x95) * 65536 | 0x95);
+        const auto ofChroma = [](int u, int v) { return _mm_set1_epi32(static_cast<int>((static_cast<uint32_t>(v) << 16u) | (static_cast<uint32_t>(u) & 0xFFFFu))); };
+        const __m128i red = ofChroma(0, 0xCC), green = ofChroma(-0x32, -0x68), blue = ofChroma(0x102, 0);
+        const auto below = [&](__m128i most, uint32_t threshold) { // most < threshold
+            return threshold == 0u ? zero : _mm_cmpeq_epi8(_mm_min_epu8(most, _mm_set1_epi8(static_cast<char>(std::min<uint32_t>(threshold, 256u) - 1u))), most);
+        };
+        const __m128i opaque = _mm_set1_epi8(static_cast<char>(0x80)), middle = _mm_set1_epi8(0x40);
+        for (int y = 0; y < 16; ++y)
+        {
+            const __m128i line = _mm_loadu_si128(reinterpret_cast<const __m128i *>(luma + y * 16));
+            const __m128i u = _mm_sub_epi16(_mm_cvtepu8_epi16(_mm_loadl_epi64(reinterpret_cast<const __m128i *>(cb + (y / 2) * 8))), half);
+            const __m128i v = _mm_sub_epi16(_mm_cvtepu8_epi16(_mm_loadl_epi64(reinterpret_cast<const __m128i *>(cr + (y / 2) * 8))), half);
+            const __m128i lows = _mm_unpacklo_epi8(line, zero), highs = _mm_unpackhi_epi8(line, zero);
+            const __m128i lum[4] = {_mm_madd_epi16(_mm_unpacklo_epi16(lows, one), ofLuma), _mm_madd_epi16(_mm_unpackhi_epi16(lows, one), ofLuma),
+                                    _mm_madd_epi16(_mm_unpacklo_epi16(highs, one), ofLuma), _mm_madd_epi16(_mm_unpackhi_epi16(highs, one), ofLuma)};
+            const __m128i left = _mm_unpacklo_epi16(u, v), right = _mm_unpackhi_epi16(u, v); // each pair colours two pixels
+            const __m128i uv[4] = {_mm_unpacklo_epi32(left, left), _mm_unpackhi_epi32(left, left), _mm_unpacklo_epi32(right, right), _mm_unpackhi_epi32(right, right)};
+            const auto channel = [&](__m128i weights) {
+                const auto four = [&](int i) { return _mm_srai_epi32(_mm_add_epi32(lum[i], _mm_madd_epi16(uv[i], weights)), 7); };
+                return _mm_packus_epi16(_mm_packs_epi32(four(0), four(1)), _mm_packs_epi32(four(2), four(3)));
+            };
+            const __m128i r = channel(red), g = channel(green), b = channel(blue);
+            const __m128i most = _mm_max_epu8(_mm_max_epu8(r, g), b);
+            const __m128i alpha = _mm_andnot_si128(below(most, m_threshold0), _mm_blendv_epi8(opaque, middle, below(most, m_threshold1)));
+            const __m128i rg0 = _mm_unpacklo_epi8(r, g), rg1 = _mm_unpackhi_epi8(r, g), ba0 = _mm_unpacklo_epi8(b, alpha), ba1 = _mm_unpackhi_epi8(b, alpha);
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out), _mm_unpacklo_epi16(rg0, ba0));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + 16), _mm_unpackhi_epi16(rg0, ba0));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + 32), _mm_unpacklo_epi16(rg1, ba1));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + 48), _mm_unpackhi_epi16(rg1, ba1));
+            out += 64;
+        }
+        m_output.insert(m_output.end(), pixels, out);
+        return;
+    }
     for (int y = 0; y < 16; ++y)
     {
-        // ITU-R BT.601 studio range, in the IPU's 1/128 fixed-point coefficients. A row at a time, for the compiler to do several at once.
-        int us[16], vs[16], rs[16], gs[16], bs[16], alphas[16];
-        for (int x = 0; x < 8; ++x)
-        {
-            us[2 * x] = us[2 * x + 1] = cb[(y / 2) * 8 + x] - 128;
-            vs[2 * x] = vs[2 * x + 1] = cr[(y / 2) * 8 + x] - 128;
-        }
         for (int x = 0; x < 16; ++x)
         {
+            // ITU-R BT.601 studio range, in the IPU's 1/128 fixed-point coefficients.
             const int lum = 0x95 * (luma[y * 16 + x] - 16);
-            rs[x] = std::clamp((lum + 0xCC * vs[x]) >> 7, 0, 255);
-            gs[x] = std::clamp((lum - 0x68 * vs[x] - 0x32 * us[x]) >> 7, 0, 255);
-            bs[x] = std::clamp((lum + 0x102 * us[x]) >> 7, 0, 255);
-            const int most = std::max(std::max(rs[x], gs[x]), bs[x]);
-            alphas[x] = most < threshold0 ? 0 : (most < threshold1 ? 0x40 : 0x80);
-        }
-        if (!rgb16)
-        {
-            uint32_t texels[16];
-            for (int x = 0; x < 16; ++x)
-                texels[x] = static_cast<uint32_t>(rs[x] | (gs[x] << 8) | (bs[x] << 16) | (alphas[x] << 24)); // little-endian, as every host
-            std::memcpy(out, texels, sizeof(texels));
-            out += sizeof(texels);
-            continue;
-        }
-        for (int x = 0; x < 16; ++x)
-        {
-            int r = rs[x], g = gs[x], b = bs[x];
-            const int alpha = alphas[x];
+            const int u = cb[(y / 2) * 8 + x / 2] - 128;
+            const int v = cr[(y / 2) * 8 + x / 2] - 128;
+            int r = (lum + 0xCC * v) >> 7;
+            int g = (lum - 0x68 * v - 0x32 * u) >> 7;
+            int b = (lum + 0x102 * u) >> 7;
+            r = std::clamp(r, 0, 255);
+            g = std::clamp(g, 0, 255);
+            b = std::clamp(b, 0, 255);
+
+            uint8_t alpha = 0x80;
+            if (static_cast<uint32_t>(r) < m_threshold0 && static_cast<uint32_t>(g) < m_threshold0 && static_cast<uint32_t>(b) < m_threshold0)
+                alpha = 0;
+            else if (static_cast<uint32_t>(r) < m_threshold1 && static_cast<uint32_t>(g) < m_threshold1 && static_cast<uint32_t>(b) < m_threshold1)
+                alpha = 0x40;
+
             if (dither)
             {
                 const int offset = kDither[y & 3][x & 3];

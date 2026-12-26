@@ -42,7 +42,22 @@ public:
     size_t takeOutput(uint8_t *destination, size_t maxBytes);
     // Decoded data becomes visible after a hardware-like latency; games re-arm fromIPU expecting the IPU to lag.
     size_t outputBytes() const noexcept { return std::min(m_output.size() - m_outputHead, m_releasedBytes); }
-    void advance(uint64_t eeCycles);
+    // Output appears after a short latency and then flows freely: the lag is what games that re-arm fromIPU rely on, while
+    // throttling throughput starves movie players that busy-wait on the drain.
+    void advance(uint64_t eeCycles)
+    {
+        const size_t waiting = m_output.size() - m_outputHead;
+        if (m_releasedBytes >= waiting)
+        {
+            m_releaseCycles = 0;
+            return;
+        }
+        m_releaseCycles += eeCycles;
+        if (m_releaseCycles < kEeCyclesPerMacroblock)
+            return;
+        m_releaseCycles = 0;
+        m_releasedBytes = waiting;
+    }
     // Latency before output becomes visible: games re-arm fromIPU right after starting a command and
     // expect no data yet. Keep it short; movie players busy-wait on the drain.
     static constexpr uint64_t kEeCyclesPerMacroblock = 64u;
