@@ -61,6 +61,8 @@ If you enjoy the project and would like to support its continued development, yo
 - **Resolution** up to 10 times the console's, **widescreen** for wide windows and screens, and an optional smoother texture filter.
 - **HD text** by default, or any `.ttf`/`.otf` font of your own.
 - **HD texture packs** made for PPSSPP (such as KHD), one per copy of the game. None is included.
+- **Mods** in every PSP game: a `.zip`, a `.rar` or a folder that replaces files of the game, and in Portable 3rd and the
+  Japanese Portable 2nd G mods that change its code. Each has a switch and a place in the order. None is included.
 - **Analog, mouse and touch cameras** in every PSP game, optional; the mouse aims bows and bowguns too.
 - **Projected shadows**, **HUD scale** down to 50%, and optional extras in every PSP game: hold to gather, a sharpness
   gauge, a fast supply box, fast transitions and skipping the intro. Freedom Unite has more: gathering indicators, the
@@ -127,6 +129,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Game wiki](docs/17-wiki.md) | [Freedom 2 module](docs/18-mhf2-module.md) |
 | [Android](docs/19-android.md) | [Portable 3rd module](docs/20-mhp3-module.md) |
 | [RetroAchievements](docs/21-retroachievements.md) | [Dos (PlayStation 2)](docs/22-mhdos.md) |
+| [Mods](docs/23-mods.md) | |
 
 ## Special thanks
 
