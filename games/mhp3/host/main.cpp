@@ -172,6 +172,16 @@ void on_camera_aspect_reset(Runtime &, Context &ctx) { set_camera_aspect(ctx, ct
     }
 }
 
+// Manage Equipment, Equip Set: a registered set keeps the numbers of box slots, not the pieces, and a player's save had a
+// weapon in the slot of a set's armour. The game shows the armour that has the weapon's number, and works out its defence
+// with a table of the five kinds of armour: it takes whatever follows the table as an address, outside the memory, which
+// ends the game. A piece that is not armour counts as no piece there (its number 0), so it adds no defence.
+constexpr std::uint32_t kPieceKind = 1;   // u8: 0 to 4 for armour, 5 and up for weapons
+constexpr std::uint32_t kArmourKinds = 5;
+void on_armour_defence(Runtime &rt, Context &ctx) {
+    if (rt.memory().load8(ctx.gpr[5] + kPieceKind) >= kArmourKinds) ctx.set_gpr(8, 0); // a1 is the piece, t0 its number
+}
+
 // --analog-camera and --mouse-camera (games/shared/analog_camera.hpp): the hooks in the camera's d-pad code. The camera
 // is in s1 and its tilt state in s3.
 constexpr int kRegV1 = 3, kRegA1 = 5, kRegA2 = 6, kRegS1 = 17, kRegS3 = 19, kRegF4 = 4;
@@ -466,6 +476,7 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_draw_wait", &on_draw_wait);
         runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // widescreen (region map call patches)
         runtime.register_hook("mh_camera_aspect_reset", &on_camera_aspect_reset);
+        runtime.register_hook("mh_armour_defence", &on_armour_defence); // a set with a weapon in an armour's place
         // The analog camera (region map call patches); each reads the switch, so the in-game menu turns it on and off.
         runtime.register_hook("mh_camera_takes_pad", &on_camera_takes_pad);
         runtime.register_hook("mh_camera_buttons_copied", &on_camera_buttons_copied);
