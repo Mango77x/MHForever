@@ -357,6 +357,7 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
     // The mods in it: folders with a mod.ini, and folders of files named by their number.
     std::vector<fs::path> found;
     std::map<fs::path, std::map<std::uint32_t, fs::path>> loose;
+    bool textures = false, plugin = false; // what is no mod for us, to say so
     if (result.error.empty()) {
         std::size_t seen = 0;
         for (auto it = fs::recursive_directory_iterator(source, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -366,7 +367,10 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
             }
             if (it.depth() > 8) it.disable_recursion_pending();
             if (!it->is_regular_file(ec)) continue;
-            if (lower(path_to_utf8(it->path().filename())) == "mod.ini") found.push_back(it->path().parent_path());
+            const std::string name = lower(path_to_utf8(it->path().filename()));
+            if (name == "textures.ini" || it->path().parent_path().parent_path().filename() == "TEXTURES") textures = true;
+            if (name.ends_with(".prx")) plugin = true;
+            if (name == "mod.ini") found.push_back(it->path().parent_path());
             else if (const auto id = loose_file(it->path(), numbering)) loose[it->path().parent_path()][*id] = it->path();
         }
     }
@@ -402,10 +406,14 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
     if (found.empty() && result.error.empty()) {
         // Freedom's mods keep the files of each release in a folder named after it.
         if (numbering == Numbering::plain) {
-            const auto ours = [&](const fs::path &p) { return path_to_utf8(p.filename()) == disc_id.substr(0, 9); };
-            if (std::any_of(loose.begin(), loose.end(), [&](const auto &l) { return ours(l.first); })) {
-                std::erase_if(loose, [&](const auto &l) { return !ours(l.first); });
-            }
+            const auto release = [](const fs::path &p) { // the disc id a folder is named after, or nothing
+                const std::string name = path_to_utf8(p.filename());
+                const auto digit = [](unsigned char c) { return std::isdigit(c) != 0; };
+                return name.size() == 9 && name.starts_with("UL") && std::all_of(name.begin() + 4, name.end(), digit) ? name : std::string();
+            };
+            const bool had = !loose.empty();
+            std::erase_if(loose, [&](const auto &l) { return !release(l.first).empty() && release(l.first) != disc_id.substr(0, 9); });
+            if (had && loose.empty()) result.error = "It is made for another release of the game.";
         }
         for (const auto &[folder, files] : loose) {
             if (!result.error.empty()) break;
@@ -428,7 +436,11 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
             });
         }
     }
-    if (result.added.empty() && result.error.empty()) result.error = "No mod for this game in there.";
+    if (result.added.empty() && result.error.empty()) {
+        result.error = textures ? "It is a texture pack: choose it in Texture pack."
+                       : plugin ? "It is a PSP plugin, which is not supported."
+                                : "No mod for this game in there.";
+    }
     if (!result.added.empty()) result.error.clear();
     fs::remove_all(work, ec);
     return result;

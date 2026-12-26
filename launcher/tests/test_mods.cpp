@@ -191,6 +191,14 @@ int main() {
         MHF_CHECK(freedom.added.size() == 1);
         const Mod eu = read_mod(library / freedom.added.at(0), Numbering::plain);
         MHF_CHECK(eu.files.size() == 1 && eu.files.contains(4411));
+        MHF_CHECK(!import_mods(root / "i", library, Numbering::plain, "ULJM05066").error.empty()); // not for this release
+    }
+
+    { // What is not a mod says what it is.
+        write(root / "k/PSP/TEXTURES/ULUS10084/0000000012c44ad5f43f10a2.png", "t");
+        MHF_CHECK(import_mods(root / "k", library, Numbering::plain, "ULUS10084").error.find("texture pack") != std::string::npos);
+        write(root / "l/Plugin/plugin.prx", "p");
+        MHF_CHECK(import_mods(root / "l", library, Numbering::unite_west, "ULES01213").error.find("plugin") != std::string::npos);
     }
 
     write(root / "j/readme.txt", "nothing");
