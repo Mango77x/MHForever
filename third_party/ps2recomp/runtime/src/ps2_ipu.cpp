@@ -179,7 +179,7 @@ namespace
         std::array<ShortEntry, 512> cbp{};
         std::array<ShortEntry, 1024> motion{};
         std::array<ShortEntry, 64> mbType[4]{};
-        double cosine[8][8]{};
+        double cosineByFrequency[8][8]{}; // [frequency][position]
 
         Tables()
         {
@@ -231,7 +231,7 @@ namespace
                 for (int u = 0; u < 8; ++u)
                 {
                     const double scale = u == 0 ? std::sqrt(0.5) : 1.0;
-                    cosine[x][u] = scale * std::cos((2.0 * x + 1.0) * u * 3.14159265358979323846 / 16.0);
+                    cosineByFrequency[u][x] = scale * std::cos((2.0 * x + 1.0) * u * 3.14159265358979323846 / 16.0);
                 }
             }
         }
@@ -1048,26 +1048,43 @@ bool Ps2Ipu::decodeIntraBlock(int component, int16_t *block)
     }
 }
 
-static int inverseDctRows(const int16_t *coefficients, double (&rows)[8][8], int (&live)[8])
+// The inverse transform before rounding, by lines: out[y][x]. Most coefficients of a picture are zero and contribute exactly nothing,
+// so only the others are added up, each to a whole line at a time (which the compiler does several at once), always in the same order.
+static void inverseDctLines(const int16_t *coefficients, double (&out)[8][8])
 {
-    // Most coded rows are all zero and contribute exactly nothing, so only the others are transformed and summed.
-    const auto &c = tables().cosine;
-    int count = 0;
-    for (int y = 0; y < 8; ++y)
+    const auto &c = tables().cosineByFrequency;
+    std::memset(out, 0, sizeof(out));
+    for (int v = 0; v < 8; ++v)
     {
-        const int16_t *row = coefficients + y * 8;
-        if ((row[0] | row[1] | row[2] | row[3] | row[4] | row[5] | row[6] | row[7]) == 0)
+        const int16_t *row = coefficients + v * 8;
+        uint64_t halves[2];
+        std::memcpy(halves, row, sizeof(halves));
+        if ((halves[0] | halves[1]) == 0u)
             continue;
-        live[count++] = y;
-        for (int x = 0; x < 8; ++x)
+        double line[8] = {};
+        for (int u = 0; u < 8; ++u)
         {
-            double value = 0.0;
-            for (int u = 0; u < 8; ++u)
-                value += c[x][u] * row[u];
-            rows[y][x] = value;
+            if (row[u] == 0)
+                continue;
+            const double k = row[u];
+            for (int x = 0; x < 8; ++x)
+                line[x] += c[u][x] * k;
+        }
+        for (int y = 0; y < 8; ++y)
+        {
+            const double k = c[v][y];
+            for (int x = 0; x < 8; ++x)
+                out[y][x] += k * line[x];
         }
     }
-    return count;
+}
+
+// floor(value / 4 + 0.5), for values well inside an int's range, without the library's floor.
+static int roundedQuarter(double value)
+{
+    const double at = value / 4.0 + 0.5;
+    const int whole = static_cast<int>(at);
+    return whole - (at < static_cast<double>(whole) ? 1 : 0);
 }
 
 void Ps2Ipu::inverseDctSigned(const int16_t *coefficients, int16_t *destination, int stride, bool intra) const
@@ -1082,37 +1099,20 @@ void Ps2Ipu::inverseDctSigned(const int16_t *coefficients, int16_t *destination,
                 destination[y * stride + x] = pixels[y * 8 + x];
         return;
     }
-    double rows[8][8];
-    int live[8];
-    const int liveRows = inverseDctRows(coefficients, rows, live);
-    const auto &c = tables().cosine;
-    for (int x = 0; x < 8; ++x)
-        for (int y = 0; y < 8; ++y)
-        {
-            double value = 0.0;
-            for (int i = 0; i < liveRows; ++i)
-                value += c[y][live[i]] * rows[live[i]][x];
-            destination[y * stride + x] = static_cast<int16_t>(std::clamp(static_cast<int>(std::floor(value / 4.0 + 0.5)), -256, 255));
-        }
+    double lines[8][8];
+    inverseDctLines(coefficients, lines);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+            destination[y * stride + x] = static_cast<int16_t>(std::clamp(roundedQuarter(lines[y][x]), -256, 255));
 }
-
 
 void Ps2Ipu::inverseDct(const int16_t *coefficients, uint8_t *destination, int stride) const
 {
-    double rows[8][8];
-    int live[8];
-    const int liveRows = inverseDctRows(coefficients, rows, live);
-    const auto &c = tables().cosine;
-    for (int x = 0; x < 8; ++x)
-    {
-        for (int y = 0; y < 8; ++y)
-        {
-            double value = 0.0;
-            for (int i = 0; i < liveRows; ++i)
-                value += c[y][live[i]] * rows[live[i]][x];
-            destination[y * stride + x] = clampByte(static_cast<int>(std::floor(value / 4.0 + 0.5)));
-        }
-    }
+    double lines[8][8];
+    inverseDctLines(coefficients, lines);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+            destination[y * stride + x] = clampByte(roundedQuarter(lines[y][x]));
 }
 
 void Ps2Ipu::emitMacroblock(const uint8_t *luma, const uint8_t *cb, const uint8_t *cr, bool rgb16, bool dither)
@@ -1121,35 +1121,38 @@ void Ps2Ipu::emitMacroblock(const uint8_t *luma, const uint8_t *cb, const uint8_
     static constexpr int kDither[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
     uint8_t pixels[1024];
     uint8_t *out = pixels;
+    const int threshold0 = static_cast<int>(std::min<uint32_t>(m_threshold0, 256u)), threshold1 = static_cast<int>(std::min<uint32_t>(m_threshold1, 256u));
     for (int y = 0; y < 16; ++y)
     {
+        // ITU-R BT.601 studio range, in the IPU's 1/128 fixed-point coefficients. A row at a time, for the compiler to do several at once.
+        int us[16], vs[16], rs[16], gs[16], bs[16], alphas[16];
+        for (int x = 0; x < 8; ++x)
+        {
+            us[2 * x] = us[2 * x + 1] = cb[(y / 2) * 8 + x] - 128;
+            vs[2 * x] = vs[2 * x + 1] = cr[(y / 2) * 8 + x] - 128;
+        }
         for (int x = 0; x < 16; ++x)
         {
-            // ITU-R BT.601 studio range, in the IPU's 1/128 fixed-point coefficients.
             const int lum = 0x95 * (luma[y * 16 + x] - 16);
-            const int u = cb[(y / 2) * 8 + x / 2] - 128;
-            const int v = cr[(y / 2) * 8 + x / 2] - 128;
-            int r = (lum + 0xCC * v) >> 7;
-            int g = (lum - 0x68 * v - 0x32 * u) >> 7;
-            int b = (lum + 0x102 * u) >> 7;
-            r = std::clamp(r, 0, 255);
-            g = std::clamp(g, 0, 255);
-            b = std::clamp(b, 0, 255);
-
-            uint8_t alpha = 0x80;
-            if (static_cast<uint32_t>(r) < m_threshold0 && static_cast<uint32_t>(g) < m_threshold0 && static_cast<uint32_t>(b) < m_threshold0)
-                alpha = 0;
-            else if (static_cast<uint32_t>(r) < m_threshold1 && static_cast<uint32_t>(g) < m_threshold1 && static_cast<uint32_t>(b) < m_threshold1)
-                alpha = 0x40;
-
-            if (!rgb16)
-            {
-                *out++ = static_cast<uint8_t>(r);
-                *out++ = static_cast<uint8_t>(g);
-                *out++ = static_cast<uint8_t>(b);
-                *out++ = alpha;
-                continue;
-            }
+            rs[x] = std::clamp((lum + 0xCC * vs[x]) >> 7, 0, 255);
+            gs[x] = std::clamp((lum - 0x68 * vs[x] - 0x32 * us[x]) >> 7, 0, 255);
+            bs[x] = std::clamp((lum + 0x102 * us[x]) >> 7, 0, 255);
+            const int most = std::max(std::max(rs[x], gs[x]), bs[x]);
+            alphas[x] = most < threshold0 ? 0 : (most < threshold1 ? 0x40 : 0x80);
+        }
+        if (!rgb16)
+        {
+            uint32_t texels[16];
+            for (int x = 0; x < 16; ++x)
+                texels[x] = static_cast<uint32_t>(rs[x] | (gs[x] << 8) | (bs[x] << 16) | (alphas[x] << 24)); // little-endian, as every host
+            std::memcpy(out, texels, sizeof(texels));
+            out += sizeof(texels);
+            continue;
+        }
+        for (int x = 0; x < 16; ++x)
+        {
+            int r = rs[x], g = gs[x], b = bs[x];
+            const int alpha = alphas[x];
             if (dither)
             {
                 const int offset = kDither[y & 3][x & 3];
