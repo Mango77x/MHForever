@@ -115,6 +115,8 @@ struct Notification {
 class Adhocctl {
 public:
     static constexpr std::size_t kMaxHandlers = 4;
+    // Far more than a group or a server's halls hold; a server that announces more is not believed.
+    static constexpr std::size_t kMaxPeers = 256, kMaxGroups = 4096;
 
     // `link` stays with the caller; nullptr means there is no server (the library works, nothing ever connects).
     explicit Adhocctl(AdhocLink *link) : link_(link) {}

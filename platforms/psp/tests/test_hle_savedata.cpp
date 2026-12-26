@@ -316,6 +316,54 @@ int main() {
         MHF_CHECK(rt.memory().load32(kInfo + 48) == missing);      // nothing there to overwrite
     }
 
+    // Damaged files (a full or failing disk, a broken transfer): a load or a write over them ends with a result, whatever they
+    // hold. Read past their end, the sanitizer build stops here.
+    {
+        const std::vector<std::uint8_t> small(300, 7);
+        prepare(rt, kAutoSave, small, &key);
+        MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0);
+        const auto whole_sfo = read_file(sfo_path), whole_data = read_file(data_path);
+        const auto try_both = [&](const std::vector<std::uint8_t> &sfo, const std::vector<std::uint8_t> &data) {
+            write_file(sfo_path, sfo);
+            write_file(data_path, data);
+            prepare(rt, kAutoLoad, {}, &key);
+            (void)mhf::psp::hle::execute_savedata(rt, kParams);
+            prepare(rt, kWriteData, small, &key); // takes over the old PARAM.SFO's fields
+            (void)mhf::psp::hle::execute_savedata(rt, kParams);
+        };
+        // A number whose length says 0, at the very end of the file.
+        auto number = whole_sfo;
+        const std::uint32_t count = number[16], values = number[12] | (number[13] << 8);
+        bool any = false;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::size_t h = 20u + 16u * i;
+            if (number[h + 2] != 0x04 || number[h + 3] != 0x04) continue;
+            const std::uint32_t at = static_cast<std::uint32_t>(number.size()) - values;
+            for (int b = 0; b < 4; ++b) number[h + 4 + b] = 0, number[h + 12 + b] = static_cast<std::uint8_t>(at >> (8 * b));
+            any = true;
+        }
+        MHF_CHECK(any);
+        try_both(number, whole_data);
+        for (std::size_t n = 0; n < 400; n += 7) { // cut short
+            try_both({whole_sfo.begin(), whole_sfo.begin() + static_cast<std::ptrdiff_t>(std::min(n, whole_sfo.size()))},
+                     {whole_data.begin(), whole_data.begin() + static_cast<std::ptrdiff_t>(std::min(n, whole_data.size()))});
+        }
+        std::uint32_t random = 1;
+        const auto next = [&random](std::uint32_t below) { return (random = random * 1664525u + 1013904223u) / 65536u % below; };
+        for (int round = 0; round < 300; ++round) { // bytes of its tables changed
+            auto sfo = whole_sfo;
+            for (std::uint32_t k = next(4) + 1; k > 0; --k) {
+                static constexpr std::uint8_t kValues[] = {0, 1, 4, 0x7F, 0x80, 0xFF};
+                sfo[4 + next(20u + 16u * count - 4u)] = kValues[next(6)];
+            }
+            try_both(sfo, whole_data);
+        }
+        write_file(sfo_path, whole_sfo);
+        write_file(data_path, whole_data);
+        prepare(rt, kAutoLoad, {}, &key);
+        MHF_CHECK(mhf::psp::hle::execute_savedata(rt, kParams) == 0 && loaded(rt) == small);
+    }
+
     fs::remove_all(stick);
     return mhf::test::finish("test_hle_savedata");
 }

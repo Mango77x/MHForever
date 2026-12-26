@@ -217,8 +217,10 @@ void save_file() {
     {
         std::ofstream out(temp, std::ios::binary | std::ios::trunc);
         out << format_loadouts(g.sets);
+        out.close(); // a file this short is still in the stream's buffer: a full disk shows only here
         if (!out) {
             std::fprintf(stderr, "[loadouts] cannot write %s\n", temp.string().c_str());
+            std::filesystem::remove(temp, ec);
             return;
         }
     }

@@ -197,7 +197,12 @@ void AemuLink::run() {
         }
 
         // What the server says.
-        for (int budget = 0; budget < 64 && !lost; ++budget) {
+        std::size_t queued;
+        {
+            std::lock_guard lock(mutex_);
+            queued = events_.size();
+        }
+        for (int budget = 0; budget < 64 && !lost && queued + static_cast<std::size_t>(budget) < kMaxQueued; ++budget) {
             adhocctl_event event{};
             adhocctl_get_event(session, &event);
             if (event.type == ADHOCCTL_CLIENT_EVENT_WOULD_BLOCK) break;

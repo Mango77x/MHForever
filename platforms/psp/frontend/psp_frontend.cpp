@@ -1703,7 +1703,12 @@ void save_controls(const Frontend::Impl &impl) {
             else out << (o.value != 0 ? "true" : "false") << "\n";
         }
         if (impl.room_known) out << "room=" << impl.room << "\n" << "server=" << impl.server << "\n"; // the launcher offers them next time
-        if (!out) return;
+        out.close(); // settings this short are still in the stream's buffer: a full disk shows only here
+        if (!out) {
+            std::fprintf(stderr, "[frontend] could not save the controls: is the disk full?\n");
+            std::filesystem::remove(temp, ec);
+            return;
+        }
     }
     std::filesystem::rename(temp, impl.controls_file, ec); // replaces the previous file in one step
     if (ec) std::fprintf(stderr, "[frontend] could not save the controls: %s\n", ec.message().c_str());

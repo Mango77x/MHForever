@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
+#include <utility>
 
 namespace mhf::psp::vk {
 
@@ -292,6 +294,16 @@ bool Context::create_swapchain(bool vsync, VkExtent2D wanted) {
                 mode = want;
                 break;
             }
+        }
+    }
+    // Debugging: MHF_VULKAN_PRESENT=mailbox, immediate or fifo picks the mode, where the driver has it (frame pacing differs
+    // between them, by driver).
+    if (const char *asked = std::getenv("MHF_VULKAN_PRESENT")) {
+        const std::string_view name = asked;
+        for (const auto &[known, value] : {std::pair{std::string_view{"mailbox"}, VK_PRESENT_MODE_MAILBOX_KHR},
+                                           std::pair{std::string_view{"immediate"}, VK_PRESENT_MODE_IMMEDIATE_KHR},
+                                           std::pair{std::string_view{"fifo"}, VK_PRESENT_MODE_FIFO_KHR}}) {
+            if (name == known && std::find(modes.begin(), modes.end(), value) != modes.end()) mode = value;
         }
     }
     std::uint32_t count = std::max(caps.minImageCount, 3u);

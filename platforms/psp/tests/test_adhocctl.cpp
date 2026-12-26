@@ -491,5 +491,31 @@ int main() {
         MHF_CHECK(writer.drain(write) < 0 && !writer.remaining());
     }
 
+    // A server that announces players and groups without end: the lists have one.
+    {
+        FakeLink link;
+        Adhocctl c(&link);
+        MHF_CHECK(c.init() == 0 && c.scan() == 0);
+        const auto numbered = [](std::uint32_t i) {
+            return Mac{2, 0, static_cast<std::uint8_t>(i >> 24), static_cast<std::uint8_t>(i >> 16), static_cast<std::uint8_t>(i >> 8),
+                       static_cast<std::uint8_t>(i)};
+        };
+        for (std::uint32_t i = 0; i < 20000; ++i) link.say(LinkEvent::Kind::Scan).mac = numbered(i);
+        link.say(LinkEvent::Kind::ScanComplete);
+        (void)c.poll();
+        MHF_CHECK(c.groups().size() == Adhocctl::kMaxGroups);
+        MHF_CHECK(c.connect(group("room")) == 0);
+        for (std::uint32_t i = 0; i < 20000; ++i) link.say(LinkEvent::Kind::Connect).mac = numbered(i);
+        link.say(LinkEvent::Kind::LeaderMac);
+        (void)c.poll();
+        MHF_CHECK(c.state() == State::Connected && c.peers().size() == Adhocctl::kMaxPeers);
+        // One of them again, with another name: still taken.
+        auto &again = link.say(LinkEvent::Kind::Connect);
+        again.mac = numbered(0);
+        again.nickname = "again";
+        (void)c.poll();
+        MHF_CHECK(c.peers().size() == Adhocctl::kMaxPeers && c.peers().front().nickname == "again");
+    }
+
     return mhf::test::finish("psp_adhocctl");
 }

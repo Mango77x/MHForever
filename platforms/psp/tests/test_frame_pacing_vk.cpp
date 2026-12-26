@@ -51,7 +51,11 @@ int exercise(mhf::psp::vk::Context &context, mhf::psp::vk::Presenter &presenter)
         MHF_CHECK(std::abs(d.swap_us - (d.image_wait_us + d.submit_us + d.present_us + d.gpu_wait_us)) < 0.01);
         MHF_CHECK(d.swap_us <= d.show_us);
         MHF_CHECK(d.before_swap_us == 0.0); // no display list, nothing read back
+#if defined(_WIN32)
+        MHF_CHECK(result->drawing_cpu_pct() >= 0.0); // counted in steps of about 15 ms: these pictures may be done before the first
+#else
         MHF_CHECK(result->drawing_cpu_pct() > 0.0);
+#endif
     }
     std::vector<std::uint32_t> window;
     std::uint32_t w = 0, h = 0;
