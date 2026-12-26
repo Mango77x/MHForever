@@ -8,11 +8,16 @@
 #define STBI_NO_STDIO
 #include "stb_image.h"
 
+#define DMC_UNRAR_HEADER_FILE_ONLY
+#include "dmc_unrar.c"
+
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -26,6 +31,8 @@ using Bytes = std::vector<std::uint8_t>;
 
 // What all the files of an archive may add up to: far beyond any mod, short of filling a disk.
 constexpr std::uint64_t kMostBytes = std::uint64_t{2} << 30;
+constexpr const char *kPassword = "The archive has a password. Extract it and choose its folder.";
+constexpr const char *kTooLarge = "The archive is too large for a mod.";
 constexpr const char *kDamaged = "The archive is damaged.";
 
 std::uint32_t le(const Bytes &b, std::size_t at, std::size_t bytes) {
@@ -77,6 +84,23 @@ bool valid_utf8(const std::string &text) {
     return true;
 }
 
+// Writes a file of the archive. What went wrong, or empty.
+std::string put(const fs::path &folder, std::string name, const Bytes &data) {
+    if (!valid_utf8(name)) {
+        for (char &c : name) {
+            if (static_cast<unsigned char>(c) >= 0x80) c = '_';
+        }
+    }
+    const fs::path to = inside(folder, std::move(name));
+    if (to.empty()) return kDamaged;
+    std::error_code ec;
+    fs::create_directories(to.parent_path(), ec);
+    std::ofstream out(to, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(data.data()), static_cast<std::streamsize>(data.size()));
+    out.close();
+    return out ? std::string() : "The mod's files cannot be written. Check the free space.";
+}
+
 std::string extract_zip(const fs::path &file, const fs::path &folder) {
     std::error_code ec;
     const std::uint64_t size = fs::file_size(file, ec);
@@ -114,18 +138,11 @@ std::string extract_zip(const fs::path &file, const fs::path &folder) {
         std::string name(reinterpret_cast<const char *>(entries.data()) + at + 46, name_size);
         at = next;
         if (name.ends_with('/') || name.ends_with('\\')) continue; // a folder: made for its files
-        if (!valid_utf8(name)) {
-            for (char &c : name) {
-                if (static_cast<unsigned char>(c) >= 0x80) c = '_';
-            }
-        }
-        if ((flags & 1) != 0) return "The archive has a password. Extract it and choose its folder.";
+        if ((flags & 1) != 0) return kPassword;
         if (method != 0 && method != 8) return "The archive uses a compression MHForever does not read. Extract it and choose its folder.";
         total += unpacked;
         constexpr std::uint32_t kLargest = static_cast<std::uint32_t>(std::numeric_limits<int>::max());
-        if (total > kMostBytes || packed > kLargest || unpacked > kLargest) return "The archive is too large for a mod.";
-        const fs::path to = inside(folder, name);
-        if (to.empty()) return kDamaged;
+        if (total > kMostBytes || packed > kLargest || unpacked > kLargest) return kTooLarge;
         Bytes header, data;
         if (!read(local, 30, header) || le(header, 0, 4) != 0x04034B50u) return kDamaged;
         if (!read(std::uint64_t{local} + 30 + le(header, 26, 2) + le(header, 28, 2), packed, data)) return kDamaged;
@@ -139,11 +156,64 @@ std::string extract_zip(const fs::path &file, const fs::path &folder) {
             data = std::move(plain);
         }
         if (data.size() != unpacked || crc32(data) != crc) return kDamaged;
-        fs::create_directories(to.parent_path(), ec);
-        std::ofstream out(to, std::ios::binary);
-        out.write(reinterpret_cast<const char *>(data.data()), static_cast<std::streamsize>(data.size()));
-        out.close();
-        if (!out) return "The mod's files cannot be written. Check the free space.";
+        if (std::string error = put(folder, std::move(name), data); !error.empty()) return error;
+    }
+    return {};
+}
+
+std::string extract_rar(const fs::path &file, const fs::path &folder) {
+    std::error_code ec;
+    const std::uint64_t size = fs::file_size(file, ec);
+    if (!ec && size > kMostBytes) return kTooLarge;
+    std::ifstream in(file, std::ios::binary);
+    Bytes packed(ec ? 0 : static_cast<std::size_t>(size));
+    in.read(reinterpret_cast<char *>(packed.data()), static_cast<std::streamsize>(packed.size()));
+    if (packed.empty() || !in) return "The archive cannot be read.";
+
+    struct Archive {
+        dmc_unrar_archive rar{};
+        bool open = false;
+        ~Archive() {
+            if (open) dmc_unrar_archive_close(&rar);
+        }
+    } archive;
+    const auto why = [](dmc_unrar_return code) -> std::string {
+        switch (code) {
+        case DMC_UNRAR_ARCHIVE_UNSUPPORTED_ENCRYPTED:
+        case DMC_UNRAR_FILE_UNSUPPORTED_ENCRYPTED: return kPassword;
+        case DMC_UNRAR_ARCHIVE_UNSUPPORTED_VOLUMES:
+        case DMC_UNRAR_FILE_UNSUPPORTED_SPLIT: return "The archive is in several parts. Extract it and choose its folder.";
+        case DMC_UNRAR_ARCHIVE_UNSUPPORTED_ANCIENT:
+        case DMC_UNRAR_FILE_UNSUPPORTED_VERSION:
+        case DMC_UNRAR_FILE_UNSUPPORTED_METHOD:
+        case DMC_UNRAR_FILTERS_UNKNOWN: return "The archive uses a compression MHForever does not read. Extract it and choose its folder.";
+        default: return kDamaged;
+        }
+    };
+    dmc_unrar_return code = dmc_unrar_archive_init(&archive.rar);
+    if (code == DMC_UNRAR_OK) code = dmc_unrar_archive_open_mem(&archive.rar, packed.data(), packed.size());
+    if (code != DMC_UNRAR_OK) return why(code);
+    archive.open = true;
+    std::uint64_t total = 0;
+    for (dmc_unrar_size_t i = 0; i < dmc_unrar_get_file_count(&archive.rar); ++i) {
+        if (dmc_unrar_file_is_directory(&archive.rar, i)) continue;
+        code = dmc_unrar_file_is_supported(&archive.rar, i);
+        if (code == DMC_UNRAR_FILE_UNSUPPORTED_LINK) continue;
+        if (code != DMC_UNRAR_OK) return why(code);
+        std::string name(static_cast<std::size_t>(dmc_unrar_get_filename(&archive.rar, i, nullptr, 0)), '\0');
+        dmc_unrar_get_filename(&archive.rar, i, name.data(), name.size());
+        name.resize(std::strlen(name.c_str()));
+        const dmc_unrar_file *stat = dmc_unrar_get_file_stat(&archive.rar, i);
+        if (stat == nullptr || name.empty()) return kDamaged;
+        if (stat->uncompressed_size > kMostBytes - total) return kTooLarge;
+        total += stat->uncompressed_size;
+        Bytes data(static_cast<std::size_t>(stat->uncompressed_size));
+        dmc_unrar_size_t written = 0;
+        if (!data.empty()) {
+            code = dmc_unrar_extract_file_to_mem(&archive.rar, i, data.data(), data.size(), &written, true);
+            if (code != DMC_UNRAR_OK || written != data.size()) return why(code);
+        }
+        if (std::string error = put(folder, std::move(name), data); !error.empty()) return error;
     }
     return {};
 }
@@ -164,7 +234,7 @@ Kind kind_of(const fs::path &file) {
 std::string extract(const fs::path &file, const fs::path &folder) {
     switch (kind_of(file)) {
     case Kind::zip: return extract_zip(file, folder);
-    case Kind::rar: return "MHForever does not read .rar archives. Extract it and choose its folder.";
+    case Kind::rar: return extract_rar(file, folder);
     case Kind::seven_zip: return "MHForever does not read .7z archives. Extract it and choose its folder.";
     case Kind::none: break;
     }

@@ -531,11 +531,23 @@ void on_texture_pack(const char *id, const Json &args) {
 
 
 #if defined(__ANDROID__)
-// Copies a folder the player chose (platform::AndroidHooks::pick_tree) to `to`, where it can be read. An error, or empty.
-std::string copy_tree(const std::string &tree, const fs::path &to) {
+// Copies a folder the player chose (platform::AndroidHooks::pick_tree) into `parent`, where it can be read: `to` is the
+// copy. An error, or empty.
+std::string copy_tree(const std::string &tree, const fs::path &parent, fs::path &to) {
     const auto documents = platform::android_hooks().list_tree(tree);
     if (!documents) return "The folder cannot be read.";
     if (documents->size() > 2000) return "That folder holds too many files. Choose the mod's own folder.";
+    // Its name, which the mod keeps: a document's id is where it is ("primary:Download/A mod/mod.ini"). Where it is not,
+    // the same name for the same folder.
+    std::string name = "mod_" + std::to_string(std::hash<std::string>{}(tree));
+    if (!documents->empty()) {
+        const auto &d = documents->front();
+        if (d.id.ends_with("/" + d.path)) {
+            const std::string folder = d.id.substr(0, d.id.size() - d.path.size() - 1);
+            if (const std::string last = folder.substr(folder.find_last_of("/:") + 1); !last.empty() && last != "." && last != "..") name = last;
+        }
+    }
+    to = parent / platform::from_utf8(name);
     std::error_code ec;
     for (const auto &d : *documents) {
         const fs::path file = to / platform::from_utf8(d.path);
@@ -585,9 +597,10 @@ void on_mods(const char *id, const Json &args) {
 #if defined(__ANDROID__)
                 std::error_code ec;
                 if (!tree.empty()) {
-                    source = g_app.launcher->data_dir() / "incoming" / "mod";
-                    fs::remove_all(source, ec);
-                    error = copy_tree(tree, source);
+                    const fs::path parent = g_app.launcher->data_dir() / "incoming" / "mod";
+                    fs::remove_all(parent, ec);
+                    source = parent / "mod";
+                    error = copy_tree(tree, parent, source);
                 }
 #endif
                 if (error.empty()) {
@@ -596,7 +609,7 @@ void on_mods(const char *id, const Json &args) {
                     if (!imported.added.empty()) done["added"] = static_cast<int>(imported.added.size());
                 }
 #if defined(__ANDROID__)
-                fs::remove_all(tree.empty() ? source.parent_path() : source, ec); // the app's copy of what was chosen
+                fs::remove_all(source.parent_path(), ec); // the app's copy of what was chosen
 #endif
                 if (!error.empty()) done["error"] = error;
                 g_app.busy = false;

@@ -22,7 +22,8 @@ An HD texture pack is not a mod: it has its own section, and achievements work w
 (hexadecimal in Portable 3rd, `14F3`; decimal in the others). Freedom's mods in `NATIVEPSP/<disc id>/<number>` use the folder
 of the copy's release.
 
-- **Archives**: `.zip` is read (`launcher/native/archive.hpp`). `.rar` and `.7z` have to be extracted first, then *Add a folder*.
+- **Archives**: `.zip` and `.rar` are read (`launcher/native/archive.hpp`; `.rar` with dmc_unrar). A `.7z`, one with a password
+  or one in several parts has to be extracted first, then *Add a folder*.
 - An archive or folder may hold several mods. Each becomes a folder in `<data>/mods/<DISC_ID>/`. One of the same name is
   replaced and keeps its place, its switch and its choice.
 - Paths that leave the mod's folder are refused, and so is an archive with a damaged file.

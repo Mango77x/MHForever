@@ -58,6 +58,43 @@ std::string zip(const std::vector<ZipFile> &files) {
     return out;
 }
 
+std::uint32_t crc32(const std::string &s) {
+    std::uint32_t c = 0xFFFFFFFFu;
+    for (const unsigned char ch : s) {
+        c ^= ch;
+        for (int k = 0; k < 8; ++k) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+    }
+    return ~c;
+}
+
+// A number as RAR 5 writes it: seven bits a byte.
+std::string vint(std::size_t value) {
+    std::string out;
+    for (; value >= 0x80; value >>= 7) out.push_back(static_cast<char>(0x80 | (value & 0x7F)));
+    out.push_back(static_cast<char>(value));
+    return out;
+}
+
+std::string rar_block(const std::string &header) {
+    const std::string sized = vint(header.size()) + header;
+    std::string out;
+    le(out, crc32(sized), 4);
+    return out + sized;
+}
+
+const std::string kRar("Rar!\x1A\x07\x01\x00", 8);
+
+// A RAR 5 archive of files stored as they are.
+std::string rar(const std::vector<std::pair<std::string, std::string>> &files, std::uint32_t wrong = 0) {
+    std::string out = kRar + rar_block(vint(1) + vint(0) + vint(0));
+    for (const auto &[name, data] : files) {
+        std::string header = vint(2) + vint(2) + vint(data.size()) + vint(4) + vint(data.size()) + vint(0x20);
+        le(header, crc32(data) ^ wrong, 4);
+        out += rar_block(header + vint(0) + vint(0) + vint(name.size()) + name) + data;
+    }
+    return out + rar_block(vint(5) + vint(0) + vint(0));
+}
+
 const Choice *find(const std::vector<Choice> &list, const std::string &name) {
     const auto it = std::find_if(list.begin(), list.end(), [&](const Choice &c) { return c.name == name; });
     return it != list.end() ? &*it : nullptr;
@@ -174,6 +211,21 @@ int main() {
         write(root / "half.zip", zip(good).substr(0, 150));
         MHF_CHECK(!import_mods(root / "half.zip", library, Numbering::portable3, "ULJM05800").error.empty());
         MHF_CHECK(read(library / "one/f") == text); // what was there stays
+
+        // The same from a .rar.
+        const auto add = [&](const std::string &archive) {
+            write(root / "pack.rar", archive);
+            return import_mods(root / "pack.rar", library, Numbering::portable3, "ULJM05800");
+        };
+        const Import from_rar = add(rar({{"three/mod.ini", ini}, {"three/f", text}, {"three/empty", ""}}));
+        MHF_CHECK(from_rar.error.empty() && from_rar.added == std::vector<std::string>{"three"});
+        MHF_CHECK(read(library / "three/f") == text && fs::exists(library / "three/empty"));
+        MHF_CHECK(!add(rar({{"four/mod.ini", ini}, {"four/f", text}}, 1)).error.empty());
+        MHF_CHECK(!add(rar({{"four/mod.ini", ini}, {"../../out/f", text}})).error.empty());
+        MHF_CHECK(!add(rar({{"four/mod.ini", ini}, {"four/f", text}}).substr(0, 90)).error.empty());
+        MHF_CHECK(!fs::exists(library / "four") && !fs::exists(root / "out") && !fs::exists(library / "out"));
+        const std::string locked = kRar + rar_block(vint(4) + vint(0) + vint(0) + vint(0) + vint(15) + std::string(16, 's'));
+        MHF_CHECK(add(locked).error.find("password") != std::string::npos);
     }
 
     { // Files named by their number, without a mod.ini.

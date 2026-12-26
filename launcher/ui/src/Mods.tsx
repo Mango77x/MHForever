@@ -36,7 +36,7 @@ function ModRow({ mod, first, last, details, run, say, toggle }: {
   return (
     <div className="mod-row">
       <div className="mod-line">
-        {details?.picture ? <img className="mod-picture" src={details.picture} alt="" /> : <span className="mod-picture" aria-hidden="true" />}
+        {details?.picture ? <img className="mod-picture" src={details.picture} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <span className="mod-picture" aria-hidden="true" />}
         <div className="slabel">
           <b>{mod.name}</b>
           <span>{[mod.kind, mod.author && `by ${mod.author}`].filter(Boolean).join(' · ')}</span>
