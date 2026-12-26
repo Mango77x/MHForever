@@ -416,7 +416,7 @@ implementation possible later without touching the Ge.
 **Vulkan renderer (experimental, opt-in, being built in steps; issue #216, 2026-12-11)**: `--renderer vulkan` (or `MHF_RENDERER=vulkan`)
 picks it (mhfu, mhf1, mhf2, mhp3 and the homebrew runner), `--renderer gl` is the default; Vulkan is experimental and
 OpenGL stays the default until Vulkan matches it (widescreen, frame
-interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measurement). What it does so far:
+interpolation, HD texture packs, projected shadows). What it does so far:
 - *Window*: SDL makes the window with `SDL_WINDOW_VULKAN` and hands over the loader (`SDL_Vulkan_GetVkGetInstanceProcAddr`)
   and the surface (`SDL_Vulkan_CreateSurface`, `SdlHost::vulkan_window`). Every function is loaded through it
   (`frontend/vk_api.hpp`); nothing links against a Vulkan library, so a machine without Vulkan still runs OpenGL. The
@@ -444,9 +444,10 @@ interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measur
   without waiting for the GPU (games read it, as with OpenGL). A change of the internal resolution
   while playing keeps what the targets hold, as with OpenGL; a higher one there is no memory for is not taken, and one
   that does not fit at the start is halved (`psp_vk_scale`). The system dialogs and the in-game menu are drawn over the
-  picture with the same 150 ms fade, without the blur behind the menu. Render targets stay in the `GENERAL` layout with
+  picture with the same 150 ms fade, the menu over the blurred picture (*SMAA and the menu's blur* below). Render targets
+  stay in the `GENERAL` layout with
   full barriers between passes: simple, and cheap on the GPUs measured so far, to be refined where measurements show it.
-  Not yet (where the menu has a row for it, it is shown as unavailable): frame interpolation, SMAA, widescreen, HUD
+  Not yet (where the menu has a row for it, it is shown as unavailable): frame interpolation, widescreen, HUD
   size, texture packs and HD text, projected shadows, the sharpness gauge on the blade, and what is shown over the
   quest HUD (the hunting horn's songs, the game's action prompts). Same gaps as OpenGL besides: stencil, color test,
   logic ops. Debugging: `MHF_VK_DUMP=<dir>` (+ `MHF_VK_DUMP_EVERY=n`) writes the pictures shown as PPM, like
@@ -460,9 +461,23 @@ interpolation, HD texture packs, SMAA, the in-game menu, the frame pacing measur
   time of the display lists (`[perf]`), the swap does not. `MHF_PACING_CAPTURE=<seconds>` starts the same measurement
   that long after the start, with either renderer, and logs the result (`[frontend] frame pacing: ...`).
   `psp_frame_pacing_vk` checks what is counted.
+- *SMAA and the menu's blur* (2026-12-25): as with OpenGL. SMAA 1x (the same `third_party/smaa/SMAA.hlsl` and preset,
+  compiled for Vulkan by `vk_shaders/smaa_*` through `vk_shaders/smaa.glsl`) runs once a flip on the 3D drawn into a
+  screen-sized target, when the 2D over it begins, or when the picture is shown if no 2D follows. The visible 480x272 at
+  the internal resolution is copied out, its edges and blending weights are worked out in two passes of their own, and
+  the third pass draws the blended picture back into the render target (its depth untouched), so the HUD and text drawn
+  after it stay sharp. With the in-game menu open (`OverlayImage::continuous`) the picture shown is cropped to the
+  window's shape, shrunk to 320x180, blurred three times (`vk_shaders/blur.*`, the OpenGL renderer's shader) and
+  darkened, and fills the window, with the menu on top; the last picture shown again keeps the blur made for it. Both are
+  made on first use. Without memory for their images the picture is shown without the effect (logged); SMAA is
+  tried again at the next change of the internal resolution. Their passes bind their own state outside the game's render
+  pass, and the game's next pass records all of its state again. `psp_post_vk` checks that SMAA smooths slanted 3D edges
+  and nothing else (flat areas and the 2D after it stay as they were), that the menu's background fills a 2:1 window,
+  cropped, blurred and darkened, and both without memory.
 - *Shaders*: GLSL in `frontend/vk_shaders/`, compiled to SPIR-V by `frontend/vk_shaders/generate.py` (glslangValidator)
   into `frontend/vk_shaders.inc`, which is checked in, so the build needs no shader compiler. The file records the
-  SHA-256 of every source and the glslang version: `psp_vk_shaders` fails when a source changed without running the
+  SHA-256 of every source (with the files it includes: the SMAA passes take in `vk_shaders/smaa.glsl` and
+  `third_party/smaa/SMAA.hlsl`) and the glslang version: `psp_vk_shaders` fails when a source changed without running the
   script, and with the same glslang version it also compiles them again and compares the SPIR-V word for word.
 - Tests (label `vulkan`; lavapipe in CI, skipped without Vulkan): `psp_vk_present` shows a picture through the swapchain
   of a hidden window and reads it back pixel for pixel, also letterboxed after the window is resized;

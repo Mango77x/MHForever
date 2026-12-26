@@ -259,9 +259,15 @@ if(MHF_BUILD_TESTS)
             target_link_libraries(test_frame_pacing_vk PRIVATE mhf_psp_frontend mhf_core_host)
             mhf_target_warnings(test_frame_pacing_vk)
             add_test(NAME psp_frame_pacing_vk COMMAND test_frame_pacing_vk)
-            set_tests_properties(psp_vk_present psp_frame_pacing_vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vulkan)
+            # SMAA and the in-game menu's blurred background.
+            add_executable(test_post_vk tests/test_post_vk.cpp)
+            target_include_directories(test_post_vk PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
+            target_link_libraries(test_post_vk PRIVATE mhf_psp_frontend mhf_core_host)
+            mhf_target_warnings(test_post_vk)
+            add_test(NAME psp_post_vk COMMAND test_post_vk)
+            set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vulkan)
             if(NOT WIN32)
-                set_tests_properties(psp_vk_present psp_frame_pacing_vk PROPERTIES
+                set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk PROPERTIES
                     ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
             endif()
             # The internal resolution changed while playing, also without memory for it, and a copy past a target's edge.

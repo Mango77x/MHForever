@@ -303,7 +303,7 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   Escape first (it cancels the dialog).
 - The GL backend, while the menu is up, draws the game's pictures as they come, and the last one again whenever the
   display refreshes with nothing new: it shrinks each picture to a small target, blurs it (three Gaussian passes, wider each time), and draws it over the whole window darkened, with the
-  menu image (letterboxed to 16:9) on top. Changes from the menu reach the drawing thread through `LiveSettings`: the
+  menu image (letterboxed to 16:9) on top. The Vulkan renderer does the same (`05-runtime-hle.md` §6). Changes from the menu reach the drawing thread through `LiveSettings`: the
   **internal resolution** redraws every render target at the new size when the next picture starts (what was on them is
   scaled, not lost) and the **frame rate** changes the number of in-between pictures from the next flip.
 - `core/link` (a local link between the game and the launcher: loopback, per-launch token, lines of text) is built
