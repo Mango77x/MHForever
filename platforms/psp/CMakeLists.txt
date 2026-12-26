@@ -2,6 +2,7 @@
 # The runtime arrives in phase 1 (docs/10-roadmap.md).
 
 add_library(mhf_psp_tools STATIC
+    tools/code_mod.cpp
     tools/data_bin.cpp
     tools/iso9660.cpp
     tools/modded_archive.cpp
@@ -141,6 +142,13 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_overlays PRIVATE mhf_psp_runtime)
     mhf_target_warnings(test_overlays)
     add_test(NAME psp_overlays COMMAND test_overlays)
+
+    # Mods that change the game's code: their format, and the functions they change going to the interpreter.
+    add_executable(test_code_mods tests/test_code_mods.cpp)
+    target_include_directories(test_code_mods PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
+    target_link_libraries(test_code_mods PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_code_mods)
+    add_test(NAME psp_code_mods COMMAND test_code_mods)
 
     # A non-local return into a long recompiled function.
     add_executable(test_resume tests/test_resume.cpp)

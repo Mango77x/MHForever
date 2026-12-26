@@ -1,6 +1,7 @@
 #include "mods.hpp"
 
 #include "archive.hpp"
+#include "code_mod.hpp"
 #include "utf8_path.hpp"
 
 #include <algorithm>
@@ -190,6 +191,13 @@ std::optional<std::uint32_t> loose_file(const fs::path &file, Numbering numberin
     return number(stem, hexadecimal ? 16 : 10);
 }
 
+// Changes to one of the game's code files, named by its number and a P ("144CP"): only Portable 3rd's have them.
+std::optional<std::uint32_t> loose_code(const fs::path &file, Numbering numbering) {
+    const std::string stem = path_to_utf8(file.stem());
+    if (numbering != Numbering::portable3 || file.has_extension() || stem.size() != 5 || (stem[4] != 'P' && stem[4] != 'p')) return std::nullopt;
+    return number(std::string_view(stem).substr(0, 4), 16);
+}
+
 // A folder's name for the library: letters, digits and a few signs every file system takes.
 std::string folder_name(std::string_view name) {
     std::string out;
@@ -240,6 +248,16 @@ std::vector<Choice> choices(Numbering numbering, std::string_view equipment) {
     }
     return out;
 }
+
+namespace {
+constexpr const char *kOtherCode = "Its code is for another release of the game.";
+
+bool is_code(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return mhf::mhfu::read_code_mod(bytes).has_value();
+}
+} // namespace
 
 Mod read_mod(const fs::path &folder, Numbering numbering) {
     Mod mod;
@@ -297,29 +315,51 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
             return mod;
         }
     }
-    bool code = type == "Code" || type == "Patch";
+    // Code is written for one release: Portable 3rd's two, which say which, and the Japanese Portable 2nd G.
+    const bool takes_code = hd || numbering == Numbering::portable3 || numbering == Numbering::unite_japan;
+    bool code = false;
     for (const std::string &section : sections) {
         const std::string part = ini.get(section, "Type");
-        if (part == "Code" || part == "Patch") code = true;
-        if (part != "File") continue;
+        if (part == "Code" || part == "Patch") {
+            code = true;
+            if (!takes_code) continue;
+            if (const auto priority = number(ini.get(section, "Priority"), 10)) mod.priority = static_cast<int>(std::min(*priority, 5u));
+        } else if (part != "File") {
+            continue;
+        }
         const std::vector<std::string> names = files_of(section);
         const std::string own = hd ? ini.get(section, "TargetHD") : std::string();
         const std::vector<std::string> targets = split(own.empty() ? ini.get(section, "Target") : own, ';');
         for (std::size_t i = 0; i < names.size(); ++i) {
             const fs::path file = file_in(folder, names[i]);
+            if (part != "File" && !file.empty() && !is_code(file)) {
+                mod.problem = "Its code cannot be read: " + names[i];
+                continue;
+            }
+            if (part == "Code") {
+                if (file.empty()) mod.problem = "One of its files is missing: " + names[i];
+                else mod.code.push_back(file);
+                continue;
+            }
             const auto target = i < targets.size() ? file_number(targets[i], numbering) : std::nullopt;
             if (file.empty()) mod.problem = "One of its files is missing: " + names[i];
             else if (!target) mod.problem = "It changes files this release of the game does not have.";
+            else if (part == "Patch") mod.code_of_file.emplace_back(*target, file);
             else mod.files[*target] = file;
         }
     }
-    if (mod.files.empty() && mod.problem.empty()) {
+    const bool changes_code = !mod.code.empty() || !mod.code_of_file.empty();
+    if (mod.files.empty() && !changes_code && mod.problem.empty()) {
         // Only what it needs is said: the mods its author packed together are in the list by themselves.
-        mod.problem = code              ? "It changes the game's code, which is not supported yet."
+        mod.problem = code              ? kOtherCode
                       : type == "Pack" ? "A list of other mods: turn on the ones you want."
                                         : "Nothing in it can be used.";
-    } else if (code) {
-        mod.note = "Only its files are used: it also changes the game's code, which is not supported yet.";
+    } else if (code && !takes_code) {
+        mod.note = "Only its files are used. Its code is for another release of the game.";
+    } else if (const std::vector<std::string> needs = split(ini.get(kInfo, "Depends"), ';'); type != "Pack" && !needs.empty()) {
+        for (const std::string &other : needs) mod.note += (mod.note.empty() ? "It needs another mod: " : ", ") + other;
+    } else if (!file_in(folder, "settings.lua").empty() || !file_in(folder, "setting.lua").empty()) {
+        mod.note = "Its own settings cannot be changed here.";
     }
     mod.kind = code && mod.files.empty() ? "Code" : type == "Pack" ? "Pack" : "Files";
     return mod;
@@ -356,7 +396,10 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
 
     // The mods in it: folders with a mod.ini, and folders of files named by their number.
     std::vector<fs::path> found;
-    std::map<fs::path, std::map<std::uint32_t, fs::path>> loose;
+    struct Loose {
+        std::map<std::uint32_t, fs::path> files, code;
+    };
+    std::map<fs::path, Loose> loose;
     bool textures = false, plugin = false; // what is no mod for us, to say so
     if (result.error.empty()) {
         std::size_t seen = 0;
@@ -371,7 +414,8 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
             if (name == "textures.ini" || it->path().parent_path().parent_path().filename() == "TEXTURES") textures = true;
             if (name.ends_with(".prx")) plugin = true;
             if (name == "mod.ini") found.push_back(it->path().parent_path());
-            else if (const auto id = loose_file(it->path(), numbering)) loose[it->path().parent_path()][*id] = it->path();
+            else if (const auto id = loose_file(it->path(), numbering)) loose[it->path().parent_path()].files[*id] = it->path();
+            else if (const auto of = loose_code(it->path(), numbering)) loose[it->path().parent_path()].code[*of] = it->path();
         }
     }
     const auto put = [&](const std::string &id, const auto &fill) {
@@ -415,24 +459,34 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
             std::erase_if(loose, [&](const auto &l) { return !release(l.first).empty() && release(l.first) != disc_id.substr(0, 9); });
             if (had && loose.empty()) result.error = "It is made for another release of the game.";
         }
-        for (const auto &[folder, files] : loose) {
+        for (const auto &[folder, found_there] : loose) {
             if (!result.error.empty()) break;
             const std::string inner = path_to_utf8(folder.filename());
             const std::string name = loose.size() == 1 || folder == source ? called : inner;
             put(unused(name), [&](const fs::path &to) {
-                std::string names, targets;
-                for (const auto &[id, file] : files) {
-                    const std::string original = path_to_utf8(file.filename());
-                    names += (names.empty() ? "" : ";") + original;
-                    targets += (targets.empty() ? "" : ";") + path_to_utf8(file.stem());
-                    if (!ec) fs::copy_file(file, to / file.filename(), ec);
+                const auto section = [&](const char *type, const std::map<std::uint32_t, fs::path> &files) {
+                    std::string names, targets;
+                    for (const auto &[id, file] : files) {
+                        names += (names.empty() ? "" : ";") + path_to_utf8(file.filename());
+                        targets += (targets.empty() ? "" : ";") + path_to_utf8(file.stem()).substr(0, std::string_view(type) == "Patch" ? 4 : std::string::npos);
+                        if (!ec) fs::copy_file(file, to / file.filename(), ec);
+                    }
+                    return "[" + std::string(type) + "]\nType=\"" + type + "\"\nFiles=\"" + names + "\"\nTarget=\"" + targets + "\"\n";
+                };
+                std::string list, sections;
+                if (!found_there.files.empty()) {
+                    list = "File";
+                    sections = section("File", found_there.files);
+                }
+                if (!found_there.code.empty()) {
+                    list += list.empty() ? "Patch" : ";Patch";
+                    sections += section("Patch", found_there.code);
                 }
                 if (const fs::path picture = file_in(folder, "preview.png"); !ec && !picture.empty()) {
                     fs::copy_file(picture, to / "preview.png", ec);
                 }
                 std::ofstream ini(to / "mod.ini", std::ios::binary);
-                ini << "[MOD INFO]\nName=\"" << name << "\"\nType=\"File\"\nVersion=\"BOTH\"\nFiles=\"" << names
-                    << "\"\nTarget=\"" << targets << "\"\n";
+                ini << "[MOD INFO]\nName=\"" << name << "\"\nType=\"PseudoPack\"\nVersion=\"BOTH\"\nSubModList=\"" << list << "\"\n" << sections;
             });
         }
     }

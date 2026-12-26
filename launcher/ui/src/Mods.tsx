@@ -113,7 +113,7 @@ export function ModsSection({ state, onState, say, toggle }: {
       <div className="srow">
         <div className="slabel">
           <b>Add mods</b>
-          <span className="prose">Weapons, armor and other files made by players. Your copy of the game is never changed.</span>
+          <span className="prose">Weapons, armor and other changes made by players. Your copy of the game is never changed.</span>
           {state.games.find((g) => g.discId === disc)?.achievements && <span className="prose">Achievements are paused while mods are on.</span>}
         </div>
         <div className="row-actions">

@@ -154,7 +154,8 @@ std::uint32_t pad_buttons(Runtime &rt) {
 std::uint8_t stick_byte(float v) { return static_cast<std::uint8_t>(std::clamp(std::lround(128.0f + v * 127.5f), 0l, 255l)); }
 
 // SceCtrlData: u32 timestamp, u32 buttons, u8 lx, u8 ly, u8 reserved[6]. A PSP remaster on the PS3 finds the second
-// stick in the first two reserved bytes (x, y).
+// stick in the first two reserved bytes (x, y), and mods written for one look there too (a free camera): centred is 128,
+// so the zeros of a PSP would push it all the time.
 void write_samples(Runtime &rt, std::uint32_t address, int count, bool negative) {
     const auto &c = video(rt).controller;
     const std::uint32_t held = pad_buttons(rt);
@@ -167,7 +168,7 @@ void write_samples(Runtime &rt, std::uint32_t address, int count, bool negative)
         mem.store8(at + 8, c.lx);
         mem.store8(at + 9, c.ly);
         for (std::uint32_t r = 10; r < 16; ++r) mem.store8(at + r, 0);
-        if (rt.options().second_stick) {
+        if (rt.options().second_stick || rt.code_mods() != nullptr) {
             mem.store8(at + 10, stick_byte(c.right_stick_x));
             mem.store8(at + 11, stick_byte(c.right_stick_y));
         }

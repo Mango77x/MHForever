@@ -173,6 +173,10 @@ Original design notes:
   the word it was compiled from, on entry and after its hooks; when one changed it hands the call to the fallback
   interpreter (`abi::interpret`, logged once per function), which runs the rewritten instructions. Untouched functions
   stay native, so the cost is a few loads per call in the listed functions only (no frame rate difference measured).
+- **Functions changed by mods** (2026-12-26, [23-mods.md](23-mods.md) §4): every function starts with
+  `if (abi::code_mods) if (abi::run_changed(rt, ctx, <entry>)) return;`, after its hook and before its guards. The pointer is
+  null unless the player uses a code mod. A function that takes in blocks outside its own range (shared tails) is listed
+  with those runs in `Program::reach`, so a change there also reaches it.
 - **Call patch** (2026-11-08): `name = "<module> <address> call"` runs native code in the middle of a guest function,
   where an entry hook cannot reach: the generated code calls the hook the game program registered under the patch's
   name (`Runtime::register_hook`), then runs the instruction as it is. The registers are the guest's, in `Context`, so

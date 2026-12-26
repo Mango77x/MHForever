@@ -161,16 +161,37 @@ int main() {
         MHF_CHECK(read_mod(root / "d", Numbering::unite_west).files.contains(120));
     }
 
-    { // Code is not supported: said, and the files that come with it still work.
-        write(root / "e/mod.ini", "[MOD INFO]\nName=T\nType=Code\nFiles=x\n");
-        write(root / "e/x", "x");
+    { // Changes to the code: for the release they were written for, and the files that come with them for any.
+        const std::string code_file("0.01" "\0\0\0\0" "\0\x40\x80\x08" "\4\0\0\0" "\0\0\0\0" "\xFF\xFF\xFF\xFF", 24);
+        write(root / "e/mod.ini", "[MOD INFO]\nName=T\nType=Code\nFiles=x\nFilesHD=hd\nVersion=BOTH\nPriority=1\nDepends=one;two\n");
+        write(root / "e/x", code_file);
+        write(root / "e/hd", code_file);
         const Mod code = read_mod(root / "e", Numbering::portable3);
-        MHF_CHECK(!code.problem.empty() && code.kind == "Code" && code.files.empty());
+        MHF_CHECK(code.problem.empty() && code.kind == "Code" && code.files.empty() && code.code.size() == 1 && code.priority == 1);
+        MHF_CHECK(code.note == "It needs another mod: one, two");
+        MHF_CHECK(read_mod(root / "e", Numbering::portable3_hd).code == std::vector{root / "e/hd"});
+        MHF_CHECK(!read_mod(root / "e", Numbering::unite_west).problem.empty() && !read_mod(root / "e", Numbering::plain).problem.empty());
+        write(root / "e/x", "not code");
+        MHF_CHECK(!read_mod(root / "e", Numbering::portable3).problem.empty());
+        write(root / "h/mod.ini", "[MOD INFO]\nName=T\nType=Patch\nFiles=x\nTarget=0064\n");
+        write(root / "h/x", code_file);
+        const Mod patch = read_mod(root / "h", Numbering::portable3);
+        MHF_CHECK(patch.problem.empty() && patch.code_of_file.size() == 1 && patch.code_of_file[0].first == 0x64);
         write(root / "f/mod.ini", "[MOD INFO]\nName=T\nType=PseudoPack\nSubModList=one;two\n[one]\nType=Patch\nFiles=x\nTarget=0001\n"
                                   "[two]\nType=File\nFiles=x\nTarget=0002\n");
-        write(root / "f/x", "x");
+        write(root / "f/x", code_file);
         const Mod both = read_mod(root / "f", Numbering::portable3);
-        MHF_CHECK(both.problem.empty() && !both.note.empty() && both.files.size() == 1 && both.files.contains(2));
+        MHF_CHECK(both.problem.empty() && both.note.empty() && both.files.size() == 1 && both.files.contains(2) && both.code_of_file.size() == 1);
+        const Mod only_files = read_mod(root / "f", Numbering::unite_west);
+        MHF_CHECK(only_files.problem.empty() && !only_files.note.empty() && only_files.files.size() == 1 && only_files.code_of_file.empty());
+
+        // Files named by their number, some of them changes to code: "144CP" goes over file 144C.
+        write(root / "monster/144CP", code_file);
+        write(root / "monster/14F3", "x");
+        const Import monster = import_mods(root / "monster", root / "library_code", Numbering::portable3, "ULJM05800");
+        MHF_CHECK(monster.added == std::vector<std::string>{"monster"});
+        const Mod named = read_mod(root / "library_code/monster", Numbering::portable3);
+        MHF_CHECK(named.problem.empty() && named.files.contains(0x14F3) && named.code_of_file.size() == 1 && named.code_of_file[0].first == 0x144C);
     }
 
     { // A mod cannot reach outside its folder.

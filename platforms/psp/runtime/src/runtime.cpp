@@ -1,6 +1,7 @@
 #include "mhf/psp/runtime.hpp"
 
 #include "hle.hpp"
+#include "code_mods.hpp"
 #include "interpreter.hpp"
 #include "kernel.hpp"
 
@@ -89,6 +90,7 @@ Runtime::~Runtime() {
     hle::io_release(*this);
     hle::mpeg_release(*this);
     hle::net_release(*this);
+    if (code_mods_) abi::code_mods = false;
     if (g_active == this) {
         g_active = nullptr;
     }
@@ -116,7 +118,7 @@ void Runtime::add_overlay(const Program &overlay) {
     lowest_overlay_ = std::min(lowest_overlay_, overlay.code_start);
 }
 
-bool Runtime::activate_overlay(std::int32_t overlay_id) {
+bool Runtime::activate_overlay(std::int32_t overlay_id, Context *ctx) {
     const auto it = overlays_.find(overlay_id);
     if (it == overlays_.end()) {
         return false;
@@ -129,7 +131,13 @@ bool Runtime::activate_overlay(std::int32_t overlay_id) {
     });
     active_overlays_.push_back(overlay);
     ++overlay_activations_;
+    if (code_mods_) code_mods_->overlay_loaded(*overlay, ctx);
     return true;
+}
+
+const Program *Runtime::program_at(std::uint32_t address) const noexcept {
+    const Program *program = address < lowest_overlay_ ? main_program_ : active_overlay_at(address);
+    return program != nullptr && address >= program->code_start && address < program->code_end ? program : nullptr;
 }
 
 const Program *Runtime::active_overlay_at(std::uint32_t address) const noexcept {
@@ -205,6 +213,10 @@ int Runtime::run(const Program &program, std::string_view boot_path) {
     kernel_->set_module_gp(program.gp);
     if (const auto slash = boot_path.rfind('/'); slash != std::string_view::npos) {
         hle::set_working_directory(*this, std::string(boot_path.substr(0, slash)));
+    }
+    if (!options_.mods.empty()) {
+        code_mods_ = hle::load_code_mods(*this);
+        abi::code_mods = code_mods_ != nullptr;
     }
     // Boot arguments: the path of the executable, as the PSP loader passes it.
     const std::string path{boot_path};
@@ -312,7 +324,8 @@ void Runtime::call(Context &ctx, std::uint32_t address) {
     }
     if (f == nullptr) {
         const std::uint32_t a = address & 0x3FFFFFFFu;
-        if (a < 0x08800000u || !memory_.contains(a, 4) || (a & 3u) != 0) {
+        // A mod's own code is in the kernel's part, below the game's.
+        if ((a < 0x08800000u && !code_mods_) || !memory_.contains(a, 4) || (a & 3u) != 0) {
             fatal("call to invalid address " + psprecomp::hex32(address) + " (called from $ra=" +
                   psprecomp::hex32(ctx.gpr[31]) + ")");
         }
@@ -421,6 +434,12 @@ void interpret(Runtime &rt, Context &ctx, std::uint32_t entry) {
         }
     }
     interpret_call(rt, ctx, entry);
+}
+bool code_mods = false;
+bool run_changed(Runtime &rt, Context &ctx, std::uint32_t entry) {
+    if (!rt.code_mods()->changed(entry)) return false;
+    interpret_call(rt, ctx, entry);
+    return true;
 }
 void call_import(Runtime &rt, Context &ctx, ImportEntry &import) { mhf::psp::call_import(rt, ctx, import); }
 

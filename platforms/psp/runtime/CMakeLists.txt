@@ -4,6 +4,7 @@ add_library(mhf_psp_runtime STATIC
     src/adhoc_link_aemu.cpp
     src/adhoc_sockets.cpp
     src/adhocctl.cpp
+    src/code_mods.cpp
     src/fiber.cpp
     src/frame_dump.cpp
     src/hle_display.cpp

@@ -81,7 +81,9 @@ struct RuntimeOptions {
     // When set, "disc0:"/"umd0:" are served read-only from this ISO image instead of disc_root.
     std::filesystem::path disc_image;
     // Mods: a text file with a line "<number of the file in the game's DATA.BIN>=<path of the player's file>" for each
-    // file the game reads from somewhere else (platforms/psp/tools/modded_archive.hpp). Empty: the game as it is.
+    // file the game reads from somewhere else (platforms/psp/tools/modded_archive.hpp), "code=<path>" for each file of
+    // changes to the executable and "patch <number>=<path>" for changes to an overlay (tools/code_mod.hpp). Empty: the
+    // game as it is.
     std::filesystem::path mods;
     // The prepared executable: it holds the table DATA.BIN is scrambled with.
     std::filesystem::path executable;
@@ -138,8 +140,13 @@ public:
     void add_program(const Program &program);
     // Overlays: registered up front, made active when the game loads them.
     void add_overlay(const Program &overlay);
-    bool activate_overlay(std::int32_t overlay_id);
+    // `ctx`: the guest thread that loaded it, for the code a mod runs then.
+    bool activate_overlay(std::int32_t overlay_id, Context *ctx = nullptr);
     [[nodiscard]] const Program *active_overlay_at(std::uint32_t address) const noexcept;
+    // The program whose code is at `address`: the executable, or the overlay loaded there. Null anywhere else.
+    [[nodiscard]] const Program *program_at(std::uint32_t address) const noexcept;
+    // Mods that change the game's code (src/code_mods.hpp): null without any.
+    [[nodiscard]] CodeMods *code_mods() const noexcept { return code_mods_.get(); }
     // Whether an overlay whose name ends like this is in memory ("_ovl_game_task").
     [[nodiscard]] bool overlay_active(std::string_view name_end) const noexcept;
 
@@ -266,6 +273,7 @@ private:
     RuntimeOptions options_;
     psprecomp::GuestMemory memory_;
     std::unique_ptr<Kernel> kernel_;
+    std::unique_ptr<CodeMods> code_mods_;
     std::thread ticker_;                 // raises abi::interrupt_pending every few milliseconds
     std::atomic<bool> ticker_stop_{false};
     std::atomic<std::uint64_t> frames_{0};

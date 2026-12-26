@@ -348,7 +348,7 @@ private:
     };
     std::vector<ModUse> mods_in_order(const CatalogEntry &entry);
     Json mods_state(const CatalogEntry &entry);
-    // The list of replaced files for the game program; empty when no mod is on.
+    // The list of replaced files and changes to the code for the game program; empty when no mod is on.
     std::filesystem::path write_mod_list(const CatalogEntry &entry);
     // `updated`: the code of the game with its update (3DS).
     std::filesystem::path find_executable(const CatalogEntry &entry, bool updated = false);
