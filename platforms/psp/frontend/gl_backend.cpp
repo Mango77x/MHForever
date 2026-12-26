@@ -1763,6 +1763,7 @@ private:
     int handed_flips_{};
     double late_us_{}; // between a flip and its first picture, for the log
     std::chrono::steady_clock::time_point window_until_{}; // when its last picture is due
+    std::chrono::steady_clock::time_point window_start_{}; // when the pictures of the last flip handed over began (hand_flip)
     bool start_window();
     void stop_window();
     void hand_flip();
@@ -7676,7 +7677,14 @@ void GlBackend::hand_flip() {
     ask.format = flip_.format;
     ask.before_texture = slots_[flip_.before_slot].texture;
     ask.final_texture = flip_.final_texture;
-    ask.start = pacing_.start;
+    // A flip comes when the game's lists are done, a little sooner or later each time. Its pictures go out at an even pace all the
+    // same: one interval after the last flip's, kept a short while behind the flips, which is what the first one takes to be ready.
+    const auto behind = std::min<std::chrono::steady_clock::duration>(std::chrono::milliseconds(3), pacing_.step * 11 / 20);
+    const auto usual = pacing_.start + behind;
+    window_start_ += pacing_.interval;
+    window_start_ += (usual - window_start_) / 16;
+    window_start_ = std::clamp(window_start_, usual - behind * 2 / 3, usual + behind * 2 / 3);
+    ask.start = window_start_;
     ask.interval = pacing_.interval;
     ask.step = pacing_.step;
     ask.uv_max[0] = flip_.uv_max[0];
@@ -7709,7 +7717,7 @@ void GlBackend::hand_flip() {
     last_texture_ = flip_.final_texture;
     last_uv_[0] = flip_.uv_max[0];
     last_uv_[1] = flip_.uv_max[1];
-    window_until_ = pacing_.start + pacing_.interval;
+    window_until_ = window_start_ + pacing_.interval;
 }
 
 // With what the one this works for had counted when it asked.
