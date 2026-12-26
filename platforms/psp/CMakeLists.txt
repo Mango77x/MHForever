@@ -2,7 +2,9 @@
 # The runtime arrives in phase 1 (docs/10-roadmap.md).
 
 add_library(mhf_psp_tools STATIC
+    tools/data_bin.cpp
     tools/iso9660.cpp
+    tools/modded_archive.cpp
     tools/param_sfo.cpp
 )
 target_include_directories(mhf_psp_tools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools)
@@ -113,6 +115,12 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_iso9660 PRIVATE mhf_psp_tools)
     mhf_target_warnings(test_iso9660)
     add_test(NAME psp_iso9660 COMMAND test_iso9660)
+
+    add_executable(test_modded_archive tests/test_modded_archive.cpp)
+    target_include_directories(test_modded_archive PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_modded_archive PRIVATE mhf_psp_tools)
+    mhf_target_warnings(test_modded_archive)
+    add_test(NAME psp_modded_archive COMMAND test_modded_archive)
 
     add_executable(test_hle_io tests/test_hle_io.cpp)
     target_include_directories(test_hle_io PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)

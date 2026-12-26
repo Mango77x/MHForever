@@ -28,6 +28,9 @@ public:
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }
 
+    // The image's size in bytes.
+    [[nodiscard]] std::uint64_t size() const noexcept { return image_size_; }
+
     // Case-insensitive lookup of a file by absolute path.
     [[nodiscard]] std::optional<Entry> find(std::string_view path) const;
 

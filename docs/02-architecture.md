@@ -76,7 +76,7 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 │  ├─ game.toml              module metadata
 │  ├─ regions/ULES01213/     region.toml, symbols.toml, overlays.toml (ULUS10391, ULJM05500, ULJM05500-FUC: the same)
 │  ├─ host/                  game-specific host (command line, overlay hook, integration)
-│  ├─ tools/                 DATA.BIN reader, overlay extractor, prepare.py
+│  ├─ tools/                 overlay extractor, prepare.py (the DATA.BIN reader is in platforms/psp/tools)
 │  └─ tests/
 ├─ games/mhf1/               the same shape for Freedom (regions ULES00318, ULUS10084, ULJM05066 and the -FDX copies)
 ├─ games/mhf2/               the same shape for Freedom 2 (regions ULES00851, ULUS10266)

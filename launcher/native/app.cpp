@@ -530,6 +530,108 @@ void on_texture_pack(const char *id, const Json &args) {
 }
 
 
+#if defined(__ANDROID__)
+// Copies a folder the player chose (platform::AndroidHooks::pick_tree) into `parent`, where it can be read: `to` is the
+// copy. An error, or empty.
+std::string copy_tree(const std::string &tree, const fs::path &parent, fs::path &to) {
+    const auto documents = platform::android_hooks().list_tree(tree);
+    if (!documents) return "The folder cannot be read.";
+    if (documents->size() > 2000) return "That folder holds too many files. Choose the mod's own folder.";
+    // Its name, which the mod keeps: a document's id is where it is ("primary:Download/A mod/mod.ini"). Where it is not,
+    // the same name for the same folder.
+    std::string name = "mod_" + std::to_string(std::hash<std::string>{}(tree));
+    if (!documents->empty()) {
+        const auto &d = documents->front();
+        if (d.id.ends_with("/" + d.path)) {
+            const std::string folder = d.id.substr(0, d.id.size() - d.path.size() - 1);
+            if (const std::string last = folder.substr(folder.find_last_of("/:") + 1); !last.empty() && last != "." && last != "..") name = last;
+        }
+    }
+    to = parent / platform::from_utf8(name);
+    std::error_code ec;
+    for (const auto &d : *documents) {
+        const fs::path file = to / platform::from_utf8(d.path);
+        fs::create_directories(file.parent_path(), ec);
+        if (std::string why = platform::android_hooks().copy_document(tree, d.id, file); !why.empty()) return why;
+    }
+    return {};
+}
+#endif
+
+// The chosen copy's mods (Game settings > Mods): see mhf_mods in bridge.ts.
+void on_mods(const char *id, const Json &args) {
+    const auto &a = args.as_array();
+    const auto text = [&](std::size_t i) { return i < a.size() ? a[i].as_string() : std::string(); };
+    const std::string action = text(0), mod = text(1);
+    const std::string disc = g_app.launcher->disc_id_for("");
+    Json r(Json::Object{});
+    if (action == "details") {
+        r["details"] = g_app.launcher->mod_details(disc, mod);
+        reply(id, r);
+        return;
+    }
+    if ((action == "file" || action == "folder") && g_app.busy) {
+        r["error"] = "Close the game first.";
+    } else if (action == "file" || action == "folder") {
+        std::string tree;
+        std::optional<fs::path> from;
+        if (action == "file") {
+            from = platform::open_file(native_window(), "Choose a mod", "Mods", {"*.zip", "*.rar", "*.7z"});
+        } else {
+#if defined(__ANDROID__)
+            if (const auto picked = platform::android_hooks().pick_tree("Choose the mod's folder")) {
+                tree = *picked;
+                from = fs::path();
+            }
+#else
+            from = platform::open_folder(native_window(), "Choose the mod's folder");
+#endif
+        }
+        if (from) {
+            // A few hundred megabytes at most, with the window alive meanwhile.
+            g_app.busy = true;
+            g_app.run_in_background([call = std::string(id), disc, tree, from = *from] {
+                Json done(Json::Object{});
+                std::string error;
+                fs::path source = from;
+#if defined(__ANDROID__)
+                std::error_code ec;
+                if (!tree.empty()) {
+                    const fs::path parent = g_app.launcher->data_dir() / "incoming" / "mod";
+                    fs::remove_all(parent, ec);
+                    source = parent / "mod";
+                    error = copy_tree(tree, parent, source);
+                }
+#endif
+                if (error.empty()) {
+                    const auto imported = g_app.launcher->import_mods(disc, source);
+                    error = imported.error;
+                    if (!imported.added.empty()) done["added"] = static_cast<int>(imported.added.size());
+                }
+#if defined(__ANDROID__)
+                fs::remove_all(source.parent_path(), ec); // the app's copy of what was chosen
+#endif
+                if (!error.empty()) done["error"] = error;
+                g_app.busy = false;
+                if (g_app.shutting_down.load()) return;
+                done["state"] = g_app.launcher->state();
+                reply(call.c_str(), done);
+            });
+            return;
+        }
+    } else if (action == "on" || action == "off") {
+        g_app.launcher->set_mod(disc, mod, action == "on");
+    } else if (action == "choose") {
+        g_app.launcher->set_mod(disc, mod, true, text(2));
+    } else if (action == "up" || action == "down") {
+        g_app.launcher->move_mod(disc, mod, action == "up" ? -1 : 1);
+    } else if (action == "remove") {
+        g_app.launcher->remove_mod(disc, mod);
+    }
+    r["state"] = g_app.launcher->state();
+    reply(id, r);
+}
+
 void on_pick_executable(const char *id, const Json &) {
     if (const auto file = platform::open_file(native_window(), "Locate the decrypted executable or the recompiled code (developer build)",
                                               "Executables and libraries", {"*.BIN", "*.bin", "*.elf", "*.prx", "*.dll", "*.so"})) {
@@ -906,6 +1008,7 @@ const std::vector<Binding> &bindings() {
         {"mhf_pickExecutable", on_pick_executable},
         {"mhf_savesFolder", on_saves_folder},
         {"mhf_texturePack", on_texture_pack},
+        {"mhf_mods", on_mods},
         {"mhf_updateInfo", on_update_info},
         {"mhf_installUpdate", on_install_update},
         {"mhf_scanSaves", on_scan_saves},

@@ -13,6 +13,7 @@ Read `docs/02-architecture.md` §9 before adding anything.
 | sse2neon | `third_party/sse2neon/` | MIT | v1.9.1 (`92f6de1`), unmodified | https://github.com/DLTcollab/sse2neon. The PlayStation 2 runtime and the code of its games on ARM (Android): the four-float operations written for x86-64 |
 | stb_truetype | `third_party/stb/` | MIT or public domain | v1.26 | https://github.com/nothings/stb |
 | stb_image, stb_image_write | `third_party/stb/` | MIT or public domain | v2.30 and v1.16 (`003501f`), unmodified | https://github.com/nothings/stb. Texture packs: PNG images (PNG only) and texture dumps |
+| dmc_unrar | `third_party/dmc_unrar/` | GPL-2.0-or-later | 1.8.0 (`ab8bbdd`), `dmc_unrar.c` unmodified | https://github.com/DrMcCoy/dmc_unrar, by Sven Hesse (DrMcCoy). The launcher reads the `.rar` archives mods come in |
 | Basis Universal transcoder, with the zstd it uses | `third_party/basisu/` | Apache-2.0 (Basis Universal), BSD-3-Clause (zstd, of its BSD/GPL-2.0 choice) | `073eb6a`, `transcoder/` and the zstd files it includes, unmodified | https://github.com/BinomialLLC/basis_universal. Texture packs: the KTX2 images (UASTC, ETC1S, zstd) of PPSSPP-format packs. Brought in by ibonplix |
 | rcheevos | `third_party/rcheevos/` | MIT | v12.5.0 (`1433173`); RAIntegration and the libretro helpers left out, one fix in `src/rc_client.c` (`rc_client_raise_mastery_event`, marked "MHForever") | https://github.com/RetroAchievements/rcheevos. RetroAchievements in casual mode (`docs/21-retroachievements.md`): the achievement sets checked against the game's memory, the disc hash (its MD5), the server requests |
 | xxHash | `third_party/xxhash/` | BSD-2-Clause | v0.8.3, `xxhash.h` unmodified | https://github.com/Cyan4973/xxHash. Texture packs: xxh32 and xxh64 keys and the palette hash |
@@ -76,3 +77,9 @@ Timing and hit placement follow [MHGU Damage Numbers](https://github.com/Purplef
 (Copyright 2026 PurplefinNeptuna, GPL-3.0-or-later). Classic's size progression is adapted from
 [Portable 3rd Damage Numbers](https://github.com/Kurogami2134/mhp3rd_dmg_numbers) by Kurogami2134
 (`src/prints.asm`, GPLv3). Neither project is a runtime dependency.
+
+## Mods
+
+The names and file numbers in `assets/mods/equipment.txt` come from the lists of
+[P3rd ML Mod Manager](https://github.com/Kurogami2134/p3rdml_modman) by Kurogami2134 (GPL-3.0), whose `mod.ini` format the
+launcher reads. The project is not a runtime dependency.

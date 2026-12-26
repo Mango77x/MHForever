@@ -5,6 +5,7 @@ import { CopyIcon } from './icons';
 import { FdxOptions } from './FdxOptions';
 import { FucOptions } from './FucOptions';
 import { OnlineSettings } from './OnlineSettings';
+import { ModsSection } from './Mods';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
@@ -1145,6 +1146,9 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             say(r.error ?? 'Update removed');
           })}>Remove update</button>}
         </div>
+      </Section>}
+      {state.mods?.supported && <Section id="game.mods" title="Mods" summary={state.mods.on ? `${state.mods.on} on` : 'None'} delay={0.07}>
+        <ModsSection state={state} onState={onState} say={say} toggle={(p) => <Toggle {...p} />} />
       </Section>}
       {is3ds && game && <Section id="game.textures" title="Texture pack" summary={isPsp ? (s.texturePack && s.texturePackEnabled ? 'On' : 'None') : undefined} delay={0.07}>
         <div className="srow">

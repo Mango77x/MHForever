@@ -67,6 +67,7 @@ endif()
 
 add_subdirectory(third_party/psprecomp)
 add_subdirectory(third_party/stb)
+add_subdirectory(third_party/dmc_unrar)
 add_subdirectory(third_party/basisu)
 add_subdirectory(third_party/xxhash)
 add_subdirectory(third_party/cityhash)

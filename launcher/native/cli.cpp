@@ -59,6 +59,7 @@ void usage() {
                  "        Dos: pspControls true or false, volume 0-100 (4 Ultimate's too)\n"
                  "        renderScale 1-8, or 0 to match the display (4 Ultimate; scale is its window's size)\n"
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"
+                 "  --mods [add <file or folder> | on|off|up|down|remove <mod> | replace <mod> <name>] [--disc <id>]\n"
                  "  --texture-pack <folder> | on | off [--disc <id>]\n"
                  "                                                a copy's texture pack (PPSSPP format), used where it is\n"
                  "  --fetch-artwork [<disc id>] [--force]         download covers and banners from SteamGridDB\n"
@@ -387,6 +388,65 @@ int texture_pack(const std::vector<std::string> &args) {
     return 0;
 }
 
+// `--mods [add <file or folder> | on <mod> | off <mod> | remove <mod> | up <mod> | down <mod> | replace <mod> <name>]
+// [--disc <disc id>]`: the copy's mods, as Game settings > Mods; on its own it lists them. `replace` says what an
+// equipment mod replaces, by the name the launcher shows.
+int mods(const std::vector<std::string> &args) {
+    std::string disc_id;
+    std::vector<std::string> words;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--mods") continue;
+        if (args[i] == "--disc" && i + 1 < args.size()) disc_id = args[++i];
+        else words.push_back(args[i]);
+    }
+    const std::string action = words.empty() ? "" : words[0];
+    const std::size_t wanted = action.empty() ? 0 : action == "replace" ? 3 : 2;
+    const bool known = action.empty() || action == "add" || action == "on" || action == "off" || action == "remove" ||
+                       action == "up" || action == "down" || action == "replace";
+    if (!known || words.size() != wanted) {
+        std::fprintf(stderr, "usage: MHForever-cli --mods [add <file or folder> | on|off|up|down|remove <mod> | replace <mod> <name>] "
+                             "[--disc <disc id>]\n");
+        return 2;
+    }
+    Launcher launcher(platform::install_dir());
+    if (!choose_copy(launcher, disc_id)) return 2;
+    const std::string chosen = launcher.disc_id_for("");
+    if (action == "add") {
+        const auto imported = launcher.import_mods(chosen, platform::from_utf8(words[1]));
+        if (!imported.error.empty()) {
+            std::fprintf(stderr, "error: %s\n", imported.error.c_str());
+            return 1;
+        }
+    } else if (action == "replace") {
+        std::string key;
+        const Json details = launcher.mod_details(chosen, words[1]);
+        for (const auto &c : details["choices"].as_array()) {
+            if (c["name"].as_string() == words[2]) key = c["key"].as_string();
+        }
+        if (key.empty()) {
+            std::fprintf(stderr, "error: %s cannot replace \"%s\"\n", words[1].c_str(), words[2].c_str());
+            return 1;
+        }
+        launcher.set_mod(chosen, words[1], true, key);
+    } else if (action == "on" || action == "off") {
+        launcher.set_mod(chosen, words[1], action == "on");
+    } else if (action == "up" || action == "down") {
+        launcher.move_mod(chosen, words[1], action == "up" ? -1 : 1);
+    } else if (action == "remove") {
+        launcher.remove_mod(chosen, words[1]);
+    }
+    const Json state = launcher.state();
+    for (const auto &m : state["mods"]["items"].as_array()) {
+        std::printf("%-3s %s: %s (%s)%s%s\n", m["on"].as_bool() ? "on" : "off", m["id"].as_string().c_str(), m["name"].as_string().c_str(),
+                    m["kind"].as_string().c_str(), m["replaces"].as_string().empty() ? "" : " replaces ", m["replaces"].as_string().c_str());
+        for (const char *line : {"problem", "note"}) {
+            if (!m[line].as_string().empty()) std::printf("    %s\n", m[line].as_string().c_str());
+        }
+        for (const auto &c : m["conflicts"].as_array()) std::printf("    %s wins over it\n", c.as_string().c_str());
+    }
+    return 0;
+}
+
 // `--play [<disc id>]`: starts the game as the launcher's Play button does, and stays until it ends (a launcher entry in
 // Steam's game mode needs the program it started to keep running). What the player changes in the game's menu is kept.
 int play(const std::vector<std::string> &args) {
@@ -445,7 +505,7 @@ int play(const std::vector<std::string> &args) {
 
 bool handles(const std::string &first_argument) {
     return first_argument == "--install" || first_argument == "--update" || first_argument == "--list" ||
-           first_argument == "--set" || first_argument == "--font" || first_argument == "--texture-pack" ||
+           first_argument == "--set" || first_argument == "--font" || first_argument == "--texture-pack" || first_argument == "--mods" ||
            first_argument == "--fetch-artwork" || first_argument == "--play" || first_argument == "--version" ||
            first_argument == "--help" || first_argument == "-h";
 }
@@ -465,6 +525,7 @@ int run(const std::vector<std::string> &args) {
     if (mode == "--set") return set(args);
     if (mode == "--font") return font(args);
     if (mode == "--texture-pack") return texture_pack(args);
+    if (mode == "--mods") return mods(args);
     if (mode == "--fetch-artwork") return fetch_artwork(args);
     if (mode == "--play") return play(args);
     if (mode == "--version") {

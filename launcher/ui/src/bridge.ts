@@ -31,6 +31,7 @@ export interface Game {
   notice?: string; // what to tell the player when the check found something; empty or absent otherwise
   supported: boolean;
   platform?: string; // 'psp' or 'ps2' (a disc image), or '3ds' (a cartridge image, started with the 3DS runtime)
+  modsOn?: number; // how many mods are on: they pause its achievements
   achievements?: boolean; // its program signs in to RetroAchievements (which copies have a set is theirs to say)
   stats?: Stats; // this copy's own play time
 }
@@ -244,8 +245,31 @@ export interface State {
   savesFolderCustom: boolean; // the player chose it; false: the default one
   texturePackInstalled: boolean; // the shown copy's texture pack is MHForever's copy of it (removing it deletes it)
   texturePackMissing?: boolean; // its folder is gone
+  mods?: { supported?: boolean; on?: number; items?: ModItem[] }; // the shown copy's mods, the one that wins first
   fdxData?: boolean; // the shown copy's saves hold Freedom DX's FDXDAT folder
   retroAchievements?: RaAccount;
+}
+
+// A mod of the shown copy (Game settings > Mods).
+export interface ModItem {
+  id: string;
+  name: string;
+  author: string;
+  description: string;
+  kind: string; // "Great Sword", "Armor set", "Files"
+  problem: string; // why it cannot be used, or ''
+  note: string;
+  on: boolean;
+  picture: boolean;
+  chooses: boolean; // equipment: the player says what it replaces
+  choice: string; // the key of that, or ''
+  replaces: string; // and its name
+  conflicts: string[]; // the mods above it that replace the same files
+}
+
+export interface ModDetails {
+  picture: string; // a data: address, or ''
+  choices: { name: string; key: string }[];
 }
 
 // What a texture pack in a chosen folder holds for the shown copy of the game (Game settings > Texture pack), before
@@ -419,6 +443,9 @@ type Native = {
   // into MHForever's folder (events: texturePackProgress, then texturePackDone or texturePackFailed), 'cancel' stops the
   // copy, 'on'/'off' switch it, 'none' forgets it (deleting MHForever's copy).
   mhf_texturePack(mode: 'review' | 'use' | 'copy' | 'cancel' | 'on' | 'off' | 'none'): Promise<{ picked?: boolean; copying?: boolean; review?: PackReview; error?: string; state: State }>;
+  // Mods of the chosen copy: 'file' and 'folder' ask for one and add the mods in it, 'on', 'off', 'up', 'down' and 'remove'
+  // change the mod `id`, 'choose' says what it replaces (a key of its choices) and turns it on, 'details' only reads.
+  mhf_mods(action: 'file' | 'folder' | 'on' | 'off' | 'up' | 'down' | 'remove' | 'choose' | 'details', id?: string, value?: string): Promise<{ added?: number; error?: string; details?: ModDetails; state?: State }>;
   // Text font: 'choose' asks for a font file and uses it for the chosen copy, 'default' goes back to the default font.
   mhf_textFont(mode: 'choose' | 'default'): Promise<{ picked?: boolean; error?: string; state: State }>;
   // Freedom DX: asks for the FDXDAT folder of the player's download and copies it into the copy's saves.
@@ -518,6 +545,7 @@ function simulated(): Native {
     savesFolder: 'C:\\Users\\Hunter\\Documents\\MHForever\\saves',
     savesFolderCustom: false,
     texturePackInstalled: false,
+    mods: { supported: true, on: 0, items: [] },
     retroAchievements: { signedIn: false, user: '', displayName: '', avatarUrl: '', points: 0, enabled: true },
   };
   const copy = () => JSON.parse(JSON.stringify(state)) as State;
@@ -688,6 +716,23 @@ function simulated(): Native {
         delete state.settings.textFontName;
       }
       return { picked: mode === 'choose', state: copy() };
+    },
+    async mhf_mods(action, id, value) {
+      const choices = ['Defender', 'Iron Sword', 'Buster Sword', 'Jawblade', 'Giant Jawblade', 'Bone Blade', 'Red Wing', 'Rathalos Firesword'].map((name, i) => ({ name, key: String(1465 + i) }));
+      const mods = state.mods ??= { supported: true, on: 0, items: [] };
+      const items = mods.items ??= [];
+      if (action === 'details') return { details: { picture: raBadge(items.findIndex((m) => m.id === id) * 90 + 20, true), choices: choices } };
+      const mod = items.find((m) => m.id === id);
+      const at = items.findIndex((m) => m.id === id);
+      const blank = { description: '', problem: '', note: '', on: false, picture: true, chooses: false, choice: '', replaces: '', conflicts: [] };
+      if (action === 'file') items.unshift({ ...blank, id: `sword${items.length}`, name: 'Crystal great sword', author: 'Someone', kind: 'Great Sword', chooses: true });
+      if (action === 'folder') items.unshift({ ...blank, id: `files${items.length}`, name: 'Clear sky village', author: 'Someone', kind: 'Files', on: true });
+      if (mod && (action === 'on' || action === 'off')) mod.on = action === 'on';
+      if (mod && action === 'choose') { mod.on = true; mod.choice = value ?? ''; mod.replaces = choices.find((c) => c.key === value)?.name ?? ''; }
+      if (mod && action === 'remove') items.splice(at, 1);
+      if (mod && (action === 'up' || action === 'down')) { items.splice(at, 1); items.splice(Math.max(0, at + (action === 'up' ? -1 : 1)), 0, mod); }
+      mods.on = items.filter((m) => m.on).length;
+      return { added: action === 'file' || action === 'folder' ? 1 : undefined, state: copy() };
     },
     async mhf_texturePack(mode) {
       const folder = 'D:\\Mods\\MH2G_KHD 1.3\\MAIN';

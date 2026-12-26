@@ -1,8 +1,9 @@
 # Freedom Unite module (docs/06-mhfu-module.md).
 
 # Game file-system helpers for local assets and developer tools (DATA.BIN container, overlay headers).
-add_library(mhf_mhfu_data STATIC tools/data_bin.cpp wiki/wiki_extract.cpp)
+add_library(mhf_mhfu_data STATIC wiki/wiki_extract.cpp)
 target_include_directories(mhf_mhfu_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools ${CMAKE_CURRENT_SOURCE_DIR}/wiki)
+target_link_libraries(mhf_mhfu_data PUBLIC mhf_psp_tools)
 mhf_target_warnings(mhf_mhfu_data)
 
 # Developer-only: extracts code overlays from the developer's own ISO (docs/04-recompiler.md §4).

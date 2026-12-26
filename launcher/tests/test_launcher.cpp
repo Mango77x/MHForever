@@ -1580,7 +1580,8 @@ int main(int argc, char **argv) {
 #endif
         std::ofstream(base / program) << "synthetic program";
         std::ofstream(data / "launcher.json") << "{\"games\":[{\"discId\":\"" << edition.disc_id
-            << "\",\"isoPath\":\"" << image.generic_string() << "\"}]}";
+            << "\",\"isoPath\":\"" << image.generic_string()
+            << "\"}],\"retroAchievements\":{\"user\":\"aba\",\"token\":\"plain:t\"}}";
         if (std::string_view(edition.edition) == "fuc") {
             const fs::path stick = data / "saves" / edition.disc_id;
             fs::create_directories(fuc::save_folder(stick));
@@ -1639,6 +1640,59 @@ int main(int argc, char **argv) {
             CHECK(again.state()["settings"]["gatheringAssistance"].as_bool() == enabled);
             CHECK(again.state()["settings"]["holdToGather"].as_bool() == enabled);
             CHECK(again.state()["settings"]["skipIntro"].as_bool() == enabled);
+        }
+        { // Mods: added, chosen, put in order, given to the game; achievements are paused while one is on.
+            const std::string disc = edition.disc_id;
+            const auto text = [](const fs::path &file, const std::string &what) {
+                fs::create_directories(file.parent_path());
+                std::ofstream(file, std::ios::binary) << what;
+            };
+            text(base / "mods/sword/mod.ini", "[MOD INFO]\nName=Sword\nType=EquipGS\nFiles=f\n");
+            text(base / "mods/sword/f", "sword");
+            text(base / "mods/sky/mod.ini", "[MOD INFO]\nName=Sky\nType=File\nFiles=f\nTarget=3389\n");
+            text(base / "mods/sky/f", "sky");
+            const auto given = [](const Launcher::LaunchPlan &plan) {
+                const auto flag = std::find(plan.args.begin(), plan.args.end(), "--mods");
+                if (flag == plan.args.end()) return std::string();
+                std::ifstream in(fs::path(std::u8string((flag + 1)->begin(), (flag + 1)->end())), std::ios::binary);
+                std::string list((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                std::replace(list.begin(), list.end(), '\\', '/');
+                return list;
+            };
+            const auto item = [&](std::size_t i) { return l.state()["mods"]["items"].as_array().at(i); };
+            CHECK(l.state()["mods"]["supported"].as_bool() && l.state()["mods"]["items"].as_array().empty());
+            CHECK(given(l.plan_launch("mhfu")).empty() && l.plan_launch("mhfu").env.size() == 2);
+            CHECK(l.import_mods(disc, base / "mods/sword").added.size() == 1);
+            CHECK(!item(0)["on"].as_bool() && item(0)["chooses"].as_bool()); // nothing chosen yet
+            CHECK(given(l.plan_launch("mhfu")).empty());
+            std::string key;
+            const Json details = l.mod_details(disc, "sword");
+            for (const Json &c : details["choices"].as_array()) {
+                if (c["name"].as_string() == "Halberd") key = c["key"].as_string();
+            }
+            l.set_mod(disc, "sword", true, key);
+            CHECK(item(0)["replaces"].as_string() == "Halberd" && l.state()["mods"]["on"].as_number() == 1);
+            const auto plan = l.plan_launch("mhfu");
+            CHECK(plan.error.empty() && plan.env.empty());
+            CHECK(given(plan).starts_with(key + "=") && given(plan).find("sword/f") != std::string::npos);
+            // Another for the same file: the new one goes first and wins, until it is moved down.
+            CHECK(l.import_mods(disc, base / "mods/sky").added.size() == 1);
+            CHECK(item(0)["id"].as_string() == "sky" && item(1)["conflicts"].as_array().size() == 1);
+            CHECK(given(l.plan_launch("mhfu")).find("sky/f") != std::string::npos);
+            l.move_mod(disc, "sky", 1);
+            CHECK(item(0)["id"].as_string() == "sword" && item(0)["conflicts"].as_array().empty());
+            CHECK(given(l.plan_launch("mhfu")).find("sword/f") != std::string::npos);
+            Launcher again(base, data);
+            CHECK(again.state()["mods"]["items"].as_array().at(0)["replaces"].as_string() == "Halberd");
+            // Added again, it keeps its place and what it replaces.
+            CHECK(l.import_mods(disc, base / "mods/sword").added.size() == 1);
+            CHECK(item(0)["id"].as_string() == "sword" && item(0)["on"].as_bool());
+            l.remove_mod(disc, "../" + disc); // only what the list shows
+            l.remove_mod(disc, "sword");
+            CHECK(l.state()["mods"]["items"].as_array().size() == 1 && !fs::exists(data / "mods" / disc / "sword"));
+            l.set_mod(disc, "sky", false);
+            CHECK(given(l.plan_launch("mhfu")).empty() && l.plan_launch("mhfu").env.size() == 2);
+            l.remove_mod(disc, "sky");
         }
         for (const char *mode : {"auto", "linear", "nearest"}) {
             Json tf;

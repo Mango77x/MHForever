@@ -7,6 +7,7 @@
 #include "kernel.hpp"
 
 #include "iso9660.hpp"
+#include "modded_archive.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -67,7 +69,52 @@ struct IoState {
     std::string cwd = "disc0:/PSP_GAME/USRDIR";
     std::unique_ptr<IsoImage> disc;
     bool disc_checked{};
+    // DATA.BIN with the player's mods in it, in place of the disc's. The files that grew are past the image's end.
+    std::optional<mhf::mhfu::ModdedArchive> archive;
+    std::uint64_t archive_start{}, archive_size{}; // where the original is in the image
 };
+
+constexpr const char *kArchivePath = "/PSP_GAME/USRDIR/DATA.BIN";
+
+// The files of options.mods, by their number in DATA.BIN.
+std::map<std::uint32_t, fs::path> read_mod_list(const fs::path &list) {
+    std::map<std::uint32_t, fs::path> files;
+    std::ifstream in(list, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        const auto equals = line.find('=');
+        if (equals == 0 || equals == std::string::npos || equals > 9) continue;
+        if (line.find_first_not_of("0123456789") != equals) continue;
+        files[static_cast<std::uint32_t>(std::stoul(line.substr(0, equals)))] =
+            fs::path(std::u8string(line.begin() + static_cast<std::ptrdiff_t>(equals) + 1, line.end()));
+    }
+    return files;
+}
+
+void open_modded_archive(IoState &s, const RuntimeOptions &options) {
+    const auto entry = s.disc->find(kArchivePath);
+    if (!entry) return;
+    std::vector<std::uint8_t> executable;
+    {
+        std::ifstream in(options.executable, std::ios::binary);
+        executable.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    s.archive_start = static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize;
+    s.archive_size = entry->size;
+    std::vector<std::string> problems;
+    try {
+        s.archive = mhf::mhfu::ModdedArchive::open(
+            [disc = s.disc.get(), start = s.archive_start](std::uint64_t offset, std::size_t size) {
+                return disc->read_bytes(start + offset, size);
+            },
+            s.archive_size, s.disc->size() - s.archive_start,
+            mhf::mhfu::find_substitution_table_candidates(executable), read_mod_list(options.mods), problems);
+    } catch (const std::exception &e) {
+        problems.emplace_back(e.what());
+    }
+    for (const std::string &problem : problems) std::fprintf(stderr, "[mods] %s\n", problem.c_str());
+    std::fprintf(stderr, "[mods] %zu files of the game replaced\n", s.archive ? s.archive->replaced() : std::size_t{0});
+}
 
 std::unordered_map<const Runtime *, IoState> g_states;
 IoState &state(Runtime &rt) {
@@ -76,9 +123,40 @@ IoState &state(Runtime &rt) {
         s.disc_checked = true;
         if (!rt.options().disc_image.empty()) {
             s.disc = std::make_unique<IsoImage>(rt.options().disc_image);
+            if (!rt.options().mods.empty()) open_modded_archive(s, rt.options());
         }
     }
     return s;
+}
+
+// Bytes of the disc: the image's own, or the modded archive's where it stands in for the original.
+std::vector<std::uint8_t> read_disc(IoState &s, std::uint64_t offset, std::size_t size) {
+    if (!s.archive) return s.disc->read_bytes(offset, size);
+    const std::uint64_t archive_end = s.archive_start + s.archive_size;
+    const auto archived = [&](std::uint64_t at) { return (at >= s.archive_start && at < archive_end) || at >= s.disc->size(); };
+    // One side of the archive's edges at a time.
+    std::vector<std::uint8_t> out;
+    out.reserve(size);
+    while (out.size() < size) {
+        const std::uint64_t at = offset + out.size();
+        std::uint64_t part = size - out.size();
+        for (const std::uint64_t edge : {s.archive_start, archive_end, s.disc->size()}) {
+            if (at < edge) part = std::min(part, edge - at);
+        }
+        const auto bytes = archived(at) ? s.archive->read(at - s.archive_start, static_cast<std::size_t>(part))
+                                        : s.disc->read_bytes(at, static_cast<std::size_t>(part));
+        out.insert(out.end(), bytes.begin(), bytes.end());
+    }
+    return out;
+}
+
+// A file of the disc, with the size of the modded archive when it is DATA.BIN.
+std::optional<IsoImage::Entry> find_on_disc(const IoState &s, const std::string &inner) {
+    auto entry = s.disc->find(inner);
+    if (entry && s.archive && static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize == s.archive_start) {
+        entry->size = static_cast<std::uint32_t>(s.archive->size());
+    }
+    return entry;
 }
 
 // Splits "device:/rest" (relative paths are resolved against the current directory).
@@ -134,7 +212,9 @@ std::optional<fs::path> host_path(Runtime &rt, const std::string &psp_path) {
     else if (device == "disc0" || device == "umd0" || device == "umd1") root = o.disc_root;
     else if (device == "host0") root = o.host_root;
     else return std::nullopt;
-    return hle::resolve_under_root(root, rest);
+    auto resolved = hle::resolve_under_root(root, rest);
+    if (resolved && hle::hidden_by_mods(rt, *resolved)) return std::nullopt;
+    return resolved;
 }
 
 int allocate_fd(IoState &s) {
@@ -156,7 +236,7 @@ std::uint32_t open_on_disc(Runtime &, IoState &s, const std::string &path, const
         f.image_offset = static_cast<std::uint64_t>(lba) * IsoImage::kSectorSize;
         f.image_size = size;
     } else {
-        const auto entry = s.disc->find(inner);
+        const auto entry = find_on_disc(s, inner);
         if (!entry || entry->is_directory) return error::kIoFileNotFound;
         f.image_offset = static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize;
         f.image_size = entry->size;
@@ -222,7 +302,7 @@ std::int64_t do_read(Runtime &rt, int fd, std::uint32_t address, std::uint32_t s
         const auto n = static_cast<std::uint32_t>(std::min<std::uint64_t>(left, size));
         for (std::uint32_t done = 0; done < n;) {
             const std::uint32_t chunk = std::min(kIoChunk, n - done);
-            const auto bytes = state(rt).disc->read_bytes(f->image_offset + f->position, chunk);
+            const auto bytes = read_disc(state(rt), f->image_offset + f->position, chunk);
             rt.memory().copy_in(address + done, bytes);
             f->position += chunk;
             done += chunk;
@@ -468,9 +548,9 @@ std::vector<std::uint8_t> make_disc_stat(const IsoImage::Entry &e) {
     return out;
 }
 
-std::optional<IsoImage::Entry> disc_entry(IsoImage &disc, const std::string &inner) {
+std::optional<IsoImage::Entry> disc_entry(const IoState &s, const std::string &inner) {
     if (inner == "/") return IsoImage::Entry{"/", 0, 0, true};
-    return disc.find(inner);
+    return find_on_disc(s, inner);
 }
 
 void IoGetstat(Runtime &rt, Context &ctx) {
@@ -478,7 +558,7 @@ void IoGetstat(Runtime &rt, Context &ctx) {
         auto &s = state(rt);
         const auto [device, inner] = split_device(rt, read_string(rt, arg(ctx, 0)));
         if (s.disc && is_disc_device(device)) {
-            const auto e = disc_entry(*s.disc, inner);
+            const auto e = disc_entry(s, inner);
             if (!e) {
                 ret(ctx, error::kIoFileNotFound);
                 return;
@@ -504,7 +584,7 @@ void IoDopen(Runtime &rt, Context &ctx) {
         auto &s = state(rt);
         const auto [device, inner] = split_device(rt, read_string(rt, arg(ctx, 0)));
         if (s.disc && is_disc_device(device)) {
-            const auto e = disc_entry(*s.disc, inner);
+            const auto e = disc_entry(s, inner);
             if (!e || !e->is_directory) {
                 ret(ctx, error::kIoFileNotFound);
                 return;
@@ -735,6 +815,16 @@ std::optional<fs::path> resolve_under_root(const fs::path &root, const std::stri
     fs::path result = root;
     for (const auto &p : parts) result /= p;
     return result;
+}
+
+bool hidden_by_mods(const Runtime &rt, const fs::path &memstick_path) {
+    if (rt.options().mods.empty()) return false;
+    const fs::path inside = memstick_path.lexically_relative(rt.options().memstick_root / "PSP" / "SAVEDATA");
+    if (inside.empty() || *inside.begin() == "..") return false;
+    // "<the game's code>DAT", nine characters and three.
+    const std::string folder = lower(inside.begin()->string());
+    return folder.size() == 12 && folder.ends_with("dat") &&
+           std::all_of(folder.begin() + 4, folder.begin() + 9, [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
 std::span<const HleFunction> io_functions() { return kFunctions; }
