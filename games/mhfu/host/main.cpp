@@ -259,7 +259,7 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
 #if defined(MHF_HAS_FRONTEND)
     g_damage.clear();
 #endif
-    const bool ok = rt.activate_overlay(overlay_id);
+    const bool ok = rt.activate_overlay(overlay_id, &ctx);
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhfu] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
     }

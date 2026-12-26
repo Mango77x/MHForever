@@ -101,7 +101,7 @@ void on_pad_updated(Runtime &rt, Context &ctx) {
 void on_overlay_prepare(Runtime &rt, Context &ctx) {
     const std::uint32_t image = ctx.gpr[4];
     const auto overlay_id = static_cast<std::int32_t>(rt.memory().load32(image + 4));
-    const bool ok = rt.activate_overlay(overlay_id);
+    const bool ok = rt.activate_overlay(overlay_id, &ctx);
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhp3] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
     }

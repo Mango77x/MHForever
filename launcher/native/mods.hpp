@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace mhf::launcher::mods {
@@ -43,6 +44,11 @@ struct Mod {
     std::filesystem::path preview;
     // Files it replaces whatever the player says, by their number in this release's DATA.BIN.
     std::map<std::uint32_t, std::filesystem::path> files;
+    // Changes to the game's code (platforms/psp/tools/code_mod.hpp): to its executable, and to code it loads later, by the
+    // number of the file that is in. Mods of a lower priority go first, so that the others have the last word.
+    std::vector<std::filesystem::path> code;
+    std::vector<std::pair<std::uint32_t, std::filesystem::path>> code_of_file;
+    int priority = 3; // the format's own
     // Equipment: the player chooses what it replaces. The type in the mod's format ("GS", "SET"), empty for the rest.
     std::string equipment;
     std::vector<std::filesystem::path> pieces; // in the order of Choice::files; empty: not in the mod

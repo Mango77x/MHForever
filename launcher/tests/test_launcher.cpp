@@ -1693,6 +1693,23 @@ int main(int argc, char **argv) {
             l.set_mod(disc, "sky", false);
             CHECK(given(l.plan_launch("mhfu")).empty() && l.plan_launch("mhfu").env.size() == 2);
             l.remove_mod(disc, "sky");
+            // Changes to the code, which only the Japanese release takes here: a lower priority goes first.
+            const std::string code("\0\x40\x80\x08" "\4\0\0\0" "\0\0\0\0" "\xFF\xFF\xFF\xFF" "\0\0\0\0", 20);
+            text(base / "mods/first/mod.ini", "[MOD INFO]\nName=First\nType=Code\nFiles=c\n");
+            text(base / "mods/first/c", code);
+            text(base / "mods/base/mod.ini", "[MOD INFO]\nName=Base\nType=Code\nFiles=c\nPriority=0\n");
+            text(base / "mods/base/c", code);
+            CHECK(l.import_mods(disc, base / "mods/base").added.size() == 1 && l.import_mods(disc, base / "mods/first").added.size() == 1);
+            const bool takes_code = disc.starts_with("ULJM");
+            CHECK(item(0)["problem"].as_string().empty() == takes_code);
+            l.set_mod(disc, "first", true);
+            l.set_mod(disc, "base", true);
+            CHECK(l.state()["mods"]["on"].as_number() == (takes_code ? 2 : 0));
+            const std::string both = given(l.plan_launch("mhfu"));
+            CHECK(both.empty() != takes_code);
+            CHECK(!takes_code || (both.starts_with("code=") && both.find("base/c") < both.find("first/c") && l.plan_launch("mhfu").env.empty()));
+            l.remove_mod(disc, "first");
+            l.remove_mod(disc, "base");
         }
         for (const char *mode : {"auto", "linear", "nearest"}) {
             Json tf;

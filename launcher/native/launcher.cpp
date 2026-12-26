@@ -859,6 +859,19 @@ bool Launcher::set_texture_pack(const std::string &disc_id, const fs::path &fold
 
 fs::path Launcher::mods_folder(const std::string &disc_id) const { return data_dir_ / "mods" / disc_id; }
 
+namespace {
+// False when file `id` holds code of the game's and `with` is not another version of it (modded_archive.hpp).
+bool same_code(const mhf::mhfu::DataBin &archive, std::uint32_t id, const fs::path &with) {
+    if (archive.files()[id].size == 0) return true;
+    const auto original = mhf::mhfu::parse_overlay_header(archive.read(id, 64));
+    if (!original) return true;
+    std::vector<std::uint8_t> start(64, 0);
+    std::ifstream(with, std::ios::binary).read(reinterpret_cast<char *>(start.data()), 64);
+    const auto other = mhf::mhfu::parse_overlay_header(start);
+    return other && other->overlay_id == original->overlay_id && other->load_address == original->load_address;
+}
+} // namespace
+
 const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
     if (const auto it = mod_shelves_.find(entry.disc_id); it != mod_shelves_.end()) return it->second;
     ModShelf shelf;
@@ -892,7 +905,12 @@ const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
                 const auto &files = archive->files();
                 for (const auto &[id, file] : mod.files) {
                     if (id >= files.size()) mod.problem = "It changes files this release of the game does not have.";
-                    else if (files[id].size != 0 && mhf::mhfu::parse_overlay_header(archive->read(id, 64))) mod.problem = "It changes the game's code, which is not supported yet.";
+                    else if (!same_code(*archive, id, file)) mod.problem = "Its code is for another release of the game.";
+                }
+                for (const auto &[id, file] : mod.code_of_file) {
+                    if (id >= files.size() || files[id].size == 0 || !mhf::mhfu::parse_overlay_header(archive->read(id, 64))) {
+                        mod.problem = "Its code is for another release of the game.";
+                    }
                 }
                 std::vector<std::uint64_t> largest(mod.pieces.size(), 0);
                 if (!mod.equipment.empty() && mod.problem.empty()) {
@@ -927,7 +945,7 @@ std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry)
         use.choice = saved["choice"].as_string();
         use.on = saved["on"].as_bool() && use.mod->problem.empty();
         if (use.on) use.files = mods::replaced_files(*use.mod, shelf.numbering, use.choice);
-        use.on = !use.files.empty();
+        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty());
         out.push_back(std::move(use));
     };
     for (const Json &saved : std::as_const(data_)["gameSettings"][entry.disc_id]["mods"].as_array()) {
@@ -990,11 +1008,22 @@ Json Launcher::mods_state(const CatalogEntry &entry) {
 fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
     if (mods::numbering_of(entry.game, entry.disc_id) == mods::Numbering::none) return {};
     std::map<std::uint32_t, fs::path> files;
-    for (const ModUse &use : mods_in_order(entry)) files.insert(use.files.begin(), use.files.end()); // the first one stays
-    if (files.empty()) return {};
+    std::vector<const mods::Mod *> code;
+    for (const ModUse &use : mods_in_order(entry)) {
+        files.insert(use.files.begin(), use.files.end()); // the first one stays
+        if (use.on && (!use.mod->code.empty() || !use.mod->code_of_file.empty())) code.push_back(use.mod);
+    }
+    if (files.empty() && code.empty()) return {};
+    // Changes to the same place of the code: the last one stays.
+    std::reverse(code.begin(), code.end());
+    std::stable_sort(code.begin(), code.end(), [](const mods::Mod *a, const mods::Mod *b) { return a->priority < b->priority; });
     const fs::path list = mods_folder(entry.disc_id) / ".active.txt";
     std::ofstream out(list, std::ios::binary | std::ios::trunc);
     for (const auto &[id, file] : files) out << id << '=' << platform::to_utf8(file) << '\n';
+    for (const mods::Mod *mod : code) {
+        for (const fs::path &file : mod->code) out << "code=" << platform::to_utf8(file) << '\n';
+        for (const auto &[id, file] : mod->code_of_file) out << "patch " << id << '=' << platform::to_utf8(file) << '\n';
+    }
     return list;
 }
 

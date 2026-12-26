@@ -18,6 +18,7 @@ namespace mhf::psp {
 using Context = psprecomp::AllegrexContext;
 class Runtime;
 class Kernel;
+class CodeMods;
 
 using GuestFunction = void (*)(Runtime &, Context &);
 using HleHandler = void (*)(Runtime &, Context &);
@@ -54,6 +55,14 @@ struct CallPatchEntry {
     const char *name;
 };
 
+// A stretch of a function's body, first to last instruction, that is not between its entry and the next function's: a
+// block two functions share is in both (docs/04-recompiler.md section 3).
+struct FunctionReach {
+    std::uint32_t entry;
+    std::uint32_t first;
+    std::uint32_t last;
+};
+
 struct Program {
     const char *name;
     std::uint32_t entry;
@@ -64,6 +73,7 @@ struct Program {
     std::uint32_t code_end{};
     std::int32_t overlay_id{-1};
     std::span<const CallPatchEntry> call_patches{}; // sorted by address
+    std::span<const FunctionReach> reach{};
 };
 
 // Calls made by generated code (implemented in runtime.cpp).
@@ -77,6 +87,10 @@ void jump(Runtime &rt, Context &ctx, std::uint32_t address);   // indirect tail 
 [[nodiscard]] bool patch_enabled(Runtime &rt, const char *name); // instruction patch switch (region map [patches])
 // Runs the function at `entry` in the interpreter: its code was rewritten at run time (region map [guards]).
 void interpret(Runtime &rt, Context &ctx, std::uint32_t entry);
+// Mods that change the game's code are on (runtime/src/code_mods.hpp). Every function asks on entry, and run_changed runs
+// it in the interpreter and returns true when a mod changed it.
+extern bool code_mods;
+[[nodiscard]] bool run_changed(Runtime &rt, Context &ctx, std::uint32_t entry);
 void call_import(Runtime &rt, Context &ctx, ImportEntry &import);
 
 // Set (from any host thread) when an interrupt may be due: the vblank ticker, a finished display list. Generated code

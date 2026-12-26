@@ -21,8 +21,8 @@ namespace mhf::mhfu {
 class ModdedArchive {
 public:
     // Opens the archive of `size` bytes behind `reader`. `end` is the first byte, from the start of the archive, that
-    // nothing on the disc image uses: longer files go from there on. Files that cannot be replaced (unknown ids, the
-    // game's code overlays, unreadable files) are left as they are, with a line in `problems` each. std::nullopt when
+    // nothing on the disc image uses: longer files go from there on. Files that cannot be replaced (unknown ids,
+    // unreadable files, a code overlay by something that is not the same one) are left as they are, with a line in `problems` each. std::nullopt when
     // the archive cannot be read or nothing in it changes.
     static std::optional<ModdedArchive> open(DataBin::Reader reader, std::uint64_t size, std::uint64_t end,
                                              const std::vector<SubstitutionTable>& candidates,
@@ -32,6 +32,13 @@ public:
     // The archive's size in bytes, with the files that went after its end.
     [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
     [[nodiscard]] std::size_t replaced() const noexcept { return replaced_; }
+
+    // The code overlays among the replaced files, as the game had them.
+    struct ReplacedOverlay {
+        OverlayHeader header;
+        std::vector<std::uint8_t> original;
+    };
+    [[nodiscard]] const std::vector<ReplacedOverlay>& overlays() const noexcept { return overlays_; }
 
     // Bytes as the game expects them: scrambled when the original archive is.
     [[nodiscard]] std::vector<std::uint8_t> read(std::uint64_t offset, std::size_t size);
@@ -51,6 +58,8 @@ private:
         : archive_(std::move(archive)), reader_(std::move(reader)), original_size_(original_size) {}
 
     void read_region(Region& region, std::uint64_t offset, std::span<std::uint8_t> out);
+    // True when `file` can take the place of file `id`: a code overlay only by another version of itself.
+    [[nodiscard]] bool takes_overlay(std::uint32_t id, const std::filesystem::path& file);
     [[nodiscard]] bool stored_plain(std::uint32_t id) const;
 
     DataBin archive_;
@@ -60,6 +69,7 @@ private:
     std::size_t replaced_{};
     std::vector<std::uint8_t> header_;
     std::vector<Region> regions_; // by first_block
+    std::vector<ReplacedOverlay> overlays_;
 };
 
 } // namespace mhf::mhfu

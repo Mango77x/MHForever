@@ -3,6 +3,7 @@
 // Devices: "ms0:" (memory stick) → options.memstick_root, "disc0:"/"umd0:"/"umd1:" → options.disc_root,
 // "host0:" → options.host_root (closed unless a developer sets it). Asynchronous calls complete immediately; their result is kept for WaitAsync/PollAsync.
 
+#include "code_mods.hpp"
 #include "hle.hpp"
 #include "kernel.hpp"
 
@@ -76,29 +77,46 @@ struct IoState {
 
 constexpr const char *kArchivePath = "/PSP_GAME/USRDIR/DATA.BIN";
 
-// The files of options.mods, by their number in DATA.BIN.
-std::map<std::uint32_t, fs::path> read_mod_list(const fs::path &list) {
-    std::map<std::uint32_t, fs::path> files;
+// What options.mods lists.
+struct ModList {
+    std::map<std::uint32_t, fs::path> files;                      // in place of the game's, by their number in DATA.BIN
+    std::vector<fs::path> code;                                   // changes to the executable
+    std::vector<std::pair<std::uint32_t, fs::path>> code_of_file; // changes to an overlay, by its number in DATA.BIN
+};
+
+ModList read_mod_list(const fs::path &list) {
+    ModList mods;
     std::ifstream in(list, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
         const auto equals = line.find('=');
-        if (equals == 0 || equals == std::string::npos || equals > 9) continue;
-        if (line.find_first_not_of("0123456789") != equals) continue;
-        files[static_cast<std::uint32_t>(std::stoul(line.substr(0, equals)))] =
-            fs::path(std::u8string(line.begin() + static_cast<std::ptrdiff_t>(equals) + 1, line.end()));
+        if (equals == std::string::npos) continue;
+        const fs::path path(std::u8string(line.begin() + static_cast<std::ptrdiff_t>(equals) + 1, line.end()));
+        std::string what = line.substr(0, equals);
+        if (what == "code") {
+            mods.code.push_back(path);
+            continue;
+        }
+        const bool patch = what.starts_with("patch ");
+        if (patch) what.erase(0, 6);
+        if (what.empty() || what.size() > 9 || what.find_first_not_of("0123456789") != std::string::npos) continue;
+        const auto number = static_cast<std::uint32_t>(std::stoul(what));
+        if (patch) mods.code_of_file.emplace_back(number, path);
+        else mods.files[number] = path;
     }
-    return files;
+    return mods;
+}
+
+std::vector<std::uint8_t> file_bytes(const fs::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 void open_modded_archive(IoState &s, const RuntimeOptions &options) {
     const auto entry = s.disc->find(kArchivePath);
     if (!entry) return;
-    std::vector<std::uint8_t> executable;
-    {
-        std::ifstream in(options.executable, std::ios::binary);
-        executable.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
+    const auto files = read_mod_list(options.mods).files;
+    if (files.empty()) return;
     s.archive_start = static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize;
     s.archive_size = entry->size;
     std::vector<std::string> problems;
@@ -108,7 +126,7 @@ void open_modded_archive(IoState &s, const RuntimeOptions &options) {
                 return disc->read_bytes(start + offset, size);
             },
             s.archive_size, s.disc->size() - s.archive_start,
-            mhf::mhfu::find_substitution_table_candidates(executable), read_mod_list(options.mods), problems);
+            mhf::mhfu::find_substitution_table_candidates(file_bytes(options.executable)), files, problems);
     } catch (const std::exception &e) {
         problems.emplace_back(e.what());
     }
@@ -263,6 +281,8 @@ std::uint32_t do_open(Runtime &rt, const std::string &path, std::uint32_t flags)
     if (!exists && (flags & kOpenCreate) == 0) return error::kIoFileNotFound;
     if (fs::is_directory(*host, ec)) return 0x80010015u; // EISDIR
     const char *mode = "rb";
+    // A mod keeps its data in its loader's folder ("ms0:/P3RDML"), which is there when the loader is.
+    if (!exists && rt.code_mods() != nullptr) fs::create_directories(host->parent_path(), ec);
     if ((flags & kOpenWrite) != 0) {
         if ((flags & kOpenAppend) != 0) mode = (flags & kOpenRead) != 0 ? "a+b" : "ab";
         else if ((flags & kOpenTruncate) != 0 || !exists) mode = (flags & kOpenRead) != 0 ? "w+b" : "wb";
@@ -409,15 +429,26 @@ std::vector<std::uint8_t> make_stat(const fs::path &p) {
 
 // ---------------------------------------------------------------- handlers
 
-void IoOpen(Runtime &rt, Context &ctx) { ret(ctx, do_open(rt, read_string(rt, arg(ctx, 0)), arg(ctx, 1))); }
+// The game opening its archive is the sign that it is up, for the code mods asked to run by itself.
+void archive_opened(Runtime &rt, Context &ctx, const std::string &path) {
+    if (rt.code_mods() != nullptr && path.ends_with("DATA.BIN")) rt.code_mods()->start(ctx);
+}
+
+void IoOpen(Runtime &rt, Context &ctx) {
+    const std::string path = read_string(rt, arg(ctx, 0));
+    ret(ctx, do_open(rt, path, arg(ctx, 1)));
+    archive_opened(rt, ctx, path);
+}
 
 void IoOpenAsync(Runtime &rt, Context &ctx) {
-    const std::uint32_t r = do_open(rt, read_string(rt, arg(ctx, 0)), arg(ctx, 1));
+    const std::string path = read_string(rt, arg(ctx, 0));
+    const std::uint32_t r = do_open(rt, path, arg(ctx, 1));
     if (static_cast<std::int32_t>(r) >= 0) {
         file(rt, static_cast<int>(r))->async_result = static_cast<std::int32_t>(r);
         file(rt, static_cast<int>(r))->async_pending = true;
     }
     ret(ctx, r);
+    archive_opened(rt, ctx, path);
 }
 
 void IoClose(Runtime &rt, Context &ctx) {
@@ -815,6 +846,49 @@ std::optional<fs::path> resolve_under_root(const fs::path &root, const std::stri
     fs::path result = root;
     for (const auto &p : parts) result /= p;
     return result;
+}
+
+std::unique_ptr<CodeMods> load_code_mods(Runtime &rt) {
+    const ModList list = read_mod_list(rt.options().mods);
+    IoState &s = state(rt); // opens the archive with the replaced files
+    const bool replaced = s.archive && !s.archive->overlays().empty();
+    if (list.code.empty() && list.code_of_file.empty() && !replaced) return nullptr;
+    auto mods = std::make_unique<CodeMods>(rt);
+    std::size_t used = 0;
+    const auto read = [&](const fs::path &path) {
+        auto blocks = mhf::mhfu::read_code_mod(file_bytes(path));
+        if (blocks) ++used;
+        else std::fprintf(stderr, "[mods] %s is not a mod of the game's code\n", path.filename().string().c_str());
+        return blocks;
+    };
+    for (const fs::path &path : list.code) {
+        if (const auto blocks = read(path)) mods->add(*blocks);
+    }
+    if (replaced) {
+        for (const auto &o : s.archive->overlays()) {
+            mods->replace_overlay(static_cast<std::int32_t>(o.header.overlay_id), o.header.load_address, o.original);
+        }
+    }
+    const auto entry = s.disc && !list.code_of_file.empty() ? s.disc->find(kArchivePath) : std::nullopt;
+    if (entry) {
+        const auto start = static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize;
+        auto archive = mhf::mhfu::DataBin::open(
+            [&](std::uint64_t offset, std::size_t size) { return s.disc->read_bytes(start + offset, size); }, entry->size,
+            mhf::mhfu::find_substitution_table_candidates(file_bytes(rt.options().executable)));
+        for (const auto &[number, path] : list.code_of_file) {
+            std::optional<mhf::mhfu::OverlayHeader> header;
+            if (archive && number < archive->files().size() && archive->files()[number].size != 0) {
+                header = mhf::mhfu::parse_overlay_header(archive->read(number, mhf::mhfu::OverlayHeader::kSize));
+            }
+            if (!header) {
+                std::fprintf(stderr, "[mods] file %u: it holds no code to change\n", number);
+            } else if (auto blocks = read(path)) {
+                mods->add_to_overlay(static_cast<std::int32_t>(header->overlay_id), std::move(*blocks));
+            }
+        }
+    }
+    std::fprintf(stderr, "[mods] %zu files of changes to the game's code\n", used);
+    return mods;
 }
 
 bool hidden_by_mods(const Runtime &rt, const fs::path &memstick_path) {

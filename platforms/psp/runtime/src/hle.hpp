@@ -40,10 +40,12 @@ inline void ret64(Context &ctx, std::uint64_t value) {
 [[nodiscard]] std::optional<std::filesystem::path> resolve_under_root(const std::filesystem::path &root,
                                                                        const std::string &rest);
 
-// Sets the current directory used for relative PSP paths (IoFileMgr).
+// The changes to the game's code in RuntimeOptions::mods, in memory already. Null when there are none.
+[[nodiscard]] std::unique_ptr<CodeMods> load_code_mods(Runtime &rt);
 // With mods on, the game's data install ("ULES01213DAT" on the memory stick) is as if it were not there: it holds copies
 // of the original files, which the game would read instead of the disc's.
 [[nodiscard]] bool hidden_by_mods(const Runtime &rt, const std::filesystem::path &memstick_path);
+// Sets the current directory used for relative PSP paths (IoFileMgr).
 void set_working_directory(Runtime &rt, const std::string &psp_path);
 [[nodiscard]] std::string working_directory(Runtime &rt);
 

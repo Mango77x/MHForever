@@ -75,6 +75,8 @@ public:
             out_ << "    { static const HookFunction hook = abi::find_hook(rt, \"" << cpp_escape(hook->second) << "\");\n"
                  << "      if (hook != nullptr) hook(rt, ctx); }\n";
         }
+        out_ << "    if (abi::code_mods) [[unlikely]] { if (abi::run_changed(rt, ctx, " << hex32(function_.entry)
+             << "u)) return; }\n";
         // Guarded words (region map [guards]): code the game itself may rewrite while it runs. When any of them no
         // longer holds the word this function was compiled from, the interpreter runs the function as it now is.
         std::set<std::uint32_t> guarded;
@@ -477,6 +479,26 @@ EmitResult emit_program(const ProgramInput &input, const Analysis &analysis, con
         ++call_patches;
     }
     if (call_patches == 0) table << "    {0u, nullptr},\n"; // none: the span below is empty
+    table << "};\n";
+    // Functions with code outside their own stretch, for the mods that change code (abi.hpp FunctionReach).
+    std::size_t reaches = 0;
+    table << "\nconst FunctionReach kReach[] = {\n";
+    for (auto f = analysis.functions.begin(); f != analysis.functions.end(); ++f) {
+        const auto &body = f->second.instructions;
+        const auto next = std::next(f);
+        for (auto at = body.begin(); at != body.end();) {
+            if (*at >= f->first && (next == analysis.functions.end() || *at < next->first)) {
+                ++at;
+                continue;
+            }
+            const std::uint32_t first = *at;
+            std::uint32_t last = first;
+            while (++at != body.end() && *at == last + 4u) last = *at;
+            table << "    {" << hex32(f->first) << "u, " << hex32(first) << "u, " << hex32(last) << "u},\n";
+            ++reaches;
+        }
+    }
+    if (reaches == 0) table << "    {0u, 0u, 0u},\n"; // none: the span below is empty
     table << "};\n} // namespace\n\n"
           << "} // namespace " << ns << "\n\n"
           << "namespace mhf::psp::generated {\n"
@@ -487,7 +509,8 @@ EmitResult emit_program(const ProgramInput &input, const Analysis &analysis, con
           << "        std::span<ImportEntry>(" << ns << "::kImports, " << input.imports.size() << "u),\n"
           << "        " << hex32(options.code_start) << "u, " << hex32(options.code_end) << "u, "
           << options.overlay_id << ",\n"
-          << "        std::span<const CallPatchEntry>(" << ns << "::kCallPatches, " << call_patches << "u)};\n"
+          << "        std::span<const CallPatchEntry>(" << ns << "::kCallPatches, " << call_patches << "u),\n"
+          << "        std::span<const FunctionReach>(" << ns << "::kReach, " << reaches << "u)};\n"
           << "    return program;\n}\n"
           << "} // namespace mhf::psp::generated\n";
     const auto table_path = out_dir / (options.program_name + "_table.cpp");

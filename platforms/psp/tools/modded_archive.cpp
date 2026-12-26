@@ -53,8 +53,8 @@ std::optional<ModdedArchive> ModdedArchive::open(DataBin::Reader reader, std::ui
             problems.push_back(name + ": the game has no such file");
         } else if (ec || bytes == 0 || bytes > std::numeric_limits<std::uint32_t>::max() / 2) {
             problems.push_back(name + ": the new file cannot be read");
-        } else if (parse_overlay_header(out.archive_.read(id, static_cast<std::uint32_t>(OverlayHeader::kSize)))) {
-            problems.push_back(name + ": it holds the game's code, which mods cannot replace");
+        } else if (!out.takes_overlay(id, path)) {
+            problems.push_back(name + ": it holds the game's code, and the new file is not another version of it");
         } else {
             Region region;
             region.id = id;
@@ -111,6 +111,18 @@ std::optional<ModdedArchive> ModdedArchive::open(DataBin::Reader reader, std::ui
     }
     if (out.archive_.table()) scramble(out.header_, *out.archive_.table(), 0);
     return out;
+}
+
+bool ModdedArchive::takes_overlay(std::uint32_t id, const std::filesystem::path& file) {
+    constexpr auto kSize = static_cast<std::uint32_t>(OverlayHeader::kSize);
+    const auto original = parse_overlay_header(archive_.read(id, kSize));
+    if (!original) return true;
+    std::vector<std::uint8_t> start(kSize, 0);
+    std::ifstream(file, std::ios::binary).read(reinterpret_cast<char*>(start.data()), kSize);
+    const auto changed = parse_overlay_header(start);
+    if (!changed || changed->overlay_id != original->overlay_id || changed->load_address != original->load_address) return false;
+    overlays_.push_back({*original, archive_.read(id, original->file_size())});
+    return true;
 }
 
 bool ModdedArchive::stored_plain(std::uint32_t id) const {

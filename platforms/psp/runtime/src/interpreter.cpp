@@ -5,6 +5,7 @@
 
 #include "interpreter.hpp"
 
+#include "code_mods.hpp"
 #include "kernel.hpp"
 
 #include "mhf/psp/abi.hpp"
@@ -39,6 +40,11 @@ struct Interpreter {
     std::uint32_t r(std::uint32_t i) const { return i == 0 ? 0u : ctx.gpr[i]; }
     void w(std::uint32_t i, std::uint32_t v) {
         if (i != 0) ctx.gpr[i] = v;
+    }
+
+    // A mod may write code of the game's while it runs: the function it is in is no longer the recompiled one.
+    void stored(std::uint32_t address, std::uint32_t size) {
+        if (abi::code_mods) [[unlikely]] rt.code_mods()->written(address, size);
     }
 
     // Executes one non-control-flow instruction.
@@ -102,15 +108,15 @@ struct Interpreter {
         case K::Lw: w(d.rt, mem.load32(ea)); return;
         case K::Lwl: w(d.rt, mem.load_word_left(ea, r(d.rt))); return;
         case K::Lwr: w(d.rt, mem.load_word_right(ea, r(d.rt))); return;
-        case K::Sw: mem.store32(ea, r(d.rt)); return;
-        case K::Swl: mem.store_word_left(ea, r(d.rt)); return;
-        case K::Swr: mem.store_word_right(ea, r(d.rt)); return;
+        case K::Sw: mem.store32(ea, r(d.rt)); stored(ea, 4u); return;
+        case K::Swl: mem.store_word_left(ea, r(d.rt)); stored(ea, 1u); return;
+        case K::Swr: mem.store_word_right(ea, r(d.rt)); stored(ea, 1u); return;
         case K::Lh: w(d.rt, static_cast<std::uint32_t>(static_cast<std::int16_t>(mem.load16(ea)))); return;
         case K::Lhu: w(d.rt, mem.load16(ea)); return;
-        case K::Sh: mem.store16(ea, static_cast<std::uint16_t>(r(d.rt))); return;
+        case K::Sh: mem.store16(ea, static_cast<std::uint16_t>(r(d.rt))); stored(ea, 2u); return;
         case K::Lb: w(d.rt, static_cast<std::uint32_t>(static_cast<std::int8_t>(mem.load8(ea)))); return;
         case K::Lbu: w(d.rt, mem.load8(ea)); return;
-        case K::Sb: mem.store8(ea, static_cast<std::uint8_t>(r(d.rt))); return;
+        case K::Sb: mem.store8(ea, static_cast<std::uint8_t>(r(d.rt))); stored(ea, 1u); return;
         case K::Lwc1: ctx.set_fpr_bits(d.rt, mem.load32(ea)); return;
         case K::Swc1: mem.store32(ea, ctx.fpr_bits(d.rt)); return;
         case K::Mfhi: w(d.rd, ctx.hi); return;
