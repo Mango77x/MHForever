@@ -7607,6 +7607,18 @@ const GlBackend::Placed *GlBackend::placed_picture(std::size_t index, bool wait)
 
 // ---------------------------------------------------------------- the window thread
 
+#if !defined(_WIN32) && !defined(__ANDROID__)
+// Makes a context current with no window. SDL says yes and leaves none current with Wayland and offscreen: there it is asked of EGL.
+bool current_without_window(SDL_GLContext context) {
+    if (!SDL_GL_MakeCurrent(nullptr, context)) return false;
+    const SDL_EGLDisplay display = SDL_EGL_GetCurrentDisplay();
+    if (display == nullptr) return true; // GLX, where SDL does it
+    using MakeCurrent = unsigned (*)(SDL_EGLDisplay, void *, void *, SDL_GLContext);
+    const auto make_current = reinterpret_cast<MakeCurrent>(SDL_EGL_GetProcAddress("eglMakeCurrent"));
+    return make_current != nullptr && make_current(display, nullptr, nullptr, context) != 0;
+}
+#endif
+
 bool GlBackend::start_window() {
 #if defined(__ANDROID__)
     return false; // the window's surface comes and goes there (show)
@@ -7624,8 +7636,7 @@ bool GlBackend::start_window() {
 #if defined(_WIN32)
     SDL_GL_MakeCurrent(window_, context_);
 #else
-    // SDL may say yes and leave none current (its offscreen driver does): OpenGL then answers nothing.
-    if (!SDL_GL_MakeCurrent(nullptr, context_) || gl_.GetString(GL_VERSION) == nullptr) SDL_GL_MakeCurrent(window_, context_);
+    if (!current_without_window(context_) || gl_.GetString(GL_VERSION) == nullptr) SDL_GL_MakeCurrent(window_, context_);
 #endif
     if (other->context_ == nullptr) {
         std::fprintf(stderr, "[gl] no second context for the window (%s): the pictures share the drawing thread\n", SDL_GetError());
