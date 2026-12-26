@@ -46,6 +46,21 @@ if(UNIX)
 endif()
 endif() # NOT ANDROID
 
+# Mods for the PSP games (native/mods.hpp): reading and importing them, and the list of what equipment mods can replace.
+set(_equipment_txt ${PROJECT_SOURCE_DIR}/assets/mods/equipment.txt)
+set(_equipment_cpp ${CMAKE_CURRENT_BINARY_DIR}/equipment_list.cpp)
+add_custom_command(
+    OUTPUT ${_equipment_cpp}
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${_equipment_txt} -DOUTPUT=${_equipment_cpp} -DSYMBOL=kEquipmentList
+            "-DCOMMENT=assets/mods/equipment.txt" -P ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
+    DEPENDS ${_equipment_txt} ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
+    COMMENT "Embedding the equipment list"
+    VERBATIM)
+add_library(mhf_mods STATIC native/mods.cpp native/archive.cpp ${_equipment_cpp})
+target_include_directories(mhf_mods PUBLIC native)
+target_link_libraries(mhf_mods PRIVATE mhf_stb_image)
+mhf_target_warnings(mhf_mods)
+
 # ------------------------------------------------------------------ game catalog (from games/*/game.toml and regions)
 # Identification data only (disc ids, sizes and SHA-1 hashes), which the legal rules allow (see CONTRIBUTING.md).
 set(_catalog ${CMAKE_CURRENT_BINARY_DIR}/catalog.inc)
@@ -217,12 +232,6 @@ foreach(game IN LISTS _catalog_games)
 endforeach()
 file(CONFIGURE OUTPUT ${_catalog} CONTENT "${_catalog_text}")
 
-# DATA.BIN's reader, for the check of a copy (native/install/program_check.cpp): every PSP game keeps its code overlays
-# there. A library of its own because the launcher is also built in trees without Freedom Unite's module.
-add_library(mhf_data_bin STATIC ${PROJECT_SOURCE_DIR}/games/mhfu/tools/data_bin.cpp)
-target_include_directories(mhf_data_bin PUBLIC ${PROJECT_SOURCE_DIR}/games/mhfu/tools)
-mhf_target_warnings(mhf_data_bin)
-
 if(NOT TARGET mhf_prx) # the PSP runtime may have added it
     add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/ppsspp_prx ${CMAKE_BINARY_DIR}/third_party/ppsspp_prx)
 endif()
@@ -249,16 +258,20 @@ if(ANDROID)
         native/install/prx_decryptor.cpp
     )
     target_include_directories(mhforever PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(mhforever PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image android log)
+    target_link_libraries(mhforever PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image android log)
     target_compile_definitions(mhforever PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
     target_link_options(mhforever PRIVATE -Wl,-z,max-page-size=16384 -Wl,--no-undefined)
     mhf_target_warnings(mhforever)
     if(MHF_BUILD_TESTS)
+        add_executable(test_mods tests/test_mods.cpp)
+        target_include_directories(test_mods PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+        target_link_libraries(test_mods PRIVATE mhf_mods)
+        mhf_target_warnings(test_mods)
         # The installer on a synthetic disc image and a fake decryptor (runs on a device or the emulator).
         add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
                                     native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
         target_include_directories(test_install PRIVATE native)
-        target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_data_bin mhf_prx)
+        target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_prx)
         mhf_target_warnings(test_install)
     endif()
     return()
@@ -287,7 +300,7 @@ add_executable(mhf_launcher
     ${_icon_cpp}
 )
 target_include_directories(mhf_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
+target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
 target_compile_definitions(mhf_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
 if(UNIX AND NOT APPLE)
     # Linux: the window is MHForever-window, started by MHForever (native/starter_linux.cpp), which links no WebKitGTK and
@@ -331,7 +344,7 @@ add_executable(mhf_launcher_cli
     native/install/prx_decryptor.cpp
 )
 target_include_directories(mhf_launcher_cli PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image ${CMAKE_DL_LIBS})
+target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image ${CMAKE_DL_LIBS})
 target_compile_definitions(mhf_launcher_cli PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
 set_target_properties(mhf_launcher_cli PROPERTIES OUTPUT_NAME MHForever-cli)
 if(WIN32)
@@ -407,7 +420,7 @@ if(MHF_BUILD_TESTS)
                                  native/install/executable_preparation.cpp native/install/installer.cpp native/install/program_check.cpp
                                  native/install/prx_decryptor.cpp native/fuc_config.cpp native/fdx_config.cpp ${_icon_cpp})
     target_include_directories(test_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_stb_image)
+    target_link_libraries(test_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
     if(WIN32)
         target_link_libraries(test_launcher PRIVATE comdlg32 dwmapi bcrypt crypt32 shell32 ole32) # platform.cpp, data_dir.cpp
     endif()
@@ -423,13 +436,19 @@ if(MHF_BUILD_TESTS)
     add_test(NAME launcher_discord_presence COMMAND test_discord_presence)
     set_tests_properties(launcher_discord_presence PROPERTIES TIMEOUT 60)
 
+    add_executable(test_mods tests/test_mods.cpp)
+    target_include_directories(test_mods PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mods PRIVATE mhf_mods)
+    mhf_target_warnings(test_mods)
+    add_test(NAME launcher_mods COMMAND test_mods)
+
     add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp
                                     native/json.cpp native/hash.cpp native/platform.cpp native/updater.cpp
                                     native/install/data_dir.cpp native/install/executable_preparation.cpp
                                     native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp
                                     native/fuc_config.cpp native/fdx_config.cpp)
     target_include_directories(test_steamgriddb PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_steamgriddb PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_data_bin mhf_3ds_tools mhf_prx mhf_texture_pack mhf_stb_image)
+    target_link_libraries(test_steamgriddb PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
     if(WIN32)
         target_link_libraries(test_steamgriddb PRIVATE comdlg32 dwmapi bcrypt crypt32 shell32 ole32)
     endif()
@@ -455,7 +474,7 @@ if(MHF_BUILD_TESTS)
     add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
                                 native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
     target_include_directories(test_install PRIVATE native)
-    target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_data_bin mhf_prx)
+    target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_prx)
     if(WIN32)
         target_link_libraries(test_install PRIVATE shell32 ole32) # data_dir.cpp
     endif()

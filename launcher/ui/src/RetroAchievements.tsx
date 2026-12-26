@@ -163,6 +163,7 @@ export function AchievementsCard({ state, game, onSettings }: { state: State; ga
             </div>
           ))}
           {total > Math.min(core.length, 12) && <button className="ghost mid" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${total}`}</button>}
+          {ra?.enabled && !!game.modsOn && <span className="muted" style={{ fontSize: 13 }}>Paused while mods are on. Turn them off in Game settings.</span>}
           {!ra?.enabled && <span className="muted" style={{ fontSize: 13 }}>Achievements are off in games. Turn them on in Settings.</span>}
         </>
       )}

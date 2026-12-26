@@ -318,6 +318,7 @@ int main(int argc, char **argv) {
         const std::string a = argv[i];
         if (a == "--iso" && i + 1 < argc) options.disc_image = argv[++i];
         else if (a == "--exe" && i + 1 < argc) exe = argv[++i];
+        else if (a == "--mods" && i + 1 < argc) options.mods = argv[++i]; // the list of files the player's mods replace
         else if (a == "--memstick" && i + 1 < argc) options.memstick_root = argv[++i];
         else if (a == "--trace") options.trace_imports = true;
         else if (a == "--quiet-overlays") g_log_overlays = false;
@@ -407,6 +408,7 @@ int main(int argc, char **argv) {
     // game uses is learnt when it joins a hall.
     options.adhoc_hall_prefixes = {"MHPSP0"};
     try {
+        options.executable = exe;
         Runtime runtime{options};
         runtime.load_elf(exe);
         const auto programs = mhf::psp::generated::mhf1_programs();

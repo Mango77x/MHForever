@@ -73,6 +73,10 @@ std::unique_ptr<achievements::Session> start_achievements(Runtime &rt, const std
     o.token = take_env("MHF_RA_TOKEN");
     o.host = take_env("MHF_RA_HOST");
     if (o.username.empty() || o.token.empty() || disc_image.empty()) return nullptr;
+    if (!rt.options().mods.empty()) { // the launcher does not sign in either: achievements are for the game as it is
+        std::fprintf(stderr, "[achievements] paused while mods are on\n");
+        return nullptr;
+    }
     o.game_hash = achievements_disc_hash(disc_image);
     if (o.game_hash.empty()) {
         std::fprintf(stderr, "[achievements] the disc image cannot be read: achievements are off\n");

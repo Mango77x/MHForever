@@ -76,3 +76,9 @@ Timing and hit placement follow [MHGU Damage Numbers](https://github.com/Purplef
 (Copyright 2026 PurplefinNeptuna, GPL-3.0-or-later). Classic's size progression is adapted from
 [Portable 3rd Damage Numbers](https://github.com/Kurogami2134/mhp3rd_dmg_numbers) by Kurogami2134
 (`src/prints.asm`, GPLv3). Neither project is a runtime dependency.
+
+## Mods
+
+The names and file numbers in `assets/mods/equipment.txt` come from the lists of
+[P3rd ML Mod Manager](https://github.com/Kurogami2134/p3rdml_modman) by Kurogami2134 (GPL-3.0), whose `mod.ini` format the
+launcher reads. The project is not a runtime dependency.

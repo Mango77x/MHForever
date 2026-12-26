@@ -330,9 +330,9 @@ struct Request {
     fs::path root() const { return rt.options().memstick_root / "PSP" / "SAVEDATA"; }
     fs::path dir_for(const std::string &save) const { return root() / (game_name() + save); }
 
-    static bool exists(const fs::path &dir) {
+    bool exists(const fs::path &dir) const {
         std::error_code ec;
-        return fs::is_directory(dir, ec);
+        return !hidden_by_mods(rt, dir) && fs::is_directory(dir, ec);
     }
 
     // The game's slot list (char[20] entries, ended by an empty one).
@@ -506,6 +506,7 @@ struct Request {
         static std::mutex save_mutex;
         const std::lock_guard lock(save_mutex);
         const std::uint32_t access_error = multi_call ? kMcAccess : kSaveAccess;
+        if (hidden_by_mods(rt, dir)) return access_error; // no data install while mods are on
         std::error_code ec;
         fs::create_directories(dir, ec);
         if (ec) return access_error;
@@ -793,7 +794,7 @@ struct Request {
         return 0;
     }
 
-    static std::uint32_t remove_folder(const fs::path &dir, std::uint32_t no_data) {
+    std::uint32_t remove_folder(const fs::path &dir, std::uint32_t no_data) const {
         if (!exists(dir)) return no_data;
         std::error_code ec;
         fs::remove_all(dir, ec);
@@ -879,7 +880,7 @@ SavedataPlan savedata_plan(Runtime &rt, std::uint32_t params) {
         SavedataSlot slot;
         slot.name = name;
         const fs::path dir = request.dir_for(name);
-        slot.exists = Request::exists(dir);
+        slot.exists = request.exists(dir);
         if (slot.exists) {
             std::ifstream in(dir / "PARAM.SFO", std::ios::binary);
             std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());

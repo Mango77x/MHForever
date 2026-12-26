@@ -41,6 +41,9 @@ inline void ret64(Context &ctx, std::uint64_t value) {
                                                                        const std::string &rest);
 
 // Sets the current directory used for relative PSP paths (IoFileMgr).
+// With mods on, the game's data install ("ULES01213DAT" on the memory stick) is as if it were not there: it holds copies
+// of the original files, which the game would read instead of the disc's.
+[[nodiscard]] bool hidden_by_mods(const Runtime &rt, const std::filesystem::path &memstick_path);
 void set_working_directory(Runtime &rt, const std::string &psp_path);
 [[nodiscard]] std::string working_directory(Runtime &rt);
 

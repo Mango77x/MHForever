@@ -80,6 +80,11 @@ struct RuntimeOptions {
     std::filesystem::path disc_root = "disc";
     // When set, "disc0:"/"umd0:" are served read-only from this ISO image instead of disc_root.
     std::filesystem::path disc_image;
+    // Mods: a text file with a line "<number of the file in the game's DATA.BIN>=<path of the player's file>" for each
+    // file the game reads from somewhere else (platforms/psp/tools/modded_archive.hpp). Empty: the game as it is.
+    std::filesystem::path mods;
+    // The prepared executable: it holds the table DATA.BIN is scrambled with.
+    std::filesystem::path executable;
     // "host0:" is a debugging device: empty (the default) keeps it closed, so a game never reaches the host's files
     // outside the memory stick and the disc (docs/08-multiplayer.md section 4.6). Only developer tools set it.
     std::filesystem::path host_root;

@@ -6,12 +6,14 @@
 #include "discord_presence.hpp"
 #include "install/executable_preparation.hpp"
 #include "json.hpp"
+#include "mods.hpp"
 #include "steamgriddb.hpp"
 
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -257,6 +259,20 @@ public:
                               const std::function<bool(double, const std::string &)> &progress, std::string &error);
     [[nodiscard]] std::filesystem::path installed_texture_pack(const std::string &disc_id) const;
 
+    // Mods of a PSP game (docs/23-mods.md), kept for each copy in the data folder (mods/<disc_id>/<mod>), in the order the
+    // player gives them: where two replace the same file, the higher one stays. Achievements are paused while one is on.
+    struct ModImport {
+        std::vector<std::string> added; // their ids
+        std::string error;
+    };
+    ModImport import_mods(const std::string &disc_id, const std::filesystem::path &from); // an archive or a folder
+    // `choice`: what an equipment mod replaces (mods::Choice::key); without one it stays off.
+    void set_mod(const std::string &disc_id, const std::string &mod, bool on, const std::optional<std::string> &choice = std::nullopt);
+    void move_mod(const std::string &disc_id, const std::string &mod, int by);
+    void remove_mod(const std::string &disc_id, const std::string &mod);
+    // What the page asks for one mod: its picture (a data: address) and what it can replace.
+    [[nodiscard]] Json mod_details(const std::string &disc_id, const std::string &mod);
+
     // Saves used to live in <launcher folder>/memstick, which an update (a new folder) leaves behind. Copies what is
     // there into the memory stick of `disc_id` once per source folder, never overwriting and never deleting the old files.
     void import_legacy_saves(const std::string &disc_id);
@@ -313,6 +329,27 @@ private:
                               const std::vector<std::uint8_t> &bytes, bool is_png, bool overwrite);
     void plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, const std::filesystem::path &image, const Json &s);
     void add_ra_sign_in(LaunchPlan &plan, const CatalogEntry &entry) const;
+    // The mods of a copy as their folders hold them, read once and again after a change, with what is wrong with the
+    // files they replace in this copy (it reads the copy's DATA.BIN). All with mutex_ held.
+    struct ModShelf {
+        mods::Numbering numbering = mods::Numbering::none;
+        std::vector<mods::Mod> mods;
+        std::vector<std::string> warnings; // one for each mod
+    };
+    [[nodiscard]] std::filesystem::path mods_folder(const std::string &disc_id) const;
+    const ModShelf &mod_shelf(const CatalogEntry &entry);
+    // The mods in the player's order, with the settings of each: what is on, and what it replaces.
+    struct ModUse {
+        const mods::Mod *mod = nullptr;
+        const std::string *warning = nullptr;
+        bool on = false;
+        std::string choice;
+        std::map<std::uint32_t, std::filesystem::path> files; // when it is on
+    };
+    std::vector<ModUse> mods_in_order(const CatalogEntry &entry);
+    Json mods_state(const CatalogEntry &entry);
+    // The list of replaced files for the game program; empty when no mod is on.
+    std::filesystem::path write_mod_list(const CatalogEntry &entry);
     // `updated`: the code of the game with its update (3DS).
     std::filesystem::path find_executable(const CatalogEntry &entry, bool updated = false);
     // The updated game's code comes as its difference from the game's (code_patch.hpp), and is rebuilt on the player's PC
@@ -331,6 +368,7 @@ private:
     std::filesystem::path file_;
     std::mutex mutex_;
     Json data_;
+    std::map<std::string, ModShelf> mod_shelves_; // by disc id
     std::string launched_disc_; // the copy plan_launch() last prepared: where the game's own control changes belong
     std::filesystem::path data_dir_;
     std::filesystem::path default_saves_dir_;

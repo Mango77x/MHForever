@@ -1,0 +1,5493 @@
+# What an equipment mod can take the place of: the name of each piece and the number of its file in the game's DATA.BIN.
+# name|file|sound header,sound bank (Portable 3rd's weapons). Freedom Unite's files as numbered in the Japanese release.
+# Sets have a file for each piece (0: none): head, arms, body, waist, legs; or helmet, plate.
+# From the lists of P3rd ML Mod Manager (https://github.com/Kurogami2134/p3rdml_modman, GPL-3.0).
+[p3 GS]
+No Equipment|1466|2037,2036
+Jawblade|1467|2037,2036
+Ravager Blade|1468|2039,2038
+Carbalite Sword|1469|2041,2040
+Buster Sword|1470|2043,2042
+Bone Blade|1471|2045,2044
+Golem Blade|1472|2047,2046
+Rugged Great Sword|1473|2049,2048
+Carapace Sword|1474|2051,2050
+Ludroth Bone Sword|1475|2053,2052
+Tiger Agito|1476|2055,2054
+Siegmund|1477|2057,2056
+Valkyrie Blade|1478|2059,2058
+Red Wing|1479|2061,2060
+Berserker Sword|1480|2063,2062
+Quarrel Hornsword|1481|2065,2064
+Brazenwall|1482|2067,2066
+Vulcanis|1483|2069,2068
+Autumn Rain Bangasa|1484|2071,2070
+Rusted Great Sword|1485|2073,2072
+Ancient Blade|1486|2075,2074
+Epitaph Blade|1487|2077,2076
+Alatreon Greatsword|1488|2079,2078
+Wyvern Jawblade|1489|2081,2080
+Cataclysm Sword|1490|2083,2082
+True Cutter Sword|1491|2085,2084
+Hidden Blade|1492|2087,2086
+Akantor Doomgiver|1493|2089,2088
+Ukanlos Destructor|1494|2091,2090
+Old Yukumo Grt Sword|1495|2093,2092
+Usurper's Storm|1496|2095,2094
+Evil Gathering Cloud|1497|2097,2096
+Type 41 Wyvernator|1498|2099,2098
+Icicle Fang|1499|2101,2100
+Aurora Blade|1500|2103,2102
+Rathalos Gleamsword|1501|2105,2104
+Black Agito|1502|2107,2106
+Galespike|1503|2109,2108
+Wyvern's Perch|1504|2111,2110
+Houma no Tsurugi|1505|2113,2112
+[p3 LS]
+No Equipment|1678|2260,2259
+Reaver "Cruelty"|1679|2260,2259
+Wyvern Blade "Fire"|1680|2262,2261
+Hidden Saber|1681|2264,2263
+Ananta Boneblade|1682|2266,2265
+Barbarian Blade|1683|2268,2267
+Guan Dao|1684|2270,2269
+Dark Claw|1685|2272,2271
+Lightning Works|1686|2274,2273
+Tessaiga|1687|2276,2275
+Dancing Flames|1688|2278,2277
+Wyvern Blade "Pale"|1689|2280,2279
+Tigrex Slasher|1690|2282,2281
+Rimeblade|1691|2284,2283
+Old Yukumo Blade|1692|2286,2285
+Usurper's Boltslicer|1693|2288,2287
+Evil Flooding Rain|1694|2290,2289
+Mountain Reaper|1695|2292,2291
+Arzuros Naginata|1696|2294,2293
+Wroggi Sword|1697|2296,2295
+Bleeding Cross|1698|2298,2297
+Diapason|1699|2300,2299
+Drowning Shaft|1700|2302,2301
+Windeater|1701|2304,2303
+Canine Katana|1702|2306,2305
+Enfeebling Glaive|1703|2308,2307
+Crimson Cross|1704|2310,2309
+Chrome Mazurka|1705|2312,2311
+Virnar Saber|1706|2314,2313
+Hairtail Hairblade|1707|2316,2315
+Chainslaughter|1708|2318,2317
+Supreme King Sword|1709|2320,2319
+Akantor Widowmaker|1710|2322,2321
+Ukanlos Slicer|1711|2324,2323
+Iron Katana|1712|2326,2325
+[p3 SNS]
+No Equipment|1506|1956,1955
+Warrior's Sword|1507|1956,1955
+Hunter's Dagger|1508|1958,1957
+Soldier's Dagger|1509|1960,1959
+Hydra Knife|1510|1962,1961
+Bone Kris|1511|1964,1963
+Ludroth's Nail|1512|1966,1965
+Bone Tomahawk|1513|1968,1967
+Golden Falchion|1514|1970,1969
+Shadow Saber|1515|1972,1971
+Icicle Spike|1516|1974,1973
+Carapace Mace|1517|1976,1975
+Secta Nulo|1518|1978,1977
+Blood Tabar|1519|1980,1979
+Jhen Kodachi|1520|1982,1981
+Gigas Club|1521|1984,1983
+Djinn|1522|1986,1985
+Chak Chak|1523|1988,1987
+Cat? Punch|1524|1990,1989
+Tusk Gear|1525|1992,1991
+Dirty Baron|1527|1996,1995
+Rusted Sword|1528|1998,1997
+Eternal Strife|1529|2000,1999
+Alatreon Sword|1530|2002,2001
+Royal Claw|1531|2004,2003
+Divine Exodus|1532|2006,2005
+Rex Talon|1533|2008,2007
+Hidden Edge|1534|2010,2009
+Ukanlos Soul Hatchet|1535|2012,2011
+Doomed Soul|1536|2014,2013
+Old Yukumo Saber|1537|2016,2015
+Usurper's Firebolt|1538|2018,2017
+Evil Jade Storm|1539|2020,2019
+Baumfäller|1540|2022,2021
+Hypnos Knife|1541|2024,2023
+Amethyst Claw|1542|2026,2025
+Spiked Saber|1543|2028,2027
+Black Talon|1544
+[p3 DB]
+No Equipment|1801|2388,2387
+Rex Slicers|1802|2388,2387
+Hidden Gemini|1803|2390,2389
+Akantor Blades|1804|2392,2391
+Ukanlos Rippers|1805|2394,2393
+Dual Hatchets|1806|2396,2395
+Twin Chainsaws|1807|2398,2397
+Sworn Rapiers|1808|2400,2399
+Matched Slicers|1809|2402,2401
+Hurricane|1810|2404,2403
+Bone Scythes|1811|2406,2405
+Worn Blade|1812|2408,2407
+Enduring Schism|1813|2410,2409
+Brother Flames|1814|2412,2411
+Wyvern Strife|1815|2414,2413
+Old Yukumo Duals|1816|2416,2415
+Usurper's Fulgur|1817|2418,2417
+Evil Monsoon|1818|2420,2419
+Type 51 Macerators|1819|2422,2421
+Jaggid Shotels|1820|2424,2423
+Bloodwings|1821|2426,2425
+Wrath & Rancor|1822|2428,2427
+Flamestorm|1823|2430,2429
+Snow Slicers|1824|2432,2431
+Diablos Bashers|1825|2434,2433
+Boltgeist|1826|2436,2435
+Virnar Slicers|1827|2438,2437
+Aqua Stream|1828|2440,2439
+Ludroth Pair|1829|2442,2441
+Plain Dumplings|1830|2444,2443
+Korunu Waaga|1831|2446,2445
+Pirate J Knives|1832|2448,2447
+[p3 LNC]
+No Equipment|1584|2179,2178
+Warrior's Spear|1585|2179,2178
+Thane Lance|1586|2181,2180
+Rampart|1587|2183,2182
+Babel|1588|2185,2184
+Hard Bone Lance|1589|2187,2186
+Plohasta|1590|2189,2188
+Ludroth Bone Spear|1591|2191,2190
+Tusk Lance|1592|2193,2192
+Ukanlos Calamity|1593|2195,2194
+Drill Lance|1594|2197,2196
+Rugged Lance|1595|2199,2198
+Spiral Heat|1596|2201,2200
+Diablos Lance|1597|2203,2202
+Shadow Javelin|1598|2205,2204
+Blue Crater|1599|2207,2206
+Wild Boar Lance|1600|2209,2208
+Grief Lance|1601|2211,2210
+Rusted Lance|1602|2213,2212
+Undertaker|1603|2215,2214
+Skyscraper|1604|2217,2216
+Alatreon Lance|1605|2219,2218
+Spiral Lance|1606|2221,2220
+Brain Fox Lance|1607|2223,2222
+Azure Crest|1608|2225,2224
+Sharq Byte|1609|2227,2226
+Tiger Stinger|1610|2229,2228
+Hidden Stinger|1611|2231,2230
+Red Tail|1612|2233,2232
+Black Tempest|1613|2235,2234
+Old Yukumo Lance|1614|2237,2236
+Usurper's Coming|1615|2239,2238
+Evil Cloudpiercer|1616|2241,2240
+Boros Spear|1617|2243,2242
+Bella Nocuus|1618|2245,2244
+Black Tiger Stinger|1619|2247,2246
+Spiral Water|1620|2249,2248
+War Lance|1621|2251,2250
+Plegis Needle|1622|2253,2252
+Longhorn Spear|1623|2255,2254
+[p3 GL]
+No Equipment|1739|2522,2521
+Rex Blast|1740|2522,2521
+Hidden Gunlance|1741|2524,2523
+Akantor Decimator|1742|2526,2525
+Ukanlos Hail|1743|2528,2527
+Striker's Gunlance|1744|2530,2529
+Eisenritter|1745|2532,2531
+Ancient Gyrelance|1746|2534,2533
+Bone Gunlance|1747|2536,2535
+Silver Rook|1748|2538,2537
+Old Yukumo Gunlance|1749|2540,2539
+Usurper's Roar|1750|2542,2541
+Evil Auspicious Rain|1751|2544,2543
+Type 62 Stormlance|1752|2546,2545
+Jaggid Gunlance|1753|2548,2547
+Princess Panoply|1754|2550,2549
+Peco Teepee|1755|2552,2551
+Flamethrower|1756|2554,2553
+Worn Gunlance|1757|2556,2555
+Obelisk|1758|2558,2557
+Shattershot|1759|2560,2559
+Lagomberator|1760|2562,2561
+Fang Breaker|1761|2564,2563
+Red Rook|1762|2566,2565
+Thunder Feather|1763|2568,2567
+Virnar Gunlance|1764|2570,2569
+Queen's Panoply|1765|2572,2571
+Waterthrower|1766|2574,2573
+Felyoshka|1767|2576,2575
+Bamboo Scarecrow|1768|2578,2577
+Platinum Crown|1769|2580,2579
+Gold Crown|1770|2580,2579
+Silver Crown|1771|2580,2579
+[p3 HMR]
+No Equipment|1545|1875,1874
+Kurogane|1546|1875,1874
+War Hammer|1547|1877,1876
+Iron Striker|1548|1879,1878
+Hard Bone Hammer|1549|1881,1880
+Bone Bludgeon|1550|1883,1882
+Ludroth Bone Mace|1551|1885,1884
+Hummingbird|1552|1887,1886
+Red Bludgeon|1553|1889,1888
+Frozen Core|1554|1891,1890
+Brazenclout|1555|1893,1892
+Carapace Hammer|1556|1895,1894
+Devil's Due|1557|1897,1896
+Fang Hammer "Echo"|1558|1899,1898
+Plume Flint|1559|1901,1900
+Gaiasp|1560|1903,1902
+Egg Hammer|1561|1905,1904
+Rusted Hammer|1562|1907,1906
+Breath Core Hammer|1563|1909,1908
+Pulsating Core|1564|1911,1910
+Alatreon Hammer|1565|1913,1912
+Ludroth Splashammer|1566|1915,1914
+Gunhammer|1567|1917,1916
+Striped Striker|1568|1919,1918
+Hidden Breaker|1569|1921,1920
+Ukanlos Avalanche|1570|1923,1922
+Bull Hammer|1571|1925,1924
+Old Yukumo Mallet|1572|1927,1926
+Usurper's Thunder|1573|1929,1928
+Evil Mystic Cloud|1574|1931,1930
+Jupiter's Sphere|1575|1933,1932
+Binding Bludgeon|1576|1935,1934
+Peco Lectro|1577|1937,1936
+Ice Crusher|1578|1939,1938
+Meltroknuckle|1579|1941,1940
+Virnar Breaker|1580|1943,1942
+Leonid Starcrusher|1581|1945,1944
+Pumpking|1582|1947,1946
+Demon's Visage|1583|1949,1948
+[p3 HH]
+No Equipment|1833|2455,2454
+Striped Gong|1834|2455,2454
+Hidden Harmonic|1835|2457,2456
+Akantor Deathknell|1836|2459,2458
+Ukanlos Howler|1837|2461,2460
+Metal Bagpipe|1838|2463,2462
+Gold Chordmaker|1839|2465,2464
+Hard Bone Horn|1840|2467,2466
+Old Yukumo Whistle|1841|2469,2468
+Usurper's Growl|1842|2471,2470
+Evil Autumn Typhoon|1843|2473,2472
+Type 63 Warmonica|1844|2475,2474
+Zurogong Primo|1845|2477,2476
+Black Coffin|1846|2479,2478
+Sandpipe|1847|2481,2480
+Brazengaita|1848|2483,2482
+Droth Drone|1849|2485,2484
+Bariguiro|1850|2487,2486
+Agnakdion|1851|2489,2488
+Worn Horn|1852|2491,2490
+Avenir's Music Box|1853|2493,2492
+Vicello Nulo|1854|2495,2494
+Qurupeco Horn|1855|2497,2496
+Valkyrie Chordmaker|1856|2499,2498
+Ice Kazoo|1857|2501,2500
+Bloodstopper|1858|2503,2502
+Cindervone|1859|2505,2504
+Black Dragonga|1860|2507,2506
+Magia Charm|1861|2509,2508
+Swell Shell|1862|2511,2510
+Blitzworks|1863|2513,2512
+Heavy Bagpipe|1864|2515,2514
+[p3 LBG]
+No Equipment|1652|2637,2636
+Hunter's Rifle|1653|2639,2638
+Royal Launcher|1654|2641,2640
+Jaggid Fire|1655|2643,2642
+Rathling Gun|1657|2647,2646
+Blizzard Cannon|1658|2649,2648
+Poison Stinger|1659|2651,2650
+Barro Barrel|1660|2653,2652
+Devil's Grin|1661|2655,2654
+Demon's Isle|1662|2657,2656
+Tigrex Tank|1663|2659,2658
+Hidden Eye|1664|2661,2660
+Ukanlos Growl|1665|2663,2662
+Valkyrie Fire|1666|2665,2664
+Blossomayhem|1667|2667,2666
+Old Yukumo Crossbow|1668|2669,2668
+Usurper's Crime|1669|2671,2670
+Evil Flash Flood|1670|2673,2672
+Durambarrel|1671|2675,2674
+Aurora Flare|1672|2677,2676
+Bloodthirsty Binder|1673|2679,2678
+Black Tigrex Tank|1674|2681,2680
+Gourd Shot|1675|2683,2682
+Kettleblower|1676|2685,2684
+[p3 HBG]
+No Equipment|1625|2585,2584
+Tropeco Gun|1626|2587,2586
+Dual Threat|1627|2589,2588
+Agnaboom|1628|2591,2590
+Chaos Wing|1629|2593,2592
+Jhen Cannon|1630|2595,2594
+Aquamatic "Needler"|1631|2597,2596
+Queen's Longfire|1632|2599,2598
+Gigant Launcher|1633|2601,2600
+Tigrex Howl|1634|2603,2602
+Hidden Gambit|1635|2605,2604
+Ukanlos Roar|1636|2607,2606
+Carbalite Cannon|1637|2609,2608
+Old Yukumo Ballista|1638|2611,2610
+Usurper's Tremor|1639|2613,2612
+Evil Solstice Shower|1640|2615,2614
+Carrozza Bazooka|1641|2617,2616
+Spheniscine Slayer|1642|2619,2618
+Type 46 Gunflage I|1643|2621,2620
+Arzuros Gun|1644|2623,2622
+Akantor Destroyer|1645|2625,2624
+Wishing Star|1646|2627,2626
+Pecopious Thunder|1647|2629,2628
+Virnar Heavy Rifle|1648|2631,2630
+Nero's Blazooka|1649|2633,2632
+Avel Agnagun|1650|2635,2634
+[p3 BOW]
+Tiger Arrow|1773|2118,2117
+Hidden Bow I|1774|2120,2119
+Akantor Wrathmaker|1775|2122,2121
+Ukanlos Frostbreath|1776|2124,2123
+No Equipment|1777|2126,2125
+Hunter's Stoutbow I|1778|2128,2127
+Queen Blaster I|1779|2130,2129
+Diablos Hornbow I|1780|2132,2131
+Cera Coilbender|1781|2134,2133
+Old Yukumo Bow|1782|2136,2135
+Usuper's Rumble I|1783|2138,2137
+Evil Night Tempest|1784|2140,2139
+Type 64 Multibow I|1785|2142,2141
+Peckish Peco|1786|2144,2143
+Ice Crest I|1787|2146,2145
+Brazencord I|1788|2148,2147
+Sponge Gear I|1789|2150,2149
+Worldseer's Bow|1790|2152,2151
+Arca Raptora|1791|2154,2153
+Wroggi Revolver I|1792|2156,2155
+Arko Nulo|1793|2158,2157
+Amethyst Gear I|1794|2160,2159
+Lithe Saberbow|1795|2162,2161
+Virnar Bow|1796|2164,2163
+Selene Moonbroken|1797|2166,2165
+Kelbi Stingshot|1798|2168,2167
+Bamboo Taketori|1799|2170,2169
+[p3 SAXE]
+No Equipment|1713|2331,2330
+Bone Axe|1714|2331,2330
+Assault Axe|1715|2333,2332
+Fire Tempest|1716|2335,2334
+Demonbind|1717|2337,2336
+Rough Edge|1718|2339,2338
+Old Yukumo Switchaxe|1719|2341,2340
+Grim Cat|1720|2343,2342
+Amber Slash|1721|2345,2344
+Binding Roller|1722|2347,2346
+Dark Switch Axe|1723|2349,2348
+Pirate J Axe|1724|2351,2350
+Usurper's Downpour|1725|2353,2352
+Evil White Rain|1726|2355,2354
+Heavy Divider|1727|2357,2356
+Arzuros Axe|1728|2359,2358
+Hidden Axe|1729|2361,2360
+Akantor Subjugator|1730|2363,2362
+Dragonmaiden Axe|1731|2365,2364
+Pecospander|1732|2367,2366
+Wild Axe|1733|2369,2368
+Axe Semper Tyrannis|1734|2371,2370
+Sparqlepeco|1735|2373,2372
+Azurite Slash Axe|1736|2375,2374
+Axe of Thanatos|1737|2377,2376
+Liquid Storm|1738|2379,2378
+[p3 HEAD]
+Leather Headgear (female)|611
+Chainmail Headgear (female)|612
+Jaggi Helm (female)|613
+Jaggi Cap (female)|614
+Baggi Helm (female)|615
+Baggi Cap (female)|616
+Hunter's Helm (female)|618
+Hunter's Cap (female)|619
+Bone Helm (female)|620
+Bone Cap (female)|621
+Dober Helm (female)|622
+Dober Cap (female)|623
+Ludroth Helm (female)|624
+Ludroth Cap (female)|625
+Alloy Helm (female)|626
+Alloy Cap (female)|627
+Ingot Helm (female)|628
+Ingot Cap (female)|629
+Damascus Helm (female)|630
+Damascus Cap (female)|631
+Yukumo Kasa (female)|632
+Rhenoplos Helm (female)|633
+Rhenoplos Cap (female)|634
+Qurupeco Helm (female)|635
+Qurupeco Cap (female)|636
+Bnahabra Hat (female)|637
+Bnahabra Headpiece (female)|638
+Tigrex Helm (female)|639
+Tigrex Cap (female)|640
+Barroth Helm (female)|641
+Barroth Cap (female)|642
+Gigginox Helm (female)|643
+Gigginox Cap (female)|644
+Rathian Helm (female)|645
+Rathian Cap (female)|646
+Ranger's Headgear (female)|647
+Archer's Turban (female)|648
+Nargacuga Helm (female)|649
+Nargacuga Cap (female)|650
+Rathalos Helm (female)|651
+Rathalos Cap (female)|652
+Diablos Helm (female)|653
+Diablos Cap (female)|654
+Barioth Helm (female)|655
+Barioth Cap (female)|656
+Uragaan Helm (female)|657
+Uragaan Cap (female)|658
+Dark Akantor Mask (female)|659
+Dark Akantor Fangs (female)|660
+Agnaktor Helm (female)|661
+Agnaktor Cap (female)|662
+Vangis Helm (female)|663
+Vangis Cap (female)|664
+Hyuga Hachigane (female)|665
+Amagi Hachigane (female)|666
+Escadora Wisdom (female)|667
+Escadora Sagesse (female)|668
+Scholar's Beret (female)|669
+Ukanlos Mask (female)|674
+Ukanlos Fangs (female)|675
+Silver Solhelm (female)|676
+Silver Solcap (female)|677
+Golden Lunehelm (female)|678
+Golden Lunecap (female)|679
+Qurupeco Helm U (female)|680
+Qurupeco Cap U (female)|681
+Gigginox Helm U (female)|682
+Gigginox Cap U (female)|683
+Barioth Helm U (female)|684
+Barioth Cap U (female)|685
+Diablos Helm U (female)|686
+Diablos Cap U (female)|687
+Barroth Helm U (female)|688
+Barroth Cap U (female)|689
+Uragaan Helm U (female)|690
+Uragaan Cap U (female)|691
+Ludroth Helm U (female)|692
+Ludroth Cap U (female)|693
+Agnaktor Helm U (female)|694
+Agnaktor Cap U (female)|695
+Tigrex Helm U (female)|696
+Tigrex Cap U (female)|697
+Nargacuga Helm U (female)|698
+Nargacuga Cap U (female)|699
+Arzuros Helm (female)|700
+Volvidon Helm (female)|701
+Lagombi Helm (female)|702
+Wroggi Helm (female)|703
+Wroggi Cap (female)|704
+Duramboros Helm (female)|705
+Duramboros Cap (female)|706
+Nibelsnarf Helm (female)|707
+Nibelsnarf Cap (female)|708
+Zinogre Helm (female)|709
+Zinogre Cap (female)|710
+Storm Crown (female)|711
+Sky Circlet (female)|712
+Viking Helm (female)|713
+Mosgharl Visor (female)|715
+Rhopessa Vertex (female)|716
+Acorn Helm (female)|717
+Head Towel (female)|718
+Gargwa Mask (female)|719
+Pirate J Hat (female)|720
+The Boss Face (female)|722
+Bullfango Mask (female)|724
+Skull Mask (female)|725
+Wyvernking Eyepatch (female)|726
+Shadow Shades (female)|727
+Jaggi Mask (female)|728
+Slagtoth Hood (female)|732
+Dianthus Cappa (female)|733
+UNIQLO Knit Hat (female)|734
+Leather Headgear (male)|1261
+Chainmail Headgear (male)|1262
+Jaggi Helm (male)|1263
+Jaggi Cap (male)|1264
+Baggi Helm (male)|1265
+Baggi Cap (male)|1266
+Hunter's Helm (male)|1268
+Hunter's Cap (male)|1269
+Bone Helm (male)|1270
+Bone Cap (male)|1271
+Dober Helm (male)|1272
+Dober Cap (male)|1273
+Ludroth Helm (male)|1274
+Ludroth Cap (male)|1275
+Alloy Helm (male)|1276
+Alloy Cap (male)|1277
+Ingot Helm (male)|1278
+Ingot Cap (male)|1279
+Damascus Helm (male)|1280
+Damascus Cap (male)|1281
+Yukumo Kasa (male)|1282
+Rhenoplos Helm (male)|1283
+Rhenoplos Cap (male)|1284
+Qurupeco Helm (male)|1285
+Qurupeco Cap (male)|1286
+Bnahabra Hat (male)|1287
+Bnahabra Headpiece (male)|1288
+Tigrex Helm (male)|1289
+Tigrex Cap (male)|1290
+Barroth Helm (male)|1291
+Barroth Cap (male)|1292
+Gigginox Helm (male)|1293
+Gigginox Cap (male)|1294
+Rathian Helm (male)|1295
+Rathian Cap (male)|1296
+Ranger's Headgear (male)|1297
+Archer's Turban (male)|1298
+Nargacuga Helm (male)|1299
+Nargacuga Cap (male)|1300
+Rathalos Helm (male)|1301
+Rathalos Cap (male)|1302
+Diablos Helm (male)|1303
+Diablos Cap (male)|1304
+Barioth Helm (male)|1305
+Barioth Cap (male)|1306
+Uragaan Helm (male)|1307
+Uragaan Cap (male)|1308
+Dark Akantor Mask (male)|1309
+Dark Akantor Fangs (male)|1310
+Agnaktor Helm (male)|1311
+Agnaktor Cap (male)|1312
+Vangis Helm (male)|1313
+Vangis Cap (male)|1314
+Yamato Kabuto (male)|1315
+Mutsu Eboshi (male)|1316
+Escadora Wisdom (male)|1317
+Escadora Sagesse (male)|1318
+Guild Bard Lobos (male)|1319
+Ukanlos Mask (male)|1324
+Ukanlos Fangs (male)|1325
+Silver Solhelm (male)|1326
+Silver Solcap (male)|1327
+Golden Lunehelm (male)|1328
+Golden Lunecap (male)|1329
+Qurupeco Helm U (male)|1330
+Qurupeco Cap U (male)|1331
+Gigginox Helm U (male)|1332
+Gigginox Cap U (male)|1333
+Barioth Helm U (male)|1334
+Barioth Cap U (male)|1335
+Diablos Helm U (male)|1336
+Diablos Cap U (male)|1337
+Barroth Helm U (male)|1338
+Barroth Cap U (male)|1339
+Uragaan Helm U (male)|1340
+Uragaan Cap U (male)|1341
+Ludroth Helm U (male)|1342
+Ludroth Cap U (male)|1343
+Agnaktor Helm U (male)|1344
+Agnaktor Cap U (male)|1345
+Tigrex Helm U (male)|1346
+Tigrex Cap U (male)|1347
+Nargacuga Helm U (male)|1348
+Nargacuga Cap U (male)|1349
+Arzuros Helm (male)|1350
+Volvidon Helm (male)|1351
+Lagombi Helm (male)|1352
+Wroggi Helm (male)|1353
+Wroggi Cap (male)|1354
+Duramboros Helm (male)|1355
+Duramboros Cap (male)|1356
+Nibelsnarf Helm (male)|1357
+Nibelsnarf Cap (male)|1358
+Zinogre Helm (male)|1359
+Zinogre Cap (male)|1360
+Storm Crown (male)|1361
+Sky Circlet (male)|1362
+Viking Helm (male)|1363
+Mosgharl Visor (male)|1365
+Aelucanth Vertex (male)|1366
+Acorn Helm (male)|1367
+Head Towel (male)|1368
+Gargwa Mask (male)|1369
+Pirate J Hat (male)|1370
+Snake Face (male)|1372
+Bullfango Mask (male)|1374
+Skull Mask (male)|1375
+Wyvernking Eyepatch (male)|1376
+Shadow Shades (male)|1377
+Jaggi Mask (male)|1378
+Slagtoth Hood (male)|1382
+UNIQLO Knit Hat (male)|1384
+[p3 ARMS]
+Leather Gloves (female)|236
+Chainmail Gloves (female)|237
+Jaggi Vambraces (female)|238
+Jaggi Guards (female)|239
+Baggi Vambraces (female)|240
+Baggi Guards (female)|241
+Hunter's Vambraces (female)|243
+Hunter's Guards (female)|244
+Bone Vambraces (female)|245
+Bone Guards (female)|246
+Dober Vambraces (female)|247
+Dober Guards (female)|248
+Ludroth Vambraces (female)|249
+Ludroth Guards (female)|250
+Alloy Vambraces (female)|251
+Alloy Guards (female)|252
+Ingot Vambraces (female)|253
+Ingot Guards (female)|254
+Damascus Vambraces (female)|255
+Damascus Guards (female)|256
+Yukumo Kote (female)|257
+Rhenoplos Vambraces (female)|258
+Rhenoplos Guards (female)|259
+Qurupeco Vambraces (female)|260
+Qurupeco Guards (female)|261
+Bnahabra Gloves (female)|262
+Bnahabra Sleeves (female)|263
+Tigrex Vambraces (female)|264
+Tigrex Guards (female)|265
+Barroth Vambraces (female)|266
+Barroth Guards (female)|267
+Gigginox Vambraces (female)|268
+Gigginox Guards (female)|269
+Rathian Vambraces (female)|270
+Rathian Guards (female)|271
+Ranger's Gauntlets (female)|272
+Archer's Gauntlets (female)|273
+Nargacuga Braces (female)|274
+Nargacuga Guards (female)|275
+Rathalos Vambraces (female)|276
+Rathalos Guards (female)|277
+Diablos Vambraces (female)|278
+Diablos Guards (female)|279
+Barioth Vambraces (female)|280
+Barioth Guards (female)|281
+Uragaan Vambraces (female)|282
+Uragaan Guards (female)|283
+Dark Akantor Claw (female)|284
+Dark Akantor Gauntlet (female)|285
+Agnaktor Vambraces (female)|286
+Agnaktor Guards (female)|287
+Vangis Vambraces (female)|288
+Vangis Guards (female)|289
+Hyuga Kote (female)|290
+Amagi Kote (female)|291
+Escadora Arms (female)|292
+Escadora Arma (female)|293
+Scholar's Gloves (female)|294
+Ukanlos Claw (female)|299
+Ukanlos Gauntlet (female)|300
+Silver Solbraces (female)|301
+Silver Solguards (female)|302
+Golden Lunebraces (female)|303
+Golden Luneguards (female)|304
+Qurupeco Vambraces U (female)|305
+Qurupeco Guards U (female)|306
+Gigginox Vambraces U (female)|307
+Gigginox Guards U (female)|308
+Barioth Vambraces U (female)|309
+Barioth Guards U (female)|310
+Diablos Vambraces U (female)|311
+Diablos Guards U (female)|312
+Barroth Vambraces U (female)|313
+Barroth Guards U (female)|314
+Uragaan Vambraces U (female)|315
+Uragaan Guards U (female)|316
+Ludroth Vambraces U (female)|317
+Ludroth Guards U (female)|318
+Agnaktor Vambraces U (female)|319
+Agnaktor Guards U (female)|320
+Tigrex Vambraces U (female)|321
+Tigrex Guards U (female)|322
+Nargacuga Braces U (female)|323
+Nargacuga Guards U (female)|324
+Arzuros Vambraces (female)|325
+Volvidon Vambraces (female)|326
+Lagombi Vambraces (female)|327
+Wroggi Vambraces (female)|328
+Wroggi Guards (female)|329
+Duramboros Braces (female)|330
+Duramboros Guards (female)|331
+Nibelsnarf Braces (female)|332
+Nibelsnarf Guards (female)|333
+Zinogre Vambraces (female)|334
+Zinogre Guards (female)|335
+Storm Sleeves (female)|336
+Sky Sleeves (female)|337
+Viking Vambraces (female)|338
+Artian Vambraces (female)|339
+Mosgharl Creeper (female)|340
+Rhopessa Brachia (female)|341
+Sweatbands (female)|343
+Pirate J Gloves (female)|345
+The Boss Gloves (female)|347
+Dianthus Sleeves (female)|358
+UNIQLO Gloves (female)|359
+Leather Gloves (male)|886
+Chainmail Gloves (male)|887
+Jaggi Vambraces (male)|888
+Jaggi Guards (male)|889
+Baggi Vambraces (male)|890
+Baggi Guards (male)|891
+Hunter's Vambraces (male)|893
+Hunter's Guards (male)|894
+Bone Vambraces (male)|895
+Bone Guards (male)|896
+Dober Vambraces (male)|897
+Dober Guards (male)|898
+Ludroth Vambraces (male)|899
+Ludroth Guards (male)|900
+Alloy Vambraces (male)|901
+Alloy Guards (male)|902
+Ingot Vambraces (male)|903
+Ingot Guards (male)|904
+Damascus Vambraces (male)|905
+Damascus Guards (male)|906
+Yukumo Kote (male)|907
+Rhenoplos Vambraces (male)|908
+Rhenoplos Guards (male)|909
+Qurupeco Vambraces (male)|910
+Qurupeco Guards (male)|911
+Bnahabra Gloves (male)|912
+Bnahabra Sleeves (male)|913
+Tigrex Vambraces (male)|914
+Tigrex Guards (male)|915
+Barroth Vambraces (male)|916
+Barroth Guards (male)|917
+Gigginox Vambraces (male)|918
+Gigginox Guards (male)|919
+Rathian Vambraces (male)|920
+Rathian Guards (male)|921
+Ranger's Gauntlets (male)|922
+Archer's Gauntlets (male)|923
+Nargacuga Braces (male)|924
+Nargacuga Guards (male)|925
+Rathalos Vambraces (male)|926
+Rathalos Guards (male)|927
+Diablos Vambraces (male)|928
+Diablos Guards (male)|929
+Barioth Vambraces (male)|930
+Barioth Guards (male)|931
+Uragaan Vambraces (male)|932
+Uragaan Guards (male)|933
+Dark Akantor Claw (male)|934
+Dark Akantor Gauntlet (male)|935
+Agnaktor Vambraces (male)|936
+Agnaktor Guards (male)|937
+Vangis Vambraces (male)|938
+Vangis Guards (male)|939
+Yamato Kote (male)|940
+Mutsu Kote (male)|941
+Escadora Arms (male)|942
+Escadora Arma (male)|943
+Guild Bard Braces (male)|944
+Ukanlos Claw (male)|949
+Ukanlos Gauntlet (male)|950
+Silver Solbraces (male)|951
+Silver Solguards (male)|952
+Golden Lunebraces (male)|953
+Golden Luneguards (male)|954
+Qurupeco Vambraces U (male)|955
+Qurupeco Guards U (male)|956
+Gigginox Vambraces U (male)|957
+Gigginox Guards U (male)|958
+Barioth Vambraces U (male)|959
+Barioth Guards U (male)|960
+Diablos Vambraces U (male)|961
+Diablos Guards U (male)|962
+Barroth Vambraces U (male)|963
+Barroth Guards U (male)|964
+Uragaan Vambraces U (male)|965
+Uragaan Guards U (male)|966
+Ludroth Vambraces U (male)|967
+Ludroth Guards U (male)|968
+Agnaktor Vambraces U (male)|969
+Agnaktor Guards U (male)|970
+Tigrex Vambraces U (male)|971
+Tigrex Guards U (male)|972
+Nargacuga Braces U (male)|973
+Nargacuga Guards U (male)|974
+Arzuros Vambraces (male)|975
+Volvidon Vambraces (male)|976
+Lagombi Vambraces (male)|977
+Wroggi Vambraces (male)|978
+Wroggi Guards (male)|979
+Duramboros Braces (male)|980
+Duramboros Guards (male)|981
+Nibelsnarf Braces (male)|982
+Nibelsnarf Guards (male)|983
+Zinogre Vambraces (male)|984
+Zinogre Guards (male)|985
+Storm Sleeves (male)|986
+Sky Sleeves (male)|987
+Viking Vambraces (male)|988
+Artian Vambraces (male)|989
+Mosgharl Creeper (male)|990
+Aelucanth Brachia (male)|991
+Sweatbands (male)|993
+Pirate J Gloves (male)|995
+Snake Gloves (male)|997
+UNIQLO Gloves (male)|1009
+[p3 BODY]
+Leather Vest (female)|111
+Chainmail Vest (female)|112
+Jaggi Mail (female)|113
+Jaggi Vest (female)|114
+Baggi Mail (female)|115
+Baggi Vest (female)|116
+Loc Lac Shawl (female)|117
+Hunter's Mail (female)|118
+Hunter's Vest (female)|119
+Bone Mail (female)|120
+Bone Vest (female)|121
+Dober Mail (female)|122
+Dober Vest (female)|123
+Ludroth Mail (female)|124
+Ludroth Vest (female)|125
+Alloy Mail (female)|126
+Alloy Vest (female)|127
+Ingot Mail (female)|128
+Ingot Vest (female)|129
+Damascus Mail (female)|130
+Damascus Vest (female)|131
+Yukumo Dogi (female)|132
+Rhenoplos Mail (female)|133
+Rhenoplos Vest (female)|134
+Qurupeco Mail (female)|135
+Qurupeco Vest (female)|136
+Bnahabra Suit (female)|137
+Bnahabra Vest (female)|138
+Tigrex Mail (female)|139
+Tigrex Vest (female)|140
+Barroth Mail (female)|141
+Barroth Vest (female)|142
+Gigginox Mail (female)|143
+Gigginox Vest (female)|144
+Rathian Mail (female)|145
+Rathian Vest (female)|146
+Ranger's Girdle (female)|147
+Archer's Girdle (female)|148
+Nargacuga Mail (female)|149
+Nargacuga Vest (female)|150
+Rathalos Mail (female)|151
+Rathalos Vest (female)|152
+Diablos Mail (female)|153
+Diablos Vest (female)|154
+Barioth Mail (female)|155
+Barioth Vest (female)|156
+Uragaan Mail (female)|157
+Uragaan Vest (female)|158
+Dark Akantor Aegis (female)|159
+Dark Akantor Plate (female)|160
+Agnaktor Mail (female)|161
+Agnaktor Vest (female)|162
+Vangis Mail (female)|163
+Vangis Vest (female)|164
+Hyuga Muneate (female)|165
+Amagi Muneate (female)|166
+Escadora Soul (female)|167
+Escadora Seele (female)|168
+Scholar's Blouse (female)|169
+Ukanlos Aegis (female)|174
+Ukanlos Plate (female)|175
+Silver Solmail (female)|176
+Silver Solvest (female)|177
+Golden Lunemail (female)|178
+Golden Lunevest (female)|179
+Qurupeco Mail U (female)|180
+Qurupeco Vest U (female)|181
+Gigginox Mail U (female)|182
+Gigginox Vest U (female)|183
+Barioth Mail U (female)|184
+Barioth Vest U (female)|185
+Diablos Mail U (female)|186
+Diablos Vest U (female)|187
+Barroth Mail U (female)|188
+Barroth Vest U (female)|189
+Uragaan Mail U (female)|190
+Uragaan Vest U (female)|191
+Ludroth Mail U (female)|192
+Ludroth Vest U (female)|193
+Agnaktor Mail U (female)|194
+Agnaktor Vest U (female)|195
+Tigrex Mail U (female)|196
+Tigrex Vest U (female)|197
+Nargacuga Mail U (female)|198
+Nargacuga Vest U (female)|199
+Arzuros Mail (female)|200
+Volvidon Mail (female)|201
+Lagombi Mail (female)|202
+Wroggi Mail (female)|203
+Wroggi Vest (female)|204
+Duramboros Mail (female)|205
+Duramboros Vest (female)|206
+Nibelsnarf Mail (female)|207
+Nibelsnarf Vest (female)|208
+Zinogre Mail (female)|209
+Zinogre Vest (female)|210
+Storm Wrap (female)|211
+Sky Cover (female)|212
+Viking Mail (female)|213
+Artian Mail (female)|214
+Mosgharl Ribplate (female)|215
+Rhopessa Thorax (female)|216
+Acorn Mail (female)|217
+Bath Towel (female)|218
+Pirate J Suit (female)|220
+MonHan Jacket (female)|221
+The Boss Suit (female)|222
+Bouya's Jacket (female)|223
+Hunting Front Jacket (female)|229
+ArmamentFront Jacket (female)|231
+Slagtoth Cloak (female)|232
+Dianthus Jacket (female)|233
+UNIQLO Blazer (female)|234
+Leather Vest (male)|761
+Chainmail Vest (male)|762
+Jaggi Mail (male)|763
+Jaggi Vest (male)|764
+Baggi Mail (male)|765
+Baggi Vest (male)|766
+Loc Lac Shawl (male)|767
+Hunter's Mail (male)|768
+Hunter's Vest (male)|769
+Bone Mail (male)|770
+Bone Vest (male)|771
+Dober Mail (male)|772
+Dober Vest (male)|773
+Ludroth Mail (male)|774
+Ludroth Vest (male)|775
+Alloy Mail (male)|776
+Alloy Vest (male)|777
+Ingot Mail (male)|778
+Ingot Vest (male)|779
+Damascus Mail (male)|780
+Damascus Vest (male)|781
+Yukumo Dogi (male)|782
+Rhenoplos Mail (male)|783
+Rhenoplos Vest (male)|784
+Qurupeco Mail (male)|785
+Qurupeco Vest (male)|786
+Bnahabra Suit (male)|787
+Bnahabra Vest (male)|788
+Tigrex Mail (male)|789
+Tigrex Vest (male)|790
+Barroth Mail (male)|791
+Barroth Vest (male)|792
+Gigginox Mail (male)|793
+Gigginox Vest (male)|794
+Rathian Mail (male)|795
+Rathian Vest (male)|796
+Ranger's Girdle (male)|797
+Archer's Girdle (male)|798
+Nargacuga Mail (male)|799
+Nargacuga Vest (male)|800
+Rathalos Mail (male)|801
+Rathalos Vest (male)|802
+Diablos Mail (male)|803
+Diablos Vest (male)|804
+Barioth Mail (male)|805
+Barioth Vest (male)|806
+Uragaan Mail (male)|807
+Uragaan Vest (male)|808
+Dark Akantor Aegis (male)|809
+Dark Akantor Plate (male)|810
+Agnaktor Mail (male)|811
+Agnaktor Vest (male)|812
+Vangis Mail (male)|813
+Vangis Vest (male)|814
+Yamato Doate (male)|815
+Mutsu Doate (male)|816
+Escadora Soul (male)|817
+Escadora Seele (male)|818
+Guild Bard Bolero (male)|819
+Ukanlos Aegis (male)|824
+Ukanlos Plate (male)|825
+Silver Solmail (male)|826
+Silver Solvest (male)|827
+Golden Lunemail (male)|828
+Golden Lunevest (male)|829
+Qurupeco Mail U (male)|830
+Qurupeco Vest U (male)|831
+Gigginox Mail U (male)|832
+Gigginox Vest U (male)|833
+Barioth Mail U (male)|834
+Barioth Vest U (male)|835
+Diablos Mail U (male)|836
+Diablos Vest U (male)|837
+Barroth Mail U (male)|838
+Barroth Vest U (male)|839
+Uragaan Mail U (male)|840
+Uragaan Vest U (male)|841
+Ludroth Mail U (male)|842
+Ludroth Vest U (male)|843
+Agnaktor Mail U (male)|844
+Agnaktor Vest U (male)|845
+Tigrex Mail U (male)|846
+Tigrex Vest U (male)|847
+Nargacuga Mail U (male)|848
+Nargacuga Vest U (male)|849
+Arzuros Mail (male)|850
+Volvidon Mail (male)|851
+Lagombi Mail (male)|852
+Wroggi Mail (male)|853
+Wroggi Vest (male)|854
+Duramboros Mail (male)|855
+Duramboros Vest (male)|856
+Nibelsnarf Mail (male)|857
+Nibelsnarf Vest (male)|858
+Zinogre Mail (male)|859
+Zinogre Vest (male)|860
+Storm Wrap (male)|861
+Sky Cover (male)|862
+Viking Mail (male)|863
+Artian Mail (male)|864
+Mosgharl Ribplate (male)|865
+Aelucanth Thorax (male)|866
+Acorn Mail (male)|867
+Bath Towel (male)|868
+Pirate J Suit (male)|870
+MonHan Jacket (male)|871
+Snake Suit (male)|872
+Bouya's Jacket (male)|873
+Hunting Front Jacket (male)|879
+ArmamentFront Jacket (male)|881
+Slagtoth Cloak (male)|882
+UNIQLO Blazer (male)|884
+[p3 WAIST]
+Leather Belt (female)|361
+Chainmail Belt (female)|362
+Jaggi Faulds (female)|363
+Jaggi Coat (female)|364
+Baggi Coil (female)|365
+Baggi Coat (female)|366
+Loc Lac Kilt (female)|367
+Hunter's Faulds (female)|368
+Hunter's Coat (female)|369
+Bone Faulds (female)|370
+Bone Coat (female)|371
+Dober Coil (female)|372
+Dober Coat (female)|373
+Ludroth Faulds (female)|374
+Ludroth Coat (female)|375
+Alloy Coil (female)|376
+Alloy Coat (female)|377
+Ingot Coil (female)|378
+Ingot Coat (female)|379
+Damascus Coil (female)|380
+Damascus Coat (female)|381
+Yukumo Obi (female)|382
+Rhenoplos Coil (female)|383
+Rhenoplos Coat (female)|384
+Qurupeco Coil (female)|385
+Qurupeco Coat (female)|386
+Bnahabra Coil (female)|387
+Bnahabra Coat (female)|388
+Tigrex Faulds (female)|389
+Tigrex Coat (female)|390
+Barroth Faulds (female)|391
+Barroth Coat (female)|392
+Gigginox Faulds (female)|393
+Gigginox Coat (female)|394
+Rathian Faulds (female)|395
+Rathian Coat (female)|396
+Ranger's Sash (female)|397
+Archer's Belt (female)|398
+Nargacuga Faulds (female)|399
+Nargacuga Coat (female)|400
+Rathalos Faulds (female)|401
+Rathalos Coat (female)|402
+Diablos Coil (female)|403
+Diablos Coat (female)|404
+Barioth Faulds (female)|405
+Barioth Coat (female)|406
+Uragaan Faulds (female)|407
+Uragaan Coat (female)|408
+Dark A. Cincture (female)|409
+Dark Akantor Sash (female)|410
+Agnaktor Faulds (female)|411
+Agnaktor Coat (female)|412
+Vangis Coil (female)|413
+Vangis Coat (female)|414
+Hyuga Koshiate (female)|415
+Amagi Koshiate (female)|416
+Escadora Might (female)|417
+Escadora Force (female)|418
+Scholar's Skirt (female)|419
+Ukanlos Cincture (female)|424
+Ukanlos Sash (female)|425
+Silver Solcoil (female)|426
+Silver Solcoat (female)|427
+Golden Lunecoil (female)|428
+Golden Lunecoat (female)|429
+Qurupeco Coil U (female)|430
+Qurupeco Coat U (female)|431
+Gigginox Faulds U (female)|432
+Gigginox Coat U (female)|433
+Barioth Faulds U (female)|434
+Barioth Coat U (female)|435
+Diablos Coil U (female)|436
+Diablos Coat U (female)|437
+Barroth Faulds U (female)|438
+Barroth Coat U (female)|439
+Uragaan Faulds U (female)|440
+Uragaan Coat U (female)|441
+Ludroth Faulds U (female)|442
+Ludroth Coat U (female)|443
+Agnaktor Faulds U (female)|444
+Agnaktor Coat U (female)|445
+Tigrex Faulds U (female)|446
+Tigrex Coat U (female)|447
+Nargacuga Faulds U (female)|448
+Nargacuga Coat U (female)|449
+Arzuros Faulds (female)|450
+Volvidon Faulds (female)|451
+Lagombi Faulds (female)|452
+Wroggi Faulds (female)|453
+Wroggi Coat (female)|454
+Duramboros Faulds (female)|455
+Duramboros Coat (female)|456
+Nibelsnarf Faulds (female)|457
+Nibelsnarf Coat (female)|458
+Zinogre Faulds (female)|459
+Zinogre Coat (female)|460
+Storm Waist (female)|461
+Sky Sash (female)|462
+Viking Faulds (female)|463
+Mosgharl Folia (female)|465
+Rhopessa Elytra (female)|466
+Pirate J Coil (female)|470
+The Boss Belt (female)|472
+Bouya's Belt (female)|473
+Dianthus Skirt (female)|483
+UNIQLO Ring Belt (female)|484
+Leather Belt (male)|1011
+Chainmail Belt (male)|1012
+Jaggi Faulds (male)|1013
+Jaggi Coat (male)|1014
+Baggi Coil (male)|1015
+Baggi Coat (male)|1016
+Loc Lac Kilt (male)|1017
+Hunter's Faulds (male)|1018
+Hunter's Coat (male)|1019
+Bone Faulds (male)|1020
+Bone Coat (male)|1021
+Dober Coil (male)|1022
+Dober Coat (male)|1023
+Ludroth Faulds (male)|1024
+Ludroth Coat (male)|1025
+Alloy Coil (male)|1026
+Alloy Coat (male)|1027
+Ingot Coil (male)|1028
+Ingot Coat (male)|1029
+Damascus Coil (male)|1030
+Damascus Coat (male)|1031
+Yukumo Obi (male)|1032
+Rhenoplos Coil (male)|1033
+Rhenoplos Coat (male)|1034
+Qurupeco Coil (male)|1035
+Qurupeco Coat (male)|1036
+Bnahabra Coil (male)|1037
+Bnahabra Coat (male)|1038
+Tigrex Faulds (male)|1039
+Tigrex Coat (male)|1040
+Barroth Faulds (male)|1041
+Barroth Coat (male)|1042
+Gigginox Faulds (male)|1043
+Gigginox Coat (male)|1044
+Rathian Faulds (male)|1045
+Rathian Coat (male)|1046
+Ranger's Sash (male)|1047
+Archer's Belt (male)|1048
+Nargacuga Faulds (male)|1049
+Nargacuga Coat (male)|1050
+Rathalos Faulds (male)|1051
+Rathalos Coat (male)|1052
+Diablos Coil (male)|1053
+Diablos Coat (male)|1054
+Barioth Faulds (male)|1055
+Barioth Coat (male)|1056
+Uragaan Faulds (male)|1057
+Uragaan Coat (male)|1058
+Dark A. Cincture (male)|1059
+Dark Akantor Sash (male)|1060
+Agnaktor Faulds (male)|1061
+Agnaktor Coat (male)|1062
+Vangis Coil (male)|1063
+Vangis Coat (male)|1064
+Yamato Koshiate (male)|1065
+Mutsu Koshiate (male)|1066
+Escadora Might (male)|1067
+Escadora Force (male)|1068
+Guild Bard Coil (male)|1069
+Ukanlos Cincture (male)|1074
+Ukanlos Sash (male)|1075
+Silver Solcoil (male)|1076
+Silver Solcoat (male)|1077
+Golden Lunecoil (male)|1078
+Golden Lunecoat (male)|1079
+Qurupeco Coil U (male)|1080
+Qurupeco Coat U (male)|1081
+Gigginox Faulds U (male)|1082
+Gigginox Coat U (male)|1083
+Barioth Faulds U (male)|1084
+Barioth Coat U (male)|1085
+Diablos Coil U (male)|1086
+Diablos Coat U (male)|1087
+Barroth Faulds U (male)|1088
+Barroth Coat U (male)|1089
+Uragaan Faulds U (male)|1090
+Uragaan Coat U (male)|1091
+Ludroth Faulds U (male)|1092
+Ludroth Coat U (male)|1093
+Agnaktor Faulds U (male)|1094
+Agnaktor Coat U (male)|1095
+Tigrex Faulds U (male)|1096
+Tigrex Coat U (male)|1097
+Nargacuga Faulds U (male)|1098
+Nargacuga Coat U (male)|1099
+Arzuros Faulds (male)|1100
+Volvidon Faulds (male)|1101
+Lagombi Faulds (male)|1102
+Wroggi Faulds (male)|1103
+Wroggi Coat (male)|1104
+Duramboros Faulds (male)|1105
+Duramboros Coat (male)|1106
+Nibelsnarf Faulds (male)|1107
+Nibelsnarf Coat (male)|1108
+Zinogre Faulds (male)|1109
+Zinogre Coat (male)|1110
+Storm Waist (male)|1111
+Sky Sash (male)|1112
+Viking Faulds (male)|1113
+Mosgharl Folia (male)|1115
+Aelucanth Elytra (male)|1116
+Pirate J Coil (male)|1120
+Snake Belt (male)|1122
+Bouya's Belt (male)|1123
+UNIQLO Ring Belt (male)|1134
+[p3 LEGS]
+Leather Pants (female)|486
+Chainmail Pants (female)|487
+Jaggi Greaves (female)|488
+Jaggi Leggings (female)|489
+Baggi Greaves (female)|490
+Baggi Leggings (female)|491
+Loc Lac Boots (female)|492
+Hunter's Greaves (female)|493
+Hunter's Leggings (female)|494
+Bone Greaves (female)|495
+Bone Leggings (female)|496
+Dober Greaves (female)|497
+Dober Leggings (female)|498
+Ludroth Greaves (female)|499
+Ludroth Leggings (female)|500
+Alloy Greaves (female)|501
+Alloy Leggings (female)|502
+Ingot Greaves (female)|503
+Ingot Leggings (female)|504
+Damascus Greaves (female)|505
+Damascus Leggings (female)|506
+Yukumo Hakama (female)|507
+Rhenoplos Greaves (female)|508
+Rhenoplos Leggings (female)|509
+Qurupeco Greaves (female)|510
+Qurupeco Leggings (female)|511
+Bnahabra Boots (female)|512
+Bnahabra Pants (female)|513
+Tigrex Greaves (female)|514
+Tigrex Leggings (female)|515
+Barroth Greaves (female)|516
+Barroth Leggings (female)|517
+Gigginox Greaves (female)|518
+Gigginox Leggings (female)|519
+Rathian Greaves (female)|520
+Rathian Leggings (female)|521
+Ranger's Espadrilles (female)|522
+Archer's Espadrilles (female)|523
+Nargacuga Greaves (female)|524
+Nargacuga Leggings (female)|525
+Rathalos Greaves (female)|526
+Rathalos Leggings (female)|527
+Diablos Greaves (female)|528
+Diablos Leggings (female)|529
+Barioth Greaves (female)|530
+Barioth Leggings (female)|531
+Uragaan Greaves (female)|532
+Uragaan Leggings (female)|533
+Dark Akantor Hessian (female)|534
+Dark Akantor Boots (female)|535
+Agnaktor Greaves (female)|536
+Agnaktor Leggings (female)|537
+Vangis Greaves (female)|538
+Vangis Leggings (female)|539
+Hyuga Hakama (female)|540
+Amagi Hakama (female)|541
+Escadora Scale (female)|542
+Escadora Scala (female)|543
+Scholar's Socks (female)|544
+Ukanlos Hessian (female)|549
+Ukanlos Boots (female)|550
+Silver Solgreaves (female)|551
+Silver Solleggings (female)|552
+Golden Lunegreaves (female)|553
+Golden Luneleggings (female)|554
+Qurupeco Greaves U (female)|555
+Qurupeco Leggings U (female)|556
+Gigginox Greaves U (female)|557
+Gigginox Leggings U (female)|558
+Barioth Greaves U (female)|559
+Barioth Leggings U (female)|560
+Diablos Greaves U (female)|561
+Diablos Leggings U (female)|562
+Barroth Greaves U (female)|563
+Barroth Leggings U (female)|564
+Uragaan Greaves U (female)|565
+Uragaan Leggings U (female)|566
+Ludroth Greaves U (female)|567
+Ludroth Leggings U (female)|568
+Agnaktor Greaves U (female)|569
+Agnaktor Leggings U (female)|570
+Tigrex Greaves U (female)|571
+Tigrex Leggings U (female)|572
+Nargacuga Greaves U (female)|573
+Nargacuga Leggings U (female)|574
+Arzuros Greaves (female)|575
+Volvidon Greaves (female)|576
+Lagombi Greaves (female)|577
+Wroggi Greaves (female)|578
+Wroggi Leggings (female)|579
+Duramboros Greaves (female)|580
+Duramboros Leggings (female)|581
+Nibelsnarf Greaves (female)|582
+Nibelsnarf Leggings (female)|583
+Zinogre Greaves (female)|584
+Zinogre Leggings (female)|585
+Storm Pants (female)|586
+Sky Leggings (female)|587
+Viking Greaves (female)|588
+Artian Greaves (female)|589
+Mosgharl Roots (female)|590
+Rhopessa Crura (female)|591
+Bath Sandals (female)|593
+Pirate J Boots (female)|595
+The Boss Boots (female)|597
+Bouya's Jeans (female)|598
+Black Leather Chaps (female)|605
+Dianthus Breeches (female)|608
+UNIQLO Cargo Pants (female)|609
+Leather Pants (male)|1136
+Chainmail Pants (male)|1137
+Jaggi Greaves (male)|1138
+Jaggi Leggings (male)|1139
+Baggi Greaves (male)|1140
+Baggi Leggings (male)|1141
+Loc Lac Boots (male)|1142
+Hunter's Greaves (male)|1143
+Hunter's Leggings (male)|1144
+Bone Greaves (male)|1145
+Bone Leggings (male)|1146
+Dober Greaves (male)|1147
+Dober Leggings (male)|1148
+Ludroth Greaves (male)|1149
+Ludroth Leggings (male)|1150
+Alloy Greaves (male)|1151
+Alloy Leggings (male)|1152
+Ingot Greaves (male)|1153
+Ingot Leggings (male)|1154
+Damascus Greaves (male)|1155
+Damascus Leggings (male)|1156
+Yukumo Hakama (male)|1157
+Rhenoplos Greaves (male)|1158
+Rhenoplos Leggings (male)|1159
+Qurupeco Greaves (male)|1160
+Qurupeco Leggings (male)|1161
+Bnahabra Boots (male)|1162
+Bnahabra Pants (male)|1163
+Tigrex Greaves (male)|1164
+Tigrex Leggings (male)|1165
+Barroth Greaves (male)|1166
+Barroth Leggings (male)|1167
+Gigginox Greaves (male)|1168
+Gigginox Leggings (male)|1169
+Rathian Greaves (male)|1170
+Rathian Leggings (male)|1171
+Ranger's Espadrilles (male)|1172
+Archer's Espadrilles (male)|1173
+Nargacuga Greaves (male)|1174
+Nargacuga Leggings (male)|1175
+Rathalos Greaves (male)|1176
+Rathalos Leggings (male)|1177
+Diablos Greaves (male)|1178
+Diablos Leggings (male)|1179
+Barioth Greaves (male)|1180
+Barioth Leggings (male)|1181
+Uragaan Greaves (male)|1182
+Uragaan Leggings (male)|1183
+Dark Akantor Hessian (male)|1184
+Dark Akantor Boots (male)|1185
+Agnaktor Greaves (male)|1186
+Agnaktor Leggings (male)|1187
+Vangis Greaves (male)|1188
+Vangis Leggings (male)|1189
+Yamato Gusoku (male)|1190
+Mutsu Gusoku (male)|1191
+Escadora Scale (male)|1192
+Escadora Scala (male)|1193
+Guild Bard Boots (male)|1194
+Ukanlos Hessian (male)|1199
+Ukanlos Boots (male)|1200
+Silver Solgreaves (male)|1201
+Silver Solleggings (male)|1202
+Golden Lunegreaves (male)|1203
+Golden Luneleggings (male)|1204
+Qurupeco Greaves U (male)|1205
+Qurupeco Leggings U (male)|1206
+Gigginox Greaves U (male)|1207
+Gigginox Leggings U (male)|1208
+Barioth Greaves U (male)|1209
+Barioth Leggings U (male)|1210
+Diablos Greaves U (male)|1211
+Diablos Leggings U (male)|1212
+Barroth Greaves U (male)|1213
+Barroth Leggings U (male)|1214
+Uragaan Greaves U (male)|1215
+Uragaan Leggings U (male)|1216
+Ludroth Greaves U (male)|1217
+Ludroth Leggings U (male)|1218
+Agnaktor Greaves U (male)|1219
+Agnaktor Leggings U (male)|1220
+Tigrex Greaves U (male)|1221
+Tigrex Leggings U (male)|1222
+Nargacuga Greaves U (male)|1223
+Nargacuga Leggings U (male)|1224
+Arzuros Greaves (male)|1225
+Volvidon Greaves (male)|1226
+Lagombi Greaves (male)|1227
+Wroggi Greaves (male)|1228
+Wroggi Leggings (male)|1229
+Duramboros Greaves (male)|1230
+Duramboros Leggings (male)|1231
+Nibelsnarf Greaves (male)|1232
+Nibelsnarf Leggings (male)|1233
+Zinogre Greaves (male)|1234
+Zinogre Leggings (male)|1235
+Storm Pants (male)|1236
+Sky Leggings (male)|1237
+Viking Greaves (male)|1238
+Artian Greaves (male)|1239
+Mosgharl Roots (male)|1240
+Aelucanth Crura (male)|1241
+Bath Sandals (male)|1243
+Pirate J Boots (male)|1245
+Snake Boots (male)|1247
+Bouya's Jeans (male)|1248
+Black Leather Chaps (male)|1255
+UNIQLO Cargo Pants (male)|1259
+[p3 CATHELM]
+No Equipment|4080
+Acorn Helm|4081
+Mafumofu Hood|4082
+Warrior Helm|4083
+Rathian Helm|4084
+Rathalos Helm|4085
+Qurupeco Helm|4086
+Gigginox Helm|4087
+Barioth Helm|4088
+Diablos Helm|4089
+Vangis Helm|4090
+Barroth Helm|4091
+Uragaan Helm|4092
+Ludroth Helm|4093
+Agnaktor Helm|4094
+Soldier Hat|4095
+Escadora Helm|4096
+Tigrex Helm|4097
+Nargacuga Helm|4098
+Akantor Helm|4099
+Ukanlos Helm|4100
+Zinogre Helm|4101
+Amatsu Crown|4102
+Nibelsnarf Helm|4103
+Duram Helm|4104
+Jaggi Helm|4105
+Baggi Helm|4106
+Arzuros Helm|4107
+Wroggi Helm|4108
+Lagombi Helm|4109
+Volvidon Helm|4110
+Bullfango Mask|4111
+Gargwa Mask|4112
+Rhenoplos Helm|4113
+Bnahabra Shades|4114
+Yukumo Kasa|4116
+Ladybug Testa|4117
+Guild Hat|4118
+Guide Cap|4119
+Bone Helm|4120
+Alloy Helm|4121
+Nightmare Hat|4122
+Slagtoth Hood|4123
+Pirate J Bandana|4124
+Felyne Mask|4125
+Detective Glasses|4126
+Infinite Bandana|4127
+UNIQLO Knitted Hat|4128
+[p3 CATPLATE]
+Acorn Mail|4026
+Mafumofu Vest|4027
+Warrior Armor|4028
+Rathian Mail|4029
+Rathalos Mail|4030
+Qurupeco Mail|4031
+Gigginox Mail|4032
+Barioth Mail|4033
+Diablos Mail|4034
+Vangis Mail|4035
+Barroth Mail|4036
+Uragaan Mail|4037
+Ludroth Mail|4038
+Agnaktor Mail|4039
+Soldier Plate|4040
+Escadora Mail|4041
+Tigrex Mail|4042
+Narga Mail|4043
+Akantor Mail|4044
+Ukanlos Mail|4045
+Zinogre Mail|4046
+Amatsu Wrap|4047
+Nibelsnarf Mail|4048
+Duram Mail|4049
+Jaggi Mail|4050
+Baggi Mail|4051
+Arzuros Mail|4052
+Wroggi Mail|4053
+Lagombi Mail|4054
+Volvidon Mail|4055
+Bullfango Mail|4056
+Gargwa Vest|4057
+Rhenoplos Mail|4058
+Bnahabra Suit|4059
+No Equipment|4060
+Yukumo Dogi|4061
+Ladybug Thorax|4062
+Guild Suit|4063
+Guide Suit|4064
+Bone Mail|4065
+Alloy Mail|4066
+Nightmare Mail|4067
+Slagtoth Cloak|4068
+Pirate J Coat|4069
+Felyne Vest|4070
+Detective Suit|4071
+Sneaking Suit|4072
+UNIQLO T Shirt|4073
+[p3 CATWPN]
+No Equipment|4135
+Bone Pick|4136
+Paw Punch|4137
+Warrior Long Sword|4138
+Rathian Rapier|4139
+Rathalos Sword|4140
+Qurupeco Tomahawk|4141
+Gigginox Trident|4142
+Barioth Knife|4143
+Diablos Hammer|4144
+Vangis Hammer|4145
+Barroth Scepter|4146
+Mewragaan Maul|4147
+Ludroth Claws|4148
+Agnaktor Lance|4149
+War Banner|4150
+Escadora Scythe|4151
+Tigrex Hammer|4152
+Nargacuga Shuriken|4153
+Akantor Sword|4154
+Ukanlos Shovel|4155
+Zinogre Sword|4156
+Storm Sword|4157
+Nibelsnarf Rifle|4158
+Duram Axe|4159
+Jaggi Knife|4160
+Baggi Baton|4161
+Arzuros Cudgel|4162
+Wroggi Guitar|4163
+Lagombi Staff|4164
+Volvidon Lantern|4165
+Bull Tusk Hammer|4166
+Grill Drumstick|4167
+Rhenoplos Hammer|4168
+Bnahabra Dagger|4169
+Yukumo Wood Sword|4171
+Lily Rod|4172
+Guild Rapier|4173
+Bone Maul|4175
+Iron Sword|4176
+Mosgharl Broom|4177
+Lilypad Umbrella|4178
+Pirate J Key|4179
+Demon King Sword|4181
+Solid Snake Knife|4182
+UT Project Canister|4183
+Machalite Pick|4184
+Acorn Hammer|4185
+Talon Pick|4186
+Barrel Hammer|4187
+Warrior Hammer|4188
+Woodcutter's Axe|4189
+[p3 SET]
+Jaggi (female, blademaster)|613,238,113,363,488
+Baggi (female, blademaster)|615,240,115,365,490
+Hunters (female, blademaster)|618,243,118,368,493
+Bone (female, blademaster)|620,245,120,370,495
+Dober (female, blademaster)|622,247,122,372,497
+Ludroth (female, blademaster)|624,249,124,374,499
+Alloy (female, blademaster)|626,251,126,376,501
+Ingot (female, blademaster)|628,253,128,378,503
+Damascus (female, blademaster)|630,255,130,380,505
+Rhenoplos (female, blademaster)|633,258,133,383,508
+Qurupeco (female, blademaster)|635,260,135,385,510
+Bnahabra (female, blademaster)|637,262,137,387,512
+Tigrex (female, blademaster)|639,264,139,389,514
+Barroth (female, blademaster)|641,266,141,391,516
+Gigginox (female, blademaster)|643,268,143,393,518
+Rathian (female, blademaster)|645,270,145,395,520
+Nargacuga (female, blademaster)|649,274,149,399,524
+Rathalos (female, blademaster)|651,276,151,401,526
+Diablos (female, blademaster)|653,278,153,403,528
+Barioth (female, blademaster)|655,280,155,405,530
+Uragaan (female, blademaster)|657,282,157,407,532
+Dark Akantor (female, blademaster)|659,284,159,410,534
+Agnaktor (female, blademaster)|661,286,161,411,536
+Vangis (female, blademaster)|663,288,163,413,538
+Escadora (female, blademaster)|667,292,167,417,542
+Ukanlos (female, blademaster)|674,299,174,424,549
+Silver (female, blademaster)|676,301,176,426,551
+Golden (female, blademaster)|678,303,178,428,553
+Qurupeco U (female, blademaster)|680,305,180,430,555
+Gigginox U (female, blademaster)|682,307,182,432,557
+Barioth U (female, blademaster)|684,309,184,434,559
+Diablos U (female, blademaster)|686,311,186,436,561
+Barroth U (female, blademaster)|688,313,188,438,563
+Uragaan U (female, blademaster)|690,315,190,440,565
+Ludroth U (female, blademaster)|692,317,192,442,567
+Agnaktor U (female, blademaster)|694,319,194,444,569
+Tigrex U (female, blademaster)|696,321,196,446,571
+Nargacuga U (female, blademaster)|698,323,198,448,573
+Wroggi (female, blademaster)|703,328,203,453,578
+Duramboros (female, blademaster)|705,330,205,455,580
+Nibelsnarf (female, blademaster)|707,332,207,457,582
+Zinogre (female, blademaster)|709,334,209,459,584
+Jaggi (female, gunner)|728,239,114,364,489
+Baggi (female, gunner)|616,241,116,366,491
+Hunters (female, gunner)|619,244,119,369,494
+Bone (female, gunner)|621,246,121,371,496
+Dober (female, gunner)|623,248,123,373,498
+Ludroth (female, gunner)|625,250,125,375,500
+Alloy (female, gunner)|627,252,127,377,502
+Ingot (female, gunner)|629,254,129,379,504
+Damascus (female, gunner)|631,256,131,381,506
+Rhenoplos (female, gunner)|634,259,134,384,509
+Qurupeco (female, gunner)|636,261,136,386,511
+Bnahabra (female, gunner)|638,263,138,388,513
+Tigrex (female, gunner)|640,265,140,390,515
+Barroth (female, gunner)|642,267,142,392,517
+Gigginox (female, gunner)|644,269,144,394,519
+Rathian (female, gunner)|646,271,146,396,521
+Nargacuga (female, gunner)|650,275,150,400,525
+Rathalos (female, gunner)|652,277,152,402,527
+Diablos (female, gunner)|654,279,154,404,529
+Barioth (female, gunner)|656,281,156,406,531
+Uragaan (female, gunner)|658,283,158,408,533
+Dark Akantor (female, gunner)|660,285,160,0,535
+Agnaktor (female, gunner)|662,287,162,412,537
+Vangis (female, gunner)|664,289,164,414,539
+Escadora (female, gunner)|668,293,168,418,543
+Ukanlos (female, gunner)|675,300,175,425,550
+Silver (female, gunner)|677,302,177,427,552
+Golden (female, gunner)|679,304,179,429,554
+Qurupeco U (female, gunner)|681,306,181,431,556
+Gigginox U (female, gunner)|683,308,183,433,558
+Barioth U (female, gunner)|685,310,185,435,560
+Diablos U (female, gunner)|687,312,187,437,562
+Barroth U (female, gunner)|689,314,189,439,564
+Uragaan U (female, gunner)|691,316,191,441,566
+Ludroth U (female, gunner)|693,318,193,443,568
+Agnaktor U (female, gunner)|695,320,195,445,570
+Tigrex U (female, gunner)|697,322,197,447,572
+Nargacuga U (female, gunner)|699,324,199,449,574
+Wroggi (female, gunner)|704,329,204,454,579
+Duramboros (female, gunner)|706,331,206,456,581
+Nibelsnarf (female, gunner)|708,333,208,458,583
+Zinogre (female, gunner)|710,335,210,460,585
+Leather (female)|611,236,111,361,486
+Chainmail (female)|612,237,112,362,487
+Yukumo (female)|632,257,132,382,507
+Rangers (female)|647,272,147,397,522
+Archers (female)|648,273,148,398,523
+Hyuga (female)|665,290,165,415,540
+Amagi (female)|666,291,166,416,541
+Scholars (female)|669,294,169,419,544
+Arzuros (female)|700,325,200,450,575
+Volvidon (female)|701,326,201,451,576
+Lagombi (female)|702,327,202,452,577
+Storm (female)|711,336,211,461,586
+Sky (female)|712,337,212,462,587
+Viking (female)|713,338,213,463,588
+Mosgharl (female)|715,340,215,465,590
+Rhopessa (female)|716,341,216,466,591
+Acorn (female)|717,0,217,0,0
+Pirate J (female)|720,345,220,470,595
+The Boss (female)|722,347,222,472,597
+Slagtoth (female)|732,0,232,0,0
+Dianthus (female)|733,358,233,483,608
+Loc Lac (female)|0,0,117,367,492
+Artian (female)|0,339,214,0,589
+Bath (female)|0,0,218,0,593
+Bouyas (female)|0,0,223,473,598
+UNIQLO (female)|0,359,234,0,0
+Jaggi (male, blademaster)|1263,888,763,1013,1138
+Baggi (male, blademaster)|1265,890,765,1015,1140
+Hunters (male, blademaster)|1268,893,768,1018,1143
+Bone (male, blademaster)|1270,895,770,1020,1145
+Dober (male, blademaster)|1272,897,772,1022,1147
+Ludroth (male, blademaster)|1274,899,774,1024,1149
+Alloy (male, blademaster)|1276,901,776,1026,1151
+Ingot (male, blademaster)|1278,903,778,1028,1153
+Damascus (male, blademaster)|1280,905,780,1030,1155
+Rhenoplos (male, blademaster)|1283,908,783,1033,1158
+Qurupeco (male, blademaster)|1285,910,785,1035,1160
+Bnahabra (male, blademaster)|1287,912,787,1037,1162
+Tigrex (male, blademaster)|1289,914,789,1039,1164
+Barroth (male, blademaster)|1291,916,791,1041,1166
+Gigginox (male, blademaster)|1293,918,793,1043,1168
+Rathian (male, blademaster)|1295,920,795,1045,1170
+Nargacuga (male, blademaster)|1299,924,799,1049,1174
+Rathalos (male, blademaster)|1301,926,801,1051,1176
+Diablos (male, blademaster)|1303,928,803,1053,1178
+Barioth (male, blademaster)|1305,930,805,1055,1180
+Uragaan (male, blademaster)|1307,932,807,1057,1182
+Dark Akantor (male, blademaster)|1309,934,809,1060,1184
+Agnaktor (male, blademaster)|1311,936,811,1061,1186
+Vangis (male, blademaster)|1313,938,813,1063,1188
+Escadora (male, blademaster)|1317,942,817,1067,1192
+Ukanlos (male, blademaster)|1324,949,824,1074,1199
+Silver (male, blademaster)|1326,951,826,1076,1201
+Golden (male, blademaster)|1328,953,828,1078,1203
+Qurupeco U (male, blademaster)|1330,955,830,1080,1205
+Gigginox U (male, blademaster)|1332,957,832,1082,1207
+Barioth U (male, blademaster)|1334,959,834,1084,1209
+Diablos U (male, blademaster)|1336,961,836,1086,1211
+Barroth U (male, blademaster)|1338,963,838,1088,1213
+Uragaan U (male, blademaster)|1340,965,840,1090,1215
+Ludroth U (male, blademaster)|1342,967,842,1092,1217
+Agnaktor U (male, blademaster)|1344,969,844,1094,1219
+Tigrex U (male, blademaster)|1346,971,846,1096,1221
+Nargacuga U (male, blademaster)|1348,973,848,1098,1223
+Wroggi (male, blademaster)|1353,978,853,1103,1228
+Duramboros (male, blademaster)|1355,980,855,1105,1230
+Nibelsnarf (male, blademaster)|1357,982,857,1107,1232
+Zinogre (male, blademaster)|1359,984,859,1109,1234
+Jaggi (male, gunner)|1378,889,764,1014,1139
+Baggi (male, gunner)|1266,891,766,1016,1141
+Hunters (male, gunner)|1269,894,769,1019,1144
+Bone (male, gunner)|1271,896,771,1021,1146
+Dober (male, gunner)|1273,898,773,1023,1148
+Ludroth (male, gunner)|1275,900,775,1025,1150
+Alloy (male, gunner)|1277,902,777,1027,1152
+Ingot (male, gunner)|1279,904,779,1029,1154
+Damascus (male, gunner)|1281,906,781,1031,1156
+Rhenoplos (male, gunner)|1284,909,784,1034,1159
+Qurupeco (male, gunner)|1286,911,786,1036,1161
+Bnahabra (male, gunner)|1288,913,788,1038,1163
+Tigrex (male, gunner)|1290,915,790,1040,1165
+Barroth (male, gunner)|1292,917,792,1042,1167
+Gigginox (male, gunner)|1294,919,794,1044,1169
+Rathian (male, gunner)|1296,921,796,1046,1171
+Nargacuga (male, gunner)|1300,925,800,1050,1175
+Rathalos (male, gunner)|1302,927,802,1052,1177
+Diablos (male, gunner)|1304,929,804,1054,1179
+Barioth (male, gunner)|1306,931,806,1056,1181
+Uragaan (male, gunner)|1308,933,808,1058,1183
+Dark Akantor (male, gunner)|1310,935,810,0,1185
+Agnaktor (male, gunner)|1312,937,812,1062,1187
+Vangis (male, gunner)|1314,939,814,1064,1189
+Escadora (male, gunner)|1318,943,818,1068,1193
+Ukanlos (male, gunner)|1325,950,825,1075,1200
+Silver (male, gunner)|1327,952,827,1077,1202
+Golden (male, gunner)|1329,954,829,1079,1204
+Qurupeco U (male, gunner)|1331,956,831,1081,1206
+Gigginox U (male, gunner)|1333,958,833,1083,1208
+Barioth U (male, gunner)|1335,960,835,1085,1210
+Diablos U (male, gunner)|1337,962,837,1087,1212
+Barroth U (male, gunner)|1339,964,839,1089,1214
+Uragaan U (male, gunner)|1341,966,841,1091,1216
+Ludroth U (male, gunner)|1343,968,843,1093,1218
+Agnaktor U (male, gunner)|1345,970,845,1095,1220
+Tigrex U (male, gunner)|1347,972,847,1097,1222
+Nargacuga U (male, gunner)|1349,974,849,1099,1224
+Wroggi (male, gunner)|1354,979,854,1104,1229
+Duramboros (male, gunner)|1356,981,856,1106,1231
+Nibelsnarf (male, gunner)|1358,983,858,1108,1233
+Zinogre (male, gunner)|1360,985,860,1110,1235
+Leather (male)|1261,886,761,1011,1136
+Chainmail (male)|1262,887,762,1012,1137
+Yukumo (male)|1282,907,782,1032,1157
+Rangers (male)|1297,922,797,1047,1172
+Archers (male)|1298,923,798,1048,1173
+Yamato (male)|1315,940,815,1065,1190
+Mutsu (male)|1316,941,816,1066,1191
+Guild Bard (male)|1319,944,819,1069,1194
+Arzuros (male)|1350,975,850,1100,1225
+Volvidon (male)|1351,976,851,1101,1226
+Lagombi (male)|1352,977,852,1102,1227
+Storm (male)|1361,986,861,1111,1236
+Sky (male)|1362,987,862,1112,1237
+Viking (male)|1363,988,863,1113,1238
+Mosgharl (male)|1365,990,865,1115,1240
+Aelucanth (male)|1366,991,866,1116,1241
+Acorn (male)|1367,0,867,0,0
+Pirate J (male)|1370,995,870,1120,1245
+Snake (male)|1372,997,872,1122,1247
+Slagtoth (male)|1382,0,882,0,0
+Loc Lac (male)|0,0,767,1017,1142
+Artian (male)|0,989,864,0,1239
+Bath (male)|0,0,868,0,1243
+Bouyas (male)|0,0,873,1123,1248
+UNIQLO (male)|0,1009,884,0,0
+[p3 CATSET]
+Acorn|4081,4026
+Mafumofu|4082,4027
+Warrior|4083,4028
+Rathian|4084,4029
+Rathalos|4085,4030
+Qurupeco|4086,4031
+Gigginox|4087,4032
+Barioth|4088,4033
+Diablos|4089,4034
+Vangis|4090,4035
+Barroth|4091,4036
+Uragaan|4092,4037
+Ludroth|4093,4038
+Agnaktor|4094,4039
+Soldier|4095,4040
+Escadora|4096,4041
+Tigrex|4097,4042
+Akantor|4099,4044
+Ukanlos|4100,4045
+Zinogre|4101,4046
+Amatsu|4102,4047
+Nibelsnarf|4103,4048
+Duram|4104,4049
+Jaggi|4105,4050
+Baggi|4106,4051
+Arzuros|4107,4052
+Wroggi|4108,4053
+Lagombi|4109,4054
+Volvidon|4110,4055
+Bullfango|4111,4056
+Gargwa|4112,4057
+Rhenoplos|4113,4058
+Bnahabra|4114,4059
+Yukumo|4116,4061
+Ladybug|4117,4062
+Guild|4118,4063
+Guide|4119,4064
+Bone|4120,4065
+Alloy|4121,4066
+Nightmare|4122,4067
+Slagtoth|4123,4068
+Pirate|4124,4069
+Felyne|4125,4070
+Detective|4126,4071
+UNIQLO|4128,4073
+No Equipment|4080,4060
+Nargacuga|4098,4043
+Snake|4127,4072
+[fu GS]
+Halberd|3389
+Agito|3393
+Vile Serpentblade|3396
+Buster Sword|3397
+Carbalite Sword|3398
+Ravager Blade|3400
+Lacerator Blade|3402
+Executioner|3405
+Bone Blade|3407
+Golem Blade|3408
+Valkyrie Blade|3409
+Dragonslayer|3410
+Finblade|3411
+Red Wing|3412
+Rusted Great Sword|3413
+Ancient Blade|3414
+Defender|3415
+Demon Rod|3505
+Siegmund|3506
+Frozen Tuna|3507
+G Blade|3523
+Tactical Blade|3524
+Barbaroi Blade|3528
+Blue Wing|3532
+Black Belt Blade|3537
+True Dragon's Jaw|3541
+White Serpentblade|3542
+Plesioth Crystasword|3543
+Enforcer's Axe|3545
+Blushing Dame|3547
+Pael Keizah|3548
+Epitaph Blade|3549
+Chrome Razor|3550
+Expert Blade|3551
+Eternal Eradicator|3560
+Sword of the Diablos|3617
+Red Pincer|3622
+Kirin Thundersword|3623
+Steel Ice Blade|3624
+Ceanataur Blade|3625
+Sentoryu Raven|3626
+Chick Decapitator|3627
+Red Stripe|3628
+Teostra Blade|3629
+Black Blade|3630
+Fatalis Ancestor|3631
+Cat's Soul|3712
+Poison Serpentblade|3723
+Tiger Agito|3763
+Bronze Coin|3764
+Khezu Shock Sword|3765
+Pickaxe Blade|3782
+Igneous Blade|3787
+Hidden Blaze|3810
+Ukanlos Destructor|3821
+Akantor Broadsword|3832
+Slaughter|3833
+Decider|3856
+Alveblade|3857
+Plesioth Wave Sword|3858
+Cat of Venus|3859
+Carmine Blade|3900
+Violet Pincer|3901
+Severed Roar|3927
+[fu LS]
+Iron Katana|3388
+Bone Katana “Wolf”|3403
+Black Katana Mk.I|3404
+Dark Scythe|3406
+Bone|3416
+Fire Dragonsword|3417
+Eager Cleaver|3525
+Supremacy Blade|3526
+Scythe of Menace|3544
+Smolder Dragonsword|3546
+Gavas LS Fan|3612
+Rusty Claymore|3616
+Susano Blade|3618
+Crab Cutter|3632
+Wyvern Blade “Leaf”|3633
+Saber|3634
+Crimson Scythe|3635
+White Mantis|3636
+Guardian Sword|3637
+Dragonwood L.Sword|3638
+Wyvern Blade “Blood”|3639
+Demon Halberd|3640
+Blango Destroyer|3741
+Tigrex Tooth|3766
+Akantor Katana|3767
+Blango Decimator|3776
+Liquid Fire Blade|3788
+Edelweiss Ice Blade|3798
+Hidden Saber|3811
+Ukanlos Slicer|3822
+Daito Wolf|3834
+Mirage Finsword|3835
+Icesteel Blade|3836
+Shogun Cutter|3851
+Aqua Guardian|3860
+WyvernBlade”Silver”|3861
+Wailing Cleaver|3862
+Lost Black Katana|3863
+Hermitaur Slicer|3902
+C.Blango Decimator|3903
+AncientDragonwoodLS|3905
+Amezari Sword|3923
+Pirate J Sword|3926
+Black Scythe|3929
+Great Hornfly Saber|3936
+[fu SNS]
+Odyssey|3395
+Hunter's Dagger|3458
+Kirin Bolt|3459
+Kirin Bolt+|3460
+Serpent Bite|3461
+Viper Bite|3462
+Hydra Bite|3463
+Thunderbane|3464
+Bone Kris|3465
+Osteon Pick|3466
+Red Saber|3467
+Blazing Falchion|3468
+Weary Finsword|3469
+Poison Battleaxe|3470
+Master's Replica|3471
+Studded Club|3472
+Crimson Club|3473
+Rusted Sword|3474
+Eternal Strife|3475
+Rajang Club|3476
+Black Sword|3477
+Catspaw|3499
+Ninja Sword|3502
+Corona|3527
+Velocidrome Bite|3529
+Upper Battleaxe|3531
+Black Belt Sword|3538
+Odyssey+|3552
+Kirin Bolt Indora|3553
+Black Ruiner Sword|3554
+Cursed Spirit|3555
+Golden Falchion|3556
+Sandman Spike|3557
+Melynx Tool|3558
+Kirin Bolt Ultimus|3559
+Shining Wyvern Blade|3561
+Rusted Replica|3615
+Flame Syphos|3675
+Princess Rapier|3676
+Steel Ice Dagger|3677
+Frost Edge|3713
+Blue Ogre Sword|3717
+Raven Blade|3720
+Shaka Poison Bite|3742
+Snake Bite|3743
+Kitchen Knife|3748
+Rex Talon|3768
+Feather Knife|3783
+Heavy Bang|3795
+Ice Fang|3796
+Hidden Edge|3816
+Ukanlos Soul Hatchet|3827
+Dual Carapace|3844
+Queen's Rose|3864
+Binding Blade|3865
+Thunderblade Vajra|3866
+Hexed Shaka Hatchet|3867
+Ms. M.H. Puppet|3887
+Twin Shells|3904
+UNUSED?|3928
+[fu DB]
+Twin Dagger|3512
+Hurricane|3513
+Dual Tomahawk|3514
+Order Rapier|3515
+Prototype Saw-Slicer|3516
+Bone Scythe|3517
+Cutlass|3518
+Dual Diablo|3519
+Insector|3520
+Twin Flames|3521
+Double Dragon|3522
+Ultimus Heaven&Earth|3562
+Sanctioned Blades|3563
+Guild Knight Sabers|3564
+Insect Slicer|3565
+Corpse Blades|3566
+Worn Blades|3567
+Eternal Schism|3568
+Legendary Replica|3608
+Gavas Twin Iron Fans|3610
+Kirin Bolts|3611
+Twin Kut-Ku|3678
+Pink Maracas|3679
+Raven Tessen|3680
+Flaming Pair|3681
+Rouge Flames|3682
+Bladed Edge|3704
+Velociprey Claws|3705
+Spatula Set|3711
+Melting Wail|3718
+Giaprey Claws|3744
+Glutton's Set|3749
+Felyne and Melynx|3753
+Rex Slicers|3769
+Akantor Blades|3781
+Freezing Daggers|3797
+Hidden Ones|3817
+UkanlosRuinerBlades|3828
+Firestorm|3846
+Festive Fall Typhoon|3847
+Twin Nails|3848
+Ultimus Celestials|3849
+Dual Battleaxe|3850
+Tornado Tomahawks|3868
+Blos Doppelganger|3869
+Demonic Flaming Pair|3870
+Snow Venom|3871
+Carmine Edge|3906
+Jungle Maracas|3907
+Amezari Claws|3924
+Black Twin Daggers|3932
+[fu LNC]
+Bone Javelin|3390
+Iron Lance|3394
+Knight Lance|3437
+Paladin Lance|3438
+Babel Spear|3439
+Grayburg Javelin|3440
+Dark Lance|3441
+Paralyzer|3442
+Aqua Spear|3443
+Lullaby Spear|3444
+Hard Bone Lance|3445
+Longhorn+|3446
+Barbarian Tusk|3447
+Ogre Tusk|3448
+Red Tail|3449
+Diablo Horn|3450
+Crimson War Pike|3451
+Venom Lance|3452
+Gravios Spear|3453
+Gatling Lance|3454
+Rusted Lance|3455
+Undertaker|3456
+Black Lance|3457
+Estoc|3501
+Demon Lance|3508
+Native Spear|3510
+White Disaster|3533
+Black Belt Lance|3539
+Dark|3569
+Sanctioned Gunlance|3570
+Dragon Rider Spear|3571
+Black Ruiner Lance|3572
+Black Tempest|3573
+Blue Tail|3574
+Black Gravios Spear|3575
+Matenro|3576
+Expert Lance|3604
+Bone Claw Lance|3658
+Steel Ice Spear|3659
+Blade Stinger|3660
+Incessant Raven|3661
+Growling Wyvern|3662
+Thunderspear|3663
+Teostra's Howl|3664
+Dragonic Rim|3665
+Emerald Spear|3716
+Wild Bone Lance|3745
+Naag Serpentblade|3746
+Vacuum Striker|3747
+Fragrance|3759
+Noble Fragrance|3760
+Tiger Stinger|3774
+Sadalsuud|3799
+Aquarius|3800
+Cold Icicle|3801
+Hidden Stinger|3814
+Ukanlos Calamity|3825
+SanctionedDrillLance|3841
+Gravios Lance|3880
+Giant Tusk|3881
+DragonSealer”Virtue”|3882
+Spark Plug|3883
+Carmine Stinger|3912
+Shell Claw Lance|3913
+[fu GL]
+Special Ops Gunlance|3621
+Iron Gunlance|3666
+Hard Hitter|3667
+Hellsting|3668
+White Gunlance|3669
+Luna's Howl|3670
+Scissor Gunlance|3671
+Black Gunlance|3672
+Silver Rook|3673
+Dragonwood Gunlance|3674
+Marine Fisher|3731
+Deep Ocean|3732
+Bone Gunlance|3733
+Average Hitter|3734
+Snow Gunlance|3735
+Rex Blast|3761
+Akantor Gunlance|3762
+Feather Gunlance|3784
+Volcano Gunlance|3789
+Hidden Gunlance|3815
+UkanlosBlazeGunlance|3826
+Full Voltage|3842
+Venomous Cologne|3843
+Heavy Bone Gunlance|3884
+AncientDrgnwoodLance|3885
+Ancient Destroyer|3886
+Violet Cannon|3914
+Desert Slingshot|3915
+EldrDrgnGLanceEmblem|3922
+Black Smoke Gunlance|3931
+Pop Corn|3938
+[fu HMR]
+Spiked Hammer|3391
+Iron Devil|3392
+War Hammer+|3418
+Iron Striker|3419
+Iron Impact|3420
+Crystal Hammer|3421
+Anvil Hammer|3422
+Bone Axe|3423
+Gigaton Hammer|3424
+Graviton Hammer|3425
+Hard Bone Hammer|3426
+Cyclo-Hammer|3427
+Skullcrusher|3428
+Kut-Ku Jaw|3429
+Diablos Maul|3430
+Jail Hammer|3431
+Gunhammer Prototype|3432
+Rusted Hammer|3433
+Breath Core Hammer|3434
+Bone Club|3435
+Dragon Destroyer|3436
+Teddybear|3500
+Polytan|3511
+Torment Hammer|3534
+Black Belt Hammer|3536
+Devil Masher|3577
+Sanctioned Gunhammer|3578
+War Stamp|3579
+Dragon Demolisher|3580
+Kut-Ku Pick|3581
+Great Nova|3582
+Pulsating Core|3583
+Expert Hammer|3584
+Venom Monster|3607
+Polytan G|3609
+Dragonhead Hammer|3613
+Basarios Blow|3614
+Bull Head Hammer|3641
+Conehead Hammer|3642
+Jadite Mace|3643
+Anchor Hammer|3644
+Raven Torrent|3645
+Fist of Fury|3646
+Diablos Hammer|3647
+Steel Ice Hammer|3648
+White Cat Hammer|3706
+Black Cat Stamp|3707
+Gold Cat Hammer|3708
+Lobster Hammer|3714
+Violence Hammer|3715
+Black Hammer|3722
+AncientFatalisBuster|3724
+Enormous Ham|3750
+Cactus Creamer|3751
+Black Cauldron|3754
+Striped Striker|3755
+One Star Silver Pot|3775
+Amezari Hammer|3777
+Icy Impact|3802
+Hidden Breaker|3812
+Ukanlos Trampler|3823
+Ceanataur Head Axe|3837
+Purse Bop|3838
+Blacksmith|3872
+VenomousCraterMaker|3873
+Purple Mace|3874
+Regulation GunHammer|3875
+Desert Cone|3908
+Carmine Axe|3909
+[fu HH]
+Bone Horn|3619
+War Drum|3649
+Sonic Glass|3650
+Khezu Horn|3651
+Metal Bagpipe|3652
+Blessed Ocarina|3653
+War Bongo|3654
+Blood Horn|3655
+Bronze Bell|3656
+Dragonwood Horn|3657
+Sakura Recorder|3736
+Gold Recorder|3737
+Basarios Rock|3738
+Volcanic Rock|3739
+Giadrome Balloon|3740
+Striped Dragonga|3757
+Akantor Horn|3758
+Feather Whistle|3786
+Lava Alphorn|3790
+Velociprey Balloon|3803
+Velocidrome Balloon|3804
+Heavy Bagpipe|3805
+Master Bagpipe|3806
+Hidden Tone|3813
+Ukanlos Horned Flute|3824
+Shell Castanet|3839
+Wolf Shamisen|3840
+AncientDrgnwoodFlute|3876
+Glass Royale|3877
+Ancient Fatalis Lied|3878
+Hunter's Horn|3879
+Jungle Bongo|3910
+Crabby Castanet|3911
+Black Lute|3930
+Handmade Frog|3937
+[fu LBG]
+Great Crossbow Gun|3399
+Chain Blitz|3478
+Hornet Gun|3479
+Valkyrie Fire|3480
+Spartacus Fire|3481
+Shotgun (Azure)|3482
+Shotgun (Green)|3483
+Shotgun (Blood)|3484
+Maelstrom|3485
+Desert Storm|3486
+Grenade Launcher|3487
+Titan Launcher|3488
+Shooter's Barrel|3503
+Black Parasol|3504
+Black Belt Bowgun|3540
+Kut-Ku Anger|3585
+Kut-Ku Rage|3586
+Shotgun (White)|3587
+Sandfall|3588
+Valkyrie Heart|3589
+Spartacus Soul|3590
+Gold Valkyrie|3591
+Silver Spartacus|3592
+Azure Sakura|3593
+Profusion|3594
+Uranos Grenade|3595
+Sakura Parasol|3596
+Angel Parasol|3605
+Crimson Blue|3606
+Blessed Lamp|3683
+Raven Do|3684
+Tail String|3685
+Rajang Barrage|3686
+Fire Wrath|3687
+Lobster Gun|3710
+Jade Storm|3719
+Felyne Ragdoll|3756
+Tigrex Tank|3770
+Amezari Crossbow|3778
+Melynx Ragdoll|3779
+Heartfelt Cast|3807
+Hidden Gaze|3818
+Ukanlos Flame Bow|3829
+Shakalaka Prized Bow|3854
+Lava Storm|3888
+Assault Conga|3889
+Shotgun (Snake)|3890
+Mythical Three-Horn|3891
+Desert Tail|3916
+Jungle Assault|3918
+Absolute Bow|3933
+[fu HBG]
+Great Arbalest|3401
+Bone Shooter|3489
+Tankmage|3490
+Rapidcaster|3491
+Quickcaster|3492
+Meteor Cannon|3493
+Vor Cannon|3494
+Yian Kut-Ku Cannon|3495
+Lao-Shan Lung Cannon|3496
+Injector Cannon|3497
+Flechette Gun|3498
+Gravios Roar|3530
+Blue Kut-Ku Cannon|3535
+Bastionmage|3597
+Meteor Buster|3598
+Duelcaster|3599
+Monodevilcaster|3600
+Empr Lao-Shan Cannon|3601
+Destiny's Hand|3602
+Gravios Howl|3603
+Daora's Delphinidae|3688
+Raven Heirloom|3689
+Crab Buster|3690
+Bronze Fire|3691
+Rock Eater|3709
+Ladybug Cannon|3729
+Teostra's Artillery|3730
+Lunastra's Cannon|3752
+Tigrex Howl|3771
+Sand Diver|3791
+Pressurized Plesioth|3792
+Power Stinger|3793
+Icethrower|3794
+Hidden Sniper|3819
+Ukanlos Cannon|3830
+AncientDrgnwoodCan|3855
+Queen Needle|3892
+Dark Duelcaster|3893
+Piercing Crab|3894
+UNUSED?|3895
+Violet Punisher|3917
+Terra C Blaster|3919
+Black Cannon|3934
+Pirate J Cannon|3940
+[fu BOW]
+Hunter's Power BowI|3509
+Queen Blaster I|3620
+Hunter's Bow I|3692
+Wild Bow I|3693
+Wild Power Bow I|3694
+Heartshot Bow I|3695
+Prominence Bow I|3696
+Sonic Bow I|3697
+Diablos Horn Bow I|3698
+Dragon Bow Earth|3699
+Courageous Hope|3700
+Dragon Bow Halo|3701
+Exterminator Bow I|3702
+Glorious Victory I|3703
+Dragonhead Harp I|3721
+Kut-Ku Stave I|3725
+Blue Kut-Ku Stave I|3726
+Abominable Bow I|3727
+Daimyo's Warbow I|3728
+Tiger Arrow I|3772
+Akantor Bow|3773
+Blango Fur Bow I|3780
+Wing Bow I|3785
+Icicle Bow I|3808
+Khezu Bow I|3809
+Hidden Bow|3820
+Ukanlos Bow|3831
+Beast Thunderbow|3845
+Blue Blade Bow I|3852
+Icy Steel Bow|3853
+Gale Horn Bow|3896
+AncientDragonwoodBow|3897
+Wolf Bow|3898
+Jungle Bow I|3899
+Grt Purple Emperor I|3920
+Carmine Bow|3921
+Diasorte Arrow|3925
+Black Bow I|3935
+Defect Swordfish Bow|3939
+[fu HEAD]
+Nothing Equipped (female)|406
+Blango Helm S (female)|407
+Blango Cap S (female)|408
+Rathalos Helm S (female)|409
+Rathalos Cap S (female)|410
+Gypceros Helm S (female)|411
+Gypceros Cap S (female)|412
+Hi-Metal Helm S (female)|413
+Hi-Metal Cap S (female)|414
+Plesioth Helm S (female)|415
+Hunter's Helm (female)|416
+Rathian Helm (female)|417
+Velociprey Cap (female)|418
+Velociprey Helm (female)|419
+Bone Helm (female)|420
+Genprey Helm (female)|421
+Rathian Cap (female)|422
+Leather Helm (female)|423
+Chain Helm (female)|424
+Gypceros Helm (female)|425
+Gypceros Cap (female)|426
+Rathalos Helm (female)|427
+Rathalos Cap (female)|428
+Vespoid Helm (female)|429
+Vespoid Cap (female)|430
+Khezu Helm (female)|431
+Khezu Cap (female)|432
+Hunter's Cap (female)|433
+Battle Cap (female)|434
+Diablo Helm (female)|435
+Diablo Cap (female)|436
+Battle Helm (female)|437
+Lobster Cap (female)|438
+Borealis Crown (female)|439
+Glyph Crown (female)|440
+Cephalos Helm (female)|441
+Cephalos Cap (female)|442
+Plesioth Helm (female)|443
+Plesioth Cap (female)|444
+Ioprey Helm (female)|445
+Gravios Helm (female)|446
+Gravios Cap (female)|447
+Hornet Helm (female)|448
+Hornet Cap (female)|449
+Genprey Cap (female)|450
+Ioprey Cap (female)|451
+Monoblos Helm (female)|452
+Monoblos Cap (female)|453
+Hi-Metal Helm (female)|454
+Hi-Metal Cap (female)|455
+Black Head (female)|456
+Black Face (female)|457
+Bone Cap (female)|458
+Helper Hood (female)|459
+Healer Glasses (female)|460
+Velociprey Mask (female)|461
+Skull Face (female)|462
+Mosswine Mask (female)|463
+Bullfango Mask (female)|464
+Shinobi Mask (Sun) (female)|465
+Shinobi Mask (Moon) (female)|466
+Leather Helm U (female)|467
+Rathian Heart Helm (female)|468
+Hunter's Helm U (female)|469
+Hunter's Cap U (female)|470
+Giaprey Helm U (female)|471
+Giaprey Cap U (female)|472
+Fatalis Head (female)|473
+Fatalis Face (female)|474
+Rathian Heart Cap (female)|475
+Black Belt Helm (female)|476
+Bone Helm U (female)|477
+Bone Cap U (female)|478
+Battle Helm U (female)|479
+Battle Cap U (female)|480
+Hi-Metal Helm U (female)|481
+Hi-Metal Cap U (female)|482
+Plesioth Cap S (female)|483
+Gypceros Helm U (female)|484
+Gypceros Cap U (female)|485
+Cephalos Helm U (female)|486
+Cephalos Cap U (female)|487
+Silver Sol Helm (female)|488
+Silver Sol Cap (female)|489
+Golden Moon Helm (female)|490
+Golden Moon Cap (female)|491
+Diablo Helm U (female)|492
+Diablo Cap U (female)|493
+Monodevil Helm (female)|494
+Monodevil Cap (female)|495
+Khezu Helm U (female)|496
+Khezu Cap U (female)|497
+Plesioth Helm U (female)|498
+Plesioth Cap U (female)|499
+Gravios Helm U (female)|500
+Gravios Cap U (female)|501
+Rathalos Soul Helm (female)|502
+Rathalos Soul Cap (female)|503
+Borealis Crown Ten (female)|504
+Glyph Crown Ten (female)|505
+Kirin Horn (female)|506
+Rathian Helm S (female)|507
+Rathian Cap S (female)|508
+Gravios Helm S (female)|509
+Gravios Cap S (female)|510
+Monoblos Helm S (female)|511
+Monoblos Cap S (female)|512
+Borealis Crown Haku (female)|513
+Glyph Crown Haku (female)|514
+Shinobi Mask(Heaven) (female)|515
+Shinobi Mask (Earth) (female)|516
+Cephalos Helm S (female)|517
+Cephalos Cap S (female)|518
+Velociprey Helm S (female)|519
+Velociprey Cap S (female)|520
+Genprey Helm S (female)|521
+Genprey Cap S (female)|522
+Ioprey Helm S (female)|523
+Ioprey Cap S (female)|524
+Kirin Horn S (female)|525
+Khezu Cap S (female)|526
+Khezu Helm S (female)|527
+Kushala Glare (female)|528
+Kushala Snarl (female)|529
+Guardian Spirit Mask (female)|530
+Carnage Mask (female)|531
+Indra Helm (female)|532
+Steadfast Helm (female)|533
+Bone Helm S (female)|534
+Bone Cap S (female)|535
+Hunter's Helm S (female)|536
+Hunter's Cap S (female)|537
+Battle Helm S (female)|538
+Battle Cap S (female)|539
+Red Guild Guard Hat (female)|540
+RedGuildGuardPiercng (female)|541
+Leather Helm S (female)|542
+Chain Helm S (female)|543
+Diablo Helm S (female)|544
+Diablo Cap S (female)|545
+Hornet Helm S (female)|546
+Hornet Cap S (female)|547
+Vespoid Helm S (female)|548
+Vespoid Cap S (female)|549
+Dragonhead S (female)|550
+Dragonface S (female)|551
+Chain Helm U (female)|552
+Vespoid Helm U (female)|553
+Vespoid Cap U (female)|554
+Hornet Helm U (female)|555
+Hornet Cap U (female)|556
+Ioprey Helm U (female)|557
+Ioprey Cap U (female)|558
+Genprey Helm U (female)|559
+Genprey Cap U (female)|560
+Shinobi Mask (Sky) (female)|561
+Shinobi Mask (Sea) (female)|562
+Helper Hood U (female)|563
+Healer Beret U (female)|564
+Hermitaur Helm S (female)|565
+Hermitaur Cap S (female)|566
+Ceanataur Helm S (female)|567
+Ceanataur Cap S (female)|568
+Genprey Mask (female)|569
+Ioprey Mask (female)|570
+Mizuha Cap (female)|571
+Extravagant Cap (female)|572
+Conga Helm S (female)|573
+Conga Cap S (female)|574
+Yian Garuga Helm (female)|575
+Yian Garuga Cap (female)|576
+Garuga Mask (female)|577
+Basarios Helm (female)|578
+Basarios Cap (female)|579
+Basarios Helm U (female)|580
+Basarios Cap U (female)|581
+Basarios Helm S (female)|582
+Basarios Cap S (female)|583
+Kaiser Crown (female)|584
+Kaiser Mask (female)|585
+Empress Crown (female)|586
+Empress Mask (female)|587
+Golden Hair Tie (female)|588
+Puppet Master Mask (female)|589
+Blango Helm (female)|590
+Blango Cap (female)|591
+Hermitaur Helm (female)|592
+Hermitaur Cap (female)|593
+Ceanataur Helm (female)|594
+Ceanataur Cap (female)|595
+Blango Helm U (female)|596
+Blango Cap U (female)|597
+Hermitaur Helm U (female)|598
+Hermitaur Cap U (female)|599
+Ceanataur Helm U (female)|600
+Ceanataur Cap U (female)|601
+Conga Helm (female)|602
+Conga Cap (female)|603
+Conga Helm U (female)|604
+Conga Cap U (female)|605
+Chaoshroom (female)|606
+Felyne Mask (female)|607
+Melahoa Flower Hat (female)|608
+Bistro Cap (female)|609
+Makluva Hood (female)|610
+Kut-Ku Helm S (female)|611
+Kut-Ku Cap S (female)|612
+White Fatalis Head (female)|613
+White Fatalis Face (female)|614
+Black Belt Helm S (female)|615
+Giaprey Mask (female)|616
+Remobra Face (female)|617
+Maiden's Hat (female)|618
+Designer Glasses (female)|619
+Blue Guild Guard Hat (female)|620
+BluGuildGuardPiercng (female)|621
+Lobster Helm (female)|622
+Amezari Head (female)|623
+Amezari Cap (female)|624
+Kut-Ku Helm (female)|625
+Kut-Ku Cap (female)|626
+Kut-Ku Helm D (female)|627
+Kut-Ku Cap D (female)|628
+Mafumofu Hood (female)|629
+Tigrex Helm (female)|630
+Tigrex Cap (female)|631
+Tigrex Helm S (female)|632
+Tigrex Cap S (female)|633
+Butterfly Testa (female)|634
+Death Stench Brain (female)|635
+Dark Akantor Mask (female)|636
+Dark Akantor Fangs (female)|637
+Mafumofu Hood S (female)|638
+Butterfly Testa S (female)|639
+Death Stench Brain S (female)|640
+Pirate J Hat (female)|641
+Hypno Helm (female)|642
+Hypno Cap (female)|643
+Lava Helm (female)|644
+Lava Cap (female)|645
+Hypno Helm S (female)|646
+Diasorte Helm (female)|647
+Garuga Helm X (female)|648
+Garuga Cap X (female)|649
+Kut-Ku Helm Z (female)|650
+Kut-Ku Cap Z (female)|651
+Gypceros Helm Z (female)|652
+Gypceros Cap Z (female)|653
+Khezu Helm Z (female)|654
+Khezu Cap Z (female)|655
+Basarios Helm X (female)|656
+Basarios Cap X (female)|657
+Plesioth Helm Z (female)|658
+Plesioth Cap Z (female)|659
+Hermitaur Helm Z (female)|660
+Hermitaur Cap Z (female)|661
+Conga Helm Z (female)|662
+Conga Cap Z (female)|663
+Rathian Heart Helm Z (female)|664
+Rathian Heart Cap Z (female)|665
+Rathalos Soul Helm Z (female)|666
+Rathalos Soul Cap Z (female)|667
+Ceanataur Helm Z (female)|668
+Ceanataur Cap Z (female)|669
+Blango Helm Z (female)|670
+Blango Cap Z (female)|671
+Borealis Crown Goku (female)|672
+Glyph Crown Goku (female)|673
+Golden Moon Helm Z (female)|674
+Golden Moon Cap Z (female)|675
+Silver Sol Helm Z (female)|676
+Silver Sol Cap Z (female)|677
+Diablo Helm Z (female)|678
+Diablo Cap Z (female)|679
+Gravios Helm Z (female)|680
+Gravios Cap Z (female)|681
+Tigrex Helm X (female)|682
+Tigrex Cap X (female)|683
+Indra Helm Shin (female)|684
+Steadfast Helm Shin (female)|685
+Golden Hair Tie Shin (female)|686
+PuppetMasterMaskShin (female)|687
+Kirin Horn X (female)|688
+Hypno Cap S (female)|689
+Kushala Glare X (female)|690
+Kushala Snarl X (female)|691
+Mizuha Cap Shin (female)|692
+Extravagant Cap Shin (female)|693
+Kaiser Crown X (female)|694
+Kaiser Mask X (female)|695
+GuardianSprtMaskShin (female)|696
+Carnage Mask Shin (female)|697
+Fatalis Head Z (female)|698
+Fatalis Face Z (female)|699
+White Fatalis Head Z (female)|700
+White Fatalis Face Z (female)|701
+Black Belt Helm X (female)|702
+Melahoa Flower Hat Z (female)|703
+Makluva Hood Z (female)|704
+Empress Crown X (female)|705
+Empress Mask X (female)|706
+Narga Helm S (female)|707
+Narga Cap S (female)|708
+Dark Ukanlos Mask (female)|709
+Dark Ukanlos Fangs (female)|710
+Hypno Helm X (female)|711
+Hypno Cap X (female)|712
+Lava Helm X (female)|713
+Lava Cap X (female)|714
+Dragonhead X (female)|715
+Dragonface X (female)|716
+Narga Helm X (female)|717
+Narga Cap X F0718Nothing Equipped (male)|2059
+Blango Helm S (male)|2060
+Blango Cap S (male)|2061
+Rathalos Helm S (male)|2062
+Rathalos Cap S (male)|2063
+Gypceros Helm S (male)|2064
+Gypceros Cap S (male)|2065
+Hi-Metal Helm S (male)|2066
+Hi-Metal Cap S (male)|2067
+Plesioth Helm S (male)|2068
+Hunter's Helm (male)|2069
+Velociprey Cap (male)|2070
+Rathian Helm (male)|2071
+Velociprey Helm (male)|2072
+Rathian Cap (male)|2073
+Leather Helm (male)|2074
+Chain Helm (male)|2075
+Vespoid Cap (male)|2076
+Bone Helm (male)|2077
+Genprey Helm (male)|2078
+Gypceros Helm (male)|2079
+Rathalos Helm (male)|2080
+Rathalos Cap (male)|2081
+Gypceros Cap (male)|2082
+Khezu Helm (male)|2083
+Khezu Cap (male)|2084
+Vespoid Helm (male)|2085
+Hunter's Cap (male)|2086
+Diablo Helm (male)|2087
+Diablo Cap (male)|2088
+Battle Cap (male)|2089
+Lobster Helm (male)|2090
+Cephalos Helm (male)|2091
+Battle Helm (male)|2092
+Cephalos Cap (male)|2093
+Auroros Helm (male)|2094
+Genesis Headpiece (male)|2095
+Plesioth Helm (male)|2096
+Plesioth Cap (male)|2097
+Ioprey Helm (male)|2098
+Hornet Helm (male)|2099
+Hornet Cap (male)|2100
+Gravios Helm (male)|2101
+Gravios Cap (male)|2102
+Genprey Cap (male)|2103
+Ioprey Cap (male)|2104
+Monoblos Helm (male)|2105
+Monoblos Cap (male)|2106
+Hi-Metal Helm (male)|2107
+Hi-Metal Cap (male)|2108
+Black Head (male)|2109
+Black Face (male)|2110
+Bone Cap (male)|2111
+Guardian Helm (male)|2112
+Guardian Mask (male)|2113
+Velociprey Mask (male)|2114
+Mosswine Mask (male)|2115
+Skull Face (male)|2116
+Bullfango Mask (male)|2117
+Shinobi Mask (Sun) (male)|2118
+Shinobi Mask (Moon) (male)|2119
+Leather Helm U (male)|2120
+Rathian Heart Helm (male)|2121
+Hunter's Helm U (male)|2122
+Hunter's Cap U (male)|2123
+Giaprey Helm U (male)|2124
+Giaprey Cap U (male)|2125
+Fatalis Head (male)|2126
+Fatalis Face (male)|2127
+Rathian Heart Cap (male)|2128
+Black Belt Helm (male)|2129
+Bone Helm U (male)|2130
+Bone Cap U (male)|2131
+Battle Helm U (male)|2132
+Battle Cap U (male)|2133
+Hi-Metal Helm U (male)|2134
+Hi-Metal Cap U (male)|2135
+Plesioth Cap S (male)|2136
+Gypceros Helm U (male)|2137
+Gypceros Cap U (male)|2138
+Cephalos Helm U (male)|2139
+Cephalos Cap U (male)|2140
+Silver Sol Helm (male)|2141
+Silver Sol Cap (male)|2142
+Golden Moon Helm (male)|2143
+Golden Moon Cap (male)|2144
+Diablo Helm U (male)|2145
+Diablo Cap U (male)|2146
+Monodevil Helm (male)|2147
+Monodevil Cap (male)|2148
+Khezu Helm U (male)|2149
+Khezu Cap U (male)|2150
+Plesioth Helm U (male)|2151
+Plesioth Cap U (male)|2152
+Gravios Helm U (male)|2153
+Gravios Cap U (male)|2154
+Rathalos Soul Helm (male)|2155
+Rathalos Soul Cap (male)|2156
+Auroros Helm Ten (male)|2157
+Genesis HeadpieceTen (male)|2158
+Kirin Horn (male)|2159
+Rathian Helm S (male)|2160
+Rathian Cap S (male)|2161
+Gravios Helm S (male)|2162
+Gravios Cap S (male)|2163
+Monoblos Helm S (male)|2164
+Monoblos Cap S (male)|2165
+Auroros Helm Haku (male)|2166
+GenesisHeadpieceHaku (male)|2167
+Shinobi Mask(Heaven) (male)|2168
+Shinobi Mask (Earth) (male)|2169
+Cephalos Helm S (male)|2170
+Cephalos Cap S (male)|2171
+Velociprey Helm S (male)|2172
+Velociprey Cap S (male)|2173
+Genprey Helm S (male)|2174
+Genprey Cap S (male)|2175
+Ioprey Helm S (male)|2176
+Ioprey Cap S (male)|2177
+Kirin Horn S (male)|2178
+Khezu Helm S (male)|2179
+Khezu Cap S (male)|2180
+Kushala Glare (male)|2181
+Kushala Snarl (male)|2182
+Carnage Mask (male)|2183
+Guardian Spirit Mask (male)|2184
+Indra Helm (male)|2185
+Steadfast Helm (male)|2186
+Leather Helm S (male)|2187
+Chain Helm S (male)|2188
+Hunter's Helm S (male)|2189
+Hunter's Cap S (male)|2190
+Battle Helm S (male)|2191
+Battle Cap S (male)|2192
+RdGuildGuardTricorne (male)|2193
+Red Guild Guard Mask (male)|2194
+Bone Helm S (male)|2195
+Bone Cap S (male)|2196
+Diablo Helm S (male)|2197
+Diablo Cap S (male)|2198
+Hornet Helm S (male)|2199
+Hornet Cap S (male)|2200
+Vespoid Helm S (male)|2201
+Vespoid Cap S (male)|2202
+Dragonhead S (male)|2203
+Dragonface S (male)|2204
+Chain Helm U (male)|2205
+Vespoid Helm U (male)|2206
+Vespoid Cap U (male)|2207
+Hornet Helm U (male)|2208
+Hornet Cap U (male)|2209
+Ioprey Helm U (male)|2210
+Ioprey Cap U (male)|2211
+Genprey Helm U (male)|2212
+Genprey Cap U (male)|2213
+Shinobi Mask (Sky) (male)|2214
+Shinobi Mask (Sea) (male)|2215
+Guardian Helm U (male)|2216
+Guardian Mask U (male)|2217
+Hermitaur Helm S (male)|2218
+Hermitaur Cap S (male)|2219
+Ceanataur Helm S (male)|2220
+Ceanataur Cap S (male)|2221
+Genprey Mask (male)|2222
+Ioprey Mask (male)|2223
+Mizuha Cap (male)|2224
+Extravagant Cap (male)|2225
+Conga Helm S (male)|2226
+Conga Cap S (male)|2227
+Yian Garuga Helm (male)|2228
+Yian Garuga Cap (male)|2229
+Garuga Mask (male)|2230
+Basarios Helm (male)|2231
+Basarios Cap (male)|2232
+Basarios Helm U (male)|2233
+Basarios Cap U (male)|2234
+Basarios Helm S (male)|2235
+Basarios Cap S (male)|2236
+Kaiser Crown (male)|2237
+Kaiser Mask (male)|2238
+Empress Crown (male)|2239
+Empress Mask (male)|2240
+Golden Hair Tie (male)|2241
+Puppet Master Mask (male)|2242
+Blango Helm (male)|2243
+Blango Cap (male)|2244
+Hermitaur Helm (male)|2245
+Hermitaur Cap (male)|2246
+Ceanataur Helm (male)|2247
+Ceanataur Cap (male)|2248
+Blango Helm U (male)|2249
+Blango Cap U (male)|2250
+Hermitaur Helm U (male)|2251
+Hermitaur Cap U (male)|2252
+Ceanataur Helm U (male)|2253
+Ceanataur Cap U (male)|2254
+Conga Helm (male)|2255
+Conga Cap (male)|2256
+Conga Helm U (male)|2257
+Conga Cap U (male)|2258
+Chaoshroom (male)|2259
+Felyne Mask (male)|2260
+Melahoa Flower Hat (male)|2261
+Bistro Cap (male)|2262
+Makluva Hood (male)|2263
+Kut-Ku Helm S (male)|2264
+Kut-Ku Cap S (male)|2265
+White Fatalis Head (male)|2266
+White Fatalis Face (male)|2267
+Black Belt Helm S (male)|2268
+Giaprey Mask (male)|2269
+Remobra Face (male)|2270
+Guild Knight Feather (male)|2271
+Guild Knight Mask (male)|2272
+BlGuildGuardTricorne (male)|2273
+Blue GuildGuard Mask (male)|2274
+Lobster Cap (male)|2275
+Amezari Head (male)|2276
+Amezari Cap (male)|2277
+Kut-Ku Helm (male)|2278
+Kut-Ku Cap (male)|2279
+Kut-Ku Helm D (male)|2280
+Kut-Ku Cap D (male)|2281
+Mafumofu Hood (male)|2282
+Tigrex Helm (male)|2283
+Tigrex Cap (male)|2284
+Tigrex Helm S (male)|2285
+Tigrex Cap S (male)|2286
+Obituary Testa (male)|2287
+Death Stench Brain (male)|2288
+Dark Akantor Mask (male)|2289
+Dark Akantor Fangs (male)|2290
+Mafumofu Hood S (male)|2291
+Obituary Testa S (male)|2292
+Death Stench Brain S (male)|2293
+Diasorte Helm (male)|2294
+Pirate J Hat (male)|2295
+Hypno Helm (male)|2296
+Hypno Cap (male)|2297
+Lava Helm (male)|2298
+Lava Cap (male)|2299
+Hypno Helm S (male)|2300
+Hypno Cap S (male)|2301
+Garuga Helm X (male)|2302
+Garuga Cap X (male)|2303
+Kut-Ku Helm Z (male)|2304
+Kut-Ku Cap Z (male)|2305
+Gypceros Helm Z (male)|2306
+Gypceros Cap Z (male)|2307
+Khezu Helm Z (male)|2308
+Khezu Cap Z (male)|2309
+Basarios Helm X (male)|2310
+Basarios Cap X (male)|2311
+Plesioth Helm Z (male)|2312
+Plesioth Cap Z (male)|2313
+Hermitaur Helm Z (male)|2314
+Hermitaur Cap Z (male)|2315
+Conga Helm Z (male)|2316
+Conga Cap Z (male)|2317
+Rathian Heart Helm Z (male)|2318
+Rathian Heart Cap Z (male)|2319
+Rathalos Soul Helm Z (male)|2320
+Rathalos Soul Cap Z (male)|2321
+Ceanataur Helm Z (male)|2322
+Ceanataur Cap Z (male)|2323
+Blango Helm Z (male)|2324
+Blango Cap Z (male)|2325
+Auroros Helm Goku (male)|2326
+GenesisHeadpieceGoku (male)|2327
+Golden Moon Helm Z (male)|2328
+Golden Moon Cap Z (male)|2329
+Silver Sol Helm Z (male)|2330
+Silver Sol Cap Z (male)|2331
+Diablo Helm Z (male)|2332
+Diablo Cap Z (male)|2333
+Gravios Helm Z (male)|2334
+Gravios Cap Z (male)|2335
+Tigrex Helm X (male)|2336
+Tigrex Cap X (male)|2337
+Indra Helm Shin (male)|2338
+Steadfast Helm Shin (male)|2339
+Golden Hair Tie Shin (male)|2340
+PuppetMasterMaskShin (male)|2341
+Kirin Horn X (male)|2342
+UNUSED (male)|2343
+Kushala Glare X (male)|2344
+Kushala Snarl X (male)|2345
+Mizuha Cap Shin (male)|2346
+Extravagant Cap Shin (male)|2347
+Kaiser Crown X (male)|2348
+Kaiser Mask X (male)|2349
+GuardianSprtMaskShin (male)|2350
+Carnage Mask Shin (male)|2351
+Fatalis Head Z (male)|2352
+Fatalis Face Z (male)|2353
+White Fatalis Head Z (male)|2354
+White Fatalis Face Z (male)|2355
+Black Belt Helm X (male)|2356
+Melahoa Flower Hat Z (male)|2357
+Makluva Hood Z (male)|2358
+Empress Crown X (male)|2359
+Empress Mask X (male)|2360
+Narga Helm S (male)|2361
+Narga Cap S (male)|2362
+Dark Ukanlos Mask (male)|2363
+Dark Ukanlos Fangs (male)|2364
+Hypno Helm X (male)|2365
+Hypno Cap X (male)|2366
+Lava Helm X (male)|2367
+Lava Cap X (male)|2368
+Dragonhead X (male)|2369
+Dragonface X (male)|2370
+Narga Helm X (male)|2371
+Narga Cap X (male)|2372
+[fu ARMS]
+Hunter's Vambraces (female)|1087
+Rathian Vambraces (female)|1088
+Velociprey Guards (female)|1089
+Rathian Guards (female)|1090
+Velociprey Braces (female)|1091
+Kut-Ku Vambraces (female)|1092
+Kut-Ku Guards (female)|1093
+Gypceros Vambraces (female)|1094
+Gypceros Guards (female)|1095
+Rathalos Vambraces (female)|1096
+Rathalos Guards (female)|1097
+Vespoid Vambraces (female)|1101
+Vespoid Guards (female)|1102
+Khezu Vambraces (female)|1103
+Khezu Guards (female)|1104
+Hunter's Guards (female)|1105
+Battle Guards (female)|1106
+Diablo Vambraces (female)|1107
+Diablo Guards (female)|1108
+Battle Vambraces (female)|1109
+Lobster Vambraces (female)|1110
+Lobster Guards (female)|1111
+Glyph Gauntlets (female)|1112
+Borealis Gauntlets (female)|1113
+Cephalos Vambraces (female)|1114
+Cephalos Guards (female)|1115
+Plesioth Vambraces (female)|1116
+Plesioth Guards (female)|1117
+Gravios Vambraces (female)|1118
+Gravios Guards (female)|1119
+Hornet Vambraces (female)|1120
+Leather Vambraces (female)|1121
+Chain Vambraces (female)|1122
+Bone Vambraces (female)|1123
+Genprey Vambraces (female)|1124
+Ioprey Vambraces (female)|1125
+Genprey Guards (female)|1126
+Ioprey Guards (female)|1127
+Monoblos Vambraces (female)|1128
+Monoblos Guards (female)|1129
+Hi-Metal Vambraces (female)|1130
+Hi-Metal Guards (female)|1131
+Black Claw (female)|1132
+Black Fist (female)|1133
+Bone Guards (female)|1134
+Helper Sleeves (female)|1135
+Healer Sleeves (female)|1136
+Shinobi Kote (Sun) (female)|1137
+Shinobi Kote (Moon) (female)|1138
+Leather Vambraces U (female)|1139
+Rathian Heart Braces (female)|1140
+Hunter's Vambraces U (female)|1141
+Hunter's Guards U (female)|1142
+Giaprey Vambraces U (female)|1143
+Giaprey Guards U (female)|1144
+Fatalis Claw (female)|1145
+Fatalis Fist (female)|1146
+Rathian Heart Guards (female)|1147
+Bone Vambraces U (female)|1148
+Bone Guards U (female)|1149
+Black Belt Vambraces (female)|1150
+Battle Vambraces U (female)|1151
+Hi-Metal Vambraces U (female)|1152
+Hi-Metal Guards U (female)|1153
+Kut-Ku Vambraces U (female)|1154
+Kut-Ku Guards U (female)|1155
+Gypceros Vambraces U (female)|1156
+Gypceros Guards U (female)|1157
+Cephalos Vambraces U (female)|1158
+Cephalos Guards U (female)|1159
+Silver Sol Braces (female)|1160
+Silver Sol Guards (female)|1161
+Golden Moon Braces (female)|1162
+Golden Moon Guards (female)|1163
+Diablo Vambraces U (female)|1164
+Diablo Guards U (female)|1165
+Monodevil Vambraces (female)|1166
+Monodevil Guards (female)|1167
+Khezu Vambraces U (female)|1168
+Khezu Guards U (female)|1169
+Plesioth Vambraces U (female)|1170
+Plesioth Guards U (female)|1171
+Gravios Vambraces U (female)|1172
+Gravios Guards U (female)|1173
+Rathalos Soul Braces (female)|1174
+Rathalos Soul Guards (female)|1175
+Borealis GauntletTen (female)|1176
+Glyph Gauntlets Ten (female)|1177
+Battle Guards U (female)|1178
+Kirin Longarms (female)|1179
+Blango Vambraces S (female)|1180
+Blango Guards S (female)|1181
+Rathalos Vambraces S (female)|1182
+Rathalos Guards S (female)|1183
+Gypceros Vambraces S (female)|1184
+Gypceros Guards S (female)|1185
+Hi-Metal Vambraces S (female)|1186
+Hi-Metal Guards S (female)|1187
+Plesioth Vambraces S (female)|1188
+Plesioth Guards S (female)|1189
+Rathian Vambraces S (female)|1190
+Rathian Guards S (female)|1191
+Gravios Vambraces S (female)|1192
+Gravios Guards S (female)|1193
+Monoblos Vambraces S (female)|1194
+Monoblos Guards S (female)|1195
+BorealisGauntletHaku (female)|1196
+Glyph Gauntlets Haku (female)|1197
+Shinobi Kote(Heaven) (female)|1198
+Shinobi Kote (Earth) (female)|1199
+Cephalos Vambraces S (female)|1200
+Cephalos Guards S (female)|1201
+Velociprey Braces S (female)|1202
+Velociprey Guards S (female)|1203
+Genprey Vambraces S (female)|1204
+Genprey Guards S (female)|1205
+Ioprey Vambraces S (female)|1206
+Ioprey Guards S (female)|1207
+Kirin Longarms S (female)|1208
+Khezu Guards S (female)|1209
+Khezu Vambraces S (female)|1210
+Kushala Grip (female)|1211
+Kushala Embrace (female)|1212
+GuardianSprtVambrces (female)|1213
+Carnage Vambraces (female)|1214
+Indra Gloves (female)|1215
+Steadfast Guards (female)|1216
+Kut-Ku Vambraces S (female)|1217
+Kut-Ku Guards S (female)|1218
+Bone Vambraces S (female)|1219
+Bone Guards S (female)|1220
+Battle Vambraces S (female)|1221
+Battle Guards S (female)|1222
+RedGuildGuard Gloves (female)|1223
+RedGuildGuardSleeves (female)|1224
+Leather Vambraces S (female)|1225
+Chain Vambraces S (female)|1226
+Hunter's Vambraces S (female)|1227
+Hunter's Guards S (female)|1228
+Diablo Vambraces S (female)|1229
+Diablo Guards S (female)|1230
+Hornet Vambraces S (female)|1231
+Vespoid Vambraces S (female)|1232
+Vespoid Guards S (female)|1233
+Dragonclaw S (female)|1234
+Dragonfist S (female)|1235
+Chain Vambraces U (female)|1236
+Vespoid Vambraces U (female)|1237
+Vespoid Guards U (female)|1238
+Hornet Vambraces U (female)|1239
+Ioprey Vambraces U (female)|1240
+Ioprey Guards U (female)|1241
+Genprey Vambraces U (female)|1242
+Genprey Guards U (female)|1243
+Shinobi Kote (Sky) (female)|1244
+Shinobi Kote (Sea) (female)|1245
+Helper Sleeves U (female)|1246
+Healer Sleeves U (female)|1247
+Hermitaur Braces S (female)|1248
+Hermitaur Guards S (female)|1249
+Ceanataur Braces S (female)|1250
+Ceanataur Guards S (female)|1251
+Velociprey Gloves (female)|1252
+Genprey Gloves (female)|1253
+Ioprey Gloves (female)|1254
+Mizuha Sleeves (female)|1255
+Extravagant Sleeves (female)|1256
+Conga Vambraces S (female)|1257
+Conga Guards S (female)|1258
+Garuga Vambraces (female)|1259
+Garuga Guards (female)|1260
+Basarios Vambraces (female)|1261
+Basarios Guards (female)|1262
+Basarios Vambraces U (female)|1263
+Basarios Guards U (female)|1264
+Basarios Vambraces S (female)|1265
+Basarios Guards S (female)|1266
+Kaiser Vambraces (female)|1267
+Kaiser Guards (female)|1268
+Empress Vambraces (female)|1269
+Empress Guards (female)|1270
+Golden Kote (female)|1279
+PuppetMaster Gloves (female)|1280
+Blango Vambraces (female)|1281
+Blango Guards (female)|1282
+Hermitaur Braces (female)|1283
+Hermitaur Guards (female)|1284
+Ceanataur Braces (female)|1285
+Ceanataur Guards (female)|1286
+Blango Vambraces U (female)|1287
+Blango Guards U (female)|1288
+Hermitaur Braces U (female)|1289
+Hermitaur Guards U (female)|1290
+Ceanataur Braces U (female)|1291
+Ceanataur Guards U (female)|1292
+Conga Vambraces (female)|1293
+Conga Guards (female)|1294
+Conga Vambraces U (female)|1295
+Conga Guards U (female)|1296
+Makluva Sleeves (female)|1297
+White Fatalis Claw (female)|1298
+White Fatalis Fist (female)|1299
+Mosswine Gloves (female)|1300
+BlackBeltVambraces S (female)|1305
+Giaprey Gloves (female)|1306
+Remobra Hands (female)|1307
+Maiden's Sleeves (female)|1308
+Personal Sleeves (female)|1309
+BlueGuildGuardGloves (female)|1310
+BluGuildGuardSleeves (female)|1311
+Amezari Vambraces (female)|1312
+Amezari Guards (female)|1313
+Melahoa Branch (female)|1314
+Mafumofu Mittens (female)|1315
+Tigrex Vambraces (female)|1316
+Tigrex Guards (female)|1317
+Tigrex Vambraces S (female)|1318
+Tigrex Guards S (female)|1319
+Butterfly Mano (female)|1320
+Death Stench Grip (female)|1321
+Dark Akantor Claw (female)|1322
+DarkAkantor Gauntlet (female)|1323
+Mafumofu Mittens S (female)|1324
+Butterfly Mano S (female)|1325
+Death Stench Grip S (female)|1326
+Pirate J Gloves (female)|1327
+Hypno Vambraces (female)|1344
+Hypno Guards (female)|1345
+Lava Vambraces (female)|1346
+Lava Guards (female)|1347
+Hypno Vambraces S (female)|1348
+Diasorte Vambraces (female)|1349
+Garuga Vambraces X (female)|1350
+Garuga Guards X (female)|1351
+Kut-Ku Vambraces Z (female)|1352
+Kut-Ku Guards Z (female)|1353
+Gypceros Vambraces Z (female)|1354
+Gypceros Guards Z (female)|1355
+Khezu Vambraces Z (female)|1356
+Khezu Guards Z (female)|1357
+Basarios Vambraces X (female)|1358
+Basarios Guards X (female)|1359
+Plesioth Vambraces Z (female)|1360
+Plesioth Guards Z (female)|1361
+HermitaurVambracesZ (female)|1362
+Hermitaur Guards Z (female)|1363
+Conga Vambraces Z (female)|1364
+Conga Guards Z (female)|1365
+RathianHrtVambracesZ (female)|1366
+RathianHeartGuardsZ (female)|1367
+RathSoulVambracesZ (female)|1368
+RathalosSoulGuardsZ (female)|1369
+CeanataurVambracesZ (female)|1370
+Ceanataur Guards Z (female)|1371
+Blango Vambraces Z (female)|1372
+Blango Guards Z (female)|1373
+BorealsGauntletsGoku (female)|1374
+Glyph Gauntlets Goku (female)|1375
+GoldenMoonVambracesZ (female)|1376
+Golden Moon Guards Z (female)|1377
+SilverSolVambracesZ (female)|1378
+Silver Sol Guards Z (female)|1379
+Diablo Vambraces Z (female)|1380
+Diablo Guards Z (female)|1381
+Gravios Vambraces Z (female)|1382
+Gravios Guards Z (female)|1383
+Tigrex Vambraces X (female)|1384
+Tigrex Guards X (female)|1385
+Indra Gloves Shin (female)|1386
+SteadfastGuardsShin (female)|1387
+Golden Kote Shin (female)|1388
+PupptMastrGlovesShin (female)|1389
+Kirin Longarms X (female)|1390
+Hypno Guards S (female)|1391
+Kushala Grip X (female)|1392
+Kushala Embrace X (female)|1393
+Mizuha Sleeves Shin (female)|1394
+ExtrvagntSleevesShin (female)|1395
+Kaiser Vambraces X (female)|1396
+Kaiser Guards X (female)|1397
+GuardSprtVmbrcesShin (female)|1398
+CarnageVambracesShin (female)|1399
+Fatalis Claw Z (female)|1400
+Fatalis Fist Z (female)|1401
+White Fatalis Claw Z (female)|1402
+White Fatalis Fist Z (female)|1403
+BlackBeltVambracesX (female)|1404
+Melahoa Branch Z (female)|1405
+Makluva Sleeves Z (female)|1406
+Empress Vambraces X (female)|1407
+Empress Guards X (female)|1408
+Narga Vambraces S (female)|1409
+Narga Guards S (female)|1410
+Dark Ukanlos Claw (female)|1411
+DarkUkanlosGauntlet (female)|1412
+Hypno Vambraces X (female)|1413
+Hypno Guards X (female)|1414
+Lava Vambraces X (female)|1415
+Lava Guards X (female)|1416
+Dragonclaw X (female)|1417
+Dragonfist X F1418Hunter's Vambraces (male)|2743
+Velociprey Guards (male)|2744
+Rathian Vambraces (male)|2745
+Velociprey Braces (male)|2746
+Rathian Guards (male)|2747
+Leather Vambraces (male)|2748
+Chain Vambraces (male)|2749
+Vespoid Guards (male)|2750
+Kut-Ku Vambraces (male)|2751
+Kut-Ku Guards (male)|2752
+Gypceros Vambraces (male)|2753
+Rathalos Vambraces (male)|2754
+Rathalos Guards (male)|2755
+Gypceros Guards (male)|2756
+Khezu Vambraces (male)|2757
+Khezu Guards (male)|2761
+Vespoid Vambraces (male)|2762
+Hunter's Guards (male)|2763
+Diablo Vambraces (male)|2764
+Diablo Guards (male)|2765
+Battle Guards (male)|2766
+Lobster Vambraces (male)|2767
+Lobster Guards (male)|2768
+Battle Vambraces (male)|2769
+Cephalos Vambraces (male)|2770
+Cephalos Guards (male)|2771
+Auroros Gauntlets (male)|2772
+Genesis Gauntlets (male)|2773
+Plesioth Vambraces (male)|2774
+Plesioth Guards (male)|2775
+Hornet Vambraces (male)|2776
+Gravios Vambraces (male)|2777
+Gravios Guards (male)|2778
+Bone Vambraces (male)|2779
+Genprey Vambraces (male)|2780
+Ioprey Vambraces (male)|2781
+Genprey Guards (male)|2782
+Ioprey Guards (male)|2783
+Monoblos Vambraces (male)|2784
+Monoblos Guards (male)|2785
+Hi-Metal Vambraces (male)|2786
+Hi-Metal Guards (male)|2787
+Black Claw (male)|2788
+Black Fist (male)|2789
+Bone Guards (male)|2790
+Guardian Vambraces (male)|2791
+Guardian Guards (male)|2792
+Shinobi Kote (Sun) (male)|2793
+Shinobi Kote (Moon) (male)|2794
+Leather Vambraces U (male)|2795
+Rathian Heart Braces (male)|2796
+Hunter's Vambraces U (male)|2797
+Hunter's Guards U (male)|2798
+Giaprey Vambraces U (male)|2799
+Giaprey Guards U (male)|2800
+Fatalis Claw (male)|2801
+Fatalis Fist (male)|2802
+Rathian Heart Guards (male)|2803
+Bone Vambraces U (male)|2804
+Bone Guards U (male)|2805
+Black Belt Vambraces (male)|2806
+Battle Vambraces U (male)|2807
+Hi-Metal Vambraces U (male)|2808
+Hi-Metal Guards U (male)|2809
+Kut-Ku Vambraces U (male)|2810
+Kut-Ku Guards U (male)|2811
+Gypceros Vambraces U (male)|2812
+Gypceros Guards U (male)|2813
+Cephalos Vambraces U (male)|2814
+Cephalos Guards U (male)|2815
+Silver Sol Braces (male)|2816
+Silver Sol Guards (male)|2817
+Golden Moon Braces (male)|2818
+Golden Moon Guards (male)|2819
+Diablo Vambraces U (male)|2820
+Diablo Guards U (male)|2821
+Monodevil Vambraces (male)|2822
+Monodevil Guards (male)|2823
+Khezu Vambraces U (male)|2824
+Khezu Guards U (male)|2825
+Plesioth Vambraces U (male)|2826
+Plesioth Guards U (male)|2827
+Gravios Vambraces U (male)|2828
+Gravios Guards U (male)|2829
+Rathalos Soul Braces (male)|2830
+Rathalos Soul Guards (male)|2831
+Auroros Gauntlet Ten (male)|2832
+Genesis Gauntlet Ten (male)|2833
+Battle Guards U (male)|2834
+Kirin Longarms (male)|2835
+Blango Vambraces S (male)|2836
+Blango Guards S (male)|2837
+Rathalos Vambraces S (male)|2838
+Rathalos Guards S (male)|2839
+Gypceros Vambraces S (male)|2840
+Gypceros Guards S (male)|2841
+Hi-Metal Vambraces S (male)|2842
+Hi-Metal Guards S (male)|2843
+Plesioth Vambraces S (male)|2844
+Plesioth Guards S (male)|2845
+Rathian Vambraces S (male)|2846
+Rathian Guards S (male)|2847
+Gravios Vambraces S (male)|2848
+Gravios Guards S (male)|2849
+Monoblos Vambraces S (male)|2850
+Monoblos Guards S (male)|2851
+Auroros GauntletHaku (male)|2852
+Genesis GauntletHaku (male)|2853
+Shinobi Kote(Heaven) (male)|2854
+Shinobi Kote (Earth) (male)|2855
+Cephalos Vambraces S (male)|2856
+Cephalos Guards S (male)|2857
+Velociprey Braces S (male)|2858
+Velociprey Guards S (male)|2859
+Genprey Vambraces S (male)|2860
+Genprey Guards S (male)|2861
+Ioprey Vambraces S (male)|2862
+Ioprey Guards S (male)|2863
+Kirin Longarms S (male)|2864
+Khezu Vambraces S (male)|2865
+Khezu Guards S (male)|2866
+Kushala Grip (male)|2867
+Kushala Embrace (male)|2868
+Carnage Vambraces (male)|2869
+GuardianSprtVambrces (male)|2870
+Indra Gloves (male)|2871
+Steadfast Guards (male)|2872
+Leather Vambraces S (male)|2873
+Chain Vambraces S (male)|2874
+Hunter's Vambraces S (male)|2875
+Hunter's Guards S (male)|2876
+Battle Vambraces S (male)|2877
+Battle Guards S (male)|2878
+RedGuildGuard Gloves (male)|2879
+RedGuildGuardSleeves (male)|2880
+Kut-Ku Vambraces S (male)|2881
+Kut-Ku Guards S (male)|2882
+Bone Vambraces S (male)|2883
+Bone Guards S (male)|2884
+Diablo Vambraces S (male)|2885
+Diablo Guards S (male)|2886
+Hornet Vambraces S (male)|2887
+Vespoid Vambraces S (male)|2888
+Vespoid Guards S (male)|2889
+Dragonclaw S (male)|2890
+Dragonfist S (male)|2891
+Chain Vambraces U (male)|2892
+Vespoid Vambraces U (male)|2893
+Vespoid Guards U (male)|2894
+Hornet Vambraces U (male)|2895
+Ioprey Vambraces U (male)|2896
+Ioprey Guards U (male)|2897
+Genprey Vambraces U (male)|2898
+Genprey Guards U (male)|2899
+Shinobi Kote (Sky) (male)|2900
+Shinobi Kote (Sea) (male)|2901
+Guardian Vambraces U (male)|2902
+Guardian Guards U (male)|2903
+Hermitaur Braces S (male)|2904
+Hermitaur Guards S (male)|2905
+Ceanataur Braces S (male)|2906
+Ceanataur Guards S (male)|2907
+Velociprey Gloves (male)|2908
+Genprey Gloves (male)|2909
+Ioprey Gloves (male)|2910
+Mizuha Sleeves (male)|2911
+Extravagant Sleeves (male)|2912
+Conga Vambraces S (male)|2913
+Conga Guards S (male)|2914
+Garuga Vambraces (male)|2915
+Garuga Guards (male)|2916
+Basarios Vambraces (male)|2917
+Basarios Guards (male)|2918
+Basarios Vambraces U (male)|2919
+Basarios Guards U (male)|2920
+Basarios Vambraces S (male)|2921
+Basarios Guards S (male)|2922
+Kaiser Vambraces (male)|2923
+Kaiser Guards (male)|2924
+Empress Vambraces (male)|2925
+Empress Guards (male)|2926
+Golden Kote (male)|2935
+PuppetMaster Gloves (male)|2936
+Blango Vambraces (male)|2937
+Blango Guards (male)|2938
+Hermitaur Braces (male)|2939
+Hermitaur Guards (male)|2940
+Ceanataur Braces (male)|2941
+Ceanataur Guards (male)|2942
+Blango Vambraces U (male)|2943
+Blango Guards U (male)|2944
+Hermitaur Braces U (male)|2945
+Hermitaur Guards U (male)|2946
+Ceanataur Braces U (male)|2947
+Ceanataur Guards U (male)|2948
+Conga Vambraces (male)|2949
+Conga Guards (male)|2950
+Conga Vambraces U (male)|2951
+Conga Guards U (male)|2952
+Makluva Sleeves (male)|2953
+White Fatalis Claw (male)|2954
+White Fatalis Fist (male)|2955
+Mosswine Gloves (male)|2956
+BlackBeltVambraces S (male)|2961
+Giaprey Gloves (male)|2962
+Remobra Hands (male)|2963
+Guild Knight Gloves (male)|2964
+Guild Knight Sleeves (male)|2965
+BlueGuildGuardGloves (male)|2966
+BluGuildGuardSleeves (male)|2967
+Amezari Vambraces (male)|2968
+Amezari Guards (male)|2969
+Melahoa Branch (male)|2970
+Mafumofu Mittens (male)|2971
+Tigrex Vambraces (male)|2972
+Tigrex Guards (male)|2973
+Tigrex Vambraces S (male)|2974
+Tigrex Guards S (male)|2975
+Obituary Mano (male)|2976
+Death Stench Grip (male)|2977
+Dark Akantor Claw (male)|2978
+DarkAkantor Gauntlet (male)|2979
+Mafumofu Mittens S (male)|2980
+Obituary Mano S (male)|2981
+Death Stench Grip S (male)|2982
+Diasorte Vambraces (male)|2983
+Pirate J Gloves (male)|2984
+Hypno Vambraces (male)|3001
+Hypno Guards (male)|3002
+Lava Vambraces (male)|3003
+Lava Guards (male)|3004
+UNUSED (male)|3005
+UNUSED (male)|3006
+UNUSED (male)|3007
+UNUSED (male)|3008
+Hypno Vambraces S (male)|3009
+Hypno Guards S (male)|3010
+Garuga Vambraces X (male)|3011
+Garuga Guards X (male)|3012
+Kut-Ku Vambraces Z (male)|3013
+Kut-Ku Guards Z (male)|3014
+Gypceros Vambraces Z (male)|3015
+Gypceros Guards Z (male)|3016
+Khezu Vambraces Z (male)|3017
+Khezu Guards Z (male)|3018
+Basarios Vambraces X (male)|3019
+Basarios Guards X (male)|3020
+Plesioth Vambraces Z (male)|3021
+Plesioth Guards Z (male)|3022
+HermitaurVambracesZ (male)|3023
+Hermitaur Guards Z (male)|3024
+Conga Vambraces Z (male)|3025
+Conga Guards Z (male)|3026
+RathianHrtVambracesZ (male)|3027
+RathianHeartGuardsZ (male)|3028
+RathSoulVambracesZ (male)|3029
+RathalosSoulGuardsZ (male)|3030
+CeanataurVambracesZ (male)|3031
+Ceanataur Guards Z (male)|3032
+Blango Vambraces Z (male)|3033
+Blango Guards Z (male)|3034
+AurorosGauntletsGoku (male)|3035
+GenesisGauntletsGoku (male)|3036
+GoldenMoonVambracesZ (male)|3037
+Golden Moon Guards Z (male)|3038
+SilverSolVambracesZ (male)|3039
+Silver Sol Guards Z (male)|3040
+Diablo Vambraces Z (male)|3041
+Diablo Guards Z (male)|3042
+Gravios Vambraces Z (male)|3043
+Gravios Guards Z (male)|3044
+Tigrex Vambraces X (male)|3045
+Tigrex Guards X (male)|3046
+Indra Gloves Shin (male)|3047
+SteadfastGuardsShin (male)|3048
+Golden Kote Shin (male)|3049
+PupptMastrGlovesShin (male)|3050
+Kirin Longarms X (male)|3051
+UNUSED (male)|3052
+Kushala Grip X (male)|3053
+Kushala Embrace X (male)|3054
+Mizuha Sleeves Shin (male)|3055
+ExtrvagntSleevesShin (male)|3056
+Kaiser Vambraces X (male)|3057
+Kaiser Guards X (male)|3058
+GuardSprtVmbrcesShin (male)|3059
+CarnageVambracesShin (male)|3060
+Fatalis Claw Z (male)|3061
+Fatalis Fist Z (male)|3062
+White Fatalis Claw Z (male)|3063
+White Fatalis Fist Z (male)|3064
+BlackBeltVambracesX (male)|3065
+Melahoa Branch Z (male)|3066
+Makluva Sleeves Z (male)|3067
+Empress Vambraces X (male)|3068
+Empress Guards X (male)|3069
+Narga Vambraces S (male)|3070
+Narga Guards S (male)|3071
+Dark Ukanlos Claw (male)|3072
+DarkUkanlosGauntlet (male)|3073
+Hypno Vambraces X (male)|3074
+Hypno Guards X (male)|3075
+Lava Vambraces X (male)|3076
+Lava Guards X (male)|3077
+Dragonclaw X (male)|3078
+Dragonfist X (male)|3079
+[fu BODY]
+Hypno Mail (female)|1011
+Hypno Vest (female)|1012
+Lava Mail (female)|1013
+Lava Vest (female)|1014
+Hypno Mail S (female)|1015
+Diasorte Mail (female)|1016
+Garuga Mail X (female)|1017
+Garuga Vest X (female)|1018
+Kut-Ku Mail Z (female)|1019
+Kut-Ku Vest Z (female)|1020
+Gypceros Mail Z (female)|1021
+Gypceros Vest Z (female)|1022
+Khezu Mail Z (female)|1023
+Khezu Vest Z (female)|1024
+Basarios Mail X (female)|1025
+Basarios Vest X (female)|1026
+Plesioth Mail Z (female)|1027
+Plesioth Vest Z (female)|1028
+Hermitaur Mail Z (female)|1029
+Hermitaur Vest Z (female)|1030
+Conga Mail Z (female)|1031
+Conga Vest Z (female)|1032
+Rathian Heart Mail Z (female)|1033
+Rathian Heart Vest Z (female)|1034
+Rathalos Soul Mail Z (female)|1035
+Rathalos Soul Vest Z (female)|1036
+Ceanataur Mail Z (female)|1037
+Ceanataur Vest Z (female)|1038
+Blango Mail Z (female)|1039
+Blango Vest Z (female)|1040
+Borealis Chest Goku (female)|1041
+Glyph Chest Goku (female)|1042
+Golden Moon Mail Z (female)|1043
+Golden Moon Vest Z (female)|1044
+Silver Sol Mail Z (female)|1045
+Silver Sol Vest Z (female)|1046
+Diablo Mail Z (female)|1047
+Diablo Vest Z (female)|1048
+Gravios Mail Z (female)|1049
+Gravios Vest Z (female)|1050
+Tigrex Mail X (female)|1051
+Tigrex Vest X (female)|1052
+Indra Vest Shin (female)|1053
+Steadfast Vest Shin (female)|1054
+Golden Haori Shin (female)|1055
+PupptMastrCostShin (female)|1056
+Kirin Jacket X (female)|1057
+Hypno Vest S (female)|1058
+Kushala Cista X (female)|1059
+Kushala Vise X (female)|1060
+Mizuha Guards Shin (female)|1061
+ExtrvagantCamiseShin (female)|1062
+Kaiser Mail X (female)|1063
+Kaiser Vest X (female)|1064
+GuardSprRaimentShin (female)|1065
+Carnage Raiment Shin (female)|1066
+Fatalis Hide Z (female)|1067
+Fatalis Skin Z (female)|1068
+White Fatalis Hide Z (female)|1069
+White Fatalis Skin Z (female)|1070
+Black Belt Mail X (female)|1071
+MelahoaFlowerJacketZ (female)|1072
+Makluva Cover Z (female)|1073
+Empress Mail X (female)|1074
+Empress Vest X (female)|1075
+Narga Mail S (female)|1076
+Narga Vest S (female)|1077
+Dark Ukanlos Aegis (female)|1078
+Dark Ukanlos Plate (female)|1079
+Hypno Mail X (female)|1080
+Hypno Vest X (female)|1081
+Lava Mail X (female)|1082
+Lava Vest X (female)|1083
+Dragonhide X (female)|1084
+Dragonskin X (female)|1085
+Hunter's Mail (female)|747
+Rathian Mail (female)|748
+Velociprey Vest (female)|749
+Rathian Vest (female)|750
+Velociprey Mail (female)|751
+Kut-Ku Mail (female)|752
+Kut-Ku Vest (female)|753
+Gypceros Mail (female)|754
+Gypceros Vest (female)|755
+Rathalos Mail (female)|756
+Rathalos Vest (female)|757
+Vespoid Mail (female)|761
+Vespoid Vest (female)|762
+Khezu Mail (female)|763
+Khezu Vest (female)|764
+Hunter's Vest (female)|765
+Battle Vest (female)|766
+Diablo Mail (female)|767
+Diablo Vest (female)|768
+Battle Mail (female)|769
+Lobster Mail (female)|770
+Lobster Vest (female)|771
+Glyph Chest (female)|772
+Borealis Chest (female)|773
+Cephalos Mail (female)|774
+Cephalos Vest (female)|775
+Plesioth Mail (female)|776
+Plesioth Vest (female)|777
+Gravios Mail (female)|778
+Gravios Vest (female)|779
+Hornet Mail (female)|780
+Hornet Vest (female)|781
+Leather Armor (female)|782
+Chain Mail (female)|783
+Bone Mail (female)|784
+Genprey Mail (female)|785
+Ioprey Mail (female)|786
+Genprey Vest (female)|787
+Ioprey Vest (female)|788
+Monoblos Mail (female)|789
+Monoblos Vest (female)|790
+Hi-Metal Mail (female)|791
+Hi-Metal Vest (female)|792
+Black Hide (female)|793
+Black Skin (female)|794
+Helper Vest (female)|795
+Healer Vest (female)|796
+Moss Breastplate (female)|797
+Shinobi Suit (Sun) (female)|798
+Shinobi Suit (Moon) (female)|799
+Leather Armor U (female)|800
+Rathian Heart Mail (female)|801
+Hunter's Mail U (female)|802
+Hunter's Vest U (female)|803
+Giaprey Mail U (female)|804
+Giaprey Vest U (female)|805
+Fatalis Hide (female)|806
+Fatalis Skin (female)|807
+Rathian Heart Vest (female)|808
+Black Belt Mail (female)|809
+Bone Mail U (female)|810
+Bone Vest U (female)|811
+Battle Mail U (female)|812
+Battle Vest U (female)|813
+Hi-Metal Mail U (female)|814
+Hi-Metal Vest U (female)|815
+Kut-Ku Mail U (female)|816
+Kut-Ku Vest U (female)|817
+Gypceros Mail U (female)|818
+Gypceros Vest U (female)|819
+Cephalos Mail U (female)|820
+Cephalos Vest U (female)|821
+Silver Sol Mail (female)|822
+Silver Sol Vest (female)|823
+Golden Moon Mail (female)|824
+Golden Moon Vest (female)|825
+Diablo Mail U (female)|826
+Diablo Vest U (female)|827
+Monodevil Mail (female)|828
+Monodevil Vest (female)|829
+Khezu Mail U (female)|830
+Khezu Vest U (female)|831
+Plesioth Mail U (female)|832
+Plesioth Vest U (female)|833
+Gravios Mail U (female)|834
+Gravios Vest U (female)|835
+Rathalos Soul Mail (female)|836
+Rathalos Soul Vest (female)|837
+Borealis Chest Ten (female)|838
+Glyph Chest Ten (female)|839
+Kirin Jacket (female)|840
+Blango Mail S (female)|841
+Blango Vest S (female)|842
+Rathalos Mail S (female)|843
+Rathalos Vest S (female)|844
+Gypceros Mail S (female)|845
+Gypceros Vest S (female)|846
+Hi-Metal Mail S (female)|847
+Hi-Metal Vest S (female)|848
+Plesioth Mail S (female)|849
+Plesioth Vest S (female)|850
+Rathian Mail S (female)|851
+Rathian Vest S (female)|852
+Gravios Mail S (female)|853
+Gravios Vest S (female)|854
+Monoblos Mail S (female)|855
+Monoblos Vest S (female)|856
+Borealis Chest Haku (female)|857
+Glyph Chest Haku (female)|858
+Shinobi Suit(Heaven) (female)|859
+Shinobi Suit (Earth) (female)|860
+Cephalos Mail S (female)|861
+Cephalos Vest S (female)|862
+Velociprey Mail S (female)|863
+Velociprey Vest S (female)|864
+Genprey Mail S (female)|865
+Genprey Vest S (female)|866
+Ioprey Mail S (female)|867
+Ioprey Vest S (female)|868
+Kirin Jacket S (female)|869
+Khezu Vest S (female)|870
+Khezu Mail S (female)|871
+Kushala Cista (female)|872
+Kushala Vise (female)|873
+GuardianSpritRaiment (female)|874
+Carnage Raiment (female)|875
+Indra Vest (female)|876
+Steadfast Vest (female)|877
+Kut-Ku Mail S (female)|878
+Kut-Ku Vest S (female)|879
+Bone Mail S (female)|880
+Bone Vest S (female)|881
+Battle Mail S (female)|882
+Battle Vest S (female)|883
+Red Guild Guard Suit (female)|884
+Red Guild Guard Vest (female)|885
+Leather Armor S (female)|886
+Chain Mail S (female)|887
+Hunter's Mail S (female)|888
+Hunter's Vest S (female)|889
+Diablo Mail S (female)|890
+Diablo Vest S (female)|891
+Hornet Mail S (female)|892
+Hornet Vest S (female)|893
+Vespoid Mail S (female)|894
+Vespoid Vest S (female)|895
+Dragonhide S (female)|896
+Dragonskin S (female)|897
+Chain Mail U (female)|898
+Vespoid Mail U (female)|899
+Vespoid Vest U (female)|900
+Hornet Mail U (female)|901
+Hornet Vest U (female)|902
+Ioprey Mail U (female)|903
+Ioprey Vest U (female)|904
+Genprey Mail U (female)|905
+Genprey Vest U (female)|906
+Shinobi Suit (Sky) (female)|907
+Shinobi Suit (Sea) (female)|908
+Helper Vest U (female)|909
+Healer Vest U (female)|910
+Hermitaur Mail S (female)|911
+Hermitaur Vest S (female)|912
+Ceanataur Mail S (female)|913
+Ceanataur Vest S (female)|914
+Velociprey Body (female)|915
+Genprey Body (female)|916
+Ioprey Body (female)|917
+Mizuha Guards (female)|918
+Extravagant Camise (female)|919
+Conga Mail S (female)|920
+Conga Vest S (female)|921
+Yian Garuga Mail (female)|922
+Yian Garuga Vest (female)|923
+Basarios Mail (female)|924
+Basarios Vest (female)|925
+Basarios Mail U (female)|926
+Basarios Vest U (female)|927
+Basarios Mail S (female)|928
+Basarios Vest S (female)|929
+Kaiser Mail (female)|930
+Kaiser Vest (female)|931
+Empress Mail (female)|932
+Empress Vest (female)|933
+Golden Haori (female)|942
+PuppetMaster Costume (female)|943
+Blango Mail (female)|944
+Blango Vest (female)|945
+Hermitaur Mail (female)|946
+Hermitaur Vest (female)|947
+Ceanataur Mail (female)|948
+Ceanataur Vest (female)|949
+Blango Mail U (female)|950
+Blango Vest U (female)|951
+Hermitaur Mail U (female)|952
+Hermitaur Vest U (female)|953
+Ceanataur Mail U (female)|954
+Ceanataur Vest U (female)|955
+Conga Mail (female)|956
+Conga Vest (female)|957
+Conga Mail U (female)|958
+Conga Vest U (female)|959
+MelahoaFlowerJacket (female)|960
+Bistro Jacket (female)|961
+Makluva Cover (female)|962
+White Fatalis Hide (female)|963
+White Fatalis Skin (female)|964
+Black Belt Mail S (female)|969
+Giaprey Body (female)|970
+Remobra Suit (female)|971
+Famitsu T-Shirt S (female)|972
+Hunter T-Shirt (female)|973
+Maiden's Vest (female)|974
+Personal Vest (female)|975
+Famitsu T-Shirt (female)|976
+Blue GuildGuard Suit (female)|977
+Blue GuildGuard Vest (female)|978
+Amezari Mail (female)|979
+Amezari Skin (female)|980
+Mafumofu Jacket (female)|981
+Tigrex Mail (female)|982
+Tigrex Vest (female)|983
+Tigrex Mail S (female)|984
+Tigrex Vest S (female)|985
+Butterfly Petto (female)|986
+Death Stench Muscle (female)|987
+Dark Akantor Aegis (female)|988
+Dark Akantor Plate (female)|989
+Mafumofu Jacket S (female)|990
+Butterfly Petto S (female)|991
+DeathStench Muscle S (female)|992
+Hunting Soul T-Shirt (female)|993
+Pirate J Suit F0994Hunter's Mail (male)|2401
+Velociprey Vest (male)|2402
+Rathian Mail (male)|2403
+Velociprey Mail (male)|2404
+Rathian Vest (male)|2405
+Leather Armor (male)|2406
+Chain Mail (male)|2407
+Vespoid Vest (male)|2408
+Kut-Ku Mail (male)|2409
+Kut-Ku Vest (male)|2410
+Gypceros Mail (male)|2411
+Rathalos Mail (male)|2412
+Rathalos Vest (male)|2413
+Gypceros Vest (male)|2414
+Khezu Mail (male)|2415
+Khezu Vest (male)|2419
+Vespoid Mail (male)|2420
+Hunter's Vest (male)|2421
+Diablo Mail (male)|2422
+Diablo Vest (male)|2423
+Battle Vest (male)|2424
+Lobster Mail (male)|2425
+Lobster Vest (male)|2426
+Battle Mail (male)|2427
+Cephalos Mail (male)|2428
+Cephalos Vest (male)|2429
+Auroros Torso (male)|2430
+Genesis Torso (male)|2431
+Plesioth Mail (male)|2432
+Plesioth Vest (male)|2433
+Hornet Mail (male)|2434
+Hornet Vest (male)|2435
+Gravios Mail (male)|2436
+Gravios Vest (male)|2437
+Bone Mail (male)|2438
+Genprey Mail (male)|2439
+Ioprey Mail (male)|2440
+Genprey Vest (male)|2441
+Ioprey Vest (male)|2442
+Monoblos Mail (male)|2443
+Monoblos Vest (male)|2444
+Hi-Metal Mail (male)|2445
+Hi-Metal Vest (male)|2446
+Black Hide (male)|2447
+Black Skin (male)|2448
+Bone Vest (male)|2449
+Guardian Suit (male)|2450
+Guardian Vest (male)|2451
+Moss Breastplate (male)|2452
+Shinobi Suit (Sun) (male)|2453
+Shinobi Suit (Moon) (male)|2454
+Leather Armor U (male)|2455
+Rathian Heart Mail (male)|2456
+Hunter's Mail U (male)|2457
+Hunter's Vest U (male)|2458
+Giaprey Mail U (male)|2459
+Giaprey Vest U (male)|2460
+Fatalis Hide (male)|2461
+Fatalis Skin (male)|2462
+Rathian Heart Vest (male)|2463
+Black Belt Mail (male)|2464
+Bone Mail U (male)|2465
+Bone Vest U (male)|2466
+Battle Mail U (male)|2467
+Battle Vest U (male)|2468
+Hi-Metal Mail U (male)|2469
+Hi-Metal Vest U (male)|2470
+Kut-Ku Mail U (male)|2471
+Kut-Ku Vest U (male)|2472
+Gypceros Mail U (male)|2473
+Gypceros Vest U (male)|2474
+Cephalos Mail U (male)|2475
+Cephalos Vest U (male)|2476
+Silver Sol Mail (male)|2477
+Silver Sol Vest (male)|2478
+Golden Moon Mail (male)|2479
+Golden Moon Vest (male)|2480
+Diablo Mail U (male)|2481
+Diablo Vest U (male)|2482
+Monodevil Mail (male)|2483
+Monodevil Vest (male)|2484
+Khezu Mail U (male)|2485
+Khezu Vest U (male)|2486
+Plesioth Mail U (male)|2487
+Plesioth Vest U (male)|2488
+Gravios Mail U (male)|2489
+Gravios Vest U (male)|2490
+Rathalos Soul Mail (male)|2491
+Rathalos Soul Vest (male)|2492
+Auroros Torso Ten (male)|2493
+Genesis Torso Ten (male)|2494
+Kirin Jacket (male)|2495
+Blango Mail S (male)|2496
+Blango Vest S (male)|2497
+Rathalos Mail S (male)|2498
+Rathalos Vest S (male)|2499
+Gypceros Mail S (male)|2500
+Gypceros Vest S (male)|2501
+Hi-Metal Mail S (male)|2502
+Hi-Metal Vest S (male)|2503
+Plesioth Mail S (male)|2504
+Plesioth Vest S (male)|2505
+Rathian Mail S (male)|2506
+Rathian Vest S (male)|2507
+Gravios Mail S (male)|2508
+Gravios Vest S (male)|2509
+Monoblos Mail S (male)|2510
+Monoblos Vest S (male)|2511
+Auroros Torso Haku (male)|2512
+Genesis Torso Haku (male)|2513
+Shinobi Suit(Heaven) (male)|2514
+Shinobi Suit (Earth) (male)|2515
+Cephalos Mail S (male)|2516
+Cephalos Vest S (male)|2517
+Velociprey Mail S (male)|2518
+Velociprey Vest S (male)|2519
+Genprey Mail S (male)|2520
+Genprey Vest S (male)|2521
+Ioprey Mail S (male)|2522
+Ioprey Vest S (male)|2523
+Kirin Jacket S (male)|2524
+Khezu Mail S (male)|2525
+Khezu Vest S (male)|2526
+Kushala Cista (male)|2527
+Kushala Vise (male)|2528
+Carnage Raiment (male)|2529
+GuardianSpritRaiment (male)|2530
+Indra Vest (male)|2531
+Steadfast Vest (male)|2532
+Leather Armor S (male)|2533
+Chain Mail S (male)|2534
+Hunter's Mail S (male)|2535
+Hunter's Vest S (male)|2536
+Battle Mail S (male)|2537
+Battle Vest S (male)|2538
+Red Guild Guard Suit (male)|2539
+Red Guild Guard Vest (male)|2540
+Kut-Ku Mail S (male)|2541
+Kut-Ku Vest S (male)|2542
+Bone Mail S (male)|2543
+Bone Vest S (male)|2544
+Diablo Mail S (male)|2545
+Diablo Vest S (male)|2546
+Hornet Mail S (male)|2547
+Hornet Vest S (male)|2548
+Vespoid Mail S (male)|2549
+Vespoid Vest S (male)|2550
+Dragonhide S (male)|2551
+Dragonskin S (male)|2552
+Chain Mail U (male)|2553
+Vespoid Mail U (male)|2554
+Vespoid Vest U (male)|2555
+Hornet Mail U (male)|2556
+Hornet Vest U (male)|2557
+Ioprey Mail U (male)|2558
+Ioprey Vest U (male)|2559
+Genprey Mail U (male)|2560
+Genprey Vest U (male)|2561
+Shinobi Suit (Sky) (male)|2562
+Shinobi Suit (Sea) (male)|2563
+Guardian Suit U (male)|2564
+Guardian Vest U (male)|2565
+Hermitaur Mail S (male)|2566
+Hermitaur Vest S (male)|2567
+Ceanataur Mail S (male)|2568
+Ceanataur Vest S (male)|2569
+Velociprey Body (male)|2570
+Genprey Body (male)|2571
+Ioprey Body (male)|2572
+Mizuha Guards (male)|2573
+Extravagant Camise (male)|2574
+Conga Mail S (male)|2575
+Conga Vest S (male)|2576
+Yian Garuga Mail (male)|2577
+Yian Garuga Vest (male)|2578
+Basarios Mail (male)|2579
+Basarios Vest (male)|2580
+Basarios Mail U (male)|2581
+Basarios Vest U (male)|2582
+Basarios Mail S (male)|2583
+Basarios Vest S (male)|2584
+Kaiser Mail (male)|2585
+Kaiser Vest (male)|2586
+Empress Mail (male)|2587
+Empress Vest (male)|2588
+Golden Haori (male)|2597
+PuppetMaster Costume (male)|2598
+Blango Mail (male)|2599
+Blango Vest (male)|2600
+Hermitaur Mail (male)|2601
+Hermitaur Vest (male)|2602
+Ceanataur Mail (male)|2603
+Ceanataur Vest (male)|2604
+Blango Mail U (male)|2605
+Blango Vest U (male)|2606
+Hermitaur Mail U (male)|2607
+Hermitaur Vest U (male)|2608
+Ceanataur Mail U (male)|2609
+Ceanataur Vest U (male)|2610
+Conga Mail (male)|2611
+Conga Vest (male)|2612
+Conga Mail U (male)|2613
+Conga Vest U (male)|2614
+MelahoaFlowerJacket (male)|2615
+Bistro Jacket (male)|2616
+Makluva Cover (male)|2617
+White Fatalis Hide (male)|2618
+White Fatalis Skin (male)|2619
+Black Belt Mail S (male)|2624
+Giaprey Body (male)|2625
+Remobra Suit (male)|2626
+Famitsu T-Shirt S (male)|2627
+Hunter T-Shirt (male)|2628
+Guild Knight Suit (male)|2629
+Guild Knight Vest (male)|2630
+Famitsu T-Shirt (male)|2631
+Blue GuildGuard Suit (male)|2632
+Blue GuildGuard Vest (male)|2633
+Amezari Mail (male)|2634
+Amezari Skin (male)|2635
+Mafumofu Jacket (male)|2636
+Tigrex Mail (male)|2637
+Tigrex Vest (male)|2638
+Tigrex Mail S (male)|2639
+Tigrex Vest S (male)|2640
+Obituary Petto (male)|2641
+Death Stench Muscle (male)|2642
+Dark Akantor Aegis (male)|2643
+Dark Akantor Plate (male)|2644
+Mafumofu Jacket S (male)|2645
+Obituary Petto S (male)|2646
+DeathStench Muscle S (male)|2647
+Diasorte Mail (male)|2648
+Hunting Soul T-Shirt (male)|2649
+Pirate J Suit (male)|2650
+Hypno Mail (male)|2667
+Hypno Vest (male)|2668
+Lava Mail (male)|2669
+Lava Vest (male)|2670
+Hypno Mail S (male)|2671
+Hypno Vest S (male)|2672
+Garuga Mail X (male)|2673
+Garuga Vest X (male)|2674
+Kut-Ku Mail Z (male)|2675
+Kut-Ku Vest Z (male)|2676
+Gypceros Mail Z (male)|2677
+Gypceros Vest Z (male)|2678
+Khezu Mail Z (male)|2679
+Khezu Vest Z (male)|2680
+Basarios Mail X (male)|2681
+Basarios Vest X (male)|2682
+Plesioth Mail Z (male)|2683
+Plesioth Vest Z (male)|2684
+Hermitaur Mail Z (male)|2685
+Hermitaur Vest Z (male)|2686
+Conga Mail Z (male)|2687
+Conga Vest Z (male)|2688
+Rathian Heart Mail Z (male)|2689
+Rathian Heart Vest Z (male)|2690
+Rathalos Soul Mail Z (male)|2691
+Rathalos Soul Vest Z (male)|2692
+Ceanataur Mail Z (male)|2693
+Ceanataur Vest Z (male)|2694
+Blango Mail Z (male)|2695
+Blango Vest Z (male)|2696
+Auroros Torso Goku (male)|2697
+Genesis Torso Goku (male)|2698
+Golden Moon Mail Z (male)|2699
+Golden Moon Vest Z (male)|2700
+Silver Sol Mail Z (male)|2701
+Silver Sol Vest Z (male)|2702
+Diablo Mail Z (male)|2703
+Diablo Vest Z (male)|2704
+Gravios Mail Z (male)|2705
+Gravios Vest Z (male)|2706
+Tigrex Mail X (male)|2707
+Tigrex Vest X (male)|2708
+Indra Vest Shin (male)|2709
+Steadfast Vest Shin (male)|2710
+Golden Haori Shin (male)|2711
+PupptMastrCostShin (male)|2712
+Kirin Jacket X (male)|2713
+UNUSED (male)|2714
+Kushala Cista X (male)|2715
+Kushala Vise X (male)|2716
+Mizuha Guards Shin (male)|2717
+ExtrvagantCamiseShin (male)|2718
+Kaiser Mail X (male)|2719
+Kaiser Vest X (male)|2720
+GuardSprRaimentShin (male)|2721
+Carnage Raiment Shin (male)|2722
+Fatalis Hide Z (male)|2723
+Fatalis Skin Z (male)|2724
+White Fatalis Hide Z (male)|2725
+White Fatalis Skin Z (male)|2726
+Black Belt Mail X (male)|2727
+MelahoaFlowerJacketZ (male)|2728
+Makluva Cover Z (male)|2729
+Empress Mail X (male)|2730
+Empress Vest X (male)|2731
+Narga Mail S (male)|2732
+Narga Vest S (male)|2733
+Dark Ukanlos Aegis (male)|2734
+Dark Ukanlos Plate (male)|2735
+Hypno Mail X (male)|2736
+Hypno Vest X (male)|2737
+Lava Mail X (male)|2738
+Lava Vest X (male)|2739
+Dragonhide X (male)|2740
+Dragonskin X (male)|2741
+[fu WAIST]
+Nothing Equipped. (female)|1419
+Hunter's Tasset (female)|1420
+Rathian Tasset (female)|1421
+Velociprey Coat (female)|1422
+Rathian Coat (female)|1423
+Velociprey Tasset (female)|1424
+Kut-Ku Tasset (female)|1425
+Kut-Ku Coat (female)|1426
+Gypceros Tasset (female)|1427
+Gypceros Coat (female)|1428
+Rathalos Tasset (female)|1429
+Rathalos Coat (female)|1430
+Vespoid Tasset (female)|1431
+Vespoid Coat (female)|1432
+Khezu Tasset (female)|1433
+Khezu Coat (female)|1434
+Hunter's Coat (female)|1435
+Battle Coat (female)|1436
+Battle Tasset (female)|1437
+Borealis Tasset (female)|1438
+Cephalos Tasset (female)|1439
+Cephalos Coat (female)|1440
+Gravios Tasset (female)|1441
+Gravios Coat (female)|1442
+Hornet Tasset (female)|1443
+Leather Belt (female)|1444
+Chain Belt (female)|1445
+Bone Tasset (female)|1446
+Genprey Tasset (female)|1447
+Ioprey Tasset (female)|1448
+Genprey Coat (female)|1449
+Ioprey Coat (female)|1450
+Hi-Metal Tasset (female)|1451
+Hi-Metal Coat (female)|1452
+Black Scale (female)|1453
+Bone Coat (female)|1454
+Black Spine (female)|1455
+Helper Skirt (female)|1456
+Healer Frills (female)|1457
+Shinobi Belt (Sun) (female)|1458
+Shinobi Belt (Moon) (female)|1459
+Light Belt (female)|1460
+Iron Belt (female)|1461
+Red Borealis Tasset (female)|1462
+Leather Belt U (female)|1463
+Rathian Heart Coil (female)|1464
+Hunter's Tasset U (female)|1465
+Hunter's Coat U (female)|1466
+Giaprey Tasset U (female)|1467
+Giaprey Coat U (female)|1468
+Fatalis Spine (female)|1469
+Fatalis Scales (female)|1470
+Rathian Heart Coat (female)|1471
+Bone Tasset U (female)|1472
+Bone Coat U (female)|1473
+Black Belt Tasset (female)|1474
+Battle Tasset U (female)|1475
+Hi-Metal Tasset U (female)|1476
+Hi-Metal Coat U (female)|1477
+Kut-Ku Tasset U (female)|1478
+Kut-Ku Coat U (female)|1479
+Gypceros Tasset U (female)|1480
+Gypceros Coat U (female)|1481
+Cephalos Tasset U (female)|1482
+Cephalos Coat U (female)|1483
+Silver Sol Tasset (female)|1484
+Silver Sol Coat (female)|1485
+Golden Moon Tasset (female)|1486
+Golden Moon Coat (female)|1487
+Khezu Tasset U (female)|1488
+Khezu Coat U (female)|1489
+Gravios Tasset U (female)|1490
+Gravios Coat U (female)|1491
+Battle Coat U (female)|1492
+Glyph Tasset Ten (female)|1493
+Chrome Metal Coat (female)|1494
+Rathalos Soul Coil (female)|1495
+Rathalos Soul Coat (female)|1496
+Borealis Tasset Ten (female)|1497
+Kirin Hoop (female)|1498
+Blango Tasset S (female)|1499
+Blango Coat S (female)|1500
+Rathalos Tasset S (female)|1501
+Rathalos Coat S (female)|1502
+Gypceros Tasset S (female)|1503
+Gypceros Coat S (female)|1504
+Hi-Metal Tasset S (female)|1505
+Hi-Metal Coat S (female)|1506
+Rathian Tasset S (female)|1507
+Rathian Coat S (female)|1508
+Gravios Tasset S (female)|1509
+Gravios Coat S (female)|1510
+Monoblos Coil S (female)|1511
+Monoblos Coat S (female)|1512
+Borealis Tasset Haku (female)|1513
+Glyph Tasset Haku (female)|1514
+Shinobi Belt(Heaven) (female)|1515
+Shinobi Belt (Earth) (female)|1516
+Cephalos Tasset S (female)|1517
+Cephalos Coat S (female)|1518
+Velociprey Tasset S (female)|1519
+Velociprey Coat S (female)|1520
+Genprey Tasset S (female)|1521
+Genprey Coat S (female)|1522
+Ioprey Tasset S (female)|1523
+Ioprey Coat S (female)|1524
+Kirin Hoop S (female)|1525
+Khezu Coat S (female)|1526
+Khezu Tasset S (female)|1527
+Kushala Cocoon (female)|1528
+Kushala Wind Wrap (female)|1529
+Guardian Spirit Coil (female)|1530
+Carnage Wrap (female)|1531
+Indra Wrap (female)|1532
+Steadfast Coat (female)|1533
+Kut-Ku Tasset S (female)|1534
+Kut-Ku Coat S (female)|1535
+Bone Tasset S (female)|1536
+Bone Coat S (female)|1537
+Battle Tasset S (female)|1538
+Battle Coat S (female)|1539
+Red Guild Guard Coil (female)|1540
+Red Guild Guard Coat (female)|1541
+Monoblos Coil (female)|1542
+Monoblos Coat (female)|1543
+Monodevil Coil (female)|1544
+Monodevil Coat (female)|1545
+Diablo Coil (female)|1546
+Diablo Coat (female)|1547
+Diablo Coil U (female)|1548
+Diablo Coat U (female)|1549
+Leather Belt S (female)|1550
+Chain Belt S (female)|1551
+Hunter's Tasset S (female)|1552
+Hunter's Coat S (female)|1553
+Diablo Coil S (female)|1554
+Diablo Coat S (female)|1555
+Hornet Tasset S (female)|1556
+Vespoid Tasset S (female)|1557
+Vespoid Coat S (female)|1558
+Dragon Spine S (female)|1559
+Dragon Scales S (female)|1560
+Chain Belt U (female)|1561
+Vespoid Tasset U (female)|1562
+Vespoid Coat U (female)|1563
+Hornet Tasset U (female)|1564
+Ioprey Tasset U (female)|1565
+Ioprey Coat U (female)|1566
+Genprey Tasset U (female)|1567
+Genprey Coat U (female)|1568
+Shinobi Belt (Sky) (female)|1569
+Shinobi Belt (Sea) (female)|1570
+Helper Skirt U (female)|1571
+Healer Frills U (female)|1572
+Hermitaur Tasset S (female)|1573
+Hermitaur Coat S (female)|1574
+Ceanataur Tasset S (female)|1575
+Ceanataur Coat S (female)|1576
+Mizuha Sash (female)|1577
+Extravagant Coat (female)|1578
+Conga Tasset S (female)|1579
+Conga Coat S (female)|1580
+Garuga Tasset (female)|1581
+Garuga Coat (female)|1582
+Basarios Tasset (female)|1583
+Basarios Coat (female)|1584
+Basarios Tasset U (female)|1585
+Basarios Coat U (female)|1586
+Basarios Tasset S (female)|1587
+Basarios Coat S (female)|1588
+Kaiser Tasset (female)|1589
+Kaiser Coat (female)|1590
+Empress Tasset (female)|1591
+Empress Coat (female)|1592
+Golden Obi (female)|1593
+Puppet Master Obi (female)|1594
+Blango Tasset (female)|1595
+Blango Coat (female)|1596
+Hermitaur Tasset (female)|1597
+Hermitaur Coat (female)|1598
+Ceanataur Tasset (female)|1599
+Ceanataur Coat (female)|1600
+Blango Tasset U (female)|1601
+Blango Coat U (female)|1602
+Hermitaur Tasset U (female)|1603
+Hermitaur Coat U (female)|1604
+Ceanataur Tasset U (female)|1605
+Ceanataur Coat U (female)|1606
+Conga Tasset (female)|1607
+Conga Coat (female)|1608
+Conga Tasset U (female)|1609
+Conga Coat U (female)|1610
+Bistro Apron (female)|1611
+Melahoa Skirt (female)|1612
+White Fatalis Spine (female)|1613
+White Fatalis Scale (female)|1614
+Mosswine Hip (female)|1615
+Plesioth Tasset S (female)|1616
+Black Belt Tasset S (female)|1617
+Steel Belt U (female)|1618
+Remobra Belt (female)|1619
+Maiden's Skirt (female)|1620
+Personal Frills (female)|1621
+Blue GuildGuard Coil (female)|1622
+Blue GuildGuard Coat (female)|1623
+Lobster Coil (female)|1624
+Amezari Tasset (female)|1625
+Makluva Coat (female)|1626
+Mafumofu Coat (female)|1627
+Tigrex Tasset (female)|1628
+Tigrex Coat (female)|1629
+Tigrex Tasset S (female)|1630
+Tigrex Coat S (female)|1631
+Butterfly Anca (female)|1632
+Death Stench Bowels (female)|1633
+DarkAkantor Cincture (female)|1634
+Dark Akantor Sash (female)|1635
+Mafumofu Coat S (female)|1636
+Butterfly Anca S (female)|1637
+DeathStench Bowels S (female)|1638
+Pirate J Coil (female)|1639
+Hypno Tasset (female)|1640
+Hypno Coat (female)|1641
+Lava Tasset (female)|1642
+Lava Coat (female)|1643
+Hypno Tasset S (female)|1644
+Diasorte Coil (female)|1645
+Garuga Tasset X (female)|1646
+Garuga Coat X (female)|1647
+Kut-Ku Tasset Z (female)|1648
+Kut-Ku Coat Z (female)|1649
+Gypceros Tasset Z (female)|1650
+Gypceros Coat Z (female)|1651
+Khezu Tasset Z (female)|1652
+Khezu Coat Z (female)|1653
+Basarios Tasset X (female)|1654
+Basarios Coat X (female)|1655
+Plesioth Tasset Z (female)|1656
+Plesioth Coat Z (female)|1657
+Hermitaur Tasset Z (female)|1658
+Hermitaur Coat Z (female)|1659
+Conga Tasset Z (female)|1660
+Conga Coat Z (female)|1661
+Rathian Heart Coil Z (female)|1662
+Rathian Heart Coat Z (female)|1663
+Rathalos Soul Coil Z (female)|1664
+Rathalos Soul Coat Z (female)|1665
+Ceanataur Tasset Z (female)|1666
+Ceanataur Coat Z (female)|1667
+Blango Tasset Z (female)|1668
+Blango Coat Z (female)|1669
+Borealis Tasset Goku (female)|1670
+Glyph Tasset Goku (female)|1671
+Golden Moon Coil Z (female)|1672
+Golden Moon Coat Z (female)|1673
+Silver Sol Coil Z (female)|1674
+Silver Sol Coat Z (female)|1675
+Diablo Coil Z (female)|1676
+Diablo Coat Z (female)|1677
+Gravios Tasset Z (female)|1678
+Gravios Coat Z (female)|1679
+Tigrex Tasset X (female)|1680
+Tigrex Coat X (female)|1681
+Indra Wrap Shin (female)|1682
+Steadfast Coat Shin (female)|1683
+Golden Obi Shin (female)|1684
+PuppetMasterObiShin (female)|1685
+Kirin Hoop X (female)|1686
+Hypno Coat S (female)|1687
+Kushala Cocoon X (female)|1688
+Kushala Wind Wrap X (female)|1689
+Mizuha Sash Shin (female)|1690
+ExtravagantCoatShin (female)|1691
+Kaiser Tasset X (female)|1692
+Kaiser Coat X (female)|1693
+GuardianSprtCoilShin (female)|1694
+Carnage Wrap Shin (female)|1695
+Fatalis Spine Z (female)|1696
+Fatalis Scale Z (female)|1697
+WhiteFatalisSpineZ (female)|1698
+WhiteFatalisScaleZ (female)|1699
+Black Belt Tasset X (female)|1700
+Melahoa Skirt Z (female)|1701
+Makluva Coil Z (female)|1702
+Empress Coil X (female)|1703
+Empress Coat X (female)|1704
+Narga Tasset S (female)|1705
+Narga Coat S (female)|1706
+DarkUkanlosCincture (female)|1707
+Dark Ukanlos Sash (female)|1708
+Hypno Tasset X (female)|1709
+Hypno Coat X (female)|1710
+Lava Tasset X (female)|1711
+Lava Coat X (female)|1712
+Dragon Spine X (female)|1713
+Dragon Scales X F1714Nothing Equipped. (male)|3080
+Hunter's Tasset (male)|3081
+Velociprey Coat (male)|3082
+Rathian Tasset (male)|3083
+Velociprey Tasset (male)|3084
+Rathian Coat (male)|3085
+Leather Belt (male)|3086
+Chain Belt (male)|3087
+Vespoid Coat (male)|3088
+Kut-Ku Tasset (male)|3089
+Kut-Ku Coat (male)|3090
+Gypceros Tasset (male)|3091
+Rathalos Tasset (male)|3092
+Rathalos Coat (male)|3093
+Gypceros Coat (male)|3094
+Khezu Tasset (male)|3095
+Khezu Coat (male)|3096
+Vespoid Tasset (male)|3097
+Hunter's Coat (male)|3098
+Battle Coat (male)|3099
+Battle Tasset (male)|3100
+Cephalos Tasset (male)|3101
+Cephalos Coat (male)|3102
+Auroros Tasset (male)|3103
+Genesis Tasset (male)|3104
+Hornet Tasset (male)|3105
+Gravios Tasset (male)|3106
+Gravios Coat (male)|3107
+Bone Tasset (male)|3108
+Genprey Tasset (male)|3109
+Ioprey Tasset (male)|3110
+Genprey Coat (male)|3111
+Ioprey Coat (male)|3112
+Hi-Metal Tasset (male)|3113
+Hi-Metal Coat (male)|3114
+Black Spine (male)|3115
+Black Scale (male)|3116
+Bone Coat (male)|3117
+Guardian Coil (male)|3118
+Guardian Coat (male)|3119
+Shinobi Belt (Sun) (male)|3120
+Shinobi Belt (Moon) (male)|3121
+Light Belt (male)|3122
+Iron Belt (male)|3123
+Leather Belt U (male)|3124
+Rathian Heart Coil (male)|3125
+Hunter's Tasset U (male)|3126
+Hunter's Coat U (male)|3127
+Giaprey Tasset U (male)|3128
+Giaprey Coat U (male)|3129
+Fatalis Spine (male)|3130
+Fatalis Scales (male)|3131
+Rathian Heart Coat (male)|3132
+Bone Tasset U (male)|3133
+Bone Coat U (male)|3134
+Black Belt Tasset (male)|3135
+Battle Tasset U (male)|3136
+Hi-Metal Tasset U (male)|3137
+Hi-Metal Coat U (male)|3138
+Kut-Ku Tasset U (male)|3139
+Kut-Ku Coat U (male)|3140
+Gypceros Tasset U (male)|3141
+Gypceros Coat U (male)|3142
+Cephalos Tasset U (male)|3143
+Cephalos Coat U (male)|3144
+Silver Sol Tasset (male)|3145
+Silver Sol Coat (male)|3146
+Golden Moon Tasset (male)|3147
+Golden Moon Coat (male)|3148
+Khezu Tasset U (male)|3149
+Khezu Coat U (male)|3150
+Gravios Tasset U (male)|3151
+Gravios Coat U (male)|3152
+Battle Coat U (male)|3153
+Genesis Tasset Ten (male)|3154
+Chrome Metal Coat (male)|3155
+Rathalos Soul Coil (male)|3156
+Rathalos Soul Coat (male)|3157
+Auroros Tasset Ten (male)|3158
+Kirin Hoop (male)|3159
+Blango Tasset S (male)|3160
+Blango Coat S (male)|3161
+Rathalos Tasset S (male)|3162
+Rathalos Coat S (male)|3163
+Gypceros Tasset S (male)|3164
+Gypceros Coat S (male)|3165
+Hi-Metal Tasset S (male)|3166
+Hi-Metal Coat S (male)|3167
+Rathian Tasset S (male)|3168
+Rathian Coat S (male)|3169
+Gravios Tasset S (male)|3170
+Gravios Coat S (male)|3171
+Monoblos Coil S (male)|3172
+Monoblos Coat S (male)|3173
+Auroros Tasset Haku (male)|3174
+Genesis Tasset Haku (male)|3175
+Shinobi Belt(Heaven) (male)|3176
+Shinobi Belt (Earth) (male)|3177
+Cephalos Tasset S (male)|3178
+Cephalos Coat S (male)|3179
+Velociprey Tasset S (male)|3180
+Velociprey Coat S (male)|3181
+Genprey Tasset S (male)|3182
+Genprey Coat S (male)|3183
+Ioprey Tasset S (male)|3184
+Ioprey Coat S (male)|3185
+Kirin Hoop S (male)|3186
+Khezu Tasset S (male)|3187
+Khezu Coat S (male)|3188
+Kushala Cocoon (male)|3189
+Kushala Wind Wrap (male)|3190
+Carnage Wrap (male)|3191
+Guardian Spirit Coil (male)|3192
+Indra Wrap (male)|3193
+Steadfast Coat (male)|3194
+Leather Belt S (male)|3195
+Chain Belt S (male)|3196
+Hunter's Tasset S (male)|3197
+Hunter's Coat S (male)|3198
+Battle Tasset S (male)|3199
+Battle Coat S (male)|3200
+Red Guild Guard Coil (male)|3201
+Red Guild Guard Coat (male)|3202
+Kut-Ku Tasset S (male)|3203
+Kut-Ku Coat S (male)|3204
+Bone Tasset S (male)|3205
+Bone Coat S (male)|3206
+Monoblos Coil (male)|3207
+Monoblos Coat (male)|3208
+Monodevil Coil (male)|3209
+Monodevil Coat (male)|3210
+Diablo Coil S (male)|3211
+Diablo Coat S (male)|3212
+Diablo Coil (male)|3213
+Diablo Coat (male)|3214
+Diablo Coil U (male)|3215
+Diablo Coat U (male)|3216
+Hornet Tasset S (male)|3217
+Vespoid Tasset S (male)|3218
+Vespoid Coat S (male)|3219
+Dragon Spine S (male)|3220
+Dragon Scales S (male)|3221
+Chain Belt U (male)|3222
+Vespoid Tasset U (male)|3223
+Vespoid Coat U (male)|3224
+Hornet Tasset U (male)|3225
+Ioprey Tasset U (male)|3226
+Ioprey Coat U (male)|3227
+Genprey Tasset U (male)|3228
+Genprey Coat U (male)|3229
+Shinobi Belt (Sky) (male)|3230
+Shinobi Belt (Sea) (male)|3231
+Guardian Coil U (male)|3232
+Guardian Coat U (male)|3233
+Hermitaur Tasset S (male)|3234
+Hermitaur Coat S (male)|3235
+Ceanataur Tasset S (male)|3236
+Ceanataur Coat S (male)|3237
+Mizuha Sash (male)|3238
+Extravagant Coat (male)|3239
+Conga Tasset S (male)|3240
+Conga Coat S (male)|3241
+Garuga Tasset (male)|3242
+Garuga Coat (male)|3243
+Basarios Tasset (male)|3244
+Basarios Coat (male)|3245
+Basarios Tasset U (male)|3246
+Basarios Coat U (male)|3247
+Basarios Tasset S (male)|3248
+Basarios Coat S (male)|3249
+Kaiser Tasset (male)|3250
+Kaiser Coat (male)|3251
+Empress Tasset (male)|3252
+Empress Coat (male)|3253
+Golden Obi (male)|3254
+Puppet Master Obi (male)|3255
+Blango Tasset (male)|3256
+Blango Coat (male)|3257
+Hermitaur Tasset (male)|3258
+Hermitaur Coat (male)|3259
+Ceanataur Tasset (male)|3260
+Ceanataur Coat (male)|3261
+Blango Tasset U (male)|3262
+Blango Coat U (male)|3263
+Hermitaur Tasset U (male)|3264
+Hermitaur Coat U (male)|3265
+Ceanataur Tasset U (male)|3266
+Ceanataur Coat U (male)|3267
+Conga Tasset (male)|3268
+Conga Coat (male)|3269
+Conga Tasset U (male)|3270
+Conga Coat U (male)|3271
+Bistro Apron (male)|3272
+Melahoa Skirt (male)|3273
+White Fatalis Spine (male)|3274
+White Fatalis Scale (male)|3275
+Mosswine Hip (male)|3276
+Plesioth Tasset S (male)|3277
+Black Belt Tasset S (male)|3278
+Steel Belt U (male)|3279
+Remobra Belt (male)|3280
+Guild Knight Coat (male)|3281
+Guild Knight Kilt (male)|3282
+Blue GuildGuard Coil (male)|3283
+Blue GuildGuard Coat (male)|3284
+Lobster Coil (male)|3285
+Amezari Tasset (male)|3286
+Makluva Coat (male)|3287
+Mafumofu Coat (male)|3288
+Tigrex Tasset (male)|3289
+Tigrex Coat (male)|3290
+Tigrex Tasset S (male)|3291
+Tigrex Coat S (male)|3292
+Obituary Anca (male)|3293
+Death Stench Bowels (male)|3294
+DarkAkantor Cincture (male)|3295
+Dark Akantor Sash (male)|3296
+Mafumofu Coat S (male)|3297
+Obituary Anca S (male)|3298
+DeathStench Bowels S (male)|3299
+Diasorte Coil (male)|3300
+Pirate J Coil (male)|3301
+Hypno Tasset (male)|3302
+Hypno Coat (male)|3303
+Lava Tasset (male)|3304
+Lava Coat (male)|3305
+Hypno Tasset S (male)|3306
+Hypno Coat S (male)|3307
+Garuga Tasset X (male)|3308
+Garuga Coat X (male)|3309
+Kut-Ku Tasset Z (male)|3310
+Kut-Ku Coat Z (male)|3311
+Gypceros Tasset Z (male)|3312
+Gypceros Coat Z (male)|3313
+Khezu Tasset Z (male)|3314
+Khezu Coat Z (male)|3315
+Basarios Tasset X (male)|3316
+Basarios Coat X (male)|3317
+Plesioth Tasset Z (male)|3318
+Plesioth Coat Z (male)|3319
+Hermitaur Tasset Z (male)|3320
+Hermitaur Coat Z (male)|3321
+Conga Tasset Z (male)|3322
+Conga Coat Z (male)|3323
+Rathian Heart Coil Z (male)|3324
+Rathian Heart Coat Z (male)|3325
+Rathalos Soul Coil Z (male)|3326
+Rathalos Soul Coat Z (male)|3327
+Ceanataur Tasset Z (male)|3328
+Ceanataur Coat Z (male)|3329
+Blango Tasset Z (male)|3330
+Blango Coat Z (male)|3331
+Auroros Tasset Goku (male)|3332
+Genesis Tasset Goku (male)|3333
+Golden Moon Coil Z (male)|3334
+Golden Moon Coat Z (male)|3335
+Silver Sol Coil Z (male)|3336
+Silver Sol Coat Z (male)|3337
+Diablo Coil Z (male)|3338
+Diablo Coat Z (male)|3339
+Gravios Tasset Z (male)|3340
+Gravios Coat Z (male)|3341
+Tigrex Tasset X (male)|3342
+Tigrex Coat X (male)|3343
+Indra Wrap Shin (male)|3344
+Steadfast Coat Shin (male)|3345
+Golden Obi Shin (male)|3346
+PuppetMasterObiShin (male)|3347
+Kirin Hoop X (male)|3348
+UNUSED (male)|3349
+Kushala Cocoon X (male)|3350
+Kushala Wind Wrap X (male)|3351
+Mizuha Sash Shin (male)|3352
+ExtravagantCoatShin (male)|3353
+Kaiser Tasset X (male)|3354
+Kaiser Coat X (male)|3355
+GuardianSprtCoilShin (male)|3356
+Carnage Wrap Shin (male)|3357
+Fatalis Spine Z (male)|3358
+Fatalis Scale Z (male)|3359
+WhiteFatalisSpineZ (male)|3360
+WhiteFatalisScaleZ (male)|3361
+Black Belt Tasset X (male)|3362
+Melahoa Skirt Z (male)|3363
+Makluva Coil Z (male)|3364
+Empress Coil X (male)|3365
+Empress Coat X (male)|3366
+Narga Tasset S (male)|3367
+Narga Coat S (male)|3368
+DarkUkanlosCincture (male)|3369
+Dark Ukanlos Sash (male)|3370
+Hypno Tasset X (male)|3371
+Hypno Coat X (male)|3372
+Lava Tasset X (male)|3373
+Lava Coat X (male)|3374
+Dragon Spine X (male)|3375
+Dragon Scales X (male)|3376
+[fu LEGS]
+Hunter's Greaves (female)|63
+Rathian Greaves (female)|64
+Velociprey Leggings (female)|65
+Rathian Leggings (female)|66
+Velociprey Greaves (female)|67
+Pink Metal Boots (female)|68
+Khezu Leggings (female)|69
+Gypceros Greaves (female)|70
+Rathalos Greaves (female)|71
+Rathalos Leggings (female)|72
+Vespoid Greaves (female)|76
+Vespoid Leggings (female)|77
+Khezu Greaves (female)|78
+Battle Leggings (female)|79
+Battle Greaves (female)|80
+Borealis Pants (female)|81
+Cephalos Greaves (female)|82
+Plesioth Greaves (female)|83
+Plesioth Leggings (female)|84
+Gravios Greaves (female)|85
+Gravios Leggings (female)|86
+Hornet Greaves (female)|87
+Green Pants (female)|88
+Blue Pants (female)|89
+Bone Greaves (female)|90
+Silver Metal Boots (female)|91
+Dark Metal Boots (female)|92
+Genprey Leggings (female)|93
+Ioprey Leggings (female)|94
+Hi-Metal Greaves (female)|95
+Black Feet (female)|96
+Black Legs (female)|97
+Helper Socks (female)|98
+Healer Socks (female)|99
+Shinobi Boots (Sun) (female)|100
+Shinobi Boots (Moon) (female)|101
+Red Borealis Pants (female)|102
+Cream Pants (female)|103
+Rathian HeartGreaves (female)|104
+Hunter's Greaves U (female)|105
+Giaprey Greaves U (female)|106
+Giaprey Leggings U (female)|107
+Fatalis Feet (female)|108
+Fatalis Legs (female)|109
+RathianHeartLeggings (female)|110
+Bone Greaves U (female)|111
+Black Belt Greaves (female)|112
+Battle Greaves U (female)|113
+Hi-Metal Greaves U (female)|114
+Gypceros Greaves U (female)|115
+Cephalos Greaves U (female)|116
+Silver Sol Greaves (female)|117
+Silver Sol Leggings (female)|118
+Golden Moon Greaves (female)|119
+Golden Moon Leggings (female)|120
+Khezu Greaves U (female)|121
+Khezu Leggings U (female)|122
+Plesioth Greaves U (female)|123
+Plesioth Leggings U (female)|124
+Gravios Greaves U (female)|125
+Gravios Leggings U (female)|126
+Chrome Metal Boots (female)|127
+Rathalos SoulGreaves (female)|128
+RathalosSoulLeggings (female)|129
+Borealis Pants Ten (female)|130
+Glyph Pants Ten (female)|131
+Battle Leggings U (female)|132
+Kirin Leg Guards (female)|133
+Blango Greaves S (female)|134
+Blango Leggings S (female)|135
+Rathalos Greaves S (female)|136
+Rathalos Leggings S (female)|137
+Gypceros Greaves S (female)|138
+Gypceros Leggings S (female)|139
+Rathian Greaves S (female)|140
+Rathian Leggings S (female)|141
+Gravios Greaves S (female)|142
+Gravios Leggings S (female)|143
+Monoblos Greaves S (female)|144
+Black Belt Greaves S (female)|145
+Borealis Pants Haku (female)|146
+Glyph Pants Haku (female)|147
+ShinobiBoots(Heaven) (female)|148
+Shinobi Boots(Earth) (female)|149
+Cephalos Greaves S (female)|150
+Cephalos Leggings S (female)|151
+Velociprey Greaves S (female)|152
+Velociprey LeggingsS (female)|153
+Genprey Greaves S (female)|154
+Genprey Leggings S (female)|155
+Ioprey Greaves S (female)|156
+Ioprey Leggings S (female)|157
+Kirin Leg Guards S (female)|158
+Khezu Leggings S (female)|159
+Khezu Greaves S (female)|160
+Kushala Crus (female)|161
+Kushala Shank (female)|162
+GuardianSpirit Boots (female)|163
+Carnage Boots (female)|164
+Indra Leggings (female)|165
+Steadfast Boots (female)|166
+Bone Greaves S (female)|167
+Hi-Metal Greaves S (female)|168
+Blue Pants S (female)|169
+Hunter's Greaves S (female)|170
+Battle Greaves S (female)|171
+Battle Leggings S (female)|172
+Red GuildGuard Boots (female)|173
+RedGuildGuard Tights (female)|174
+Plesioth Greaves S (female)|175
+Plesioth Leggings S (female)|176
+Monoblos Greaves (female)|177
+Giaprey Feet (female)|178
+Monodevil Greaves (female)|179
+Remobra Feet (female)|180
+Diablo Greaves S (female)|181
+Maiden's Stockings (female)|182
+Green Pants S (female)|183
+Diablo Greaves (female)|184
+Personal Tights (female)|185
+Diablo Greaves U (female)|186
+BlueGuildGuard Boots (female)|187
+Hornet Greaves S (female)|188
+Vespoid Greaves S (female)|189
+Vespoid Leggings S (female)|190
+Dragonfeet S (female)|191
+Dragonlegs S (female)|192
+Coffee Pants (female)|193
+Vespoid Greaves U (female)|194
+Vespoid Leggings U (female)|195
+Hornet Greaves U (female)|196
+Ioprey Greaves U (female)|197
+Ioprey Leggings U (female)|198
+Genprey Greaves U (female)|199
+Genprey Leggings U (female)|200
+Shinobi Boots (Sky) (female)|201
+Shinobi Boots (Sea) (female)|202
+Helper Socks U (female)|203
+Healer Socks U (female)|204
+Hermitaur Greaves S (female)|205
+Hermitaur Leggings S (female)|206
+Ceanataur Greaves S (female)|207
+Ceanataur Leggings S (female)|208
+Velociprey Feet (female)|209
+Genprey Feet (female)|210
+Ioprey Feet (female)|211
+Mizuha Leg Wrap (female)|212
+Extravagant Trousers (female)|213
+Conga Greaves S (female)|214
+Conga Leggings S (female)|215
+Garuga Greaves (female)|216
+Garuga Leggings (female)|217
+Basarios Greaves (female)|218
+Basarios Greaves U (female)|219
+Basarios Greaves S (female)|220
+Kaiser Greaves (female)|221
+Kaiser Leggings (female)|222
+Empress Greaves (female)|223
+Empress Leggings (female)|224
+Golden Hakama (female)|233
+Puppet Master Socks (female)|234
+Blango Greaves (female)|235
+Blango Leggings (female)|236
+Hermitaur Greaves (female)|237
+Hermitaur Leggings (female)|238
+Ceanataur Greaves (female)|239
+Ceanataur Leggings (female)|240
+Blango Greaves U (female)|241
+Blango Leggings U (female)|242
+Hermitaur Greaves U (female)|243
+Hermitaur Leggings U (female)|244
+Ceanataur Greaves U (female)|245
+Ceanataur Leggings U (female)|246
+Conga Greaves (female)|247
+Conga Leggings (female)|248
+Conga Greaves U (female)|249
+Conga Leggings U (female)|250
+Kut-Ku Greaves S (female)|251
+BlueGuildGuardTights (female)|252
+White Fatalis Feet (female)|253
+White Fatalis Legs (female)|254
+Mosswine Feet (female)|255
+Lobster Greaves (female)|260
+Amezari Greaves (female)|261
+Melahoa Roots (female)|262
+Makluva Pants (female)|263
+Kut-Ku Greaves (female)|264
+Kut-Ku Leggings (female)|265
+Kut-Ku Greaves D (female)|266
+Kut-Ku Leggings D (female)|267
+Mafumofu Boots (female)|268
+Tigrex Greaves (female)|269
+Tigrex Leggings (female)|270
+Tigrex Greaves S (female)|271
+Tigrex Leggings S (female)|272
+Butterfly Gamba (female)|273
+Death Stench Heel (female)|274
+Dark Akantor Hessian (female)|275
+Dark Akantor Boots (female)|276
+Mafumofu Boots S (female)|277
+Butterfly Gamba S (female)|278
+Death Stench Heel S (female)|279
+Famitsu Shorts (female)|280
+Famitsu Shorts S (female)|281
+Pirate J Boots (female)|282
+Hypno Greaves (female)|299
+Hypno Leggings (female)|300
+Lava Greaves (female)|301
+Lava Leggings (female)|302
+Hypno Greaves S (female)|303
+Diasorte Greaves (female)|304
+Garuga Greaves X (female)|305
+Garuga Leggings X (female)|306
+Kut-Ku Greaves Z (female)|307
+Kut-Ku Leggings Z (female)|308
+Gypceros Greaves Z (female)|309
+Gypceros Leggings Z (female)|310
+Khezu Greaves Z (female)|311
+Khezu Leggings Z (female)|312
+Basarios Greaves X (female)|313
+Basarios Leggings X (female)|314
+Plesioth Greaves Z (female)|315
+Plesioth Leggings Z (female)|316
+Hermitaur Greaves Z (female)|317
+Hermitaur Leggings Z (female)|318
+Conga Greaves Z (female)|319
+Conga Leggings Z (female)|320
+RathianHeartGreavesZ (female)|321
+RathHeartLeggingsZ (female)|322
+RathalosSoulGreavesZ (female)|323
+RathSoulLeggingsZ (female)|324
+Ceanataur Greaves Z (female)|325
+Ceanataur Leggings Z (female)|326
+Blango Greaves Z (female)|327
+Blango Leggings Z (female)|328
+Borealis Pants Goku (female)|329
+Glyph Pants Goku (female)|330
+GoldenMoonGreavesZ (female)|331
+GoldenMoonLeggingsZ (female)|332
+Silver Sol Greaves Z (female)|333
+SilverSolLeggingsZ (female)|334
+Diablo Greaves Z (female)|335
+Diablo Leggings Z (female)|336
+Gravios Greaves Z (female)|337
+Gravios Leggings Z (female)|338
+Tigrex Greaves X (female)|339
+Tigrex Leggings X (female)|340
+Indra Leggings Shin (female)|341
+Steadfast Boots Shin (female)|342
+Golden Hakama Shin (female)|343
+PuppetMastrSocksShin (female)|344
+Kirin Leg Guards X (female)|345
+Hypno Leggings S (female)|346
+Kushala Crus X (female)|347
+Kushala Shank X (female)|348
+Mizuha Leg Wrap Shin (female)|349
+ExtravgntTrousrsShin (female)|350
+Kaiser Greaves X (female)|351
+Kaiser Leggings X (female)|352
+GuardianSprtBtsShin (female)|353
+Carnage Boots Shin (female)|354
+Fatalis Feet Z (female)|355
+Fatalis Legs Z (female)|356
+White Fatalis Feet Z (female)|357
+White Fatalis Legs Z (female)|358
+Black Belt Greaves X (female)|359
+Melahoa Roots Z (female)|360
+Makluva Pants Z (female)|361
+Empress Greaves X (female)|362
+Empress Leggings X (female)|363
+Narga Greaves S (female)|364
+Narga Leggings S (female)|365
+Dark Ukanlos Hessian (female)|366
+Dark Ukanlos Boots (female)|367
+Hypno Greaves X (female)|368
+Hypno Leggings X (female)|369
+Lava Greaves X (female)|370
+Lava Leggings X (female)|371
+Dragonfeet X (female)|372
+Dragonlegs X F0373Hunter's Greaves (male)|1716
+Velociprey Leggings (male)|1717
+Rathian Greaves (male)|1718
+Velociprey Greaves (male)|1719
+Rathian Leggings (male)|1720
+Green Pants (male)|1721
+Blue Pants (male)|1722
+Vespoid Leggings (male)|1723
+Gypceros Greaves (male)|1724
+Rathalos Greaves (male)|1725
+Rathalos Leggings (male)|1726
+Khezu Greaves (male)|1727
+Khezu Leggings (male)|1731
+Vespoid Greaves (male)|1732
+Battle Leggings (male)|1733
+Battle Greaves (male)|1734
+Cephalos Greaves (male)|1735
+Auroros Pants (male)|1736
+Genesis Pants (male)|1737
+Plesioth Greaves (male)|1738
+Plesioth Leggings (male)|1739
+Hornet Greaves (male)|1740
+Gravios Greaves (male)|1741
+Gravios Leggings (male)|1742
+Bone Greaves (male)|1743
+Genprey Greaves (male)|1744
+Ioprey Greaves (male)|1745
+Silver Metal Boots (male)|1746
+Dark Metal Boots (male)|1747
+Hi-Metal Greaves (male)|1748
+Black Feet (male)|1749
+Black Legs (male)|1750
+Guardian Boots (male)|1751
+Guardian Pants (male)|1752
+Shinobi Boots (Sun) (male)|1753
+Shinobi Boots (Moon) (male)|1754
+Cream Pants (male)|1755
+Rathian HeartGreaves (male)|1756
+Hunter's Greaves U (male)|1757
+Giaprey Greaves U (male)|1758
+Giaprey Leggings U (male)|1759
+Fatalis Feet (male)|1760
+Fatalis Legs (male)|1761
+RathianHeartLeggings (male)|1762
+Bone Greaves U (male)|1763
+Black Belt Greaves (male)|1764
+Battle Greaves U (male)|1765
+Hi-Metal Greaves U (male)|1766
+Gypceros Greaves U (male)|1767
+Cephalos Greaves U (male)|1768
+Silver Sol Greaves (male)|1769
+Silver Sol Leggings (male)|1770
+Golden Moon Greaves (male)|1771
+Golden Moon Leggings (male)|1772
+Khezu Greaves U (male)|1773
+Khezu Leggings U (male)|1774
+Plesioth Greaves U (male)|1775
+Plesioth Leggings U (male)|1776
+Gravios Greaves U (male)|1777
+Gravios Leggings U (male)|1778
+Chrome Metal Boots (male)|1779
+Rathalos SoulGreaves (male)|1780
+RathalosSoulLeggings (male)|1781
+Auroros Pants Ten (male)|1782
+Genesis Pants Ten (male)|1783
+Battle Leggings U (male)|1784
+Kirin Leg Guards (male)|1785
+Blango Greaves S (male)|1786
+Blango Leggings S (male)|1787
+Rathalos Greaves S (male)|1788
+Rathalos Leggings S (male)|1789
+Gypceros Greaves S (male)|1790
+Gypceros Leggings S (male)|1791
+Rathian Greaves S (male)|1792
+Rathian Leggings S (male)|1793
+Gravios Greaves S (male)|1794
+Gravios Leggings S (male)|1795
+Monoblos Greaves S (male)|1796
+Black Belt Greaves S (male)|1797
+Auroros Pants Haku (male)|1798
+Genesis Pants Haku (male)|1799
+ShinobiBoots(Heaven) (male)|1800
+Shinobi Boots(Earth) (male)|1801
+Cephalos Greaves S (male)|1802
+Cephalos Leggings S (male)|1803
+Velociprey Greaves S (male)|1804
+Velociprey LeggingsS (male)|1805
+Genprey Greaves S (male)|1806
+Genprey Leggings S (male)|1807
+Ioprey Greaves S (male)|1808
+Ioprey Leggings S (male)|1809
+Kirin Leg Guards S (male)|1810
+Khezu Greaves S (male)|1811
+Khezu Leggings S (male)|1812
+Kushala Crus (male)|1813
+Kushala Shank (male)|1814
+Carnage Boots (male)|1815
+GuardianSpirit Boots (male)|1816
+Indra Leggings (male)|1817
+Steadfast Boots (male)|1818
+Hi-Metal Greaves S (male)|1819
+Green Pants S (male)|1820
+Blue Pants S (male)|1821
+Hunter's Greaves S (male)|1822
+Battle Greaves S (male)|1823
+Battle Leggings S (male)|1824
+Red GuildGuard Boots (male)|1825
+RedGuildGuard Tights (male)|1826
+Bone Greaves S (male)|1827
+Plesioth Greaves S (male)|1828
+Plesioth Leggings S (male)|1829
+Monoblos Greaves (male)|1830
+Giaprey Feet (male)|1831
+Monodevil Greaves (male)|1832
+Remobra Feet (male)|1833
+Diablo Greaves S (male)|1834
+Guild Knight Boots (male)|1835
+Diablo Greaves (male)|1836
+Guild Knight Tights (male)|1837
+Diablo Greaves U (male)|1838
+BlueGuildGuard Boots (male)|1839
+Hornet Greaves S (male)|1840
+Vespoid Greaves S (male)|1841
+Vespoid Leggings S (male)|1842
+Dragonfeet S (male)|1843
+Dragonlegs S (male)|1844
+Coffee Pants (male)|1845
+Vespoid Greaves U (male)|1846
+Vespoid Leggings U (male)|1847
+Hornet Greaves U (male)|1848
+Ioprey Greaves U (male)|1849
+Ioprey Leggings U (male)|1850
+Genprey Greaves U (male)|1851
+Genprey Leggings U (male)|1852
+Shinobi Boots (Sky) (male)|1853
+Shinobi Boots (Sea) (male)|1854
+Guardian Boots U (male)|1855
+Guardian Pants U (male)|1856
+Hermitaur Greaves S (male)|1857
+Hermitaur Leggings S (male)|1858
+Ceanataur Greaves S (male)|1859
+Ceanataur Leggings S (male)|1860
+Velociprey Feet (male)|1861
+Genprey Feet (male)|1862
+Ioprey Feet (male)|1863
+Mizuha Leg Wrap (male)|1864
+Extravagant Trousers (male)|1865
+Conga Greaves S (male)|1866
+Conga Leggings S (male)|1867
+Garuga Greaves (male)|1868
+Garuga Leggings (male)|1869
+Basarios Greaves (male)|1870
+Basarios Greaves U (male)|1871
+Basarios Greaves S (male)|1872
+Kaiser Greaves (male)|1873
+Kaiser Leggings (male)|1874
+Empress Greaves (male)|1875
+Empress Leggings (male)|1876
+Golden Hakama (male)|1885
+Puppet Master Socks (male)|1886
+Blango Greaves (male)|1887
+Blango Leggings (male)|1888
+Hermitaur Greaves (male)|1889
+Hermitaur Leggings (male)|1890
+Ceanataur Greaves (male)|1891
+Ceanataur Leggings (male)|1892
+Blango Greaves U (male)|1893
+Blango Leggings U (male)|1894
+Hermitaur Greaves U (male)|1895
+Hermitaur Leggings U (male)|1896
+Ceanataur Greaves U (male)|1897
+Ceanataur Leggings U (male)|1898
+Conga Greaves (male)|1899
+Conga Leggings (male)|1900
+Conga Greaves U (male)|1901
+Conga Leggings U (male)|1902
+Kut-Ku Greaves S (male)|1903
+BlueGuildGuardTights (male)|1904
+White Fatalis Feet (male)|1905
+White Fatalis Legs (male)|1906
+Mosswine Feet (male)|1907
+Lobster Greaves (male)|1912
+Amezari Greaves (male)|1913
+Melahoa Roots (male)|1914
+Makluva Pants (male)|1915
+Kut-Ku Greaves (male)|1916
+Kut-Ku Leggings (male)|1917
+Kut-Ku Greaves D (male)|1918
+Kut-Ku Leggings D (male)|1919
+Mafumofu Boots (male)|1920
+Tigrex Greaves (male)|1921
+Tigrex Leggings (male)|1922
+Tigrex Greaves S (male)|1923
+Tigrex Leggings S (male)|1924
+Obituary Gamba (male)|1925
+Death Stench Heel (male)|1926
+Dark Akantor Hessian (male)|1927
+Dark Akantor Boots (male)|1928
+Mafumofu Boots S (male)|1929
+Obituary Gamba S (male)|1930
+Death Stench Heel S (male)|1931
+Diasorte Greaves (male)|1932
+Famitsu Cloth Wrap (male)|1933
+Famitsu Cloth Wrap S (male)|1934
+Pirate J Boots (male)|1935
+Hypno Greaves (male)|1952
+Hypno Leggings (male)|1953
+Lava Greaves (male)|1954
+Lava Leggings (male)|1955
+Hypno Greaves S (male)|1956
+Hypno Leggings S (male)|1957
+Garuga Greaves X (male)|1958
+Garuga Leggings X (male)|1959
+Kut-Ku Greaves Z (male)|1960
+Kut-Ku Leggings Z (male)|1961
+Gypceros Greaves Z (male)|1962
+Gypceros Leggings Z (male)|1963
+Khezu Greaves Z (male)|1964
+Khezu Leggings Z (male)|1965
+Basarios Greaves X (male)|1966
+Basarios Leggings X (male)|1967
+Plesioth Greaves Z (male)|1968
+Plesioth Leggings Z (male)|1969
+Hermitaur Greaves Z (male)|1970
+Hermitaur Leggings Z (male)|1971
+Conga Greaves Z (male)|1972
+Conga Leggings Z (male)|1973
+RathianHeartGreavesZ (male)|1974
+RathHeartLeggingsZ (male)|1975
+RathalosSoulGreavesZ (male)|1976
+RathSoulLeggingsZ (male)|1977
+Ceanataur Greaves Z (male)|1978
+Ceanataur Leggings Z (male)|1979
+Blango Greaves Z (male)|1980
+Blango Leggings Z (male)|1981
+Auroros Pants Goku (male)|1982
+Genesis Pants Goku (male)|1983
+GoldenMoonGreavesZ (male)|1984
+GoldenMoonLeggingsZ (male)|1985
+Silver Sol Greaves Z (male)|1986
+SilverSolLeggingsZ (male)|1987
+Diablo Greaves Z (male)|1988
+Diablo Leggings Z (male)|1989
+Gravios Greaves Z (male)|1990
+Gravios Leggings Z (male)|1991
+Tigrex Greaves X (male)|1992
+Tigrex Leggings X (male)|1993
+Indra Leggings Shin (male)|1994
+Steadfast Boots Shin (male)|1995
+Golden Hakama Shin (male)|1996
+PuppetMastrSocksShin (male)|1997
+Kirin Leg Guards X (male)|1998
+UNUSED (male)|1999
+Kushala Crus X (male)|2000
+Kushala Shank X (male)|2001
+Mizuha Leg Wrap Shin (male)|2002
+ExtravgntTrousrsShin (male)|2003
+Kaiser Greaves X (male)|2004
+Kaiser Leggings X (male)|2005
+GuardianSprtBtsShin (male)|2006
+Carnage Boots Shin (male)|2007
+Fatalis Feet Z (male)|2008
+Fatalis Legs Z (male)|2009
+White Fatalis Feet Z (male)|2010
+White Fatalis Legs Z (male)|2011
+Black Belt Greaves X (male)|2012
+Melahoa Roots Z (male)|2013
+Makluva Pants Z (male)|2014
+Empress Greaves X (male)|2015
+Empress Leggings X (male)|2016
+Narga Greaves S (male)|2017
+Narga Leggings S (male)|2018
+Dark Ukanlos Hessian (male)|2019
+Dark Ukanlos Boots (male)|2020
+Hypno Greaves X (male)|2021
+Hypno Leggings X (male)|2022
+Lava Greaves X (male)|2023
+Lava Leggings X (male)|2024
+Dragonfeet X (male)|2025
+Dragonlegs X (male)|2026
+[fu SET]
+Rathian (female)|417,1090,748,1421,64

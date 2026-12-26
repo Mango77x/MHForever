@@ -14,6 +14,7 @@
 #include "install/program_check.hpp"
 #include "overlay/song_panel.hpp"
 #include "achievements/account.hpp"
+#include "data_bin.hpp"
 #include "iso9660.hpp"
 #include "param_sfo.hpp"
 #include "platform.hpp"
@@ -852,6 +853,270 @@ bool Launcher::set_texture_pack(const std::string &disc_id, const fs::path &fold
     own["texturePackEnabled"] = true;
     save();
     return true;
+}
+
+// ---------------------------------------------------------------- mods (docs/23-mods.md)
+
+fs::path Launcher::mods_folder(const std::string &disc_id) const { return data_dir_ / "mods" / disc_id; }
+
+const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
+    if (const auto it = mod_shelves_.find(entry.disc_id); it != mod_shelves_.end()) return it->second;
+    ModShelf shelf;
+    shelf.numbering = mods::numbering_of(entry.game, entry.disc_id);
+    std::error_code ec;
+    if (shelf.numbering != mods::Numbering::none) {
+        for (const auto &e : fs::directory_iterator(mods_folder(entry.disc_id), ec)) {
+            if (e.is_directory(ec) && !platform::to_utf8(e.path().filename()).starts_with('.')) shelf.mods.push_back(mods::read_mod(e.path(), shelf.numbering));
+        }
+        std::sort(shelf.mods.begin(), shelf.mods.end(), [](const mods::Mod &a, const mods::Mod &b) { return a.name < b.name; });
+    }
+    shelf.warnings.resize(shelf.mods.size());
+    if (!shelf.mods.empty()) {
+        // What the game keeps in those files: its code cannot be replaced, and equipment larger than any of its kind
+        // does not fit in the memory the game sets aside for it.
+        try {
+            const Json *game = nullptr;
+            for (const Json &g : data_["games"].as_array()) {
+                if (g["discId"].as_string() == entry.disc_id) game = &g;
+            }
+            const fs::path iso = game != nullptr ? platform::from_utf8((*game)["isoPath"].as_string()) : fs::path();
+            mhf::psp::IsoImage disc(iso);
+            const auto data = disc.find("/PSP_GAME/USRDIR/DATA.BIN");
+            std::ifstream in(find_executable(entry), std::ios::binary);
+            const std::vector<std::uint8_t> executable((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const auto archive = data ? mhf::mhfu::DataBin::open([&](std::uint64_t offset, std::size_t size) { return disc.read_file(*data, offset, size); },
+                                                                 data->size, mhf::mhfu::find_substitution_table_candidates(executable))
+                                      : std::nullopt;
+            for (std::size_t i = 0; archive && i < shelf.mods.size(); ++i) {
+                mods::Mod &mod = shelf.mods[i];
+                const auto &files = archive->files();
+                for (const auto &[id, file] : mod.files) {
+                    if (id >= files.size()) mod.problem = "It changes files this release of the game does not have.";
+                    else if (files[id].size != 0 && mhf::mhfu::parse_overlay_header(archive->read(id, 64))) mod.problem = "It changes the game's code, which is not supported yet.";
+                }
+                std::vector<std::uint64_t> largest(mod.pieces.size(), 0);
+                if (!mod.equipment.empty() && mod.problem.empty()) {
+                    for (const mods::Choice &c : mods::choices(shelf.numbering, mod.equipment)) {
+                        for (std::size_t p = 0; p < std::min(largest.size(), c.files.size()); ++p) {
+                            if (c.files[p] != 0 && c.files[p] < files.size()) largest[p] = std::max<std::uint64_t>(largest[p], files[c.files[p]].size);
+                        }
+                    }
+                }
+                for (std::size_t p = 0; p < mod.pieces.size(); ++p) {
+                    if (largest[p] != 0 && !mod.pieces[p].empty() && fs::file_size(mod.pieces[p], ec) > largest[p]) {
+                        shelf.warnings[i] = "Larger than the game's own. If the game closes when it appears, turn it off.";
+                    }
+                }
+            }
+        } catch (const std::exception &) {
+            // The copy cannot be read now: Play says it.
+        }
+    }
+    return mod_shelves_[entry.disc_id] = std::move(shelf);
+}
+
+std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry) {
+    const ModShelf &shelf = mod_shelf(entry);
+    std::vector<ModUse> out;
+    std::vector<bool> listed(shelf.mods.size(), false);
+    const auto add = [&](std::size_t i, const Json &saved) {
+        listed[i] = true;
+        ModUse use;
+        use.mod = &shelf.mods[i];
+        use.warning = &shelf.warnings[i];
+        use.choice = saved["choice"].as_string();
+        use.on = saved["on"].as_bool() && use.mod->problem.empty();
+        if (use.on) use.files = mods::replaced_files(*use.mod, shelf.numbering, use.choice);
+        use.on = !use.files.empty();
+        out.push_back(std::move(use));
+    };
+    for (const Json &saved : std::as_const(data_)["gameSettings"][entry.disc_id]["mods"].as_array()) {
+        for (std::size_t i = 0; i < shelf.mods.size(); ++i) {
+            if (!listed[i] && shelf.mods[i].id == saved["id"].as_string()) add(i, saved);
+        }
+    }
+    const Json none(Json::Object{});
+    for (std::size_t i = 0; i < shelf.mods.size(); ++i) { // put there by hand
+        if (!listed[i]) add(i, none);
+    }
+    return out;
+}
+
+Json Launcher::mods_state(const CatalogEntry &entry) {
+    const mods::Numbering numbering = mods::numbering_of(entry.game, entry.disc_id);
+    Json out(Json::Object{});
+    out["supported"] = numbering != mods::Numbering::none;
+    Json items(Json::Array{});
+    std::map<std::uint32_t, std::string> taken; // by the mods above
+    int on = 0;
+    if (numbering != mods::Numbering::none) {
+        for (const ModUse &use : mods_in_order(entry)) {
+            const mods::Mod &mod = *use.mod;
+            Json item;
+            item["id"] = mod.id;
+            item["name"] = mod.name;
+            item["author"] = mod.author;
+            item["description"] = mod.description;
+            item["kind"] = mod.kind;
+            item["problem"] = mod.problem;
+            item["note"] = !use.warning->empty() ? *use.warning : mod.note;
+            item["on"] = use.on;
+            item["picture"] = !mod.preview.empty();
+            item["chooses"] = !mod.equipment.empty() && mod.problem.empty();
+            item["choice"] = use.choice;
+            item["replaces"] = std::string();
+            if (item["chooses"].as_bool() && !use.choice.empty()) {
+                for (const mods::Choice &c : mods::choices(numbering, mod.equipment)) {
+                    if (c.key == use.choice) item["replaces"] = c.name;
+                }
+            }
+            std::set<std::string> under; // the mods whose files are used instead of its own
+            for (const auto &[id, file] : use.files) {
+                const auto [it, first] = taken.emplace(id, mod.name);
+                if (!first) under.insert(it->second);
+            }
+            Json conflicts(Json::Array{});
+            for (const std::string &name : under) conflicts.array().push_back(Json(name));
+            item["conflicts"] = conflicts;
+            if (use.on) ++on;
+            items.array().push_back(item);
+        }
+    }
+    out["items"] = items;
+    out["on"] = on;
+    return out;
+}
+
+fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
+    if (mods::numbering_of(entry.game, entry.disc_id) == mods::Numbering::none) return {};
+    std::map<std::uint32_t, fs::path> files;
+    for (const ModUse &use : mods_in_order(entry)) files.insert(use.files.begin(), use.files.end()); // the first one stays
+    if (files.empty()) return {};
+    const fs::path list = mods_folder(entry.disc_id) / ".active.txt";
+    std::ofstream out(list, std::ios::binary | std::ios::trunc);
+    for (const auto &[id, file] : files) out << id << '=' << platform::to_utf8(file) << '\n';
+    return list;
+}
+
+Launcher::ModImport Launcher::import_mods(const std::string &disc_id, const fs::path &from) {
+    ModImport result;
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr) {
+        result.error = "Add your copy of the game first.";
+        return result;
+    }
+    mods::Import imported = mods::import_mods(from, mods_folder(disc_id), mods::numbering_of(entry->game, disc_id), disc_id);
+    result.added = std::move(imported.added);
+    result.error = std::move(imported.error);
+    std::lock_guard lock(mutex_);
+    mod_shelves_.erase(disc_id);
+    if (result.added.empty()) return result;
+    // The new ones go on top, and on when there is nothing to choose; one that was there keeps its place and its choice.
+    std::vector<Json> fresh;
+    const ModShelf &shelf = mod_shelf(*entry);
+    Json &own = own_settings(data_, disc_id);
+    Json::Array &saved = own["mods"].array();
+    for (const std::string &id : result.added) {
+        if (std::any_of(saved.begin(), saved.end(), [&](const Json &m) { return m["id"].as_string() == id; })) continue;
+        const auto mod = std::find_if(shelf.mods.begin(), shelf.mods.end(), [&](const mods::Mod &m) { return m.id == id; });
+        Json item;
+        item["id"] = id;
+        item["on"] = mod != shelf.mods.end() && mod->problem.empty() && mod->equipment.empty();
+        fresh.push_back(item);
+    }
+    saved.insert(saved.begin(), fresh.begin(), fresh.end());
+    save();
+    return result;
+}
+
+namespace {
+
+// The settings of every mod in the order on screen, so that the ones put there by hand can be moved and turned on too.
+Json::Array saved_mods(const Json &shown) {
+    Json::Array out;
+    for (const Json &item : shown["items"].as_array()) {
+        Json saved;
+        saved["id"] = item["id"];
+        saved["on"] = item["on"];
+        saved["choice"] = item["choice"];
+        out.push_back(saved);
+    }
+    return out;
+}
+
+} // namespace
+
+void Launcher::set_mod(const std::string &disc_id, const std::string &mod, bool on, const std::optional<std::string> &choice) {
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr) return;
+    std::lock_guard lock(mutex_);
+    Json::Array items = saved_mods(mods_state(*entry));
+    for (Json &item : items) {
+        if (std::as_const(item)["id"].as_string() != mod) continue;
+        item["on"] = on;
+        if (choice) item["choice"] = *choice;
+    }
+    own_settings(data_, disc_id)["mods"] = Json(std::move(items));
+    save();
+}
+
+void Launcher::move_mod(const std::string &disc_id, const std::string &mod, int by) {
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr) return;
+    std::lock_guard lock(mutex_);
+    Json::Array items = saved_mods(mods_state(*entry));
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (std::as_const(items[i])["id"].as_string() != mod) continue;
+        const auto to = std::clamp<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(i) + by, 0, static_cast<std::ptrdiff_t>(items.size()) - 1);
+        const Json moved = items[i];
+        items.erase(items.begin() + static_cast<std::ptrdiff_t>(i));
+        items.insert(items.begin() + to, moved);
+        break;
+    }
+    own_settings(data_, disc_id)["mods"] = Json(std::move(items));
+    save();
+}
+
+void Launcher::remove_mod(const std::string &disc_id, const std::string &mod) {
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr) return;
+    std::lock_guard lock(mutex_);
+    const ModShelf &shelf = mod_shelf(*entry);
+    // Only a folder the library lists: the name comes from the page.
+    const auto found = std::find_if(shelf.mods.begin(), shelf.mods.end(), [&](const mods::Mod &m) { return m.id == mod; });
+    if (found == shelf.mods.end()) return;
+    std::error_code ec;
+    fs::remove_all(found->folder, ec);
+    mod_shelves_.erase(disc_id);
+    own_settings(data_, disc_id)["mods"] = Json(saved_mods(mods_state(*entry)));
+    save();
+}
+
+Json Launcher::mod_details(const std::string &disc_id, const std::string &mod) {
+    Json out(Json::Object{});
+    out["picture"] = std::string();
+    out["choices"] = Json(Json::Array{});
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr) return out;
+    std::lock_guard lock(mutex_);
+    const ModShelf &shelf = mod_shelf(*entry);
+    for (const mods::Mod &m : shelf.mods) {
+        if (m.id != mod) continue;
+        std::error_code ec;
+        if (!m.preview.empty() && fs::file_size(m.preview, ec) < 4u * 1024u * 1024u && !ec) {
+            std::ifstream in(m.preview, std::ios::binary);
+            const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            out["picture"] = "data:image/png;base64," + base64_encode(bytes);
+        }
+        if (m.equipment.empty() || !m.problem.empty()) continue;
+        for (const mods::Choice &c : mods::choices(shelf.numbering, m.equipment)) {
+            Json choice;
+            choice["name"] = c.name;
+            choice["key"] = c.key;
+            out["choices"].array().push_back(choice);
+        }
+    }
+    return out;
 }
 
 namespace {
@@ -1835,6 +2100,7 @@ Json Launcher::state() {
     std::error_code pack_ec;
     s["texturePackMissing"] = !pack.empty() && !fs::is_directory(platform::from_utf8(pack), pack_ec);
     s["texturePackInstalled"] = shown != nullptr && !pack.empty() && platform::from_utf8(pack) == installed_texture_pack(shown->disc_id);
+    s["mods"] = shown != nullptr ? mods_state(*shown) : Json(Json::Object{}); // the shown copy's mods
     s["fdxData"] = shown != nullptr && has_fdx_data(shown->disc_id); // Freedom DX's folder in the shown copy's saves
     Json games(Json::Array{});
     const CatalogEntry *playable = nullptr;
@@ -1870,6 +2136,7 @@ Json Launcher::state() {
         out["supported"] = std::string(e->status) != "planned";
         out["platform"] = e->platform;
         out["achievements"] = ra_supported(*e); // RetroAchievements (Home's card)
+        out["modsOn"] = !std::as_const(data_)["gameSettings"][disc]["mods"].as_array().empty() ? mods_state(*e)["on"] : Json(0); // they pause them
         const Json &played = std::as_const(data_)["gameStats"][disc];
         out["stats"] = played.is_object() ? played : no_stats();
         games.array().push_back(out);
@@ -3298,7 +3565,12 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--friend-actions-file");
         plan.args.push_back(platform::to_utf8(friend_actions_file()));
     }
-    add_ra_sign_in(plan, *entry);
+    if (const fs::path mods = write_mod_list(*entry); !mods.empty()) {
+        plan.args.push_back("--mods");
+        plan.args.push_back(platform::to_utf8(mods));
+    } else {
+        add_ra_sign_in(plan, *entry); // achievements are for the game as it is: paused while a mod is on
+    }
     fs::create_directories(stick, ec);
     return plan;
 }

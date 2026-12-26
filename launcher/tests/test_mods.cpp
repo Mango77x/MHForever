@@ -1,0 +1,200 @@
+// Tests reading and importing mods, over made-up ones (no game data).
+
+#include "archive.hpp"
+#include "mods.hpp"
+
+#include "check.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <fstream>
+#include <iterator>
+
+using namespace mhf::launcher;
+using namespace mhf::launcher::mods;
+namespace fs = std::filesystem;
+
+namespace {
+
+void write(const fs::path &file, const std::string &text) {
+    fs::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary) << text;
+}
+
+std::string read(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+void le(std::string &out, std::uint32_t value, int bytes) {
+    for (int i = 0; i < bytes; ++i) out.push_back(static_cast<char>(value >> (8 * i)));
+}
+
+struct ZipFile {
+    std::string name, stored, plain;
+    std::uint32_t crc;
+    bool deflated;
+};
+
+std::string zip(const std::vector<ZipFile> &files) {
+    std::string out, directory;
+    for (const ZipFile &f : files) {
+        const auto at = static_cast<std::uint32_t>(out.size());
+        const auto common = [&](std::string &to) {
+            le(to, 20, 2), le(to, 0, 2), le(to, f.deflated ? 8 : 0, 2), le(to, 0, 4), le(to, f.crc, 4);
+            le(to, static_cast<std::uint32_t>(f.stored.size()), 4), le(to, static_cast<std::uint32_t>(f.plain.size()), 4);
+            le(to, static_cast<std::uint32_t>(f.name.size()), 2), le(to, 0, 2);
+        };
+        le(out, 0x04034B50, 4), common(out);
+        out += f.name + f.stored;
+        le(directory, 0x02014B50, 4), le(directory, 20, 2), common(directory);
+        le(directory, 0, 2), le(directory, 0, 2), le(directory, 0, 2), le(directory, 0, 4), le(directory, at, 4);
+        directory += f.name;
+    }
+    const auto start = static_cast<std::uint32_t>(out.size()), count = static_cast<std::uint32_t>(files.size());
+    out += directory;
+    le(out, 0x06054B50, 4), le(out, 0, 4), le(out, count, 2), le(out, count, 2);
+    le(out, static_cast<std::uint32_t>(directory.size()), 4), le(out, start, 4), le(out, 0, 2);
+    return out;
+}
+
+const Choice *find(const std::vector<Choice> &list, const std::string &name) {
+    const auto it = std::find_if(list.begin(), list.end(), [&](const Choice &c) { return c.name == name; });
+    return it != list.end() ? &*it : nullptr;
+}
+
+} // namespace
+
+int main() {
+    const fs::path root = fs::temp_directory_path() / "mhf_test_mods";
+    fs::remove_all(root);
+    const fs::path library = root / "library";
+
+    { // The lists, numbered as each release numbers its files.
+        const auto swords = choices(Numbering::portable3, "GS");
+        const Choice *blade = find(swords, "Jawblade");
+        MHF_CHECK(blade != nullptr && blade->files == std::vector<std::uint32_t>{0x5BB} && blade->sound.size() == 2);
+        const auto hd = choices(Numbering::portable3_hd, "GS");
+        MHF_CHECK(hd.size() == swords.size() && find(hd, "Jawblade")->files[0] == 0x5BB + 23);
+        MHF_CHECK(choices(Numbering::portable3_hd, "CATWPN")[0].files[0] == choices(Numbering::portable3, "CATWPN")[0].files[0] + 88);
+        const auto sets = choices(Numbering::portable3, "SET");
+        MHF_CHECK(!sets.empty() && sets[0].files.size() == 5);
+        MHF_CHECK(find(choices(Numbering::unite_japan, "GS"), "Halberd")->files[0] == 3389);
+        MHF_CHECK(find(choices(Numbering::unite_west, "GS"), "Halberd")->files[0] == 3409);
+        MHF_CHECK(choices(Numbering::unite_japan, "SAXE").empty() && choices(Numbering::plain, "GS").empty());
+    }
+
+    { // An equipment mod: the player chooses what it replaces.
+        write(root / "a/sword/mod.ini", "\xEF\xBB\xBF[MOD INFO]\r\nName=\"Big sword\"\r\nAuthor=\"Someone\"\r\nType=\"EquipGS\"\r\n"
+                                        "Files=\"SWORD.PAC\"\r\nAudio=\"h.bin;b.bin\"\r\nAnimation=\"x.json\"\r\n");
+        write(root / "a/sword/sword.pac", "model");
+        write(root / "a/sword/h.bin", "h");
+        write(root / "a/sword/b.bin", "b");
+        const Import in = import_mods(root / "a", library, Numbering::portable3, "ULJM05800");
+        MHF_CHECK(in.error.empty() && in.added == std::vector<std::string>{"sword"});
+        const Mod mod = read_mod(library / "sword", Numbering::portable3);
+        MHF_CHECK(mod.name == "Big sword" && mod.author == "Someone" && mod.kind == "Great Sword");
+        MHF_CHECK(mod.problem.empty() && !mod.note.empty() && mod.pieces.size() == 1);
+        MHF_CHECK(replaced_files(mod, Numbering::portable3, "").empty());
+        const auto files = replaced_files(mod, Numbering::portable3, "1467");
+        MHF_CHECK(files.size() == 3 && files.contains(1467) && read(files.at(1467)) == "model");
+        MHF_CHECK(!read_mod(library / "sword", Numbering::plain).problem.empty()); // Freedom has no such lists
+    }
+
+    { // A set, with a piece it does not have.
+        write(root / "b/set/mod.ini", "[MOD INFO]\nType=EquipSET\nFiles=a;null;c;d;e\n");
+        for (const char *piece : {"a", "c", "d", "e"}) write(root / "b/set" / piece, piece);
+        const Mod mod = read_mod(root / "b/set", Numbering::portable3);
+        MHF_CHECK(mod.problem.empty() && mod.pieces.size() == 5 && mod.pieces[1].empty());
+        const Choice first = choices(Numbering::portable3, "SET")[0];
+        MHF_CHECK(replaced_files(mod, Numbering::portable3, first.key).size() == 4);
+    }
+
+    { // Files by their number, and by release.
+        write(root / "c/mod.ini", "[MOD INFO]\nName=T\nType=File\nVersion=BOTH\nFiles=x;y\nTarget=0010;14F3\nFilesHD=x\nTargetHD=0020\n");
+        write(root / "c/x", "x");
+        write(root / "c/y", "y");
+        MHF_CHECK(read_mod(root / "c", Numbering::portable3).files.size() == 2);
+        MHF_CHECK(read_mod(root / "c", Numbering::portable3).files.contains(0x14F3));
+        MHF_CHECK(read_mod(root / "c", Numbering::portable3_hd).files.contains(0x20));
+        write(root / "d/mod.ini", "[MOD INFO]\nName=T\nType=File\nFiles=x\nTarget=100\n");
+        write(root / "d/x", "x");
+        MHF_CHECK(!read_mod(root / "d", Numbering::portable3_hd).problem.empty()); // without a version: not for HD Ver.
+        MHF_CHECK(read_mod(root / "d", Numbering::unite_japan).files.contains(100));
+        MHF_CHECK(read_mod(root / "d", Numbering::unite_west).files.contains(120));
+    }
+
+    { // Code is not supported: said, and the files that come with it still work.
+        write(root / "e/mod.ini", "[MOD INFO]\nName=T\nType=Code\nFiles=x\n");
+        write(root / "e/x", "x");
+        const Mod code = read_mod(root / "e", Numbering::portable3);
+        MHF_CHECK(!code.problem.empty() && code.kind == "Code" && code.files.empty());
+        write(root / "f/mod.ini", "[MOD INFO]\nName=T\nType=PseudoPack\nSubModList=one;two\n[one]\nType=Patch\nFiles=x\nTarget=0001\n"
+                                  "[two]\nType=File\nFiles=x\nTarget=0002\n");
+        write(root / "f/x", "x");
+        const Mod both = read_mod(root / "f", Numbering::portable3);
+        MHF_CHECK(both.problem.empty() && !both.note.empty() && both.files.size() == 1 && both.files.contains(2));
+    }
+
+    { // A mod cannot reach outside its folder.
+        write(root / "secret", "s");
+        write(root / "g/mod.ini", "[MOD INFO]\nName=T\nType=File\nFiles=../secret\nTarget=0002\n");
+        MHF_CHECK(!read_mod(root / "g", Numbering::portable3).problem.empty());
+    }
+
+    { // Archives: a stored file, a compressed one, two mods in one, and what is refused.
+        const std::string text(26, 'a');
+        const std::string packed("\x4B\x4C\xC4\x05\x00", 5); // "a" * 26, compressed
+        const std::string ini = "[MOD INFO]\nName=Z\nType=File\nFiles=f\nTarget=0002\n";
+        const auto crc = [](const std::string &s) {
+            std::uint32_t c = 0xFFFFFFFFu;
+            for (const char ch : s) {
+                c ^= static_cast<unsigned char>(ch);
+                for (int k = 0; k < 8; ++k) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            }
+            return ~c;
+        };
+        const std::vector<ZipFile> good{{"one/mod.ini", ini, ini, crc(ini), false},   {"one/f", packed, text, crc(text), true},
+                                        {"two\\mod.ini", ini, ini, crc(ini), false}, {"two\\f", text, text, crc(text), false}};
+        write(root / "pack.zip", zip(good));
+        const Import in = import_mods(root / "pack.zip", library, Numbering::portable3, "ULJM05800");
+        MHF_CHECK(in.error.empty() && in.added == (std::vector<std::string>{"one", "two"}));
+        MHF_CHECK(read(library / "one/f") == text && read(library / "two/f") == text);
+        MHF_CHECK(!fs::exists(library / ".incoming"));
+
+        auto bad = good;
+        bad[1].crc ^= 1;
+        write(root / "bad.zip", zip(bad));
+        MHF_CHECK(!import_mods(root / "bad.zip", library, Numbering::portable3, "ULJM05800").error.empty());
+        bad = good;
+        bad[3].name = "../../out";
+        write(root / "out.zip", zip(bad));
+        MHF_CHECK(!import_mods(root / "out.zip", library, Numbering::portable3, "ULJM05800").error.empty());
+        MHF_CHECK(!fs::exists(root / "out") && !fs::exists(library / "out"));
+        write(root / "half.zip", zip(good).substr(0, 150));
+        MHF_CHECK(!import_mods(root / "half.zip", library, Numbering::portable3, "ULJM05800").error.empty());
+        MHF_CHECK(read(library / "one/f") == text); // what was there stays
+    }
+
+    { // Files named by their number, without a mod.ini.
+        write(root / "h/My mod/14F3.pac", "p");
+        write(root / "h/My mod/readme.txt", "r");
+        const Import in = import_mods(root / "h/My mod", library, Numbering::portable3, "ULJM05800");
+        MHF_CHECK(in.added == std::vector<std::string>{"My_mod"});
+        const Mod mod = read_mod(library / "My_mod", Numbering::portable3);
+        MHF_CHECK(mod.name == "My mod" && mod.files.size() == 1 && mod.files.contains(0x14F3));
+        MHF_CHECK(!import_mods(root / "h/My mod", library, Numbering::portable3_hd, "NPJB40001").error.empty());
+        // Freedom's say which release each folder is for.
+        write(root / "i/FDXDAT/NATIVEPSP/ULES00318/4411", "eu");
+        write(root / "i/FDXDAT/NATIVEPSP/ULUS10084/4400", "us");
+        const Import freedom = import_mods(root / "i", library, Numbering::plain, "ULES00318-FDX");
+        MHF_CHECK(freedom.added.size() == 1);
+        const Mod eu = read_mod(library / freedom.added.at(0), Numbering::plain);
+        MHF_CHECK(eu.files.size() == 1 && eu.files.contains(4411));
+    }
+
+    write(root / "j/readme.txt", "nothing");
+    MHF_CHECK(!import_mods(root / "j", library, Numbering::portable3, "ULJM05800").error.empty());
+    fs::remove_all(root);
+    return mhf::test::finish("test_mods");
+}

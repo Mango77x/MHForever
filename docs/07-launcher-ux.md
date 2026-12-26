@@ -124,6 +124,8 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   was built) in `bin/`, the fonts next to them, and `packaging/linux/MHForever.desktop` plus the icon in the desktop's
   folders. The launcher embeds the icon and sets its application name, so the task bar and alt-tab show MHForever even
   when the archive is run without installing it.
+- **Mods (2026-12-26)**: Game settings → **Mods**, for the PSP games: *Add a file…* and *Add a folder…*, a switch, the order, and
+  for equipment what it replaces. Achievements are paused while a mod is on. [23-mods.md](23-mods.md) has the details.
 - **Texture packs (2026-10-30)**: Home's **Game settings → Texture pack** takes an HD texture pack in PPSSPP's format
   (`platforms/psp/frontend/texture_pack.hpp`) for that copy of the game, kept with its other settings
   (`gameSettings.<DISC_ID>`: `texturePack`, `texturePackEnabled`, a one-line summary). *Choose a pack…* reviews the folder

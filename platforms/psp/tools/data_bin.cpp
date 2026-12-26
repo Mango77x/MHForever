@@ -20,15 +20,29 @@ void store_le32(std::uint8_t* p, std::uint32_t v) {
     p[3] = static_cast<std::uint8_t>(v >> 24);
 }
 
+// value * factor^steps, modulo `modulus`.
+std::uint32_t advance(std::uint32_t value, std::uint32_t factor, std::uint32_t modulus, std::uint64_t steps) {
+    std::uint64_t result = value % modulus, power = factor;
+    for (; steps != 0; steps >>= 1) {
+        if ((steps & 1) != 0) result = result * power % modulus;
+        power = power * power % modulus;
+    }
+    return static_cast<std::uint32_t>(result);
+}
+
 } // namespace
 
-Keystream::Keystream(std::uint32_t seed) noexcept
+Keystream::Keystream(std::uint32_t seed, std::uint64_t skip) noexcept
     : low_(seed & 0xFFFFu), high_((seed >> 16) & 0xFFFFu) {
     if (low_ == 0) {
         low_ = 0x7F8D;
     }
     if (high_ == 0) {
         high_ = 0x2345;
+    }
+    if (skip != 0) {
+        low_ = advance(low_, 0x7F8D, 0xFFF1, skip);
+        high_ = advance(high_, 0x2345, 0xFFD9, skip);
     }
 }
 
@@ -38,11 +52,11 @@ std::uint32_t Keystream::next() noexcept {
     return (high_ << 16) + low_;
 }
 
-void unscramble(std::span<std::uint8_t> data, const SubstitutionTable& table, std::uint32_t seed) {
+void unscramble(std::span<std::uint8_t> data, const SubstitutionTable& table, std::uint32_t seed, std::uint64_t skip) {
     if (data.size() % 4 != 0) {
         throw std::invalid_argument("unscramble: size must be a multiple of 4");
     }
-    Keystream keys{seed};
+    Keystream keys{seed, skip};
     for (std::size_t i = 0; i < data.size(); i += 4) {
         for (std::size_t j = 0; j < 4; ++j) {
             data[i + j] = table[data[i + j]];
@@ -51,7 +65,7 @@ void unscramble(std::span<std::uint8_t> data, const SubstitutionTable& table, st
     }
 }
 
-void scramble(std::span<std::uint8_t> data, const SubstitutionTable& table, std::uint32_t seed) {
+void scramble(std::span<std::uint8_t> data, const SubstitutionTable& table, std::uint32_t seed, std::uint64_t skip) {
     if (data.size() % 4 != 0) {
         throw std::invalid_argument("scramble: size must be a multiple of 4");
     }
@@ -59,7 +73,7 @@ void scramble(std::span<std::uint8_t> data, const SubstitutionTable& table, std:
     for (std::size_t i = 0; i < table.size(); ++i) {
         inverse[table[i]] = static_cast<std::uint8_t>(i);
     }
-    Keystream keys{seed};
+    Keystream keys{seed, skip};
     for (std::size_t i = 0; i < data.size(); i += 4) {
         store_le32(&data[i], load_le32(&data[i]) ^ keys.next());
         for (std::size_t j = 0; j < 4; ++j) {
@@ -153,6 +167,7 @@ std::optional<DataBin> DataBin::open(Reader reader, std::uint64_t total_size,
 
         // Apply the exact sizes directly to the file entries. The pairs are in ascending file ID order.
         std::uint32_t next_id = 0;
+        std::vector<std::uint32_t> sized;
         for (std::size_t i = sentinel + 1; i + 1 < word_count; i += 2) {
             const std::uint32_t id = word(i);
             const std::uint32_t size = word(i + 1);
@@ -161,8 +176,11 @@ std::optional<DataBin> DataBin::open(Reader reader, std::uint64_t total_size,
             }
             files[id].size = size;
             next_id = id + 1;
+            sized.push_back(id);
         }
-        return DataBin{std::move(reader), attempt, std::move(files)};
+        std::vector<std::uint32_t> words(word_count);
+        for (std::size_t i = 0; i < word_count; ++i) words[i] = word(i);
+        return DataBin{std::move(reader), attempt, std::move(files), std::move(words), std::move(sized)};
     }
     return std::nullopt;
 }
