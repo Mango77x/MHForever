@@ -21,6 +21,7 @@ inline std::vector<ShaderProgram> renderer_programs() {
     using smaa::Pass;
     return {
         {"draw", kDrawVertex, kDrawFragment},
+        {"draw_plain", kDrawVertex, plain_draw_fragment()},
         {"present", kPresentVertex, kPresentFragment},
         {"overlay", kPresentVertex, kOverlayFragment},
         {"blur", kBlurVertex, kBlurFragment},

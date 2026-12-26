@@ -803,6 +803,7 @@ void Ge::fast_vertices(std::uint32_t vaddr, std::uint32_t iaddr, unsigned index_
 }
 
 void Ge::place_vertices(unsigned count) {
+    placed_count_ = count;
     if (placed_.size() < count) {
         placed_.resize(count);
         places_.resize(count);
@@ -831,12 +832,32 @@ void Ge::place_vertices(unsigned count) {
 void Ge::draw_placed(unsigned a, unsigned b, unsigned c) {
     const Place pa = places_[a], pb = places_[b], pc = places_[c];
     if (pa == Place::Clip || pb == Place::Clip || pc == Place::Clip) {
+        send_corners(); // they keep their order
         draw_triangle(verts_[a], verts_[b], verts_[c]);
         return;
     }
-    if (backend_ != nullptr) backend_->triangle_unclipped(*this, verts_[a], verts_[b], verts_[c]);
-    if (pa == Place::Outside || pb == Place::Outside || pc == Place::Outside) return; // outside the guard band
-    draw_triangle_screen(placed_[a], placed_[b], placed_[c]);
+    const bool outside = pa == Place::Outside || pb == Place::Outside || pc == Place::Outside; // of the guard band
+    if (backend_ != nullptr) {
+        corners_.insert(corners_.end(), {a, b, c});
+        outside_.push_back(outside ? 1 : 0);
+        return;
+    }
+    if (!outside) draw_triangle_screen(placed_[a], placed_[b], placed_[c]);
+}
+
+void Ge::send_corners() {
+    if (outside_.empty()) return;
+    backend_->triangles(*this, {verts_.data(), placed_.data(), corners_.data(), outside_.data(), outside_.size(), placed_count_});
+    corners_.clear();
+    outside_.clear();
+}
+
+void Backend::triangles(const Ge &ge, const Triangles &all) {
+    for (std::size_t i = 0; i < all.count; ++i) {
+        const std::uint32_t *const k = all.corners + i * 3;
+        triangle_unclipped(ge, all.clip[k[0]], all.clip[k[1]], all.clip[k[2]]);
+        if (all.outside[i] == 0) triangle(ge, all.screen[k[0]], all.screen[k[1]], all.screen[k[2]]);
+    }
 }
 
 // ---------------------------------------------------------------- primitives
@@ -937,6 +958,7 @@ void Ge::draw_primitive(std::uint32_t data) {
     default:
         break;
     }
+    if (placed) send_corners();
     if (!timed) return;
     const auto t_end = std::chrono::steady_clock::now();
     stats_.transform_ns += static_cast<std::uint64_t>(

@@ -99,6 +99,7 @@ struct Frontend::Impl {
     std::chrono::steady_clock::time_point menu_started;
     overlay::MenuLayout menu_layout;
     std::uint64_t menu_layout_version{~0ull}, menu_shown_version{~0ull};
+    bool menu_fullscreen = false; // the window, as the menu shows it: Alt+Enter and a slow window manager change it too
     int menu_dragging{-1}, menu_pointer_row{-1};
     // A finger on the menu: it acts when lifted where it landed, and scrolls the rows when it moves up or down first.
     struct MenuFinger {
@@ -2103,7 +2104,7 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
                                          : (e.value != 0 ? 1 : 0);
             if (o.changed) o.changed(o.value);
             save_controls(impl); // the launcher keeps it for the next time
-            if (!o.slider || camera_option(o)) refresh_menu(impl); // rows shown with this switch come and go
+            refresh_menu(impl); // the page shows the new value, and the rows shown with this one come and go
             return true;
         }
         switch (e.id) {
@@ -2218,6 +2219,7 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
             break;
         default: break;
         }
+        refresh_menu(impl); // a page shows the settings as they were when it was made: it is made again with the new value
         return true;
     case overlay::Menu::Event::Kind::None: break;
     }
@@ -2652,6 +2654,10 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
         const int was_w = impl.overlay_pixel_w, was_h = impl.overlay_pixel_h;
         shown_size(impl.host, impl.overlay_pixel_w, impl.overlay_pixel_h);
         resized = was_w != impl.overlay_pixel_w || was_h != impl.overlay_pixel_h;
+    }
+    if (const bool full = impl.host.window_rect().fullscreen; full != impl.menu_fullscreen) {
+        impl.menu_fullscreen = full;
+        if (!capturing) refresh_menu(impl);
     }
     if (open && (resized || impl.menu.view().version != impl.menu_shown_version)) {
         impl.menu_shown_version = impl.menu.view().version;
