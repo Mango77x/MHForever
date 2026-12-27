@@ -1,6 +1,6 @@
 # PlayStation 2 platform (docs/22-mhdos.md): PS2Recomp's runtime in a window of ours.
 # What the launcher and the game program share: a disc with mods' files in it (docs/23-mods.md, section 10).
-add_library(mhf_ps2_tools STATIC tools/modded_disc.cpp tools/pnach.cpp)
+add_library(mhf_ps2_tools STATIC tools/modded_disc.cpp tools/pnach.cpp tools/texture_names.cpp)
 target_include_directories(mhf_ps2_tools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools)
 mhf_target_warnings(mhf_ps2_tools)
 if(MHF_BUILD_TESTS)
@@ -14,6 +14,11 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_pnach PRIVATE mhf_ps2_tools)
     mhf_target_warnings(test_pnach)
     add_test(NAME ps2_pnach COMMAND test_pnach)
+    add_executable(test_ps2_texture_names tests/test_texture_names.cpp)
+    target_include_directories(test_ps2_texture_names PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_ps2_texture_names PRIVATE mhf_ps2_tools)
+    mhf_target_warnings(test_ps2_texture_names)
+    add_test(NAME ps2_texture_names COMMAND test_ps2_texture_names)
 endif()
 
 if(NOT MHF_WITH_SDL)
@@ -22,15 +27,16 @@ endif()
 
 add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/ps2recomp ${PROJECT_BINARY_DIR}/third_party/ps2recomp)
 
-add_library(mhf_ps2 STATIC player.cpp play_menu.cpp screen.cpp changed_code.cpp interpreter.cpp)
+add_library(mhf_ps2 STATIC player.cpp play_menu.cpp screen.cpp changed_code.cpp interpreter.cpp texture_pack.cpp)
 # The interpreter works numbers out as the recompiled code does (games/mhdos/CMakeLists.txt).
 if(MSVC)
     set_source_files_properties(interpreter.cpp PROPERTIES COMPILE_OPTIONS "/fp:fast;$<$<CXX_COMPILER_ID:Clang>:/clang:-fno-finite-math-only>")
 else()
     set_source_files_properties(interpreter.cpp PROPERTIES COMPILE_OPTIONS "-ffast-math;-fno-finite-math-only")
 endif()
-target_include_directories(mhf_ps2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(mhf_ps2 PUBLIC mhf_core ps2_runtime mhf_ps2_tools PRIVATE mhf_game_menu mhf_achievements)
+set_source_files_properties(interpreter.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON) # they are made with other options
+target_include_directories(mhf_ps2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/third_party/ps2recomp/runtime/src)
+target_link_libraries(mhf_ps2 PUBLIC mhf_core ps2_runtime mhf_ps2_tools PRIVATE mhf_game_menu mhf_achievements mhf_texture_images mhf_texture_pack mhf_xxhash)
 mhf_target_warnings(mhf_ps2)
 if(MSVC)
     target_compile_options(mhf_ps2 PRIVATE /external:W0 /external:I ${PROJECT_SOURCE_DIR}/third_party/ps2recomp)

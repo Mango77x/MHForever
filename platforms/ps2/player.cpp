@@ -3,7 +3,8 @@
 //   <program> --iso <image> --saves <folder> [--scale 1..10] [--fps 30..180]
 //             [--texture-filter auto|linear|nearest] [--fullscreen] [--widescreen] [--volume 0..100] [--keymap <keys>]
 //             [--padmap <buttons>] [--actions <advanced controls>] [--controls-file <file>]
-//             [--mods <list>] [the game's options] [--hidden] [--seconds <n>]
+//             [--mods <list>] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--dump-textures <folder>]
+//             [the game's options] [--hidden] [--seconds <n>]
 //
 // The list of mods has a line for each file that takes the place of one of the disc's (tools/modded_disc.hpp):
 //   file DATA.BIN/0/123=<path>
@@ -16,6 +17,8 @@
 //                                            window's too.
 
 #include "player.hpp"
+
+#include "texture_pack.hpp"
 
 #include "achievements/achievements.hpp"
 #include "achievements/sounds.hpp"
@@ -362,6 +365,7 @@ constexpr std::string_view kFilters[] = {"auto", "linear", "nearest"};
 struct Arguments {
     std::string iso, saves, controls_file, mods;
     PlaySettings settings;
+    TexturePackOptions pack;
     host::KeyBindings keys;
     host::PadBindings pad = console_pad({});
     std::vector<host::ActionBindings> actions;
@@ -386,6 +390,10 @@ bool parse(int argc, char** argv, Arguments& a) {
             a.settings.widescreen = true;
             continue;
         }
+        if (arg == "--pack-mipmaps") {
+            a.pack.mipmaps = true;
+            continue;
+        }
         if (arg == "--hidden") {
             a.hidden = true;
             continue;
@@ -407,6 +415,9 @@ bool parse(int argc, char** argv, Arguments& a) {
         else if (arg == "--actions") a.actions = host::parse_action_map(value);
         else if (arg == "--controls-file") a.controls_file = value;
         else if (arg == "--mods") a.mods = value;
+        else if (arg == "--texture-pack") a.pack.folder = path_from(value);
+        else if (arg == "--dump-textures") a.pack.dump = path_from(value);
+        else if (arg == "--anisotropy") a.pack.anisotropy = std::clamp(std::atoi(value.c_str()), 1, 16);
         else if (arg == "--seconds") a.seconds = std::atoi(value.c_str());
         else {
             std::fprintf(stderr, "unknown option: %s\n", argv[i - 1]);
@@ -562,6 +573,7 @@ int run(Arguments& a, const Game& game) {
     if (!renderer) return failed(game.name, "The graphics card has no OpenGL 3.3 or OpenGL ES 3.0.", a.hidden);
     renderer->SetTextureFilter(settings.texture_filter);
     renderer->SetFrameRate(settings.fps);
+    if (auto pack = open_texture_pack(a.pack)) renderer->SetTexturePack(std::move(pack));
     runtime->setGpuRenderer(std::move(renderer));
 
     std::optional<Sound> sound(std::in_place, settings.volume);

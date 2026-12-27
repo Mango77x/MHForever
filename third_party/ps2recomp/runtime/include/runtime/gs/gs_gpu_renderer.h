@@ -6,6 +6,7 @@
 // rasterizing it. Everything but Acquire/SetScale runs on the GS thread, which owns the OpenGL context made current by
 // `attach`. Finished pictures are published for the window's thread, whose context shares objects with that one.
 
+#include "runtime/gs/gs_texture_pack.h"
 #include "runtime/gs/gs_types.h"
 
 #include <cstdint>
@@ -67,6 +68,8 @@ public:
     virtual void SetScale(int scale) = 0;
     // 0 as the game asks, 1 always smooth, 2 always the nearest texel.
     virtual void SetTextureFilter(int filter) = 0;
+    // Images for the game's textures; before the first picture.
+    virtual void SetTexturePack(std::unique_ptr<GSTexturePack> pack) = 0;
     // How much wider than the console's the picture will be shown: 1 as it is, 4/3 for 16:9. The game's 3D must have been
     // widened as much; 2D is narrowed here so that it keeps its shape.
     virtual void SetWide(float stretch) = 0;

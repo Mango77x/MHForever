@@ -214,7 +214,7 @@ std::vector<std::uint8_t> encode_png(std::uint32_t width, std::uint32_t height, 
     return out;
 }
 
-Loader::Loader(unsigned threads, std::size_t ready_budget) : ready_budget_(ready_budget) {
+Loader::Loader(unsigned threads, std::size_t ready_budget, Decoder decoder) : ready_budget_(ready_budget), decoder_(decoder) {
     threads = std::max(1u, threads);
     for (unsigned i = 0; i < threads; ++i) threads_.emplace_back([this] { run(); });
 }
@@ -295,7 +295,7 @@ void Loader::run() {
         const auto start = std::chrono::steady_clock::now();
         auto image = std::make_shared<Image>();
         std::string error;
-        const bool ok = decode_levels(job.files, *image, error, job.astc);
+        const bool ok = decoder_(job.files, *image, error, job.astc);
         const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
         if (!ok) std::fprintf(stderr, "[textures] %s\n", error.c_str());
         {

@@ -43,6 +43,7 @@ namespace
         uint32_t texture;
         float texW, texH;
         float regionMin[2], regionMax[2];
+        float part[4]; // what of the texture the image is, in texels: x, y, width and height; no width for the game's own
         uint32_t alpha, fix;
         uint16_t scissor[4];
         uint8_t colorMask;
@@ -65,7 +66,7 @@ namespace
     {
         GLuint id = 0;
         GLint size = -1, texture = -1, region = -1, wrap = -1, linear = -1, textured = -1, function = -1, alpha = -1, fogged = -1, fogColor = -1, test = -1,
-              source = -1, perPixel = -1, force = -1, image = -1, at = -1, factorInAlpha = -1;
+              source = -1, perPixel = -1, force = -1, image = -1, at = -1, factorInAlpha = -1, part = -1;
     };
 
     // What was drawn into a picture since it was last shown, kept to draw it again between two of the game's.
@@ -121,13 +122,14 @@ namespace
     {
         uint32_t tbp, tbw, psm, width, height, texa;
         uint64_t palette;
+        uint64_t part; // with a texture pack: CLAMP when it chooses a part, and the mip levels
         bool operator==(const TextureKey &) const = default;
     };
     struct TextureKeyHash
     {
         size_t operator()(const TextureKey &key) const
         {
-            uint64_t h = key.palette ^ 0x9E3779B97F4A7C15ull;
+            uint64_t h = key.palette ^ (key.part * 0xC2B2AE3D27D4EB4Full) ^ 0x9E3779B97F4A7C15ull;
             for (const uint32_t v : {key.tbp, key.tbw, key.psm, key.width, key.height, key.texa})
                 h = (h ^ v) * 0xD6E8FEB86659FD93ull, h ^= h >> 32;
             return static_cast<size_t>(h);
@@ -144,6 +146,14 @@ namespace
     {
         GLuint texture = 0;
         uint64_t frame = 0;
+        GSTexturePack::Found pack; // the image that takes its place, and that one once it has loaded
+        GLuint packTexture = 0;
+    };
+    struct UsedTexture
+    {
+        GLuint texture = 0;
+        float part[4]{}; // State::part
+        bool waiting = false; // for the pack's image
     };
 
     const char *kVertexShader = R"(layout(location = 0) in vec3 position;
@@ -215,6 +225,7 @@ uniform sampler2D image;
 uniform vec2 textureSize_;
 uniform vec4 region;      // clamped region: min u, min v, max u, max v (texels)
 uniform ivec2 wrap;       // 0 repeat, 1 clamp, 2 region clamp, 3 region repeat
+uniform vec4 part;        // of the texture, what the image is when it is a texture pack's: x, y, width and height
 uniform int linear;
 uniform int textured;
 uniform int function;     // 0 modulate, 1 decal, 2 highlight, 3 highlight2
@@ -229,6 +240,26 @@ uniform int forceAlpha;
 float regionRepeat(float coordinate, float mask, float fixedBits)
 {
     return float((int(floor(coordinate)) & int(mask)) | int(fixedBits));
+}
+
+// A texture pack's image, finer than the texture: the pixel at that place of it.
+vec4 packTexel(vec2 uv, vec2 across, vec2 down)
+{
+    vec2 inside = mod(floor(uv), textureSize_) + fract(uv) - part.xy;
+    if (part.zw == textureSize_ && wrap.x < 2 && wrap.y < 2) inside = uv - part.xy;
+    return textureGrad(image, inside / part.zw, across / part.zw, down / part.zw);
+}
+
+vec4 samplePack(vec2 uv, vec2 across, vec2 down)
+{
+    vec2 whole = floor(uv), rest = uv - whole;
+    if (wrap.x == 3) uv.x = regionRepeat(whole.x, region.x, region.z) + rest.x;
+    else if (wrap.x == 2) uv.x = clamp(uv.x, region.x, region.z + 0.999);
+    else if (wrap.x == 1) uv.x = clamp(uv.x, 0.0, textureSize_.x - 0.001);
+    if (wrap.y == 3) uv.y = regionRepeat(whole.y, region.y, region.w) + rest.y;
+    else if (wrap.y == 2) uv.y = clamp(uv.y, region.y, region.w + 0.999);
+    else if (wrap.y == 1) uv.y = clamp(uv.y, 0.0, textureSize_.y - 0.001);
+    return packTexel(uv, across, down);
 }
 
 vec4 regionTexel(vec2 at)
@@ -247,6 +278,12 @@ vec4 sampleImage()
 {
     float q = abs(vStq.z) < 1e-30 ? 1.0 : abs(vStq.z);
     vec2 uv = vStq.xy / q * textureSize_;
+    if (part.z > 0.0)
+    {
+        vec2 across = dFdx(uv), down = dFdy(uv);
+        if (vBounds.z > vBounds.x) uv = clamp(uv, vBounds.xy - 0.499, vBounds.zw + 0.499);
+        return samplePack(uv, across, down);
+    }
     if (vBounds.z > vBounds.x) uv = clamp(uv, vBounds.xy, vBounds.zw);
     if (wrap.x == 3 || wrap.y == 3)
     {
@@ -376,6 +413,7 @@ void main()
         void Present(const GSPresentationRequest &display) override;
         void SetScale(int scale) override { m_wantedScale.store(std::clamp(scale, 1, 10)); }
         void SetTextureFilter(int filter) override { m_filter.store(filter, std::memory_order_relaxed); }
+        void SetTexturePack(std::unique_ptr<GSTexturePack> pack) override { m_pack = std::move(pack); }
         void SetFrameRate(int fps) override { m_wantedRate.store(std::clamp(fps, 30, 240)); }
         void SetWindow(int height, float refresh) override
         {
@@ -418,7 +456,8 @@ void main()
             }
             return m_moviePictures != 0u && m_frame - m_movieFrame < 60u;
         }
-        GLuint texture(const GSDrawState &state, const uint32_t *palette, uint64_t paletteKey);
+        UsedTexture texture(const GSDrawState &state, const uint32_t *palette, uint64_t paletteKey);
+        UsedTexture used(TextureImage &image);
         uint64_t writesOf(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t width, uint32_t height, bool &drawn) const;
         uint64_t hashOf(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t width, uint32_t height) const;
         void pagesOf(const Target &t, uint32_t &first, uint32_t &count) const
@@ -480,10 +519,12 @@ void main()
         // The last texture asked for: most primitives repeat it.
         GSTex0Reg m_lastTex0{};
         uint64_t m_lastPalette = 0, m_lastWrites = 0;
-        GLuint m_lastTexture = 0;
+        uint64_t m_lastClamp = 0;
+        UsedTexture m_lastTexture;
+        std::unique_ptr<GSTexturePack> m_pack;
 
         Program m_program;
-        GLuint m_vertexArray = 0, m_vertexBuffer = 0, m_samplers[2][2][2]{};
+        GLuint m_vertexArray = 0, m_vertexBuffer = 0, m_samplers[2][2][2]{}, m_packSamplers[2][2]{};
         GLuint m_loadTexture = 0, m_loadFramebuffer = 0, m_storeTexture = 0, m_storeFramebuffer = 0;
         uint32_t m_storeWidth = 0, m_storeHeight = 0;
         std::map<std::string, int> m_warned;
@@ -645,6 +686,7 @@ void main()
         p.image = find("image");
         p.at = find("at");
         p.factorInAlpha = find("factorInAlpha");
+        p.part = find("part");
         return p;
     }
 
@@ -699,6 +741,21 @@ void main()
                     ps2_gl::SamplerParameteri(sampler, GL_TEXTURE_WRAP_S, u ? GL_CLAMP_TO_EDGE : GL_REPEAT);
                     ps2_gl::SamplerParameteri(sampler, GL_TEXTURE_WRAP_T, v ? GL_CLAMP_TO_EDGE : GL_REPEAT);
                 }
+        if (m_pack)
+            for (int u = 0; u < 2; ++u)
+                for (int v = 0; v < 2; ++v)
+                {
+                    GLuint &sampler = m_packSamplers[u][v];
+                    ps2_gl::GenSamplers(1, &sampler);
+                    ps2_gl::SamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+                    ps2_gl::SamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    ps2_gl::SamplerParameteri(sampler, GL_TEXTURE_WRAP_S, u ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+                    ps2_gl::SamplerParameteri(sampler, GL_TEXTURE_WRAP_T, v ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+                    if (m_pack->Anisotropy() > 1)
+                        ps2_gl::SamplerParameteri(sampler, 0x84FE, m_pack->Anisotropy()); // GL_TEXTURE_MAX_ANISOTROPY
+                }
+        while (ps2_gl::GetError() != GL_NO_ERROR) // a card without anisotropic filtering
+            ;
         ps2_gl::Disable(GL_CULL_FACE);
         ps2_gl::Disable(GL_DITHER);
     }
@@ -939,7 +996,60 @@ void main()
         return h;
     }
 
-    GLuint GlRenderer::texture(const GSDrawState &state, const uint32_t *palette, uint64_t paletteKey)
+    // The image a texture is drawn with: the texture pack's when it is there.
+    UsedTexture GlRenderer::used(TextureImage &image)
+    {
+        UsedTexture out;
+        out.texture = image.texture;
+        if (image.pack.image == 0u)
+            return out;
+        if (!image.packTexture)
+        {
+            bool failed = false;
+            const std::shared_ptr<const GSPackImage> loaded = m_pack->Get(image.pack.image, failed);
+            if (!loaded)
+            {
+                out.waiting = !failed;
+                if (failed)
+                    image.pack.image = 0;
+                return out;
+            }
+            const GLsizei levels = static_cast<GLsizei>(loaded->levels.size());
+            image.packTexture = makeTexture(GL_RGBA8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE);
+            for (GLsizei i = 0; i < levels; ++i)
+            {
+                const GLsizei width = std::max(static_cast<GLsizei>(loaded->width) >> i, 1), height = std::max(static_cast<GLsizei>(loaded->height) >> i, 1);
+                const std::vector<uint8_t> &pixels = loaded->levels[static_cast<size_t>(i)];
+                if (loaded->compressed)
+                    ps2_gl::CompressedTexImage2D(GL_TEXTURE_2D, i, loaded->compressed, width, height, 0, static_cast<GLsizei>(pixels.size()), pixels.data());
+                else
+                    ps2_gl::TexImage2D(GL_TEXTURE_2D, i, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            }
+            if (levels > 1)
+                ps2_gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
+            else if (!loaded->compressed && m_pack->MakeLevels())
+            {
+                ps2_gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
+                ps2_gl::GenerateMipmap(GL_TEXTURE_2D);
+            }
+            m_pack->Forget(image.pack.image);
+            if (ps2_gl::GetError() != GL_NO_ERROR)
+            {
+                warn("a texture pack's image that this graphics card cannot use");
+                deleteTexture(std::exchange(image.packTexture, 0u));
+                image.pack.image = 0;
+                return out;
+            }
+        }
+        out.texture = image.packTexture;
+        out.part[0] = static_cast<float>(image.pack.x);
+        out.part[1] = static_cast<float>(image.pack.y);
+        out.part[2] = static_cast<float>(image.pack.width);
+        out.part[3] = static_cast<float>(image.pack.height);
+        return out;
+    }
+
+    UsedTexture GlRenderer::texture(const GSDrawState &state, const uint32_t *palette, uint64_t paletteKey)
     {
         const GSTex0Reg &tex = state.context.tex0;
         const uint32_t width = std::max<uint32_t>(state.textureWidth, 1u), height = std::max<uint32_t>(state.textureHeight, 1u);
@@ -955,24 +1065,28 @@ void main()
             MemoryWanted(tex.tbp0 / 32u, std::min(kPages, ((height + l.pageH - 1u) / l.pageH) * stride + 1u));
             writes = writesOf(tex.tbp0, tex.tbw, tex.psm, width, height, drawn);
         }
-        const TextureKey key{tex.tbp0, tex.tbw, tex.psm, width, height, palette ? 0u : texa, palette ? paletteKey : 0u};
+        uint64_t part = 0;
+        if (m_pack && !drawn)
+            part = ((state.context.clamp & 0xAu) != 0u ? state.context.clamp : 0u) ^ (((state.context.tex1 >> 6) & 7u) >= 2u ? ((state.context.tex1 >> 2) & 7u) << 61 : 0u);
+        const TextureKey key{tex.tbp0, tex.tbw, tex.psm, width, height, palette ? 0u : texa, palette ? paletteKey : 0u, part};
         TextureSlot &slot = m_slots[key];
         slot.frame = m_frame;
         if (slot.checked < writes || slot.checked == 0u)
         {
             ++m_statHashed;
-            slot.content = hashOf(tex.tbp0, tex.tbw, tex.psm, width, height) ^ (palette ? paletteKey * 0x9E3779B97F4A7C15ull : texa * 0xD6E8FEB86659FD93ull);
+            slot.content = hashOf(tex.tbp0, tex.tbw, tex.psm, width, height) ^ (palette ? paletteKey * 0x9E3779B97F4A7C15ull : texa * 0xD6E8FEB86659FD93ull) ^
+                           part * 0xC2B2AE3D27D4EB4Full;
             slot.checked = writes;
         }
         TextureImage &image = m_images[slot.content];
         image.frame = m_frame;
         if (image.texture)
-            return image.texture;
+            return used(image);
         const ReadFn read = reader(tex.psm);
         if (!read)
         {
             warn("a texture format");
-            return 0;
+            return {};
         }
         ++m_statDecoded;
         m_pixels.resize(static_cast<size_t>(width) * height);
@@ -985,7 +1099,9 @@ void main()
             }
         image.texture = makeTexture(GL_RGBA8, width, height, GL_RGBA, GL_UNSIGNED_BYTE);
         ps2_gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RGBA, GL_UNSIGNED_BYTE, m_pixels.data());
-        return image.texture;
+        if (m_pack && !drawn)
+            image.pack = m_pack->Find(state, m_vram, palette);
+        return used(image);
     }
 
     // Whether a texture at this block lies in a picture the game draws.
@@ -1102,17 +1218,21 @@ void main()
                 state.regionMin[1] = static_cast<float>((c.clamp >> 24) & 0x3FFu);
                 state.regionMax[1] = static_cast<float>((c.clamp >> 34) & 0x3FFu);
             }
-            if (m_lastTexture != 0u && m_lastWrites == m_writes && m_lastPalette == paletteKey && std::memcmp(&m_lastTex0, &c.tex0, sizeof(GSTex0Reg)) == 0 &&
+            if (m_lastTexture.texture != 0u && m_lastClamp == c.clamp && m_lastWrites == m_writes && m_lastPalette == paletteKey && std::memcmp(&m_lastTex0, &c.tex0, sizeof(GSTex0Reg)) == 0 &&
                 palette)
-                state.texture = m_lastTexture;
+                ;
             else
             {
-                state.texture = texture(s, palette, paletteKey);
+                m_lastTexture = texture(s, palette, paletteKey);
+                m_lastClamp = c.clamp;
                 m_lastTex0 = c.tex0;
                 m_lastPalette = paletteKey;
                 m_lastWrites = m_writes;
-                m_lastTexture = palette ? state.texture : 0u;
             }
+            state.texture = m_lastTexture.texture;
+            std::memcpy(state.part, m_lastTexture.part, sizeof(state.part));
+            if (!palette || m_lastTexture.waiting)
+                m_lastTexture = {};
         }
 
         if (m_runs.empty() || std::memcmp(&m_runs.back().state, &state, sizeof(State)) != 0)
@@ -1409,7 +1529,8 @@ void main()
             if (s.textured && s.texture)
             {
                 ps2_gl::BindTexture(GL_TEXTURE_2D, s.texture);
-                ps2_gl::BindSampler(0, m_samplers[s.linear][s.wrap[0] == 1u][s.wrap[1] == 1u]);
+                ps2_gl::BindSampler(0, s.part[2] > 0.0f ? m_packSamplers[s.wrap[0] != 0u][s.wrap[1] != 0u] : m_samplers[s.linear][s.wrap[0] == 1u][s.wrap[1] == 1u]);
+                ps2_gl::Uniform4f(program.part, s.part[0], s.part[1], s.part[2], s.part[3]);
                 ps2_gl::Uniform2f(program.texture, s.texW, s.texH);
                 ps2_gl::Uniform4f(program.region, s.regionMin[0], s.regionMin[1], s.regionMax[0], s.regionMax[1]);
                 ps2_gl::Uniform2i(program.wrap, s.wrap[0], s.wrap[1]);
@@ -1489,12 +1610,14 @@ void main()
                 if (it->second.frame + 120u < m_frame)
                 {
                     deleteTexture(it->second.texture);
+                    if (it->second.packTexture)
+                        deleteTexture(it->second.packTexture);
                     it = m_images.erase(it);
                 }
                 else
                     ++it;
             }
-            m_lastTexture = 0;
+            m_lastTexture = {};
         }
         if (static const bool stats = std::getenv("PS2X_GS_STATS") != nullptr; stats && m_frame % 300u == 0u)
         {
