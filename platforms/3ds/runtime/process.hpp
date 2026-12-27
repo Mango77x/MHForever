@@ -197,6 +197,7 @@ private:
     void ready(Thread& t, std::uint32_t result, std::uint32_t index);
     void sleep_current(std::uint64_t wake_tick);
     [[nodiscard]] std::uint64_t next_event() const;
+    [[nodiscard]] bool lock_free(std::uint32_t address, std::uint32_t type, std::int32_t value) const;
     [[nodiscard]] static std::uint64_t nanos_to_ticks(std::int64_t nanos);
 
     std::uint32_t new_handle(Object::Type type, std::string name, std::uint32_t value = 0);
@@ -234,6 +235,7 @@ private:
     std::vector<std::unique_ptr<Thread>> threads_; // in round-robin order within a priority
     Thread* current_{};
     bool yielded_{}; // the current thread gave way to others of its priority
+    bool same_objects_{}; // what ran last changed no object a thread could wait for
     std::uint32_t next_thread_id_{1};
 
     std::uint32_t app_memory_{};

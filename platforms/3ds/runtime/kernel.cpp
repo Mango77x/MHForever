@@ -357,6 +357,7 @@ void Process::handle_svc(std::uint32_t number) {
         const std::uint32_t address = r[1];
         const std::uint32_t type = r[2];
         const auto value = static_cast<std::int32_t>(r[3]);
+        same_objects_ = true;
         if (type == 0) { // signal: wake up to `value` threads waiting at the address, all when negative
             std::vector<Thread*> waiting;
             for (const auto& t : threads_) {
@@ -532,6 +533,7 @@ void Process::handle_svc(std::uint32_t number) {
     case 0x93: // the instruction cache, a range and all of it: calls of custom firmware that mods make after writing code
     case 0x94:
         if (text_open_) code_.check(memory_);
+        if (number == 0x54) pica_.written(to_physical(r[1]), r[2]);
         r[0] = kSuccess;
         return;
     case 0x70: { // ControlProcessMemory(process, address, 0, size, operation, permission): code runs from any page here

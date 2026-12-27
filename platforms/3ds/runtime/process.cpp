@@ -108,8 +108,18 @@ Process::Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_
 Stop Process::run(std::uint64_t max_instructions, bool to_next_frame) {
     const std::uint64_t end = counters_.instructions + max_instructions;
     const std::uint64_t first_frame = frames_;
+    std::uint64_t due = 0; // the next timed event, while nothing but time can wake a thread
     while (!stop_ && counters_.instructions < end && (!to_next_frame || frames_ == first_frame)) {
-        wake();
+        // After a svc the code comes back here at every function it returns from, and titles take and leave their locks
+        // (ArbitrateAddress) thousands of times a frame: neither changes an object, and only a timed event could wake
+        // another thread.
+        if (!same_objects_ || due == 0 || ticks_ >= due) {
+            wake();
+            due = next_event();
+        } else if (current_->wake_tick != 0) {
+            due = std::min(due, current_->wake_tick); // it waits with a timeout
+        }
+        same_objects_ = false;
         Thread* next = pick();
         yielded_ = false;
         if (next == nullptr) {
@@ -137,8 +147,8 @@ Stop Process::run(std::uint64_t max_instructions, bool to_next_frame) {
         }
         // Run until the next timed event at most, so a sleeping thread or a timer is not late by a whole slice.
         std::uint64_t room = std::min<std::uint64_t>(end - counters_.instructions, kSlice);
-        if (const std::uint64_t at = next_event(); at > ticks_) {
-            room = std::min<std::uint64_t>(room, at - ticks_);
+        if (due > ticks_) {
+            room = std::min<std::uint64_t>(room, due - ticks_);
         }
         const auto slice = static_cast<std::int32_t>(std::max<std::uint64_t>(room, kMinimumSlice));
         slice_ = slice;
@@ -149,6 +159,7 @@ Stop Process::run(std::uint64_t max_instructions, bool to_next_frame) {
         const auto ran = static_cast<std::uint64_t>(slice - ctx.budget);
         counters_.instructions += ran;
         ticks_ += ran;
+        same_objects_ = ctx.exit != recomp::kExitSvc;
         if (ctx.exit == recomp::kExitSvc && !stop_) {
             ++counters_.svcs;
             const std::array<std::uint32_t, 3> arguments = {ctx.r[0], ctx.r[1], ctx.r[2]};
@@ -351,8 +362,8 @@ recomp::Code Process::host_lookup(recomp::Context* ctx, std::uint32_t address) {
 }
 
 void Process::host_svc(recomp::Context* ctx, std::uint32_t number) {
-    // GetSystemTick, which titles call all the time, runs in place; the others go through run()'s loop, which can
-    // switch threads.
+    // GetSystemTick and the locks nobody waits for, which titles call all the time, run in place; the others go through
+    // run()'s loop, which can switch threads.
     if (number == 0x28) {
         Process& p = of(ctx);
         ++p.counters_.svcs;
@@ -361,8 +372,27 @@ void Process::host_svc(recomp::Context* ctx, std::uint32_t number) {
         ctx->r[1] = static_cast<std::uint32_t>(now >> 32);
         return;
     }
+    if (number == 0x22 && of(ctx).lock_free(ctx->r[1], ctx->r[2], static_cast<std::int32_t>(ctx->r[3]))) {
+        ++of(ctx).counters_.svcs;
+        ctx->r[0] = 0;
+        return;
+    }
     ctx->svc = number;
     ctx->exit = recomp::kExitSvc;
+}
+
+// Whether an ArbitrateAddress neither wakes a thread nor makes this one wait.
+bool Process::lock_free(std::uint32_t address, std::uint32_t type, std::int32_t value) const {
+    if (type == 0) {
+        return std::none_of(threads_.begin(), threads_.end(), [&](const auto& t) {
+            return t->state == Thread::State::Waiting && t->wait == Thread::Wait::Address && t->wait_address == address;
+        });
+    }
+    try {
+        return type <= 4 && static_cast<std::int32_t>(memory_.read32(address)) >= value;
+    } catch (const GuestFault&) {
+        return false; // run()'s loop reports it
+    }
 }
 
 } // namespace mhf::ctr

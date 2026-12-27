@@ -563,7 +563,7 @@ int main(int argc, char** argv) {
             frame_number = number;
             if (engine_known) {
                 render_settings.apply(process.memory(), *engine_at);
-                if (fps > 60) frame_rate.apply(process.memory(), *engine_at);
+                if (fps > 60 || !is_mh4u) frame_rate.apply(process.memory(), *engine_at); // 3 Ultimate has none of its own: its cap is 3000
             }
             if (quest_hud_on) {
                 const auto before = quest;
