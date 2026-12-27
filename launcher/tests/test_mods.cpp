@@ -276,6 +276,44 @@ int main() {
 
     write(root / "j/readme.txt", "nothing");
     MHF_CHECK(!import_mods(root / "j", library, Numbering::portable3, "ULJM05800").error.empty());
+    { // A 3DS game's, laid out for the console and for the emulators.
+        const std::uint64_t title = 0x0004000000126100ull;
+        const fs::path in = root / "title", titles = root / "library_title";
+        write(in / "luma/titles/0004000000126100/romfs/arc/a.arc", "new");
+        write(in / "luma/titles/0004000000126100/code.ips", "PATCHEOF");
+        write(in / "luma/titles/0004000000126300/romfs/arc/a.arc", "another region's");
+        write(in / "readme.txt", "read me");
+        const Import both = import_title_mods(in, titles, title);
+        MHF_CHECK(both.error.empty() && both.added == std::vector<std::string>{"title"});
+        const Mod mod = read_mod(titles / "title", Numbering::title);
+        MHF_CHECK(mod.problem.empty() && mod.name == "title" && mod.kind == "Files and code");
+        MHF_CHECK(mod.replaced == std::vector<std::string>{"arc/a.arc"} && read(mod.title.romfs / "arc/a.arc") == "new");
+        MHF_CHECK(!mod.title.patch.empty() && mod.title.code.empty());
+
+        // An emulator's folder with two mods, an update's title id, and a name of the author's own.
+        write(root / "two/Better roars/romfs/sound/b.bin", "b");
+        write(root / "two/Hud/0004000E00126100/exefs/code.bin", "executable");
+        write(root / "two/Hud/mod.ini", "[MOD INFO]\nName=ignored: not beside the parts\n");
+        const Import two = import_title_mods(root / "two", titles, title);
+        MHF_CHECK(two.error.empty() && two.added.size() == 2);
+        const Mod roars = read_mod(titles / "Better_roars", Numbering::title), hud = read_mod(titles / "Hud", Numbering::title);
+        MHF_CHECK(roars.name == "Better roars" && roars.kind == "Files");
+        MHF_CHECK(hud.kind == "Code" && hud.replaced == std::vector<std::string>{"*code"});
+
+        // The title's own folder, or its romfs, chosen by itself; an archive.
+        MHF_CHECK(import_title_mods(in / "luma/titles/0004000000126100", titles, title).added == std::vector<std::string>{"title"});
+        MHF_CHECK(import_title_mods(root / "two/Better roars/romfs", titles, title).added == std::vector<std::string>{"Better_roars"});
+        write(root / "Pack.zip", zip({{"romfs/c.bin", "c", "c", crc32("c"), false}}));
+        MHF_CHECK(import_title_mods(root / "Pack.zip", titles, title).added == std::vector<std::string>{"Pack"});
+
+        // What cannot be used says why.
+        const Import other = import_title_mods(in, titles, 0x0004000000126200ull);
+        MHF_CHECK(other.added.empty() && other.error.find("region") != std::string::npos);
+        write(root / "plugin/luma/plugins/0004000000126100/a.3gx", "x");
+        MHF_CHECK(import_title_mods(root / "plugin", titles, title).error.find(".3gx") != std::string::npos);
+        write(root / "nothing/readme.txt", "x");
+        MHF_CHECK(!import_title_mods(root / "nothing", titles, title).error.empty());
+    }
     fs::remove_all(root);
     return mhf::test::finish("test_mods");
 }

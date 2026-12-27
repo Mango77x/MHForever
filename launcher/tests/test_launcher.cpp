@@ -2228,6 +2228,38 @@ int main(int argc, char **argv) {
             return Json();
         };
         CHECK(!copy_of("CTR-P-BFGP")["update"].is_string()); // not offered without its code
+
+        // Mods of a 3DS game: the one on top is written last, so it goes over the others.
+        {
+            const std::string disc = "CTR-P-BFGP";
+            const auto text = [](const fs::path &file, const std::string &what) {
+                fs::create_directories(file.parent_path());
+                std::ofstream(file, std::ios::binary) << what;
+            };
+            const auto list = [&] {
+                const auto args = l.plan_launch("mh4u").args;
+                const auto flag = std::find(args.begin(), args.end(), "--mods");
+                if (flag == args.end()) return std::string();
+                std::ifstream in(fs::path(std::u8string((flag + 1)->begin(), (flag + 1)->end())), std::ios::binary);
+                return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            };
+            CHECK(l.select_game(disc));
+            CHECK(l.state()["mods"]["supported"].as_bool() && list().empty());
+            text(base / "mods/under/romfs/a.bin", "1");
+            text(base / "mods/under/romfs/b.bin", "1");
+            text(base / "mods/over/0004000000126100/romfs/a.bin", "2");
+            CHECK(l.import_mods(disc, base / "mods/under").added.size() == 1 && l.import_mods(disc, base / "mods/over").added.size() == 1);
+            std::string both = list();
+            std::replace(both.begin(), both.end(), '\\', '/');
+            const std::size_t under = both.find("under/romfs"), over = both.find("over/romfs");
+            CHECK(under != std::string::npos && over != std::string::npos && under < over);
+            const Json mods = l.state()["mods"];
+            CHECK(mods["on"].as_number() == 2 && mods["items"].as_array().at(0)["name"].as_string() == "over");
+            CHECK(mods["items"].as_array().at(0)["conflicts"].as_array().empty() && mods["items"].as_array().at(1)["conflicts"].as_array().size() == 1);
+            l.set_mod(disc, "over", false);
+            l.set_mod(disc, "under", false);
+            CHECK(list().empty());
+        }
         const std::string update_library = "0004000E00126100" + fs::path(library).extension().string();
         std::ofstream(base / update_library) << "code";
         CHECK(copy_of("CTR-P-BFGP")["update"].as_string() == "none" && copy_of("CTR-P-BFGP")["updateVersion"].as_string() == "1.1");

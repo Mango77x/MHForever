@@ -610,19 +610,19 @@ Interpreter::Result Interpreter::vfp(Context& c, std::uint32_t op) {
             // VMOV between two core registers and a double or two singles
             const std::uint32_t rt = op >> 12 & 15;
             const std::uint32_t rt2 = op >> 16 & 15;
-            const std::uint32_t index = dbl ? (m_bit << 4 | vm) * 2 : sm;
+            const std::uint32_t index = dbl ? vm * 2 : sm;
             if (load) {
                 r[rt] = s[index];
-                r[rt2] = s[index + 1];
+                r[rt2] = s[(index + 1) % 32];
             } else {
                 s[index] = r[rt];
-                s[index + 1] = r[rt2];
+                s[(index + 1) % 32] = r[rt2];
             }
             return Result::Ok;
         }
         if (pre && !writeback) { // VLDR, VSTR
             const std::uint32_t address = (up ? base_reg(rn) + words * 4 : base_reg(rn) - words * 4);
-            const std::uint32_t first = dbl ? (d_bit << 4 | vd) * 2 : sd;
+            const std::uint32_t first = dbl ? vd * 2 : sd;
             const std::uint32_t count = dbl ? 2 : 1;
             for (std::uint32_t i = 0; i < count; ++i) {
                 if (load) s[first + i] = memory_.read32(address + i * 4);
@@ -632,7 +632,7 @@ Interpreter::Result Interpreter::vfp(Context& c, std::uint32_t op) {
         }
         // VLDM, VSTM: increment after, or decrement before with writeback.
         std::uint32_t address = up ? base_reg(rn) : base_reg(rn) - words * 4;
-        const std::uint32_t first = dbl ? (d_bit << 4 | vd) * 2 : sd;
+        const std::uint32_t first = dbl ? vd * 2 : sd;
         const std::uint32_t count = dbl ? (words & ~1u) : words;
         for (std::uint32_t i = 0; i < count && first + i < 32; ++i) {
             if (load) s[first + i] = memory_.read32(address);
@@ -671,7 +671,7 @@ Interpreter::Result Interpreter::vfp(Context& c, std::uint32_t op) {
             return Result::Ok;
         }
         if (dbl && (op >> 22 & 1) == 0 && (op & 0x60) == 0) { // VMOV between a core register and half a double
-            const std::uint32_t index = (n_bit << 4 | vn) * 2 + (op >> 21 & 1);
+            const std::uint32_t index = vn * 2 + (op >> 21 & 1);
             if (to_core) r[rt] = s[index];
             else s[index] = r[rt];
             return Result::Ok;
@@ -679,10 +679,10 @@ Interpreter::Result Interpreter::vfp(Context& c, std::uint32_t op) {
         return undefined();
     }
 
-    // Data processing. Doubles index D0-D15; singles S0-S31.
-    const std::uint32_t dd = d_bit << 4 | vd;
-    const std::uint32_t dn = n_bit << 4 | vn;
-    const std::uint32_t dm = m_bit << 4 | vm;
+    // Data processing. Doubles index D0-D15, all this processor has; singles S0-S31.
+    const std::uint32_t dd = vd;
+    const std::uint32_t dn = vn;
+    const std::uint32_t dm = vm;
     const auto get = [&](std::uint32_t single, std::uint32_t dbl_index) {
         return dbl ? get_double(c, dbl_index) : static_cast<double>(as_float(s[single]));
     };

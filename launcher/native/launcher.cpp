@@ -872,10 +872,14 @@ bool same_code(const mhf::mhfu::DataBin &archive, std::uint32_t id, const fs::pa
 }
 } // namespace
 
+namespace {
+mods::Numbering numbering_of(const CatalogEntry &entry) { return is_3ds(entry) ? mods::Numbering::title : mods::numbering_of(entry.game, entry.disc_id); }
+} // namespace
+
 const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
     if (const auto it = mod_shelves_.find(entry.disc_id); it != mod_shelves_.end()) return it->second;
     ModShelf shelf;
-    shelf.numbering = mods::numbering_of(entry.game, entry.disc_id);
+    shelf.numbering = numbering_of(entry);
     std::error_code ec;
     if (shelf.numbering != mods::Numbering::none) {
         for (const auto &e : fs::directory_iterator(mods_folder(entry.disc_id), ec)) {
@@ -884,7 +888,9 @@ const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
         std::sort(shelf.mods.begin(), shelf.mods.end(), [](const mods::Mod &a, const mods::Mod &b) { return a.name < b.name; });
     }
     shelf.warnings.resize(shelf.mods.size());
-    if (!shelf.mods.empty()) {
+    if (shelf.numbering == mods::Numbering::title) {
+        check_title_mods(entry, shelf);
+    } else if (!shelf.mods.empty()) {
         // What the game keeps in those files: its code cannot be replaced, and equipment larger than any of its kind
         // does not fit in the memory the game sets aside for it.
         try {
@@ -933,6 +939,25 @@ const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
     return mod_shelves_[entry.disc_id] = std::move(shelf);
 }
 
+// Code is written for one version of a game: the one this copy runs, with its update when it has it.
+void Launcher::check_title_mods(const CatalogEntry &entry, ModShelf &shelf) {
+    const auto has_code = [](const mods::Mod &m) { return !m.title.code.empty() || !m.title.patch.empty(); };
+    if (std::none_of(shelf.mods.begin(), shelf.mods.end(), has_code)) return;
+    try {
+        fs::path image;
+        for (const Json &g : std::as_const(data_)["games"].as_array()) {
+            if (g["discId"].as_string() != entry.disc_id) continue;
+            image = update_state(g) == "added" ? update_file(data_dir_, entry.disc_id) : platform::from_utf8(g["isoPath"].as_string());
+        }
+        ctr::CtrImage program(image);
+        for (mods::Mod &mod : shelf.mods) {
+            if (has_code(mod) && mod.problem.empty()) mod.problem = ctr::title_mod_problem(program, mod.title);
+        }
+    } catch (const std::exception &) {
+        // The copy cannot be read now: Play says it.
+    }
+}
+
 std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry) {
     const ModShelf &shelf = mod_shelf(entry);
     std::vector<ModUse> out;
@@ -945,7 +970,7 @@ std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry)
         use.choice = saved["choice"].as_string();
         use.on = saved["on"].as_bool() && use.mod->problem.empty();
         if (use.on) use.files = mods::replaced_files(*use.mod, shelf.numbering, use.choice);
-        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty());
+        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty());
         out.push_back(std::move(use));
     };
     for (const Json &saved : std::as_const(data_)["gameSettings"][entry.disc_id]["mods"].as_array()) {
@@ -961,11 +986,12 @@ std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry)
 }
 
 Json Launcher::mods_state(const CatalogEntry &entry) {
-    const mods::Numbering numbering = mods::numbering_of(entry.game, entry.disc_id);
+    const mods::Numbering numbering = numbering_of(entry);
     Json out(Json::Object{});
     out["supported"] = numbering != mods::Numbering::none;
     Json items(Json::Array{});
     std::map<std::uint32_t, std::string> taken; // by the mods above
+    std::map<std::string, std::string> taken_parts; // the same, for a 3DS game
     int on = 0;
     if (numbering != mods::Numbering::none) {
         for (const ModUse &use : mods_in_order(entry)) {
@@ -993,6 +1019,10 @@ Json Launcher::mods_state(const CatalogEntry &entry) {
                 const auto [it, first] = taken.emplace(id, mod.name);
                 if (!first) under.insert(it->second);
             }
+            for (const std::string &part : use.on ? mod.replaced : std::vector<std::string>()) {
+                const auto [it, first] = taken_parts.emplace(part, mod.name);
+                if (!first) under.insert(it->second);
+            }
             Json conflicts(Json::Array{});
             for (const std::string &name : under) conflicts.array().push_back(Json(name));
             item["conflicts"] = conflicts;
@@ -1006,7 +1036,30 @@ Json Launcher::mods_state(const CatalogEntry &entry) {
 }
 
 fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
-    if (mods::numbering_of(entry.game, entry.disc_id) == mods::Numbering::none) return {};
+    const mods::Numbering numbering = numbering_of(entry);
+    if (numbering == mods::Numbering::none) return {};
+    const fs::path list = mods_folder(entry.disc_id) / ".active.txt";
+    if (numbering == mods::Numbering::title) {
+        // title_mods.hpp: a later line goes over the earlier ones, so the one on top is written last.
+        std::string lines, executable;
+        const auto line = [](const char *part, const fs::path &file) { return file.empty() ? std::string() : part + platform::to_utf8(file) + '\n'; };
+        for (const ModUse &use : mods_in_order(entry)) {
+            if (!use.on) continue;
+            const ctr::TitleMod &title = use.mod->title;
+            const auto &replaced = use.mod->replaced;
+            const bool whole = std::find(replaced.begin(), replaced.end(), "*code") != replaced.end(); // one of these at most
+            std::string own = line("romfs=", title.romfs);
+            if (whole && executable.empty()) {
+                executable = line("code=", title.code) + (title.code.empty() ? std::string() : line("exheader=", title.exheader)) + line("patch=", title.patch);
+            } else if (!whole) {
+                own += line("patch=", title.patch);
+            }
+            lines = own + lines;
+        }
+        if (lines.empty() && executable.empty()) return {};
+        std::ofstream(list, std::ios::binary | std::ios::trunc) << executable << lines;
+        return list;
+    }
     std::map<std::uint32_t, fs::path> files;
     std::vector<const mods::Mod *> code;
     for (const ModUse &use : mods_in_order(entry)) {
@@ -1017,7 +1070,6 @@ fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
     // Changes to the same place of the code: the last one stays.
     std::reverse(code.begin(), code.end());
     std::stable_sort(code.begin(), code.end(), [](const mods::Mod *a, const mods::Mod *b) { return a->priority < b->priority; });
-    const fs::path list = mods_folder(entry.disc_id) / ".active.txt";
     std::ofstream out(list, std::ios::binary | std::ios::trunc);
     for (const auto &[id, file] : files) out << id << '=' << platform::to_utf8(file) << '\n';
     for (const mods::Mod *mod : code) {
@@ -1034,7 +1086,8 @@ Launcher::ModImport Launcher::import_mods(const std::string &disc_id, const fs::
         result.error = "Add your copy of the game first.";
         return result;
     }
-    mods::Import imported = mods::import_mods(from, mods_folder(disc_id), mods::numbering_of(entry->game, disc_id), disc_id);
+    mods::Import imported = is_3ds(*entry) ? mods::import_title_mods(from, mods_folder(disc_id), std::strtoull(entry->program_id, nullptr, 16))
+                                           : mods::import_mods(from, mods_folder(disc_id), numbering_of(*entry), disc_id);
     result.added = std::move(imported.added);
     result.error = std::move(imported.error);
     std::lock_guard lock(mutex_);
@@ -2953,6 +3006,7 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
         // The same cartridge added again keeps the update added to it; one that carries it needs no other.
         if (had_update && update.empty()) update = "added";
         if (update == "included") fs::remove(update_file(data_dir_, entry->disc_id), ec);
+        mod_shelves_.erase(entry->disc_id); // read again: another copy may take other mods
         if (update.empty()) fs::remove_all(updated_code_dir(programs_dir(), data_dir_, entry->disc_id), ec); // an updated copy was here
         Json g;
         g["discId"] = entry->disc_id;
@@ -3041,6 +3095,7 @@ std::string Launcher::set_game_update(const std::string &disc_id, const fs::path
         if (file.empty()) g.object().erase("update");
         else g["update"] = "added";
     }
+    mod_shelves_.erase(disc_id); // a mod's code is for the game with its update, or without it
     save();
     return {};
 }
@@ -3670,6 +3725,10 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     if (!update.empty()) {
         plan.args.push_back("--update");
         plan.args.push_back(platform::to_utf8(update));
+    }
+    if (const fs::path mods = write_mod_list(entry); !mods.empty()) {
+        plan.args.push_back("--mods");
+        plan.args.push_back(platform::to_utf8(mods));
     }
     const std::string layout = s["screenLayout"].is_string() ? s["screenLayout"].as_string() : "top-corner";
     plan.args.push_back("--layout");

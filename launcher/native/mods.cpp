@@ -2,6 +2,7 @@
 
 #include "archive.hpp"
 #include "code_mod.hpp"
+#include "mods_import.hpp"
 #include "utf8_path.hpp"
 
 #include <algorithm>
@@ -35,12 +36,6 @@ constexpr Kind kEquipment[] = {
     {"LEGS", "Leg armor"},       {"SET", "Armor set"},     {"CATHELM", "Felyne helmet"}, {"CATPLATE", "Felyne armor"},
     {"CATWPN", "Felyne weapon"}, {"CATSET", "Felyne set"},
 };
-
-std::string lower(std::string_view text) {
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
 
 std::string trimmed(std::string_view text) {
     const auto first = text.find_first_not_of(" \t\r\n\"");
@@ -120,31 +115,6 @@ private:
     std::map<std::string, std::string> values_;
 };
 
-// A file the mod names, whatever the case it was written in. Empty when it is not there or leads out of the folder.
-fs::path file_in(const fs::path &folder, const std::string &name) {
-    std::string clean = name;
-    std::replace(clean.begin(), clean.end(), '\\', '/');
-    const fs::path relative = path_from_utf8(clean);
-    if (clean.empty() || relative.is_absolute() || relative.has_root_name()) return {};
-    fs::path at = folder;
-    std::error_code ec;
-    for (const fs::path &part : relative) {
-        if (part == ".") continue;
-        if (part == "..") return {};
-        if (fs::exists(at / part, ec)) {
-            at /= part;
-            continue;
-        }
-        fs::path found;
-        for (const auto &e : fs::directory_iterator(at, ec)) {
-            if (lower(path_to_utf8(e.path().filename())) == lower(path_to_utf8(part))) found = e.path();
-        }
-        if (found.empty()) return {};
-        at = found;
-    }
-    return fs::is_regular_file(at, ec) ? at : fs::path();
-}
-
 // Freedom Unite's western releases have files the Japanese one does not, so the ones both have are further on. Found by
 // comparing the contents of the discs; the files between the ranges are text and pictures each release has its own of.
 std::optional<std::uint32_t> in_the_west(std::uint32_t japan) {
@@ -213,6 +183,76 @@ std::string folder_name(std::string_view name) {
 
 } // namespace
 
+std::string lower(std::string_view text) {
+    std::string out(text);
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+fs::path file_in(const fs::path &folder, const std::string &name) {
+    std::string clean = name;
+    std::replace(clean.begin(), clean.end(), '\\', '/');
+    const fs::path relative = path_from_utf8(clean);
+    if (clean.empty() || relative.is_absolute() || relative.has_root_name()) return {};
+    fs::path at = folder;
+    std::error_code ec;
+    for (const fs::path &part : relative) {
+        if (part == ".") continue;
+        if (part == "..") return {};
+        if (fs::exists(at / part, ec)) {
+            at /= part;
+            continue;
+        }
+        fs::path found;
+        for (const auto &e : fs::directory_iterator(at, ec)) {
+            if (lower(path_to_utf8(e.path().filename())) == lower(path_to_utf8(part))) found = e.path();
+        }
+        if (found.empty()) return {};
+        at = found;
+    }
+    return fs::is_regular_file(at, ec) ? at : fs::path();
+}
+
+Incoming::Incoming(const fs::path &from, const fs::path &library) : library_(library), work_(library / ".incoming") {
+    std::error_code ec;
+    fs::create_directories(library, ec);
+    fs::remove_all(work_, ec);
+    source = from;
+    const bool folder = fs::is_directory(from, ec);
+    if (!folder) {
+        fs::create_directories(work_ / "archive", ec);
+        result.error = archive::extract(from, work_ / "archive");
+        source = work_ / "archive";
+    }
+    called = path_to_utf8(folder ? from.filename() : from.stem());
+}
+
+void Incoming::put(const std::string &id, const std::function<void(const fs::path &, std::error_code &)> &fill) {
+    std::error_code ec;
+    const fs::path staged = work_ / "mod" / id;
+    fs::remove_all(work_ / "mod", ec);
+    fs::create_directories(staged, ec);
+    ec.clear();
+    fill(staged, ec);
+    if (!ec) fs::remove_all(library_ / id, ec);
+    if (!ec) fs::rename(staged, library_ / id, ec);
+    if (ec) result.error = "The mod could not be copied: " + ec.message();
+    else result.added.push_back(id);
+}
+
+std::string Incoming::unused(const std::string &name) {
+    std::string id = folder_name(name);
+    for (int n = 2; !used_.insert(lower(id)).second; ++n) id = folder_name(name) + "_" + std::to_string(n);
+    return id;
+}
+
+Import Incoming::finish() {
+    std::error_code ec;
+    if (!result.added.empty()) result.error.clear();
+    fs::remove_all(work_, ec);
+    return std::move(result);
+}
+
 Numbering numbering_of(std::string_view game, std::string_view disc_id) {
     if (game == "mhp3") return disc_id.starts_with("NPJB40001") ? Numbering::portable3_hd : Numbering::portable3;
     if (game == "mhfu") return disc_id.starts_with("ULJM") ? Numbering::unite_japan : Numbering::unite_west;
@@ -269,7 +309,7 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
     const fs::path ini_file = file_in(folder, "mod.ini");
     const Ini ini(ini_file);
     constexpr std::string_view kInfo = "MOD INFO";
-    if (ini_file.empty()) {
+    if (ini_file.empty() && numbering != Numbering::title) {
         mod.problem = "It has no mod.ini.";
         return mod;
     }
@@ -277,6 +317,10 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
     mod.author = ini.get(kInfo, "Author");
     mod.description = ini.get(kInfo, "Description");
     for (std::size_t at; (at = mod.description.find("\\n")) != std::string::npos;) mod.description.replace(at, 2, " ");
+    if (numbering == Numbering::title) {
+        read_title_parts(mod);
+        return mod;
+    }
 
     // A file of the mod's for this release: HD Ver. may have its own.
     const auto files_of = [&](const std::string &section) {
@@ -381,18 +425,11 @@ std::map<std::uint32_t, fs::path> replaced_files(const Mod &mod, Numbering numbe
 }
 
 Import import_mods(const fs::path &from, const fs::path &library, Numbering numbering, std::string_view disc_id) {
-    Import result;
+    Incoming in(from, library);
+    Import &result = in.result;
+    const fs::path &source = in.source;
+    const std::string &called = in.called;
     std::error_code ec;
-    fs::create_directories(library, ec);
-    const fs::path work = library / ".incoming";
-    fs::remove_all(work, ec);
-    fs::path source = from;
-    if (!fs::is_directory(from, ec)) {
-        fs::create_directories(work / "archive", ec);
-        result.error = archive::extract(from, work / "archive");
-        source = work / "archive";
-    }
-    const std::string called = path_to_utf8(fs::is_directory(from, ec) ? from.filename() : from.stem());
 
     // The mods in it: folders with a mod.ini, and folders of files named by their number.
     std::vector<fs::path> found;
@@ -418,29 +455,12 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
             else if (const auto of = loose_code(it->path(), numbering)) loose[it->path().parent_path()].code[*of] = it->path();
         }
     }
-    const auto put = [&](const std::string &id, const auto &fill) {
-        const fs::path staged = work / "mod" / id;
-        fs::remove_all(work / "mod", ec);
-        fs::create_directories(staged, ec);
-        ec.clear();
-        fill(staged);
-        if (!ec) fs::remove_all(library / id, ec);
-        if (!ec) fs::rename(staged, library / id, ec);
-        if (ec) result.error = "The mod could not be copied: " + ec.message();
-        else result.added.push_back(id);
-    };
-    std::set<std::string> used;
-    const auto unused = [&](const std::string &name) { // two of the same archive
-        std::string id = folder_name(name);
-        for (int n = 2; !used.insert(lower(id)).second; ++n) id = folder_name(name) + "_" + std::to_string(n);
-        return id;
-    };
     std::sort(found.begin(), found.end());
     for (const fs::path &folder : found) {
         if (!result.error.empty()) break;
         const bool whole = folder == source;
-        put(unused(whole ? called : path_to_utf8(folder.filename())), [&](const fs::path &to) {
-            fs::copy(folder, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        in.put(in.unused(whole ? called : path_to_utf8(folder.filename())), [&](const fs::path &to, std::error_code &failed) {
+            fs::copy(folder, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, failed);
         });
     }
     if (found.empty() && !loose.empty() && numbering == Numbering::portable3_hd && lower(called).find("hd") == std::string::npos) {
@@ -463,13 +483,13 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
             if (!result.error.empty()) break;
             const std::string inner = path_to_utf8(folder.filename());
             const std::string name = loose.size() == 1 || folder == source ? called : inner;
-            put(unused(name), [&](const fs::path &to) {
+            in.put(in.unused(name), [&](const fs::path &to, std::error_code &failed) {
                 const auto section = [&](const char *type, const std::map<std::uint32_t, fs::path> &files) {
                     std::string names, targets;
                     for (const auto &[id, file] : files) {
                         names += (names.empty() ? "" : ";") + path_to_utf8(file.filename());
                         targets += (targets.empty() ? "" : ";") + path_to_utf8(file.stem()).substr(0, std::string_view(type) == "Patch" ? 4 : std::string::npos);
-                        if (!ec) fs::copy_file(file, to / file.filename(), ec);
+                        if (!failed) fs::copy_file(file, to / file.filename(), failed);
                     }
                     return "[" + std::string(type) + "]\nType=\"" + type + "\"\nFiles=\"" + names + "\"\nTarget=\"" + targets + "\"\n";
                 };
@@ -482,8 +502,8 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
                     list += list.empty() ? "Patch" : ";Patch";
                     sections += section("Patch", found_there.code);
                 }
-                if (const fs::path picture = file_in(folder, "preview.png"); !ec && !picture.empty()) {
-                    fs::copy_file(picture, to / "preview.png", ec);
+                if (const fs::path picture = file_in(folder, "preview.png"); !failed && !picture.empty()) {
+                    fs::copy_file(picture, to / "preview.png", failed);
                 }
                 std::ofstream ini(to / "mod.ini", std::ios::binary);
                 ini << "[MOD INFO]\nName=\"" << name << "\"\nType=\"PseudoPack\"\nVersion=\"BOTH\"\nSubModList=\"" << list << "\"\n" << sections;
@@ -495,9 +515,7 @@ Import import_mods(const fs::path &from, const fs::path &library, Numbering numb
                        : plugin ? "It is a PSP plugin, which is not supported."
                                 : "No mod for this game in there.";
     }
-    if (!result.added.empty()) result.error.clear();
-    fs::remove_all(work, ec);
-    return result;
+    return in.finish();
 }
 
 } // namespace mhf::launcher::mods

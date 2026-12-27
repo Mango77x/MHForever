@@ -1,7 +1,10 @@
 #include "ctr_image.hpp"
+#include "romfs_layer.hpp"
+#include "title_mods.hpp"
 
 #include "check.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -234,6 +237,161 @@ void check_title(mhf::ctr::CtrImage& image) {
     MHF_CHECK(image.romfs_level3() == image.find("/a.txt")->offset - 0x100); // level 3 starts at its header
 }
 
+std::string failure(const auto& run) {
+    try {
+        run();
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    return {};
+}
+
+// Mods (title_mods.hpp): files over a RomFS, another executable and patches to it.
+void check_mods(const std::filesystem::path& path) {
+    namespace fs = std::filesystem;
+    using namespace mhf::ctr;
+    const fs::path root = fs::temp_directory_path() / "mhf_test_title_mods";
+    fs::remove_all(root);
+    const auto write = [&](const fs::path& file, const std::string& bytes) {
+        fs::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << bytes;
+        return file;
+    };
+    write(root / "one/romfs/a.txt", "a longer text");
+    write(root / "one/romfs/sub/c.bin", "one");
+    write(root / "one/romfs/new/deep/d.bin", "");
+    write(root / "two/romfs/sub/c.bin", "two");
+    {
+        CtrImage image{path};
+        RomFsLayer layer(image, {root / "one/romfs", root / "two/romfs"});
+        MHF_CHECK(layer.replaced() == 1 && layer.added() == 2);
+        const auto all = layer.read_bytes(0, static_cast<std::size_t>(layer.size()));
+        Bytes pieces;
+        for (std::uint64_t at = 0; at < layer.size(); at += 7) {
+            const auto part = layer.read_bytes(at, static_cast<std::size_t>(std::min<std::uint64_t>(7, layer.size() - at)));
+            pieces.insert(pieces.end(), part.begin(), part.end());
+        }
+        MHF_CHECK(pieces == all);
+
+        // The same file system in a cartridge, read as any other.
+        Bytes b = build_cartridge();
+        b.resize(kLevel3);
+        b.insert(b.end(), all.begin(), all.end());
+        b.resize((b.size() + 0x3FF) & ~std::size_t{0x1FF});
+        put32(b, 0x124, static_cast<std::uint32_t>((b.size() - kNcch) / 0x200));
+        put32(b, kNcch + 0x1B4, static_cast<std::uint32_t>((b.size() - kRomFs) / 0x200));
+        const fs::path again = root / "again.cci";
+        std::ofstream(again, std::ios::binary).write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+        CtrImage merged{again};
+        const auto text = [&](const char* name) {
+            const auto file = merged.find(name);
+            if (!file) return std::string("?");
+            const auto bytes = merged.read_file(*file, 0, static_cast<std::size_t>(file->size));
+            return std::string(bytes.begin(), bytes.end());
+        };
+        MHF_CHECK(merged.romfs().size() == 4);
+        MHF_CHECK(text("/a.txt") == "a longer text" && text("/sub/b.bin") == "abc" && text("/sub/c.bin") == "two" && text("/new/deep/d.bin").empty());
+
+        RomFsLayer update(image, {root / "one/romfs"}, false); // only what is there
+        MHF_CHECK(update.replaced() == 1 && update.added() == 0);
+    }
+
+    // Patches. An IPS record of three bytes, and one that repeats; past the end; cut short.
+    const auto patched = [&](const std::string& patch, const CtrImage::ExHeader& now) {
+        CtrImage image{path};
+        auto code = image.code();
+        apply_patch(code, Bytes(patch.begin(), patch.end()), image.exheader(), now);
+        return std::string(code.begin(), code.end());
+    };
+    CtrImage image{path};
+    const CtrImage::ExHeader same = image.exheader();
+    const std::string ips = std::string("PATCH\0\0\1\0\3eye", 13) + std::string("\0\0\6\0\0\0\2-", 8) + "EOF";
+    std::string expected = expected_code();
+    expected.replace(1, 3, "eye").replace(6, 2, "--");
+    MHF_CHECK(patched(ips, same) == expected);
+    const std::string wide = std::string("IPS32\0\0\0\1\0\3eye", 14) + "EEOF";
+    MHF_CHECK(patched(wide, same).substr(0, 5) == "HeyeX");
+    MHF_CHECK(!failure([&] { (void)patched(std::string("PATCH\0\1\0\0\3eyeEOF", 16), same); }).empty());
+    MHF_CHECK(!failure([&] { (void)patched(ips.substr(0, ips.size() - 2), same); }).empty());
+    MHF_CHECK(!failure([&] { (void)patched("something else", same); }).empty());
+
+    // BPS: "HEAD" from the game, "new" of its own, that again with an overlap, and three bytes of the game's from further on.
+    const auto number = [](std::uint64_t n) {
+        std::string out;
+        for (;; n = (n >> 7) - 1) {
+            if (n < 0x80) {
+                out.push_back(static_cast<char>(n | 0x80));
+                return out;
+            }
+            out.push_back(static_cast<char>(n & 0x7F));
+        }
+    };
+    const auto crc = [](const std::string& s) {
+        std::uint32_t c = 0xFFFFFFFFu;
+        for (const unsigned char ch : s) {
+            c ^= ch;
+            for (int k = 0; k < 8; ++k) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        }
+        c = ~c;
+        std::string out;
+        for (int i = 0; i < 4; ++i) out.push_back(static_cast<char>(c >> (8 * i)));
+        return out;
+    };
+    const std::string source = expected_code(), target = "HEADnewnewneYZX";
+    std::string bps = "BPS1" + number(source.size()) + number(target.size()) + number(0);
+    bps += number((4 - 1) << 2 | 0) + number((3 - 1) << 2 | 1) + "new" + number((5 - 1) << 2 | 3) + number(4 << 1);
+    bps += number((3 - 1) << 2 | 2) + number(5 << 1);
+    bps += crc(source) + crc(target);
+    bps += crc(bps);
+    MHF_CHECK(patched(bps, same) == target);
+    std::string damaged = bps;
+    damaged[9] ^= 1;
+    MHF_CHECK(!failure([&] { (void)patched(damaged, same); }).empty());
+
+    // What a mod's folder has, and whether a copy can use it.
+    const auto exheader = [&](std::uint64_t title, std::uint16_t version) {
+        const Bytes b = build_cartridge();
+        Bytes h(b.begin() + kNcch + 0x200, b.begin() + kNcch + 0xA00);
+        put16(h, 0x0E, version);
+        put64(h, 0x200, title);
+        return std::string(h.begin(), h.end());
+    };
+    write(root / "code/ExeFS/code.bin", "another executable");
+    write(root / "code/exheader.bin", exheader(kProgramId, 0));
+    const TitleMod mod = find_title_mod(root / "code");
+    MHF_CHECK(!mod.code.empty() && !mod.exheader.empty() && mod.patch.empty() && mod.romfs.empty());
+    MHF_CHECK(title_mod_problem(image, mod).empty() && exheader_title(mod.exheader) == kProgramId);
+    write(root / "code/exheader.bin", exheader(kProgramId + 0x100, 0));
+    MHF_CHECK(title_mod_problem(image, mod).find("region") != std::string::npos);
+    write(root / "code/exheader.bin", exheader(kProgramId, 1));
+    MHF_CHECK(title_mod_problem(image, mod).find("update") != std::string::npos);
+    fs::remove(root / "code/exheader.bin");
+    MHF_CHECK(!title_mod_problem(image, find_title_mod(root / "code")).empty()); // another size, and no header that says so
+    write(root / "patch/code.ips", ips);
+    MHF_CHECK(title_mod_problem(image, find_title_mod(root / "patch")).empty());
+
+    // The runtime's list, with a patch over a mod's executable whose data starts a page further on.
+    std::string longer(0x4000, '.');
+    std::string header = exheader(kProgramId, 0);
+    header[0x14] = 2; // text: two pages
+    write(root / "long/code.bin", longer);
+    write(root / "long/exheader.bin", header);
+    write(root / "long/code.ips", std::string("PATCH\0\0\2\0\1T\0\x10\1\0\1REOF", 20));
+    const auto line = [](const char* part, const fs::path& file) {
+        const std::u8string s = file.u8string();
+        return part + std::string(s.begin(), s.end()) + "\n";
+    };
+    const fs::path list = write(root / "list.txt", line("romfs=", root / "one/romfs") + line("romfs=", root / "two/romfs") + line("code=", root / "long/code.bin") +
+                                                       line("exheader=", root / "long/exheader.bin") + line("patch=", root / "long/code.ips"));
+    const TitleMods mods = read_title_mods(list);
+    MHF_CHECK(mods.romfs.size() == 2 && mods.patches.size() == 1);
+    CtrImage changed{path};
+    apply_title_code(changed, mods);
+    const auto code = changed.code();
+    MHF_CHECK(changed.exheader().text.pages == 2 && code.size() == longer.size() && code[2] == 'T' && code[0x2001] == 'R' && code[0x1001] == '.');
+    fs::remove_all(root);
+}
+
 } // namespace
 
 int main() {
@@ -305,6 +463,11 @@ int main() {
     MHF_CHECK(opening_fails("mhf_test_ctr_not.bin", Bytes(0x400, 'x')));
     Bytes truncated(cartridge.begin(), cartridge.begin() + static_cast<std::ptrdiff_t>(kRomFs));
     MHF_CHECK(opening_fails("mhf_test_ctr_truncated.cci", truncated));
+
+    const auto original = std::filesystem::temp_directory_path() / "mhf_test_ctr_mods.cci";
+    std::ofstream(original, std::ios::binary).write(reinterpret_cast<const char*>(cartridge.data()), static_cast<std::streamsize>(cartridge.size()));
+    check_mods(original);
+    std::filesystem::remove(original);
 
     return mhf::test::finish("ctr_image");
 }
