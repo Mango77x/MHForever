@@ -461,11 +461,14 @@ interpolation, HD texture packs, projected shadows). What it does so far:
   time of the display lists (`[perf]`), the swap does not. `MHF_PACING_CAPTURE=<seconds>` starts the same measurement, over and over,
   that long after the start, with either renderer, and logs the result (`[frontend] frame pacing: ...`).
   `psp_frame_pacing_vk` checks what is counted.
-- The in-between pictures of the OpenGL renderer are drawn by a thread of their own (`window_main` in `gl_backend.cpp`), which
-  owns the window; the drawing thread hands it each flip and goes on with the next. Android, processors with fewer than four
-  threads, projected shadows and flips that read a target drawn over keep them on the drawing thread. On NVIDIA under Windows
-  the window is fed through DXGI (`dx_window.cpp`) instead of `SwapBuffers`. To compare: `MHF_WINDOW_THREAD=0` turns the thread
-  off, `MHF_DXGI=0` DXGI, and `MHF_CORES=system` leaves the choice of processor cores to Windows (`core/host/cores.cpp`).
+- The in-between pictures of the OpenGL renderer are drawn by a thread of their own (`window_main` in `gl_backend.cpp`),
+  which owns the window; the drawing thread hands it each flip and goes on with the next. Only with NVIDIA's driver, where
+  it was measured; with AMD's a player had 120 pictures a second instead of 180 until it was off, and a GPU at its limit
+  does not lower the number of pictures with it, but leaves some out unevenly. Processors with fewer than four threads,
+  projected shadows and flips that read a target drawn over keep them on the drawing thread too. Under Windows the window is
+  then fed through DXGI (`dx_window.cpp`) instead of `SwapBuffers`. To compare: `MHF_WINDOW_THREAD=0` turns the thread off
+  and `=1` on with any driver, `MHF_DXGI=0` turns DXGI off, and `MHF_CORES=system` leaves the choice of processor cores to
+  Windows (`core/host/cores.cpp`).
 - *SMAA and the menu's blur* (2026-12-25): as with OpenGL. SMAA 1x (the same `third_party/smaa/SMAA.hlsl` and preset,
   compiled for Vulkan by `vk_shaders/smaa_*` through `vk_shaders/smaa.glsl`) runs once a flip on the 3D drawn into a
   screen-sized target, when the 2D over it begins, or when the picture is shown if no 2D follows. The visible 480x272 at
