@@ -22,3 +22,12 @@ FetchContent_Declare(SDL3
     URL_HASH SHA256=${_sdl3_sha256}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(SDL3)
+
+# SDL's assertions keep the name of their source file: without the folder it was built in, which says nothing to a player
+# and names the user of the PC that built it.
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    file(TO_NATIVE_PATH "${SDL3_SOURCE_DIR}/" _sdl3_folder)
+    target_compile_options(SDL3-static PRIVATE "/d1trimfile:${_sdl3_folder}")
+elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(SDL3-static PRIVATE "-ffile-prefix-map=${SDL3_SOURCE_DIR}/=")
+endif()
