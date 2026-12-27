@@ -2,6 +2,7 @@
 
 #include "archive.hpp"
 #include "code_mod.hpp"
+#include "modded_disc.hpp"
 #include "mods_import.hpp"
 #include "utf8_path.hpp"
 
@@ -321,6 +322,7 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
         read_title_parts(mod);
         return mod;
     }
+    if (numbering == Numbering::disc) mod.disc_files = ps2::files_for_disc(folder / "disc");
 
     // A file of the mod's for this release: HD Ver. may have its own.
     const auto files_of = [&](const std::string &section) {
@@ -385,12 +387,25 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
                 else mod.code.push_back(file);
                 continue;
             }
+            if (numbering == Numbering::disc) {
+                const std::string on_disc = i < targets.size() ? ps2::disc_file_name(targets[i]) : std::string();
+                if (file.empty()) mod.problem = "One of its files is missing: " + names[i];
+                else if (on_disc.empty()) mod.problem = "It does not say which file it replaces: " + names[i];
+                else mod.disc_files[on_disc] = file;
+                continue;
+            }
             const auto target = i < targets.size() ? file_number(targets[i], numbering) : std::nullopt;
             if (file.empty()) mod.problem = "One of its files is missing: " + names[i];
             else if (!target) mod.problem = "It changes files this release of the game does not have.";
             else if (part == "Patch") mod.code_of_file.emplace_back(*target, file);
             else mod.files[*target] = file;
         }
+    }
+    if (numbering == Numbering::disc) {
+        for (const auto &[name, file] : mod.disc_files) mod.replaced.push_back(name);
+        mod.kind = "Files";
+        if (mod.disc_files.empty() && mod.problem.empty()) mod.problem = "Nothing in it can be used.";
+        return mod;
     }
     const bool changes_code = !mod.code.empty() || !mod.code_of_file.empty();
     if (mod.files.empty() && !changes_code && mod.problem.empty()) {

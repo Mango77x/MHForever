@@ -16,6 +16,7 @@
 #include "achievements/account.hpp"
 #include "data_bin.hpp"
 #include "iso9660.hpp"
+#include "modded_disc.hpp"
 #include "param_sfo.hpp"
 #include "platform.hpp"
 #include "texture_pack.hpp"
@@ -29,8 +30,10 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -873,7 +876,38 @@ bool same_code(const mhf::mhfu::DataBin &archive, std::uint32_t id, const fs::pa
 } // namespace
 
 namespace {
-mods::Numbering numbering_of(const CatalogEntry &entry) { return is_3ds(entry) ? mods::Numbering::title : mods::numbering_of(entry.game, entry.disc_id); }
+mods::Numbering numbering_of(const CatalogEntry &entry) {
+    return is_3ds(entry) ? mods::Numbering::title : is_ps2(entry) ? mods::Numbering::disc : mods::numbering_of(entry.game, entry.disc_id);
+}
+
+// Whether a PS2 copy's disc has a file (platforms/ps2/tools/modded_disc.hpp). Nothing is there when it cannot be read.
+std::function<bool(const std::string &)> files_on_disc(const fs::path &image) {
+    std::shared_ptr<mhf::psp::IsoImage> disc;
+    try {
+        disc = std::make_shared<mhf::psp::IsoImage>(image);
+    } catch (const std::exception &) {
+        return {};
+    }
+    return [disc](const std::string &path) {
+        const auto find = [&](const std::string &name) -> std::optional<ps2::ModdedDisc::Entry> {
+            const auto entry = disc->find("/" + name);
+            if (!entry || entry->is_directory) return std::nullopt;
+            return ps2::ModdedDisc::Entry{entry->lba, entry->size};
+        };
+        // Archives are read through the whole image, whose sectors the entries give.
+        const auto read = [&](std::uint64_t offset, void *out, std::size_t size) {
+            try {
+                const std::uint64_t sector = offset / mhf::psp::IsoImage::kSectorSize, skip = offset % mhf::psp::IsoImage::kSectorSize;
+                const auto bytes = disc->read_file({"", static_cast<std::uint32_t>(sector), static_cast<std::uint32_t>(skip + size), false}, skip, size);
+                std::copy(bytes.begin(), bytes.end(), static_cast<std::uint8_t *>(out));
+                return bytes.size() == size;
+            } catch (const std::exception &) {
+                return false;
+            }
+        };
+        return ps2::disc_has(read, find, path);
+    };
+}
 } // namespace
 
 const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
@@ -890,16 +924,18 @@ const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
     shelf.warnings.resize(shelf.mods.size());
     if (shelf.numbering == mods::Numbering::title) {
         check_title_mods(entry, shelf);
+    } else if (shelf.numbering == mods::Numbering::disc) {
+        const auto on_disc = shelf.mods.empty() ? nullptr : files_on_disc(copy_image(entry.disc_id));
+        for (mods::Mod &mod : shelf.mods) {
+            if (on_disc && !std::all_of(mod.disc_files.begin(), mod.disc_files.end(), [&](const auto &f) { return on_disc(f.first); })) {
+                mod.problem = "It changes files this copy of the game does not have.";
+            }
+        }
     } else if (!shelf.mods.empty()) {
         // What the game keeps in those files: its code cannot be replaced, and equipment larger than any of its kind
         // does not fit in the memory the game sets aside for it.
         try {
-            const Json *game = nullptr;
-            for (const Json &g : data_["games"].as_array()) {
-                if (g["discId"].as_string() == entry.disc_id) game = &g;
-            }
-            const fs::path iso = game != nullptr ? platform::from_utf8((*game)["isoPath"].as_string()) : fs::path();
-            mhf::psp::IsoImage disc(iso);
+            mhf::psp::IsoImage disc(copy_image(entry.disc_id));
             const auto data = disc.find("/PSP_GAME/USRDIR/DATA.BIN");
             std::ifstream in(find_executable(entry), std::ios::binary);
             const std::vector<std::uint8_t> executable((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -939,6 +975,13 @@ const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
     return mod_shelves_[entry.disc_id] = std::move(shelf);
 }
 
+fs::path Launcher::copy_image(std::string_view disc_id) const {
+    for (const Json &g : data_["games"].as_array()) {
+        if (g["discId"].as_string() == disc_id) return platform::from_utf8(g["isoPath"].as_string());
+    }
+    return {};
+}
+
 // Code is written for one version of a game: the one this copy runs, with its update when it has it.
 void Launcher::check_title_mods(const CatalogEntry &entry, ModShelf &shelf) {
     const auto has_code = [](const mods::Mod &m) { return !m.title.code.empty() || !m.title.patch.empty(); };
@@ -970,7 +1013,7 @@ std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry)
         use.choice = saved["choice"].as_string();
         use.on = saved["on"].as_bool() && use.mod->problem.empty();
         if (use.on) use.files = mods::replaced_files(*use.mod, shelf.numbering, use.choice);
-        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty());
+        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty() || !use.mod->disc_files.empty());
         out.push_back(std::move(use));
     };
     for (const Json &saved : std::as_const(data_)["gameSettings"][entry.disc_id]["mods"].as_array()) {
@@ -1060,6 +1103,16 @@ fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
         std::ofstream(list, std::ios::binary | std::ios::trunc) << executable << lines;
         return list;
     }
+    if (numbering == mods::Numbering::disc) {
+        std::map<std::string, fs::path> files;
+        for (const ModUse &use : mods_in_order(entry)) {
+            if (use.on) files.insert(use.mod->disc_files.begin(), use.mod->disc_files.end()); // the first one stays
+        }
+        if (files.empty()) return {};
+        std::ofstream out(list, std::ios::binary | std::ios::trunc);
+        for (const auto &[name, file] : files) out << "file " << name << '=' << platform::to_utf8(file) << '\n';
+        return list;
+    }
     std::map<std::uint32_t, fs::path> files;
     std::vector<const mods::Mod *> code;
     for (const ModUse &use : mods_in_order(entry)) {
@@ -1086,8 +1139,20 @@ Launcher::ModImport Launcher::import_mods(const std::string &disc_id, const fs::
         result.error = "Add your copy of the game first.";
         return result;
     }
-    mods::Import imported = is_3ds(*entry) ? mods::import_title_mods(from, mods_folder(disc_id), std::strtoull(entry->program_id, nullptr, 16))
-                                           : mods::import_mods(from, mods_folder(disc_id), numbering_of(*entry), disc_id);
+    mods::Import imported;
+    if (is_3ds(*entry)) {
+        imported = mods::import_title_mods(from, mods_folder(disc_id), std::strtoull(entry->program_id, nullptr, 16));
+    } else if (is_ps2(*entry)) {
+        fs::path image;
+        {
+            std::lock_guard lock(mutex_);
+            image = copy_image(disc_id);
+        }
+        if (const auto on_disc = files_on_disc(image)) imported = mods::import_disc_mods(from, mods_folder(disc_id), entry->game, on_disc);
+        else imported.error = "Your copy of the game cannot be read now.";
+    } else {
+        imported = mods::import_mods(from, mods_folder(disc_id), numbering_of(*entry), disc_id);
+    }
     result.added = std::move(imported.added);
     result.error = std::move(imported.error);
     std::lock_guard lock(mutex_);
@@ -3447,7 +3512,12 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     if (is_ps2(*entry)) {
         plan_ps2_launch(plan, *entry, iso, s);
-        add_ra_sign_in(plan, *entry);
+        if (const fs::path mods = write_mod_list(*entry); !mods.empty()) {
+            plan.args.push_back("--mods");
+            plan.args.push_back(platform::to_utf8(mods));
+        } else {
+            add_ra_sign_in(plan, *entry); // paused while a mod is on, as below
+        }
         return plan;
     }
     launched_disc_ = entry->disc_id;

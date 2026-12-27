@@ -1,9 +1,9 @@
 # Mods
 
-Players can add mods to the PSP games (Freedom, Freedom 2, Freedom Unite and Portable 3rd, in every edition) and to the 3DS
-games (4 Ultimate and 4G). Game settings → **Mods** takes them, for each copy of a game. The game's image is never changed.
+Players can add mods to the PSP games (Freedom, Freedom 2, Freedom Unite and Portable 3rd, in every edition), to the 3DS
+games (4 Ultimate and 4G) and to the PS2 one (Dos). Game settings → **Mods** takes them, for each copy of a game. The game's image is never changed.
 
-Sections 1 to 4 are the PSP games'; section 9 is the 3DS games'. The rest is the same for both.
+Sections 1 to 4 are the PSP games'; section 9 is the 3DS games' and section 10 the PS2 ones'. The rest is the same for both.
 
 ## 1. What works
 
@@ -100,7 +100,7 @@ not start achievements. Home says that they are paused. They come back when ever
 ## 8. Tests
 
 `psp_modded_archive` (the archive with replaced files), `psp_code_mods` (changes to code), `ctr_image` (the 3DS games' files,
-executables and patches), `ctr_runtime` (the interpreter, over random instructions), `launcher_mods` (reading and importing)
+executables and patches), `ctr_runtime` (the interpreter, over random instructions), `ps2_modded_disc` (a disc with replaced files), `launcher_mods` (reading and importing)
 and the launcher's own test (order, settings, launch and achievements) use made-up files.
 
 ## 9. The 3DS games
@@ -143,3 +143,32 @@ nearly all of it, so the game does not start when more than a quarter of its fun
 
 A large mod runs hundreds of thousands of its instructions for each picture, so `Interpreter::run` keeps what it worked out of
 each one, with the instruction it was, and works it out again when the memory has another one there.
+
+## 10. The PS2 games
+
+### What works
+
+A mod replaces files of the disc. A file goes by its path there and, inside an archive, by its number, the way the tools that
+take these discs apart name them:
+
+```
+My mod/
+  mod.ini                    optional: the mod's name, author and description
+  disc/README.TXT            a file of the disc
+  disc/DATA.BIN/0/123.bin    file 123 of the archive that is file 0 of DATA.BIN (any extension)
+  disc/DATA.BIN/0/6586/12    file 12 of the archive that is file 6586 of that one
+```
+
+Files named only by their number (`123.bin`) are taken as those of the archive with most of the game's files, `DATA.BIN/0` in
+Dos. A file may have any size. Changes to the game's code are not read yet.
+
+### How it reaches the game
+
+`platforms/ps2/tools/modded_disc.hpp`, for the launcher and the runtime. The launcher gives the game program `--mods <list>`,
+a line for each file (`file <path on the disc>=<the mod's file>`), and the runtime answers reads of the disc as if it had been
+made again with them:
+
+- **Archives** (AFS, by CRI) are laid out again in order: the game's library keeps only the files' sizes and adds them up to
+  find each one, so a file of another size moves all that follow.
+- **Files of the disc itself** stay in their place, or go after the disc's end when they no longer fit.
+- The mods' files are opened when the game reads them, not at the start: with an antivirus, opening thousands takes minutes.

@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -17,6 +18,7 @@ namespace
     std::mutex g_currentMutex;
     std::unique_ptr<PS2DiscImage> g_current;
     std::filesystem::path g_currentPath;
+    std::function<void(PS2DiscImage &)> g_onOpen;
 }
 
 std::string PS2DiscImage::key(std::string_view path)
@@ -39,6 +41,11 @@ std::string PS2DiscImage::key(std::string_view path)
 }
 
 bool PS2DiscImage::read(uint64_t offset, void *destination, size_t size)
+{
+    return m_layer ? m_layer->read(offset, destination, size) : readImage(offset, destination, size);
+}
+
+bool PS2DiscImage::readImage(uint64_t offset, void *destination, size_t size)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (offset > m_size || size > m_size - offset)
@@ -98,6 +105,8 @@ bool PS2DiscImage::find(std::string_view path, Entry &entry) const
     if (found == m_entries.end())
         return false;
     entry = found->second;
+    if (m_layer)
+        m_layer->place(found->first, entry);
     return true;
 }
 
@@ -121,8 +130,16 @@ PS2DiscImage *PS2DiscImage::current()
         g_current = std::make_unique<PS2DiscImage>();
         if (!g_current->open(path))
             g_current.reset();
+        else if (g_onOpen)
+            g_onOpen(*g_current);
     }
     return g_current.get();
+}
+
+void PS2DiscImage::onOpen(std::function<void(PS2DiscImage &)> hook)
+{
+    std::lock_guard<std::mutex> lock(g_currentMutex);
+    g_onOpen = std::move(hook);
 }
 
 void PS2DiscImage::close()

@@ -56,9 +56,9 @@ add_custom_command(
     DEPENDS ${_equipment_txt} ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
     COMMENT "Embedding the equipment list"
     VERBATIM)
-add_library(mhf_mods STATIC native/mods.cpp native/mods_title.cpp native/archive.cpp ${_equipment_cpp})
+add_library(mhf_mods STATIC native/mods.cpp native/mods_disc.cpp native/mods_title.cpp native/archive.cpp ${_equipment_cpp})
 target_include_directories(mhf_mods PUBLIC native)
-target_link_libraries(mhf_mods PUBLIC mhf_3ds_tools PRIVATE mhf_psp_tools mhf_stb_image mhf_unrar)
+target_link_libraries(mhf_mods PUBLIC mhf_3ds_tools mhf_ps2_tools PRIVATE mhf_psp_tools mhf_stb_image mhf_unrar)
 mhf_target_warnings(mhf_mods)
 
 # ------------------------------------------------------------------ game catalog (from games/*/game.toml and regions)

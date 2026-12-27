@@ -1,4 +1,16 @@
 # PlayStation 2 platform (docs/22-mhdos.md): PS2Recomp's runtime in a window of ours.
+# What the launcher and the game program share: a disc with mods' files in it (docs/23-mods.md, section 10).
+add_library(mhf_ps2_tools STATIC tools/modded_disc.cpp)
+target_include_directories(mhf_ps2_tools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+mhf_target_warnings(mhf_ps2_tools)
+if(MHF_BUILD_TESTS)
+    add_executable(test_modded_disc tests/test_modded_disc.cpp)
+    target_include_directories(test_modded_disc PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_modded_disc PRIVATE mhf_ps2_tools)
+    mhf_target_warnings(test_modded_disc)
+    add_test(NAME ps2_modded_disc COMMAND test_modded_disc)
+endif()
+
 if(NOT MHF_WITH_SDL)
     return()
 endif()
@@ -7,7 +19,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/ps2recomp ${PROJECT_BINARY_DI
 
 add_library(mhf_ps2 STATIC player.cpp play_menu.cpp screen.cpp)
 target_include_directories(mhf_ps2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(mhf_ps2 PUBLIC mhf_core ps2_runtime PRIVATE mhf_game_menu mhf_achievements)
+target_link_libraries(mhf_ps2 PUBLIC mhf_core ps2_runtime PRIVATE mhf_ps2_tools mhf_game_menu mhf_achievements)
 mhf_target_warnings(mhf_ps2)
 if(MSVC)
     target_compile_options(mhf_ps2 PRIVATE /external:W0 /external:I ${PROJECT_SOURCE_DIR}/third_party/ps2recomp)

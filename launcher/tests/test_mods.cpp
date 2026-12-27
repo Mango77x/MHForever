@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 using namespace mhf::launcher;
 using namespace mhf::launcher::mods;
@@ -313,6 +314,49 @@ int main() {
         MHF_CHECK(import_title_mods(root / "plugin", titles, title).error.find(".3gx") != std::string::npos);
         write(root / "nothing/readme.txt", "x");
         MHF_CHECK(!import_title_mods(root / "nothing", titles, title).error.empty());
+    }
+    { // a PS2 game's
+        const fs::path discs = root / "library_disc";
+        const std::set<std::string> there{"data.bin", "movie.afs", "readme.txt", "data.bin/0/5", "data.bin/0/77", "data.bin/0/9/3"};
+        const auto on_disc = [&](const std::string &path) { return there.contains(path); };
+        const auto add = [&](const fs::path &from) { return import_disc_mods(from, discs, "mhdos", on_disc); };
+        const auto names = [](const Mod &mod) { return mod.replaced; };
+
+        // Laid out as the disc, inside a folder that says nothing.
+        write(root / "ps2/New sword/files/DATA.BIN/0/005.tm2", "five");
+        write(root / "ps2/New sword/files/README.TXT", "new");
+        const Import laid = add(root / "ps2/New sword");
+        MHF_CHECK(laid.error.empty() && laid.added == std::vector<std::string>{"files"});
+        const Mod files = read_mod(discs / "files", Numbering::disc);
+        MHF_CHECK((files.problem.empty() && files.kind == "Files" && names(files) == std::vector<std::string>{"data.bin/0/5", "readme.txt"}));
+        MHF_CHECK(read(files.disc_files.at("data.bin/0/5")) == "five");
+
+        // Files with only their number are the main archive's; an archive of the player's; a picture is no file of the game.
+        write(root / "loose/00000077.bin", "seventy-seven");
+        write(root / "loose/1.png", "picture");
+        MHF_CHECK(add(root / "loose").added == std::vector<std::string>{"loose"});
+        MHF_CHECK((names(read_mod(discs / "loose", Numbering::disc)) == std::vector<std::string>{"data.bin/0/77"}));
+        write(root / "Hud.zip", zip({{"disc/DATA.BIN/0/9/3", "x", "x", crc32("x"), false}}));
+        MHF_CHECK(add(root / "Hud.zip").added == std::vector<std::string>{"Hud"});
+        MHF_CHECK((names(read_mod(discs / "Hud", Numbering::disc)) == std::vector<std::string>{"data.bin/0/9/3"}));
+
+        // With a mod.ini that says where its files go.
+        write(root / "ini/mod.ini", "[MOD INFO]\nName=Named\nAuthor=Someone\nType=File\nFiles=a.bin;b.bin\nTarget=DATA.BIN/0/5;MOVIE.AFS\n");
+        write(root / "ini/a.bin", "a");
+        write(root / "ini/b.bin", "b");
+        MHF_CHECK(add(root / "ini").added == std::vector<std::string>{"ini"});
+        const Mod named = read_mod(discs / "ini", Numbering::disc);
+        MHF_CHECK(named.problem.empty() && named.name == "Named" && named.author == "Someone" && read(named.disc_files.at("movie.afs")) == "b");
+        fs::remove(discs / "ini/b.bin");
+        MHF_CHECK(!read_mod(discs / "ini", Numbering::disc).problem.empty());
+
+        // What cannot be used says why.
+        write(root / "absent/6.bin", "x");
+        MHF_CHECK(add(root / "absent").error.find("does not have") != std::string::npos);
+        write(root / "cheat/A.pnach", "patch=1");
+        MHF_CHECK(add(root / "cheat").error.find(".pnach") != std::string::npos);
+        write(root / "whole/game.iso", "x");
+        MHF_CHECK(add(root / "whole").error.find("whole disc") != std::string::npos);
     }
     fs::remove_all(root);
     return mhf::test::finish("test_mods");

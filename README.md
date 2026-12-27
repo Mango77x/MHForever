@@ -61,7 +61,7 @@ If you enjoy the project and would like to support its continued development, yo
 - **Resolution** up to 10 times the console's, **widescreen** for wide windows and screens, and an optional smoother texture filter.
 - **HD text** by default, or any `.ttf`/`.otf` font of your own.
 - **HD texture packs** made for PPSSPP (such as KHD), one per copy of the game. None is included.
-- **Mods** in every PSP game, 4 Ultimate and 4G: a `.zip`, a `.rar` or a folder that replaces files of the game, and in
+- **Mods** in every game: a `.zip`, a `.rar` or a folder that replaces files of the game, and in
   Portable 3rd, the Japanese Portable 2nd G, 4 Ultimate and 4G mods that change its code. Each has a switch and a place in
   the order. None is included.
 - **Analog, mouse and touch cameras** in every PSP game, optional; the mouse aims bows and bowguns too.

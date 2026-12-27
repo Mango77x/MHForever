@@ -338,6 +338,7 @@ private:
     };
     [[nodiscard]] std::filesystem::path mods_folder(const std::string &disc_id) const;
     const ModShelf &mod_shelf(const CatalogEntry &entry);
+    [[nodiscard]] std::filesystem::path copy_image(std::string_view disc_id) const; // empty: no such copy
     void check_title_mods(const CatalogEntry &entry, ModShelf &shelf); // a 3DS game's
     // The mods in the player's order, with the settings of each: what is on, and what it replaces.
     struct ModUse {

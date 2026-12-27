@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -27,6 +28,7 @@ enum class Numbering {
     unite_west,     // decimal, moved on: Freedom Unite in Europe and North America
     plain,          // decimal, as the mod says: Freedom and Freedom 2
     title,          // by their paths: any 3DS game
+    disc,           // by their paths on the disc and their numbers in its archives: any PS2 game
 };
 // A PSP game's.
 [[nodiscard]] Numbering numbering_of(std::string_view game, std::string_view disc_id);
@@ -61,6 +63,8 @@ struct Mod {
     // A 3DS game's: its parts, and what only one mod can have, to tell when two do: files of the RomFS by their path, and
     // "*code", the executable.
     ctr::TitleMod title;
+    // A PS2 game's: files of the disc by their path (platforms/ps2/tools/modded_disc.hpp), which `replaced` has too.
+    std::map<std::string, std::filesystem::path> disc_files;
     std::vector<std::string> replaced;
 };
 
@@ -84,6 +88,13 @@ struct Import {
 
 // The same for a 3DS game, by its title id.
 [[nodiscard]] Import import_title_mods(const std::filesystem::path &from, const std::filesystem::path &library, std::uint64_t title);
+
+// The same for a PS2 game. `on_disc` says whether the copy has a file, by the path disc_file_name() gives.
+[[nodiscard]] Import import_disc_mods(const std::filesystem::path &from, const std::filesystem::path &library, std::string_view game,
+                                      const std::function<bool(const std::string &)> &on_disc);
+
+// Where a PS2 game keeps most of its files: a mod's file with only a number is one of that archive.
+[[nodiscard]] std::string main_archive(std::string_view game);
 
 // Fills in what read_mod() says of a 3DS game's mod from its folder.
 void read_title_parts(Mod &mod);

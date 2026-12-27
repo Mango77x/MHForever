@@ -106,6 +106,7 @@ private:
         std::FILE *stream = nullptr;
         uint64_t size = 0u;
         uint64_t base = 0u; // where it starts in the stream: a file inside the disc image
+        bool layered = false; // read through PS2DiscImage's layer
     };
     mutable std::mutex m_hostFileMutex;
     std::unordered_map<uint64_t, HostFile> m_hostFiles;
