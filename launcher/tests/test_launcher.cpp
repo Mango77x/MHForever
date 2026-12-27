@@ -1873,6 +1873,16 @@ int main(int argc, char **argv) {
             CHECK(!a["simple"].as_array().empty()); // each one says how the game does it
         }
         CHECK(value(changed, "--analog-camera-turn-speed") == "150" && !has(changed, "--analog-camera-tilt-speed"));
+        // The Japanese copy runs in the same program and uses the same memory card.
+        {
+            const fs::path japan = base / "japan";
+            fs::create_directories(japan);
+            std::ofstream(japan / "launcher.json") << "{\"games\":[{\"discId\":\"SLPM-66280\",\"isoPath\":\"" << (base / "dos.iso").generic_string() << "\"}]}";
+            Launcher launcher(base, japan, data / "saves");
+            const auto plan = launcher.plan_launch("mhdos");
+            CHECK(plan.error.empty() && plan.program.filename().string().starts_with("mhdos-en"));
+            CHECK(fs::path(value(plan, "--saves")) == data / "saves" / "SLPM-66280");
+        }
         // A copy an older launcher marked "unverified" is looked at again, once, and again when its file changes.
         {
             const fs::path old = base / "old";

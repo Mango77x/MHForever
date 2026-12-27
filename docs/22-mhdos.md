@@ -1,7 +1,7 @@
 # Dos module (`games/mhdos`) and the PlayStation 2 platform
 
 Monster Hunter 2, known as Dos (PlayStation 2, 2006; released in Japan only), as a game module on a platform of its own
-(`platforms/ps2`). Status: playable with the English patch, offline, on Windows, Linux and Android.
+(`platforms/ps2`). Status: playable, offline, in Japanese and with the English patch, on Windows, Linux and Android.
 
 ## 1. The game
 
@@ -11,11 +11,16 @@ Monster Hunter 2, known as Dos (PlayStation 2, 2006; released in Japan only), as
 | Copy's id in the launcher | `SLPM-66280` | `SLPM-66280-EN` |
 | Program on the disc | `SLPM_662.80`, 822,368 bytes, entry `0x00100008` | the same file |
 | `DATA.BIN` | text, pictures and the code overlays | other data in the same places |
-| Program | to be made | `mhdos-en` |
+| Program | `mhdos-en` | the same |
 
 The launcher tells a PS2 disc by the `BOOT2` line of its `SYSTEM.CNF`, and the translated copy as it does Portable 3rd's
 (`20-mhp3-module.md` section 2): the first bytes the translation changes in `DATA.BIN` are not the release's. MHForever
 never patches anything; players patch their own image. Both copies use one memory card.
+
+One program serves both. Their code differs in 32 instructions of 8 functions (how wide a letter is, which characters
+take two bytes, where a table of names is, one call the translation sends through its own code), and each of those
+places looks in the console's memory at which copy is loaded: the instruction at `0x2E84FC` is a branch in the Japanese
+one and nothing in the other.
 
 ## 2. The platform
 
@@ -114,6 +119,14 @@ right, two sides work together:
 The quest HUD's parts and the village's clock stay at their own edge: the game's code writes a mark before and after each
 one into the console's list of drawing packets (`LABEL` with an empty mask, which does nothing on the console). Their text is
 only queued there and drawn at the end of the frame, so its position is moved when it is queued.
+
+### Bounces
+
+Whether a weapon bounces, and how long a hit holds, is decided by comparing the hit's strength with 0.25, 0.45 and 1, and
+some hits land exactly there. The last bit then decides, and the console's is its own: it divides to the nearest value
+(the rest of our arithmetic cuts off, as its FPU mostly does), and 1 times 0.2 or 0.8 gives the value just below. The
+function at `0x3C49E0` follows the console in this. The cases are those Break Arts found and published for emulators
+(break-arts.com/projects/mh2dos_floats); the code is ours.
 
 ### Online play
 

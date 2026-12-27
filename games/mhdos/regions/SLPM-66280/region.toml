@@ -1,9 +1,10 @@
 # Japan, the only release. Identification data only (hashes identify a dump; they contain no game content).
 disc_id = "SLPM-66280"
+program_id = "mhdos-en" # one program for this copy and the translated one: 32 of their instructions differ
 disc_version = "1.04"
 market = "JP"
 languages = ["ja"]
-status = "planned" # its code overlays need a program of their own
+status = "in-development"
 
 [[accepted_dumps]]
 kind = "iso"

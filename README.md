@@ -38,7 +38,7 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | **Monster Hunter Freedom 2** | Europe (`ULES00851`, v1.01), North America (`ULUS10266`, v1.01) | **Playable** |
 | **Monster Hunter Portable 3rd** | Japan and Asia (`ULJM05800`, v1.02), also with the English fan patch | **Playable** |
 | Monster Hunter Portable 3rd HD Ver. | Japan (`NPJB40001`, v1.00), a PSP image (`.iso`), also with the English fan patch | **Playable** |
-| **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04) with the English fan patch (the original Japanese copy comes later) | **Playable**, offline |
+| **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04), also with the English fan patch | **Playable**, offline |
 | **Monster Hunter 4 Ultimate** (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Other Monster Hunter games | | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
