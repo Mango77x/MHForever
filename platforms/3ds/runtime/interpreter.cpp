@@ -182,6 +182,7 @@ Interpreter::Result Interpreter::arm(Context& c, std::uint32_t op, std::uint32_t
                 const std::uint32_t size_bits = op >> 21 & 3; // 0 word, 1 doubleword, 2 byte, 3 halfword
                 const std::uint32_t address = reg(rn);
                 const bool load = (op & (1u << 20)) != 0;
+                if (const std::uint32_t first = load ? rd : rm; size_bits == 1 && (first & 1 || first == 14)) return undefined(); // as LDRD
                 if (load) {
                     switch (size_bits) {
                     case 0: r[rd] = memory_.read32(address); break;
@@ -288,6 +289,7 @@ Interpreter::Result Interpreter::arm(Context& c, std::uint32_t op, std::uint32_t
                 const bool writeback = (op >> 21 & 1) != 0;
                 const bool load = (op >> 20 & 1) != 0;
                 const std::uint32_t sh = op >> 5 & 3;
+                if (!load && sh >= 2 && (rd & 1 || rd == 14)) return undefined(); // a pair is an even register and the next
                 const std::uint32_t offset = imm ? ((op >> 4 & 0xF0) | (op & 0xF)) : reg(rm);
                 const std::uint32_t base = reg(rn);
                 const std::uint32_t target = up ? base + offset : base - offset;
