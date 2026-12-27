@@ -4,6 +4,7 @@
 #include "code_library.hpp"
 #include "ctr_image.hpp"
 #include "guest_memory.hpp"
+#include "interpreter.hpp"
 #include "process.hpp"
 #include "screen_layout.hpp"
 #include "work_thread.hpp"
@@ -16,6 +17,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -318,9 +321,106 @@ void test_work_thread() {
     MHF_CHECK(seen.size() == 200003 && seen.back() == 1);
 }
 
+// The interpreter's two ways of running the same instructions, over random ones: step(), which works each out, and run(),
+// which keeps what it worked out. The registers, the flags and the memory must be the same after every one.
+void check_interpreter() {
+    using mhf::ctr::Interpreter;
+    using mhf::ctr::recomp::Context;
+    constexpr std::uint32_t kCode = 0x00100000, kWork = 0x00200000, kSize = 0x4000;
+    struct Machine {
+        mhf::ctr::GuestMemory memory;
+        Interpreter interpreter{memory};
+        std::uint32_t vfp[32] = {};
+        std::uint32_t fpscr = 0;
+        Context c{};
+        Machine() {
+            memory.map(kCode, 0x1000, true, "code");
+            memory.map(kWork, kSize, true, "work");
+            c.vfp = vfp;
+            c.fpscr = &fpscr;
+        }
+    };
+    const auto first = std::make_unique<Machine>(), second = std::make_unique<Machine>(); // large for the stack
+    Machine& one = *first;
+    Machine& many = *second;
+    mhf::ctr::CodeLibrary none{{5, 0, 0, nullptr, 0, nullptr, nullptr}};
+    std::mt19937 random(20261227);
+    const auto below = [&](std::uint32_t n) { return static_cast<std::uint32_t>(random() % n); };
+    for (std::uint32_t a = 0; a < kSize; a += 4) {
+        const std::uint32_t v = random();
+        one.memory.write32(kWork + a, v);
+        many.memory.write32(kWork + a, v);
+    }
+    int different = 0, ran_well = 0;
+    for (int i = 0; i < 300000; ++i) {
+        // Any instruction with a condition, most of them always run; the kinds a compiler writes, more often.
+        std::uint32_t op = random() & 0x0FFFFFFF;
+        const std::uint32_t kind = below(10);
+        if (kind < 3) op = (op & 0x01FFFFFF) | 0x02000000;                          // data processing, an immediate
+        else if (kind < 5) op = (op & 0x01FFFF6F);                                  // registers, some shifted
+        else if (kind < 7) op = (op & 0x01FFF07F) | 0x04000000 | below(2) << 24;    // LDR, STR
+        else if (kind == 7) op = (op & 0x01FFFF0F) | 0x00000090 | below(4) << 5;    // halfwords and multiplies
+        else if (kind == 8) op = (op & 0x00FFFFFF) | (0x0A + below(2)) << 24;       // branches
+        if ((op & 0x0F000000) == 0x0F000000) continue;                              // an svc
+        op |= (below(4) == 0 ? below(15) : 14u) << 28;
+        const std::uint32_t at = kCode + below(64) * 4; // the same few places, with other code each time
+        Context start{};
+        for (int r = 0; r < 15; ++r) start.r[r] = below(3) == 0 ? static_cast<std::uint32_t>(random()) : below(3) == 0 ? below(64) : kWork + 0x1000 + below(0x2000);
+        start.r[15] = at;
+        start.n = below(2) != 0, start.z = below(2) != 0, start.c = below(2) != 0, start.v = below(2) != 0;
+        for (Machine* m : {&one, &many}) {
+            start.vfp = m->vfp, start.fpscr = &m->fpscr;
+            m->c = start;
+            m->memory.write32(at, op);
+        }
+        const auto run = [&](Machine& m, bool all) {
+            try {
+                std::uint32_t ran = 0;
+                const auto result = all ? m.interpreter.run(m.c, none, 1, ran) : m.interpreter.step(m.c);
+                if (result == Interpreter::Result::Undefined) m.c.r[15] = at; // run() leaves it there by itself
+                return static_cast<int>(result);
+            } catch (const mhf::ctr::GuestFault&) {
+                m.c.r[15] = at;
+                return -1;
+            }
+        };
+        const int a = run(one, false), b = run(many, true);
+        ran_well += a == 0 ? 1 : 0;
+        const bool same = a == b && std::memcmp(one.c.r, many.c.r, sizeof one.c.r) == 0 && std::memcmp(&one.c.n, &many.c.n, 7) == 0 &&
+                          std::memcmp(one.vfp, many.vfp, sizeof one.vfp) == 0;
+        if (!same && ++different < 5) std::fprintf(stderr, "instruction %08X does not do the same (%d, %d)\n", op, a, b);
+    }
+    MHF_CHECK(different == 0 && ran_well > 100000);
+    bool memory = true;
+    for (std::uint32_t a = 0; a < kSize; a += 4) memory = memory && one.memory.read32(kWork + a) == many.memory.read32(kWork + a);
+    MHF_CHECK(memory);
+
+    // Several at once: a loop that ends where recompiled code starts, and one that is written over while it runs.
+    const auto put = [&](std::uint32_t at, std::initializer_list<std::uint32_t> code) {
+        for (const std::uint32_t op : code) many.memory.write32(at, op), at += 4;
+    };
+    const auto begin = [&](std::uint32_t at) {
+        many.c = Context{};
+        many.c.vfp = many.vfp, many.c.fpscr = &many.fpscr, many.c.r[15] = at;
+    };
+    const mhf::ctr::recomp::Entry entry[] = {{kCode + 0x100, [](Context*) {}}};
+    mhf::ctr::CodeLibrary code{{5, 0, 1, entry, 0, nullptr, nullptr}};
+    put(kCode, {0xE3A00005, 0xE2811002, 0xE2500001, 0x1AFFFFFC, 0xEA00003A}); // mov r0,#5; add r1,r1,#2; subs r0,r0,#1; bne; b
+    begin(kCode);
+    std::uint32_t ran = 0;
+    MHF_CHECK(many.interpreter.run(many.c, code, 1000, ran) == Interpreter::Result::Ok);
+    MHF_CHECK(ran == 17 && many.c.r[1] == 10 && many.c.r[15] == kCode + 0x100);
+    begin(kCode);
+    MHF_CHECK(many.interpreter.run(many.c, code, 7, ran) == Interpreter::Result::Ok && ran == 7);
+    many.memory.write32(kCode + 4, 0xE2811004); // add r1,r1,#4 from here on
+    MHF_CHECK(many.interpreter.run(many.c, code, 1000, ran) == Interpreter::Result::Ok && ran == 10);
+    MHF_CHECK(many.c.r[1] == 2 * 2 + 4 * 3 && many.c.r[15] == kCode + 0x100);
+}
+
 } // namespace
 
 int main() {
+    check_interpreter();
     test_memory();
     test_layouts();
     test_whole_layouts();
@@ -378,6 +478,14 @@ int main() {
         process.memory().write8(kText + 3, 0);
         MHF_CHECK(code.check(process.memory()) == 1 && stale[0] == 1 && starts[0] == kNoStart);
         MHF_CHECK(code.lookup(kText) == nullptr);
+
+        // Nor does the generator's own code for a routine there, whose entry names no function.
+        const std::uint32_t none[] = {kNoOrigin, 0, 0};
+        const Origins own{1, 1, pieces, functions, runs, none, stale, starts};
+        mhf::ctr::CodeLibrary routine{{5, 5, 3, entries, 0, nullptr, &own}};
+        MHF_CHECK(routine.check(process.memory()) == 1 && routine.lookup(kText) == nullptr && !routine.may_start(kText));
+        process.memory().write8(kText + 3, 0x44);
+        MHF_CHECK(routine.check(process.memory()) == 0 && routine.lookup(kText) == boot_commit && routine.may_start(kText));
     }
     {
         // An instruction left to the interpreter, and a write to text, each stop the run and say why.

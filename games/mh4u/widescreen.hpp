@@ -37,9 +37,13 @@ public:
         camera_system_ = at.camera;
         pica.set_vertex_patch(&narrower_layouts);
         factor_ = kNative / aspect;
-        originals_[0] = code.replace(at.cameras[0], &projection<0>);
-        originals_[1] = code.replace(at.cameras[1], &projection<1>);
-        originals_[2] = code.replace(at.cameras[2], &projection<2>);
+        // One a mod changed has no recompiled code to run first, and stays as the mod left it.
+        const auto widen = [&](int i, ctr::recomp::Code wider) {
+            if (code.lookup(at.cameras[i]) != nullptr) originals_[i] = code.replace(at.cameras[i], wider);
+        };
+        widen(0, &projection<0>);
+        widen(1, &projection<1>);
+        widen(2, &projection<2>);
     }
 
 private:

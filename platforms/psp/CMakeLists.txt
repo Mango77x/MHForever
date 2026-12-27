@@ -33,7 +33,7 @@ target_include_directories(mhf_psp_interpolation PUBLIC ${CMAKE_CURRENT_SOURCE_D
 mhf_target_warnings(mhf_psp_interpolation)
 
 # Texture packs in PPSSPP's format (frontend/texture_pack.*: the ini, keys and lookups; frontend/texture_images.*: the
-# images and their loader). The launcher reviews packs with the first; neither needs SDL.
+# images and their loader; core/host/texture_use.*: which images each area needs). The launcher reviews packs with the first; neither needs SDL.
 add_library(mhf_texture_pack STATIC frontend/texture_pack.cpp)
 target_include_directories(mhf_texture_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
 target_link_libraries(mhf_texture_pack PRIVATE mhf_xxhash)
@@ -204,6 +204,11 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_texture_pack PRIVATE mhf_texture_pack mhf_texture_images mhf_xxhash)
     mhf_target_warnings(test_texture_pack)
     add_test(NAME psp_texture_pack COMMAND test_texture_pack)
+    add_executable(test_texture_use tests/test_texture_use.cpp)
+    target_include_directories(test_texture_use PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_texture_use PRIVATE mhf_core mhf_texture_pack mhf_texture_images)
+    mhf_target_warnings(test_texture_use)
+    add_test(NAME psp_texture_use COMMAND test_texture_use)
 
     add_executable(test_texture_filter tests/test_texture_filter.cpp)
     target_include_directories(test_texture_filter PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/frontend)

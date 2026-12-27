@@ -160,7 +160,8 @@ launcher setting; `06-mhfu-module.md` §9).
 Done too: Skip intro, Fast transitions, Hold to gather, the Sharpness gauge, the Fast supply box and aiming with the mouse
 in Freedom, Freedom 2 and Portable 3rd as well (0.23.0; `06-mhfu-module.md` §9).
 Done too: the game being played on the player's Discord profile (0.23.0; `07-launcher-ux.md`).
-Done too: mods in the PSP games, those that replace files and those that change the game's code (0.24.0; `23-mods.md`).
+Done too: mods in the PSP games, those that replace files and those that change the game's code (0.24.0; `23-mods.md`), and
+both in the 3DS games (0.24.1).
 Done too: the in-between pictures drawn by a thread of their own, for steady high frame rates (0.24.0; `05-runtime-hle.md`).
 Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd (0.19.0) and Dos (0.20.0), with
 RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
@@ -216,9 +217,9 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), the 1.1 update of the first two (0.18.0), and
       Android (0.22.0). Pending: hunting together.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
-- [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux (0.20.0) and Android, on PS2Recomp's runtime with
-      our own window, menu and renderer, with widescreen and frame interpolation. Pending: the original Japanese copy
-      and online play.
+- [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux (0.20.0) and Android, and the
+      original Japanese one (0.24.1), on PS2Recomp's runtime with our own window, menu and renderer, with widescreen and
+      frame interpolation. Pending: online play.
 - [x] Portable 3rd (PSP, `games/mhp3`, `20-mhp3-module.md`): the Japanese release, also with the English fan patch, with
       widescreen and frame interpolation; quests, rewards and saving work (0.17.0); online play in the hall and in quests
       (0.18.0); the HD Ver. as a PSP image (0.21.0).

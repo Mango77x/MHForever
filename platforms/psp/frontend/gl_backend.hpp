@@ -55,6 +55,8 @@ struct LiveSettings {
     // the pack's folder (empty: none, or MHF_TEXTURE_PACK) and the release it is drawn for ("ULES01213").
     std::atomic<bool> texture_pack{true};
     std::string texture_pack_folder, texture_pack_game;
+    // Where what each area needs of the pack is kept (host/texture_use.hpp), set before the backend is made. Empty: nowhere.
+    std::filesystem::path texture_use_folder;
     // The textures MHForever ships (a pack in PPSSPP's format, fonts/hd-text: the HD text by Kaneda), drawn with or
     // without the player's pack; the player's pack wins for a texture both have. Empty: none.
     std::string builtin_textures_folder;

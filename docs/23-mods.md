@@ -1,7 +1,9 @@
 # Mods
 
-Players can add mods to the PSP games: Freedom, Freedom 2, Freedom Unite and Portable 3rd, in every edition. Game settings →
-**Mods** takes them, for each copy of a game. The disc image is never changed.
+Players can add mods to the PSP games (Freedom, Freedom 2, Freedom Unite and Portable 3rd, in every edition) and to the 3DS
+games (4 Ultimate and 4G). Game settings → **Mods** takes them, for each copy of a game. The game's image is never changed.
+
+Sections 1 to 4 are the PSP games'; section 9 is the 3DS games'. The rest is the same for both.
 
 ## 1. What works
 
@@ -97,5 +99,47 @@ not start achievements. Home says that they are paused. They come back when ever
 
 ## 8. Tests
 
-`psp_modded_archive` (the archive with replaced files), `psp_code_mods` (changes to code), `launcher_mods` (reading and importing) and the launcher's own test
-(order, settings, launch and achievements) use made-up files.
+`psp_modded_archive` (the archive with replaced files), `psp_code_mods` (changes to code), `ctr_image` (the 3DS games' files,
+executables and patches), `ctr_runtime` (the interpreter, over random instructions), `launcher_mods` (reading and importing)
+and the launcher's own test (order, settings, launch and achievements) use made-up files.
+
+## 9. The 3DS games
+
+Nothing here knows any game: a new 3DS game has mods from its first day.
+
+### What works
+
+A mod is what its author publishes for the console or for an emulator: a folder with any of these parts, by itself, in
+`luma/titles/<title id>/`, in `load/mods/<title id>/` or in an archive, and the parts of the executable also in `exefs/`.
+
+| Part | What it does |
+|---|---|
+| `romfs/` | Files that take the place of the game's own, by their path, or join them |
+| `code.ips`, `code.bps` | A patch to the game's executable (IPS32 too) |
+| `code.bin`, with `exheader.bin` when its size is another | A whole executable |
+
+Plugins for the console (`.3gx`) are not supported. A texture pack is not a mod and has its own section.
+
+A `mod.ini` is optional: without one, the mod is called as its folder or its archive. A mod in a folder of another title id, or
+whose `exheader.bin` is of another title, is refused: a game's release in another region is another title.
+
+### How it reaches the game
+
+`platforms/3ds/tools/title_mods.hpp`, for the launcher and the runtime. The launcher gives the game program `--mods <list>`,
+a line for each part (`romfs=`, `code=`, `exheader=`, `patch=`); a later one goes over the earlier ones.
+
+- **Files**: `romfs_layer.hpp` works out the file system the game would have with the mods in it. The game reads the image's
+  bytes and the mods' files where each belongs. The files of the game's update are replaced too, and none is added to them.
+- **Executable**: one whole executable at most, that of the mod on top, and every IPS patch. An IPS patch is written for the
+  game's own executable: over a mod's one, its changes go to the same place of the same segment.
+- **Which version**: an executable or a patch is for the game with its update or without it. The launcher compares it with the
+  copy, says so when it is the other one, and looks again when the update is added or removed.
+
+### Changed code
+
+The recompiled code knows the bytes each function was made from (`CodeLibrary`). A function whose bytes are others runs in the
+interpreter, and so does code that is new; everything else runs compiled. A mod for another version of the game would change
+nearly all of it, so the game does not start when more than a quarter of its functions are others.
+
+A large mod runs hundreds of thousands of its instructions for each picture, so `Interpreter::run` keeps what it worked out of
+each one, with the instruction it was, and works it out again when the memory has another one there.

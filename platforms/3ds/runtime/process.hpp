@@ -21,6 +21,7 @@
 namespace mhf::ctr {
 
 class CtrImage;
+class RomFsLayer;
 
 // The guest's memory map on an original 3DS (docs/15-mh4u-plan.md, M1).
 namespace layout {
@@ -78,6 +79,12 @@ public:
     // `update` is the game's update, if any: its executable (and `code`, made from it) replaces the game's, and the game
     // finds the files it changes in its RomFS. It must outlive the process too.
     Process(CtrImage& image, CodeLibrary& code, std::filesystem::path data_dir = {}, CtrImage* update = nullptr);
+    // What the title opens as its own RomFS and as its update's in place of the images', with mods' files; null for the
+    // images' own. They must outlive the process.
+    void set_romfs_layers(RomFsLayer* own, RomFsLayer* update) {
+        layer_ = own;
+        update_layer_ = update;
+    }
     Process(const Process&) = delete;
     Process& operator=(const Process&) = delete;
 
@@ -204,6 +211,7 @@ private:
     Interpreter interpreter_{memory_};
     Pica pica_{memory_, [this](std::uint32_t physical) { return to_virtual(physical); }};
     std::set<std::uint32_t> interpreted_entries_;
+    std::array<std::uint32_t, 1024> last_entries_{}; // lately put in there, each in a slot its address picks
     void interpret(std::uint64_t end); // runs the current thread in the interpreter until it reaches recompiled code
     recomp::Host host_{};
     Counters counters_;
@@ -346,6 +354,9 @@ private:
     };
     std::optional<AptParameter> apt_parameter_;
     std::uint64_t program_id_{};
+    RomFsLayer* layer_{};
+    RomFsLayer* update_layer_{};
+    bool text_open_{}; // a mod made the title's code writable: it is checked again when the mod flushes the caches
 
     // fs (fs.cpp): archives by the 64-bit handle fs gives out, and the files and directories open as sessions.
     bool handle_fs(const Object& session, std::uint16_t id); // false when the command is not written yet
@@ -358,6 +369,7 @@ private:
         std::uint64_t base{};       // a range of an image, for a RomFS
         std::uint64_t size{};
         CtrImage* image{};          // the game's or its update's
+        RomFsLayer* layer{};        // or one of them with mods' files over it
     };
     struct FsDirectory {
         std::vector<std::filesystem::directory_entry> entries;

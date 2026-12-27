@@ -4,14 +4,19 @@
 // tex1_<width>x<height>_<hash>_<format>[_mip<n>].png (or .dds), anywhere below it, with an optional pack.json whose "options" say
 // how its hashes were taken and whose "textures" maps other file names to hashes. A texture the title uploads is found
 // by CityHash64 of its bytes in the console's memory (the pack's "use_new_hash"), so a pack made with Azahar works here
-// unchanged. Images load on a thread of their own: the title's texture shows until its replacement is ready.
+// unchanged. Images load on threads of their own: the title's texture shows until its replacement is ready. What each area needs is
+// learnt while playing (host/texture_use.hpp) and loaded as soon as the title reads that area's files, so that it is on the GPU when
+// the area is first drawn.
 //
 // The same naming is used to dump the title's textures, for making or checking a pack.
+
+#include "host/texture_use.hpp"
 
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -54,13 +59,23 @@ public:
     std::shared_ptr<const Image> get(std::uint64_t hash);
     // Lets the image's pixels go once the GPU has its copy; asking again loads it again.
     void forget(std::uint64_t hash);
+    // Learns which images each area needs, kept in `file` (empty: only while the game runs). From then on, on the thread that draws:
+    // begin_list() at every list (`have`: the images already on the GPU for later), take_expected() for those that have loaded, and
+    // drawn() for every texture with an image here, once for each visit().
+    void learn(const std::filesystem::path& file);
+    void begin_list(const std::function<bool(std::uint64_t)>& have);
+    std::shared_ptr<const Image> take_expected(std::uint64_t& hash);
+    void drawn(std::uint64_t hash);
+    [[nodiscard]] std::uint64_t visit() const { return use_ ? use_->visit() : 0; }
     [[nodiscard]] bool skip_mipmap() const { return skip_mipmap_; }
     [[nodiscard]] std::size_t size() const { return files_.size(); }
 
 private:
     TexturePack() = default;
     void work();
+    void start();
 
+    std::filesystem::path folder_;
     std::unordered_map<std::uint64_t, std::filesystem::path> files_;
     bool new_hash_{true};
     bool flip_{true};
@@ -70,13 +85,16 @@ private:
     struct Entry {
         State state{State::Waiting};
         std::shared_ptr<const Image> image;
+        bool expected{}; // asked for before anything is drawn with it
     };
     std::mutex mutex_;
     std::condition_variable wake_;
     std::unordered_map<std::uint64_t, Entry> entries_;
-    std::deque<std::uint64_t> queue_;
+    std::deque<std::uint64_t> queue_, later_; // what is drawn goes first
     bool stopping_{};
-    std::thread worker_;
+    std::vector<std::thread> workers_;
+    std::unique_ptr<host::TextureUse> use_;
+    std::deque<std::uint64_t> expected_; // loaded for later, the oldest first
 };
 
 // Writes the textures a title uploads as PNG files named as Azahar names them, each once.

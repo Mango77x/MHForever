@@ -128,7 +128,10 @@ Stop Process::run(std::uint64_t max_instructions, bool to_next_frame) {
         const std::uint32_t pc = ctx.r[15] | ctx.thumb;
         const recomp::Code code = code_.lookup(pc);
         if (code == nullptr) {
-            interpreted_entries_.insert(pc);
+            if (std::uint32_t& last = last_entries_[(pc >> 1) % last_entries_.size()]; last != pc) {
+                interpreted_entries_.insert(pc);
+                last = pc;
+            }
             interpret(end);
             continue;
         }
@@ -169,37 +172,33 @@ Stop Process::run(std::uint64_t max_instructions, bool to_next_frame) {
 void Process::interpret(std::uint64_t end) {
     recomp::Context& ctx = current_->ctx;
     // A while at a time, so time and the other threads move on even if the code stays where there is none recompiled.
-    for (int steps = 0; steps < 10000 && !stop_ && counters_.instructions < end; ++steps) {
-        const std::uint32_t pc = ctx.r[15];
-        const bool thumb = ctx.thumb != 0;
-        Interpreter::Result result{};
+    const auto most = static_cast<std::uint32_t>(std::min<std::uint64_t>(10000, end - counters_.instructions));
+    std::uint32_t ran = 0;
+    const auto count = [&] {
+        counters_.interpreted += ran;
+        counters_.instructions += ran;
+        ticks_ += ran;
+    };
+    Interpreter::Result result{};
+    try {
+        result = interpreter_.run(ctx, code_, most, ran);
+    } catch (const GuestFault& e) {
+        count();
+        stop(Stop::Kind::Fault, std::string(e.what()) + " (interpreting " + hex(ctx.r[15]) + ")");
+        return;
+    }
+    count();
+    if (result == Interpreter::Result::Undefined) {
+        stop(Stop::Kind::NotImplemented, "the interpreter does not know instruction " + hex(interpreter_.undefined_opcode) + " at " +
+                                             hex(ctx.r[15]) + (ctx.thumb ? " (Thumb)" : "") + " in thread " + current_->name);
+        return;
+    }
+    if (result == Interpreter::Result::Svc) {
+        ++counters_.svcs;
         try {
-            result = interpreter_.step(ctx);
+            handle_svc(interpreter_.svc);
         } catch (const GuestFault& e) {
-            ctx.r[15] = pc;
-            stop(Stop::Kind::Fault, std::string(e.what()) + " (interpreting " + hex(pc) + ")");
-            return;
-        }
-        ++counters_.interpreted;
-        ++counters_.instructions;
-        ++ticks_;
-        if (result == Interpreter::Result::Undefined) {
-            ctx.r[15] = pc;
-            stop(Stop::Kind::NotImplemented, "the interpreter does not know instruction " + hex(interpreter_.undefined_opcode) +
-                                                 " at " + hex(pc) + (thumb ? " (Thumb)" : "") + " in thread " + current_->name);
-            return;
-        }
-        if (result == Interpreter::Result::Svc) {
-            ++counters_.svcs;
-            try {
-                handle_svc(interpreter_.svc);
-            } catch (const GuestFault& e) {
-                stop(Stop::Kind::Fault, std::string(e.what()) + " (in svc " + hex(interpreter_.svc) + ")");
-            }
-            return; // the thread may wait now
-        }
-        if (code_.lookup(ctx.r[15] | ctx.thumb) != nullptr) {
-            return;
+            stop(Stop::Kind::Fault, std::string(e.what()) + " (in svc " + hex(interpreter_.svc) + ")");
         }
     }
 }

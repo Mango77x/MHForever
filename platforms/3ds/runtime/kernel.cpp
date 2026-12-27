@@ -528,6 +528,22 @@ void Process::handle_svc(std::uint32_t number) {
         r[0] = kSuccess;
         return;
     }
+    case 0x54: // FlushProcessDataCache(process, address, size)
+    case 0x93: // the instruction cache, a range and all of it: calls of custom firmware that mods make after writing code
+    case 0x94:
+        if (text_open_) code_.check(memory_);
+        r[0] = kSuccess;
+        return;
+    case 0x70: { // ControlProcessMemory(process, address, 0, size, operation, permission): code runs from any page here
+        constexpr std::uint32_t kProtect = 6, kWrite = 2;
+        const auto region = memory_.region_at(r[1]);
+        if (r[4] == kProtect && (r[5] & kWrite) != 0 && region && !region->writable) {
+            memory_.protect(region->address, true);
+            text_open_ = text_open_ || region->name == "text";
+        }
+        r[0] = kSuccess;
+        return;
+    }
     case 0x3C: // Break(reason)
         stop(Stop::Kind::Exit, format("the title broke (reason %u) in thread %s", r[0], current_->name.c_str()));
         return;

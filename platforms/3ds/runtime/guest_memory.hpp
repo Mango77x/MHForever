@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -55,9 +56,9 @@ public:
     // only reads), and throw GuestFault outside mapped memory.
     void read(std::uint32_t address, void* out, std::size_t size) const;
     void write(std::uint32_t address, const void* in, std::size_t size);
-    [[nodiscard]] std::uint8_t read8(std::uint32_t address) const;
-    [[nodiscard]] std::uint16_t read16(std::uint32_t address) const;
-    [[nodiscard]] std::uint32_t read32(std::uint32_t address) const;
+    [[nodiscard]] std::uint8_t read8(std::uint32_t address) const { return read_value<std::uint8_t>(address); }
+    [[nodiscard]] std::uint16_t read16(std::uint32_t address) const { return read_value<std::uint16_t>(address); }
+    [[nodiscard]] std::uint32_t read32(std::uint32_t address) const { return read_value<std::uint32_t>(address); }
     void write8(std::uint32_t address, std::uint8_t value);
     void write16(std::uint32_t address, std::uint16_t value);
     void write32(std::uint32_t address, std::uint32_t value);
@@ -68,9 +69,26 @@ public:
     [[nodiscard]] std::string read_string(std::uint32_t address, std::size_t max) const;
 
     // The guest's accesses that the page tables send to the host: the same, but a write to read-only memory faults.
-    void guest_write(std::uint32_t address, const void* in, std::size_t size);
+    void guest_write(std::uint32_t address, const void* in, std::size_t size) {
+        std::uint8_t* const page = write_[address / kPageSize];
+        const std::uint32_t offset = address % kPageSize;
+        if (page != nullptr && size <= kPageSize - offset) std::memcpy(page + offset, in, size);
+        else checked_write(address, in, size);
+    }
 
 private:
+    // One value, almost always inside a page that is there.
+    template <typename T>
+    [[nodiscard]] T read_value(std::uint32_t address) const {
+        T value{};
+        const std::uint8_t* const page = read_[address / kPageSize];
+        const std::uint32_t offset = address % kPageSize;
+        if (page != nullptr && offset <= kPageSize - sizeof(T)) std::memcpy(&value, page + offset, sizeof(T));
+        else read(address, &value, sizeof(T));
+        return value;
+    }
+    void checked_write(std::uint32_t address, const void* in, std::size_t size);
+
     struct Block {
         std::uint32_t address{};
         std::uint32_t size{};

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #ifdef _WIN32
@@ -73,6 +74,30 @@ CodeLibrary::CodeLibrary(const Tables& tables) : tables_(tables) {
                                  " of the interface; this host speaks " + std::to_string(recomp::kOldestAbi) + " to " +
                                  std::to_string(recomp::kAbi));
     }
+    mark_starts();
+}
+
+bool CodeLibrary::dropped(std::uint32_t entry) const {
+    const auto* o = tables_.origins;
+    if (o == nullptr) return false;
+    if (o->owners[entry] != recomp::kNoOrigin) return o->stale[o->owners[entry]] != 0;
+    return std::find(dropped_.begin(), dropped_.end(), entry) != dropped_.end();
+}
+
+void CodeLibrary::mark_starts() {
+    if (tables_.entry_count == 0) return;
+    starts_first_ = tables_.entries[0].address >> 1; // they are in the order of their addresses
+    starts_count_ = (tables_.entries[tables_.entry_count - 1].address >> 1) - starts_first_ + 1;
+    starts_.assign((static_cast<std::size_t>(starts_count_) + 63) / 64, 0);
+    for (std::uint32_t i = 0; i < tables_.entry_count; ++i) {
+        if (dropped(i)) continue;
+        const std::uint32_t bit = (tables_.entries[i].address >> 1) - starts_first_;
+        starts_[bit >> 6] |= std::uint64_t{1} << (bit & 63);
+    }
+    for (const auto& [address, code] : replaced_) {
+        const std::uint32_t bit = (address >> 1) - starts_first_;
+        if (bit < starts_count_) starts_[bit >> 6] |= std::uint64_t{1} << (bit & 63);
+    }
 }
 
 CodeLibrary CodeLibrary::open(const std::filesystem::path& path) {
@@ -100,7 +125,8 @@ CodeLibrary CodeLibrary::open(const std::filesystem::path& path) {
 }
 
 CodeLibrary::CodeLibrary(CodeLibrary&& other) noexcept
-    : tables_(other.tables_), handle_(other.handle_), found_(std::move(other.found_)) {
+    : replaced_(std::move(other.replaced_)), starts_(std::move(other.starts_)), starts_first_(other.starts_first_),
+      starts_count_(other.starts_count_), tables_(other.tables_), handle_(other.handle_), found_(std::move(other.found_)) {
     other.handle_ = nullptr;
 }
 
@@ -114,6 +140,7 @@ recomp::Code CodeLibrary::replace(std::uint32_t address, recomp::Code code) {
     const recomp::Code original = search(address);
     replaced_.emplace_back(address, code);
     std::fill(found_.begin(), found_.end(), Found{});
+    mark_starts();
     return original;
 }
 
@@ -130,10 +157,7 @@ recomp::Code CodeLibrary::search(std::uint32_t address) const {
         const std::uint32_t middle = low + (high - low) / 2;
         const auto& entry = tables_.entries[middle];
         if (entry.address == address) {
-            const auto* o = tables_.origins;
-            if (o != nullptr && o->owners[middle] != recomp::kNoOrigin && o->stale[o->owners[middle]] != 0) {
-                return nullptr;
-            }
+            if (dropped(middle)) break;
             found_[(address >> 1) & (kFoundSlots - 1)] = {address, entry.code};
             return entry.code;
         }
@@ -143,6 +167,8 @@ recomp::Code CodeLibrary::search(std::uint32_t address) const {
             high = middle;
         }
     }
+    // Remembered too: the interpreter asks after every instruction it runs.
+    found_[(address >> 1) & (kFoundSlots - 1)] = {address, nullptr};
     return nullptr;
 }
 
@@ -165,6 +191,7 @@ std::uint32_t CodeLibrary::check(const GuestMemory& memory) {
     }
     std::fill(found_.begin(), found_.end(), Found{});
     std::uint32_t stale = 0;
+    std::unordered_set<std::uint32_t> changed_starts;
     for (std::uint32_t f = 0; f < o->count; ++f) {
         const auto& function = o->functions[f];
         bool differs = false;
@@ -174,9 +201,17 @@ std::uint32_t CodeLibrary::check(const GuestMemory& memory) {
             }
         }
         o->stale[f] = differs ? 1 : 0;
+        if (differs) changed_starts.insert(function.start);
         o->starts[f] = differs ? recomp::kNoStart : function.start;
         stale += differs ? 1 : 0;
     }
+    // The generator has code of its own for a few routines (the 64-bit divisions), whose entries name no function. That code
+    // gives way when the function there changed, and so must its entry, or the two would send the thread to each other.
+    dropped_.clear();
+    for (std::uint32_t i = 0; i < tables_.entry_count; ++i) {
+        if (o->owners[i] == recomp::kNoOrigin && changed_starts.contains(tables_.entries[i].address)) dropped_.push_back(i);
+    }
+    mark_starts();
     return stale;
 }
 

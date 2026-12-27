@@ -81,6 +81,10 @@ public:
     // The executable: text, ro and data one after another, decompressed when the ExHeader says it is compressed.
     [[nodiscard]] std::vector<std::uint8_t> code();
 
+    // Runs another executable in place of the image's, a mod's: its bytes, decompressed, and its ExHeader (empty: it has
+    // the header there is now).
+    void use_executable(std::vector<std::uint8_t> code, const std::vector<std::uint8_t>& exheader);
+
     // Reads `size` bytes starting at byte `offset` from the beginning of the image.
     [[nodiscard]] std::vector<std::uint8_t> read_bytes(std::uint64_t offset, std::size_t size);
 
@@ -98,6 +102,7 @@ private:
     std::uint64_t program_id_{};
     std::string product_code_;
     ExHeader exheader_;
+    std::vector<std::uint8_t> other_code_;
     std::vector<ExeFsFile> exefs_;
     std::vector<RomFsFile> romfs_;
     std::uint64_t romfs_level3_{};

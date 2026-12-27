@@ -38,7 +38,7 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | **Monster Hunter Freedom 2** | Europe (`ULES00851`, v1.01), North America (`ULUS10266`, v1.01) | **Playable** |
 | **Monster Hunter Portable 3rd** | Japan and Asia (`ULJM05800`, v1.02), also with the English fan patch | **Playable** |
 | Monster Hunter Portable 3rd HD Ver. | Japan (`NPJB40001`, v1.00), a PSP image (`.iso`), also with the English fan patch | **Playable** |
-| **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04) with the English fan patch (the original Japanese copy comes later) | **Playable**, offline |
+| **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04), also with the English fan patch | **Playable**, offline |
 | **Monster Hunter 4 Ultimate** (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Other Monster Hunter games | | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
@@ -61,8 +61,9 @@ If you enjoy the project and would like to support its continued development, yo
 - **Resolution** up to 10 times the console's, **widescreen** for wide windows and screens, and an optional smoother texture filter.
 - **HD text** by default, or any `.ttf`/`.otf` font of your own.
 - **HD texture packs** made for PPSSPP (such as KHD), one per copy of the game. None is included.
-- **Mods** in every PSP game: a `.zip`, a `.rar` or a folder that replaces files of the game, and in Portable 3rd and the
-  Japanese Portable 2nd G mods that change its code. Each has a switch and a place in the order. None is included.
+- **Mods** in every PSP game, 4 Ultimate and 4G: a `.zip`, a `.rar` or a folder that replaces files of the game, and in
+  Portable 3rd, the Japanese Portable 2nd G, 4 Ultimate and 4G mods that change its code. Each has a switch and a place in
+  the order. None is included.
 - **Analog, mouse and touch cameras** in every PSP game, optional; the mouse aims bows and bowguns too.
 - **Projected shadows**, **HUD scale** down to 50%, and optional extras in every PSP game: hold to gather, a sharpness
   gauge, a fast supply box, fast transitions and skipping the intro. Freedom Unite has more: gathering indicators, the

@@ -1,9 +1,12 @@
 #pragma once
 
-// Mods for the PSP games (docs/23-mods.md): what the player's mods hold and which files of the game's DATA.BIN they
-// take the place of. The game reads those files from the mod's folder (platforms/psp/tools/modded_archive.hpp); its disc
+// Mods (docs/23-mods.md): what the player's mods hold. The 3DS games' are read as their authors publish them for the
+// console, whatever the game (Numbering::title, mods_title.cpp); the rest here is the PSP games', which say which files of
+// the game's DATA.BIN they take the place of. The game reads those files from the mod's folder (platforms/psp/tools/modded_archive.hpp); its disc
 // image never changes. Mods come as their authors publish them, a folder with a mod.ini (the format of P3rd ML Mod
 // Manager), or as files named by their number in DATA.BIN.
+
+#include "title_mods.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -23,7 +26,9 @@ enum class Numbering {
     unite_japan,    // decimal; Portable 2nd G and FUComplete, which mods are written for
     unite_west,     // decimal, moved on: Freedom Unite in Europe and North America
     plain,          // decimal, as the mod says: Freedom and Freedom 2
+    title,          // by their paths: any 3DS game
 };
+// A PSP game's.
 [[nodiscard]] Numbering numbering_of(std::string_view game, std::string_view disc_id);
 
 // Something of the game's an equipment mod can take the place of.
@@ -53,6 +58,10 @@ struct Mod {
     std::string equipment;
     std::vector<std::filesystem::path> pieces; // in the order of Choice::files; empty: not in the mod
     std::vector<std::filesystem::path> sound;  // header and bank
+    // A 3DS game's: its parts, and what only one mod can have, to tell when two do: files of the RomFS by their path, and
+    // "*code", the executable.
+    ctr::TitleMod title;
+    std::vector<std::string> replaced;
 };
 
 // Reads a mod's folder.
@@ -72,5 +81,11 @@ struct Import {
 };
 [[nodiscard]] Import import_mods(const std::filesystem::path &from, const std::filesystem::path &library,
                                  Numbering numbering, std::string_view disc_id);
+
+// The same for a 3DS game, by its title id.
+[[nodiscard]] Import import_title_mods(const std::filesystem::path &from, const std::filesystem::path &library, std::uint64_t title);
+
+// Fills in what read_mod() says of a 3DS game's mod from its folder.
+void read_title_parts(Mod &mod);
 
 } // namespace mhf::launcher::mods

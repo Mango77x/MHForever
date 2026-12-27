@@ -1,6 +1,7 @@
 #include "interpreter.hpp"
 
 #include "guest_memory.hpp"
+#include "interpreter_ops.hpp"
 
 #include <bit>
 #include <cmath>
@@ -12,114 +13,7 @@ namespace mhf::ctr {
 namespace {
 
 using recomp::Context;
-
-bool condition(const Context& c, std::uint32_t cond) {
-    switch (cond) {
-    case 0x0: return c.z;
-    case 0x1: return !c.z;
-    case 0x2: return c.c;
-    case 0x3: return !c.c;
-    case 0x4: return c.n;
-    case 0x5: return !c.n;
-    case 0x6: return c.v;
-    case 0x7: return !c.v;
-    case 0x8: return c.c && !c.z;
-    case 0x9: return !c.c || c.z;
-    case 0xA: return c.n == c.v;
-    case 0xB: return c.n != c.v;
-    case 0xC: return !c.z && c.n == c.v;
-    case 0xD: return c.z || c.n != c.v;
-    default: return true;
-    }
-}
-
-std::uint32_t swap_bytes(std::uint32_t v) {
-    return v >> 24 | (v >> 8 & 0xFF00) | (v << 8 & 0xFF0000) | v << 24;
-}
-
-void set_nz(Context& c, std::uint32_t v) {
-    c.n = static_cast<std::uint8_t>(v >> 31);
-    c.z = v == 0;
-}
-
-std::uint32_t add_carry(Context& c, std::uint32_t a, std::uint32_t b, std::uint32_t carry, bool flags) {
-    const std::uint64_t wide = static_cast<std::uint64_t>(a) + b + carry;
-    const auto result = static_cast<std::uint32_t>(wide);
-    if (flags) {
-        set_nz(c, result);
-        c.c = static_cast<std::uint8_t>(wide >> 32);
-        c.v = static_cast<std::uint8_t>((~(a ^ b) & (a ^ result)) >> 31);
-    }
-    return result;
-}
-
-// A shifted operand: by an immediate (type 0 LSL, 1 LSR, 2 ASR, 3 ROR; 0 meaning 32 for LSR/ASR and RRX for ROR),
-// or by a register's bottom byte.
-std::uint32_t shift_imm(std::uint32_t v, std::uint32_t type, std::uint32_t amount, std::uint8_t carry_in, std::uint8_t& carry) {
-    carry = carry_in;
-    switch (type) {
-    case 0:
-        if (amount == 0) return v;
-        carry = static_cast<std::uint8_t>(v >> (32 - amount) & 1);
-        return v << amount;
-    case 1:
-        if (amount == 0) {
-            carry = static_cast<std::uint8_t>(v >> 31);
-            return 0;
-        }
-        carry = static_cast<std::uint8_t>(v >> (amount - 1) & 1);
-        return v >> amount;
-    case 2:
-        if (amount == 0) amount = 32;
-        if (amount >= 32) {
-            carry = static_cast<std::uint8_t>(v >> 31);
-            return static_cast<std::uint32_t>(static_cast<std::int32_t>(v) >> 31);
-        }
-        carry = static_cast<std::uint8_t>(v >> (amount - 1) & 1);
-        return static_cast<std::uint32_t>(static_cast<std::int32_t>(v) >> amount);
-    default:
-        if (amount == 0) { // RRX
-            carry = static_cast<std::uint8_t>(v & 1);
-            return static_cast<std::uint32_t>(carry_in) << 31 | v >> 1;
-        }
-        carry = static_cast<std::uint8_t>(v >> (amount - 1) & 1);
-        return std::rotr(v, static_cast<int>(amount));
-    }
-}
-
-std::uint32_t shift_reg(std::uint32_t v, std::uint32_t type, std::uint32_t amount, std::uint8_t carry_in, std::uint8_t& carry) {
-    amount &= 0xFF;
-    carry = carry_in;
-    if (amount == 0) return v;
-    switch (type) {
-    case 0:
-        if (amount < 32) {
-            carry = static_cast<std::uint8_t>(v >> (32 - amount) & 1);
-            return v << amount;
-        }
-        carry = amount == 32 ? static_cast<std::uint8_t>(v & 1) : 0;
-        return 0;
-    case 1:
-        if (amount < 32) {
-            carry = static_cast<std::uint8_t>(v >> (amount - 1) & 1);
-            return v >> amount;
-        }
-        carry = amount == 32 ? static_cast<std::uint8_t>(v >> 31) : 0;
-        return 0;
-    case 2:
-        if (amount < 32) {
-            carry = static_cast<std::uint8_t>(v >> (amount - 1) & 1);
-            return static_cast<std::uint32_t>(static_cast<std::int32_t>(v) >> amount);
-        }
-        carry = static_cast<std::uint8_t>(v >> 31);
-        return static_cast<std::uint32_t>(static_cast<std::int32_t>(v) >> 31);
-    default: {
-        const std::uint32_t r = amount & 31;
-        carry = static_cast<std::uint8_t>((r == 0 ? v >> 31 : v >> (r - 1)) & 1);
-        return std::rotr(v, static_cast<int>(r));
-    }
-    }
-}
+using namespace ops;
 
 float as_float(std::uint32_t v) { return std::bit_cast<float>(v); }
 std::uint32_t float_bits(float f) { return std::bit_cast<std::uint32_t>(f); }
@@ -288,6 +182,7 @@ Interpreter::Result Interpreter::arm(Context& c, std::uint32_t op, std::uint32_t
                 const std::uint32_t size_bits = op >> 21 & 3; // 0 word, 1 doubleword, 2 byte, 3 halfword
                 const std::uint32_t address = reg(rn);
                 const bool load = (op & (1u << 20)) != 0;
+                if (const std::uint32_t first = load ? rd : rm; size_bits == 1 && (first & 1 || first == 14)) return undefined(); // as LDRD
                 if (load) {
                     switch (size_bits) {
                     case 0: r[rd] = memory_.read32(address); break;
@@ -394,6 +289,7 @@ Interpreter::Result Interpreter::arm(Context& c, std::uint32_t op, std::uint32_t
                 const bool writeback = (op >> 21 & 1) != 0;
                 const bool load = (op >> 20 & 1) != 0;
                 const std::uint32_t sh = op >> 5 & 3;
+                if (!load && sh >= 2 && (rd & 1 || rd == 14)) return undefined(); // a pair is an even register and the next
                 const std::uint32_t offset = imm ? ((op >> 4 & 0xF0) | (op & 0xF)) : reg(rm);
                 const std::uint32_t base = reg(rn);
                 const std::uint32_t target = up ? base + offset : base - offset;
@@ -716,19 +612,19 @@ Interpreter::Result Interpreter::vfp(Context& c, std::uint32_t op) {
             // VMOV between two core registers and a double or two singles
             const std::uint32_t rt = op >> 12 & 15;
             const std::uint32_t rt2 = op >> 16 & 15;
-            const std::uint32_t index = dbl ? (m_bit << 4 | vm) * 2 : sm;
+            const std::uint32_t index = dbl ? vm * 2 : sm;
             if (load) {
                 r[rt] = s[index];
-                r[rt2] = s[index + 1];
+                r[rt2] = s[(index + 1) % 32];
             } else {
                 s[index] = r[rt];
-                s[index + 1] = r[rt2];
+                s[(index + 1) % 32] = r[rt2];
             }
             return Result::Ok;
         }
         if (pre && !writeback) { // VLDR, VSTR
             const std::uint32_t address = (up ? base_reg(rn) + words * 4 : base_reg(rn) - words * 4);
-            const std::uint32_t first = dbl ? (d_bit << 4 | vd) * 2 : sd;
+            const std::uint32_t first = dbl ? vd * 2 : sd;
             const std::uint32_t count = dbl ? 2 : 1;
             for (std::uint32_t i = 0; i < count; ++i) {
                 if (load) s[first + i] = memory_.read32(address + i * 4);
@@ -738,7 +634,7 @@ Interpreter::Result Interpreter::vfp(Context& c, std::uint32_t op) {
         }
         // VLDM, VSTM: increment after, or decrement before with writeback.
         std::uint32_t address = up ? base_reg(rn) : base_reg(rn) - words * 4;
-        const std::uint32_t first = dbl ? (d_bit << 4 | vd) * 2 : sd;
+        const std::uint32_t first = dbl ? vd * 2 : sd;
         const std::uint32_t count = dbl ? (words & ~1u) : words;
         for (std::uint32_t i = 0; i < count && first + i < 32; ++i) {
             if (load) s[first + i] = memory_.read32(address);
@@ -777,7 +673,7 @@ Interpreter::Result Interpreter::vfp(Context& c, std::uint32_t op) {
             return Result::Ok;
         }
         if (dbl && (op >> 22 & 1) == 0 && (op & 0x60) == 0) { // VMOV between a core register and half a double
-            const std::uint32_t index = (n_bit << 4 | vn) * 2 + (op >> 21 & 1);
+            const std::uint32_t index = vn * 2 + (op >> 21 & 1);
             if (to_core) r[rt] = s[index];
             else s[index] = r[rt];
             return Result::Ok;
@@ -785,10 +681,10 @@ Interpreter::Result Interpreter::vfp(Context& c, std::uint32_t op) {
         return undefined();
     }
 
-    // Data processing. Doubles index D0-D15; singles S0-S31.
-    const std::uint32_t dd = d_bit << 4 | vd;
-    const std::uint32_t dn = n_bit << 4 | vn;
-    const std::uint32_t dm = m_bit << 4 | vm;
+    // Data processing. Doubles index D0-D15, all this processor has; singles S0-S31.
+    const std::uint32_t dd = vd;
+    const std::uint32_t dn = vn;
+    const std::uint32_t dm = vm;
     const auto get = [&](std::uint32_t single, std::uint32_t dbl_index) {
         return dbl ? get_double(c, dbl_index) : static_cast<double>(as_float(s[single]));
     };

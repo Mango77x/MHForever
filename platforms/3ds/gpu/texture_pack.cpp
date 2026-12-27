@@ -1,10 +1,15 @@
 #include "texture_pack.hpp"
 
+#include "host/cores.hpp"
+#include "host/disc_reads.hpp"
+
 #include <cityhash.h>
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -313,7 +318,8 @@ std::unique_ptr<TexturePack> TexturePack::open(const std::filesystem::path& fold
     }
     message = "texture pack: " + std::to_string(pack->files_.size()) + " textures from " + folder.string() + (new_hash ? "" : " (old hashes)") +
               (skipped != 0 ? ", " + std::to_string(skipped) + " KTX images left out" : "");
-    pack->worker_ = std::thread([p = pack.get()] { p->work(); });
+    pack->folder_ = folder;
+    pack->start();
     return pack;
 }
 
@@ -323,7 +329,63 @@ TexturePack::~TexturePack() {
         stopping_ = true;
     }
     wake_.notify_all();
-    if (worker_.joinable()) worker_.join();
+    for (std::thread& worker : workers_) worker.join();
+}
+
+// An area's images are asked for all at once: most of the processor, behind the game's threads.
+void TexturePack::start() {
+    const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
+#if defined(MHF_GLES)
+    const unsigned threads = std::clamp(cores / 3u, 1u, 3u);
+#else
+    const unsigned threads = std::clamp(cores * 2u / 3u, 1u, 8u);
+#endif
+    for (unsigned i = 0; i < threads; ++i) workers_.emplace_back([this] { work(); });
+}
+
+void TexturePack::learn(const std::filesystem::path& file) {
+    const std::u8string folder = folder_.u8string();
+    use_ = std::make_unique<host::TextureUse>(file, std::to_string(files_.size()) + ' ' + std::string(folder.begin(), folder.end()));
+    host::disc_reads().listen(true);
+}
+
+void TexturePack::drawn(std::uint64_t hash) {
+    if (!use_) return;
+    char name[17];
+    std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(hash));
+    use_->drawn(name);
+}
+
+void TexturePack::begin_list(const std::function<bool(std::uint64_t)>& have) {
+    if (!use_) return;
+    const auto now = std::chrono::steady_clock::now();
+    for (const std::uint32_t sector : host::disc_reads().take()) {
+        for (const std::string& name : use_->reading(sector, now)) {
+            const std::uint64_t hash = std::strtoull(name.c_str(), nullptr, 16);
+            if (!has(hash) || have(hash)) continue;
+            std::lock_guard lock(mutex_);
+            auto [it, fresh] = entries_.try_emplace(hash);
+            if (!fresh) continue;
+            it->second.expected = true;
+            later_.push_back(hash);
+            wake_.notify_one();
+        }
+    }
+    use_->tick(now);
+}
+
+std::shared_ptr<const TexturePack::Image> TexturePack::take_expected(std::uint64_t& hash) {
+    std::lock_guard lock(mutex_);
+    while (!expected_.empty()) {
+        hash = expected_.front();
+        expected_.pop_front();
+        const auto it = entries_.find(hash);
+        if (it == entries_.end() || !it->second.expected) continue; // drawn since
+        const auto image = it->second.image;
+        entries_.erase(it);
+        return image;
+    }
+    return nullptr;
 }
 
 std::shared_ptr<const TexturePack::Image> TexturePack::get(std::uint64_t hash) {
@@ -335,6 +397,13 @@ std::shared_ptr<const TexturePack::Image> TexturePack::get(std::uint64_t hash) {
         wake_.notify_one();
         return nullptr;
     }
+    if (it->second.expected) { // now it is drawn
+        it->second.expected = false;
+        if (const auto job = std::find(later_.begin(), later_.end(), hash); job != later_.end()) {
+            later_.erase(job);
+            queue_.push_back(hash);
+        }
+    }
     return it->second.state == State::Ready ? it->second.image : nullptr;
 }
 
@@ -344,14 +413,16 @@ void TexturePack::forget(std::uint64_t hash) {
 }
 
 void TexturePack::work() {
+    host::use_cores(host::Cores::Background);
     while (true) {
         std::uint64_t hash = 0;
         {
             std::unique_lock lock(mutex_);
-            wake_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
+            wake_.wait(lock, [this] { return stopping_ || !queue_.empty() || !later_.empty(); });
             if (stopping_) return;
-            hash = queue_.front();
-            queue_.pop_front();
+            std::deque<std::uint64_t>& from = queue_.empty() ? later_ : queue_;
+            hash = from.front();
+            from.pop_front();
         }
         auto image = std::make_shared<Image>();
         bool ok = false;
@@ -377,7 +448,9 @@ void TexturePack::work() {
         std::lock_guard lock(mutex_);
         Entry& entry = entries_[hash];
         entry.state = ok ? State::Ready : State::Failed;
-        if (ok) entry.image = std::move(image);
+        if (!ok) continue;
+        entry.image = std::move(image);
+        if (entry.expected) expected_.push_back(hash);
     }
 }
 

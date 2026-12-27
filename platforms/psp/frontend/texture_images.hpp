@@ -57,8 +57,9 @@ public:
 
     enum class State { Missing, Loading, Ready, Failed };
     // The image named `id` (made of `files`, in ASTC if it can be and `astc`): Ready with it set, Loading (queued now if
-    // new), or Failed.
-    State get(const std::string &id, const std::vector<std::filesystem::path> &files, std::shared_ptr<const Image> &image, bool astc = false);
+    // new), or Failed. `later`: nothing is drawn with it yet, so what is asked for without it goes first.
+    State get(const std::string &id, const std::vector<std::filesystem::path> &files, std::shared_ptr<const Image> &image, bool astc = false,
+              bool later = false);
     // Drops the decoded copy of `id` (it is on the GPU now; asking again decodes it again).
     void forget(const std::string &id);
     // Incremented whenever an image finishes, so callers poll only when something changed.
@@ -86,7 +87,7 @@ private:
 
     mutable std::mutex mutex_;
     std::condition_variable wake_;
-    std::deque<Job> queue_;
+    std::deque<Job> queue_, later_;
     std::unordered_map<std::string, Slot> slots_;
     std::list<std::string> ready_order_;
     std::size_t ready_bytes_ = 0, ready_budget_;

@@ -1,5 +1,11 @@
 #include "host/cores.hpp"
 
+#if defined(__linux__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
 #if defined(__ANDROID__)
 #include <sched.h>
 
@@ -20,6 +26,18 @@
 #endif
 
 namespace mhf::host {
+
+#if defined(__linux__) // Android too
+namespace {
+void behind(Cores cores) {
+    if (cores == Cores::Background) setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 5);
+}
+} // namespace
+#elif !defined(_WIN32)
+namespace {
+void behind(Cores) {}
+} // namespace
+#endif
 
 #if defined(__ANDROID__)
 
@@ -50,13 +68,14 @@ void use_cores(Cores cores) {
     int count = 0;
     for (int i = 0; i < kMost; ++i) {
         const long s = speeds[static_cast<std::size_t>(i)];
-        if (s > slowest || (cores == Cores::Any && s > 0)) {
+        if (s > slowest || (cores != Cores::Fast && s > 0)) {
             CPU_SET(i, &set);
             ++count;
         }
     }
     // Both threads need one: with fewer fast cores, or when the system does not say, it decides alone.
     if (slowest > 0 && count >= 2) sched_setaffinity(0, sizeof set, &set);
+    behind(cores);
 }
 
 #elif defined(_WIN32)
@@ -96,12 +115,12 @@ void use_cores(Cores cores) {
     state.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
     if (cores == Cores::Fast) state.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED; // and not in the state: full speed
     SetThreadInformation(thread, ThreadPowerThrottling, &state, sizeof state);
-    SetThreadPriority(thread, cores == Cores::Fast ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL);
+    SetThreadPriority(thread, cores == Cores::Fast ? THREAD_PRIORITY_ABOVE_NORMAL : cores == Cores::Any ? THREAD_PRIORITY_NORMAL : THREAD_PRIORITY_BELOW_NORMAL);
 }
 
 #else
 
-void use_cores(Cores) {}
+void use_cores(Cores cores) { behind(cores); }
 
 #endif
 

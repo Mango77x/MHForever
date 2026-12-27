@@ -44,6 +44,8 @@
 #include <type_traits>
 #include <utility>
 #include <unordered_map>
+#include <optional>
+#include <unordered_set>
 #include <vector>
 
 namespace mhf::ctr {
@@ -450,20 +452,93 @@ struct PicaGl::Impl {
         std::uint64_t hash{};
         std::uint64_t checked{};
         std::uint64_t used{};
-        std::uint64_t replacement{}; // the texture pack's name for it, while its replacement loads
-        bool waiting{};
+        std::uint64_t replacement{}; // the texture pack's name for it; 0 when the pack has none
+        std::uint64_t visit{};       // the last one it was counted in
+        bool waiting{};              // its replacement is loading
         std::size_t replaced_bytes{}; // what its replacement takes on the graphics card
     };
     // What the textures from the pack take on the graphics card; past the budget the longest unused go.
     std::size_t replaced_bytes{};
     static constexpr std::size_t kReplacedBudget = std::size_t{2} << 30;
+    // The pack's images sent before anything is drawn with them, while the area loads (TexturePack::learn). Those nothing is drawn
+    // with go after a while, or past their budget, the oldest first.
+    struct Ahead {
+        GLuint texture{};
+        std::size_t bytes{};
+        std::chrono::steady_clock::time_point since;
+    };
+    std::unordered_map<std::uint64_t, Ahead> ahead;
+    std::size_t ahead_bytes{};
+    static constexpr std::chrono::seconds kAheadTime{30};
+    // What one list may send of them: a whole area's at once would hold a picture up. Less of those there is still time for.
+#if defined(MHF_GLES)
+    static constexpr std::size_t kReplacedAList = std::size_t{12} << 20, kAheadAList = std::size_t{3} << 20, kAheadBudget = std::size_t{256} << 20;
+#else
+    static constexpr std::size_t kReplacedAList = std::size_t{48} << 20, kAheadAList = std::size_t{6} << 20, kAheadBudget = std::size_t{1} << 30;
+#endif
+    std::size_t replaced_in_list{};
     TexturePack* pack{};
     TextureDump* texture_dump{};
 
-    // The pack's image in place of the title's texture, mipmaps made from it when the title has levels.
-    void use_replacement(Decoded& t, const TexturePack::Image& image, std::uint32_t levels, std::uint64_t name) {
+    // The images the title is about to need, as it reads the files of an area.
+    void send_ahead() {
+        std::optional<std::unordered_set<std::uint64_t>> shown; // the images of what is on the screen, which stay
+        pack->begin_list([&](std::uint64_t name) {
+            if (const auto it = ahead.find(name); it != ahead.end()) {
+                it->second.since = std::chrono::steady_clock::now();
+                return true;
+            }
+            if (!shown) {
+                shown.emplace();
+                for (const auto& [key, t] : textures) {
+                    if (t.replaced_bytes != 0 && t.used + 8 >= list) shown->insert(t.replacement);
+                }
+            }
+            return shown->contains(name);
+        });
+        const auto now = std::chrono::steady_clock::now();
+        std::uint64_t name = 0;
+        while (replaced_in_list < kAheadAList) {
+            const auto image = pack->take_expected(name);
+            if (!image) break;
+            const auto [it, fresh] = ahead.try_emplace(name);
+            it->second.since = now;
+            if (!fresh) continue;
+            gx.GenTextures(1, &it->second.texture);
+            send_image(it->second.texture, *image, true);
+            it->second.bytes = image->rgba.size() * 4 / 3;
+            ahead_bytes += it->second.bytes;
+            replaced_in_list += it->second.bytes;
+        }
+        while (!ahead.empty()) {
+            const auto oldest = std::min_element(ahead.begin(), ahead.end(), [](const auto& a, const auto& b) { return a.second.since < b.second.since; });
+            if (ahead_bytes <= kAheadBudget && now - oldest->second.since < kAheadTime) break;
+            ahead_bytes -= oldest->second.bytes;
+            gx.DeleteTextures(1, &oldest->second.texture);
+            ahead.erase(oldest);
+        }
+    }
+
+    // Draws `t` with the pack's image if it was sent ahead.
+    bool use_ahead(Decoded& t, std::uint32_t levels, std::uint64_t name) {
+        const auto it = ahead.find(name);
+        if (it == ahead.end()) return false;
+        gx.DeleteTextures(1, &t.texture);
+        t.texture = it->second.texture;
         gx.ActiveTexture(GL_TEXTURE5);
         gx.BindTexture(GL_TEXTURE_2D, t.texture);
+        if (levels <= 1) gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        ++stats.replaced;
+        t.replaced_bytes = it->second.bytes;
+        replaced_bytes += t.replaced_bytes;
+        ahead_bytes -= it->second.bytes;
+        ahead.erase(it);
+        return true;
+    }
+
+    void send_image(GLuint texture, const TexturePack::Image& image, bool mipmaps) {
+        gx.ActiveTexture(GL_TEXTURE5);
+        gx.BindTexture(GL_TEXTURE_2D, texture);
         if (image.compressed != 0) {
             // A DDS's first level as it is; no mipmaps are made from compressed pictures.
             gx.CompressedTexImage2D(GL_TEXTURE_2D, 0, image.compressed, image.width, image.height, 0, static_cast<GLsizei>(image.rgba.size()), image.rgba.data());
@@ -472,13 +547,19 @@ struct PicaGl::Impl {
             gx.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
             // The limit first: mipmaps are only made up to it, and the title's own texture, shown until now, left its
             // number of levels there. A larger picture then lacks its smallest ones, and OpenGL draws it black.
-            gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels > 1 ? 1000 : 0);
-            if (levels > 1) gx.GenerateMipmap(GL_TEXTURE_2D);
+            gx.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mipmaps ? 1000 : 0);
+            if (mipmaps) gx.GenerateMipmap(GL_TEXTURE_2D);
         }
+    }
+
+    // The pack's image in place of the title's texture, mipmaps made from it when the title has levels.
+    void use_replacement(Decoded& t, const TexturePack::Image& image, std::uint32_t levels, std::uint64_t name) {
+        send_image(t.texture, image, levels > 1);
         ++stats.replaced;
         replaced_bytes -= t.replaced_bytes;
         t.replaced_bytes = image.rgba.size() * (levels > 1 ? 4 : 3) / 3;
         replaced_bytes += t.replaced_bytes;
+        replaced_in_list += t.replaced_bytes;
         pack->forget(name); // the recorded upload holds its own copy of the pixels
     }
     // A picture a display transfer made, as rows of memory: row 0 of the framebuffer is row 0 here.
@@ -1563,19 +1644,27 @@ struct PicaGl::Impl {
         if (!fresh && t.checked == list) {
             return t.texture;
         }
+        const auto drawn = [&] { // for what the area needs (TexturePack::learn)
+            if (t.replacement == 0 || t.visit == pack->visit()) return;
+            t.visit = pack->visit();
+            pack->drawn(t.replacement);
+        };
         t.checked = list;
         const std::uint64_t hash = XXH3_64bits(data, bytes);
         stats.hashed += bytes;
         if (!fresh && hash == t.hash) {
             if (t.waiting) { // its replacement may have loaded since
-                if (const auto image = pack->get(t.replacement)) {
+                if (const auto image = pack->get(t.replacement); image && replaced_in_list < kReplacedAList) {
                     use_replacement(t, *image, levels, t.replacement);
                     t.waiting = false;
                 }
             }
+            drawn();
             return t.texture;
         }
         t.hash = hash;
+        t.replacement = 0;
+        t.visit = 0;
         if (fresh) {
             gx.GenTextures(1, &t.texture);
         }
@@ -1598,11 +1687,13 @@ struct PicaGl::Impl {
             }
             if (pack != nullptr && !pack->new_hash() && first <= bytes) name = TexturePack::old_hash(data, format, width, height, rgba.data());
             if (pack != nullptr && pack->has(name)) {
-                if (const auto image = pack->get(name)) {
+                t.replacement = name;
+                drawn();
+                if (use_ahead(t, levels, name)) return t.texture;
+                if (const auto image = pack->get(name); image && replaced_in_list < kReplacedAList) {
                     use_replacement(t, *image, levels, name);
                     return t.texture;
                 }
-                t.replacement = name;
                 t.waiting = true; // the title's own texture until the image has loaded
             }
         }
@@ -2644,6 +2735,8 @@ PicaGl::~PicaGl() = default;
 void PicaGl::begin_list() {
     ++impl_->list;
     ++impl_->stats.lists;
+    impl_->replaced_in_list = 0;
+    if (impl_->pack != nullptr) impl_->send_ahead();
     impl_->evict();
 }
 
