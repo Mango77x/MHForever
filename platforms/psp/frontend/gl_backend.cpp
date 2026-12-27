@@ -12,6 +12,7 @@
 #include "gl_shaders.hpp"
 #include "fps_counter.hpp"
 #include "frame_matching.hpp"
+#include "mapped_memory.hpp"
 #include "picture_rate.hpp"
 #include "shadow_geometry.hpp"
 #include "sharpness_blade.hpp"
@@ -6639,9 +6640,14 @@ void GlBackend::copy_shown_to_vram(RenderTarget *shown) {
         const PendingReadback p = pending_readback_;
         pending_readback_.active = false;
         gl_.BindBuffer(GL_PIXEL_PACK_BUFFER, readback_pbo_);
-        const auto *rgba = static_cast<const std::uint8_t *>(
-            gl_.MapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(kWidth * kHeight * 4u), GL_MAP_READ_BIT));
-        if (rgba != nullptr) {
+        const std::size_t bytes = static_cast<std::size_t>(p.width) * p.height * 4u;
+        const auto *mapped = static_cast<const std::uint8_t *>(
+            gl_.MapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(bytes), GL_MAP_READ_BIT));
+        if (mapped != nullptr) {
+            pixels_.resize(480u * 272u);
+            auto *const rgba = reinterpret_cast<std::uint8_t *>(pixels_.data());
+            copy_mapped(rgba, mapped, bytes);
+            gl_.UnmapBuffer(GL_PIXEL_PACK_BUFFER);
             const std::uint32_t bpp = p.format == 3 ? 4u : 2u;
             for (std::uint32_t y = 0; y < p.height; ++y) {
                 std::uint8_t *row = memory_.raw_pointer(0x04000000u + p.address + y * p.stride * bpp, p.width * bpp);
@@ -6653,7 +6659,6 @@ void GlBackend::copy_shown_to_vram(RenderTarget *shown) {
                 }
                 for (std::uint32_t x = 0; x < p.width; ++x) pack_pixel(line + x * 4u, p.format, row + x * bpp);
             }
-            gl_.UnmapBuffer(GL_PIXEL_PACK_BUFFER);
         }
         gl_.BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     }
