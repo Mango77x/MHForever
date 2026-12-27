@@ -12,6 +12,7 @@
 #include "gl_shaders.hpp"
 #include "fps_counter.hpp"
 #include "frame_matching.hpp"
+#include "mapped_memory.hpp"
 #include "picture_rate.hpp"
 #include "shadow_geometry.hpp"
 #include "sharpness_blade.hpp"
@@ -6639,9 +6640,14 @@ void GlBackend::copy_shown_to_vram(RenderTarget *shown) {
         const PendingReadback p = pending_readback_;
         pending_readback_.active = false;
         gl_.BindBuffer(GL_PIXEL_PACK_BUFFER, readback_pbo_);
-        const auto *rgba = static_cast<const std::uint8_t *>(
-            gl_.MapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(kWidth * kHeight * 4u), GL_MAP_READ_BIT));
-        if (rgba != nullptr) {
+        const std::size_t bytes = static_cast<std::size_t>(p.width) * p.height * 4u;
+        const auto *mapped = static_cast<const std::uint8_t *>(
+            gl_.MapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(bytes), GL_MAP_READ_BIT));
+        if (mapped != nullptr) {
+            pixels_.resize(480u * 272u);
+            auto *const rgba = reinterpret_cast<std::uint8_t *>(pixels_.data());
+            copy_mapped(rgba, mapped, bytes);
+            gl_.UnmapBuffer(GL_PIXEL_PACK_BUFFER);
             const std::uint32_t bpp = p.format == 3 ? 4u : 2u;
             for (std::uint32_t y = 0; y < p.height; ++y) {
                 std::uint8_t *row = memory_.raw_pointer(0x04000000u + p.address + y * p.stride * bpp, p.width * bpp);
@@ -6653,7 +6659,6 @@ void GlBackend::copy_shown_to_vram(RenderTarget *shown) {
                 }
                 for (std::uint32_t x = 0; x < p.width; ++x) pack_pixel(line + x * 4u, p.format, row + x * bpp);
             }
-            gl_.UnmapBuffer(GL_PIXEL_PACK_BUFFER);
         }
         gl_.BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     }
@@ -7809,7 +7814,15 @@ bool GlBackend::start_window() {
     if (window_thread_.joinable()) return true;
     if (window_failed_) return false;
     window_failed_ = true;
-    if (const char *v = std::getenv("MHF_WINDOW_THREAD"); v != nullptr && v[0] == '0') return false;
+    // Only with NVIDIA's driver, where it was measured. With AMD's a player had 120 pictures a second instead of 180, and all of
+    // them again without it. A GPU at its limit does not make the flips late with it, so `picture_rate_` never lowers the number of
+    // pictures and some are left out unevenly. MHF_WINDOW_THREAD=0 or 1 chooses, to compare.
+    if (const char *v = std::getenv("MHF_WINDOW_THREAD"); v != nullptr && (v[0] == '0' || v[0] == '1')) {
+        if (v[0] == '0') return false;
+    } else if (const auto *vendor = reinterpret_cast<const char *>(gl_.GetString(GL_VENDOR));
+               vendor == nullptr || std::strstr(vendor, "NVIDIA") == nullptr) {
+        return false;
+    }
     if (std::thread::hardware_concurrency() < 4) return false;
     auto other = std::make_unique<GlBackend>(*this);
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
