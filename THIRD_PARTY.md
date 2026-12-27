@@ -73,11 +73,19 @@ it too, on data the running game asks to open; nothing of it is stored.
 
 ## Damage display references
 
-The Freedom Unite host draws its own Classic numerals and uses the bundled Liberation Sans font for Modern.
+The shared PSP damage display draws its own Classic numerals and uses the bundled Liberation Sans font for Modern.
 Timing and hit placement follow [MHGU Damage Numbers](https://github.com/PurplefinNeptuna/mhgu-damage-numbers)
 (Copyright 2026 PurplefinNeptuna, GPL-3.0-or-later). Classic's size progression is adapted from
 [Portable 3rd Damage Numbers](https://github.com/Kurogami2134/mhp3rd_dmg_numbers) by Kurogami2134
 (`src/prints.asm`, GPLv3). Neither project is a runtime dependency.
+
+The Portable 3rd host uses the notification, area and camera locations documented by Kurogami2134
+in [the PSP and HD maps](https://github.com/Kurogami2134/mhp3rd_dmg_numbers/tree/main/src).
+[Yakumo](https://github.com/TeamGDB/Yakumo/tree/1d461e128a36afc71b46a4189bf5e0d717b593d6/profiles/mhp3rd/host/game)
+informed the checks for the damage caller, target, owner, part counter and collision context.
+The [PSP memory map](https://github.com/MEKCCK/mh-psp-memory-map) documents the monster tables.
+[True Damage](https://gamebanana.com/mods/752417) by blue (someoneinblue) informed target classification
+and projection. The host implements the readings independently. No external modules are bundled.
 
 ## Mods
 

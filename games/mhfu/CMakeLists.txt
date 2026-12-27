@@ -90,6 +90,11 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_mhfu_data_bin)
     add_test(NAME mhfu_data_bin COMMAND test_mhfu_data_bin)
 
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME mhfu_poison_map COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_poison_map.py)
+    endif()
+
     add_executable(test_mhfu_region_maps tests/test_region_maps.cpp)
     target_include_directories(test_mhfu_region_maps PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_compile_definitions(test_mhfu_region_maps PRIVATE MHF_MHFU_REGIONS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/regions")

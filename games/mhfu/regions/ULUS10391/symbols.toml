@@ -41,6 +41,8 @@ mh_smithy_model_update        = 0x09AB71C8 # (Model*): the smithy's weapon model
 # place are the same but for the addresses they hold, and every reference to a data address agrees.
 
 [data]
+mh_damage_monsters   = 0x09C12240 # live monster table (PSP)
+mh_damage_poison_reg = 0 # actor register, resolved from the local quest overlay during preparation
 # Quest camera and return site of the specific combat call in game_sub.ovl.
 mh_damage_camera     = 0x09998E70
 mh_damage_hit_return = 0x09C44EA8

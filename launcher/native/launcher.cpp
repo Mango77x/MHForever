@@ -417,6 +417,11 @@ std::string game_program_name(const CatalogEntry &e) {
 #endif
 }
 
+bool has_damage_numbers(const CatalogEntry &entry) {
+    const std::string_view game = entry.game;
+    return game == "mhfu" || game == "mhp3";
+}
+
 constexpr const char *kAnyGame = ""; // chosen_copy: whichever game the chosen copy is of
 
 // The copy of `game_id` the player chose (launcher.json "selectedDisc"), else the first supported one. An empty
@@ -538,7 +543,7 @@ Json default_settings() {
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
     s["hallFelyneMeal"] = false; // Triangle at a hall table orders a Felyne Kitchen meal
     s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment
-    s["damageNumbers"] = false; // opt in per Freedom Unite copy
+    s["damageNumbers"] = false; // opt in per supported copy
     s["damageOnlyMine"] = false;
     s["damageStyle"] = 1; // Classic (1) is first in the menu. Modern keeps its saved value (0).
     s["damageSize"] = 100;
@@ -2779,7 +2784,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     num("weaponTree", 0, 2);
     if (partial["weaponTree"].is_bool()) s["weaponTree"] = partial["weaponTree"].as_bool() ? 1 : 0; // a game from before it was a choice
-    if (const auto *game = entry_for(disc_id); game && std::string_view(game->game) == "mhfu") {
+    if (const auto *game = entry_for(disc_id); game && has_damage_numbers(*game)) {
         for (const char *key : {"damageNumbers", "damageOnlyMine"})
             if (partial[key].is_bool()) s[key] = partial[key];
         const auto slider = [&](const char *key, double step, double lo, double hi) {
@@ -3599,8 +3604,8 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--hud-size");
         plan.args.push_back(num("hudSize"));
     }
-    if (std::string_view(entry->game) == "mhfu") {
-        // The same optional HUD for every Freedom Unite release, saved per copy.
+    if (has_damage_numbers(*entry)) {
+        // Portable 3rd shares each program across languages. Preferences remain per copy.
         if (s["damageNumbers"].as_bool()) plan.args.push_back("--damage-numbers");
         if (s["damageOnlyMine"].as_bool()) plan.args.push_back("--damage-only-mine");
         for (const auto &[key, flag] : {std::pair{"damageStyle", "--damage-style"},
