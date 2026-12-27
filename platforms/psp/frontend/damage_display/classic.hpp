@@ -14,7 +14,7 @@
 #include "overlay/song_panel.hpp"
 #include <vector>
 
-namespace mhf::mhfu::damage::classic {
+namespace mhf::psp::damage_display::classic {
 constexpr float cell = 18.f, advance = 9.f;
 // The visible design has 36 cells per side. Repeat each cell before the
 // host's box filter so fractional animation scales preserve the pixel edges.
@@ -23,6 +23,7 @@ constexpr std::uint32_t white = 0xffffffffu, yellow = 0xff08fbffu;
 // Reuse Classic's digit palette directly. Critical sign chooses the line
 // independently of whether the hit landed on a weak point.
 constexpr std::uint32_t positive = yellow, negative = white;
+constexpr std::uint32_t poison = 0xffff9bdfu; // ABGR, lavender
 // Both the numerals and their critical marks use this grid.
 constexpr float pixel_size = cell / grid;
 constexpr int advance_pixels = static_cast<int>(advance / pixel_size);
@@ -141,7 +142,7 @@ inline std::uint32_t ink(std::uint32_t rgb, std::uint32_t alpha) {
 }
 
 struct Art {
-    std::array<std::array<Tile, 10>, 2> digits{};
+    std::array<std::array<Tile, 10>, 3> digits{};
     // Project each digit's coverage onto the x axis once. The partial
     // columns at each end matter as much as the fully covered columns.
     struct Edge {
@@ -183,7 +184,7 @@ struct Art {
                     for (int x = 0; x < grid; ++x) {
                         const auto a = mask[static_cast<std::size_t>(y * grid + x)];
                         if (!a) continue;
-                        put_cell(*px, side, x, y, ink(bank ? yellow : white, a));
+                        put_cell(*px, side, x, y, ink(bank == 2 ? poison : bank == 1 ? yellow : white, a));
                     }
                 }
                 digits[bank][static_cast<std::size_t>(i)] = std::move(px);
@@ -330,4 +331,4 @@ inline int draw_rule(overlay::Painter &painter, const std::vector<overlay::HintS
                      std::size_t index, int, int height, float offset) {
     return paint_rule(painter, sprites, index, offset, static_cast<float>(height) / 272.f) ? 1 : 0;
 }
-} // namespace mhf::mhfu::damage::classic
+} // namespace mhf::psp::damage_display::classic

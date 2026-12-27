@@ -3,7 +3,7 @@
 
 #include "numbers.hpp"
 #include "mhf/psp/runtime.hpp"
-#include "psp_frontend.hpp"
+#include "damage_display/options.hpp"
 
 namespace mhf::mhfu::damage {
 namespace map = psp::generated::mhfu_region_data;
@@ -53,30 +53,7 @@ public:
         frontend.set_game_hint(hint_, std::move(sprites));
     }
 
-    std::vector<psp::Frontend::GameOption> options() {
-        std::vector<psp::Frontend::GameOption> rows;
-        rows.push_back({"damageNumbers", "Damage numbers", "Show HP lost per hit during quests.",
-            false, enabled ? 1 : 0, 0, 1, 1, "", [this](int v) { clear(); enabled = v != 0; }});
-        rows.push_back({"damageOnlyMine", "Only my damage",
-            "Hide Felyne hits, other hunters' hits and hits with no confirmed source.",
-            false, tuning.only_mine, 0, 1, 1, "damageNumbers", [this](int v) { adjust(&Tuning::only_mine, v); }});
-        rows.push_back({"damageStyle", "Number style", "",
-            true, tuning.style, 0, 1, 1, "damageNumbers", [this](int v) { adjust(&Tuning::style, v); },
-            {{Tuning::classic_mode, "Classic"}, {Tuning::modern, "Modern"}}});
-        const auto slider = [&](const char *key, const char *label, const char *detail,
-                                int Tuning::*member, int lo, int hi, int step, const char *unit = "%") {
-            rows.push_back({key, label, detail, true, tuning.*member, lo, hi, step, "damageNumbers",
-                                      [this, member](int v) { adjust(member, v); }});
-            rows.back().unit = unit;
-        };
-        slider("damageSize", "Number size", "Scale both styles.",
-               &Tuning::size, Tuning::min_size, Tuning::max_size, Tuning::size_step);
-        slider("damageDuration", "Duration", "How long each hit stays visible.",
-               &Tuning::duration_ms, 400, 2000, 100, " ms");
-        slider("damageSpread", "Spread", "Separate nearby hits. At 0 they can overlap.",
-               &Tuning::spread, 0, 200, 10);
-        return rows;
-    }
+    auto options() { return psp::damage_display::options_for(*this); }
 };
 
 // The PSP runtime takes plain function pointers. Bind the host's HUD once

@@ -2,7 +2,7 @@
 // Match a confirmed HP loss to the contacts that produced it. See docs/06-mhfu-module.md.
 #pragma once
 
-#include "mhf/psp/abi.hpp"
+#include "damage_display/display.hpp"
 #include "mhfu_region_data.hpp"
 #include <algorithm>
 #include <array>
@@ -11,17 +11,13 @@
 #include <cstdint>
 
 namespace mhf::mhfu::damage {
-using Memory = psprecomp::GuestMemory;
-using Clock = std::uint64_t;
+using psp::damage_display::Memory;
+using psp::damage_display::Clock;
+using psp::damage_display::Grade;
+using psp::damage_display::Zone;
+using psp::damage_display::Roll;
 inline constexpr auto hit_return = psp::generated::mhfu_region_data::mh_damage_hit_return.value_or(0);
 inline constexpr Clock max_delay = 250'000;
-enum class Roll { none, positive, negative, unknown };
-enum class Zone { unknown, normal, weak };
-struct Grade {
-    Zone zone = Zone::unknown;
-    Roll roll = Roll::unknown;
-    bool operator==(const Grade &) const = default;
-};
 inline Grade classify(float hz, unsigned flags) {
     const auto zone = !std::isfinite(hz) || hz < 0.f || hz > 4.f ? Zone::unknown
                     : hz >= .45f ? Zone::weak : Zone::normal;

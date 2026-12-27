@@ -816,6 +816,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // Freedom Unite's own enhancements (widescreen, the Enhancements section); Freedom 2 has its widescreen. Frame
   // interpolation and the HUD scale are the frontend's and work for every PSP game.
   const enhanced = !game || game.id === 'mhfu';
+  const damage = game?.id === 'mhfu' || game?.id === 'mhp3';
   const shared = enhanced || game.id === 'mhf1' || game.id === 'mhf2' || game.id === 'mhp3'; // the enhancements these have in common with it
   const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
@@ -833,7 +834,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   ].filter(Boolean).join(' · ');
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
-  const hunting = [s.sharpnessGauge, s.holdToGather, ...(enhanced ? [s.damageNumbers, s.gatheringAssistance, s.hornSongs] : [])];
+  const hunting = [s.sharpnessGauge, s.holdToGather, ...(damage ? [s.damageNumbers] : []), ...(enhanced ? [s.gatheringAssistance, s.hornSongs] : [])];
   const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : [];
   const smithy = enhanced ? [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues] : [];
   const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
@@ -985,7 +986,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
       </Section>
       {enhancements.length > 0 && <Section id="game.enhancements" title="Enhancements" summary={enhancementsSummary} holds={enhancements} delay={0.065}>
         {shared && <Subsection id="game.hunting" title="Hunting" summary={huntingSummary}>
-          {game?.id === 'mhfu' && <>
+          {damage && <>
             <div className="srow">
               <div className="slabel"><b>Damage numbers</b><span>Show HP lost per hit during quests.</span></div>
               <Toggle on={s.damageNumbers ?? false} onToggle={() => onChange({ damageNumbers: !s.damageNumbers })} label="Damage numbers" />

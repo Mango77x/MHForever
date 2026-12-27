@@ -320,9 +320,10 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   that says when the change applies, and the server. The room and the server the player ends with go back to the
   launcher through the same file as the bindings (`room=`, `server=`).
 
-### Freedom Unite damage display
+### Freedom Unite and Portable 3rd damage display
 
-The launcher and the in-game menu offer the same per-copy settings for Europe, North America, Japan and FUComplete. Turning on
+The launcher and the in-game menu offer the same per-copy settings for Freedom Unite (including Portable 2nd G and
+FUComplete), Portable 3rd and Portable 3rd HD Ver. Each translation remembers its own settings. Turning on
 **Damage numbers** reveals the other controls. The launcher reads changes on return from the game. It sends
 the saved preferences on the next launch, including the style and sliders when the master switch is off.
 
