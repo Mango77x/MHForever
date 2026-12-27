@@ -174,7 +174,7 @@ void hammer_evidence() {
     const auto ms=MeleeSites::find(layout);
     const auto ss=ShotSites::find(layout);
     Context c{};
-    const auto run=[&](float power, int weapon, int bad) {
+    const auto run=[&](float power, int weapon, int bad, int group=-1, int action=-1) {
         c.gpr[29]=512;
         Calculation f;
         f.observe(c,10,0,layout[0]);
@@ -197,12 +197,43 @@ void hammer_evidence() {
         if (bad==3) f.sample[1].a=0;
         if (bad==4) f.sample[2].b+=50;
         if (bad==5) f.sample[8].a=10000;
-        return f.hammer_penalty(c,bad==6 ? 51000 : 14,1,weapon,ms,ss);
+        return f.hammer_penalty(c,bad==6 ? 51000 : 14,1,weapon,ms,ss,group,action);
     };
     MHF_CHECK(run(31.5f,2,0) && run(11.25f,2,0));
     for (const float n : {15.f,20.f,42.f,31.50001f,11.24999f}) MHF_CHECK(!run(n,2,0));
     for (int i=1;i<=6;++i) MHF_CHECK(!run(31.5f,2,i));
     for (int i : {1,4,6}) MHF_CHECK(!run(31.5f,i,0));
+    for (const int action : {3,6,18,4,14,19}) {
+        const float power = (action==4 || action==19) ? 67.5f : action==14 ? 30.f : 15.f;
+        MHF_CHECK(run(power,2,0,4,action));
+        MHF_CHECK(!run(power,2,0,3,action));
+        MHF_CHECK(!run(power,2,0,4,0));
+        MHF_CHECK(!run(power,6,0,4,action));
+        MHF_CHECK(!run(std::nextafter(power,0.f),2,0,4,action));
+        MHF_CHECK(!run(std::nextafter(power,100.f),2,0,4,action));
+        for (int bad=1;bad<=6;++bad) MHF_CHECK(!run(power,2,bad,4,action));
+        for (float normal : {10.f,20.f,40.f,42.f,90.f}) MHF_CHECK(!run(normal,2,0,4,action));
+    }
+    MHF_CHECK(!run(15.f,2,0,4,4) && !run(30.f,2,0,4,3) && !run(67.5f,2,0,4,14));
+    // A spin and its upswing can have opposite outcomes. Use only the
+    // current contact. 67.5 on a spin and 7.5 on an upswing cannot match.
+    MHF_CHECK(!run(67.5f,2,0,4,18) && !run(7.5f,2,0,4,19));
+    MHF_CHECK(!run(15.f,2,0,4,19) && !run(57.f,2,0,4,19));
+    MHF_CHECK(!run(67.5f,2,0,-1,19) && !run(67.5f,2,0,4,20));
+    // HD English, two hunts. Normal spin follow-ups and the heavy
+    // stationary charge gave powers 10 and 76 in the 0% control.
+    for (const int action : {16,18}) {
+        const float reduced = action == 16 ? 57.f : 7.5f;
+        MHF_CHECK(run(reduced,2,0,4,action));
+        for (int other : {-1,0,1,3,4,6,14,16,18,19,46,53})
+            if (other != action) MHF_CHECK(!run(reduced,2,0,4,other));
+        MHF_CHECK(!run(reduced,2,0,-1,action) && !run(reduced,2,0,3,action));
+        MHF_CHECK(!run(reduced,6,0,4,action));
+        for (int bad=1;bad<=6;++bad) MHF_CHECK(!run(reduced,2,bad,4,action));
+        for (float n : {10.f,20.f,76.f,std::nextafter(reduced,0.f),std::nextafter(reduced,100.f)})
+            MHF_CHECK(!run(n,2,0,4,action));
+    }
+    MHF_CHECK(!run(15.f,2,0,4,16) && run(15.f,2,0,4,18));
 }
 
 void status_checks(Memory &m) {

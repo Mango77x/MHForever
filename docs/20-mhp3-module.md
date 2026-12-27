@@ -191,8 +191,12 @@ the recompiler still emits optional symbols for features such as the HD camera.
   of ownership. A point that cannot be checked falls back to actor placement.
 - The physical hit zone must reach 45 for a weak-point colour. Check the cutting and impact products or the
   bowgun calculation separately. Ambiguous hits keep the neutral colour. Critical indicators use the observed
-  affinity multiplier. Two negative hammer inputs also have a narrow experimental check, which does not
-  establish all negative criticals. Bow and unusual ammunition paths have no dedicated classification.
+  affinity multiplier when available. Some hammer hits arrive with a penalty already applied.
+  The fallback checks exact input powers and the corresponding impact calculation. Beyond the
+  original 31.5 and 11.25 cases it requires a matching local action and a known hit zone. For
+  example, a spin finisher can carry 67.5 instead of 90 regardless of the preceding spin hits.
+  This is an inference for observed moves. Other negative criticals may go unmarked.
+  Bow and unusual ammunition paths have no dedicated classification.
 - Poison uses the change in HP across a poison counter boundary, subtracting damage already observed directly.
   The counter alone cannot create a number. The purple number pulses and follows the target. Coincident
   unobserved damage can still affect a tick. The status does not identify the hunter who applied it.

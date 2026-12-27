@@ -293,16 +293,21 @@ public:
                 zone = frame.melee_zone(ctx,now,part,melee_sites);
             grade.zone = zone < 0 ? Zone::unknown : zone >= 45 ? Zone::weak : Zone::normal;
         }
-        const bool penalty = hunter_contact && !projectile &&
-            frame.hammer_penalty(ctx,now,part,weapon,melee_sites,shot_sites);
-        if (!projectile && melee_sites.affinity_ready()) {
-            const int sign = hunter_contact ? frame.affinity_sign(ctx,now,part,melee_sites) : 0;
-            grade.roll = sign > 0 ? Roll::positive : (sign < 0 || penalty) ? Roll::negative : Roll::unknown;
-        }
         // Use the same game-owned local slot as gathering and sharpness.
         // A shared weapon, first attacker or unconfirmed actor cannot prove ownership.
         const bool mine = hunter_contact && !listed_monster(m,ctx.gpr[20]) &&
                           mhf::mhp3::local_player(m,0x280u) == ctx.gpr[20];
+        // Only read an action from the verified local hammer user.
+        const bool local_hammer = mine && !projectile && weapon == 2 && zone >= 0 &&
+                                  valid(m,ctx.gpr[20],0x18eu);
+        const int group = local_hammer ? m.load8(ctx.gpr[20]+0x18cu) : -1;
+        const int action = local_hammer ? m.load8(ctx.gpr[20]+0x18du) : -1;
+        const bool penalty = hunter_contact && !projectile &&
+            frame.hammer_penalty(ctx,now,part,weapon,melee_sites,shot_sites,group,action);
+        if (!projectile && melee_sites.affinity_ready()) {
+            const int sign = hunter_contact ? frame.affinity_sign(ctx,now,part,melee_sites) : 0;
+            grade.roll = sign > 0 ? Roll::positive : (sign < 0 || penalty) ? Roll::negative : Roll::unknown;
+        }
         pending_ = {actor, addr, &ctx, ctx.gpr[29], now, m.load16(addr), hp, mine,
                     combat && monster ? grade : Grade{}};
         pending_.projectile = projectile;

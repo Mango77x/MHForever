@@ -86,7 +86,7 @@ struct Calculation {
     Tick start{};
     std::array<Operand,14> sample{};
     int sign{};
-    bool fractional_hammer{};
+    int exact_hammer_power{};
     // A float is only a candidate. Keep four decimal places and suppress
     // pointers, tiny denormals, coordinates outside the range and NaN.
     static int scaled(float n) {
@@ -144,18 +144,33 @@ struct Calculation {
             sample[s.product].b <= 0 || sample[s.final_value].a <= 0) return 0;
         return sample[s.affinity].b == (sign > 0 ? 12500 : 7500) ? sign : 0;
     }
-    // Experimental ULJM05800 hammer path. The game's blue-black slash was
-    // observed on both 42 -> 31.5 and 15 -> 11.25 examples. Require that
-    // exact unrounded physical input, a pure impact and its actual downstream
-    // product. Never infer a critical from HP, or from 15 (also a normal move).
+    // Keep the previous exact fractional cases. The HD English capture also
+    // showed 15 on two *different* swings, one neutral and one reduced.
+    // Only consider the observed local group/action pairs. Never use HP.
+    bool hammer_candidate(int group, int action) const {
+        if (exact_hammer_power == 315000 || exact_hammer_power == 112500) return true;
+        if (group != 4) return false;
+        switch (action) {
+        case 3: case 6: return exact_hammer_power == 150000;         // 20 x .75
+        // The combo upswing and the finishing upswing after a spin
+        // both use 90. Each finisher can roll independently of the spin.
+        case 4: case 19: return exact_hammer_power == 675000;        // 90 x .75
+        case 14: return exact_hammer_power == 300000;                // 40 x .75
+        // The stationary charge starts at a normal 15. Only its heavy
+        // follow-through has base power 76. The spin uses 20 then 10.
+        case 16: return exact_hammer_power == 570000;                // 76 x .75
+        case 18: return exact_hammer_power == 150000 || exact_hammer_power == 75000;
+        default: return false;
+        }
+    }
     bool hammer_penalty(const psp::Context &c, Tick now, unsigned part, int weapon,
-                        const MeleeSites &m, const ShotSites &s) const {
-        if (weapon != 2 || !fractional_hammer || !matches(c,now) || !m.ready() ||
+                        const MeleeSites &m, const ShotSites &s, int group=-1, int action=-1) const {
+        if (weapon != 2 || !hammer_candidate(group,action) || !matches(c,now) || !m.ready() ||
             !m.affinity_ready() || !s.scale || sample[m.affinity].seen || sign) return false;
         for (const auto i : {m.product,m.cut,m.blunt,m.compare,m.adjusted,m.final_value,m.part,s.scale})
             if (i >= sample.size() || !sample[i].seen || sample[i].repeated) return false;
         const auto p = sample[m.product];
-        if ((p.b != 315000 && p.b != 112500) || p.a <= 0 || sample[m.adjusted].b != p.a ||
+        if (p.b != exact_hammer_power || p.a <= 0 || sample[m.adjusted].b != p.a ||
             sample[m.part].a != static_cast<int>(part) || sample[m.final_value].a <= 0 ||
             sample[m.cut].a != 0 || sample[m.blunt].a != 10000 || sample[m.blunt].b <= 0 ||
             sample[m.compare].b != 0 || sample[m.compare].a != sample[m.blunt].b) return false;
@@ -247,8 +262,14 @@ struct Calculation {
             if (s.kind == 1 && (s.before == 627 || s.before == 626) &&
                 c.fpr[s.b] > 4.f && c.fpr[s.b] <= 4096.f)
                 out.b = int(std::lround(c.fpr[s.b] * 10000.f));
-            if (s == Site{1,21,20,627})
-                fractional_hammer = !out.repeated && (c.fpr[20] == 31.5f || c.fpr[20] == 11.25f);
+            if (s == Site{1,21,20,627}) {
+                // Compare before rounding. Neighbouring floats can quantize to the same log value.
+                const float power = c.fpr[20];
+                const bool exact = power == 31.5f || power == 11.25f || power == 15.f ||
+                                   power == 30.f || power == 67.5f || power == 57.f ||
+                                   power == 7.5f;
+                exact_hammer_power = !out.repeated && exact ? out.b : 0;
+            }
             if (s == MeleeSites::affinity_site) {
                 // Compare the original binary-exact constants before rounding
                 // the inputs. A repeated sample makes the hit ambiguous.
