@@ -5,6 +5,7 @@
 // is its own (games/mhdos/host/main.cpp).
 
 #include "host/actions.hpp"
+#include "runtime/ps2_changed_code.h"
 
 #include <cstdint>
 #include <functional>
@@ -31,6 +32,7 @@ struct Game {
     std::string name;
     std::vector<GameOption> options;
     std::function<void(PS2Runtime&)> prepare; // before the disc is loaded
+    Ps2Code code; // what its recompiled code was made from, for mods that change it (changed_code.hpp)
     // Widescreen: shows the 3D this many times wider than 4:3 (1: as the console does). Without it the setting is not there.
     std::function<void(float)> widen;
     // The advanced controls (host/actions.hpp): its name for the list of actions, what the hunter is doing (any time while

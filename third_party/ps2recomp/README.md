@@ -15,6 +15,7 @@ Local changes:
   keep 2D in shape on a wider picture and make pictures between two of the game's (`gs_frame_blend.*`, `gs_gl_between.inl`).
 - VU1 programs may be translated ahead of time; the interpreter runs the others.
 - The disc is read from the player's image (`runtime/src/ps2_disc_image.cpp`), without extracting it.
+- Functions whose code a mod changed go to an interpreter of ours (`runtime/include/runtime/ps2_changed_code.h`).
 - Pausing, a hook on every frame, and fixes to the scheduler, the IOP, the IPU, VIF1 and the memory card found while
   bringing up Dos.
 - `PS2X_*` environment variables are for development only.

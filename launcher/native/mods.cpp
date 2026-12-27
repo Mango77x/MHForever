@@ -214,6 +214,18 @@ fs::path file_in(const fs::path &folder, const std::string &name) {
     return fs::is_regular_file(at, ec) ? at : fs::path();
 }
 
+std::vector<fs::path> patches_of(const fs::path &folder) {
+    std::vector<fs::path> out;
+    for (const char *in : {"", "patches", "cheats"}) {
+        std::error_code ec;
+        for (const auto &e : fs::directory_iterator(folder / in, ec)) {
+            if (lower(path_to_utf8(e.path().extension())) == ".pnach") out.push_back(e.path());
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 Incoming::Incoming(const fs::path &from, const fs::path &library) : library_(library), work_(library / ".incoming") {
     std::error_code ec;
     fs::create_directories(library, ec);
@@ -222,7 +234,11 @@ Incoming::Incoming(const fs::path &from, const fs::path &library) : library_(lib
     const bool folder = fs::is_directory(from, ec);
     if (!folder) {
         fs::create_directories(work_ / "archive", ec);
-        result.error = archive::extract(from, work_ / "archive");
+        if (lower(path_to_utf8(from.extension())) == ".pnach") {
+            if (!fs::copy_file(from, work_ / "archive" / from.filename(), ec)) result.error = "The file cannot be read.";
+        } else {
+            result.error = archive::extract(from, work_ / "archive");
+        }
         source = work_ / "archive";
     }
     called = path_to_utf8(folder ? from.filename() : from.stem());
@@ -403,8 +419,9 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
     }
     if (numbering == Numbering::disc) {
         for (const auto &[name, file] : mod.disc_files) mod.replaced.push_back(name);
-        mod.kind = "Files";
-        if (mod.disc_files.empty() && mod.problem.empty()) mod.problem = "Nothing in it can be used.";
+        mod.patches = patches_of(folder);
+        mod.kind = mod.patches.empty() ? "Files" : mod.disc_files.empty() ? "Code" : "Files and code";
+        if (mod.disc_files.empty() && mod.patches.empty() && mod.problem.empty()) mod.problem = "Nothing in it can be used.";
         return mod;
     }
     const bool changes_code = !mod.code.empty() || !mod.code_of_file.empty();

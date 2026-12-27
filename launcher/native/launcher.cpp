@@ -17,6 +17,7 @@
 #include "data_bin.hpp"
 #include "iso9660.hpp"
 #include "modded_disc.hpp"
+#include "pnach.hpp"
 #include "param_sfo.hpp"
 #include "platform.hpp"
 #include "texture_pack.hpp"
@@ -880,6 +881,26 @@ mods::Numbering numbering_of(const CatalogEntry &entry) {
     return is_3ds(entry) ? mods::Numbering::title : is_ps2(entry) ? mods::Numbering::disc : mods::numbering_of(entry.game, entry.disc_id);
 }
 
+// What patches tell the program of a PS2 disc by (pnach.hpp). 0: it cannot be read.
+std::uint32_t program_crc(const fs::path &image) {
+    try {
+        mhf::psp::IsoImage disc(image);
+        const auto config = disc.find("/SYSTEM.CNF");
+        if (!config) return 0;
+        const auto text = disc.read_file(*config, 0, config->size);
+        const std::string boot(text.begin(), text.end()); // BOOT2 = cdrom0:\\SLPM_662.80;1
+        const std::size_t start = boot.find("cdrom0:\\"), end = boot.find(';', start);
+        if (start == std::string::npos || end == std::string::npos) return 0;
+        std::string path = boot.substr(start + 8, end - start - 8);
+        std::replace(path.begin(), path.end(), '\\', '/');
+        const auto program = disc.find("/" + path);
+        if (!program || program->is_directory) return 0;
+        return ps2::pnach_crc(disc.read_file(*program, 0, program->size));
+    } catch (const std::exception &) {
+        return 0;
+    }
+}
+
 // Whether a PS2 copy's disc has a file (platforms/ps2/tools/modded_disc.hpp). Nothing is there when it cannot be read.
 std::function<bool(const std::string &)> files_on_disc(const fs::path &image) {
     std::shared_ptr<mhf::psp::IsoImage> disc;
@@ -1013,7 +1034,7 @@ std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry)
         use.choice = saved["choice"].as_string();
         use.on = saved["on"].as_bool() && use.mod->problem.empty();
         if (use.on) use.files = mods::replaced_files(*use.mod, shelf.numbering, use.choice);
-        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty() || !use.mod->disc_files.empty());
+        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty() || !use.mod->disc_files.empty() || !use.mod->patches.empty());
         out.push_back(std::move(use));
     };
     for (const Json &saved : std::as_const(data_)["gameSettings"][entry.disc_id]["mods"].as_array()) {
@@ -1105,12 +1126,18 @@ fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
     }
     if (numbering == mods::Numbering::disc) {
         std::map<std::string, fs::path> files;
+        std::string patches; // the last one has the last word, so the mod on top goes there
         for (const ModUse &use : mods_in_order(entry)) {
-            if (use.on) files.insert(use.mod->disc_files.begin(), use.mod->disc_files.end()); // the first one stays
+            if (!use.on) continue;
+            files.insert(use.mod->disc_files.begin(), use.mod->disc_files.end()); // the first one stays
+            std::string own;
+            for (const fs::path &file : use.mod->patches) own += "patch=" + platform::to_utf8(file) + '\n';
+            patches = own + patches;
         }
-        if (files.empty()) return {};
+        if (files.empty() && patches.empty()) return {};
         std::ofstream out(list, std::ios::binary | std::ios::trunc);
         for (const auto &[name, file] : files) out << "file " << name << '=' << platform::to_utf8(file) << '\n';
+        out << patches;
         return list;
     }
     std::map<std::uint32_t, fs::path> files;
@@ -1132,6 +1159,12 @@ fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
     return list;
 }
 
+std::vector<std::string> Launcher::mod_file_types(const std::string &disc_id) const {
+    std::vector<std::string> types{"*.zip", "*.rar", "*.7z"};
+    if (const CatalogEntry *entry = entry_for(disc_id); entry != nullptr && is_ps2(*entry)) types.push_back("*.pnach");
+    return types;
+}
+
 Launcher::ModImport Launcher::import_mods(const std::string &disc_id, const fs::path &from) {
     ModImport result;
     const CatalogEntry *entry = entry_for(disc_id);
@@ -1148,7 +1181,7 @@ Launcher::ModImport Launcher::import_mods(const std::string &disc_id, const fs::
             std::lock_guard lock(mutex_);
             image = copy_image(disc_id);
         }
-        if (const auto on_disc = files_on_disc(image)) imported = mods::import_disc_mods(from, mods_folder(disc_id), entry->game, on_disc);
+        if (const auto on_disc = files_on_disc(image)) imported = mods::import_disc_mods(from, mods_folder(disc_id), entry->game, on_disc, program_crc(image));
         else imported.error = "Your copy of the game cannot be read now.";
     } else {
         imported = mods::import_mods(from, mods_folder(disc_id), numbering_of(*entry), disc_id);

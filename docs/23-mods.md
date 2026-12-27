@@ -100,7 +100,7 @@ not start achievements. Home says that they are paused. They come back when ever
 ## 8. Tests
 
 `psp_modded_archive` (the archive with replaced files), `psp_code_mods` (changes to code), `ctr_image` (the 3DS games' files,
-executables and patches), `ctr_runtime` (the interpreter, over random instructions), `ps2_modded_disc` (a disc with replaced files), `launcher_mods` (reading and importing)
+executables and patches), `ctr_runtime` (the interpreter, over random instructions), `ps2_modded_disc` (a disc with replaced files), `ps2_pnach` (patches), `ps2_changed_code` (what runs from memory), `launcher_mods` (reading and importing)
 and the launcher's own test (order, settings, launch and achievements) use made-up files.
 
 ## 9. The 3DS games
@@ -148,7 +148,7 @@ each one, with the instruction it was, and works it out again when the memory ha
 
 ### What works
 
-A mod replaces files of the disc. A file goes by its path there and, inside an archive, by its number, the way the tools that
+A mod replaces files of the disc, changes the game's code, or both. A file goes by its path there and, inside an archive, by its number, the way the tools that
 take these discs apart name them:
 
 ```
@@ -157,10 +157,20 @@ My mod/
   disc/README.TXT            a file of the disc
   disc/DATA.BIN/0/123.bin    file 123 of the archive that is file 0 of DATA.BIN (any extension)
   disc/DATA.BIN/0/6586/12    file 12 of the archive that is file 6586 of that one
+  patches/anything.pnach     changes to the game's code and data in memory
 ```
 
 Files named only by their number (`123.bin`) are taken as those of the archive with most of the game's files, `DATA.BIN/0` in
-Dos. A file may have any size. Changes to the game's code are not read yet.
+Dos. A file may have any size.
+
+The game's program and its code modules are files too (`SLPM_662.80` and `DATA.BIN/1/<number>` in Dos), so a mod may bring its
+own version of them, made with any tool.
+
+`.pnach` is the format of PCSX2, which most changes to the console's games are published in
+([its documentation](https://pcsx2.net/docs/advanced/writing-patches)). Everything it says for the EE works: `patch=` with every
+type and every `extended` code, and `dpatch=`. A `.pnach` added by itself becomes a mod for each of its groups
+(`[Group\Name]`), to turn on one by one. When its name has the CRC of another program (`SLPM-66280_<CRC>.pnach`) it is refused.
+Lines for the IOP and PCSX2's own settings (`gsaspectratio=`) are left out.
 
 ### How it reaches the game
 
@@ -172,3 +182,20 @@ made again with them:
   find each one, so a file of another size moves all that follow.
 - **Files of the disc itself** stay in their place, or go after the disc's end when they no longer fit.
 - The mods' files are opened when the game reads them, not at the start: with an antivirus, opening thousands takes minutes.
+
+Patches are lines of the same list (`patch=<file>`). `platforms/ps2/tools/pnach.hpp` reads them; those of the mod on top are
+applied last.
+
+### Changed code
+
+`platforms/ps2/changed_code.hpp`. The game's program has a print of the instructions each recompiled function was made from, in
+the Japanese copy and in the translated one. With a mod on, each function is compared the first time it is called after its
+module is loaded, and again when a patch writes on it:
+
+- One that is the same runs recompiled, at full speed.
+- One that is not runs from the console's memory, in an interpreter (`interpreter.hpp`), and so does code where the game had
+  none. What they call runs recompiled again. It makes no difference who changed it: a patch, a module or the program itself.
+- The functions of ours that stand in front of the game's (widescreen, controls) stay there, and call the changed ones.
+- The console's own libraries for its disc, sound, controllers and threads are the runtime's, and a mod cannot change them.
+
+`MHF_FROM_MEMORY=<first>-<last>` runs that part of the game's code in the interpreter, to compare the two.

@@ -2,6 +2,7 @@
 #include <vector>
 #include <map>
 #include "ps2_runtime.h"
+#include "runtime/ps2_changed_code.h"
 #include "ps2_log.h"
 #include "ps2_stubs.h"
 #include "ps2_syscalls.h"
@@ -968,6 +969,34 @@ namespace
     }
 }
 
+static Ps2IsChangedCode g_isChanged = nullptr;
+static PS2Runtime::RecompiledFunction g_runChanged = nullptr;
+
+void ps2SetChangedCode(Ps2IsChangedCode isChanged, PS2Runtime::RecompiledFunction run)
+{
+    g_runChanged = run;
+    g_isChanged = isChanged;
+}
+
+static std::vector<bool> g_replaced; // by their place in the table
+
+bool ps2IsReplaced(uint32_t address)
+{
+    const size_t slot = (static_cast<size_t>(address) - g_ps2RecompiledFunctionTableBase) / 4u;
+    return address >= g_ps2RecompiledFunctionTableBase && slot < g_replaced.size() && g_replaced[slot];
+}
+
+void ps2CallOriginal(uint32_t address, PS2Runtime::RecompiledFunction original, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    const bool changed = g_isChanged != nullptr && ctx->pc == address && g_isChanged(address);
+    (changed ? g_runChanged : original)(rdram, ctx, runtime);
+}
+
+static bool runsChanged(uint32_t address)
+{
+    return g_isChanged != nullptr && !ps2IsReplaced(address) && g_isChanged(address);
+}
+
 bool PS2Runtime::replaceFunction(uint32_t address, RecompiledFunction func)
 {
     uint32_t slot = 0u;
@@ -981,6 +1010,9 @@ bool PS2Runtime::replaceFunction(uint32_t address, RecompiledFunction func)
     }
 
     g_ps2RecompiledFunctionTable[slot] = func;
+    if (g_replaced.empty())
+        g_replaced.resize(g_ps2RecompiledFunctionTableSlotCount);
+    g_replaced[slot] = true;
     return true;
 }
 
@@ -991,6 +1023,7 @@ bool PS2Runtime::registerFunction(uint32_t address, RecompiledFunction func)
 
 bool PS2Runtime::hasFunction(uint32_t address) const
 {
+    if (runsChanged(address)) return true;
     uint32_t slot = 0u;
     return generatedFunctionTableSlot(address, slot) && g_ps2RecompiledFunctionTable[slot] != nullptr;
 }
@@ -1017,6 +1050,7 @@ const char *describeGuestBranchKind(PS2Runtime::GuestBranchKind kind)
 PS2Runtime::RecompiledFunction PS2Runtime::lookupFunction(uint32_t address)
 {
     pushDispatchPc(address);
+    if (runsChanged(address)) return g_runChanged;
 
     uint32_t slot = 0u;
     if (generatedFunctionTableSlot(address, slot))

@@ -576,7 +576,7 @@ void on_mods(const char *id, const Json &args) {
         std::string tree;
         std::optional<fs::path> from;
         if (action == "file") {
-            from = platform::open_file(native_window(), "Choose a mod", "Mods", {"*.zip", "*.rar", "*.7z"});
+            from = platform::open_file(native_window(), "Choose a mod", "Mods", g_app.launcher->mod_file_types(disc));
         } else {
 #if defined(__ANDROID__)
             if (const auto picked = platform::android_hooks().pick_tree("Choose the mod's folder")) {

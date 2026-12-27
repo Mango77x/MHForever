@@ -9,8 +9,11 @@
 #include "widescreen.hpp"
 
 #include "ps2_runtime.h"
+#include "runtime/ps2_changed_code.h"
 
 #include <utility>
+
+Ps2Code ps2GameCode(); // with the recompiled code
 
 int main(int argc, char** argv) {
     using mhf::mhdos::control_settings;
@@ -31,6 +34,7 @@ int main(int argc, char** argv) {
     game.actions = "mhdos";
     game.action_state = mhf::mhdos::action_state;
     game.hunter_buttons = [](std::uint16_t held) { control_settings.hunter_buttons = held; };
+    game.code = ps2GameCode();
     game.prepare = [](PS2Runtime& runtime) {
         runtime.setSkippedIopModules({"usbd", "usbkb.irx"}); // the USB keyboard's drivers wait for hardware that is not there
         runtime.setMoviesSkipped(true);

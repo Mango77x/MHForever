@@ -350,11 +350,27 @@ int main() {
         fs::remove(discs / "ini/b.bin");
         MHF_CHECK(!read_mod(discs / "ini", Numbering::disc).problem.empty());
 
+        // Patches of its code: a mod for each group of a file; with files, part of the mod.
+        const std::string groups = "gametitle=Game\npatch=1,EE,00100000,word,1\n[Cheats\\Long \"day\"]\nauthor=Someone\ndescription=Longer\npatch=1,EE,00100004,word,2\n"
+                                   "patch=1,EE,x,word,2\n[Empty]\nauthor=Nobody\n";
+        write(root / "SLPM-66280_0123ABCD.pnach", groups);
+        const auto patch = [&](std::uint32_t program) { return import_disc_mods(root / "SLPM-66280_0123ABCD.pnach", discs, "mhdos", on_disc, program); };
+        MHF_CHECK(patch(1).error.find("another version") != std::string::npos);
+        MHF_CHECK((patch(0x0123ABCD).added == std::vector<std::string>{"SLPM-66280_0123ABCD", "Long_day"}));
+        const Mod day = read_mod(discs / "Long_day", Numbering::disc);
+        MHF_CHECK(day.name == "Long day" && day.author == "Someone" && day.description == "Longer" && day.kind == "Code" && day.problem.empty());
+        MHF_CHECK(day.patches.size() == 1 && read(day.patches.at(0)) == "patch=1,EE,00100004,word,2\n");
+        write(root / "both/disc/README.TXT", "new");
+        write(root / "both/patches/A.pnach", groups);
+        MHF_CHECK(add(root / "both").added == std::vector<std::string>{"both"});
+        const Mod both = read_mod(discs / "both", Numbering::disc);
+        MHF_CHECK(both.kind == "Files and code" && both.patches.size() == 1 && both.disc_files.size() == 1);
+
         // What cannot be used says why.
         write(root / "absent/6.bin", "x");
         MHF_CHECK(add(root / "absent").error.find("does not have") != std::string::npos);
         write(root / "cheat/A.pnach", "patch=1");
-        MHF_CHECK(add(root / "cheat").error.find(".pnach") != std::string::npos);
+        MHF_CHECK(add(root / "cheat").error.find("no changes") != std::string::npos);
         write(root / "whole/game.iso", "x");
         MHF_CHECK(add(root / "whole").error.find("whole disc") != std::string::npos);
     }

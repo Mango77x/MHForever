@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace mhf::launcher::mods {
 
@@ -17,6 +18,9 @@ namespace mhf::launcher::mods {
 
 // A file the mod names, whatever the case it was written in. Empty when it is not there or leads out of the folder.
 [[nodiscard]] std::filesystem::path file_in(const std::filesystem::path &folder, const std::string &name);
+
+// The patches of a PS2 game's mod (.pnach): next to its mod.ini, or in the folders PCSX2 keeps them in.
+[[nodiscard]] std::vector<std::filesystem::path> patches_of(const std::filesystem::path &folder);
 
 // A folder or an archive the player adds: where its files are, and the mods it leaves in the library.
 class Incoming {

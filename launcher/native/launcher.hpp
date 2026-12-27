@@ -265,6 +265,8 @@ public:
         std::vector<std::string> added; // their ids
         std::string error;
     };
+    // The files a mod of this copy can come in, "*.zip" each.
+    [[nodiscard]] std::vector<std::string> mod_file_types(const std::string &disc_id) const;
     ModImport import_mods(const std::string &disc_id, const std::filesystem::path &from); // an archive or a folder
     // `choice`: what an equipment mod replaces (mods::Choice::key); without one it stays off.
     void set_mod(const std::string &disc_id, const std::string &mod, bool on, const std::optional<std::string> &choice = std::nullopt);

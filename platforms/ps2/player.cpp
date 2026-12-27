@@ -30,6 +30,7 @@
 #include "play_menu.hpp"
 #include "screen.hpp"
 
+#include "changed_code.hpp"
 #include "ps2_runtime.h"
 #include "runtime/ps2_disc_image.h"
 
@@ -444,6 +445,21 @@ int failed(const std::string& name, const std::string& why, bool hidden) {
     return 1;
 }
 
+// The changes to the game's code in the list of mods, `patch=<file>`.
+std::vector<PatchGroup> patches_in(const std::string& list) {
+    std::vector<PatchGroup> out;
+    std::ifstream in(path_from(list), std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.starts_with("patch=")) continue;
+        std::ifstream file(path_from(line.substr(6)), std::ios::binary);
+        std::ostringstream text;
+        text << file.rdbuf();
+        for (PatchGroup& group : read_pnach(text.str())) out.push_back(std::move(group));
+    }
+    return out;
+}
+
 // The disc with the files of the player's mods in it.
 class ModsLayer : public PS2DiscImage::Layer {
 public:
@@ -541,6 +557,7 @@ int run(Arguments& a, const Game& game) {
         });
     }
     if (!runtime->loadDisc(path_from(a.iso), saves)) return failed(game.name, "The disc image could not be read.", a.hidden);
+    if (!a.mods.empty()) watch_code(*runtime, game.code, patches_in(a.mods));
     auto renderer = screen.make_renderer(settings.scale);
     if (!renderer) return failed(game.name, "The graphics card has no OpenGL 3.3 or OpenGL ES 3.0.", a.hidden);
     renderer->SetTextureFilter(settings.texture_filter);
@@ -558,6 +575,7 @@ int run(Arguments& a, const Game& game) {
     std::atomic<std::uint64_t> frame{0};
     runtime->setFrameHook([&] {
         ++frame;
+        patch_frame();
         if (session) session->do_frame();
     });
     host::use_cores(host::Cores::Fast); // this thread draws the window, and the console's take it from here
