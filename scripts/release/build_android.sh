@@ -16,7 +16,7 @@ rm -rf "$TREE/src.new"
 mkdir -p "$TREE/src/launcher/ui/dist" # the UI is built on Windows (npm)
 cp "$WT/launcher/ui/dist/index.html" "$TREE/src/launcher/ui/dist/index.html"
 
-launcher=ON # in the first folder; the rest have only their game (and the 3DS program, the same in all: stage.py takes one)
+launcher=ON # in the first folder, with the 3DS program; in the rest only their game is built
 stage=()
 for pair in "${GAMES[@]}"; do
   name=${pair%%:*}
@@ -28,7 +28,9 @@ for pair in "${GAMES[@]}"; do
   rsync -r --checksum --delete "$WT/user_data/generated/$name/" "$TREE/generated/$name/"
   (cd "$TREE/src" && nice -n 19 cmake --preset "android-$ABI" -B "$build" -DMHF_BUILD_TESTS=OFF -DMHF_BUILD_LAUNCHER=$launcher \
     "-DMHF_${game^^}_GENERATED=$TREE/generated/$name" "-DMHF_${game^^}_PROGRAM_NAME=$program") > "$build.cfg.log" 2>&1 || { tail "$build.cfg.log"; exit 1; }
-  nice -n 19 cmake --build "$build" -j8 > "$build.build.log" 2>&1 || { grep -E "error|FAILED" "$build.build.log" | head; exit 1; }
+  target=$game
+  [ "$launcher" = OFF ] || target=all
+  nice -n 19 cmake --build "$build" -j8 --target "$target" > "$build.build.log" 2>&1 || { grep -E "error|FAILED" "$build.build.log" | head; exit 1; }
   tail -1 "$build.build.log"
   stage+=(--build "$build")
   launcher=OFF

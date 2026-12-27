@@ -22,11 +22,14 @@ for pair in "${GENERATED[@]}"; do
   rsync -r --checksum --delete "$WT/user_data/generated/${pair%%:*}/" "$TREE/${pair##*:}/"
 done
 
-for b in "${BUILDS[@]}"; do
+for pair in "${BUILDS[@]}"; do
+  b=${pair%%:*}
+  targets=${pair#*:} # the folder's games; empty in the launcher's folder: all
   echo "== $b"
   # shellcheck disable=SC2086
   nice -n 19 cmake -S "$TREE/src" -B "$TREE/$b" $CMAKE_OPTIONS > "$TREE/$b.cfg.log" 2>&1 || { tail "$TREE/$b.cfg.log"; exit 1; }
-  nice -n 19 cmake --build "$TREE/$b" -j8 > "$TREE/$b.build.log" 2>&1 || { grep -E "error|FAILED" "$TREE/$b.build.log" | head; exit 1; }
+  # shellcheck disable=SC2086
+  nice -n 19 cmake --build "$TREE/$b" -j8 ${targets:+--target $targets} > "$TREE/$b.build.log" 2>&1 || { grep -E "error|FAILED" "$TREE/$b.build.log" | head; exit 1; }
   tail -1 "$TREE/$b.build.log"
   free_mb=$(df -m --output=avail /mnt/c | tail -1 | tr -d ' ')
   echo "free on C: ${free_mb} MB"

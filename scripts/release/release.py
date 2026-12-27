@@ -329,6 +329,21 @@ def build_folders(programs: dict) -> list[str]:
     return seen
 
 
+def build_targets(programs: dict, folder: str, launcher: str) -> list[str]:
+    """What to build in a folder: its games' programs only (games/<target>/<program>), or everything ([]) in the launcher's,
+    where the other tools come from. The launcher, the tests and the other consoles in every game's folder took most of the time."""
+    if launcher.startswith(folder + "/"):
+        return []
+    found: list[str] = []
+    for path in programs.values():
+        m = re.fullmatch(re.escape(folder) + r"/games/([^/]+)/[^/]+", Path(path).as_posix())
+        if not m and Path(path).as_posix().startswith(folder + "/"):
+            return []
+        if m and m[1] not in found:
+            found.append(m[1])
+    return found
+
+
 def windows_package_args(cfg: dict, version: str, out: Path) -> list[str]:
     w = cfg["windows"]
     launcher = ROOT / w["launcher"]
@@ -352,7 +367,10 @@ def build_windows(cfg: dict, version: str, out: Path) -> None:
     for folder in folders + [cfg["windows"]["tests"]]:
         say(f"== Windows {folder}")
         run(["cmake", "-S", ".", "-B", folder], env=env, log=logs / f"win_{Path(folder).name}.cfg.log")
-        run(["cmake", "--build", folder], env=env, log=logs / f"win_{Path(folder).name}.log")
+        targets = [] if folder == cfg["windows"]["tests"] else \
+            build_targets(cfg["windows"]["programs"], folder, cfg["windows"]["launcher"])
+        run(["cmake", "--build", folder, *(["--target", *targets] if targets else [])], env=env,
+            log=logs / f"win_{Path(folder).name}.log")
         guard_disk(cfg)
     say("== Windows tests")
     r = run(["ctest", "--test-dir", cfg["windows"]["tests"]], env=env, log=logs / "win_ctest.log", check=False)
@@ -393,7 +411,9 @@ def write_linux_env(cfg: dict, version: str, out: Path, extra: dict) -> Path:
     }
     lines = ["# Written by scripts/release/release.py for this release; sourced by scripts/release/*_linux.sh."]
     lines += [f"{k}={shlex_quote(v)}" for k, v in values.items()]
-    lines.append("BUILDS=(" + " ".join(shlex_quote(b) for b in build_folders(l["programs"])) + ")")
+    lines.append("# <build folder>:<what to build there> (all when empty)")
+    lines.append("BUILDS=(" + " ".join(shlex_quote(f"{b}:{' '.join(build_targets(l['programs'], b, l['launcher']))}")
+                                       for b in build_folders(l["programs"])) + ")")
     lines.append("GENERATED=(" + " ".join(shlex_quote(f"{k}:{v}") for k, v in l.get("generated", {}).items()) + ")")
     lines.append("PACKAGE=(" + " ".join(shlex_quote(a) for a in package) + ")")
     path = out / "linux.env"
