@@ -6360,12 +6360,14 @@ void GlBackend::size_hud() {
 
 // At the flip: the next flip's 2D draws start the HUD's run again.
 void GlBackend::finish_hud_flip() {
+    // Both clock layouts identify a quest. Keep their sizing rules separate.
+    const bool quest_hud = hud_layer_ != kNoLayer || third_hud_layer_ != kNoLayer;
     if (hud_log_flip_) {
         std::fprintf(stderr, "[hud] flip %llu: %zu 2D draws on screen, %zu 3D draws on screen after the first of them%s\n",
-                     static_cast<unsigned long long>(frame_), hud_drawn_, hud_3d_after_, hud_layer_ == kNoLayer ? "" : ", in a quest");
+                     static_cast<unsigned long long>(frame_), hud_drawn_, hud_3d_after_, quest_hud ? ", in a quest" : "");
     }
     // A flip with something in the clock's corner but no HUD found: described in full (at most once a second).
-    if (hud_log_ && hud_corner_seen_ && hud_layer_ == kNoLayer && frame_ >= hud_missed_logged_ + 30) {
+    if (hud_log_ && hud_corner_seen_ && !quest_hud && frame_ >= hud_missed_logged_ + 30) {
         hud_missed_logged_ = frame_;
         std::fprintf(stderr, "[hud] flip %llu: no HUD found, %zu 2D draws:\n", static_cast<unsigned long long>(frame_), hud_flip_boxes_.size());
         for (std::size_t i = 0; i < hud_flip_boxes_.size(); ++i) {
@@ -6373,7 +6375,7 @@ void GlBackend::finish_hud_flip() {
             std::fprintf(stderr, "[hud]   (%.0f,%.0f)-(%.0f,%.0f) %s\n", b.x1, b.y1, b.x2, b.y2, hud_flip_kinds_[i]);
         }
     }
-    live_->quest_hud.store(hud_layer_ != kNoLayer, std::memory_order_relaxed);
+    live_->quest_hud.store(quest_hud, std::memory_order_relaxed);
     hud_flip_boxes_.clear();
     hud_flip_kinds_.clear();
     hud_corner_seen_ = false;

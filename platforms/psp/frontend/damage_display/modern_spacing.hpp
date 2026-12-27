@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace mhf::mhfu::damage::modern_spacing {
+namespace mhf::psp::damage_display::modern_spacing {
 using Sprite = overlay::HintSprite;
 using Pixels = std::vector<std::uint32_t>;
 using Tile = std::shared_ptr<const Pixels>;
@@ -165,4 +165,4 @@ inline int paint(overlay::Painter &painter, const std::vector<Sprite> &sprites, 
     }
     return layout.count;
 }
-} // namespace mhf::mhfu::damage::modern_spacing
+} // namespace mhf::psp::damage_display::modern_spacing
