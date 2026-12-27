@@ -119,6 +119,10 @@ void Process::handle_request(const Object& session) {
             trace(format("srv:%s(0x%X)", id == 9 ? "Subscribe" : "Unsubscribe", command(1)));
             reply(id, {});
             return;
+        case 0x000C: // PublishToSubscriber(notification, flags): nobody else is listening
+            trace(format("srv:PublishToSubscriber(0x%X)", command(1)));
+            reply(id, {});
+            return;
         default:
             break;
         }

@@ -993,6 +993,7 @@ int main(int argc, char** argv) {
                     std::printf("stopped: %s\n", stop.message.c_str());
                     std::fflush(stdout);
                     stopped = true;
+                    if (hidden) quit = true; // nobody is there to see it
                     if (!hidden) { // rather than a picture that no longer moves
                         const std::string text = "The game stopped and cannot go on.\n\n" + stop.message +
                                                  (mods_path.empty() ? "" : "\n\nMods are on: one of them may be the cause. Game settings > Mods turns them off.") +
