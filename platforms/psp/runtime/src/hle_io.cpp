@@ -8,6 +8,7 @@
 #include "kernel.hpp"
 
 #include "iso9660.hpp"
+#include "host/disc_reads.hpp"
 #include "modded_archive.hpp"
 
 #include <algorithm>
@@ -320,6 +321,7 @@ std::int64_t do_read(Runtime &rt, int fd, std::uint32_t address, std::uint32_t s
     if (f->file == nullptr) {
         const std::uint64_t left = f->position < f->image_size ? f->image_size - f->position : 0;
         const auto n = static_cast<std::uint32_t>(std::min<std::uint64_t>(left, size));
+        mhf::host::disc_reads().note(f->image_offset + f->position, n);
         for (std::uint32_t done = 0; done < n;) {
             const std::uint32_t chunk = std::min(kIoChunk, n - done);
             const auto bytes = read_disc(state(rt), f->image_offset + f->position, chunk);

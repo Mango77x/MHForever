@@ -896,6 +896,13 @@ void show_corner(Frontend::Impl &impl, Runtime &rt) {
             return;
         }
     }
+    {
+        // Drawn at the size the window shows it now, and again when that changes (to full screen and back): stretched, it blurs.
+        std::lock_guard lock(impl.dialog_mutex);
+        const int was_w = impl.overlay_pixel_w, was_h = impl.overlay_pixel_h;
+        shown_size(impl.host, impl.overlay_pixel_w, impl.overlay_pixel_h);
+        if (impl.notice_shown && (was_w != impl.overlay_pixel_w || was_h != impl.overlay_pixel_h)) impl.corner_dirty = true;
+    }
     if (!impl.corner_dirty) return;
     impl.corner_dirty = false;
     impl.indicator_drawn = now;
@@ -2776,6 +2783,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
     if (impl->gpu && impl->open) {
         set_gpu_backend_factory(rt, [impl, runtime]() -> std::unique_ptr<gpu::Backend> {
             impl->live.font_folder = runtime->options().font_directory;
+            if (!impl->controls_file.empty()) impl->live.texture_use_folder = impl->controls_file.parent_path() / "texture-use";
             auto backend = make_gl_backend(static_cast<SDL_Window *>(impl->host.window_handle()), impl->render_scale,
                                            runtime->memory(), impl->texture_filter, &impl->overlay, impl->target_fps,
                                            &impl->live);

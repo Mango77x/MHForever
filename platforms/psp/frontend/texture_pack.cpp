@@ -724,4 +724,19 @@ bool Pack::review(const fs::path &folder, const std::string &game_id, Review &re
     return true;
 }
 
+std::vector<std::string> files_of(const std::string &image_id) {
+    std::vector<std::string> files;
+    for (std::size_t at = 0; at < image_id.size();) {
+        std::size_t length = 0;
+        const char *const end = image_id.data() + image_id.size();
+        const auto [colon, error] = std::from_chars(image_id.data() + at, end, length);
+        if (error != std::errc{} || colon == end || *colon != ':') return {};
+        const auto start = static_cast<std::size_t>(colon - image_id.data()) + 1u;
+        if (length > image_id.size() - start) return {};
+        files.push_back(image_id.substr(start, length));
+        at = start + length;
+    }
+    return files;
+}
+
 } // namespace mhf::psp::textures

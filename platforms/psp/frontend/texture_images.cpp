@@ -224,19 +224,27 @@ Loader::~Loader() {
         std::lock_guard lock(mutex_);
         stop_ = true;
         queue_.clear();
+        later_.clear();
     }
     wake_.notify_all();
     for (std::thread &t : threads_) t.join();
 }
 
-Loader::State Loader::get(const std::string &id, const std::vector<fs::path> &files, std::shared_ptr<const Image> &image, bool astc) {
+Loader::State Loader::get(const std::string &id, const std::vector<fs::path> &files, std::shared_ptr<const Image> &image, bool astc, bool later) {
     std::lock_guard lock(mutex_);
     const auto it = slots_.find(id);
     if (it == slots_.end()) {
         slots_.emplace(id, Slot{});
-        queue_.push_back(Job{id, files, astc});
+        (later ? later_ : queue_).push_back(Job{id, files, astc});
         wake_.notify_one();
         return State::Loading;
+    }
+    if (!later && it->second.state == State::Loading && !later_.empty()) { // wanted now
+        const auto job = std::find_if(later_.begin(), later_.end(), [&](const Job &j) { return j.id == id; });
+        if (job != later_.end()) {
+            queue_.push_back(std::move(*job));
+            later_.erase(job);
+        }
     }
     if (it->second.state == State::Ready) image = it->second.image;
     return it->second.state;
@@ -255,8 +263,10 @@ void Loader::forget(const std::string &id) {
 
 void Loader::clear() {
     std::lock_guard lock(mutex_);
-    for (const Job &job : queue_) slots_.erase(job.id);
-    queue_.clear();
+    for (std::deque<Job> *jobs : {&queue_, &later_}) {
+        for (const Job &job : *jobs) slots_.erase(job.id);
+        jobs->clear();
+    }
     for (auto it = slots_.begin(); it != slots_.end();) {
         if (it->second.state == State::Ready) it = slots_.erase(it);
         else ++it;
@@ -271,15 +281,16 @@ Loader::Counters Loader::counters() const {
 }
 
 void Loader::run() {
-    use_cores(Cores::Any);
+    use_cores(Cores::Background);
     for (;;) {
         Job job;
         {
             std::unique_lock lock(mutex_);
-            wake_.wait(lock, [this] { return stop_ || !queue_.empty(); });
+            wake_.wait(lock, [this] { return stop_ || !queue_.empty() || !later_.empty(); });
             if (stop_) return;
-            job = std::move(queue_.front());
-            queue_.pop_front();
+            std::deque<Job> &from = queue_.empty() ? later_ : queue_;
+            job = std::move(from.front());
+            from.pop_front();
         }
         const auto start = std::chrono::steady_clock::now();
         auto image = std::make_shared<Image>();

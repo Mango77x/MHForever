@@ -85,6 +85,9 @@ struct Entry {
     [[nodiscard]] bool keeps_original() const { return levels.empty() || levels.begin()->second.empty(); }
 };
 
+// The files in an image_id(), the first level's first.
+std::vector<std::string> files_of(const std::string &image_id);
+
 // What a lookup found: the entry (nullptr: not in the pack), the filter the pack asks for, and how much of the texture
 // the image covers (a [hashranges] entry makes it a part of it).
 struct Match {

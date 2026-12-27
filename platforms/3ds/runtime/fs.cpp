@@ -6,6 +6,7 @@
 #include "romfs_layer.hpp"
 
 #include "ctr_image.hpp"
+#include "host/disc_reads.hpp"
 
 #include <algorithm>
 #include <cstdarg>
@@ -201,6 +202,12 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
             if (file.host.empty()) {
                 length = offset < file.size ? std::min<std::uint64_t>(size, file.size - offset) : 0;
                 if (length != 0) {
+                    // For the texture pack: the update's files, and those with mods' files over them, are told apart by bits
+                    // no image reaches.
+                    const bool own = file.layer != nullptr ? file.layer == layer_ : file.image == &image_;
+                    mhf::host::disc_reads().note(file.base + offset + (own ? 0 : std::uint64_t{1} << 42) +
+                                                     (file.layer != nullptr ? std::uint64_t{1} << 41 : 0),
+                                                 length);
                     const auto bytes = file.layer != nullptr ? file.layer->read_bytes(offset, static_cast<std::size_t>(length))
                                                           : file.image->read_bytes(file.base + offset, static_cast<std::size_t>(length));
                     memory_.write(pointer, bytes.data(), bytes.size());

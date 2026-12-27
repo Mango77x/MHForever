@@ -7,6 +7,7 @@ add_library(mhf_core STATIC
     host/touch_buttons.cpp
     host/keymap.cpp
     host/padmap.cpp
+    host/texture_use.cpp
 )
 target_include_directories(mhf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(mhf_core PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
