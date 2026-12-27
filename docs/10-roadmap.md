@@ -162,7 +162,7 @@ in Freedom, Freedom 2 and Portable 3rd as well (0.23.0; `06-mhfu-module.md` §9)
 Portable 3rd and the HD Ver. also share Freedom Unite's optional damage display (`20-mhp3-module.md` §10).
 Done too: the game being played on the player's Discord profile (0.23.0; `07-launcher-ux.md`).
 Done too: mods in the PSP games, those that replace files and those that change the game's code (0.24.0; `23-mods.md`), and
-both in the 3DS games (0.24.1).
+both in the 3DS games (0.24.1) and in Dos (0.24.2), which has HD texture packs too.
 Done too: the in-between pictures drawn by a thread of their own, for steady high frame rates (0.24.0; `05-runtime-hle.md`).
 Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd (0.19.0) and Dos (0.20.0), with
 RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
