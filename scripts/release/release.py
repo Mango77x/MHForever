@@ -4,7 +4,7 @@
   release.py prepare <version>   branch release/<version> from origin/main, the version bumped everywhere it is written,
                                  the merged pull requests since the last release listed (PRS.md) and the notes'
                                  templates, committed as "Bump version to <version>"
-  release.py build               every Windows, Linux and Android build folder, the test suite, both archives and the APK
+  release.py build               every program for Windows, Linux and Android, the test suite, both archives and the APK
   release.py smoke               the downloads: no path of this PC inside, every program starts, the CLI's version,
                                  4 Ultimate boots hidden, and the update from the latest published release to this one
                                  (through a file:// release); the APK: its version, its games and the key it is signed with
@@ -319,48 +319,73 @@ def listed(value) -> list[str]:
     return [value] if isinstance(value, str) else [v for v in value if v]
 
 
-def build_folders(programs: dict) -> list[str]:
-    """The build folders the programs come from, in order: what comes before games/ or platforms/ in each path."""
-    seen: list[str] = []
-    for path in programs.values():
-        folder = re.split(r"/(?:games|platforms)/", Path(path).as_posix())[0]
-        if folder not in seen:
-            seen.append(folder)
-    return seen
+# package_release.py's option for each program -> where a build folder puts it. A release builds everything in one folder
+# per system (cmake/game_editions.cmake), so what the programs share is compiled once.
+PROGRAMS = {
+    "--game": "games/mhfu/mhfu",
+    "--game-us": "games/mhfu/mhfu-us",
+    "--game-jp": "games/mhfu/mhfu-jp",
+    "--game-fuc": "games/mhfu/mhfu-fuc",
+    "--game-mhf1": "games/mhf1/mhf1",
+    "--game-mhf1-us": "games/mhf1/mhf1-us",
+    "--game-mhf1-jp": "games/mhf1/mhf1-jp",
+    "--game-mhf1-fdx": "games/mhf1/mhf1-fdx",
+    "--game-mhf1-fdx-us": "games/mhf1/mhf1-fdx-us",
+    "--game-mhf1-fdx-jp": "games/mhf1/mhf1-fdx-jp",
+    "--game-mhf1-fdx-en": "games/mhf1/mhf1-fdx-en",
+    "--game-mhf2": "games/mhf2/mhf2",
+    "--game-mhf2-us": "games/mhf2/mhf2-us",
+    "--game-mhp3-jp": "games/mhp3/mhp3-jp",
+    "--game-mhp3-hd": "games/mhp3/mhp3-hd",
+    "--game-mhdos-en": "games/mhdos/mhdos-en",
+    "--runtime-3ds": "platforms/3ds/mhf_3ds_play",
+    "--patch-tool": "platforms/3ds/mhf_code_patch",
+}
+GAMES = sorted(p.rsplit("/", 1)[1] for p in PROGRAMS.values() if p.startswith("games/"))
+
+
+def package_programs(build: str, suffix: str, codes: list[str]) -> list[str]:
+    """The programs and the 3DS games' code, as package_release.py's options."""
+    args: list[str] = []
+    for option, path in PROGRAMS.items():
+        if option != "--runtime-3ds" or codes:
+            args += [option, f"{build}/{path}{suffix}"]
+    for code in codes:
+        args += ["--code-3ds", code]
+    return args
+
+
+def windows_build(cfg: dict) -> Path:
+    return ROOT / cfg["windows"].get("build", "build/release")
 
 
 def windows_package_args(cfg: dict, version: str, out: Path) -> list[str]:
-    w = cfg["windows"]
-    launcher = ROOT / w["launcher"]
-    args = [sys.executable, str(ROOT / "scripts/package_release.py"), "--platform", "windows", "--version", version,
+    build = windows_build(cfg)
+    launcher = build / "launcher"
+    codes = [str(ROOT / code) for code in listed(cfg["windows"].get("code_3ds"))]
+    return [sys.executable, str(ROOT / "scripts/package_release.py"), "--platform", "windows", "--version", version,
             "--launcher", str(launcher / "MHForever.exe"), "--launcher-cli", str(launcher / "MHForever-cli.exe"),
-            "--fonts", str(launcher / "fonts"), "--ffmpeg-dlls", str(launcher), "--out", str(out)]
-    codes = listed(w.get("code_3ds"))
-    for option, path in w["programs"].items():
-        if option == "--runtime-3ds" and not codes:
-            continue
-        args += [option, str(ROOT / path)]
-    for code in codes:
-        args += ["--code-3ds", str(ROOT / code)]
-    return args
+            "--fonts", str(launcher / "fonts"), "--ffmpeg-dlls", str(launcher), "--out", str(out),
+            *package_programs(build.as_posix(), ".exe", codes)]
 
 
 def build_windows(cfg: dict, version: str, out: Path) -> None:
     env = msvc_env(cfg)
     logs = out / "logs"
-    folders = build_folders(cfg["windows"]["programs"])
-    for folder in folders + [cfg["windows"]["tests"]]:
-        say(f"== Windows {folder}")
-        run(["cmake", "-S", ".", "-B", folder], env=env, log=logs / f"win_{Path(folder).name}.cfg.log")
-        run(["cmake", "--build", folder], env=env, log=logs / f"win_{Path(folder).name}.log")
-        guard_disk(cfg)
+    build = windows_build(cfg)
+    say(f"== Windows {build}")
+    run(["cmake", "-G", "Ninja", "-S", ".", "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
+         f"-DMHF_GENERATED_DIR={(ROOT / 'user_data/generated').as_posix()}", *listed(cfg["windows"].get("cmake_options"))],
+        env=env, log=logs / "win_configure.log")
+    run(["cmake", "--build", str(build)], env=env, log=logs / "win_build.log")
+    guard_disk(cfg)
     say("== Windows tests")
-    r = run(["ctest", "--test-dir", cfg["windows"]["tests"]], env=env, log=logs / "win_ctest.log", check=False)
+    r = run(["ctest", "--test-dir", str(build), "-j", "4"], env=env, log=logs / "win_ctest.log", check=False)
     summary = [l for l in (logs / "win_ctest.log").read_text(errors="replace").splitlines() if "tests passed" in l]
     say(summary[0] if summary else "ctest gave no summary")
     if r.returncode != 0:
         fail(f"tests failed; log: {logs / 'win_ctest.log'}")
-    cli = ROOT / cfg["windows"]["launcher"] / "MHForever-cli.exe"
+    cli = windows_build(cfg) / "launcher/MHForever-cli.exe"
     reported = run([str(cli), "--version"], capture=True).stdout.strip()
     if reported != f"MHForever {version}":
         fail(f"the built CLI says {reported!r}, not MHForever {version}")
@@ -373,28 +398,20 @@ def write_linux_env(cfg: dict, version: str, out: Path, extra: dict) -> Path:
     """The settings scripts/release/*_linux.sh read (a bash file they source)."""
     l = cfg["linux"]
     tree = l["tree"].rstrip("/")
-    package = []
-    codes = listed(l.get("code_3ds"))
-    for option, path in l["programs"].items():
-        if option == "--runtime-3ds" and not codes:
-            continue
-        package += [option, f"{tree}/{path}"]
-    for code in codes:
-        package += ["--code-3ds", code]
+    build = f"{tree}/{l.get('build', 'build_release')}"
+    package = package_programs(build, "", listed(l.get("code_3ds")))
     values = {
         "V": version,
         "TREE": tree,
         "WT": wsl_path(ROOT),
         "OUT": wsl_path(out),
-        "LAUNCHER": f"{tree}/{l['launcher']}",
+        "BUILD": build,
         "CMAKE_OPTIONS": l.get("cmake_options", ""),
         "MIN_FREE_MB": str(int(float(cfg.get("smoke", {}).get("min_free_gb", 2)) * 1000)),
         **extra,
     }
     lines = ["# Written by scripts/release/release.py for this release; sourced by scripts/release/*_linux.sh."]
     lines += [f"{k}={shlex_quote(v)}" for k, v in values.items()]
-    lines.append("BUILDS=(" + " ".join(shlex_quote(b) for b in build_folders(l["programs"])) + ")")
-    lines.append("GENERATED=(" + " ".join(shlex_quote(f"{k}:{v}") for k, v in l.get("generated", {}).items()) + ")")
     lines.append("PACKAGE=(" + " ".join(shlex_quote(a) for a in package) + ")")
     path = out / "linux.env"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
@@ -424,7 +441,7 @@ def cmd_build(args) -> None:
         build_windows(cfg, version, out)
     if everything or args.linux_only:
         say("== Linux (WSL)")
-        src = out / "src.tar"
+        src = out / "src-linux.tar" # Android has its own: both can be built at the same time
         run(["git", "archive", "--format=tar", "-o", str(src), "HEAD"])
         env_file = write_linux_env(cfg, version, out, {"SRC_TAR": wsl_path(src)})
         wsl("build_linux.sh", env_file, out / "logs" / "linux_build.log")
@@ -473,7 +490,7 @@ def build_android(cfg: dict, version: str, out: Path) -> None:
     a = cfg["android"]
     say("== Android (WSL)")
     keystore, env = android_key(cfg)
-    src = out / "src.tar"
+    src = out / "src-android.tar"
     run(["git", "archive", "--format=tar", "-o", str(src), "HEAD"])
     tree = a["tree"].rstrip("/")
     values = {"TREE": tree, "WT": wsl_path(ROOT), "OUT": wsl_path(out), "SRC_TAR": wsl_path(src), "NDK": a["ndk"], "ABI": "arm64",
@@ -481,7 +498,6 @@ def build_android(cfg: dict, version: str, out: Path) -> None:
               "MIN_FREE_MB": str(int(float(cfg.get("smoke", {}).get("min_free_gb", 2)) * 1000))}
     lines = ["# Written by scripts/release/release.py for this release; sourced by scripts/release/build_android.sh."]
     lines += [f"{k}={shlex_quote(v)}" for k, v in values.items()]
-    lines.append("GAMES=(" + " ".join(shlex_quote(f"{k}:{v}") for k, v in a["games"].items()) + ")")
     env_file = out / "android.env"
     env_file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     wsl("build_android.sh", env_file, out / "logs" / "android_build.log")
@@ -518,7 +534,7 @@ def smoke_android(cfg: dict, version: str) -> None:
     with zipfile.ZipFile(apk) as z:
         inside = "\n".join(z.namelist())
     games = sorted(re.findall(r"lib/arm64-v8a/lib(mh(?:fu|f1|f2|p3|dos)(?:-[a-z0-9]+)*)\.so", inside))
-    wanted = sorted(cfg["android"]["games"].values())
+    wanted = GAMES
     if games != wanted:
         fail(f"the APK has {', '.join(games)}, not {', '.join(wanted)}")
     codes = re.findall(r"assets/code/arm64-v8a/([0-9A-F]{16}\.(?:so|patch))", inside)

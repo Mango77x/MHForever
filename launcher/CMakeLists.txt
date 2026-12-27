@@ -279,14 +279,12 @@ endif()
 
 # ------------------------------------------------------------------ executable
 
-add_executable(mhf_launcher
-    native/main.cpp
-    native/app.cpp
+# What the launcher, its program without a window and its tests share. Not platform.cpp, which is another with GTK.
+add_library(mhf_launcher_core STATIC
     native/cli.cpp
     native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp
     native/json.cpp
     native/hash.cpp
-    native/platform.cpp
     native/probe.cpp
     native/steamgriddb.cpp
     native/updater.cpp
@@ -296,12 +294,23 @@ add_executable(mhf_launcher
     native/install/program_check.cpp
     native/fuc_config.cpp native/fdx_config.cpp
     native/install/prx_decryptor.cpp
+)
+target_include_directories(mhf_launcher_core PUBLIC native ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(mhf_launcher_core PUBLIC mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
+target_compile_definitions(mhf_launcher_core PUBLIC MHF_VERSION_STRING="${PROJECT_VERSION}")
+if(WIN32)
+    target_link_libraries(mhf_launcher_core PUBLIC comdlg32 dwmapi bcrypt crypt32 shell32 ole32 ws2_32)
+endif()
+mhf_target_warnings(mhf_launcher_core)
+
+add_executable(mhf_launcher
+    native/main.cpp
+    native/app.cpp
+    native/platform.cpp
     ${_ui_cpp}
     ${_icon_cpp}
 )
-target_include_directories(mhf_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
-target_compile_definitions(mhf_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
+target_link_libraries(mhf_launcher PRIVATE mhf_launcher_core mhf_webview)
 if(UNIX AND NOT APPLE)
     # Linux: the window is MHForever-window, started by MHForever (native/starter_linux.cpp), which links no WebKitGTK and
     # makes the window use the copy bundled with the release where the system has none (the Steam Deck's SteamOS).
@@ -316,7 +325,6 @@ endif()
 if(WIN32)
     set_target_properties(mhf_launcher PROPERTIES WIN32_EXECUTABLE ON)
     target_sources(mhf_launcher PRIVATE ${MHF_WINDOWS_ICON_RC})
-    target_link_libraries(mhf_launcher PRIVATE comdlg32 dwmapi bcrypt crypt32 shell32 ole32 ws2_32)
     if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_link_options(mhf_launcher PRIVATE -mwindows)
     endif()
@@ -328,28 +336,11 @@ mhf_target_warnings(mhf_launcher)
 # the launcher is, into the same folder, because it starts the game programs that sit next to the launcher.
 add_executable(mhf_launcher_cli
     native/cli_main.cpp
-    native/cli.cpp
-    native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp
-    native/json.cpp
-    native/hash.cpp
     native/platform.cpp
-    native/probe.cpp
-    native/steamgriddb.cpp
-    native/updater.cpp
-    native/install/data_dir.cpp
-    native/install/executable_preparation.cpp
-    native/install/installer.cpp
-    native/install/program_check.cpp
-    native/fuc_config.cpp native/fdx_config.cpp
-    native/install/prx_decryptor.cpp
 )
-target_include_directories(mhf_launcher_cli PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher_cli PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image ${CMAKE_DL_LIBS})
-target_compile_definitions(mhf_launcher_cli PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
+target_link_libraries(mhf_launcher_cli PRIVATE mhf_launcher_core ${CMAKE_DL_LIBS})
+target_compile_definitions(mhf_launcher_cli PRIVATE MHF_NO_GTK)
 set_target_properties(mhf_launcher_cli PROPERTIES OUTPUT_NAME MHForever-cli)
-if(WIN32)
-    target_link_libraries(mhf_launcher_cli PRIVATE comdlg32 dwmapi bcrypt crypt32 shell32 ole32 ws2_32)
-endif()
 mhf_target_warnings(mhf_launcher_cli)
 add_dependencies(mhf_launcher mhf_launcher_cli)
 
@@ -357,22 +348,23 @@ add_dependencies(mhf_launcher mhf_launcher_cli)
 # that exists (a game target exists only when its generated code is configured) and places it (with its fonts) next to the launcher.
 # The copying is a target of its own that runs on every build of the launcher: a change to the game alone does not relink
 # the launcher, and the folder would keep the previous game.
-foreach(game IN LISTS MHF_GAMES)
-    if(TARGET ${game})
-        set(_place_commands
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:${game}> $<TARGET_FILE_DIR:mhf_launcher>
-            COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_FILE_DIR:${game}>/fonts $<TARGET_FILE_DIR:mhf_launcher>/fonts)
-        if(WIN32 AND MHF_FFMPEG_WINDOWS_DLL_FILES) # the game loads FFmpeg from its own folder, which is this one now
-            list(APPEND _place_commands
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MHF_FFMPEG_WINDOWS_DLL_FILES} $<TARGET_FILE_DIR:mhf_launcher>)
-        endif()
-        add_custom_target(mhf_place_${game} ${_place_commands}
-            DEPENDS ${game}
-            COMMENT "Placing ${game}, its fonts and its DLLs next to the launcher"
-            VERBATIM)
-        add_dependencies(mhf_launcher mhf_place_${game})
+get_property(_programs GLOBAL PROPERTY MHF_GAME_PROGRAMS)
+if(_programs)
+    list(GET _programs 0 _first)
+    set(_place_commands COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_FILE_DIR:${_first}>/fonts $<TARGET_FILE_DIR:mhf_launcher>/fonts)
+    foreach(program IN LISTS _programs)
+        list(APPEND _place_commands COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:${program}> $<TARGET_FILE_DIR:mhf_launcher>)
+    endforeach()
+    if(WIN32 AND MHF_FFMPEG_WINDOWS_DLL_FILES) # the games load FFmpeg from their own folder, which is this one now
+        list(APPEND _place_commands
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MHF_FFMPEG_WINDOWS_DLL_FILES} $<TARGET_FILE_DIR:mhf_launcher>)
     endif()
-endforeach()
+    add_custom_target(mhf_place_games ${_place_commands}
+        DEPENDS ${_programs}
+        COMMENT "Placing the games, their fonts and their DLLs next to the launcher"
+        VERBATIM)
+    add_dependencies(mhf_launcher mhf_place_games)
+endif()
 # The 3DS runtime, one program for every 3DS title (each title's recompiled code is a library it loads).
 if(TARGET mhf_3ds_play)
     add_custom_target(mhf_place_3ds
@@ -388,13 +380,8 @@ endif()
 # the desktop entry and the icon where the desktop finds them.
 if(UNIX AND NOT APPLE)
     install(TARGETS mhf_launcher mhf_launcher_starter mhf_launcher_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    foreach(game IN LISTS MHF_GAMES)
-        if(TARGET ${game})
-            install(TARGETS ${game} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-            set(_installs_games ON)
-        endif()
-    endforeach()
-    if(_installs_games)
+    if(_programs)
+        install(TARGETS ${_programs} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
         install(DIRECTORY ${PROJECT_SOURCE_DIR}/third_party/fonts/liberation-sans/
                 DESTINATION ${CMAKE_INSTALL_BINDIR}/fonts
                 FILES_MATCHING PATTERN "*.ttf" PATTERN "LICENSE")
@@ -415,16 +402,8 @@ endif()
 
 # ------------------------------------------------------------------ tests
 if(MHF_BUILD_TESTS)
-    add_executable(test_launcher tests/test_launcher.cpp native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp native/json.cpp native/hash.cpp
-                                 native/platform.cpp native/steamgriddb.cpp native/updater.cpp native/install/data_dir.cpp
-                                 native/install/executable_preparation.cpp native/install/installer.cpp native/install/program_check.cpp
-                                 native/install/prx_decryptor.cpp native/fuc_config.cpp native/fdx_config.cpp ${_icon_cpp})
-    target_include_directories(test_launcher PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_launcher PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_webview mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
-    if(WIN32)
-        target_link_libraries(test_launcher PRIVATE comdlg32 dwmapi bcrypt crypt32 shell32 ole32) # platform.cpp, data_dir.cpp
-    endif()
-    target_compile_definitions(test_launcher PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
+    add_executable(test_launcher tests/test_launcher.cpp native/platform.cpp ${_icon_cpp})
+    target_link_libraries(test_launcher PRIVATE mhf_launcher_core mhf_webview)
     add_test(NAME launcher_core COMMAND test_launcher)
 
     # The game shown on Discord, against a stand-in for Discord's program.
@@ -442,18 +421,9 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_mods)
     add_test(NAME launcher_mods COMMAND test_mods)
 
-    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/steamgriddb.cpp native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp
-                                    native/json.cpp native/hash.cpp native/platform.cpp native/updater.cpp
-                                    native/install/data_dir.cpp native/install/executable_preparation.cpp
-                                    native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp
-                                    native/fuc_config.cpp native/fdx_config.cpp)
-    target_include_directories(test_steamgriddb PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_steamgriddb PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
-    if(WIN32)
-        target_link_libraries(test_steamgriddb PRIVATE comdlg32 dwmapi bcrypt crypt32 shell32 ole32)
-    endif()
-    target_compile_definitions(test_steamgriddb PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK
-                                                        MHF_CLI_PATH="$<TARGET_FILE:mhf_launcher_cli>")
+    add_executable(test_steamgriddb tests/test_steamgriddb.cpp native/platform.cpp)
+    target_link_libraries(test_steamgriddb PRIVATE mhf_launcher_core)
+    target_compile_definitions(test_steamgriddb PRIVATE MHF_NO_GTK MHF_CLI_PATH="$<TARGET_FILE:mhf_launcher_cli>")
     add_dependencies(test_steamgriddb mhf_launcher_cli)
     mhf_target_warnings(test_steamgriddb)
     add_test(NAME launcher_steamgriddb COMMAND test_steamgriddb)
@@ -471,13 +441,9 @@ if(MHF_BUILD_TESTS)
                          ENVIRONMENT "MHF_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli_test_data")
 
     # The installer on a synthetic disc image and a fake decryptor: no game data.
-    add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
-                                native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
-    target_include_directories(test_install PRIVATE native)
-    target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_3ds_tools mhf_prx)
-    if(WIN32)
-        target_link_libraries(test_install PRIVATE shell32 ole32) # data_dir.cpp
-    endif()
+    add_executable(test_install tests/test_install.cpp native/platform.cpp)
+    target_link_libraries(test_install PRIVATE mhf_launcher_core)
+    target_compile_definitions(test_install PRIVATE MHF_NO_GTK)
     mhf_target_warnings(test_install)
     add_test(NAME launcher_install COMMAND test_install)
 endif()

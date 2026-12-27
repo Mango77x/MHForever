@@ -14,7 +14,8 @@ ctest --preset linux-clang
 
 The PSP test programs in `homebrew/` are built and run as tests when the [pspdev](https://github.com/pspdev/pspdev)
 toolchain is installed (`PSPDEV` environment variable or `/opt/pspdev`). The SDL3 window/input/audio host is fetched and
-built automatically (`-DMHF_WITH_SDL=OFF` to skip it).
+built automatically (`-DMHF_WITH_SDL=OFF` to skip it). Our libraries precompile the standard headers; a file still includes
+everything it uses, which `-DMHF_PRECOMPILED_HEADERS=OFF` checks (the CI jobs with a compiler cache build that way).
 
 The Vulkan renderer (opt-in, `--renderer vulkan`, docs/05-runtime-hle.md §6) needs no Vulkan SDK: its headers come with
 SDL3 and its shaders are checked in as SPIR-V (`platforms/psp/frontend/vk_shaders.inc`). After changing a shader in
@@ -71,6 +72,14 @@ This uses your own copy of the game and never produces anything that may be comm
    North America generate from `ULUS10391` and configure with `-DMHF_MHFU_PROGRAM_NAME=mhfu-us`, for Japan from
    `ULJM05500` with `-DMHF_MHFU_PROGRAM_NAME=mhfu-jp`, and for FUComplete from `ULJM05500-FUC` with `mhfu-fuc`, so the
    launcher finds it (it starts the program of the copy chosen in the library).
+
+   With `-DMHF_GENERATED_DIR=user_data/generated` (a whole path) one build folder makes the program of every copy and game
+   whose code is in that folder, named as the launcher looks for them, and puts them beside the launcher
+   (`cmake/game_editions.cmake`). What they share is compiled once, so this is also the quick way to try a change to the
+   runtime in every game.
+
+   On Windows use the `windows-clang` preset: clang-cl compiles the recompiled code many times faster than MSVC. MSVC
+   (`windows-msvc`) works too.
 4. Run it: `build/game/games/mhfu/mhfu --iso <your.iso> --exe <decrypted EBOOT> --window`
    (`--dump-frames <dir>` saves PNGs of the screen, `--trace` logs every system call, `--seconds N` stops after N s).
 
@@ -117,14 +126,14 @@ The archives are assembled from programs built elsewhere; game data never goes i
 ### All of it at once: `scripts/release/release.py`
 
 On the maintainer's Windows PC (with WSL for Linux), `scripts/release/release.py` runs the steps below in order, and
-stops at the first one that fails. It needs Python 3.11 or newer, `gh` signed in, the build folders already configured
-with their generated code, and the machine's paths in `user_data/release/release.toml` (copy
+stops at the first one that fails. It needs Python 3.11 or newer, `gh` signed in, every game's generated code in
+`user_data/generated`, and the machine's paths in `user_data/release/release.toml` (copy
 `scripts/release/release.example.toml`).
 
 | Step | What it does |
 | --- | --- |
 | `prepare <version>` | Makes branch `release/<version>` from `origin/main` and bumps the version everywhere it is written (`CMakeLists.txt`, the UI's `package.json`, `package-lock.json` and `bridge.ts`, the dates in docs/00 and docs/10). It lists the pull requests merged since the last release (`PRS.md`), writes the templates for the notes, title and Discord text, and commits "Bump version to <version>". |
-| `build` | Builds every Windows build folder and runs the test suite. It then syncs the commit's sources to the WSL tree and builds every Linux folder. It writes both archives with their `.sha256`, and, with an `[android]` section in `release.toml`, the Android APK (`docs/19-android.md`). Before each folder it checks that C: still has room. |
+| `build` | Builds every program for Windows in one build folder and runs the test suite. It then syncs the commit's sources and the generated code to the WSL tree and does the same for Linux. It writes both archives with their `.sha256`, and, with an `[android]` section in `release.toml`, the Android APK (`docs/19-android.md`). After each system it checks that C: still has room. |
 | `smoke` | Checks both archives against their `.sha256`. Every program must start, the CLI must report the version, and 4 Ultimate must boot hidden to its menu (it uses the runtime's own dump, on a virtual display on Linux). Then the latest published release updates itself to these archives through a `file://` release, with scratch settings and saves. The APK must have this version, every game and the release key. |
 | `pr` | Pushes the branch and opens "Bump version to <version>". It refuses if the archives were built from another commit or if smoke has not passed. |
 | `publish` | Run after that pull request is merged. It checks that `main` has exactly the tree the archives were built from, then tags `v<version>` on it and publishes the release with `RELEASE_NOTES.md`, both archives and the APK, not their `.sha256` files (GitHub shows each file's checksum itself). It compares GitHub's checksums with its own, then updates the previous release through GitHub for real. |
@@ -135,7 +144,7 @@ and `build-info.json`. The notes, title and Discord text are still written by ha
 
 ### Windows
 
-1. Build the launcher on Windows (`cmake --preset windows-msvc`, then `cmake --build --preset windows-msvc`). The C/C++
+1. Build the launcher on Windows (`cmake --preset windows-clang`, then `cmake --build --preset windows-clang`). The C/C++
    runtime is linked statically, so the launcher runs on a clean Windows install.
 2. Build `mhfu.exe` from the generated code (see above) in a Release configuration.
 3. Package them with the free fonts and the licenses:

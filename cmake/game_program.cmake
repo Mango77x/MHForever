@@ -17,4 +17,7 @@ function(mhf_add_game_program target)
     else()
         add_executable(${target} ${ARGN})
     endif()
+    if(CMAKE_CURRENT_SOURCE_DIR MATCHES "/games/") # not the 3DS runtime nor the tests made this way
+        set_property(GLOBAL APPEND PROPERTY MHF_GAME_PROGRAMS ${target}) # the launcher puts them beside it
+    endif()
 endfunction()
