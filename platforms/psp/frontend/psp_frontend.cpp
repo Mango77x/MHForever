@@ -896,6 +896,13 @@ void show_corner(Frontend::Impl &impl, Runtime &rt) {
             return;
         }
     }
+    {
+        // Drawn at the size the window shows it now, and again when that changes (to full screen and back): stretched, it blurs.
+        std::lock_guard lock(impl.dialog_mutex);
+        const int was_w = impl.overlay_pixel_w, was_h = impl.overlay_pixel_h;
+        shown_size(impl.host, impl.overlay_pixel_w, impl.overlay_pixel_h);
+        if (impl.notice_shown && (was_w != impl.overlay_pixel_w || was_h != impl.overlay_pixel_h)) impl.corner_dirty = true;
+    }
     if (!impl.corner_dirty) return;
     impl.corner_dirty = false;
     impl.indicator_drawn = now;
