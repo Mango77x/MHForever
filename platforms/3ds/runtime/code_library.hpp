@@ -44,6 +44,12 @@ public:
         return found.address == address ? found.code : search(address);
     }
 
+    // Whether any code may start at an address, whatever its instruction set: the interpreter asks after each instruction.
+    [[nodiscard]] bool may_start(std::uint32_t address) const {
+        const std::uint32_t bit = (address >> 1) - starts_first_;
+        return bit < starts_count_ && (starts_[bit >> 6] >> (bit & 63) & 1) != 0;
+    }
+
     // Runs `code` instead of the function at `address` wherever the title reaches it through a register (a virtual
     // call, a pointer to a function), and returns the recompiled function it replaces, or null when there is none.
     // Calls the generated code makes directly still reach the original. For a title's enhancements (games/).
@@ -64,7 +70,13 @@ private:
 
     [[nodiscard]] recomp::Code search(std::uint32_t address) const;
 
+    void mark_starts();
+
     std::vector<std::pair<std::uint32_t, recomp::Code>> replaced_;
+    // A bit for each halfword from the first entry to the last, set where recompiled code starts.
+    std::vector<std::uint64_t> starts_;
+    std::uint32_t starts_first_{};
+    std::uint32_t starts_count_{};
     Tables tables_;
     void* handle_{}; // the loaded library, when there is one
     mutable std::vector<Found> found_ = std::vector<Found>(kFoundSlots);

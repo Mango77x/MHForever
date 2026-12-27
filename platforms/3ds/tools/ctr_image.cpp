@@ -115,6 +115,28 @@ void walk_romfs(const RomFsTables& tables, std::uint32_t dir, const std::string&
     }
 }
 
+CtrImage::ExHeader parse_exheader(const std::vector<std::uint8_t>& exh) {
+    CtrImage::ExHeader out;
+    out.title = ascii(exh.data(), 8);
+    out.code_compressed = (exh[0x0D] & 0x01) != 0;
+    out.remaster_version = read_le16(exh.data() + 0x0E);
+    out.text = read_segment(exh.data() + 0x10);
+    out.stack_size = read_le32(exh.data() + 0x1C);
+    out.ro = read_segment(exh.data() + 0x20);
+    out.data = read_segment(exh.data() + 0x30);
+    out.bss_size = read_le32(exh.data() + 0x3C);
+    // Access control info, from 0x200: the ARM11 local capabilities, then 28 kernel capability descriptors at 0x370.
+    out.system_mode = static_cast<std::uint8_t>(exh[0x20E] >> 4);
+    out.main_thread_priority = exh[0x20F];
+    for (std::uint32_t i = 0; i < 28; ++i) {
+        const std::uint32_t desc = read_le32(exh.data() + 0x370 + i * 4);
+        if ((desc >> 25) == 0x7E) { // 0b1111110: the kernel release version
+            out.kernel_version = static_cast<std::uint16_t>(desc);
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 CtrImage::CtrImage(const std::filesystem::path& path) : file_(path, std::ios::binary) {
@@ -152,23 +174,7 @@ CtrImage::CtrImage(const std::filesystem::path& path) : file_(path, std::ios::bi
         throw std::runtime_error("the game partition has no ExHeader");
     }
     const auto exh = read_bytes(ncch + kNcchHeaderSize, kExHeaderSize);
-    exheader_.title = ascii(exh.data(), 8);
-    exheader_.code_compressed = (exh[0x0D] & 0x01) != 0;
-    exheader_.remaster_version = read_le16(exh.data() + 0x0E);
-    exheader_.text = read_segment(exh.data() + 0x10);
-    exheader_.stack_size = read_le32(exh.data() + 0x1C);
-    exheader_.ro = read_segment(exh.data() + 0x20);
-    exheader_.data = read_segment(exh.data() + 0x30);
-    exheader_.bss_size = read_le32(exh.data() + 0x3C);
-    // Access control info, from 0x200: the ARM11 local capabilities, then 28 kernel capability descriptors at 0x370.
-    exheader_.system_mode = static_cast<std::uint8_t>(exh[0x20E] >> 4);
-    exheader_.main_thread_priority = exh[0x20F];
-    for (std::uint32_t i = 0; i < 28; ++i) {
-        const std::uint32_t desc = read_le32(exh.data() + 0x370 + i * 4);
-        if ((desc >> 25) == 0x7E) { // 0b1111110: the kernel release version
-            exheader_.kernel_version = static_cast<std::uint16_t>(desc);
-        }
-    }
+    exheader_ = parse_exheader(exh);
 
     read_exefs(ncch, header);
     read_romfs(ncch, header);
@@ -257,7 +263,19 @@ std::optional<CtrImage::RomFsFile> CtrImage::find(std::string_view path) const {
     return *it;
 }
 
+void CtrImage::use_executable(std::vector<std::uint8_t> code, const std::vector<std::uint8_t>& exheader) {
+    if (!exheader.empty()) {
+        if (exheader.size() < kExHeaderSize) {
+            throw std::runtime_error("the mod's exheader.bin is cut short");
+        }
+        exheader_ = parse_exheader(exheader);
+    }
+    exheader_.code_compressed = false;
+    other_code_ = std::move(code);
+}
+
 std::vector<std::uint8_t> CtrImage::code() {
+    if (!other_code_.empty()) return other_code_;
     const auto entry = find_exefs(".code");
     if (!entry) {
         throw std::runtime_error("the ExeFS has no .code");

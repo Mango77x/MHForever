@@ -1,7 +1,7 @@
 # Nintendo 3DS platform (docs/15-mh4u-plan.md). M0: reading the player's decrypted image. M1: the runtime that runs
 # 3dsrecomp's code, up to the first request to a system service.
 
-add_library(mhf_3ds_tools STATIC tools/ctr_image.cpp tools/code_patch.cpp)
+add_library(mhf_3ds_tools STATIC tools/ctr_image.cpp tools/code_patch.cpp tools/title_mods.cpp)
 target_include_directories(mhf_3ds_tools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools)
 target_link_libraries(mhf_3ds_tools PRIVATE mhf_xxhash mhf_stb_image)
 mhf_target_warnings(mhf_3ds_tools)
@@ -24,11 +24,13 @@ add_library(mhf_3ds_runtime STATIC
     runtime/services.cpp
     runtime/scheduler.cpp
     runtime/fs.cpp
+    runtime/romfs_layer.cpp
     runtime/system.cpp
     runtime/gpu.cpp
     runtime/dsp.cpp
     runtime/dsp_voices.cpp
     runtime/interpreter.cpp
+    runtime/interpreter_run.cpp
     runtime/y2r.cpp
     runtime/ir.cpp
     runtime/sampler.cpp

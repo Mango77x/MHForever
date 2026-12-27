@@ -116,7 +116,7 @@ void GuestMemory::write(std::uint32_t address, const void* in, std::size_t size)
     }
 }
 
-void GuestMemory::guest_write(std::uint32_t address, const void* in, std::size_t size) {
+void GuestMemory::checked_write(std::uint32_t address, const void* in, std::size_t size) {
     for (std::uint32_t a = address; a - address < size; a = (a / kPageSize + 1) * kPageSize) {
         if (write_[a / kPageSize] == nullptr) {
             (void)page(a); // unmapped faults as such
@@ -124,24 +124,6 @@ void GuestMemory::guest_write(std::uint32_t address, const void* in, std::size_t
         }
     }
     write(address, in, size);
-}
-
-std::uint8_t GuestMemory::read8(std::uint32_t address) const {
-    std::uint8_t v{};
-    read(address, &v, 1);
-    return v;
-}
-
-std::uint16_t GuestMemory::read16(std::uint32_t address) const {
-    std::uint16_t v{};
-    read(address, &v, 2);
-    return v;
-}
-
-std::uint32_t GuestMemory::read32(std::uint32_t address) const {
-    std::uint32_t v{};
-    read(address, &v, 4);
-    return v;
 }
 
 void GuestMemory::write8(std::uint32_t address, std::uint8_t value) { write(address, &value, 1); }

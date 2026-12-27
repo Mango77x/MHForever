@@ -50,6 +50,8 @@
 #include "host/sdl_host.hpp"
 #include "pica_gl.hpp"
 #include "process.hpp"
+#include "romfs_layer.hpp"
+#include "title_mods.hpp"
 #include "quest_hud.hpp"
 #include "widescreen.hpp"
 #include "filters.hpp"
@@ -216,6 +218,7 @@ int main(int argc, char** argv) {
     std::string image_path;
     std::string code_path;
     std::string update_path; // --update: the game's update
+    std::string mods_path;   // --mods: the list of the player's mods (title_mods.hpp)
     std::string data_path;
     int scale = 2;
     int render = 0;
@@ -258,6 +261,8 @@ int main(int argc, char** argv) {
             code_path = argv[++i];
         } else if (arg == "--update" && i + 1 < argc) {
             update_path = argv[++i];
+        } else if (arg == "--mods" && i + 1 < argc) {
+            mods_path = argv[++i];
         } else if (arg == "--data" && i + 1 < argc) {
             data_path = argv[++i];
         } else if (arg == "--scale" && i + 1 < argc) {
@@ -361,8 +366,22 @@ int main(int argc, char** argv) {
         std::optional<mhf::ctr::CtrImage> update;
         if (!update_path.empty()) update.emplace(update_path);
         auto code = mhf::ctr::CodeLibrary::open(code_path);
+        std::optional<mhf::ctr::RomFsLayer> layer, update_layer;
+        if (!mods_path.empty()) {
+            const auto mods = mhf::ctr::read_title_mods(std::filesystem::path(std::u8string(mods_path.begin(), mods_path.end())));
+            mhf::ctr::apply_title_code(update ? *update : image, mods);
+            if (!mods.romfs.empty()) {
+                layer.emplace(image, mods.romfs);
+                if (update && update->romfs_level3_size() != 0) update_layer.emplace(*update, mods.romfs, false);
+                std::printf("mods: %zu files replaced, %zu added\n", layer->replaced(), layer->added());
+            }
+            if (!mods.code.empty() || !mods.patches.empty()) std::printf("mods: the executable is changed\n");
+        }
         mhf::ctr::Process process{image, code, data_path, update ? &*update : nullptr};
-        std::printf("%u of %u functions differ from the executable\n", code.check(process.memory()), code.function_count());
+        process.set_romfs_layers(layer ? &*layer : nullptr, update_layer ? &*update_layer : nullptr);
+        const std::uint32_t differ = code.check(process.memory());
+        std::printf("%u of %u functions differ from the executable\n", differ, code.function_count());
+        if (!mods_path.empty() && differ > code.function_count() / 4) throw std::runtime_error("a mod is made for another version of the game");
 
         mhf::host::HostOptions options;
         const char* known_name = mhf::mh4u::name_for(image.program_id());

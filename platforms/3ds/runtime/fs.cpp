@@ -3,6 +3,7 @@
 // directories are sessions of their own, as on the console.
 
 #include "process.hpp"
+#include "romfs_layer.hpp"
 
 #include "ctr_image.hpp"
 
@@ -159,11 +160,15 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
                                      : words[0] == kSelfRomFs             ? &image_
                                      : words[0] == kSelfUpdateRomFs       ? (update_ != nullptr ? update_ : &image_)
                                                                           : nullptr;
+            if (RomFsLayer* const layer = source == nullptr ? nullptr : source == update_ ? update_layer_ : layer_; layer != nullptr) {
+                file_reply(0, FsFile{{}, 0, layer->size(), nullptr, layer}, "romfs:/ with mods' files");
+                return;
+            }
             if (source == nullptr || source->romfs_level3_size() == 0) {
                 file_reply(kFileNotFound, {}, format("self NCCH (type %u)", words.empty() ? ~0u : words[0]));
                 return;
             }
-            file_reply(0, FsFile{{}, source->romfs_level3(), source->romfs_level3_size(), source},
+            file_reply(0, FsFile{{}, source->romfs_level3(), source->romfs_level3_size(), source, nullptr},
                        words[0] == kSelfUpdateRomFs ? "the update's romfs:/" : "romfs:/");
             return;
         }
@@ -196,7 +201,8 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
             if (file.host.empty()) {
                 length = offset < file.size ? std::min<std::uint64_t>(size, file.size - offset) : 0;
                 if (length != 0) {
-                    const auto bytes = file.image->read_bytes(file.base + offset, static_cast<std::size_t>(length));
+                    const auto bytes = file.layer != nullptr ? file.layer->read_bytes(offset, static_cast<std::size_t>(length))
+                                                          : file.image->read_bytes(file.base + offset, static_cast<std::size_t>(length));
                     memory_.write(pointer, bytes.data(), bytes.size());
                 }
             } else {

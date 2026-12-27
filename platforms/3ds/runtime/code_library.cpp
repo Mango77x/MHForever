@@ -73,6 +73,24 @@ CodeLibrary::CodeLibrary(const Tables& tables) : tables_(tables) {
                                  " of the interface; this host speaks " + std::to_string(recomp::kOldestAbi) + " to " +
                                  std::to_string(recomp::kAbi));
     }
+    mark_starts();
+}
+
+void CodeLibrary::mark_starts() {
+    if (tables_.entry_count == 0) return;
+    starts_first_ = tables_.entries[0].address >> 1; // they are in the order of their addresses
+    starts_count_ = (tables_.entries[tables_.entry_count - 1].address >> 1) - starts_first_ + 1;
+    starts_.assign((static_cast<std::size_t>(starts_count_) + 63) / 64, 0);
+    for (std::uint32_t i = 0; i < tables_.entry_count; ++i) {
+        const auto* o = tables_.origins;
+        if (o != nullptr && o->owners[i] != recomp::kNoOrigin && o->stale[o->owners[i]] != 0) continue;
+        const std::uint32_t bit = (tables_.entries[i].address >> 1) - starts_first_;
+        starts_[bit >> 6] |= std::uint64_t{1} << (bit & 63);
+    }
+    for (const auto& [address, code] : replaced_) {
+        const std::uint32_t bit = (address >> 1) - starts_first_;
+        if (bit < starts_count_) starts_[bit >> 6] |= std::uint64_t{1} << (bit & 63);
+    }
 }
 
 CodeLibrary CodeLibrary::open(const std::filesystem::path& path) {
@@ -100,7 +118,8 @@ CodeLibrary CodeLibrary::open(const std::filesystem::path& path) {
 }
 
 CodeLibrary::CodeLibrary(CodeLibrary&& other) noexcept
-    : tables_(other.tables_), handle_(other.handle_), found_(std::move(other.found_)) {
+    : replaced_(std::move(other.replaced_)), starts_(std::move(other.starts_)), starts_first_(other.starts_first_),
+      starts_count_(other.starts_count_), tables_(other.tables_), handle_(other.handle_), found_(std::move(other.found_)) {
     other.handle_ = nullptr;
 }
 
@@ -114,6 +133,7 @@ recomp::Code CodeLibrary::replace(std::uint32_t address, recomp::Code code) {
     const recomp::Code original = search(address);
     replaced_.emplace_back(address, code);
     std::fill(found_.begin(), found_.end(), Found{});
+    mark_starts();
     return original;
 }
 
@@ -132,7 +152,7 @@ recomp::Code CodeLibrary::search(std::uint32_t address) const {
         if (entry.address == address) {
             const auto* o = tables_.origins;
             if (o != nullptr && o->owners[middle] != recomp::kNoOrigin && o->stale[o->owners[middle]] != 0) {
-                return nullptr;
+                break;
             }
             found_[(address >> 1) & (kFoundSlots - 1)] = {address, entry.code};
             return entry.code;
@@ -143,6 +163,8 @@ recomp::Code CodeLibrary::search(std::uint32_t address) const {
             high = middle;
         }
     }
+    // Remembered too: the interpreter asks after every instruction it runs.
+    found_[(address >> 1) & (kFoundSlots - 1)] = {address, nullptr};
     return nullptr;
 }
 
@@ -177,6 +199,7 @@ std::uint32_t CodeLibrary::check(const GuestMemory& memory) {
         o->starts[f] = differs ? recomp::kNoStart : function.start;
         stale += differs ? 1 : 0;
     }
+    mark_starts();
     return stale;
 }
 
