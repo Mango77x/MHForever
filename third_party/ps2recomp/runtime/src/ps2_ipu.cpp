@@ -9,6 +9,14 @@
 #include <iostream>
 #include <iterator>
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#elif defined(USE_SSE2NEON)
+#include "sse2neon.h"
+#else
+#include <smmintrin.h>
+#endif
+
 namespace
 {
     std::atomic<uint32_t> g_pictures{0u};
@@ -179,7 +187,7 @@ namespace
         std::array<ShortEntry, 512> cbp{};
         std::array<ShortEntry, 1024> motion{};
         std::array<ShortEntry, 64> mbType[4]{};
-        double cosine[8][8]{};
+        double cosineByFrequency[8][8]{}; // [frequency][position]
 
         Tables()
         {
@@ -231,7 +239,7 @@ namespace
                 for (int u = 0; u < 8; ++u)
                 {
                     const double scale = u == 0 ? std::sqrt(0.5) : 1.0;
-                    cosine[x][u] = scale * std::cos((2.0 * x + 1.0) * u * 3.14159265358979323846 / 16.0);
+                    cosineByFrequency[u][x] = scale * std::cos((2.0 * x + 1.0) * u * 3.14159265358979323846 / 16.0);
                 }
             }
         }
@@ -362,22 +370,6 @@ void Ps2Ipu::writeInputFifo(const uint8_t *quadword)
     m_fifo.insert(m_fifo.end(), quadword, quadword + 16u);
     if (m_pending)
         runCommand();
-}
-
-void Ps2Ipu::advance(uint64_t eeCycles)
-{
-    if (m_releasedBytes >= m_output.size() - m_outputHead)
-    {
-        m_releaseCycles = 0;
-        return;
-    }
-    // Output appears after a short latency and then flows freely: the lag is what games that re-arm
-    // fromIPU rely on, while throttling throughput starves movie players that busy-wait on the drain.
-    m_releaseCycles += eeCycles;
-    if (m_releaseCycles < kEeCyclesPerMacroblock)
-        return;
-    m_releaseCycles = 0;
-    m_releasedBytes = m_output.size() - m_outputHead;
 }
 
 bool Ps2Ipu::readOutputFifo(uint8_t *quadword)
@@ -1048,26 +1040,43 @@ bool Ps2Ipu::decodeIntraBlock(int component, int16_t *block)
     }
 }
 
-static int inverseDctRows(const int16_t *coefficients, double (&rows)[8][8], int (&live)[8])
+// The inverse transform before rounding, by lines: out[y][x]. Most coefficients of a picture are zero and contribute exactly nothing,
+// so only the others are added up, each to a whole line at a time (which the compiler does several at once), always in the same order.
+static void inverseDctLines(const int16_t *coefficients, double (&out)[8][8])
 {
-    // Most coded rows are all zero and contribute exactly nothing, so only the others are transformed and summed.
-    const auto &c = tables().cosine;
-    int count = 0;
-    for (int y = 0; y < 8; ++y)
+    const auto &c = tables().cosineByFrequency;
+    std::memset(out, 0, sizeof(out));
+    for (int v = 0; v < 8; ++v)
     {
-        const int16_t *row = coefficients + y * 8;
-        if ((row[0] | row[1] | row[2] | row[3] | row[4] | row[5] | row[6] | row[7]) == 0)
+        const int16_t *row = coefficients + v * 8;
+        uint64_t halves[2];
+        std::memcpy(halves, row, sizeof(halves));
+        if ((halves[0] | halves[1]) == 0u)
             continue;
-        live[count++] = y;
-        for (int x = 0; x < 8; ++x)
+        double line[8] = {};
+        for (int u = 0; u < 8; ++u)
         {
-            double value = 0.0;
-            for (int u = 0; u < 8; ++u)
-                value += c[x][u] * row[u];
-            rows[y][x] = value;
+            if (row[u] == 0)
+                continue;
+            const double k = row[u];
+            for (int x = 0; x < 8; ++x)
+                line[x] += c[u][x] * k;
+        }
+        for (int y = 0; y < 8; ++y)
+        {
+            const double k = c[v][y];
+            for (int x = 0; x < 8; ++x)
+                out[y][x] += k * line[x];
         }
     }
-    return count;
+}
+
+// floor(value / 4 + 0.5), for values well inside an int's range, without the library's floor.
+static int roundedQuarter(double value)
+{
+    const double at = value / 4.0 + 0.5;
+    const int whole = static_cast<int>(at);
+    return whole - (at < static_cast<double>(whole) ? 1 : 0);
 }
 
 void Ps2Ipu::inverseDctSigned(const int16_t *coefficients, int16_t *destination, int stride, bool intra) const
@@ -1082,37 +1091,20 @@ void Ps2Ipu::inverseDctSigned(const int16_t *coefficients, int16_t *destination,
                 destination[y * stride + x] = pixels[y * 8 + x];
         return;
     }
-    double rows[8][8];
-    int live[8];
-    const int liveRows = inverseDctRows(coefficients, rows, live);
-    const auto &c = tables().cosine;
-    for (int x = 0; x < 8; ++x)
-        for (int y = 0; y < 8; ++y)
-        {
-            double value = 0.0;
-            for (int i = 0; i < liveRows; ++i)
-                value += c[y][live[i]] * rows[live[i]][x];
-            destination[y * stride + x] = static_cast<int16_t>(std::clamp(static_cast<int>(std::floor(value / 4.0 + 0.5)), -256, 255));
-        }
+    double lines[8][8];
+    inverseDctLines(coefficients, lines);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+            destination[y * stride + x] = static_cast<int16_t>(std::clamp(roundedQuarter(lines[y][x]), -256, 255));
 }
-
 
 void Ps2Ipu::inverseDct(const int16_t *coefficients, uint8_t *destination, int stride) const
 {
-    double rows[8][8];
-    int live[8];
-    const int liveRows = inverseDctRows(coefficients, rows, live);
-    const auto &c = tables().cosine;
-    for (int x = 0; x < 8; ++x)
-    {
-        for (int y = 0; y < 8; ++y)
-        {
-            double value = 0.0;
-            for (int i = 0; i < liveRows; ++i)
-                value += c[y][live[i]] * rows[live[i]][x];
-            destination[y * stride + x] = clampByte(static_cast<int>(std::floor(value / 4.0 + 0.5)));
-        }
-    }
+    double lines[8][8];
+    inverseDctLines(coefficients, lines);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+            destination[y * stride + x] = clampByte(roundedQuarter(lines[y][x]));
 }
 
 void Ps2Ipu::emitMacroblock(const uint8_t *luma, const uint8_t *cb, const uint8_t *cr, bool rgb16, bool dither)
@@ -1121,6 +1113,44 @@ void Ps2Ipu::emitMacroblock(const uint8_t *luma, const uint8_t *cb, const uint8_
     static constexpr int kDither[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
     uint8_t pixels[1024];
     uint8_t *out = pixels;
+    if (!rgb16)
+    {
+        // The same arithmetic as below, for 16 pixels at a time.
+        const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi16(1), half = _mm_set1_epi16(128);
+        const __m128i ofLuma = _mm_set1_epi32((-16 * 0x95) * 65536 | 0x95);
+        const auto ofChroma = [](int u, int v) { return _mm_set1_epi32(static_cast<int>((static_cast<uint32_t>(v) << 16u) | (static_cast<uint32_t>(u) & 0xFFFFu))); };
+        const __m128i red = ofChroma(0, 0xCC), green = ofChroma(-0x32, -0x68), blue = ofChroma(0x102, 0);
+        const auto below = [&](__m128i most, uint32_t threshold) { // most < threshold
+            return threshold == 0u ? zero : _mm_cmpeq_epi8(_mm_min_epu8(most, _mm_set1_epi8(static_cast<char>(std::min<uint32_t>(threshold, 256u) - 1u))), most);
+        };
+        const __m128i opaque = _mm_set1_epi8(static_cast<char>(0x80)), middle = _mm_set1_epi8(0x40);
+        for (int y = 0; y < 16; ++y)
+        {
+            const __m128i line = _mm_loadu_si128(reinterpret_cast<const __m128i *>(luma + y * 16));
+            const __m128i u = _mm_sub_epi16(_mm_cvtepu8_epi16(_mm_loadl_epi64(reinterpret_cast<const __m128i *>(cb + (y / 2) * 8))), half);
+            const __m128i v = _mm_sub_epi16(_mm_cvtepu8_epi16(_mm_loadl_epi64(reinterpret_cast<const __m128i *>(cr + (y / 2) * 8))), half);
+            const __m128i lows = _mm_unpacklo_epi8(line, zero), highs = _mm_unpackhi_epi8(line, zero);
+            const __m128i lum[4] = {_mm_madd_epi16(_mm_unpacklo_epi16(lows, one), ofLuma), _mm_madd_epi16(_mm_unpackhi_epi16(lows, one), ofLuma),
+                                    _mm_madd_epi16(_mm_unpacklo_epi16(highs, one), ofLuma), _mm_madd_epi16(_mm_unpackhi_epi16(highs, one), ofLuma)};
+            const __m128i left = _mm_unpacklo_epi16(u, v), right = _mm_unpackhi_epi16(u, v); // each pair colours two pixels
+            const __m128i uv[4] = {_mm_unpacklo_epi32(left, left), _mm_unpackhi_epi32(left, left), _mm_unpacklo_epi32(right, right), _mm_unpackhi_epi32(right, right)};
+            const auto channel = [&](__m128i weights) {
+                const auto four = [&](int i) { return _mm_srai_epi32(_mm_add_epi32(lum[i], _mm_madd_epi16(uv[i], weights)), 7); };
+                return _mm_packus_epi16(_mm_packs_epi32(four(0), four(1)), _mm_packs_epi32(four(2), four(3)));
+            };
+            const __m128i r = channel(red), g = channel(green), b = channel(blue);
+            const __m128i most = _mm_max_epu8(_mm_max_epu8(r, g), b);
+            const __m128i alpha = _mm_andnot_si128(below(most, m_threshold0), _mm_blendv_epi8(opaque, middle, below(most, m_threshold1)));
+            const __m128i rg0 = _mm_unpacklo_epi8(r, g), rg1 = _mm_unpackhi_epi8(r, g), ba0 = _mm_unpacklo_epi8(b, alpha), ba1 = _mm_unpackhi_epi8(b, alpha);
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out), _mm_unpacklo_epi16(rg0, ba0));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + 16), _mm_unpackhi_epi16(rg0, ba0));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + 32), _mm_unpacklo_epi16(rg1, ba1));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + 48), _mm_unpackhi_epi16(rg1, ba1));
+            out += 64;
+        }
+        m_output.insert(m_output.end(), pixels, out);
+        return;
+    }
     for (int y = 0; y < 16; ++y)
     {
         for (int x = 0; x < 16; ++x)
@@ -1142,14 +1172,6 @@ void Ps2Ipu::emitMacroblock(const uint8_t *luma, const uint8_t *cb, const uint8_
             else if (static_cast<uint32_t>(r) < m_threshold1 && static_cast<uint32_t>(g) < m_threshold1 && static_cast<uint32_t>(b) < m_threshold1)
                 alpha = 0x40;
 
-            if (!rgb16)
-            {
-                *out++ = static_cast<uint8_t>(r);
-                *out++ = static_cast<uint8_t>(g);
-                *out++ = static_cast<uint8_t>(b);
-                *out++ = alpha;
-                continue;
-            }
             if (dither)
             {
                 const int offset = kDither[y & 3][x & 3];

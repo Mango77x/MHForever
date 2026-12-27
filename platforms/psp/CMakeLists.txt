@@ -40,8 +40,8 @@ target_link_libraries(mhf_texture_pack PRIVATE mhf_xxhash)
 mhf_target_warnings(mhf_texture_pack)
 add_library(mhf_texture_images STATIC frontend/texture_images.cpp)
 target_include_directories(mhf_texture_images PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
-target_include_directories(mhf_texture_images PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/include ${PROJECT_SOURCE_DIR}/core) # host_threads.hpp and what it includes, headers alone
-target_link_libraries(mhf_texture_images PRIVATE mhf_basisu mhf_stb_image)
+target_include_directories(mhf_texture_images PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/include) # host_threads.hpp
+target_link_libraries(mhf_texture_images PRIVATE mhf_core mhf_basisu mhf_stb_image)
 mhf_target_warnings(mhf_texture_images)
 
 # SMAA 1x shader assembly and LUT views (frontend/smaa_shaders.*): pure C++, no SDL/OpenGL dependency.
@@ -59,7 +59,7 @@ if(MHF_WITH_SDL)
             set(_mhf_frontend_vk frontend/vk_backend.cpp frontend/vk_context.cpp frontend/vk_present.cpp)
         endif()
     endif()
-    add_library(mhf_psp_frontend STATIC frontend/psp_frontend.cpp frontend/gl_backend.cpp frontend/dialog_overlay.cpp frontend/hall_chat.cpp
+    add_library(mhf_psp_frontend STATIC frontend/psp_frontend.cpp frontend/gl_backend.cpp frontend/dx_window.cpp frontend/dialog_overlay.cpp frontend/hall_chat.cpp
                 ${_mhf_frontend_vk})
     target_include_directories(mhf_psp_frontend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend
                                PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gpu)

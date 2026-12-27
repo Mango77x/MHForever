@@ -192,6 +192,7 @@ private:
     enum class Place : std::uint8_t { Clip, Outside, Inside };
     void place_vertices(unsigned count);
     void draw_placed(unsigned a, unsigned b, unsigned c);
+    void send_corners(); // the triangles draw_placed() has collected, to the backend
 
     // Rasterizer.
     void draw_triangle(const Vertex &a, const Vertex &b, const Vertex &c);
@@ -270,6 +271,9 @@ private:
     std::vector<Vertex> verts_; // draw_primitive's vertices, kept between draws so that a draw allocates nothing
     std::vector<Vertex> placed_; // verts_ on the screen (place_vertices)
     std::vector<Place> places_;
+    std::size_t placed_count_{};
+    std::vector<std::uint32_t> corners_; // triangles for the backend, three vertices each, and which are outside
+    std::vector<std::uint8_t> outside_;
     bool reference_vertices_{};
     Stats stats_;
 };

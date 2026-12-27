@@ -340,6 +340,8 @@ void main() {
 }
 )";
 
+// A draw that throws no pixel away has a program of its own (plain_draw_fragment): a program that might, even when it does
+// not, keeps the GPU from settling what is hidden before it works on it.
 inline constexpr const char *kDrawFragment = R"(#version 330 core
 in vec2 v_uv;
 in vec4 v_color;
@@ -385,6 +387,7 @@ void main() {
         }
         c.rgb = min(c.rgb + v_spec, vec3(1.0));
         if (u_fog_enable != 0) c.rgb = mix(u_fog_color, c.rgb, clamp(v_fog, 0.0, 1.0));
+#ifndef MHF_PLAIN
         if (u_alpha_func != 1) {
             int a = int(clamp(c.a, 0.0, 1.0) * 255.0 + 0.5) & u_alpha_mask;
             if (!compare(u_alpha_func, a, u_alpha_ref & u_alpha_mask)) discard;
@@ -393,15 +396,24 @@ void main() {
             float z = gl_FragCoord.z * 65535.0;
             if (z < u_zrange.x || z > u_zrange.y + 0.5) discard;
         }
+#endif
     }
     o_color = clamp(c, 0.0, 1.0);
+#ifndef MHF_PLAIN
     if (u_mask_out != 0) { // how much it covers, and how near it is; its clear parts cover nothing
         float covers = u_mask_out == 2 ? max(max(o_color.r, o_color.g), o_color.b) * o_color.a : o_color.a;
         if (covers < 0.004) discard;
         o_color = vec4(covers, covers, 0.0, gl_FragCoord.z); // r or g, by the colour mask: see shadow_mask_effect
     }
+#endif
 }
 )";
+
+inline std::string plain_draw_fragment() {
+    std::string source = kDrawFragment;
+    source.insert(source.find('\n') + 1, "#define MHF_PLAIN 1\n");
+    return source;
+}
 
 // Draws a texture over the whole viewport; row 0 of the texture (PSP line 0) at the top.
 inline constexpr const char *kPresentVertex = R"(#version 330 core

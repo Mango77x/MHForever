@@ -9,6 +9,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -49,6 +50,17 @@ public:
         (void)b;
         (void)c;
     }
+    // The 3D triangles of a command that need no clipping, all at once: three `corners` each, which are indexes into `clip` (the
+    // vertices as triangle_unclipped() takes them) and `screen` (as triangle() does). The ones outside the GE's drawing area
+    // (`outside`, one per triangle) only go to the first. The same as calling the two for each in turn, which is what it does here.
+    struct Triangles {
+        const Vertex *clip{}, *screen{};
+        const std::uint32_t *corners{};
+        const std::uint8_t *outside{};
+        std::size_t count{};    // triangles
+        std::size_t vertices{}; // how many there are to index
+    };
+    virtual void triangles(const Ge &ge, const Triangles &all);
     // A drawing command starts (called even when nothing of it reaches the screen).
     virtual void draw_started(const DrawInfo &draw) { (void)draw; }
     // Axis-aligned rectangle between two corners; color, depth and fog come from `b`.

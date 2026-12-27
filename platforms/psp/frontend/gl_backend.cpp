@@ -8,6 +8,7 @@
 // game flips; one the GE has not drawn (CPU-made screens, movies) is uploaded from guest memory instead.
 
 #include "gl_backend.hpp"
+#include "dx_window.hpp"
 #include "gl_shaders.hpp"
 #include "fps_counter.hpp"
 #include "frame_matching.hpp"
@@ -104,6 +105,16 @@ using MhfClearColor = void(APIENTRY *)(GLfloat, GLfloat, GLfloat, GLfloat);
 using MhfColorMask = void(APIENTRY *)(GLboolean, GLboolean, GLboolean, GLboolean);
 using MhfDepthMask = void(APIENTRY *)(GLboolean);
 using MhfDepthFunc = void(APIENTRY *)(GLenum);
+using MhfStencilFunc = void(APIENTRY *)(GLenum, GLint, GLuint);
+using MhfStencilOp = void(APIENTRY *)(GLenum, GLenum, GLenum);
+#if defined(MHF_GLES)
+using MhfClearDepth = void(APIENTRY *)(GLfloat);
+#define MHF_GL_CLEAR_DEPTH(X) X(MhfClearDepth, ClearDepth, glClearDepthf)
+#else
+using MhfClearDepth = void(APIENTRY *)(GLdouble);
+#define MHF_GL_CLEAR_DEPTH(X) X(MhfClearDepth, ClearDepth, glClearDepth)
+#endif
+using MhfFlush = void(APIENTRY *)();
 using MhfPolygonOffset = void(APIENTRY *)(GLfloat, GLfloat);
 using MhfGenTextures = void(APIENTRY *)(GLsizei, GLuint *);
 using MhfDeleteTextures = void(APIENTRY *)(GLsizei, const GLuint *);
@@ -131,6 +142,9 @@ using MhfReadPixels = void(APIENTRY *)(GLint, GLint, GLsizei, GLsizei, GLenum, G
     X(MhfDisable, Disable, glDisable)                                                                        \
     X(MhfClear, Clear, glClear)                                                                              \
     X(MhfClearColor, ClearColor, glClearColor)                                                               \
+    MHF_GL_CLEAR_DEPTH(X)                                                                                    \
+    X(MhfStencilFunc, StencilFunc, glStencilFunc)                                                            \
+    X(MhfStencilOp, StencilOp, glStencilOp)                                                                  \
     X(MhfColorMask, ColorMask, glColorMask)                                                                  \
     X(MhfDepthMask, DepthMask, glDepthMask)                                                                  \
     X(MhfPolygonOffset, PolygonOffset, glPolygonOffset)                                                      \
@@ -190,6 +204,12 @@ using MhfReadPixels = void(APIENTRY *)(GLint, GLint, GLsizei, GLsizei, GLenum, G
     X(PFNGLMAPBUFFERRANGEPROC, MapBufferRange, glMapBufferRange)                                                   \
     X(PFNGLUNMAPBUFFERPROC, UnmapBuffer, glUnmapBuffer)                                                            \
     X(PFNGLFENCESYNCPROC, FenceSync, glFenceSync)                                                                  \
+    X(PFNGLWAITSYNCPROC, WaitSync, glWaitSync)                                                                     \
+    X(MhfFlush, Flush, glFlush)                                                                                    \
+    X(PFNGLGENSAMPLERSPROC, GenSamplers, glGenSamplers)                                                            \
+    X(PFNGLBINDSAMPLERPROC, BindSampler, glBindSampler)                                                            \
+    X(PFNGLSAMPLERPARAMETERIPROC, SamplerParameteri, glSamplerParameteri)                                          \
+    X(PFNGLSAMPLERPARAMETERFPROC, SamplerParameterf, glSamplerParameterf)                                          \
     X(PFNGLCLIENTWAITSYNCPROC, ClientWaitSync, glClientWaitSync)                                                   \
     X(PFNGLDELETESYNCPROC, DeleteSync, glDeleteSync)                                                               \
     X(PFNGLVERTEXATTRIBPOINTERPROC, VertexAttribPointer, glVertexAttribPointer)                                    \
@@ -213,6 +233,69 @@ struct Gl {
 #undef MHF_GL_LOAD
         return ok;
     }
+};
+
+// Testing aid (MHF_GPU_LOG=1, desktop OpenGL): how long the GPU works on each part of the pictures. `mark` closes a part,
+// which lasts from the mark before it; the times are read some pictures later, without waiting for the GPU.
+class GpuClock {
+public:
+#if defined(MHF_GLES)
+    void start() {}
+    void mark(const char *) {}
+    void report(double, const char * = "") {}
+#else
+    void start() {
+        gen_ = reinterpret_cast<PFNGLGENQUERIESPROC>(SDL_GL_GetProcAddress("glGenQueries"));
+        counter_ = reinterpret_cast<PFNGLQUERYCOUNTERPROC>(SDL_GL_GetProcAddress("glQueryCounter"));
+        available_ = reinterpret_cast<PFNGLGETQUERYOBJECTUIVPROC>(SDL_GL_GetProcAddress("glGetQueryObjectuiv"));
+        result_ = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(SDL_GL_GetProcAddress("glGetQueryObjectui64v"));
+        on_ = gen_ != nullptr && counter_ != nullptr && available_ != nullptr && result_ != nullptr;
+        if (on_) gen_(static_cast<GLsizei>(queries_.size()), queries_.data());
+    }
+    void mark(const char *part) {
+        if (!on_) return;
+        read();
+        if (head_ - tail_ == queries_.size()) return; // the GPU is that far behind: this one goes with the next
+        parts_[head_ % queries_.size()] = part;
+        counter_(queries_[head_ % queries_.size()], GL_TIMESTAMP);
+        ++head_;
+    }
+    void report(double seconds, const char *whose = "") {
+        if (!on_ || seconds <= 0.0) return;
+        double total = 0.0;
+        for (const auto &[part, ns] : spent_) total += ns;
+        std::fprintf(stderr, "[gpu] %sbusy %.0f%% of the time:", whose, total / seconds / 1e7);
+        for (const auto &[part, ns] : spent_) std::fprintf(stderr, " %s %.1f%%", part.c_str(), ns / seconds / 1e7);
+        std::fprintf(stderr, "\n");
+        spent_.clear();
+    }
+
+private:
+    void read() {
+        while (tail_ != head_) {
+            const std::size_t i = tail_ % queries_.size();
+            GLuint ready = 0;
+            available_(queries_[i], GL_QUERY_RESULT_AVAILABLE, &ready);
+            if (ready == 0) return;
+            GLuint64 at = 0;
+            result_(queries_[i], GL_QUERY_RESULT, &at);
+            // "idle": from the end of a picture to the first work of the next; whatever waited there is not counted.
+            if (last_ != 0 && at > last_ && std::strcmp(parts_[i], "idle") != 0) spent_[parts_[i]] += static_cast<double>(at - last_);
+            last_ = at;
+            ++tail_;
+        }
+    }
+    PFNGLGENQUERIESPROC gen_{};
+    PFNGLQUERYCOUNTERPROC counter_{};
+    PFNGLGETQUERYOBJECTUIVPROC available_{};
+    PFNGLGETQUERYOBJECTUI64VPROC result_{};
+    bool on_ = false;
+    std::array<GLuint, 8192> queries_{};
+    std::array<const char *, 8192> parts_{};
+    std::size_t head_{}, tail_{};
+    std::uint64_t last_{};
+    std::map<std::string, double> spent_;
+#endif
 };
 
 // ---------------------------------------------------------------- shaders (gl_shaders.hpp)
@@ -300,6 +383,11 @@ struct DrawSetup {
     // Widescreen: a 3D overlay sized to the PSP's picture (a snowstorm's darkening in front of the camera), widened by
     // this much around x 240 so it still covers the wider picture; 1: none.
     float overlay_stretch{1};
+    // A clear that fills one rectangle with one colour and one depth (clear_of): x1, y1, x2, y2, and the depth.
+    bool clears{};
+    float clear_box[4]{}, clear_depth{};
+    std::uint8_t clear_color[4]{};
+    bool masked{}; // an effect also written into the shadows' mask, with the same state (shadow_mask_effect)
 };
 
 // The camera a vertex was placed with: view and projection matrices, viewport and screen offset.
@@ -427,10 +515,16 @@ public:
         std::size_t capacity = 64;
         while (capacity < keys * 2) capacity <<= 1;
         slots_.assign(capacity, Slot{});
+        used_ = 0;
     }
+    void reset() { reset(used_); } // for about as many keys as last time
     std::uint32_t &operator[](std::uint64_t key) {
+        if (used_ * 2 >= slots_.size()) grow();
         Slot &s = slots_[place(key)];
-        s.key = key | (key == 0);
+        if (s.key == 0) {
+            s.key = key | (key == 0);
+            ++used_;
+        }
         return s.count;
     }
     [[nodiscard]] std::uint32_t count(std::uint64_t key) const { return slots_.empty() ? 0u : slots_[place(key)].count; }
@@ -447,7 +541,15 @@ private:
         while (slots_[i].key != 0 && slots_[i].key != key) i = (i + 1) & mask;
         return i;
     }
+    void grow() { // more keys than it was told
+        std::vector<Slot> old(std::max<std::size_t>(64, slots_.size() * 2));
+        old.swap(slots_);
+        for (const Slot &s : old) {
+            if (s.key != 0) slots_[place(s.key)] = s;
+        }
+    }
     std::vector<Slot> slots_;
+    std::size_t used_ = 0;
 };
 
 // One batch of primitives as it was drawn, kept to draw it again between two flips (frame interpolation).
@@ -525,6 +627,7 @@ private:
         }
     }
     void help() {
+        use_cores(Cores::Fast); // a picture waits for it
         std::uint64_t last = 0;
         std::unique_lock lock(mutex_);
         for (;;) {
@@ -564,15 +667,30 @@ public:
         hud_log_ = hud_log != nullptr && hud_log[0] == '1';
         if (const char *every = std::getenv("MHF_HUD_LOG_EVERY")) hud_log_every_ = static_cast<std::uint64_t>(std::max(1, std::atoi(every)));
     }
+    // The one that puts the pictures on the window for `owner`, on a thread and with an OpenGL context of its own (start_window).
+    explicit GlBackend(GlBackend &owner)
+        : window_(owner.window_), scale_(owner.scale_), memory_(owner.memory_), live_(owner.live_), world_scale_(owner.world_scale_),
+          overlay_(owner.overlay_), factor_(owner.factor_), interpolate_(false), picture_rate_(owner.factor_), owner_(&owner), shown_(owner.shown_) {}
 
     ~GlBackend() override {
+        stop_window();
 #if defined(__ANDROID__)
         SDL_RemoveEventWatch(&GlBackend::watch_app, this);
 #endif
+        stop_placing();
+        if (placing_thread_.joinable()) {
+            {
+                std::lock_guard lock(placing_mutex_);
+                placing_quit_ = true;
+            }
+            placing_wake_.notify_all();
+            placing_thread_.join();
+        }
         if (context_ != nullptr) SDL_GL_DestroyContext(context_);
     }
 
     bool init();
+    bool init_context();
 
     // The round shadows' image is a corner of a texture the game shares with dust and other effects. Some monsters' are
     // drawn from that same corner in other ways (white over a dark image, opaque, writing the depth): what is drawn from only
@@ -741,6 +859,78 @@ public:
         ++raw_runs_.back().count;
     }
 
+    // The usual case of the two above, with what does not change from one triangle to the next worked out once, and each vertex
+    // turned into the backend's own form once however many triangles share it.
+    void triangles(const gpu::Ge &ge, const Triangles &all) override {
+        const bool flat = (ge.reg(kShadeMode) & 1u) == 0;
+        if (all.count == 0) return;
+        if (flat || !interpolate_ || !v2_enabled_ || recording_.empty() || shadow_draw_ok_ || live_->shadow.load(std::memory_order_relaxed)) {
+            Backend::triangles(ge, all);
+            return;
+        }
+        prepare(ge);
+        if (through_ || !raw_complete_) {
+            Backend::triangles(ge, all);
+            return;
+        }
+        if (corner_raw_.size() < all.vertices) {
+            corner_raw_.resize(all.vertices);
+            corner_gpu_.resize(all.vertices);
+            corner_known_.resize(all.vertices);
+        }
+        std::fill_n(corner_known_.begin(), all.vertices, std::uint8_t{0});
+        for (std::size_t i = 0; i < all.count * 3; ++i) corner_known_[all.corners[i]] |= all.outside[i / 3] != 0 ? 1u : 3u;
+        for (std::size_t i = 0; i < all.vertices; ++i) {
+            if (corner_known_[i] == 0) continue;
+            const gpu::Vertex &v = all.clip[i];
+            const float second[4] = {v.sr, v.sg, v.sb, 0.0f};
+            RawVertex &r = corner_raw_[i];
+            for (int k = 0; k < 3; ++k) r.world[k] = v.world[k] * world_scale_;
+            r.u = v.u;
+            r.v = v.v;
+            gpu::Four::bytes(&v.r, r.color);
+            gpu::Four::bytes(second, r.spec);
+            r.fog = v.fog;
+            if (corner_known_[i] == 1) continue; // of no triangle that is drawn: it may be behind the eye
+            const gpu::Vertex &s = all.screen[i];
+            GpuVertex &g = corner_gpu_[i];
+            g.x = s.x;
+            g.y = s.y;
+            g.z = s.z;
+            g.inv_w = s.w > 0.0f ? s.w : 1.0f;
+            g.u = r.u;
+            g.v = r.v;
+            std::memcpy(g.color, r.color, 4);
+            std::memcpy(g.spec, r.spec, 4);
+            g.fog = r.fog;
+        }
+        const auto draw = static_cast<std::uint32_t>(recording_.size() - 1);
+        interpolation::DrawSummary &summary = recording_.back();
+        const std::size_t raw_from = raw_batch_.size(), from = batch_.size();
+        raw_batch_.resize(raw_from + all.count);
+        batch_.resize(from + all.count * 3);
+        RawTriangle *raw = raw_batch_.data() + raw_from;
+        GpuVertex *out = batch_.data() + from;
+        for (std::size_t i = 0; i < all.count; ++i, ++raw) {
+            const std::uint32_t *const k = all.corners + i * 3;
+            for (std::size_t c = 0; c < 3; ++c) {
+                raw->v[c] = corner_raw_[k[c]];
+                for (std::size_t axis = 0; axis < 3; ++axis) summary.world_sum[axis] += raw->v[c].world[axis];
+            }
+            raw->draw = draw;
+            if (all.outside[i] != 0) continue;
+            for (std::size_t c = 0; c < 3; ++c) *out++ = corner_gpu_[k[c]];
+        }
+        summary.world_points += static_cast<std::uint32_t>(all.count * 3);
+        if (raw_runs_.empty() || raw_runs_.back().draw != draw) raw_runs_.push_back({draw, 0u});
+        raw_runs_.back().count += static_cast<std::uint32_t>(all.count);
+        const std::size_t drawn = static_cast<std::size_t>(out - (batch_.data() + from));
+        if (from == 0 && drawn != 0) batch_layer_ = draw_layer_;
+        batch_.resize(from + drawn);
+        draw_triangles_ += static_cast<decltype(draw_triangles_)>(drawn / 3);
+        if (drawn != 0) setup_.largest_draw = std::max(setup_.largest_draw, draw_triangles_);
+    }
+
     void sprite(const gpu::Ge &ge, const gpu::Vertex &a, const gpu::Vertex &b) override {
         prepare(ge);
         if (!through_) raw_incomplete(); // a 3D sprite: interpolation v2 cannot make this batch again
@@ -787,7 +977,7 @@ public:
         if (pacing_.active) return pacing_.next_due;
         if (overlay_ != nullptr) { // the menu is up: redraw it every refresh, even when the game shows nothing new
             std::lock_guard lock(overlay_->mutex);
-            if (overlay_->continuous) return last_show_ + std::chrono::milliseconds(16);
+            if (overlay_->continuous) return std::max(last_show_, window_until_) + std::chrono::milliseconds(16);
         }
         return std::nullopt;
     }
@@ -997,26 +1187,41 @@ private:
 
     void apply_state(const gpu::Ge &ge);
     void emit_state(const DrawSetup &setup, RenderTarget &rt);
+    static void find_clear(DrawSetup &setup, const std::vector<GpuVertex> &batch);
+    void clear_target(const DrawSetup &setup, const RenderTarget &rt);
+    [[nodiscard]] bool clears_all(const DrawSetup &setup, const RenderTarget &rt) const;
     // A run of batches drawn in a row only sends the driver what changes from one to the next: a phone's driver takes
     // longer over the some forty calls of a batch's whole state than the GPU over its few triangles. `forget_state` before
     // the run and after anything else that uses OpenGL in the middle of it; batches that end up with the same state and
     // follow each other in the buffer are one draw call (`draw_range`, sent by `finish_run`).
     enum Sent : std::size_t {
-        kSentProgram, kSentTexture, kSentTarget, kSentScissorTest, kSentScissor, kSentUvXform, kSentClear, kSentTexEnable,
-        kSentColorMask, kSentDepthTest, kSentDepthFunc, kSentDepthMask, kSentAlphaFunc, kSentAlphaRef, kSentZRangeEnable,
-        kSentZRange, kSentTexFunc, kSentEnv, kSentFogEnable, kSentFogColor, kSentBlend, kSentBlendColor, kSentBlendMode, kSentCount
+        kSentProgram, kSentTexture, kSentTarget, kSentScissorTest, kSentScissor, kSentColorMask, kSentDepthTest, kSentDepthFunc,
+        kSentDepthMask, kSentBlend, kSentBlendColor, kSentBlendMode, kSentSampler,
+        // From here on, the uniforms: each of the two programs keeps its own (kept past kSentCount for the second).
+        kSentUniforms, kSentTargetSize = kSentUniforms, kSentUvXform, kSentClear, kSentTexEnable, kSentAlphaFunc, kSentAlphaRef,
+        kSentZRangeEnable, kSentZRange, kSentTexFunc, kSentEnv, kSentFogEnable, kSentFogColor, kSentCount,
+        kSentSlots = kSentCount + (kSentCount - kSentUniforms)
     };
     using SentValue = std::array<std::uint32_t, 4>;
-    std::array<SentValue, kSentCount> sent_{};
-    std::array<bool, kSentCount> sent_known_{};
+    std::array<SentValue, kSentSlots> sent_{};
+    std::array<bool, kSentSlots> sent_known_{};
+    bool plain_{}; // the program in use
     std::unordered_map<GLuint, std::uint32_t> sent_params_; // per texture, the parameters emit_state last gave it
     std::size_t run_first_{}, run_count_{};
     void forget_state() {
         finish_run();
         sent_known_.fill(false);
+        if (sampler_on_) gl_.BindSampler(0, 0);
+        sampler_on_ = false;
     }
+    // How a texture is read is kept in the texture, which both contexts share: the one of the window thread, which draws other
+    // pictures at the same time, says it apart.
+    std::map<std::uint32_t, GLuint> samplers_; // by emit_state's `params`
+    bool sampler_on_{};
+    void bind_sampler(std::uint32_t params, bool linear, bool clamp_s, bool clamp_t, bool mips, bool strict_nearest);
     template <typename Call>
-    void send(Sent what, const SentValue &value, Call &&call) {
+    void send(std::size_t what, const SentValue &value, Call &&call) {
+        if (plain_ && what >= kSentUniforms) what += kSentCount - kSentUniforms;
         if (sent_known_[what] && sent_[what] == value) return;
         finish_run(); // with the state it was collected under
         call();
@@ -1037,6 +1242,17 @@ private:
         gl_.DrawArrays(GL_TRIANGLES, static_cast<GLint>(run_first_), static_cast<GLsizei>(run_count_));
         run_count_ = 0;
     }
+    // A texture's name, from a stock of them: asking a driver that works on a thread of its own for one makes it finish
+    // everything it was sent first, and a scene whose textures move takes dozens in a flip.
+    GLuint new_texture() {
+        if (texture_names_.empty()) {
+            texture_names_.resize(256);
+            gl_.GenTextures(static_cast<GLsizei>(texture_names_.size()), texture_names_.data());
+        }
+        const GLuint name = texture_names_.back();
+        texture_names_.pop_back();
+        return name;
+    }
     void submit();
     void show(GLuint texture, float uv_max_x, float uv_max_y, bool interpolated = false);
     void finish_flip();
@@ -1047,8 +1263,28 @@ private:
     void show_final();
     void flush_pictures();
     void ensure_slot(Slot &slot, GLsizei w, GLsizei h);
-    void render_between(const RenderTarget &shown, const std::vector<TapeEntry> &now,
-                        const std::vector<TapeEntry> &before, const Slot &before_slot, float t);
+    struct Range {
+        std::size_t first{}, count{};
+    };
+    // An in-between picture worked out and not drawn yet: its vertices in one buffer, uploaded once and drawn batch by batch
+    // from ranges of it, and how the camera and the ground moved, for the shadows.
+    struct Placed {
+        enum State : std::uint8_t { Waiting, Working, Ready } state = Waiting;
+        std::vector<GpuVertex> vertices;
+        std::vector<Range> ranges;
+        interpolation::Matrix camera_at{};    // the camera's motion up to its moment
+        interpolation::Matrix scene_motion{}; // how the scenery itself moved, from the flip to its moment
+        interpolation::Matrix scene_whole{};  // and over the whole flip, from the one before
+        bool scene_moved{};
+        double calc_us{};
+    };
+    void place_between(const std::vector<TapeEntry> &now, const std::vector<TapeEntry> &before, float t, Placed &out);
+    void placing_main();
+    void start_placing(int factor);
+    void stop_placing();
+    [[nodiscard]] std::size_t picture_index(float phase) const;
+    [[nodiscard]] const Placed *placed_picture(std::size_t index, bool wait);
+    void render_between(const RenderTarget &shown, const std::vector<TapeEntry> &now, const Slot &before_slot, const Placed &placed, float t);
     void draw_batch();
     bool ensure_smaa(GLsizei w, GLsizei h);
     void drop_smaa_targets();
@@ -1202,11 +1438,14 @@ private:
     std::vector<PendingDraw> pending_;
     std::vector<GpuVertex> pending_vertices_;
 
-    GLuint draw_program_{}, present_program_{}, vao_{}, vbo_{}, empty_vao_{};
-    struct {
+    // The two programs of the game's draws: the one that can throw pixels away (the alpha test, the depth range) and the
+    // plain one, which cannot and lets the GPU skip what is hidden. `u_` are the uniforms of the one in use.
+    GLuint draw_program_{}, plain_program_{}, present_program_{}, vao_{}, vbo_{}, empty_vao_{};
+    struct DrawUniforms {
         GLint target, uv_xform, tex_enable, tex_func, tex_rgba, tex_double, env, clear, fog_enable, fog_color,
             alpha_func, alpha_ref, alpha_mask, zrange_enable, zrange, tex;
-    } u_{};
+    };
+    DrawUniforms u_{}, program_uniforms_[2]{};
     GLint present_uv_max_{}, present_tex_{};
 
     // SMAA 1x anti-aliasing (third_party/smaa, smaa_shaders.hpp): lazily initialized on first use when LiveSettings::smaa
@@ -1220,6 +1459,8 @@ private:
     GLuint smaa_edges_fbo_{}, smaa_edges_tex_{};
     GLuint smaa_blend_fbo_{}, smaa_blend_tex_{};
     GLuint smaa_out_fbo_{}, smaa_out_tex_{};
+    GLuint smaa_stencil_tex_{}; // the pixels with an edge: the only ones the weights are worked out for
+    GLuint smaa_out_depth_{};   // the depth smaa_out_fbo_ has, once it takes turns with scratch_ (apply_smaa)
     GLsizei smaa_w_{}, smaa_h_{};
     bool smaa_ready_{}, smaa_failed_{};
     std::uint32_t smaa_scene_address_{};
@@ -1301,6 +1542,8 @@ private:
     std::set<std::string> dumped_;
     // Textures replaced by new content while a recorded batch (frame interpolation) may still draw with them; they
     // are deleted a few flips later.
+    std::uint64_t submits_{}, uploads_{}; // for the log
+    std::vector<GLuint> texture_names_; // made and not used yet (new_texture)
     std::vector<std::pair<std::uint64_t, GLuint>> retired_textures_;
     GLuint copy_texture_{}, copy_fbo_{};               // for sampling the target being drawn
     std::uint32_t copy_width_{}, copy_height_{};
@@ -1313,6 +1556,7 @@ private:
         bool active{};
         GLsync fence{};
         std::uint32_t address{}, stride{}, format{}, width{}, height{};
+        std::uint64_t asked{}; // the flip it was copied at
     } pending_readback_;
     std::vector<std::uint32_t> pixels_;
 
@@ -1330,12 +1574,31 @@ private:
     PictureRate picture_rate_; // holds the rate the player chose
     int next_factor_ = 0;      // what it says from the next flip on; 0: no change
     std::vector<TapeEntry> tape_;           // batches since the last flip
+    std::vector<TapeEntry> spare_entries_;  // done with: their memory is for the next ones
+    TapeEntry spare_entry() {
+        if (spare_entries_.empty()) return {};
+        TapeEntry entry = std::move(spare_entries_.back());
+        spare_entries_.pop_back();
+        return entry;
+    }
+    void recycle(std::vector<TapeEntry> &entries) {
+        for (TapeEntry &e : entries) {
+            if (spare_entries_.size() >= 2048) break;
+            if (e.vertices.capacity() == 0 && e.raw.capacity() == 0) continue; // moved from
+            e.vertices.clear();
+            e.origins.clear();
+            e.raw.clear();
+            e.runs.clear();
+            spare_entries_.push_back(std::move(e));
+        }
+        entries.clear();
+    }
     std::vector<TapeEntry> previous_;       // the last flip's batches that drew to the picture it showed
     std::vector<Camera> cameras_;           // cameras used since the last flip (Origin::camera indexes them)
     std::vector<Camera> previous_cameras_;  // the last flip's
     std::uint16_t camera_{kNoCamera};       // the last one found
     std::uint64_t camera_generation_{};     // Ge::camera_generation() when it was found
-    std::unordered_map<std::uint32_t, std::uint32_t> draw_uses_; // drawing commands per vertex address since the flip
+    KeyCounts draw_uses_; // drawing commands per vertex address since the flip
     // The second design of frame interpolation (frame_matching.hpp): the draws of the flip being drawn and of the one
     // before, and how they match (MHF_INTERP_V2_LOG=1 reports it).
     float world_scale_ = 1.0f; // LiveSettings::world_scale: the draws and points kept for interpolation are in centimetres
@@ -1353,6 +1616,9 @@ private:
     // this flip its partner in the previous one (-1 none).
     const bool v2_enabled_ = std::getenv("MHF_INTERP_V1") == nullptr;
     std::vector<RawTriangle> raw_batch_;
+    std::vector<RawVertex> corner_raw_; // triangles(): the command's vertices, ready to copy
+    std::vector<GpuVertex> corner_gpu_;
+    std::vector<std::uint8_t> corner_known_; // 1: used, 2: and by a triangle that is drawn
     std::vector<RawRun> raw_runs_;
     bool raw_complete_ = true;
     std::uint32_t draw_triangles_ = 0; // of the draw going on
@@ -1403,7 +1669,7 @@ private:
     std::vector<V2Chunk> v2_chunks_;
     std::vector<std::size_t> v2_first_chunk_; // per batch
     std::vector<std::vector<GpuVertex>> v2_chunk_out_;
-    std::vector<std::size_t> v2_chunk_at_; // where each share's vertices go in staging_
+    std::vector<std::size_t> v2_chunk_at_; // where each share's vertices go in the picture's
     Crew crew_;
     std::vector<interpolation::Matrix> v2_transforms_; // per draw: world point to clip space at the picture's moment
     void prepare_v2(const std::vector<TapeEntry> &now, const std::vector<TapeEntry> &before);
@@ -1427,8 +1693,8 @@ private:
     std::vector<PointSlot> point_table_; // scratch: the previous flip's points by key (open addressing, reused)
     std::set<std::uint32_t> touched_;       // render targets written by something other than batches (copies)
     bool previous_valid_ = false;
-    Slot slots_[2];
-    int fill_slot_ = 0;
+    Slot slots_[3]; // in turn: the window thread may still be showing the last one while the next is made
+    int fill_slot_ = 0, last_slot_ = 2;
     RenderTarget scratch_;                  // where in-between pictures are drawn
     // The flip being shown: what later pictures are made from.
     struct {
@@ -1465,24 +1731,98 @@ private:
     std::chrono::steady_clock::time_point mid_list_flip_{};
     void tick_mid_list();
     void pace_mid_list();
+    GpuClock gpu_clock_;
     std::uint64_t log_shown_{};                       // shown_ at the last log line
     std::chrono::steady_clock::time_point log_time_{}; // and when
-    // In-between pictures are built in one buffer, uploaded once, and drawn batch by batch from ranges of it.
-    std::vector<GpuVertex> staging_;
-    struct Range {
-        std::size_t first{}, count{};
+    // The shown flip's in-between pictures and the thread that works them out. While it is on it, what they are made from
+    // (flip_, previous_, the v2_ members and the summaries) does not change: stop_placing() comes first.
+    // The window thread: a second one of these with a thread and an OpenGL context of its own, which draws the shown flip's in-between
+    // pictures and puts every picture on the window (each at its moment, whatever the game's lists are doing), so that none of it
+    // takes time from the game's drawing. This one only draws what the game asks for and hands each flip over. Without it (Android;
+    // no second context; fewer than four processors), or for a flip it cannot take, everything is done here as time allows.
+    struct Ask {
+        // A flip, from what this context keeps still until end_handed_flip().
+        const std::vector<TapeEntry> *now{};
+        std::uint32_t address{}, width{}, height{}, stride{}, format{};
+        GLuint before_texture{}, final_texture{};
+        std::chrono::steady_clock::time_point start{};
+        std::chrono::steady_clock::duration interval{}, step{};
+        // Or one picture as it is.
+        bool single{}, interpolated{}, redraw_only{};
+        GLuint texture{};
+        float uv_max[2]{1, 1}, aspect{};
+        int scale{};
+        GLsync drawn{};    // its picture has been drawn
+        GLsync textures{}; // what the pictures in between read has: its textures, which came before the draws of the flip itself
+        FramePacingTotals totals; // the owner's
     };
-    std::vector<Range> ranges_;
+    GlBackend *owner_{}; // of the window thread's: the one it works for
+    std::unique_ptr<GlBackend> window_backend_;
+    std::thread window_thread_;
+    bool window_failed_{}, handed_{}, handed_last_{}; // handed_: the shown flip is the window thread's
+    int handed_flips_{};
+    double late_us_{}; // between a flip and its first picture, for the log
+    std::chrono::steady_clock::time_point window_until_{}; // when its last picture is due
+    std::chrono::steady_clock::time_point window_start_{}; // when the pictures of the last flip handed over began (hand_flip)
+    bool start_window();
+    void stop_window();
+    void hand_flip();
+    void hand_picture(GLuint texture, bool interpolated);
+    void end_handed_flip();
+    void wait_for_window();
+    GLsync textures_ready_{}; // after the last textures made, before the draws that followed
+    bool textures_changed_{};
+    int slot_shown_ = -1; // the window thread's: the last in-between picture of the flip
+    void window_costs();
+    void settle_window();
+    [[nodiscard]] FramePacingTotals all_totals() const;
+    // The window thread's own, under ask_mutex_ (the owner reads and writes them through window_backend_).
+    std::mutex ask_mutex_;
+    std::condition_variable ask_wake_, ask_done_;
+    Ask next_, ask_;                 // the one asked for, and the one under way
+    bool asked_{}, ending_{}, ask_quit_{};
+    bool using_{};                   // it may still read what the ask is made of
+    bool context_ok_{}, context_tried_{};
+    GLsync picture_fence_{};         // after the last picture that read the owner's textures
+    GLuint before_fbo_{};
+    std::unique_ptr<DxWindow> dx_window_; // its way to the window, where there is one
+    bool dx_tried_{};
+    GLuint window_fbo_{}; // what stands for the window while a picture is drawn on it (0: the window)
+    void window_main();
+    void picture_drawn();
+    void take_ask();
+    bool gpu_full();
+    std::deque<GLsync> in_flight_; // the pictures sent, until the GPU has drawn them
+    void drop_scratch();
+    bool showing_{}; // the thread is at work, without the lock
+    void wait_for(GLsync &fence);
+    std::array<Placed, 5> placed_;
+    std::thread placing_thread_;
+    std::mutex placing_mutex_;
+    std::condition_variable placing_wake_, placing_ready_;
+    std::size_t placing_count_{}, placing_wanted_{}; // how many pictures this flip has; the last one asked for
+    bool placing_on_{}, placing_busy_{}, placing_quit_{}, placing_alone_{};
+    std::atomic<bool> placing_cancelled_{};
     // What an in-between picture costs the drawing thread (MHF_INTERP_LOG=1): calculating the vertices, uploading them,
     // setting the state of each batch, and the draw calls.
     struct PictureCost {
         std::uint64_t pictures{}, batches{}, vertices{}, shows{};
         double calc_us{}, upload_us{}, state_us{}, draw_us{};
         double show_us{}, swap_us{}; // putting a picture on the window, and the buffer swap inside it (waits for the GPU)
-    } cost_;
+    } cost_, cost_seen_; // cost_seen_: the window thread's, for the owner to read
+    std::uint64_t shown_seen_{};
+    bool cost_told_{}; // and it has: from none again
     // Whether each draw is taken as an effect (1; 2: worked out) for the in-between pictures of flip between_flip_: they draw the same
     // batches, so it holds for all of them.
     std::vector<std::uint8_t> between_checks_;
+    bool between_effect(std::size_t i, const std::vector<TapeEntry> &now, const Placed &placed) {
+        std::uint8_t &checked = between_checks_[i];
+        if ((checked & 2u) == 0u) {
+            checked = 2u;
+            if (shadow_effect(now[i].setup, placed.vertices.data() + placed.ranges[i].first, placed.ranges[i].count)) checked |= 1u;
+        }
+        return (checked & 1u) != 0u;
+    }
     std::uint64_t between_flip_ = 0, between_checks_flip_ = ~std::uint64_t{0};
     std::chrono::steady_clock::time_point last_flip_{};
     std::uint64_t shown_{1};                // pictures put on screen
@@ -1685,9 +2025,14 @@ bool GlBackend::init() {
     bound_surface_ = SDL_GetPointerProperty(SDL_GetWindowProperties(window_), SDL_PROP_WINDOW_ANDROID_SURFACE_POINTER, nullptr);
     SDL_AddEventWatch(&GlBackend::watch_app, this);
 #endif
+    return init_context();
+}
+
+// What a context needs: its functions, programs and buffers.
+bool GlBackend::init_context() {
     SDL_GL_SetSwapInterval(0); // pacing comes from the emulated vblank
     if (!gl_.load()) return false;
-    std::fprintf(stderr, "[gl] %s, %s, internal resolution %dx%d\n",
+    if (owner_ == nullptr) std::fprintf(stderr, "[gl] %s, %s, internal resolution %dx%d\n",
                  reinterpret_cast<const char *>(gl_.GetString(GL_RENDERER)),
                  reinterpret_cast<const char *>(gl_.GetString(GL_VERSION)), 480 * scale_, 272 * scale_);
     // Anisotropic filtering (core in OpenGL 4.6, an extension everywhere else): pack images seen at a slant, such as the
@@ -1709,15 +2054,17 @@ bool GlBackend::init() {
         while (gl_.GetError() != GL_NO_ERROR) {
         }
         pack_mips_ = live_->texture_pack_mipmaps.load() || std::getenv("MHF_TEXTURE_PACK_MIPMAPS") != nullptr;
-        std::fprintf(stderr, "[gl] anisotropic filtering %gx (up to %gx), texture pack mipmaps %s\n",
+        if (owner_ == nullptr) std::fprintf(stderr, "[gl] anisotropic filtering %gx (up to %gx), texture pack mipmaps %s\n",
                      static_cast<double>(std::clamp(static_cast<float>(live_->texture_pack_anisotropy.load()), 1.0f, anisotropy_)),
                      static_cast<double>(anisotropy_), pack_mips_ ? "made" : "the pack's own");
     }
+    if (std::getenv("MHF_GPU_LOG") != nullptr) gpu_clock_.start(); // apart: its queries make the driver wait
     draw_program_ = compile(kDrawVertex, kDrawFragment);
+    plain_program_ = compile(kDrawVertex, plain_draw_fragment().c_str());
     present_program_ = compile(kPresentVertex, kPresentFragment);
     overlay_program_ = compile(kPresentVertex, kOverlayFragment);
     blur_program_ = compile(kBlurVertex, kBlurFragment);
-    if (draw_program_ == 0 || present_program_ == 0 || overlay_program_ == 0 || blur_program_ == 0) return false;
+    if (draw_program_ == 0 || plain_program_ == 0 || present_program_ == 0 || overlay_program_ == 0 || blur_program_ == 0) return false;
     blur_uv_off_ = uniform(blur_program_, "u_uv_off");
     blur_uv_scale_ = uniform(blur_program_, "u_uv_scale");
     blur_tex_ = uniform(blur_program_, "u_tex");
@@ -1728,22 +2075,28 @@ bool GlBackend::init() {
     overlay_uv_max_ = uniform(overlay_program_, "u_uv_max");
     gl_.GenTextures(1, &overlay_texture_);
     gl_.GenTextures(1, &fps_texture_);
-    u_.target = uniform(draw_program_, "u_target");
-    u_.uv_xform = uniform(draw_program_, "u_uv_xform");
-    u_.tex_enable = uniform(draw_program_, "u_tex_enable");
-    u_.tex_func = uniform(draw_program_, "u_tex_func");
-    u_.tex_rgba = uniform(draw_program_, "u_tex_rgba");
-    u_.tex_double = uniform(draw_program_, "u_tex_double");
-    u_.env = uniform(draw_program_, "u_env");
-    u_.clear = uniform(draw_program_, "u_clear");
-    u_.fog_enable = uniform(draw_program_, "u_fog_enable");
-    u_.fog_color = uniform(draw_program_, "u_fog_color");
-    u_.alpha_func = uniform(draw_program_, "u_alpha_func");
-    u_.alpha_ref = uniform(draw_program_, "u_alpha_ref");
-    u_.alpha_mask = uniform(draw_program_, "u_alpha_mask");
-    u_.zrange_enable = uniform(draw_program_, "u_zrange_enable");
-    u_.zrange = uniform(draw_program_, "u_zrange");
-    u_.tex = uniform(draw_program_, "u_tex");
+    for (std::size_t i = 0; i < 2; ++i) {
+        const GLuint program = i == 0 ? draw_program_ : plain_program_;
+        DrawUniforms &u = program_uniforms_[i];
+        u.target = uniform(program, "u_target");
+        u.uv_xform = uniform(program, "u_uv_xform");
+        u.tex_enable = uniform(program, "u_tex_enable");
+        u.tex_func = uniform(program, "u_tex_func");
+        u.tex_rgba = uniform(program, "u_tex_rgba");
+        u.tex_double = uniform(program, "u_tex_double");
+        u.env = uniform(program, "u_env");
+        u.clear = uniform(program, "u_clear");
+        u.fog_enable = uniform(program, "u_fog_enable");
+        u.fog_color = uniform(program, "u_fog_color");
+        u.alpha_func = uniform(program, "u_alpha_func");
+        u.alpha_ref = uniform(program, "u_alpha_ref");
+        u.alpha_mask = uniform(program, "u_alpha_mask");
+        u.zrange_enable = uniform(program, "u_zrange_enable");
+        u.zrange = uniform(program, "u_zrange");
+        u.tex = uniform(program, "u_tex");
+        gl_.UseProgram(program);
+        gl_.Uniform1i(u.tex, 0);
+    }
     present_uv_max_ = uniform(present_program_, "u_uv_max");
     present_tex_ = uniform(present_program_, "u_tex");
 
@@ -1770,8 +2123,6 @@ bool GlBackend::init() {
     gl_.Enable(GL_DEPTH_CLAMP); // OpenGL ES has none
 #endif
     gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    gl_.UseProgram(draw_program_);
-    gl_.Uniform1i(u_.tex, 0);
     batch_.reserve(65536);
     return true;
 }
@@ -1919,6 +2270,24 @@ GlBackend::RenderTarget *GlBackend::find_target(std::uint32_t vram_offset, bool 
 
 // ---------------------------------------------------------------- state
 
+void GlBackend::bind_sampler(std::uint32_t params, bool linear, bool clamp_s, bool clamp_t, bool mips, bool strict_nearest) {
+    GLuint &sampler = samplers_[params];
+    if (sampler == 0) { // as set_texture_params
+        gl_.GenSamplers(1, &sampler);
+        const GLint min_filter = mips
+            ? (linear ? GL_LINEAR_MIPMAP_LINEAR : (strict_nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_LINEAR))
+            : (linear ? GL_LINEAR : GL_NEAREST);
+        gl_.SamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, min_filter);
+        gl_.SamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+        gl_.SamplerParameteri(sampler, GL_TEXTURE_WRAP_S, clamp_s ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+        gl_.SamplerParameteri(sampler, GL_TEXTURE_WRAP_T, clamp_t ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+        const float level = std::clamp(static_cast<float>(params >> 8u), 1.0f, anisotropy_);
+        if (anisotropy_ > 1.0f) gl_.SamplerParameterf(sampler, kGlTextureMaxAnisotropy, (mips && !strict_nearest) ? level : 1.0f);
+    }
+    gl_.BindSampler(0, sampler);
+    sampler_on_ = true;
+}
+
 void GlBackend::set_texture_params(bool linear, bool clamp_s, bool clamp_t, bool mips, bool strict_nearest) {
     sent_params_.clear(); // whichever texture this is
     // Texture pack images: mipmapped filtering over the levels the pack gives (one level, as KHD: the full-size image;
@@ -2055,7 +2424,14 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
         t.hash = hash;
         t.texels = texels;
         if (t.texture == 0 || changed || rekey || hd_outdated) {
-            submit();
+            // The new content goes to a texture of its own while pictures in between may draw the old one again: what is
+            // waiting to be drawn can go on waiting. A page of HD text is drawn again in place.
+            if (!interpolate_ || hd_pages_.count(info.address & 0x1FFFFFFFu) != 0) {
+                end_handed_flip(); // whose pictures may show the page as it is
+                submit();
+            }
+            ++uploads_;
+            textures_changed_ = true;
             t.holes = -1.0f; // the content changed: counted again below
             t.keyed_max_v = t.max_seen_v;
             std::shared_ptr<const textures::Image> image;
@@ -2089,7 +2465,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
                     t.mips = true;
                 } else {
                     if (!t.shown.empty() || interpolate_) release_texture(t); // a pack image's, or one a batch may replay
-                    if (t.texture == 0) gl_.GenTextures(1, &t.texture);
+                    if (t.texture == 0) t.texture = new_texture();
                     sent_params_.clear(); // the name may have been another texture's
                     t.mips = false;
                     gl_.BindTexture(GL_TEXTURE_2D, t.texture);
@@ -2392,6 +2768,7 @@ GLuint GlBackend::draw_hd_text(const gpu::Ge &ge, const gpu::Ge::TextureInfo &in
             out[x] = colour;
         }
     }
+    textures_changed_ = true;
     gl_.BindTexture(GL_TEXTURE_2D, hp.texture);
     if (whole) {
         gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, hw, hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, hp.pixels.data());
@@ -2565,9 +2942,9 @@ void GlBackend::use_pack_image(CachedTexture &t, const std::string &name) {
 
 // Puts a decoded image on the GPU, once, with the mip levels it brings, and draws the cached texture with it.
 void GlBackend::upload_pack_image(CachedTexture &t, const std::string &name, const textures::Image &image) {
+    textures_changed_ = true;
     if (pack_images_.count(name) == 0) {
-        GLuint texture = 0;
-        gl_.GenTextures(1, &texture);
+        const GLuint texture = new_texture();
         sent_params_.clear(); // the name may have been another texture's
         gl_.BindTexture(GL_TEXTURE_2D, texture);
         gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -4412,6 +4789,8 @@ void GlBackend::drop_smaa_targets() {
     drop(smaa_edges_fbo_, smaa_edges_tex_);
     drop(smaa_blend_fbo_, smaa_blend_tex_);
     drop(smaa_out_fbo_, smaa_out_tex_);
+    if (smaa_stencil_tex_ != 0) gl_.DeleteTextures(1, &smaa_stencil_tex_);
+    smaa_stencil_tex_ = smaa_out_depth_ = 0;
     smaa_w_ = smaa_h_ = 0;
 }
 
@@ -4474,23 +4853,39 @@ bool GlBackend::ensure_smaa(GLsizei w, GLsizei h) {
         gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
         smaa_ready_ = true;
     }
-    if (smaa_w_ != w || smaa_h_ != h || smaa_color_fbo_ == 0) {
+    if (smaa_w_ < w || smaa_h_ < h || smaa_color_fbo_ == 0) {
+        w = std::max(w, smaa_w_); // targets of two sizes share these: the largest of each side
+        h = std::max(h, smaa_h_);
         drop_smaa_targets();
         gl_.ActiveTexture(GL_TEXTURE0);
-        const auto make_target = [&](GLuint &fbo, GLuint &tex) -> bool {
+        gl_.Disable(GL_SCISSOR_TEST);
+        gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl_.ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+#if !defined(MHF_GLES)
+        gl_.GenTextures(1, &smaa_stencil_tex_);
+        gl_.BindTexture(GL_TEXTURE_2D, smaa_stencil_tex_);
+        gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, w, h, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+        set_texture_params(false, true, true);
+#endif
+        const auto make_target = [&](GLuint &fbo, GLuint &tex, GLint format, GLenum parts, bool stencil) -> bool {
             gl_.GenTextures(1, &tex);
             gl_.BindTexture(GL_TEXTURE_2D, tex);
-            gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            gl_.TexImage2D(GL_TEXTURE_2D, 0, format, w, h, 0, parts, GL_UNSIGNED_BYTE, nullptr);
             set_texture_params(true, true, true);
             gl_.GenFramebuffers(1, &fbo);
             gl_.BindFramebuffer(GL_FRAMEBUFFER, fbo);
             gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-            return gl_.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+            if (stencil && smaa_stencil_tex_ != 0) {
+                gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, smaa_stencil_tex_, 0);
+            }
+            if (gl_.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
+            gl_.Clear(GL_COLOR_BUFFER_BIT); // past the visible part, which is all the passes write, it stays empty
+            return true;
         };
-        if (!make_target(smaa_color_fbo_, smaa_color_tex_) ||
-            !make_target(smaa_edges_fbo_, smaa_edges_tex_) ||
-            !make_target(smaa_blend_fbo_, smaa_blend_tex_) ||
-            !make_target(smaa_out_fbo_, smaa_out_tex_)) {
+        if (!make_target(smaa_color_fbo_, smaa_color_tex_, GL_RGBA8, GL_RGBA, false) ||
+            !make_target(smaa_edges_fbo_, smaa_edges_tex_, GL_RG8, GL_RG, true) ||
+            !make_target(smaa_blend_fbo_, smaa_blend_tex_, GL_RGBA8, GL_RGBA, true) ||
+            !make_target(smaa_out_fbo_, smaa_out_tex_, GL_RGBA8, GL_RGBA, false)) {
             drop_smaa_targets();
             gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
             std::fprintf(stderr, "[gl] SMAA framebuffer incomplete (%dx%d); disabling SMAA\n",
@@ -4504,6 +4899,9 @@ bool GlBackend::ensure_smaa(GLsizei w, GLsizei h) {
     return true;
 }
 
+// The three passes work on the visible 480x272 only. An in-between picture's colour is read where it is and the smoothed one
+// takes its place, with its framebuffer: at a high resolution, copying it there and back cost as much as a pass. The
+// colour of any other target must stay in its texture (the flip's tape names it): that one is copied first.
 void GlBackend::apply_smaa(RenderTarget &rt) {
     submit();
     if (smaa_failed_) return;
@@ -4511,17 +4909,19 @@ void GlBackend::apply_smaa(RenderTarget &rt) {
     const std::uint32_t vis_h = std::min<std::uint32_t>(272u, rt.height);
     const GLsizei active_w = static_cast<GLsizei>(vis_w) * scale_;
     const GLsizei active_h = static_cast<GLsizei>(vis_h) * scale_;
+    const GLsizei full_w = static_cast<GLsizei>(rt.width) * scale_, full_h = static_cast<GLsizei>(rt.height) * scale_;
     if (active_w <= 0 || active_h <= 0) return;
-    if (!ensure_smaa(active_w, active_h)) {
+    if (!ensure_smaa(full_w, full_h)) {
         gl_.BindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
         gl_.BindVertexArray(vao_);
         gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
         have_state_ = false;
         return;
     }
+    const bool in_place = &rt == &scratch_ && smaa_w_ == full_w && smaa_h_ == full_h;
 
-    const float fw = static_cast<float>(active_w);
-    const float fh = static_cast<float>(active_h);
+    const float fw = static_cast<float>(smaa_w_);
+    const float fh = static_cast<float>(smaa_h_);
     const float inv_w = 1.0f / fw;
     const float inv_h = 1.0f / fh;
 
@@ -4532,27 +4932,46 @@ void GlBackend::apply_smaa(RenderTarget &rt) {
     gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl_.DepthMask(GL_FALSE);
 
-    // Isolate the visible 480x272*scale area so the unused 480..512 stride margin cannot bleed into edge detection.
-    gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, rt.fbo);
-    gl_.BindFramebuffer(GL_DRAW_FRAMEBUFFER, smaa_color_fbo_);
-    gl_.BlitFramebuffer(0, 0, active_w, active_h, 0, 0, active_w, active_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (!in_place) {
+        gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, rt.fbo);
+        gl_.BindFramebuffer(GL_DRAW_FRAMEBUFFER, smaa_color_fbo_);
+        gl_.BlitFramebuffer(0, 0, full_w, full_h, 0, 0, full_w, full_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        gpu_clock_.mark("smaa-copy");
+    }
+    const GLuint source = in_place ? rt.color : smaa_color_tex_;
 
-    gl_.Viewport(0, 0, active_w, active_h);
+    // The scissor keeps the unused 480..512 stride margin out: no edges there, so nothing bends towards it.
+    gl_.Viewport(0, 0, smaa_w_, smaa_h_);
+    gl_.Scissor(0, 0, active_w, active_h);
+    gl_.Enable(GL_SCISSOR_TEST);
     gl_.BindVertexArray(empty_vao_);
     gl_.ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 
     // Pass 1: Color edge detection -> smaa_edges_fbo_ (cleared every frame because the shader uses discard).
     gl_.BindFramebuffer(GL_FRAMEBUFFER, smaa_edges_fbo_);
+#if !defined(MHF_GLES)
+    gl_.Clear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    gl_.Enable(GL_STENCIL_TEST);
+    gl_.StencilFunc(GL_ALWAYS, 1, 0xFF);
+    gl_.StencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+#else
     gl_.Clear(GL_COLOR_BUFFER_BIT);
+#endif
     gl_.UseProgram(smaa_edge_prog_);
     gl_.Uniform4f(smaa_edge_metrics_, inv_w, inv_h, fw, fh);
     gl_.ActiveTexture(GL_TEXTURE0);
-    gl_.BindTexture(GL_TEXTURE_2D, smaa_color_tex_);
+    gl_.BindTexture(GL_TEXTURE_2D, source);
     gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-    // Pass 2: Blending weight calculation -> smaa_blend_fbo_ (cleared every frame).
+    gpu_clock_.mark("smaa-edges");
+
+    // Pass 2: Blending weight calculation -> smaa_blend_fbo_ (cleared every frame), only where there is an edge.
     gl_.BindFramebuffer(GL_FRAMEBUFFER, smaa_blend_fbo_);
     gl_.Clear(GL_COLOR_BUFFER_BIT);
+#if !defined(MHF_GLES)
+    gl_.StencilFunc(GL_EQUAL, 1, 0xFF);
+    gl_.StencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+#endif
     gl_.UseProgram(smaa_weight_prog_);
     gl_.Uniform4f(smaa_weight_metrics_, inv_w, inv_h, fw, fh);
     gl_.ActiveTexture(GL_TEXTURE0);
@@ -4562,21 +4981,33 @@ void GlBackend::apply_smaa(RenderTarget &rt) {
     gl_.ActiveTexture(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, smaa_search_tex_);
     gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+#if !defined(MHF_GLES)
+    gl_.Disable(GL_STENCIL_TEST);
+#endif
 
-    // Pass 3: Neighborhood blending -> smaa_out_fbo_.
-    gl_.BindFramebuffer(GL_FRAMEBUFFER, smaa_out_fbo_);
+    gpu_clock_.mark("smaa-weights");
+
+    // Pass 3: Neighborhood blending, into the target itself, or into the texture that takes the place of its colour (then the
+    // margin too, which it copies as it is).
+    if (in_place) gl_.Disable(GL_SCISSOR_TEST);
+    gl_.BindFramebuffer(GL_FRAMEBUFFER, in_place ? smaa_out_fbo_ : rt.fbo);
     gl_.UseProgram(smaa_blend_prog_);
     gl_.Uniform4f(smaa_blend_metrics_, inv_w, inv_h, fw, fh);
     gl_.ActiveTexture(GL_TEXTURE0);
-    gl_.BindTexture(GL_TEXTURE_2D, smaa_color_tex_);
+    gl_.BindTexture(GL_TEXTURE_2D, source);
     gl_.ActiveTexture(GL_TEXTURE1);
     gl_.BindTexture(GL_TEXTURE_2D, smaa_blend_tex_);
     gl_.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-    // Blit anti-aliased color back into the visible region of rt.fbo; rt.depth is left untouched.
-    gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, smaa_out_fbo_);
-    gl_.BindFramebuffer(GL_DRAW_FRAMEBUFFER, rt.fbo);
-    gl_.BlitFramebuffer(0, 0, active_w, active_h, 0, 0, active_w, active_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (in_place) {
+        if (smaa_out_depth_ != rt.depth) {
+            gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, rt.depth, 0);
+            smaa_out_depth_ = rt.depth; // the other one of the two has it since it was made
+        }
+        std::swap(rt.fbo, smaa_out_fbo_);
+        std::swap(rt.color, smaa_out_tex_);
+    }
+    gpu_clock_.mark("smaa-blend");
 
     gl_.ActiveTexture(GL_TEXTURE2);
     gl_.BindTexture(GL_TEXTURE_2D, 0);
@@ -4599,13 +5030,19 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
 
     const auto bits = [](float f) { return std::bit_cast<std::uint32_t>(f); };
     const auto word = [](auto v) { return static_cast<std::uint32_t>(v); };
-    send(kSentProgram, {}, [&] {
-        gl_.UseProgram(draw_program_);
+    const bool clear = (R(kClearMode) & 1u) != 0;
+    const std::uint32_t minz = R(kMinZ) & 0xFFFFu, maxz = R(kMaxZ) & 0xFFFFu;
+    const bool zrange = !through && maxz != 0 && (minz != 0 || maxz != 0xFFFFu);
+    const bool alpha_test = (R(kAlphaTestEnable) & 1u) != 0 && (R(kAlphaTest) & 7u) != 1u;
+    const bool plain = (clear || (!zrange && !alpha_test)) && !setup.masked;
+    send(kSentProgram, {plain}, [&] {
+        plain_ = plain;
+        u_ = program_uniforms_[plain ? 1 : 0];
+        gl_.UseProgram(plain ? plain_program_ : draw_program_);
         gl_.BindVertexArray(vao_);
         gl_.ActiveTexture(GL_TEXTURE0);
     });
 
-    const bool clear = (R(kClearMode) & 1u) != 0;
     const bool textured = !clear && (R(kTextureMapEnable) & 1u) != 0;
     if (textured) {
         send(kSentTexture, {setup.texture}, [&] { gl_.BindTexture(GL_TEXTURE_2D, setup.texture); });
@@ -4627,7 +5064,9 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
         const std::uint32_t params = 1u | (sampling.linear ? 2u : 0u) | (clamp_s ? 4u : 0u) | (clamp_t ? 8u : 0u) |
                                      (setup.texture_mips ? 16u : 0u) | (sampling.mip_linear_blend ? 32u : 0u) |
                                      (word(live_->texture_pack_anisotropy.load(std::memory_order_relaxed)) << 8u);
-        if (const auto known = sent_params_.find(setup.texture); known == sent_params_.end() || known->second != params) {
+        if (owner_ != nullptr) {
+            send(kSentSampler, {params}, [&] { bind_sampler(params, sampling.linear, clamp_s, clamp_t, setup.texture_mips, !sampling.mip_linear_blend); });
+        } else if (const auto known = sent_params_.find(setup.texture); known == sent_params_.end() || known->second != params) {
             finish_run();
             auto kept = std::move(sent_params_); // set_texture_params forgets them all
             set_texture_params(sampling.linear, clamp_s, clamp_t, setup.texture_mips, !sampling.mip_linear_blend);
@@ -4639,8 +5078,8 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
     send(kSentTarget, {rt.fbo, rt.width, rt.height, word(scale_)}, [&] {
         gl_.BindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
         gl_.Viewport(0, 0, static_cast<GLsizei>(rt.width) * scale_, static_cast<GLsizei>(rt.height) * scale_);
-        gl_.Uniform2f(u_.target, static_cast<float>(rt.width), static_cast<float>(rt.height));
     });
+    send(kSentTargetSize, {rt.width, rt.height}, [&] { gl_.Uniform2f(u_.target, static_cast<float>(rt.width), static_cast<float>(rt.height)); });
     send(kSentScissorTest, {}, [&] { gl_.Enable(GL_SCISSOR_TEST); });
     const auto scissor = [&](GLint x, GLint y, GLsizei w, GLsizei h) {
         send(kSentScissor, {word(x), word(y), word(w), word(h)}, [&] { gl_.Scissor(x, y, w, h); });
@@ -4717,8 +5156,6 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
     } else {
         alpha_func(1);
     }
-    const std::uint32_t minz = R(kMinZ) & 0xFFFFu, maxz = R(kMaxZ) & 0xFFFFu;
-    const bool zrange = !through && maxz != 0 && (minz != 0 || maxz != 0xFFFFu);
     zrange_enable(zrange);
     send(kSentZRange, {minz, maxz}, [&] { gl_.Uniform2f(u_.zrange, static_cast<float>(minz), static_cast<float>(maxz)); });
 
@@ -4770,6 +5207,87 @@ void GlBackend::emit_state(const DrawSetup &setup, RenderTarget &rt) {
     color_mask((mask & 0xFFu) != 0xFFu, ((mask >> 8u) & 0xFFu) != 0xFFu, ((mask >> 16u) & 0xFFu) != 0xFFu, !keep_alpha);
 }
 
+// The GE clears by drawing: sprites in clear mode, often in strips side by side. When they fill one rectangle with one
+// colour and one depth, OpenGL's own clear does the same and costs a GPU next to nothing; and only after that one can it use
+// its quick rejection of what is hidden, for the whole picture. Fills in the setup's rectangle.
+void GlBackend::find_clear(DrawSetup &setup, const std::vector<GpuVertex> &batch) {
+    setup.clears = false;
+    if ((key_reg(setup.key, kClearMode) & 1u) == 0 || batch.empty() || batch.size() % 6u != 0 || batch.size() > 6u * 64u) return;
+    const GpuVertex &one = batch.front();
+    float all[4]{};
+    for (std::size_t i = 0; i < batch.size(); i += 6u) {
+        float box[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+        for (std::size_t k = i; k < i + 6u; ++k) {
+            const GpuVertex &v = batch[k];
+            if (v.z != one.z || std::memcmp(v.color, one.color, 4) != 0 || std::memcmp(v.spec, one.spec, 4) != 0) return;
+            box[0] = std::min(box[0], v.x);
+            box[1] = std::min(box[1], v.y);
+            box[2] = std::max(box[2], v.x);
+            box[3] = std::max(box[3], v.y);
+        }
+        // Two triangles that make the whole rectangle: each has three of its corners, and the ones they share are opposite.
+        int corners[4]{};
+        for (std::size_t k = i; k < i + 6u; ++k) {
+            const GpuVertex &v = batch[k];
+            if ((v.x != box[0] && v.x != box[2]) || (v.y != box[1] && v.y != box[3])) return;
+            const int corner = (v.x == box[2] ? 1 : 0) + (v.y == box[3] ? 2 : 0);
+            corners[corner] += k < i + 3u ? 1 : 8;
+        }
+        const bool falling = corners[0] == 9 && corners[3] == 9 && corners[1] + corners[2] == 9 && corners[1] != 0 && corners[2] != 0;
+        const bool rising = corners[1] == 9 && corners[2] == 9 && corners[0] + corners[3] == 9 && corners[0] != 0 && corners[3] != 0;
+        if (box[2] <= box[0] || box[3] <= box[1] || (!falling && !rising)) return;
+        if (i == 0) std::copy_n(box, 4, all);
+        else if (box[1] == all[1] && box[3] == all[3] && box[0] == all[2]) all[2] = box[2]; // the next strip
+        else if (box[0] == all[0] && box[2] == all[2] && box[1] == all[3]) all[3] = box[3];
+        else return;
+    }
+    setup.clears = true;
+    std::copy_n(all, 4, setup.clear_box);
+    setup.clear_depth = one.z;
+    std::copy_n(one.color, 4, setup.clear_color);
+}
+
+// Whether the clear leaves nothing of what a target of the screen's size showed before.
+bool GlBackend::clears_all(const DrawSetup &setup, const RenderTarget &rt) const {
+    const std::uint32_t mode = key_reg(setup.key, kClearMode);
+    if (!setup.clears || (mode & 0x300u) != 0x300u) return false;
+    const std::uint32_t from = key_reg(setup.key, kScissor1), to = key_reg(setup.key, kScissor2);
+    const float w = static_cast<float>(std::min(rt.width, 480u)), h = static_cast<float>(std::min(rt.height, 272u));
+    return (from & 0xFFFFFu) == 0 && static_cast<float>((to & 0x3FFu) + 1u) >= w && static_cast<float>(((to >> 10u) & 0x3FFu) + 1u) >= h &&
+           setup.clear_box[0] <= 0.0f && setup.clear_box[1] <= 0.0f && setup.clear_box[2] >= w && setup.clear_box[3] >= h;
+}
+
+// Such a clear, once emit_state has set its masks: the rectangle, cut by the batch's scissor.
+void GlBackend::clear_target(const DrawSetup &setup, const RenderTarget &rt) {
+    finish_run();
+    const std::uint32_t from = key_reg(setup.key, kScissor1), to = key_reg(setup.key, kScissor2);
+    // A pixel belongs to the rectangle when its middle does.
+    const auto edge = [&](float at) { return static_cast<GLint>(std::ceil(at * static_cast<float>(scale_) - 0.5f)); };
+    const GLint x1 = std::max(edge(setup.clear_box[0]), static_cast<GLint>(from & 0x3FFu) * scale_);
+    const GLint y1 = std::max(edge(setup.clear_box[1]), static_cast<GLint>((from >> 10u) & 0x3FFu) * scale_);
+    const GLint x2 = std::min(edge(setup.clear_box[2]), static_cast<GLint>(std::min((to & 0x3FFu) + 1u, rt.width)) * scale_);
+    const GLint y2 = std::min(edge(setup.clear_box[3]), static_cast<GLint>(std::min(((to >> 10u) & 0x3FFu) + 1u, rt.height)) * scale_);
+    if (x1 >= x2 || y1 >= y2) return;
+    const SentValue box{static_cast<std::uint32_t>(x1), static_cast<std::uint32_t>(y1), static_cast<std::uint32_t>(x2 - x1),
+                        static_cast<std::uint32_t>(y2 - y1)};
+    send(kSentScissor, box, [&] { gl_.Scissor(x1, y1, x2 - x1, y2 - y1); });
+    const std::uint32_t mode = key_reg(setup.key, kClearMode);
+    GLbitfield what = 0;
+    if ((mode & 0x300u) != 0) {
+        what |= GL_COLOR_BUFFER_BIT;
+        const auto part = [&](int k) { return static_cast<float>(setup.clear_color[k]) / 255.0f; };
+        gl_.ClearColor(part(0), part(1), part(2), part(3));
+    }
+    if ((mode & 0x400u) != 0) {
+        what |= GL_DEPTH_BUFFER_BIT;
+        const float ndc = std::clamp(setup.clear_depth / 65535.0f, 0.0f, 1.0f) * 2.0f - 1.0f; // as the vertex shader
+        gl_.ClearDepth((ndc + 1.0f) * 0.5f);
+    }
+    if (what == 0) return;
+    gl_.Clear(what);
+    gl_.ClearDepth(1.0f);
+}
+
 void GlBackend::flush() {
     draw_batch();
     // Testing aid: MHF_GL_READBACK=1 copies drawn targets back into guest VRAM after every list, so that tests that
@@ -4807,6 +5325,7 @@ void GlBackend::read_back() {
 void GlBackend::draw_batch() {
     if (batch_.empty() && raw_batch_.empty()) return;
     setup_.layer = batch_layer_;
+    find_clear(setup_, batch_);
     if (shadow_zone_ != fx_zone_) {
         fx_zone_ = shadow_zone_;
         fx_zone_frame_ = frame_;
@@ -4875,8 +5394,16 @@ void GlBackend::draw_batch() {
             touched_.insert(~0u);
         }
         // A batch culled whole in this flip is kept for its triangles before clipping: in between it may show.
-        // (Copied, not moved: the next batch fills the same memory instead of growing its own from nothing.)
-        tape_.push_back({setup_, batch_, batch_origins_, raw_batch_, raw_runs_, raw_complete_});
+        // (In the memory of an entry no longer needed: a flip's batches are megabytes, and the system takes its time to give and
+        // take back that much at every one.)
+        TapeEntry entry = spare_entry();
+        entry.setup = setup_;
+        entry.vertices.assign(batch_.begin(), batch_.end());
+        entry.origins.swap(batch_origins_);
+        entry.raw.swap(raw_batch_);
+        entry.runs.swap(raw_runs_);
+        entry.raw_complete = raw_complete_;
+        tape_.push_back(std::move(entry));
     }
     if (setup_.overlay_stretch != 1.0f && !setup_.through) { // recorded as placed; widened only to be drawn
         for (GpuVertex &v : batch_) v.x = 240.0f + (v.x - 240.0f) * setup_.overlay_stretch;
@@ -4919,6 +5446,7 @@ void GlBackend::draw_batch() {
             shadow_mask_wanted(setup_, batch_.data(), batch_.size(), effect)) {
             // The mask draws the effect's vertices again, over the scene so far: it is sent now, and they stay in the buffer. (Only
             // then: a buffer for each batch of a scene is hundreds of them, which held a phone's drawing up.)
+            pending_.back().setup.masked = true;
             submit();
             if (const auto it = targets_.find(setup_.target); it != targets_.end()) {
                 shadow_mask_effect(it->second, static_cast<GLint>(first), static_cast<GLsizei>(batch_.size()));
@@ -5684,6 +6212,13 @@ void GlBackend::finish_hud_flip() {
 
 void GlBackend::submit() {
     if (pending_.empty()) return;
+    ++submits_;
+    if (textures_changed_ && window_backend_ != nullptr) { // for the window thread's pictures (hand_flip)
+        if (textures_ready_ != nullptr) gl_.DeleteSync(textures_ready_);
+        textures_ready_ = gl_.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        textures_changed_ = false;
+    }
+    gpu_clock_.mark("idle");
     gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
     gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(pending_vertices_.size() * sizeof(GpuVertex)), pending_vertices_.data(),
                    GL_STREAM_DRAW);
@@ -5693,11 +6228,13 @@ void GlBackend::submit() {
         if (target == targets_.end()) continue;
         emit_state(d.setup, target->second);
         if (d.effect) send(kSentDepthMask, {0u}, [&] { gl_.DepthMask(GL_FALSE); });
-        draw_range(d.first, d.count);
+        if (d.setup.clears) clear_target(d.setup, target->second);
+        else draw_range(d.first, d.count);
     }
     finish_run();
     // The other passes count on being able to write depth after an effect.
     if (sent_known_[kSentDepthMask] && sent_[kSentDepthMask][0] == 0u) gl_.DepthMask(GL_TRUE);
+    gpu_clock_.mark("flip");
     pending_.clear();
     pending_vertices_.clear();
 }
@@ -5913,6 +6450,8 @@ void GlBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32
 void GlBackend::copy_shown_to_vram(RenderTarget *shown) {
     constexpr std::uint32_t kWidth = 480, kHeight = 272;
     if (pending_readback_.active) {
+        // Asking too makes the driver finish what it was sent: not before the GPU has had time for it.
+        if (frame_ < pending_readback_.asked + 2) return;
         // Not read back yet (a slow GPU, or a software one): try again at the next flip rather than wait here.
         if (gl_.ClientWaitSync(pending_readback_.fence, 0, 0) == GL_TIMEOUT_EXPIRED) return;
         gl_.DeleteSync(pending_readback_.fence);
@@ -5967,7 +6506,7 @@ void GlBackend::copy_shown_to_vram(RenderTarget *shown) {
     gl_.ReadPixels(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     gl_.BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     pending_readback_ = {true, gl_.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), shown->address, shown->stride, shown->format, width,
-                         height};
+                         height, frame_};
     have_state_ = false;
 }
 
@@ -5979,6 +6518,10 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
     last_uv_[0] = uv_max_x;
     last_uv_[1] = uv_max_y;
     last_show_ = show_start;
+    if (window_backend_ != nullptr) {
+        hand_picture(texture, interpolated);
+        return;
+    }
 #if defined(__ANDROID__)
     // Android takes the window's surface away while the app is in the background and gives it a new one when it comes
     // back. SDL makes the context current again only on the thread that handles events, and this is another one:
@@ -5997,7 +6540,14 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
 #endif
     int window_w = 0, window_h = 0;
     SDL_GetWindowSizeInPixels(window_, &window_w, &window_h);
-    gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (owner_ != nullptr && !dx_tried_ && window_w > 0 && window_h > 0) {
+        dx_tried_ = true;
+        dx_window_ = DxWindow::open(window_);
+        if (dx_window_ != nullptr && dx_window_->begin(window_w, window_h) == 0) dx_window_.reset();
+        have_state_ = false;
+    }
+    window_fbo_ = dx_window_ != nullptr && window_w > 0 && window_h > 0 ? dx_window_->begin(window_w, window_h) : 0u;
+    gl_.BindFramebuffer(GL_FRAMEBUFFER, window_fbo_);
     gl_.Disable(GL_SCISSOR_TEST);
     gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl_.Viewport(0, 0, window_w, window_h);
@@ -6050,8 +6600,16 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
         else if (!menu) draw_fps(window_w, window_h);
     }
     dump_window(window_w, window_h);
+    gpu_clock_.mark("window");
+    if (owner_ != nullptr) in_flight_.push_back(gl_.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
+    if (owner_ != nullptr) picture_drawn();
     const auto swap_start = std::chrono::steady_clock::now();
-    const bool swapped = SDL_GL_SwapWindow(window_);
+    const bool swapped = window_fbo_ != 0 ? dx_window_->present() : SDL_GL_SwapWindow(window_);
+    if (window_fbo_ != 0) {
+        if (!swapped) dx_window_.reset(); // the window takes what is left as it can
+        window_fbo_ = 0;
+        have_state_ = false;
+    }
     const auto swap_end = std::chrono::steady_clock::now();
     if (swapped && !redraw_only_ && live_->fps_counter) fps_.shown(swap_end);
     const auto swap_us = std::chrono::duration<double, std::micro>(swap_end - swap_start).count();
@@ -6060,9 +6618,7 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
         if (swapped) {
             pacing_totals_.swap_us += swap_us;
             pacing_totals_.show_us += show_us;
-            pacing_totals_.game_cpu_us = static_cast<double>(game_thread_cpu_us().load(std::memory_order_relaxed));
-            pacing_totals_.drawing_cpu_us = static_cast<double>(host_thread_cpu_us());
-            live_->frame_pacing.presented(swap_end, interpolated, pacing_totals_);
+            live_->frame_pacing.presented(swap_end, interpolated, all_totals());
         } else {
             ++pacing_totals_[interpolated ? PacingEvent::InterpolatedSwapFailed : PacingEvent::NonInterpolatedSwapFailed];
         }
@@ -6091,11 +6647,11 @@ void GlBackend::finish_flip() {
     panel_layers_.clear();
     update_stretch(); // the next flip's (the window or the setting may have changed)
     hud_log_flip_ = hud_log_ && frame_ % hud_log_every_ == 0;
-    tape_.clear();
+    recycle(tape_);
     touched_.clear();
     cameras_.clear();
     camera_ = kNoCamera;
-    draw_uses_.clear();
+    draw_uses_.reset();
     for (auto i = retired_textures_.begin(); i != retired_textures_.end();) {
         if (i->first + 4 < frame_) {
             gl_.DeleteTextures(1, &i->second);
@@ -6785,54 +7341,24 @@ void GlBackend::place_v2(std::size_t batch, const TapeEntry &entry, std::size_t 
     }
 }
 
-void GlBackend::render_between(const RenderTarget &shown, const std::vector<TapeEntry> &now,
-                               const std::vector<TapeEntry> &before_batches, const Slot &before_slot, float t) {
-    const GLsizei w = static_cast<GLsizei>(shown.width) * scale_, h = static_cast<GLsizei>(shown.height) * scale_;
-    if (scratch_.fbo == 0 || scratch_.width != shown.width || scratch_.height != shown.height) {
-        if (scratch_.fbo != 0) {
-            gl_.DeleteFramebuffers(1, &scratch_.fbo);
-            gl_.DeleteTextures(1, &scratch_.color);
-            gl_.DeleteTextures(1, &scratch_.depth);
-        }
-        scratch_ = RenderTarget{};
-        scratch_.address = shown.address;
-        scratch_.stride = shown.stride;
-        scratch_.width = shown.width;
-        scratch_.format = shown.format;
-        allocate(scratch_, shown.height);
-    }
-    // Start from the previous picture, with a fresh depth buffer.
-    gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, before_slot.fbo);
-    gl_.BindFramebuffer(GL_DRAW_FRAMEBUFFER, scratch_.fbo);
-    gl_.Disable(GL_SCISSOR_TEST);
-    gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl_.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    gl_.DepthMask(GL_TRUE);
-    gl_.Clear(GL_DEPTH_BUFFER_BIT);
-
+// Works out one of the shown flip's in-between pictures, for the moment `t`: where every vertex is then. Only reads what the flip
+// left (flip_, the summaries of both flips) and writes v2_* and `out`, so it runs next to the drawing (placing_main).
+void GlBackend::place_between(const std::vector<TapeEntry> &now, const std::vector<TapeEntry> &before_batches, float t, Placed &out) {
+    const auto started = std::chrono::steady_clock::now();
+    out.camera_at = out.scene_motion = out.scene_whole = interpolation::Matrix{};
+    out.scene_moved = false;
     std::vector<Camera> cameras(flip_.cameras.size());
     for (std::size_t i = 0; i < cameras.size(); ++i) cameras[i] = between(flip_.cameras_before[i], flip_.cameras[i], t);
-    using Clock = std::chrono::steady_clock;
-    const auto us = [](Clock::time_point from, Clock::time_point to) {
-        return std::chrono::duration<double, std::micro>(to - from).count();
-    };
-    // What each batch costs takes three clock reads, and on some devices a read is slow: only when the log is on.
-    static const bool timed = std::getenv("MHF_INTERP_LOG") != nullptr;
     // All the vertices of the picture first (one upload), then the batches draw from ranges of them.
-    const auto t_calc = Clock::now();
     // Interpolation v2: the 3D batches are made again from their triangles before clipping, moved with their draw's
     // transforms blended to this moment, then clipped and placed as the GE does (place_v2).
     const bool v2 = v2_enabled_ && v2_ready_ && !summaries_before_.empty();
-    interpolation::Matrix camera_at{}; // the camera's motion up to this moment, for the shadows
-    interpolation::Matrix scene_motion{}; // how the scenery itself moved, from the flip to this moment
-    interpolation::Matrix scene_whole{};  // and over the whole flip, from the one before
-    bool scene_moved = false;
     if (v2) {
         if (!v2_prepared_) prepare_v2(now, before_batches);
         v2_t_ = t;
         // The camera's motion this far, once; then each draw's transform, then the triangles, in even shares.
         const interpolation::Matrix camera_t = interpolation::rigid_at(v2_camera_, t);
-        camera_at = camera_t;
+        out.camera_at = camera_t;
         v2_transforms_.resize(v2_draws_.size());
         v2_view_t_.resize(v2_draws_.size());
         const auto transforms = [&](std::size_t from, std::size_t to) {
@@ -6864,7 +7390,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
             }
         };
         const auto chunks = [&](std::size_t from, std::size_t to) {
-            for (std::size_t k = from; k < to; ++k) {
+            for (std::size_t k = from; k < to && !placing_cancelled_.load(std::memory_order_relaxed); ++k) {
                 const V2Chunk &c = v2_chunks_[k];
                 v2_chunk_out_[k].clear();
                 place_v2(c.batch, now[c.batch], c.from, c.to, v2_chunk_out_[k]);
@@ -6872,6 +7398,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         };
         crew_.run(v2_needed_.size(), 128, transforms);
         crew_.run(v2_chunks_.size(), 1, chunks);
+        if (placing_cancelled_.load(std::memory_order_relaxed)) return;
         // The shadows must follow the ground as it is drawn in this picture. The camera found by the votes of all the draws can
         // differ from that (in some places monsters or plants outvote it), and the shadows would slide over the ground and back.
         // A single piece can be wrong too (a thing that moves, or a piece paired with its neighbour), so the biggest pieces vote,
@@ -6938,21 +7465,21 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
             }
             if (weight > best_weight) {
                 best_weight = weight;
-                scene_motion = votes[i].at;
-                scene_whole = votes[i].whole;
-                scene_moved = true;
+                out.scene_motion = votes[i].at;
+                out.scene_whole = votes[i].whole;
+                out.scene_moved = true;
             }
         }
         } // the shadows
     }
     // Where each batch's vertices go, then the vertices: that writes disjoint ranges of the staging buffer and only reads
     // the rest, so it is shared between a few threads.
-    ranges_.assign(now.size(), Range{});
+    out.ranges.assign(now.size(), Range{});
     v2_chunk_at_.resize(v2_chunks_.size());
     std::size_t total = 0;
     for (std::size_t i = 0; i < now.size(); ++i) {
         const TapeEntry &entry = now[i];
-        ranges_[i].first = total;
+        out.ranges[i].first = total;
         if (v2 && !entry.setup.through && entry.raw_complete) {
             for (std::size_t k = v2_first_chunk_[i]; k < v2_chunks_.size() && v2_chunks_[k].batch == i; ++k) {
                 v2_chunk_at_[k] = total;
@@ -6961,16 +7488,16 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         } else {
             total += entry.vertices.size();
         }
-        ranges_[i].count = total - ranges_[i].first;
+        out.ranges[i].count = total - out.ranges[i].first;
     }
-    staging_.resize(total);
+    out.vertices.resize(total);
     const auto place_batches = [&](std::size_t from, std::size_t to) {
         for (std::size_t i = from; i < to; ++i) {
             const TapeEntry &entry = now[i];
-            const std::span<GpuVertex> vertices(staging_.data() + ranges_[i].first, ranges_[i].count);
+            const std::span<GpuVertex> vertices(out.vertices.data() + out.ranges[i].first, out.ranges[i].count);
             if (v2 && !entry.setup.through && entry.raw_complete) {
                 for (std::size_t k = v2_first_chunk_[i]; k < v2_chunks_.size() && v2_chunks_[k].batch == i; ++k) {
-                    std::copy(v2_chunk_out_[k].begin(), v2_chunk_out_[k].end(), staging_.begin() + static_cast<std::ptrdiff_t>(v2_chunk_at_[k]));
+                    std::copy(v2_chunk_out_[k].begin(), v2_chunk_out_[k].end(), out.vertices.begin() + static_cast<std::ptrdiff_t>(v2_chunk_at_[k]));
                 }
             } else {
                 std::copy(entry.vertices.begin(), entry.vertices.end(), vertices.begin());
@@ -6989,11 +7516,507 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
         }
     };
     crew_.run(now.size(), 8, place_batches);
+    out.calc_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - started).count();
+}
+
+// The thread that works out the in-between pictures ahead, in the order they are due. The drawing thread then only sends them to
+// the GPU, and has the rest of the time for the game's own lists: working them out was most of what a picture cost it.
+void GlBackend::placing_main() {
+    use_cores(Cores::Fast);
+    std::unique_lock lock(placing_mutex_);
+    for (;;) {
+        std::size_t next = placed_.size();
+        if (placing_on_) {
+            // A picture whose moment has gone by is no longer drawn (tick), unless it is the one asked for.
+            const auto now = std::chrono::steady_clock::now();
+            for (std::size_t i = placing_wanted_; i < placing_count_; ++i) {
+                if (placed_[i].state != Placed::Waiting) continue;
+                if (i == placing_wanted_ || pacing_.start + pacing_.step * static_cast<int>(i) + pacing_.step / 2 > now) {
+                    next = i;
+                    break;
+                }
+            }
+        }
+        if (placing_quit_) return;
+        if (next == placed_.size()) {
+            placing_on_ = false;
+            placing_wake_.wait(lock);
+            continue;
+        }
+        Placed &picture = placed_[next];
+        picture.state = Placed::Working;
+        placing_busy_ = true;
+        const float t = std::clamp(static_cast<float>(next + 1) / static_cast<float>(placing_count_ + 1), 0.0f, 1.0f);
+        lock.unlock();
+        place_between(*flip_.now, flip_.before, t, picture);
+        lock.lock();
+        picture.state = placing_cancelled_.load(std::memory_order_relaxed) ? Placed::Waiting : Placed::Ready;
+        placing_busy_ = false;
+        placing_ready_.notify_all();
+    }
+}
+
+// A new flip's in-between pictures, to be worked out from now on.
+void GlBackend::start_placing(int factor) {
+    std::unique_lock lock(placing_mutex_);
+    placing_count_ = static_cast<std::size_t>(std::clamp(factor - 1, 0, static_cast<int>(placed_.size())));
+    for (Placed &p : placed_) p.state = Placed::Waiting;
+    placing_wanted_ = 0;
+    placing_cancelled_ = false;
+    placing_alone_ = std::thread::hardware_concurrency() < 4; // no core to spare: worked out as they are drawn
+    if (placing_alone_ || placing_count_ == 0) return;
+    placing_on_ = true;
+    if (!placing_thread_.joinable()) placing_thread_ = std::thread([this] { placing_main(); });
+    lock.unlock();
+    placing_wake_.notify_one();
+}
+
+// Before anything the pictures are made from changes.
+void GlBackend::stop_placing() {
+    std::unique_lock lock(placing_mutex_);
+    placing_on_ = false;
+    placing_count_ = 0;
+    placing_cancelled_ = true;
+    placing_ready_.notify_all(); // the window thread may be waiting for one
+    placing_ready_.wait(lock, [this] { return !placing_busy_; });
+}
+
+// The picture `index` of the shown flip; null when it is not ready and `wait` is false.
+const GlBackend::Placed *GlBackend::placed_picture(std::size_t index, bool wait) {
+    std::unique_lock lock(placing_mutex_);
+    if (index >= placing_count_) return nullptr;
+    Placed &picture = placed_[index];
+    if (placing_alone_) {
+        if (!wait) return nullptr;
+        lock.unlock();
+        place_between(*flip_.now, flip_.before, static_cast<float>(index + 1) / static_cast<float>(placing_count_ + 1), picture);
+        return &picture;
+    }
+    if (picture.state != Placed::Ready) {
+        placing_wanted_ = index;
+        if (!placing_on_) {
+            placing_on_ = true;
+            placing_wake_.notify_one();
+        }
+        if (!wait) return nullptr;
+        placing_ready_.wait(lock, [&] { return picture.state == Placed::Ready || placing_cancelled_.load(std::memory_order_relaxed); });
+        if (picture.state != Placed::Ready) return nullptr;
+    }
+    return &picture;
+}
+
+// ---------------------------------------------------------------- the window thread
+
+#if !defined(_WIN32) && !defined(__ANDROID__)
+// Makes a context current with no window. SDL says yes and leaves none current with Wayland and offscreen: there it is asked of EGL.
+bool current_without_window(SDL_GLContext context) {
+    if (!SDL_GL_MakeCurrent(nullptr, context)) return false;
+    const SDL_EGLDisplay display = SDL_EGL_GetCurrentDisplay();
+    if (display == nullptr) return true; // GLX, where SDL does it
+    using MakeCurrent = unsigned (*)(SDL_EGLDisplay, void *, void *, SDL_GLContext);
+    const auto make_current = reinterpret_cast<MakeCurrent>(SDL_EGL_GetProcAddress("eglMakeCurrent"));
+    return make_current != nullptr && make_current(display, nullptr, nullptr, context) != 0;
+}
+#endif
+
+bool GlBackend::start_window() {
+#if defined(__ANDROID__)
+    return false; // the window's surface comes and goes there (show)
+#else
+    if (window_thread_.joinable()) return true;
+    if (window_failed_) return false;
+    window_failed_ = true;
+    if (const char *v = std::getenv("MHF_WINDOW_THREAD"); v != nullptr && v[0] == '0') return false;
+    if (std::thread::hardware_concurrency() < 4) return false;
+    auto other = std::make_unique<GlBackend>(*this);
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+    other->context_ = SDL_GL_CreateContext(window_);
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+    // The window is the other's from here on. (Windows needs one to make a context current: both may have the same.)
+#if defined(_WIN32)
+    SDL_GL_MakeCurrent(window_, context_);
+#else
+    if (!current_without_window(context_) || gl_.GetString(GL_VERSION) == nullptr) SDL_GL_MakeCurrent(window_, context_);
+#endif
+    if (other->context_ == nullptr) {
+        std::fprintf(stderr, "[gl] no second context for the window (%s): the pictures share the drawing thread\n", SDL_GetError());
+        SDL_GL_MakeCurrent(window_, context_);
+        return false;
+    }
+    gl_.Flush(); // what both share exists
+    GlBackend *const w = other.get();
+    window_thread_ = std::thread([w] { w->window_main(); });
+    {
+        std::unique_lock lock(w->ask_mutex_);
+        w->ask_done_.wait(lock, [w] { return w->context_tried_; });
+    }
+    window_backend_ = std::move(other);
+    if (!window_backend_->context_ok_) {
+        window_thread_.join();
+        window_backend_.reset();
+        SDL_GL_MakeCurrent(window_, context_);
+        return false;
+    }
+    window_failed_ = false;
+    have_state_ = false;
+    textures_changed_ = true; // all there are
+    std::fprintf(stderr, "[gl] the in-between pictures have a thread of their own\n");
+    return true;
+#endif
+}
+
+void GlBackend::stop_window() {
+    if (!window_thread_.joinable()) return;
+    end_handed_flip();
+    {
+        std::lock_guard lock(window_backend_->ask_mutex_);
+        window_backend_->ask_quit_ = true;
+    }
+    window_backend_->ask_wake_.notify_all();
+    window_thread_.join();
+    window_backend_.reset();
+}
+
+// The flip just recorded, for the window thread to show from now on.
+void GlBackend::hand_flip() {
+    GlBackend &w = *window_backend_;
+    Ask ask;
+    ask.now = flip_.now;
+    ask.address = flip_.address;
+    ask.width = flip_.width;
+    ask.height = flip_.height;
+    ask.stride = flip_.stride;
+    ask.format = flip_.format;
+    ask.before_texture = slots_[flip_.before_slot].texture;
+    ask.final_texture = flip_.final_texture;
+    // A flip comes when the game's lists are done, a little sooner or later each time. Its pictures go out at an even pace all the
+    // same: one interval after the last flip's, kept a short while behind the flips, which is what the first one takes to be ready.
+    const auto behind = std::min<std::chrono::steady_clock::duration>(std::chrono::milliseconds(3), pacing_.step * 11 / 20);
+    const auto usual = pacing_.start + behind;
+    window_start_ += pacing_.interval;
+    window_start_ += (usual - window_start_) / 16;
+    window_start_ = std::clamp(window_start_, usual - behind * 2 / 3, usual + behind * 2 / 3);
+    ask.start = window_start_;
+    ask.interval = pacing_.interval;
+    ask.step = pacing_.step;
+    ask.uv_max[0] = flip_.uv_max[0];
+    ask.uv_max[1] = flip_.uv_max[1];
+    ask.aspect = flip_.aspect;
+    ask.scale = scale_;
+    ask.totals = all_totals();
+    // Without waiting for the picture itself, which the GPU has only begun: the first ones in between would go by meanwhile.
+    ask.textures = std::exchange(textures_ready_, nullptr);
+    ask.drawn = gl_.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (textures_changed_) { // some came after the last draws: after it all, then
+        if (ask.textures != nullptr) gl_.DeleteSync(ask.textures);
+        ask.textures = gl_.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        textures_changed_ = false;
+    }
+    gl_.Flush();
+    {
+        std::unique_lock lock(w.ask_mutex_);
+        w.ask_done_.wait(lock, [&w] { return !w.asked_; }); // the picture before is still going out
+        w.next_ = ask;
+        w.asked_ = w.using_ = true;
+        w.ending_ = false;
+    }
+    w.ask_wake_.notify_one();
+    late_us_ += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - pacing_.start).count();
+    pacing_.active = false;
+    handed_ = handed_last_ = true;
+    ++handed_flips_;
+    // For the menu, which draws the last picture again while no other comes.
+    last_texture_ = flip_.final_texture;
+    last_uv_[0] = flip_.uv_max[0];
+    last_uv_[1] = flip_.uv_max[1];
+    window_until_ = window_start_ + pacing_.interval;
+}
+
+// With what the one this works for had counted when it asked.
+FramePacingTotals GlBackend::all_totals() const {
+    FramePacingTotals all = pacing_totals_;
+    if (owner_ == nullptr) {
+        all.game_cpu_us = static_cast<double>(game_thread_cpu_us().load(std::memory_order_relaxed));
+        all.drawing_cpu_us = static_cast<double>(host_thread_cpu_us());
+        return all;
+    }
+    for (std::size_t i = 0; i < all.events.size(); ++i) all.events[i] += ask_.totals.events[i];
+    all.swap_us += ask_.totals.swap_us;
+    all.show_us += ask_.totals.show_us;
+    all.interpolation_vertices_us += ask_.totals.interpolation_vertices_us;
+    all.game_cpu_us = ask_.totals.game_cpu_us;
+    all.drawing_cpu_us = ask_.totals.drawing_cpu_us;
+    return all;
+}
+
+// Before anything a handed flip is made of changes: what is left of it is its own picture, which only needs its texture.
+void GlBackend::end_handed_flip() {
+    if (!handed_) return;
+    handed_ = false;
+    stop_placing(); // it may be waiting for one
+    GlBackend &w = *window_backend_;
+    std::unique_lock lock(w.ask_mutex_);
+    w.ending_ = true;
+    w.ask_wake_.notify_one();
+    w.ask_done_.wait(lock, [&w] { return !w.using_; });
+}
+
+// One picture as it is: a flip with none in between, a movie, or what the menu has behind it. Back once it has been drawn on the
+// window, for its texture to be drawn over.
+void GlBackend::hand_picture(GLuint texture, bool interpolated) {
+    end_handed_flip();
+    GlBackend &w = *window_backend_;
+    Ask ask;
+    ask.single = true;
+    ask.interpolated = interpolated;
+    ask.redraw_only = redraw_only_;
+    ask.texture = texture;
+    ask.uv_max[0] = last_uv_[0];
+    ask.uv_max[1] = last_uv_[1];
+    ask.aspect = picture_aspect_;
+    ask.scale = scale_;
+    ask.totals = all_totals();
+    ask.drawn = gl_.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl_.Flush();
+    std::unique_lock lock(w.ask_mutex_);
+    w.ask_done_.wait(lock, [&w] { return !w.asked_; });
+    w.next_ = ask;
+    w.asked_ = w.using_ = true;
+    w.ending_ = false;
+    w.ask_wake_.notify_one();
+    w.ask_done_.wait(lock, [&w] { return !w.using_; });
+    lock.unlock();
+    wait_for_window();
+}
+
+void GlBackend::drop_scratch() {
+    drop_smaa_targets(); // one of them holds its depth (apply_smaa)
+    if (scratch_.fbo != 0) {
+        gl_.DeleteFramebuffers(1, &scratch_.fbo);
+        gl_.DeleteTextures(1, &scratch_.color);
+        gl_.DeleteTextures(1, &scratch_.depth);
+    }
+    scratch_ = RenderTarget{};
+}
+
+// Until the window thread has nothing left to show, for textures it shows to go.
+void GlBackend::settle_window() {
+    if (window_backend_ == nullptr) return;
+    end_handed_flip();
+    GlBackend &w = *window_backend_;
+    std::unique_lock lock(w.ask_mutex_);
+    w.ask_done_.wait(lock, [&w] { return !w.asked_ && !w.using_ && !w.showing_; });
+}
+
+// On the GPU, with this thread going on: until the last picture the window thread has finished is drawn.
+void GlBackend::wait_for_window() {
+    GLsync fence{};
+    {
+        std::lock_guard lock(window_backend_->ask_mutex_);
+        std::swap(fence, window_backend_->picture_fence_);
+    }
+    wait_for(fence);
+}
+
+// For the log: what the window thread's pictures took.
+void GlBackend::window_costs() {
+    std::lock_guard lock(window_backend_->ask_mutex_);
+    cost_ = window_backend_->cost_seen_;
+    if (pacing_totals_[PacingEvent::Scheduled] % 120 == 0) window_backend_->cost_told_ = true;
+    shown_ = window_backend_->shown_seen_;
+}
+
+// On the window thread, with a picture drawn on the window and about to be shown: nothing of the owner's is read after this when it
+// was the last one of its ask.
+void GlBackend::picture_drawn() {
+    const bool last = ask_.single || !pacing_.active; // (show_final has ended the pacing)
+    GLsync fence{};
+    if (last) {
+        fence = gl_.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl_.Flush();
+    }
+    if (const auto now = std::chrono::steady_clock::now(); now - log_time_ > std::chrono::seconds(4)) { // with MHF_GPU_LOG
+        gpu_clock_.report(std::chrono::duration<double>(now - log_time_).count(), "window thread, ");
+        log_time_ = now;
+    }
+    std::lock_guard lock(ask_mutex_);
+    if (cost_told_) cost_ = {};
+    cost_told_ = false;
+    cost_seen_ = cost_;
+    shown_seen_ = shown_;
+    if (last) {
+        if (picture_fence_ != nullptr) gl_.DeleteSync(picture_fence_);
+        picture_fence_ = fence;
+    }
+    if (last || ending_) {
+        if (using_ && !asked_) {
+            using_ = false;
+            ask_done_.notify_all();
+        }
+    }
+}
+
+// On the GPU, with this thread going on.
+void GlBackend::wait_for(GLsync &fence) {
+    if (fence == nullptr) return;
+    gl_.WaitSync(fence, 0, GL_TIMEOUT_IGNORED);
+    gl_.DeleteSync(fence);
+    fence = nullptr;
+}
+
+void GlBackend::take_ask() {
+    if (ask_.scale != scale_) { // the owner's resolution changed: this one's targets are made again as they are needed
+        scale_ = ask_.scale;
+        drop_scratch();
+        blur_ready_ = false;
+    }
+    picture_aspect_ = ask_.aspect;
+    if (ask_.single) {
+        wait_for(ask_.drawn);
+        return;
+    }
+    wait_for(ask_.textures);
+    slot_shown_ = -1;
+    flip_.now = ask_.now;
+    flip_.address = ask_.address;
+    flip_.width = ask_.width;
+    flip_.height = ask_.height;
+    flip_.stride = ask_.stride;
+    flip_.format = ask_.format;
+    flip_.before_slot = 0;
+    flip_.final_texture = ask_.final_texture;
+    flip_.uv_max[0] = ask_.uv_max[0];
+    flip_.uv_max[1] = ask_.uv_max[1];
+    flip_.aspect = ask_.aspect;
+    ++between_flip_;
+    if (before_fbo_ == 0) gl_.GenFramebuffers(1, &before_fbo_);
+    gl_.BindFramebuffer(GL_FRAMEBUFFER, before_fbo_);
+    gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ask_.before_texture, 0);
+    slots_[0].fbo = before_fbo_;
+    slots_[0].texture = ask_.before_texture;
+    pacing_.active = true;
+    pacing_.start = pacing_.next_due = ask_.start;
+    pacing_.interval = ask_.interval;
+    pacing_.step = ask_.step;
+}
+
+// Two pictures on their way are enough for the GPU never to wait for the next one; more would only be shown later, or hold this
+// thread up in the driver, and the owner with it.
+bool GlBackend::gpu_full() {
+    while (!in_flight_.empty() && gl_.ClientWaitSync(in_flight_.front(), 0, 0) != GL_TIMEOUT_EXPIRED) {
+        gl_.DeleteSync(in_flight_.front());
+        in_flight_.pop_front();
+    }
+    return in_flight_.size() >= 2;
+}
+
+void GlBackend::window_main() {
+    use_cores(Cores::Fast);
+    const bool ok = SDL_GL_MakeCurrent(window_, context_) && init_context();
+    if (!ok) std::fprintf(stderr, "[gl] the window's thread cannot draw (%s): the pictures share the drawing thread\n", SDL_GetError());
+    std::unique_lock lock(ask_mutex_);
+    context_tried_ = true;
+    context_ok_ = ok;
+    ask_done_.notify_all();
+    while (ok && !ask_quit_) {
+        if (pacing_.active) {
+            // The owner has the next flip ready: this one's own picture closes it, without what is left in between.
+            const bool closing = ending_ || asked_;
+            if (!closing && std::chrono::steady_clock::now() < pacing_.next_due) {
+                ask_wake_.wait_until(lock, pacing_.next_due);
+                continue;
+            }
+            if (!closing && gpu_full()) {
+                ask_wake_.wait_for(lock, std::chrono::microseconds(200));
+                continue;
+            }
+            if (closing && !asked_ && using_) {
+                using_ = false;
+                ask_done_.notify_all();
+            }
+            showing_ = true;
+            lock.unlock();
+            if (closing) show_final();
+            else tick();
+            lock.lock();
+            showing_ = false;
+            ask_done_.notify_all();
+            continue;
+        }
+        if (asked_) {
+            ask_ = next_;
+            asked_ = false;
+            showing_ = true;
+            ask_done_.notify_all();
+            lock.unlock();
+            take_ask();
+            if (ask_.single) {
+                redraw_only_ = ask_.redraw_only;
+                show(ask_.texture, ask_.uv_max[0], ask_.uv_max[1], ask_.interpolated);
+                redraw_only_ = false;
+            }
+            lock.lock();
+            showing_ = false;
+            ask_done_.notify_all();
+            continue;
+        }
+        if (using_) { // everything of the flip has been shown
+            using_ = false;
+            ask_done_.notify_all();
+        }
+        ask_wake_.wait(lock);
+    }
+    using_ = asked_ = false;
+    ask_done_.notify_all();
+    lock.unlock();
+    dx_window_.reset();
+    SDL_GL_MakeCurrent(window_, nullptr);
+}
+
+void GlBackend::render_between(const RenderTarget &shown, const std::vector<TapeEntry> &now, const Slot &before_slot,
+                               const Placed &placed, float t) {
+    const std::vector<GpuVertex> &vertices = placed.vertices;
+    const std::vector<Range> &ranges = placed.ranges;
+    const interpolation::Matrix &camera_at = placed.camera_at, &scene_motion = placed.scene_motion, &scene_whole = placed.scene_whole;
+    const bool scene_moved = placed.scene_moved;
+    const bool v2 = v2_enabled_ && v2_ready_ && !summaries_before_.empty();
+    const GLsizei w = static_cast<GLsizei>(shown.width) * scale_, h = static_cast<GLsizei>(shown.height) * scale_;
+    if (scratch_.fbo == 0 || scratch_.width != shown.width || scratch_.height != shown.height) {
+        if (scratch_.fbo != 0) drop_scratch();
+        scratch_.address = shown.address;
+        scratch_.stride = shown.stride;
+        scratch_.width = shown.width;
+        scratch_.format = shown.format;
+        allocate(scratch_, shown.height);
+    }
+    gpu_clock_.mark("idle");
+    // Start from the previous picture, with a fresh depth buffer.
+    gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, before_slot.fbo);
+    gl_.BindFramebuffer(GL_DRAW_FRAMEBUFFER, scratch_.fbo);
+    gl_.Disable(GL_SCISSOR_TEST);
+    gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl_.DepthMask(GL_TRUE);
+    const auto first = std::ranges::find_if(now, [](const TapeEntry &e) { return !e.vertices.empty() || !e.raw.empty(); });
+    if (first != now.end() && clears_all(first->setup, scratch_)) {
+        gl_.ClearColor(0, 0, 0, 0); // nothing of it would be left
+        gl_.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    } else {
+        gl_.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        gl_.Clear(GL_DEPTH_BUFFER_BIT);
+    }
+    gpu_clock_.mark("start");
+
+    using Clock = std::chrono::steady_clock;
+    const auto us = [](Clock::time_point from, Clock::time_point to) {
+        return std::chrono::duration<double, std::micro>(to - from).count();
+    };
+    // What each batch costs takes three clock reads, and on some devices a read is slow: only when the log is on.
+    static const bool timed = std::getenv("MHF_INTERP_LOG") != nullptr;
     const auto t_upload = Clock::now();
     gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
-    gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(staging_.size() * sizeof(GpuVertex)), staging_.data(),
+    gl_.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(GpuVertex)), vertices.data(),
                    GL_STREAM_DRAW);
-    const auto calc_us = us(t_calc, t_upload);
+    const auto calc_us = placed.calc_us;
     cost_.calc_us += calc_us;
     if (live_->frame_pacing.active()) pacing_totals_.interpolation_vertices_us += calc_us;
     cost_.upload_us += us(t_upload, Clock::now());
@@ -7012,7 +8035,7 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
     }
     forget_state();
     for (std::size_t i = 0; i < now.size(); ++i) {
-        if (ranges_[i].count == 0) continue;
+        if (ranges[i].count == 0) continue;
         if (shadow_pending && (key_reg(now[i].setup.key, kClearMode) & 1u) == 0) {
             const bool haze = now[i].setup.haze || is_camera_haze(now[i].setup.key, now[i].vertices) || weather_sheet(now[i].setup);
             if (!now[i].setup.through && !haze) {
@@ -7088,34 +8111,33 @@ void GlBackend::render_between(const RenderTarget &shown, const std::vector<Tape
             } else if (smaa_scene_drawn) {
                 smaa_pending = false;
                 forget_state();
+                gpu_clock_.mark("scene");
                 apply_smaa(scratch_);
             }
         }
         const auto t_state = timed ? Clock::now() : Clock::time_point{};
         emit_state(now[i].setup, scratch_);
         // Whether it is an effect: worked out the first time this flip's batch is drawn, then kept for its other pictures.
-        std::uint8_t &checked = between_checks_[i];
-        if ((checked & 2u) == 0u) {
-            checked = 2u;
-            if (shadow_effect(now[i].setup, staging_.data() + ranges_[i].first, ranges_[i].count)) checked |= 1u;
-        }
-        const bool effect = (checked & 1u) != 0u;
+        const bool effect = between_effect(i, now, placed);
         if (effect) send(kSentDepthMask, {0u}, [&] { gl_.DepthMask(GL_FALSE); });
         const auto t_draw = timed ? Clock::now() : Clock::time_point{};
-        draw_range(ranges_[i].first, ranges_[i].count);
+        if (now[i].setup.clears) clear_target(now[i].setup, scratch_);
+        else draw_range(ranges[i].first, ranges[i].count);
         if (!timed) continue;
         cost_.state_us += us(t_state, t_draw);
         cost_.draw_us += us(t_draw, Clock::now());
     }
     finish_run();
     if (sent_known_[kSentDepthMask] && sent_[kSentDepthMask][0] == 0u) gl_.DepthMask(GL_TRUE);
+    gpu_clock_.mark(smaa_pending ? "scene" : "2d");
     if (smaa_pending && smaa_scene_drawn) {
         apply_smaa(scratch_);
     }
+    if (owner_ != nullptr) forget_state(); // its sampler does not stay for the window
     ++cost_.pictures;
     ++pacing_totals_[PacingEvent::Generated];
     cost_.batches += now.size();
-    cost_.vertices += staging_.size();
+    cost_.vertices += vertices.size();
     have_state_ = false;
 }
 
@@ -7133,9 +8155,16 @@ float GlBackend::phase_at(std::chrono::steady_clock::time_point when) const {
     return static_cast<float>(std::clamp((elapsed + step) / interval, 0.0, 1.0));
 }
 
+// Which of the flip's in-between pictures is for that moment.
+std::size_t GlBackend::picture_index(float phase) const {
+    const double pictures = std::chrono::duration<double>(pacing_.interval).count() / std::chrono::duration<double>(pacing_.step).count();
+    return static_cast<std::size_t>(std::max(std::lround(static_cast<double>(phase) * pictures) - 1, 0l));
+}
+
 void GlBackend::show_final() {
     pacing_.active = false;
     picture_aspect_ = flip_.aspect;
+    if (owner_ != nullptr) wait_for(ask_.drawn);
     show(flip_.final_texture, flip_.uv_max[0], flip_.uv_max[1]);
 }
 
@@ -7146,7 +8175,13 @@ void GlBackend::show_between(float phase) {
     shown.height = flip_.height;
     shown.stride = flip_.stride;
     shown.format = flip_.format;
-    render_between(shown, *flip_.now, flip_.before, slots_[flip_.before_slot], phase);
+    const Placed *placed = (owner_ != nullptr ? owner_ : this)->placed_picture(picture_index(phase), true);
+    if (placed == nullptr) return;
+    // MHF_GPU_LOG=2 (testing aid): each picture several times over, for the GPU to have work without a pause. What it takes is then
+    // what the log says; otherwise its waits for the processor count too.
+    static const char *const again = std::getenv("MHF_GPU_LOG");
+    for (int n = again != nullptr && again[0] == '2' ? 6 : 1; n > 1; --n) render_between(shown, *flip_.now, slots_[flip_.before_slot], *placed, phase);
+    render_between(shown, *flip_.now, slots_[flip_.before_slot], *placed, phase);
     picture_aspect_ = flip_.aspect;
     show(scratch_.color, flip_.uv_max[0], flip_.uv_max[1], true);
 }
@@ -7163,7 +8198,15 @@ void GlBackend::tick() {
         return;
     }
     const auto now = std::chrono::steady_clock::now();
-    const float phase = phase_at(now);
+    float phase = phase_at(now);
+    if (owner_ != nullptr) {
+        // With nothing else to do, a picture that is a little late still goes out, and the ones after it make up for it.
+        const float step = static_cast<float>(std::chrono::duration<double>(pacing_.step).count() / std::chrono::duration<double>(pacing_.interval).count());
+        const int slot = static_cast<int>(std::lround(phase / step)) - 1;
+        const int next = std::min(slot, std::max(slot_shown_ + 1, slot - 1));
+        if (next < slot) phase = static_cast<float>(next + 1) * step;
+        slot_shown_ = next;
+    }
     // A tick can run a little past its due time and still draw the same phase.
     if (live_->frame_pacing.active() && now > pacing_.next_due) {
         ++pacing_totals_[PacingEvent::TickPastDue];
@@ -7184,7 +8227,7 @@ void GlBackend::tick() {
                          std::chrono::duration<double>(pacing_.step).count();
     const std::chrono::steady_clock::time_point next_slot =
         pacing_.start + pacing_.step * static_cast<std::chrono::steady_clock::rep>(std::floor(slots + 0.5) + 1.0);
-    pacing_.next_due = std::min(std::max(next_slot, now), final_due);
+    pacing_.next_due = std::min(std::max(owner_ != nullptr ? pacing_.start + pacing_.step * (slot_shown_ + 1) : next_slot, now), final_due);
 }
 
 // The same in the middle of a display list, where one batch has ended and the next has not begun: the list is not cut,
@@ -7196,6 +8239,8 @@ void GlBackend::tick_mid_list() {
     for (const std::uint32_t address : flip_.sampled) {
         if (const auto it = targets_.find(address); it != targets_.end() && it->second.last_draw == frame_) return;
     }
+    // Nor before it has been worked out: the list goes on meanwhile.
+    if (const float phase = phase_at(now); phase < 0.999f && placed_picture(picture_index(phase), false) == nullptr) return;
     ++mid_list_;
     tick();
     mid_list_time_ += std::chrono::steady_clock::now() - now;
@@ -7209,8 +8254,9 @@ void GlBackend::pace_mid_list() {
     const auto took = now - mid_list_flip_;
     mid_list_flip_ = now;
     // The pictures in the middle of a list go first: the rest are counted only once there are none of those.
-    next_factor_ = picture_rate_.flip(took, mid_list_most_ > 0 && factor_ > 1 ? took : spare_);
-    if (factor_ > 1 && took < 200ms) { // (a loading screen says nothing)
+    // With the window thread this one draws none: it is only late when the processor or the GPU cannot keep up.
+    next_factor_ = picture_rate_.flip(took, !handed_last_ && mid_list_most_ > 0 && factor_ > 1 ? took : spare_);
+    if (factor_ > 1 && !handed_last_ && took < 200ms) { // (a loading screen says nothing)
         spare_usual_ += (spare_ - spare_usual_) / 8;
         if (took > 41ms) mid_list_late_ += 8;
         else if (mid_list_late_ > 0) --mid_list_late_;
@@ -7229,11 +8275,13 @@ void GlBackend::pace_mid_list() {
             mid_list_hold_ = 10;
         }
     }
+    handed_last_ = false;
     mid_list_ = 0;
     spare_ = {};
 }
 
 void GlBackend::flush_pictures() {
+    end_handed_flip();
     if (pacing_.active) {
         if (live_->frame_pacing.active() && phase_at(pacing_.next_due) < 0.999f) {
             ++pacing_totals_[PacingEvent::IntermediatePreemptedByFlip];
@@ -7305,11 +8353,11 @@ void GlBackend::match_v2(std::uint32_t shown) {
         matcher_.forget_motion();
     }
     if (v2_enabled_) {
-        v2_older_ = std::move(summaries_before_);
-        viewports_now_ = std::move(recording_viewports_);
+        v2_older_.swap(summaries_before_); // each flip's go in the memory of the one before the last
+        viewports_now_.swap(recording_viewports_);
         recording_viewports_.clear();
     }
-    summaries_before_ = std::move(recording_);
+    summaries_before_.swap(recording_);
     recording_.clear();
     if (!log || std::chrono::steady_clock::now() - totals.start < std::chrono::seconds(1) || totals.flips == 0) return;
     std::string why;
@@ -7340,9 +8388,9 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
     last_flip_ = now;
 
     const GLsizei w = static_cast<GLsizei>(shown.width) * scale_, h = static_cast<GLsizei>(shown.height) * scale_;
-    ensure_slot(slots_[0], w, h);
-    ensure_slot(slots_[1], w, h);
+    for (int i = 0; i < (window_backend_ != nullptr ? 3 : 2); ++i) ensure_slot(slots_[i], w, h);
 
+    stop_placing();
     match_v2(shown.address);
 
     // The batches that drew to the picture being shown, and whether anything else wrote to it.
@@ -7356,11 +8404,14 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
     const bool copied = touched_.count(shown.address) != 0 || touched_.count(~0u) != 0;
 
     // Keep this picture for the next flip.
+    gpu_clock_.mark("flip");
+    if (window_backend_ != nullptr) wait_for_window(); // the slot was in the pictures of the flip before the last
     gl_.BindFramebuffer(GL_READ_FRAMEBUFFER, shown.fbo);
     gl_.BindFramebuffer(GL_DRAW_FRAMEBUFFER, slots_[fill_slot_].fbo);
     gl_.Disable(GL_SCISSOR_TEST);
     gl_.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl_.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    gpu_clock_.mark("keep");
 
     const auto ms = std::chrono::duration<double, std::milli>(interval).count();
     bool done = false;
@@ -7377,7 +8428,8 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
         ++pacing_totals_[PacingEvent::ChangedSprites]; // lists, menus and dialogs: sprites appear, vanish or jump
     } else {
         flip_.partner = std::move(partner);
-        flip_.before = std::move(previous_);
+        recycle(flip_.before);
+        flip_.before.swap(previous_);
         flip_.cameras = cameras_;
         flip_.cameras_before.clear();
         for (const Camera &c : cameras_) {
@@ -7440,7 +8492,7 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
         flip_.height = shown.height;
         flip_.stride = shown.stride;
         flip_.format = shown.format;
-        flip_.before_slot = 1 - fill_slot_;
+        flip_.before_slot = last_slot_;
         flip_.final_texture = slots_[fill_slot_].texture;
         flip_.shadow = shadow_pass_;
         ++between_flip_; // its in-between pictures check each draw for the shadows once, the first time
@@ -7448,7 +8500,7 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
         flip_.uv_max[0] = uv_max[0];
         flip_.uv_max[1] = uv_max[1];
         flip_.aspect = picture_aspect_;
-        pacing_.active = true;
+        pacing_.active = true; // here, unless the window thread takes it (hand_flip)
         pacing_.start = now;
         pacing_.interval = interval;
         pacing_.step = std::chrono::duration_cast<std::chrono::steady_clock::duration>(interval / factor_);
@@ -7456,13 +8508,22 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
         ++pacing_totals_[PacingEvent::Scheduled];
         done = true;
     }
-    previous_ = std::move(mine);
-    if (done) flip_.now = &previous_; // the pictures of this flip draw from it, and the next flip pairs against it
+    recycle(previous_);
+    previous_.swap(mine);
+    if (done) {
+        flip_.now = &previous_; // the pictures of this flip draw from it, and the next flip pairs against it
+        start_placing(factor_);
+        // Not with the projected shadows, which are drawn from what this context has, nor when the flip reads a target the game's
+        // next lists draw over.
+        if (factor_ > 1 && flip_.sampled.empty() && !live_->shadow.load(std::memory_order_relaxed) && start_window()) hand_flip();
+    }
     previous_cameras_ = cameras_;
     previous_valid_ = !copied && !self_sampled && !previous_.empty();
-    fill_slot_ = 1 - fill_slot_;
+    last_slot_ = fill_slot_;
+    fill_slot_ = (fill_slot_ + 1) % (window_backend_ != nullptr ? 3 : 2);
 
     static const bool log = std::getenv("MHF_INTERP_LOG") != nullptr;
+    if (log && window_backend_ != nullptr) window_costs();
     if (log && (pacing_totals_[PacingEvent::Scheduled] + pacing_totals_[PacingEvent::EmptyTape] +
                 pacing_totals_[PacingEvent::CopyOrSelfSample] + pacing_totals_[PacingEvent::TooFast] +
                 pacing_totals_[PacingEvent::LongGap] + pacing_totals_[PacingEvent::NoPrevious] +
@@ -7480,8 +8541,15 @@ bool GlBackend::present_interpolated(RenderTarget &shown, const float uv_max[2])
                          ? 0.0
                          : static_cast<double>(shown_ - log_shown_) /
                                std::chrono::duration<double>(now - log_time_).count());
+        gpu_clock_.report(std::chrono::duration<double>(now - log_time_).count());
+        std::fprintf(stderr, "[interp] per flip: %.1f sends to the GPU, %.1f textures made\n", static_cast<double>(submits_) / 120.0, static_cast<double>(uploads_) / 120.0);
+        submits_ = uploads_ = 0;
         log_shown_ = shown_;
         log_time_ = now;
+        if (window_backend_ != nullptr) std::fprintf(stderr, "[interp] a thread of their own draws the in-between pictures (%d of the last 120 flips), %.1f ms after the flip\n", handed_flips_,
+                         handed_flips_ != 0 ? late_us_ / handed_flips_ / 1000.0 : 0.0);
+        late_us_ = 0;
+        handed_flips_ = 0;
         if (cost_.shows > 0) {
             const double s = static_cast<double>(cost_.shows);
             std::fprintf(stderr, "[interp] each picture put on the window: %.2f ms in total, %.2f ms of it in the buffer swap\n",
@@ -7556,7 +8624,7 @@ void GlBackend::build_blur(GLuint source, float uv_max_x, float uv_max_y) {
 
 // Fills the window with the blurred picture, cropped (not stretched) to the window's shape, and darkened.
 void GlBackend::draw_blurred_background(int window_w, int window_h) {
-    gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_.BindFramebuffer(GL_FRAMEBUFFER, window_fbo_);
     gl_.Viewport(0, 0, window_w, window_h);
     gl_.Disable(GL_BLEND);
     gl_.Disable(GL_DEPTH_TEST);
@@ -7587,6 +8655,7 @@ void GlBackend::draw_blurred_background(int window_w, int window_h) {
 void GlBackend::apply_live_scale() {
     const int wanted = std::clamp(live_->scale.exchange(0), 0, 10);
     if (wanted == 0 || wanted == scale_) return;
+    settle_window();
     have_state_ = false;
     const int old_scale = scale_;
     for (auto &entry : targets_) {
@@ -7642,7 +8711,9 @@ void GlBackend::apply_live_fps() {
 }
 
 void GlBackend::set_factor(int factor) {
+    end_handed_flip();
     if (pacing_.active) show_final(); // its pictures in between draw from what is let go here
+    stop_placing();
     factor_ = factor;
     if (interpolate_ == (factor > 1)) return; // the next flip still pairs with this one
     interpolate_ = factor > 1;

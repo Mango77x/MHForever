@@ -2,6 +2,7 @@
 add_library(mhf_core STATIC
     base/version.cpp
     host/actions.cpp
+    host/cores.cpp
     host/game_actions.cpp
     host/touch_buttons.cpp
     host/keymap.cpp

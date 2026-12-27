@@ -146,6 +146,19 @@ int main() {
     MHF_CHECK(longer.kind == Event::Kind::Changed && longer.id == 13 && longer.value == 1000);
     dump(renderer, menu, "settings-keys");
 
+    // Down and Up stop at every setting, also at a switch at the end of its line, after a choice that begins far from it.
+    menu.click_tab(1);
+    menu.set_pointer(false);
+    (void)click(41, 0);
+    for (const int id : {42, 43, 44, 45, 48}) {
+        (void)menu.press(Menu::Key::Down);
+        MHF_CHECK(menu.view().page_id == id);
+    }
+    for (const int id : {45, 44, 43, 42, 41}) {
+        (void)menu.press(Menu::Key::Up);
+        MHF_CHECK(menu.view().page_id == id);
+    }
+
     // A button gives its id; a heading without one is only a title.
     menu.click_tab(1);
     dump(renderer, menu, "settings-video");

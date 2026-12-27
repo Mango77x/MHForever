@@ -460,7 +460,8 @@ Menu::Event Menu::press_page(Key key) {
         return {now->change ? Event::Kind::Changed : Event::Kind::Activated, now->id, now->change ? now->value : 0};
     }
     if (now->slider && (key == Key::Left || key == Key::Right)) return slide(*now, now->at + (key == Key::Left ? -1 : 1) * std::max(now->step, 1));
-    // The nearest one that way, those straight ahead before those aside.
+    // The nearest one that way, those straight ahead before those aside. Up and Down never pass a line for being aside: a
+    // switch at the end of its line is far from a choice's first option, and still comes next.
     const bool across = key == Key::Left || key == Key::Right;
     const float way = key == Key::Left || key == Key::Up ? -1.0f : 1.0f;
     const auto from = [&](const MenuLayout::Rect &r, bool x) { return x ? std::pair{r.x, r.x + r.w} : std::pair{r.y, r.y + r.h}; };
@@ -476,7 +477,7 @@ Menu::Event Menu::press_page(Key key) {
         const float gap = std::max(way > 0 ? c0 - a1 : a0 - c1, 0.0f), aside = std::max({d0 - b1, b0 - d1, 0.0f});
         if (across && aside > 0.0f) continue; // only along the line
         if (!across && gap <= 0.0f) continue; // the same line
-        const float d = gap + aside * 3.0f + std::fabs((d0 + d1) - (b0 + b1)) * 0.05f;
+        const float d = gap + std::min(aside * 3.0f, now->rect.h * 0.7f) + std::fabs((d0 + d1) - (b0 + b1)) * 0.01f;
         if (best == nullptr || d < distance) {
             best = &s;
             distance = d;
