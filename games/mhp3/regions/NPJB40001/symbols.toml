@@ -44,6 +44,17 @@ mh_intro_sound_sets    = 0x0A001970 # demo_sub.ovl: (Sub*) -> done; loads the ne
 mh_intro_sound_banks   = 0x0A001A6C # demo_sub.ovl: (Sub*) -> done; loads the next sound bank, one a call
 mh_intro_sub           = 0x0A008C80 # u32 in demo_sub's data: the Sub* both functions take
 
+# Damage numbers: see docs/20-mhp3-module.md. Both languages use this program.
+mh_damage_view           = 0x09F4F120 # projection follows at +0x80
+mh_damage_area           = 0x08B2B139
+mh_damage_monsters       = 0x0A1B0AE0
+mh_damage_dispatch_limit = 0x08B00000
+mh_damage_return_pc      = 0x0A025764 # game_sub caller, verified at preparation
+mh_damage_observe        = 0x0A07BA7C
+mh_damage_notify         = 0x0A09BD60
+mh_damage_parent_words   = 6530 # verified relative displacement of the impact caller
+mh_damage_ready          = 1 # disabled by prepare.py on an unrecognised layout
+
 [patches]
 # Hold to gather and the sharpness gauge: the game has just read the pad.
 mh_pad_updated = "executable 0x088E87B0 call"
@@ -63,3 +74,7 @@ mh_camera_turn_buttons_test  = "executable 0x088E77DC call" # the camera tests w
 mh_camera_turn_amount_chosen = "executable 0x088E7830 call" # v1 holds this frame's turn amount, about to be added for Left
 mh_camera_turn_amount_right  = "executable 0x088E7840 call" # and here before it is subtracted for Right
 mh_player_aims               = "game_task.ovl 0x0A0FDF80 call" # a hunter (s1) aims a bow or a bowgun this frame
+
+# Both calls are read-only. The recompiler keeps the original instructions.
+mh_p3_begin  = "game_task.ovl 0x0A07BA2C call"
+mh_p3_number = "game_task.ovl 0x0A07BA7C call"
