@@ -4905,6 +4905,8 @@ bool GlBackend::ensure_smaa(GLsizei w, GLsizei h) {
 void GlBackend::apply_smaa(RenderTarget &rt) {
     submit();
     if (smaa_failed_) return;
+    // The last draw's sampler would be used for the picture itself: with a mipmapped texture's, one without mipmaps reads black.
+    forget_state();
     const std::uint32_t vis_w = std::min<std::uint32_t>(480u, rt.width);
     const std::uint32_t vis_h = std::min<std::uint32_t>(272u, rt.height);
     const GLsizei active_w = static_cast<GLsizei>(vis_w) * scale_;
