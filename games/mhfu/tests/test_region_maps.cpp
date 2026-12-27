@@ -167,8 +167,9 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
         if (name.starts_with("mh_weapon_tree_") && value.has_value()) ++tree_entries;
     MHF_CHECK(tree_entries == (tree_patches.empty() ? 0 : 36));
     MHF_CHECK(damage_patches == std::set<std::string>({"mh_damage_contact", "mh_damage_write"}));
-    for (const char *name : {"mh_damage_camera", "mh_damage_hit_return"})
+    for (const char *name : {"mh_damage_camera", "mh_damage_hit_return", "mh_damage_monsters"})
         MHF_CHECK(entries.contains(name) && entries.at(name).value_or(0) != 0);
+    MHF_CHECK(entries.contains("mh_damage_poison_reg") && entries.at("mh_damage_poison_reg") == 0u);
     if (entries.contains("mh_damage_hit_return"))
         MHF_CHECK(in_overlay("game_sub.ovl", entries.at("mh_damage_hit_return").value_or(0) - 8u));
     MHF_CHECK(entries.contains("mh_pad_pressed"));
