@@ -478,6 +478,14 @@ int main() {
         process.memory().write8(kText + 3, 0);
         MHF_CHECK(code.check(process.memory()) == 1 && stale[0] == 1 && starts[0] == kNoStart);
         MHF_CHECK(code.lookup(kText) == nullptr);
+
+        // Nor does the generator's own code for a routine there, whose entry names no function.
+        const std::uint32_t none[] = {kNoOrigin, 0, 0};
+        const Origins own{1, 1, pieces, functions, runs, none, stale, starts};
+        mhf::ctr::CodeLibrary routine{{5, 5, 3, entries, 0, nullptr, &own}};
+        MHF_CHECK(routine.check(process.memory()) == 1 && routine.lookup(kText) == nullptr && !routine.may_start(kText));
+        process.memory().write8(kText + 3, 0x44);
+        MHF_CHECK(routine.check(process.memory()) == 0 && routine.lookup(kText) == boot_commit && routine.may_start(kText));
     }
     {
         // An instruction left to the interpreter, and a write to text, each stop the run and say why.

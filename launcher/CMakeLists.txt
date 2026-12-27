@@ -271,7 +271,7 @@ if(ANDROID)
         add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
                                     native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
         target_include_directories(test_install PRIVATE native)
-        target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_prx)
+        target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_3ds_tools mhf_prx)
         mhf_target_warnings(test_install)
     endif()
     return()
@@ -474,7 +474,7 @@ if(MHF_BUILD_TESTS)
     add_executable(test_install tests/test_install.cpp native/install/data_dir.cpp native/install/executable_preparation.cpp
                                 native/install/installer.cpp native/install/program_check.cpp native/install/prx_decryptor.cpp native/hash.cpp native/json.cpp)
     target_include_directories(test_install PRIVATE native)
-    target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_prx)
+    target_link_libraries(test_install PRIVATE mhf_psp_tools mhf_3ds_tools mhf_prx)
     if(WIN32)
         target_link_libraries(test_install PRIVATE shell32 ole32) # data_dir.cpp
     endif()

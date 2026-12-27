@@ -72,6 +72,8 @@ private:
 
     void mark_starts();
 
+    [[nodiscard]] bool dropped(std::uint32_t entry) const; // whether check() found its bytes changed
+    std::vector<std::uint32_t> dropped_;                     // of the entries that name no function
     std::vector<std::pair<std::uint32_t, recomp::Code>> replaced_;
     // A bit for each halfword from the first entry to the last, set where recompiled code starts.
     std::vector<std::uint64_t> starts_;

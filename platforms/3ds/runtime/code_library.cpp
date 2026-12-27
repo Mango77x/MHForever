@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #ifdef _WIN32
@@ -76,14 +77,20 @@ CodeLibrary::CodeLibrary(const Tables& tables) : tables_(tables) {
     mark_starts();
 }
 
+bool CodeLibrary::dropped(std::uint32_t entry) const {
+    const auto* o = tables_.origins;
+    if (o == nullptr) return false;
+    if (o->owners[entry] != recomp::kNoOrigin) return o->stale[o->owners[entry]] != 0;
+    return std::find(dropped_.begin(), dropped_.end(), entry) != dropped_.end();
+}
+
 void CodeLibrary::mark_starts() {
     if (tables_.entry_count == 0) return;
     starts_first_ = tables_.entries[0].address >> 1; // they are in the order of their addresses
     starts_count_ = (tables_.entries[tables_.entry_count - 1].address >> 1) - starts_first_ + 1;
     starts_.assign((static_cast<std::size_t>(starts_count_) + 63) / 64, 0);
     for (std::uint32_t i = 0; i < tables_.entry_count; ++i) {
-        const auto* o = tables_.origins;
-        if (o != nullptr && o->owners[i] != recomp::kNoOrigin && o->stale[o->owners[i]] != 0) continue;
+        if (dropped(i)) continue;
         const std::uint32_t bit = (tables_.entries[i].address >> 1) - starts_first_;
         starts_[bit >> 6] |= std::uint64_t{1} << (bit & 63);
     }
@@ -150,10 +157,7 @@ recomp::Code CodeLibrary::search(std::uint32_t address) const {
         const std::uint32_t middle = low + (high - low) / 2;
         const auto& entry = tables_.entries[middle];
         if (entry.address == address) {
-            const auto* o = tables_.origins;
-            if (o != nullptr && o->owners[middle] != recomp::kNoOrigin && o->stale[o->owners[middle]] != 0) {
-                break;
-            }
+            if (dropped(middle)) break;
             found_[(address >> 1) & (kFoundSlots - 1)] = {address, entry.code};
             return entry.code;
         }
@@ -187,6 +191,7 @@ std::uint32_t CodeLibrary::check(const GuestMemory& memory) {
     }
     std::fill(found_.begin(), found_.end(), Found{});
     std::uint32_t stale = 0;
+    std::unordered_set<std::uint32_t> changed_starts;
     for (std::uint32_t f = 0; f < o->count; ++f) {
         const auto& function = o->functions[f];
         bool differs = false;
@@ -196,8 +201,15 @@ std::uint32_t CodeLibrary::check(const GuestMemory& memory) {
             }
         }
         o->stale[f] = differs ? 1 : 0;
+        if (differs) changed_starts.insert(function.start);
         o->starts[f] = differs ? recomp::kNoStart : function.start;
         stale += differs ? 1 : 0;
+    }
+    // The generator has code of its own for a few routines (the 64-bit divisions), whose entries name no function. That code
+    // gives way when the function there changed, and so must its entry, or the two would send the thread to each other.
+    dropped_.clear();
+    for (std::uint32_t i = 0; i < tables_.entry_count; ++i) {
+        if (o->owners[i] == recomp::kNoOrigin && changed_starts.contains(tables_.entries[i].address)) dropped_.push_back(i);
     }
     mark_starts();
     return stale;

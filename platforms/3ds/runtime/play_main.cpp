@@ -990,7 +990,9 @@ int main(int argc, char** argv) {
                     std::fflush(stdout);
                     stopped = true;
                     if (!hidden) { // rather than a picture that no longer moves
-                        const std::string text = "The game stopped and cannot go on.\n\n" + stop.message + "\n\nThe console window has the details.";
+                        const std::string text = "The game stopped and cannot go on.\n\n" + stop.message +
+                                                 (mods_path.empty() ? "" : "\n\nMods are on: one of them may be the cause. Game settings > Mods turns them off.") +
+                                                 "\n\nThe console window has the details.";
                         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MH4U", text.c_str(), nullptr);
                     }
                 }
