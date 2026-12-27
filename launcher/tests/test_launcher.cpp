@@ -1915,6 +1915,30 @@ int main(int argc, char **argv) {
         CHECK(value(first, "--scale") == "4" && fs::path(value(first, "--saves")) == data / "saves" / "SLPM-66280");
         CHECK(has(first, "--widescreen") && value(first, "--fps") == "60"); // from the start, unlike the PSP games
         CHECK(!has(first, "--psp-controls") && !has(first, "--analog-camera") && !has(first, "--volume") && !has(first, "--exe"));
+        // A texture pack in PCSX2's format: images named by what they replace, in any folder, without an ini.
+        {
+            const fs::path pack = base / "pcsx2", images = pack / "SLPM-66280" / "replacements" / "HUD";
+            fs::create_directories(images);
+            fs::create_directories(pack / "SLPM-66280" / "dumps");
+            std::ofstream(images / "1a2b-3c-00002614.png") << "image";
+            std::ofstream(images / "1a2b-3d-00002614.dds") << "image";
+            std::ofstream(pack / "SLPM-66280" / "dumps" / "ff-3c-00002614.png") << "the game's own";
+            std::ofstream(pack / "readme.txt") << "text";
+            const std::string dos = "SLPM-66280-EN";
+            CHECK(!l.review_texture_pack(dos, data)["ok"].as_bool() && !has(first, "--texture-pack"));
+            const Json review = l.review_texture_pack(dos, pack);
+            CHECK(review["ok"].as_bool() && review["keys"].as_number() == 2 && review["bytes"].as_number() == 10);
+            CHECK(l.set_texture_pack(dos, pack) && fs::path(value(l.plan_launch("mhdos"), "--texture-pack")) == pack);
+            std::string error;
+            CHECK(l.install_texture_pack(dos, pack, [](double, const std::string &) { return true; }, error) && error.empty());
+            const fs::path kept = l.installed_texture_pack(dos);
+            CHECK(fs::exists(kept / "SLPM-66280" / "replacements" / "HUD" / "1a2b-3d-00002614.dds"));
+            CHECK(!fs::exists(kept / "SLPM-66280" / "dumps") && !fs::exists(kept / "readme.txt"));
+            CHECK(fs::path(value(l.plan_launch("mhdos"), "--texture-pack")) == kept);
+            l.set_texture_pack_enabled(dos, false);
+            CHECK(!has(l.plan_launch("mhdos"), "--texture-pack"));
+            CHECK(l.set_texture_pack(dos, fs::path()) && !fs::exists(kept));
+        }
         // What the game's own menu changed.
         std::ofstream(l.controls_file()) << "volume=60\noption.scale=6\noption.fps=120\noption.textureFilter=nearest\noption.pspControls=true\n"
                                          << "option.widescreen=false\noption.analogCamera=true\noption.analogCameraTurnSpeed=150\n";

@@ -16,8 +16,11 @@
 #include "achievements/account.hpp"
 #include "data_bin.hpp"
 #include "iso9660.hpp"
+#include "modded_disc.hpp"
+#include "pnach.hpp"
 #include "param_sfo.hpp"
 #include "platform.hpp"
+#include "texture_names.hpp"
 #include "texture_pack.hpp"
 
 #include <algorithm>
@@ -29,8 +32,10 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -789,11 +794,17 @@ Json &own_settings(Json &data, const std::string &disc_id) {
 
 } // namespace
 
+bool Launcher::is_ps2_disc(const std::string &disc_id) const {
+    const CatalogEntry *entry = entry_for(disc_id);
+    return entry != nullptr && is_ps2(*entry);
+}
 fs::path Launcher::installed_texture_pack(const std::string &disc_id) const { return data_dir_ / "textures" / disc_id; }
 
 Json Launcher::review_texture_pack(const std::string &disc_id, const fs::path &chosen) const {
     Json out;
-    const fs::path folder = mhf::psp::textures::Pack::locate(chosen, disc_id);
+    const bool ps2 = is_ps2_disc(disc_id); // PCSX2's format: images only, no ini
+    const mhf::ps2::TextureFiles ps2_files = ps2 ? mhf::ps2::find_textures(chosen) : mhf::ps2::TextureFiles{};
+    const fs::path folder = ps2 ? (ps2_files.images.empty() ? fs::path() : chosen) : mhf::psp::textures::Pack::locate(chosen, disc_id);
     out["chosen"] = platform::to_utf8(chosen);
     out["folder"] = platform::to_utf8(folder);
     out["game"] = disc_id;
@@ -812,7 +823,17 @@ Json Launcher::review_texture_pack(const std::string &disc_id, const fs::path &c
         std::error_code ec;
         const bool zip = fs::is_regular_file(chosen, ec) || chosen.extension() == ".zip";
         out["error"] = std::string(zip ? "Unzip the pack first, then choose its folder."
+                                   : ps2 ? "No texture pack here: choose the folder that holds the pack's images."
                                        : "No texture pack here: choose the folder that holds textures.ini (or the pack's main folder).");
+        out["warnings"] = warnings;
+        return out;
+    }
+    if (ps2) {
+        out["ok"] = true;
+        out["keys"] = static_cast<double>(ps2_files.images.size());
+        out["images"] = out["keys"];
+        out["bytes"] = static_cast<double>(ps2_files.bytes);
+        out["installed"] = folder == installed_texture_pack(disc_id);
         out["warnings"] = warnings;
         return out;
     }
@@ -854,7 +875,7 @@ bool Launcher::set_texture_pack(const std::string &disc_id, const fs::path &fold
         return true;
     }
     own["texturePack"] = review["folder"].as_string();
-    own["texturePackSummary"] = std::to_string(static_cast<long long>(review["keys"].as_number())) + " textures (" + review["ini"].as_string() + ")";
+    own["texturePackSummary"] = std::to_string(static_cast<long long>(review["keys"].as_number())) + " textures" + (review["ini"].as_string().empty() ? "" : " (" + review["ini"].as_string() + ")");
     own["texturePackEnabled"] = true;
     save();
     return true;
@@ -878,7 +899,58 @@ bool same_code(const mhf::mhfu::DataBin &archive, std::uint32_t id, const fs::pa
 } // namespace
 
 namespace {
-mods::Numbering numbering_of(const CatalogEntry &entry) { return is_3ds(entry) ? mods::Numbering::title : mods::numbering_of(entry.game, entry.disc_id); }
+mods::Numbering numbering_of(const CatalogEntry &entry) {
+    return is_3ds(entry) ? mods::Numbering::title : is_ps2(entry) ? mods::Numbering::disc : mods::numbering_of(entry.game, entry.disc_id);
+}
+
+// What patches tell the program of a PS2 disc by (pnach.hpp). 0: it cannot be read.
+std::uint32_t program_crc(const fs::path &image) {
+    try {
+        mhf::psp::IsoImage disc(image);
+        const auto config = disc.find("/SYSTEM.CNF");
+        if (!config) return 0;
+        const auto text = disc.read_file(*config, 0, config->size);
+        const std::string boot(text.begin(), text.end()); // BOOT2 = cdrom0:\\SLPM_662.80;1
+        const std::size_t start = boot.find("cdrom0:\\"), end = boot.find(';', start);
+        if (start == std::string::npos || end == std::string::npos) return 0;
+        std::string path = boot.substr(start + 8, end - start - 8);
+        std::replace(path.begin(), path.end(), '\\', '/');
+        const auto program = disc.find("/" + path);
+        if (!program || program->is_directory) return 0;
+        return ps2::pnach_crc(disc.read_file(*program, 0, program->size));
+    } catch (const std::exception &) {
+        return 0;
+    }
+}
+
+// Whether a PS2 copy's disc has a file (platforms/ps2/tools/modded_disc.hpp). Nothing is there when it cannot be read.
+std::function<bool(const std::string &)> files_on_disc(const fs::path &image) {
+    std::shared_ptr<mhf::psp::IsoImage> disc;
+    try {
+        disc = std::make_shared<mhf::psp::IsoImage>(image);
+    } catch (const std::exception &) {
+        return {};
+    }
+    return [disc](const std::string &path) {
+        const auto find = [&](const std::string &name) -> std::optional<ps2::ModdedDisc::Entry> {
+            const auto entry = disc->find("/" + name);
+            if (!entry || entry->is_directory) return std::nullopt;
+            return ps2::ModdedDisc::Entry{entry->lba, entry->size};
+        };
+        // Archives are read through the whole image, whose sectors the entries give.
+        const auto read = [&](std::uint64_t offset, void *out, std::size_t size) {
+            try {
+                const std::uint64_t sector = offset / mhf::psp::IsoImage::kSectorSize, skip = offset % mhf::psp::IsoImage::kSectorSize;
+                const auto bytes = disc->read_file({"", static_cast<std::uint32_t>(sector), static_cast<std::uint32_t>(skip + size), false}, skip, size);
+                std::copy(bytes.begin(), bytes.end(), static_cast<std::uint8_t *>(out));
+                return bytes.size() == size;
+            } catch (const std::exception &) {
+                return false;
+            }
+        };
+        return ps2::disc_has(read, find, path);
+    };
+}
 } // namespace
 
 const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
@@ -895,16 +967,18 @@ const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
     shelf.warnings.resize(shelf.mods.size());
     if (shelf.numbering == mods::Numbering::title) {
         check_title_mods(entry, shelf);
+    } else if (shelf.numbering == mods::Numbering::disc) {
+        const auto on_disc = shelf.mods.empty() ? nullptr : files_on_disc(copy_image(entry.disc_id));
+        for (mods::Mod &mod : shelf.mods) {
+            if (on_disc && !std::all_of(mod.disc_files.begin(), mod.disc_files.end(), [&](const auto &f) { return on_disc(f.first); })) {
+                mod.problem = "It changes files this copy of the game does not have.";
+            }
+        }
     } else if (!shelf.mods.empty()) {
         // What the game keeps in those files: its code cannot be replaced, and equipment larger than any of its kind
         // does not fit in the memory the game sets aside for it.
         try {
-            const Json *game = nullptr;
-            for (const Json &g : data_["games"].as_array()) {
-                if (g["discId"].as_string() == entry.disc_id) game = &g;
-            }
-            const fs::path iso = game != nullptr ? platform::from_utf8((*game)["isoPath"].as_string()) : fs::path();
-            mhf::psp::IsoImage disc(iso);
+            mhf::psp::IsoImage disc(copy_image(entry.disc_id));
             const auto data = disc.find("/PSP_GAME/USRDIR/DATA.BIN");
             std::ifstream in(find_executable(entry), std::ios::binary);
             const std::vector<std::uint8_t> executable((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -944,6 +1018,13 @@ const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
     return mod_shelves_[entry.disc_id] = std::move(shelf);
 }
 
+fs::path Launcher::copy_image(std::string_view disc_id) const {
+    for (const Json &g : data_["games"].as_array()) {
+        if (g["discId"].as_string() == disc_id) return platform::from_utf8(g["isoPath"].as_string());
+    }
+    return {};
+}
+
 // Code is written for one version of a game: the one this copy runs, with its update when it has it.
 void Launcher::check_title_mods(const CatalogEntry &entry, ModShelf &shelf) {
     const auto has_code = [](const mods::Mod &m) { return !m.title.code.empty() || !m.title.patch.empty(); };
@@ -975,7 +1056,7 @@ std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry)
         use.choice = saved["choice"].as_string();
         use.on = saved["on"].as_bool() && use.mod->problem.empty();
         if (use.on) use.files = mods::replaced_files(*use.mod, shelf.numbering, use.choice);
-        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty());
+        use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty() || !use.mod->disc_files.empty() || !use.mod->patches.empty());
         out.push_back(std::move(use));
     };
     for (const Json &saved : std::as_const(data_)["gameSettings"][entry.disc_id]["mods"].as_array()) {
@@ -1065,6 +1146,22 @@ fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
         std::ofstream(list, std::ios::binary | std::ios::trunc) << executable << lines;
         return list;
     }
+    if (numbering == mods::Numbering::disc) {
+        std::map<std::string, fs::path> files;
+        std::string patches; // the last one has the last word, so the mod on top goes there
+        for (const ModUse &use : mods_in_order(entry)) {
+            if (!use.on) continue;
+            files.insert(use.mod->disc_files.begin(), use.mod->disc_files.end()); // the first one stays
+            std::string own;
+            for (const fs::path &file : use.mod->patches) own += "patch=" + platform::to_utf8(file) + '\n';
+            patches = own + patches;
+        }
+        if (files.empty() && patches.empty()) return {};
+        std::ofstream out(list, std::ios::binary | std::ios::trunc);
+        for (const auto &[name, file] : files) out << "file " << name << '=' << platform::to_utf8(file) << '\n';
+        out << patches;
+        return list;
+    }
     std::map<std::uint32_t, fs::path> files;
     std::vector<const mods::Mod *> code;
     for (const ModUse &use : mods_in_order(entry)) {
@@ -1084,6 +1181,12 @@ fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
     return list;
 }
 
+std::vector<std::string> Launcher::mod_file_types(const std::string &disc_id) const {
+    std::vector<std::string> types{"*.zip", "*.rar", "*.7z"};
+    if (const CatalogEntry *entry = entry_for(disc_id); entry != nullptr && is_ps2(*entry)) types.push_back("*.pnach");
+    return types;
+}
+
 Launcher::ModImport Launcher::import_mods(const std::string &disc_id, const fs::path &from) {
     ModImport result;
     const CatalogEntry *entry = entry_for(disc_id);
@@ -1091,8 +1194,20 @@ Launcher::ModImport Launcher::import_mods(const std::string &disc_id, const fs::
         result.error = "Add your copy of the game first.";
         return result;
     }
-    mods::Import imported = is_3ds(*entry) ? mods::import_title_mods(from, mods_folder(disc_id), std::strtoull(entry->program_id, nullptr, 16))
-                                           : mods::import_mods(from, mods_folder(disc_id), numbering_of(*entry), disc_id);
+    mods::Import imported;
+    if (is_3ds(*entry)) {
+        imported = mods::import_title_mods(from, mods_folder(disc_id), std::strtoull(entry->program_id, nullptr, 16));
+    } else if (is_ps2(*entry)) {
+        fs::path image;
+        {
+            std::lock_guard lock(mutex_);
+            image = copy_image(disc_id);
+        }
+        if (const auto on_disc = files_on_disc(image)) imported = mods::import_disc_mods(from, mods_folder(disc_id), entry->game, on_disc, program_crc(image));
+        else imported.error = "Your copy of the game cannot be read now.";
+    } else {
+        imported = mods::import_mods(from, mods_folder(disc_id), numbering_of(*entry), disc_id);
+    }
     result.added = std::move(imported.added);
     result.error = std::move(imported.error);
     std::lock_guard lock(mutex_);
@@ -1307,7 +1422,7 @@ void Launcher::set_texture_pack_enabled(const std::string &disc_id, bool enabled
 bool Launcher::install_texture_pack(const std::string &disc_id, const fs::path &folder,
                                     const std::function<bool(double, const std::string &)> &progress, std::string &error) {
     std::error_code ec;
-    const fs::path pack = mhf::psp::textures::Pack::locate(folder, disc_id);
+    const fs::path pack = is_ps2_disc(disc_id) ? folder : mhf::psp::textures::Pack::locate(folder, disc_id);
     if (pack.empty() || disc_id.empty()) {
         error = "No texture pack in that folder.";
         return false;
@@ -1334,6 +1449,7 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const fs::path &
 bool Launcher::install_texture_pack(const std::string &disc_id, const std::vector<PackFile> &files, const PackCopy &copy, unsigned threads,
                                     const std::function<bool(double, const std::string &)> &progress, std::string &error) {
     std::error_code ec;
+    const bool ps2 = is_ps2_disc(disc_id); // no ini: the images' names say it all, and nothing else is copied
     // What to copy, the ini files first, and whether it fits (with 64 MB to spare).
     std::vector<std::size_t> inis, images;
     std::uintmax_t total = 0;
@@ -1343,10 +1459,11 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const std::vecto
         if (path.empty() || path.substr(slash == std::string::npos ? 0 : slash + 1).starts_with('.')) continue; // .DS_Store and the like
         const fs::path parts = platform::from_utf8(path);
         if (parts.is_absolute() || std::find(parts.begin(), parts.end(), fs::path("..")) != parts.end()) continue; // stays in the pack
+        if (ps2 && !mhf::ps2::is_texture_file(path)) continue;
         (slash == std::string::npos && (path.ends_with(".ini") || path.ends_with(".INI")) ? inis : images).push_back(i);
         total += files[i].size;
     }
-    if (disc_id.empty() || inis.empty()) {
+    if (disc_id.empty() || (ps2 ? images : inis).empty()) {
         error = "No texture pack in that folder.";
         return false;
     }
@@ -1407,7 +1524,7 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const std::vecto
     };
     // The ini files say whether the pack is for this release: known before the images, which take minutes.
     if (!copy_files(inis, 1)) return give_up();
-    if (mhf::psp::textures::Pack::open(incomplete, disc_id, error) == nullptr) return give_up();
+    if (!ps2 && mhf::psp::textures::Pack::open(incomplete, disc_id, error) == nullptr) return give_up();
     if (!copy_files(images, std::max(1u, threads))) return give_up();
     // Complete: this copy's pack there before is kept as a backup, and the new one takes its place.
     const fs::path installed = installed_texture_pack(disc_id);
@@ -3452,7 +3569,12 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     if (is_ps2(*entry)) {
         plan_ps2_launch(plan, *entry, iso, s);
-        add_ra_sign_in(plan, *entry);
+        if (const fs::path mods = write_mod_list(*entry); !mods.empty()) {
+            plan.args.push_back("--mods");
+            plan.args.push_back(platform::to_utf8(mods));
+        } else {
+            add_ra_sign_in(plan, *entry); // paused while a mod is on, as below
+        }
         return plan;
     }
     launched_disc_ = entry->disc_id;
@@ -3694,6 +3816,17 @@ void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     if (s["volume"].is_number() && s["volume"].as_number() < 100) {
         plan.args.push_back("--volume");
         plan.args.push_back(num("volume"));
+    }
+    std::error_code pack_ec;
+    if (s["texturePackEnabled"].is_bool() && s["texturePackEnabled"].as_bool() && s["texturePack"].is_string() &&
+        fs::is_directory(platform::from_utf8(s["texturePack"].as_string()), pack_ec)) {
+        plan.args.push_back("--texture-pack");
+        plan.args.push_back(s["texturePack"].as_string());
+        if (s["packMipmaps"].as_bool()) plan.args.push_back("--pack-mipmaps");
+        if (s["anisotropy"].is_number() && s["anisotropy"].as_number() != 16) {
+            plan.args.push_back("--anisotropy");
+            plan.args.push_back(num("anisotropy"));
+        }
     }
     if (s["pspControls"].as_bool()) plan.args.push_back("--psp-controls");
     // The camera's settings even without the PSP controls it needs: the in-game menu can turn them on while playing.

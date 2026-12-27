@@ -11,11 +11,12 @@ const packSummary = (summary?: string) => (summary ?? '').replace(/\s*\([^)]*\.i
 // Elsewhere, choosing a folder reviews the pack first (the ini this release uses, how many textures, missing
 // images, size); nothing is used or copied until the player says how: copied into MHForever's folder (it keeps working
 // if the download is deleted), or used where it is (no space taken, but it must stay there).
-export function TexturePackSection({ state, onState, say, toggle }: {
+export function TexturePackSection({ state, onState, say, toggle, isPs2 = false }: {
   state: State;
   onState: (s: State) => void;
   say: (text: string) => void;
   toggle: (props: { on: boolean; onToggle: () => void; label: string }) => ReactElement;
+  isPs2?: boolean; // a pack in PCSX2's format, which has no ini
 }) {
   const [review, setReview] = useState<PackReview | null>(null);
   const [copying, setCopying] = useState<{ progress: number; file: string } | null>(null);
@@ -53,7 +54,9 @@ export function TexturePackSection({ state, onState, say, toggle }: {
       <div className="srow">
         <div className="slabel">
           <b>HD textures</b>
-          <span className="prose">Replaces the game's textures with a PPSSPP-format pack. Select the folder that contains textures.ini.</span>
+          <span className="prose">{isPs2
+            ? "Replaces the game's textures with a PCSX2-format pack. Select the pack's folder."
+            : "Replaces the game's textures with a PPSSPP-format pack. Select the folder that contains textures.ini."}</span>
           {pack ? (
             <>
               <span className="path">{pack}</span>

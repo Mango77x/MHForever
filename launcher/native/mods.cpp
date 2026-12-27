@@ -2,6 +2,7 @@
 
 #include "archive.hpp"
 #include "code_mod.hpp"
+#include "modded_disc.hpp"
 #include "mods_import.hpp"
 #include "utf8_path.hpp"
 
@@ -213,6 +214,18 @@ fs::path file_in(const fs::path &folder, const std::string &name) {
     return fs::is_regular_file(at, ec) ? at : fs::path();
 }
 
+std::vector<fs::path> patches_of(const fs::path &folder) {
+    std::vector<fs::path> out;
+    for (const char *in : {"", "patches", "cheats"}) {
+        std::error_code ec;
+        for (const auto &e : fs::directory_iterator(folder / in, ec)) {
+            if (lower(path_to_utf8(e.path().extension())) == ".pnach") out.push_back(e.path());
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 Incoming::Incoming(const fs::path &from, const fs::path &library) : library_(library), work_(library / ".incoming") {
     std::error_code ec;
     fs::create_directories(library, ec);
@@ -221,7 +234,11 @@ Incoming::Incoming(const fs::path &from, const fs::path &library) : library_(lib
     const bool folder = fs::is_directory(from, ec);
     if (!folder) {
         fs::create_directories(work_ / "archive", ec);
-        result.error = archive::extract(from, work_ / "archive");
+        if (lower(path_to_utf8(from.extension())) == ".pnach") {
+            if (!fs::copy_file(from, work_ / "archive" / from.filename(), ec)) result.error = "The file cannot be read.";
+        } else {
+            result.error = archive::extract(from, work_ / "archive");
+        }
         source = work_ / "archive";
     }
     called = path_to_utf8(folder ? from.filename() : from.stem());
@@ -321,6 +338,7 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
         read_title_parts(mod);
         return mod;
     }
+    if (numbering == Numbering::disc) mod.disc_files = ps2::files_for_disc(folder / "disc");
 
     // A file of the mod's for this release: HD Ver. may have its own.
     const auto files_of = [&](const std::string &section) {
@@ -385,12 +403,26 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
                 else mod.code.push_back(file);
                 continue;
             }
+            if (numbering == Numbering::disc) {
+                const std::string on_disc = i < targets.size() ? ps2::disc_file_name(targets[i]) : std::string();
+                if (file.empty()) mod.problem = "One of its files is missing: " + names[i];
+                else if (on_disc.empty()) mod.problem = "It does not say which file it replaces: " + names[i];
+                else mod.disc_files[on_disc] = file;
+                continue;
+            }
             const auto target = i < targets.size() ? file_number(targets[i], numbering) : std::nullopt;
             if (file.empty()) mod.problem = "One of its files is missing: " + names[i];
             else if (!target) mod.problem = "It changes files this release of the game does not have.";
             else if (part == "Patch") mod.code_of_file.emplace_back(*target, file);
             else mod.files[*target] = file;
         }
+    }
+    if (numbering == Numbering::disc) {
+        for (const auto &[name, file] : mod.disc_files) mod.replaced.push_back(name);
+        mod.patches = patches_of(folder);
+        mod.kind = mod.patches.empty() ? "Files" : mod.disc_files.empty() ? "Code" : "Files and code";
+        if (mod.disc_files.empty() && mod.patches.empty() && mod.problem.empty()) mod.problem = "Nothing in it can be used.";
+        return mod;
     }
     const bool changes_code = !mod.code.empty() || !mod.code_of_file.empty();
     if (mod.files.empty() && !changes_code && mod.problem.empty()) {

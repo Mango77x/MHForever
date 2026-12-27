@@ -228,10 +228,12 @@ public:
     // settings (Game settings). review_texture_pack() finds the pack in a folder the player chose (itself, a MAIN inside
     // it, PPSSPP's PSP/TEXTURES/<id>) and says which ini the release `disc_id` uses, how many textures it names and how
     // many of their images are missing; nothing changes.
+    // A PS2 game's pack is in PCSX2's format instead (platforms/ps2/tools/texture_names.hpp): images named by what they replace, no ini.
     [[nodiscard]] Json review_texture_pack(const std::string &disc_id, const std::filesystem::path &chosen) const;
     // Uses the pack in `folder` for the copy `disc_id`, where it is; empty forgets it, and deletes it when it is
     // MHForever's copy. False (nothing changed) when there is no pack there for that release.
     bool set_texture_pack(const std::string &disc_id, const std::filesystem::path &folder);
+    [[nodiscard]] bool is_ps2_disc(const std::string &disc_id) const;
     void set_texture_pack_enabled(const std::string &disc_id, bool enabled);
     // The text font of the copy `disc_id`: a TrueType or OpenType file of the player's, copied into the data folder
     // (fonts/<disc_id>) and passed to the game as --font. Empty `file` goes back to the default (Liberation Sans with the
@@ -265,6 +267,8 @@ public:
         std::vector<std::string> added; // their ids
         std::string error;
     };
+    // The files a mod of this copy can come in, "*.zip" each.
+    [[nodiscard]] std::vector<std::string> mod_file_types(const std::string &disc_id) const;
     ModImport import_mods(const std::string &disc_id, const std::filesystem::path &from); // an archive or a folder
     // `choice`: what an equipment mod replaces (mods::Choice::key); without one it stays off.
     void set_mod(const std::string &disc_id, const std::string &mod, bool on, const std::optional<std::string> &choice = std::nullopt);
@@ -338,6 +342,7 @@ private:
     };
     [[nodiscard]] std::filesystem::path mods_folder(const std::string &disc_id) const;
     const ModShelf &mod_shelf(const CatalogEntry &entry);
+    [[nodiscard]] std::filesystem::path copy_image(std::string_view disc_id) const; // empty: no such copy
     void check_title_mods(const CatalogEntry &entry, ModShelf &shelf); // a 3DS game's
     // The mods in the player's order, with the settings of each: what is on, and what it replaces.
     struct ModUse {

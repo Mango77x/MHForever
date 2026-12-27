@@ -8,6 +8,7 @@
 #include "install/data_dir.hpp"
 #include "platform.hpp"
 #include "probe.hpp"
+#include "texture_names.hpp"
 #include "texture_pack.hpp"
 #include "updater.hpp"
 
@@ -447,10 +448,14 @@ bool install_android_pack(const std::string &tree, const std::string &disc, cons
     }
     std::vector<std::string> paths;
     for (const auto &d : *documents) paths.push_back(d.path);
-    const auto pack = mhf::psp::textures::Pack::locate(paths, disc);
+    // A PS2 game's pack has no ini: any folder with images of one (platforms/ps2/tools/texture_names.hpp).
+    const bool ps2 = g_app.launcher->is_ps2_disc(disc);
+    const std::optional<std::string> pack = !ps2 ? mhf::psp::textures::Pack::locate(paths, disc)
+                                            : std::any_of(paths.begin(), paths.end(), mhf::ps2::is_texture_file) ? std::optional<std::string>("") : std::nullopt;
     if (!pack) {
         const bool zip = std::any_of(paths.begin(), paths.end(), [](const std::string &p) { return p.ends_with(".zip"); });
         error = zip ? "Unzip the pack first, then choose its folder."
+              : ps2 ? "No texture pack here: choose the folder that holds the pack's images."
                     : "No texture pack here: choose the folder that holds textures.ini (or the pack's main folder).";
         return false;
     }
@@ -576,7 +581,7 @@ void on_mods(const char *id, const Json &args) {
         std::string tree;
         std::optional<fs::path> from;
         if (action == "file") {
-            from = platform::open_file(native_window(), "Choose a mod", "Mods", {"*.zip", "*.rar", "*.7z"});
+            from = platform::open_file(native_window(), "Choose a mod", "Mods", g_app.launcher->mod_file_types(disc));
         } else {
 #if defined(__ANDROID__)
             if (const auto picked = platform::android_hooks().pick_tree("Choose the mod's folder")) {

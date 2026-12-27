@@ -342,6 +342,7 @@ uint64_t PS2IopHostAdapter::openHostFile(std::string_view path)
 
     std::filesystem::path hostPath{std::string(path)};
     uint64_t base = 0u, size = 0u;
+    bool layered = false;
     const bool inImage = path.starts_with(kInImage); // a file on the disc, as translateGuestPath() names it
     if (inImage)
     {
@@ -352,6 +353,7 @@ uint64_t PS2IopHostAdapter::openHostFile(std::string_view path)
         PS2DiscImage *disc = PS2DiscImage::current();
         size = bytes != 0u ? bytes : disc ? disc->size() : 0u;
         hostPath = PS2Runtime::getIoPaths().cdImage;
+        layered = disc && disc->layered();
     }
 #if defined(_WIN32)
     std::FILE *stream = ::_wfopen(hostPath.c_str(), L"rb");
@@ -378,7 +380,7 @@ uint64_t PS2IopHostAdapter::openHostFile(std::string_view path)
     {
         handle = m_nextHostFileHandle++;
     }
-    m_hostFiles.emplace(handle, HostFile{stream, size, base});
+    m_hostFiles.emplace(handle, HostFile{stream, size, base, layered});
     return handle;
 }
 
@@ -415,6 +417,16 @@ bool PS2IopHostAdapter::readHostFile(uint64_t handle,
     }
 
     offset += it->second.base;
+    if (it->second.layered)
+    {
+        PS2DiscImage *disc = PS2DiscImage::current();
+        const uint64_t end = it->second.base + it->second.size;
+        const size_t wanted = offset >= end ? 0u : static_cast<size_t>(std::min<uint64_t>(size, end - offset));
+        if (!disc || (wanted != 0u && !disc->read(offset, destination, wanted)))
+            return false;
+        bytesRead = wanted;
+        return true;
+    }
 #if defined(_WIN32)
     if (offset > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
         _fseeki64(it->second.stream, static_cast<int64_t>(offset), SEEK_SET) != 0)

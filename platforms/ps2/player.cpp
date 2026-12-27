@@ -3,7 +3,11 @@
 //   <program> --iso <image> --saves <folder> [--scale 1..10] [--fps 30..180]
 //             [--texture-filter auto|linear|nearest] [--fullscreen] [--widescreen] [--volume 0..100] [--keymap <keys>]
 //             [--padmap <buttons>] [--actions <advanced controls>] [--controls-file <file>]
+//             [--mods <list>] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--dump-textures <folder>]
 //             [the game's options] [--hidden] [--seconds <n>]
+//
+// The list of mods has a line for each file that takes the place of one of the disc's (tools/modded_disc.hpp):
+//   file DATA.BIN/0/123=<path>
 //
 // The memory card is <saves>/mc0.ps2. The in-game menu (Esc or the guide button) changes the settings while playing, and
 // what it changed is written to --controls-file for the launcher. --hidden and --seconds are for tests, and so are
@@ -14,6 +18,8 @@
 
 #include "player.hpp"
 
+#include "texture_pack.hpp"
+
 #include "achievements/achievements.hpp"
 #include "achievements/sounds.hpp"
 #include "base/version.hpp"
@@ -23,9 +29,11 @@
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
+#include "modded_disc.hpp"
 #include "play_menu.hpp"
 #include "screen.hpp"
 
+#include "changed_code.hpp"
 #include "ps2_runtime.h"
 #include "runtime/ps2_disc_image.h"
 
@@ -41,6 +49,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -354,8 +363,9 @@ std::uint8_t axis(float v) { return static_cast<std::uint8_t>(std::clamp(128.0f 
 constexpr std::string_view kFilters[] = {"auto", "linear", "nearest"};
 
 struct Arguments {
-    std::string iso, saves, controls_file;
+    std::string iso, saves, controls_file, mods;
     PlaySettings settings;
+    TexturePackOptions pack;
     host::KeyBindings keys;
     host::PadBindings pad = console_pad({});
     std::vector<host::ActionBindings> actions;
@@ -380,6 +390,10 @@ bool parse(int argc, char** argv, Arguments& a) {
             a.settings.widescreen = true;
             continue;
         }
+        if (arg == "--pack-mipmaps") {
+            a.pack.mipmaps = true;
+            continue;
+        }
         if (arg == "--hidden") {
             a.hidden = true;
             continue;
@@ -400,6 +414,10 @@ bool parse(int argc, char** argv, Arguments& a) {
         else if (arg == "--padmap") a.pad = console_pad(host::parse_padmap(value));
         else if (arg == "--actions") a.actions = host::parse_action_map(value);
         else if (arg == "--controls-file") a.controls_file = value;
+        else if (arg == "--mods") a.mods = value;
+        else if (arg == "--texture-pack") a.pack.folder = path_from(value);
+        else if (arg == "--dump-textures") a.pack.dump = path_from(value);
+        else if (arg == "--anisotropy") a.pack.anisotropy = std::clamp(std::atoi(value.c_str()), 1, 16);
         else if (arg == "--seconds") a.seconds = std::atoi(value.c_str());
         else {
             std::fprintf(stderr, "unknown option: %s\n", argv[i - 1]);
@@ -437,6 +455,62 @@ int failed(const std::string& name, const std::string& why, bool hidden) {
     if (!hidden) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, name.c_str(), why.c_str(), nullptr);
     return 1;
 }
+
+// The changes to the game's code in the list of mods, `patch=<file>`.
+std::vector<PatchGroup> patches_in(const std::string& list) {
+    std::vector<PatchGroup> out;
+    std::ifstream in(path_from(list), std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.starts_with("patch=")) continue;
+        std::ifstream file(path_from(line.substr(6)), std::ios::binary);
+        std::ostringstream text;
+        text << file.rdbuf();
+        for (PatchGroup& group : read_pnach(text.str())) out.push_back(std::move(group));
+    }
+    return out;
+}
+
+// The disc with the files of the player's mods in it.
+class ModsLayer : public PS2DiscImage::Layer {
+public:
+    // Null when there are no mods, or nothing they change is on the disc.
+    static std::unique_ptr<ModsLayer> open(const std::string& list, PS2DiscImage& disc) {
+        std::map<std::string, std::filesystem::path> files;
+        std::ifstream in(path_from(list), std::ios::binary);
+        for (std::string line; std::getline(in, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            const std::size_t equals = line.find('=');
+            if (line.starts_with("file ") && equals != std::string::npos) files[line.substr(5, equals - 5)] = path_from(line.substr(equals + 1));
+        }
+        if (files.empty()) return nullptr;
+        const auto find = [&disc](const std::string& path) -> std::optional<ModdedDisc::Entry> {
+            PS2DiscImage::Entry entry;
+            if (!disc.find(path, entry) || entry.directory) return std::nullopt;
+            return ModdedDisc::Entry{entry.lsn, entry.size};
+        };
+        std::vector<std::string> problems;
+        std::optional<ModdedDisc> modded = ModdedDisc::open(
+            [&disc](std::uint64_t offset, void* out, std::size_t size) { return disc.readImage(offset, out, size); }, disc.size(), find, files, problems);
+        for (const std::string& problem : problems) std::fprintf(stderr, "[mods] %s\n", problem.c_str());
+        if (!modded) return nullptr;
+        std::fprintf(stderr, "[mods] %zu files replaced\n", modded->replaced());
+        return std::unique_ptr<ModsLayer>(new ModsLayer(std::move(*modded)));
+    }
+
+    [[nodiscard]] uint64_t size() const override { return disc_.size(); }
+    bool read(uint64_t offset, void* out, size_t size) override { return disc_.read(offset, out, size); }
+    void place(const std::string& key, PS2DiscImage::Entry& entry) const override {
+        const auto it = disc_.entries().find(key);
+        if (it == disc_.entries().end()) return;
+        entry.lsn = static_cast<uint32_t>(it->second.sector);
+        entry.size = static_cast<uint32_t>(it->second.size);
+    }
+
+private:
+    explicit ModsLayer(ModdedDisc disc) : disc_(std::move(disc)) {}
+    ModdedDisc disc_;
+};
 
 int run(Arguments& a, const Game& game) {
 #if !defined(__ANDROID__) // where the runtime is built for what every phone has (third_party/ps2recomp/CMakeLists.txt)
@@ -486,11 +560,20 @@ int run(Arguments& a, const Game& game) {
     }
     if (!runtime->initialize()) return failed(game.name, "The console could not be started.", a.hidden);
     game.prepare(*runtime);
+    std::unique_ptr<ModsLayer> mods; // outlives the image: the disc is closed when the runtime ends
+    if (!a.mods.empty()) {
+        PS2DiscImage::onOpen([&mods, &a](PS2DiscImage& disc) {
+            mods = ModsLayer::open(a.mods, disc);
+            disc.setLayer(mods.get());
+        });
+    }
     if (!runtime->loadDisc(path_from(a.iso), saves)) return failed(game.name, "The disc image could not be read.", a.hidden);
+    if (!a.mods.empty()) watch_code(*runtime, game.code, patches_in(a.mods));
     auto renderer = screen.make_renderer(settings.scale);
     if (!renderer) return failed(game.name, "The graphics card has no OpenGL 3.3 or OpenGL ES 3.0.", a.hidden);
     renderer->SetTextureFilter(settings.texture_filter);
     renderer->SetFrameRate(settings.fps);
+    if (auto pack = open_texture_pack(a.pack)) renderer->SetTexturePack(std::move(pack));
     runtime->setGpuRenderer(std::move(renderer));
 
     std::optional<Sound> sound(std::in_place, settings.volume);
@@ -504,6 +587,7 @@ int run(Arguments& a, const Game& game) {
     std::atomic<std::uint64_t> frame{0};
     runtime->setFrameHook([&] {
         ++frame;
+        patch_frame();
         if (session) session->do_frame();
     });
     host::use_cores(host::Cores::Fast); // this thread draws the window, and the console's take it from here

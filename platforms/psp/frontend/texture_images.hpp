@@ -25,6 +25,7 @@ namespace mhf::psp::textures {
 struct Image {
     std::uint32_t width = 0, height = 0;
     bool astc = false;
+    std::uint32_t compressed = 0; // OpenGL's name for the blocks it is in (a DDS, from a decoder that reads them), else 0
     std::vector<std::vector<std::uint8_t>> levels;
     [[nodiscard]] std::size_t bytes() const {
         std::size_t n = 0;
@@ -50,7 +51,8 @@ bool decode_coverage(const std::filesystem::path &path, std::uint32_t &width, st
 // first, past `ready_budget` bytes.
 class Loader {
 public:
-    explicit Loader(unsigned threads = 2, std::size_t ready_budget = 512u << 20);
+    using Decoder = bool (*)(const std::vector<std::filesystem::path> &files, Image &image, std::string &error, bool astc);
+    explicit Loader(unsigned threads = 2, std::size_t ready_budget = 512u << 20, Decoder decoder = decode_levels);
     ~Loader();
     Loader(const Loader &) = delete;
     Loader &operator=(const Loader &) = delete;
@@ -93,6 +95,7 @@ private:
     std::size_t ready_bytes_ = 0, ready_budget_;
     std::atomic<std::uint64_t> generation_{0};
     Counters counters_;
+    Decoder decoder_;
     bool stop_ = false;
     std::vector<std::thread> threads_;
 };
