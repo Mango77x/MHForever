@@ -7814,7 +7814,15 @@ bool GlBackend::start_window() {
     if (window_thread_.joinable()) return true;
     if (window_failed_) return false;
     window_failed_ = true;
-    if (const char *v = std::getenv("MHF_WINDOW_THREAD"); v != nullptr && v[0] == '0') return false;
+    // Only with NVIDIA's driver, where it was measured. With AMD's a player had 120 pictures a second instead of 180, and all of
+    // them again without it. A GPU at its limit does not make the flips late with it, so `picture_rate_` never lowers the number of
+    // pictures and some are left out unevenly. MHF_WINDOW_THREAD=0 or 1 chooses, to compare.
+    if (const char *v = std::getenv("MHF_WINDOW_THREAD"); v != nullptr && (v[0] == '0' || v[0] == '1')) {
+        if (v[0] == '0') return false;
+    } else if (const auto *vendor = reinterpret_cast<const char *>(gl_.GetString(GL_VENDOR));
+               vendor == nullptr || std::strstr(vendor, "NVIDIA") == nullptr) {
+        return false;
+    }
     if (std::thread::hardware_concurrency() < 4) return false;
     auto other = std::make_unique<GlBackend>(*this);
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
