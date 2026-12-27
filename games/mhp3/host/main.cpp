@@ -6,6 +6,7 @@
 //
 // Usage: mhp3 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
 //             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
+//             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge] [--fast-supply-box]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
@@ -35,6 +36,7 @@
 #include "achievement_notices.hpp"
 #include "action_state.hpp"
 #include "psp_frontend.hpp"
+#include "damage.hpp"
 #endif
 
 #include <algorithm>
@@ -62,6 +64,10 @@ namespace {
 using mhf::psp::Context;
 using mhf::psp::Runtime;
 namespace region = mhf::psp::generated::mhp3_region_data;
+
+#if defined(MHF_HAS_FRONTEND)
+mhf::mhp3::damage::Hud g_damage;
+#endif
 
 bool g_log_overlays = true;
 
@@ -102,6 +108,9 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
     const std::uint32_t image = ctx.gpr[4];
     const auto overlay_id = static_cast<std::int32_t>(rt.memory().load32(image + 4));
     const bool ok = rt.activate_overlay(overlay_id, &ctx);
+#if defined(MHF_HAS_FRONTEND)
+    if (g_damage.enabled) g_damage.overlay_changed(rt);
+#endif
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhp3] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
     }
@@ -380,6 +389,14 @@ int main(int argc, char **argv) {
         else if (a == "--dump-from" && i + 1 < argc) dump_from = std::stod(argv[++i]);
         else if (a == "--seconds" && i + 1 < argc) seconds = std::stod(argv[++i]);
         else if (a == "--window") window = true;
+#if defined(MHF_HAS_FRONTEND)
+        else if (a == "--damage-numbers") g_damage.enabled = true;
+        else if (a == "--damage-only-mine") g_damage.tuning.only_mine = 1;
+        else if (a == "--damage-style" && i + 1 < argc) g_damage.tuning.style = std::clamp(std::stoi(argv[++i]), 0, 1);
+        else if (a == "--damage-size" && i + 1 < argc) g_damage.tuning.size = std::clamp(std::stoi(argv[++i]), 30, 300);
+        else if (a == "--damage-duration" && i + 1 < argc) g_damage.tuning.duration_ms = std::clamp(std::stoi(argv[++i]), 400, 2000);
+        else if (a == "--damage-spread" && i + 1 < argc) g_damage.tuning.spread = std::clamp(std::stoi(argv[++i]), 0, 200);
+#endif
         else if (a == "--fullscreen") fullscreen = true;
         else if (a == "--renderer" && i + 1 < argc) renderer = argv[++i];
         else if (a == "--scale" && i + 1 < argc) render_scale = std::clamp(std::stoi(argv[++i]), 1, 10);
@@ -550,6 +567,15 @@ int main(int argc, char **argv) {
             mhf::psp::parse_texture_filter(texture_filter).value_or(mhf::psp::TextureFilter::Auto);
         if (window && frontend.open(window_title(options.disc_image).c_str(), false, 2, true, render_scale, fullscreen,
                                     filter_mode, target_fps, keyboard, controller)) {
+            if (region::mh_damage_ready.value_or(0)) {
+                mhf::mhp3::damage::register_hooks<g_damage>(runtime);
+                for (auto &option : g_damage.options()) {
+                    option.opengl_only = true;
+                    frontend.add_enhancement("Hunting", std::move(option));
+                }
+            } else {
+                g_damage.enabled = false;
+            }
             frontend.set_controls_file(controls_file);
             frontend.set_friends_files(friends_file, friend_actions_file);
             achievement_notice = mhf::psp::achievement_window_notices(frontend);
@@ -570,6 +596,7 @@ int main(int argc, char **argv) {
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());
                 fe->set_sharpness(g_sharpness_left);
+                g_damage.refresh(*fe, *rt);
                 if (previous) previous();
             };
             frontend.attach(runtime, extra);
@@ -599,7 +626,11 @@ int main(int argc, char **argv) {
         if (extra) runtime.kernel_host_poll(extra);
 #endif
         const auto achievements = mhf::psp::start_achievements(runtime, options.disc_image, achievement_notice);
-        return runtime.run(*programs[0], "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN");
+        const int status = runtime.run(*programs[0], "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN");
+#if defined(MHF_HAS_FRONTEND)
+        g_damage.report();
+#endif
+        return status;
     } catch (const std::exception &e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
