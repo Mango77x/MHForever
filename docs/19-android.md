@@ -92,7 +92,8 @@ cmake --build --preset android-x86_64
 ```
 
 Each region of a game is a program of its own, named as on the desktop: the European one keeps the game's name and the
-others add theirs (`-DMHF_MHFU_PROGRAM_NAME=mhfu-us`, BUILDING.md), each in its own build folder (`-B`).
+others add theirs (`-DMHF_MHFU_PROGRAM_NAME=mhfu-us`, BUILDING.md). `-DMHF_GENERATED_DIR=<folder>` builds them all in
+one build folder.
 
 Then the app, with JDK 17 and the Android SDK (platform 35):
 

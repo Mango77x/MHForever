@@ -1,10 +1,10 @@
 #!/bin/bash
 # The Linux half of `release.py build`, run in WSL: the release commit's sources into $TREE/src, the generated code and
-# the launcher's UI from the Windows checkout, every Linux build folder, then the archive into $OUT.
+# the launcher's UI from the Windows checkout, every program in one build folder, then the archive into $OUT.
 # Usage: build_linux.sh <linux.env written by release.py>
 set -euo pipefail
 source "$1"
-export CCACHE_DIR=$TREE/ccache CCACHE_BASEDIR=$TREE CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=5G # with ccache in release.toml
+LAUNCHER=$BUILD/launcher
 
 echo "== sources"
 rm -rf "$TREE/src.new" && mkdir -p "$TREE/src.new" && tar xf "$SRC_TAR" -C "$TREE/src.new"
@@ -19,23 +19,18 @@ cmp -s "$WT/launcher/ui/dist/index.html" "$TREE/src/launcher/ui/dist/index.html"
   || cp "$WT/launcher/ui/dist/index.html" "$TREE/src/launcher/ui/dist/index.html"
 
 echo "== generated code"
-for pair in "${GENERATED[@]}"; do
-  rsync -r --checksum --delete "$WT/user_data/generated/${pair%%:*}/" "$TREE/${pair##*:}/"
-done
+mkdir -p "$TREE/generated_all"
+rsync -r --checksum --delete "$WT/user_data/generated/" "$TREE/generated_all/"
 
-for pair in "${BUILDS[@]}"; do
-  b=${pair%%:*}
-  targets=${pair#*:} # the folder's games; empty in the launcher's folder: all
-  echo "== $b"
-  # shellcheck disable=SC2086
-  nice -n 19 cmake -S "$TREE/src" -B "$TREE/$b" $CMAKE_OPTIONS > "$TREE/$b.cfg.log" 2>&1 || { tail "$TREE/$b.cfg.log"; exit 1; }
-  # shellcheck disable=SC2086
-  nice -n 19 cmake --build "$TREE/$b" -j8 ${targets:+--target $targets} > "$TREE/$b.build.log" 2>&1 || { grep -E "error|FAILED" "$TREE/$b.build.log" | head; exit 1; }
-  tail -1 "$TREE/$b.build.log"
-  free_mb=$(df -m --output=avail /mnt/c | tail -1 | tr -d ' ')
-  echo "free on C: ${free_mb} MB"
-  [ "$free_mb" -gt "$MIN_FREE_MB" ] || { echo "STOPPED: C: is almost full (the WSL disk grows into it)"; exit 1; }
-done
+echo "== $BUILD"
+# shellcheck disable=SC2086
+nice -n 19 cmake -G Ninja -S "$TREE/src" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DMHF_BUILD_TESTS=OFF "-DMHF_GENERATED_DIR=$TREE/generated_all" $CMAKE_OPTIONS > "$BUILD.cfg.log" 2>&1 || { tail "$BUILD.cfg.log"; exit 1; }
+nice -n 19 cmake --build "$BUILD" > "$BUILD.build.log" 2>&1 || { grep -E "error|FAILED" "$BUILD.build.log" | head; exit 1; }
+tail -1 "$BUILD.build.log"
+free_mb=$(df -m --output=avail /mnt/c | tail -1 | tr -d ' ')
+echo "free on C: ${free_mb} MB"
+[ "$free_mb" -gt "$MIN_FREE_MB" ] || { echo "STOPPED: C: is almost full (the WSL disk grows into it)"; exit 1; }
 
 echo "== archive"
 cd "$TREE/src"

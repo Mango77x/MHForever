@@ -32,6 +32,7 @@ import argparse
 import filecmp
 import hashlib
 import io
+import os
 import pathlib
 import re
 import struct
@@ -223,44 +224,114 @@ def release_file_manifest(files: dict[str, pathlib.Path], platform: str) -> byte
     return ("MHForever release files v1\n" + "\n".join(names) + "\n").encode("utf-8")
 
 
+BLOCK = 1 << 20  # of a file, compressed on its own: the blocks of one file on every core, not one after the other
+
+
+def deflate_blocks(pool: ThreadPoolExecutor, data: bytes, last: bool = True, before: bytes = b"") -> list:
+    """`data` as one deflate stream, a future for each block. A block knows the 32 KB before it, as if they were compressed
+    in one go, so the size is the same; `before` is what came before `data`, and `last` ends the stream."""
+    def one(at: int) -> bytes:
+        history = data[max(0, at - 32768) : at] if at else before[-32768:]
+        packer = zlib.compressobj(9, zlib.DEFLATED, -15, 8, zlib.Z_DEFAULT_STRATEGY, history) if history else \
+            zlib.compressobj(9, zlib.DEFLATED, -15)
+        end = last and at + BLOCK >= len(data)
+        return packer.compress(data[at : at + BLOCK]) + packer.flush(zlib.Z_FINISH if end else zlib.Z_SYNC_FLUSH)
+    return [pool.submit(one, at) for at in range(0, max(len(data), 1), BLOCK)]
+
+
+class ParallelGzip:
+    """A file to write to that leaves a .gz, compressed on every core."""
+
+    def __init__(self, out, pool: ThreadPoolExecutor) -> None:
+        self.out, self.pool = out, pool
+        self.pending, self.before, self.crc, self.size, self.jobs = bytearray(), b"", 0, 0, []
+        out.write(b"\x1f\x8b\x08\x00" + struct.pack("<I", int(time.time())) + b"\x02\xff")
+
+    def write(self, data: bytes) -> int:
+        self.crc, self.size = zlib.crc32(data, self.crc), self.size + len(data)
+        self.pending += data
+        if len(self.pending) >= 16 * BLOCK:
+            self.send(last=False)
+        return len(data)
+
+    def send(self, last: bool) -> None:
+        data, self.pending = bytes(self.pending), bytearray()
+        self.jobs += deflate_blocks(self.pool, data, last, self.before)
+        self.before = data
+        while self.jobs and (last or len(self.jobs) > 32):  # in order, with few of them in memory
+            self.out.write(self.jobs.pop(0).result())
+
+    def close(self) -> None:
+        self.send(last=True)
+        self.out.write(struct.pack("<II", self.crc, self.size & 0xFFFFFFFF))
+
+
+def add_to_zip(z: zipfile.ZipFile, pool: ThreadPoolExecutor, source: pathlib.Path, name: str) -> None:
+    """What z.write(source, name) does, compressing on every core."""
+    data = source.read_bytes()
+    packed = [job.result() for job in deflate_blocks(pool, data)]
+    info = zipfile.ZipInfo.from_file(source, name)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.CRC, info.file_size, info.compress_size = zlib.crc32(data), len(data), sum(map(len, packed))
+    info.header_offset = z.start_dir
+    z.fp.seek(z.start_dir)
+    z.fp.write(info.FileHeader(False))
+    z.fp.writelines(packed)
+    z.start_dir = z.fp.tell()
+    z.filelist.append(info)
+    z.NameToInfo[info.filename] = info
+    z._didModify = True
+
+
 def write_zip(path: pathlib.Path, folder: str, readme: str, files: dict[str, pathlib.Path]) -> None:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(f"{folder}/README.txt", readme.replace("\n", "\r\n"))
         z.writestr(f"{folder}/{in_release(ENET_LICENSE, 'windows')}", enet_license().replace(b"\n", b"\r\n"))
         z.writestr(f"{folder}/{APP_DIR}/{MANIFEST}", release_file_manifest(files, "windows"))
-        for name, source in files.items():
-            z.write(source, f"{folder}/{name}")
+        with ThreadPoolExecutor(os.cpu_count()) as pool:  # zlib works outside the interpreter's lock
+            for name, source in files.items():
+                add_to_zip(z, pool, source, f"{folder}/{name}")
+    with zipfile.ZipFile(path) as z:
+        if (bad := z.testzip()) is not None:
+            raise SystemExit(f"error: {bad} does not read back from {path}")
 
 
 def write_tarball(path: pathlib.Path, folder: str, readme: str, files: dict[str, pathlib.Path],
                   executables: set[str]) -> None:
     # Store the selected files even when the build outputs are links on the packaging machine.
-    with tarfile.open(path, "w:gz", compresslevel=9, dereference=True) as t:
-        readme_bytes = readme.encode("utf-8")
-        info = tarfile.TarInfo(f"{folder}/README.txt")
-        info.size = len(readme_bytes)
-        info.mode = 0o644
-        info.mtime = int(time.time())
-        t.addfile(info, io.BytesIO(readme_bytes))
-        enet = enet_license()
-        info = tarfile.TarInfo(f"{folder}/{in_release(ENET_LICENSE, 'linux')}")
-        info.size = len(enet)
-        info.mode = 0o644
-        info.mtime = int(time.time())
-        t.addfile(info, io.BytesIO(enet))
-        manifest = release_file_manifest(files, "linux")
-        info = tarfile.TarInfo(f"{folder}/{APP_DIR}/{MANIFEST}")
-        info.size = len(manifest)
-        info.mode = 0o644
-        info.mtime = int(time.time())
-        t.addfile(info, io.BytesIO(manifest))
-        for name, source in files.items():
-            info = t.gettarinfo(str(source), arcname=f"{folder}/{name}")
-            info.mode = 0o755 if name in executables else 0o644
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            with source.open("rb") as handle:
-                t.addfile(info, handle)
+    with path.open("wb") as out, ThreadPoolExecutor(os.cpu_count()) as pool:
+        packer = ParallelGzip(out, pool)
+        with tarfile.open(fileobj=packer, mode="w|", dereference=True) as t:
+            fill_tarball(t, folder, readme, files, executables)
+        packer.close()
+
+
+def fill_tarball(t: tarfile.TarFile, folder: str, readme: str, files: dict[str, pathlib.Path], executables: set[str]) -> None:
+    readme_bytes = readme.encode("utf-8")
+    info = tarfile.TarInfo(f"{folder}/README.txt")
+    info.size = len(readme_bytes)
+    info.mode = 0o644
+    info.mtime = int(time.time())
+    t.addfile(info, io.BytesIO(readme_bytes))
+    enet = enet_license()
+    info = tarfile.TarInfo(f"{folder}/{in_release(ENET_LICENSE, 'linux')}")
+    info.size = len(enet)
+    info.mode = 0o644
+    info.mtime = int(time.time())
+    t.addfile(info, io.BytesIO(enet))
+    manifest = release_file_manifest(files, "linux")
+    info = tarfile.TarInfo(f"{folder}/{APP_DIR}/{MANIFEST}")
+    info.size = len(manifest)
+    info.mode = 0o644
+    info.mtime = int(time.time())
+    t.addfile(info, io.BytesIO(manifest))
+    for name, source in files.items():
+        info = t.gettarinfo(str(source), arcname=f"{folder}/{name}")
+        info.mode = 0o755 if name in executables else 0o644
+        info.uid = info.gid = 0
+        info.uname = info.gname = ""
+        with source.open("rb") as handle:
+            t.addfile(info, handle)
 
 
 def archive_sha256(path: pathlib.Path) -> str:

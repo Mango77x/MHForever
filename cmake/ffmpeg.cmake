@@ -356,12 +356,16 @@ function(mhf_ffmpeg_copy_dlls)
     foreach(target IN LISTS reaches)
         get_target_property(kind ${target} TYPE)
         if(kind STREQUAL "EXECUTABLE")
-            add_custom_target(${target}_ffmpeg_dlls
-                COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MHF_FFMPEG_WINDOWS_DLL_FILES} $<TARGET_FILE_DIR:${target}>
-                COMMENT "Copying FFmpeg's DLLs next to ${target}"
-                VERBATIM)
-            add_dependencies(${target} ${target}_ffmpeg_dlls)
+            get_target_property(folder ${target} BINARY_DIR) # one copy for the programs of a folder: two at once can fail
+            string(MD5 folder "${folder}")
+            if(NOT TARGET mhf_ffmpeg_dlls_${folder})
+                add_custom_target(mhf_ffmpeg_dlls_${folder}
+                    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MHF_FFMPEG_WINDOWS_DLL_FILES} $<TARGET_FILE_DIR:${target}>
+                    COMMENT "Copying FFmpeg's DLLs next to ${target}"
+                    VERBATIM)
+            endif()
+            add_dependencies(${target} mhf_ffmpeg_dlls_${folder})
             list(APPEND copied ${target})
         endif()
     endforeach()

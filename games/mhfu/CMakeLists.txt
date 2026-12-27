@@ -98,61 +98,41 @@ if(MHF_BUILD_TESTS)
     add_test(NAME mhfu_region_maps COMMAND test_mhfu_region_maps)
 endif()
 
-# The game itself, built from code recompiled on the developer's machine (never committed, CONTRIBUTING.md).
-# Prepare it with games/mhfu/tools/prepare.py, then configure with -DMHF_MHFU_GENERATED=<that folder>.
-set(MHF_MHFU_GENERATED "" CACHE PATH "Folder with mhf_recomp output for Freedom Unite (developer-only)")
-if(MHF_MHFU_GENERATED)
-    file(GLOB mhfu_generated_sources CONFIGURE_DEPENDS ${MHF_MHFU_GENERATED}/*.cpp)
-    # The generated code is its own library, compiled only against the stable ABI headers, so that host-side changes
-    # (frontend, SDL, options) never force the long rebuild of the game code.
-    if(MSVC)
-        # Debug info (/Zi) and /O2 push the compiler out of heap on the largest generated files; this directory only.
-        string(REGEX REPLACE "/Zi|/O2|/Ob[0-9]" "" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
-        string(REGEX REPLACE "/Zi|/O2|/Ob[0-9]" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
-    endif()
-    add_library(mhfu_generated STATIC ${mhfu_generated_sources})
-    target_include_directories(mhfu_generated PRIVATE ${MHF_MHFU_GENERATED})
-    target_link_libraries(mhfu_generated PRIVATE mhf_psp_runtime)
-    if(MSVC)
-        target_compile_options(mhfu_generated PRIVATE /w /bigobj /O1)
-        # A few huge generated files (several MB) make the optimizer use tens of GB, or run out of heap. Build those
-        # without optimization (still fast enough: the hot code lives in the other parts).
-        foreach(src ${mhfu_generated_sources})
-            file(SIZE ${src} src_size)
-            if(src_size GREATER 5000000)
-                set_source_files_properties(${src} PROPERTIES COMPILE_OPTIONS /Od)
-            endif()
-        endforeach()
-    else()
-        target_compile_options(mhfu_generated PRIVATE -w -O1)
-    endif()
-    mhf_add_game_program(mhfu host/main.cpp host/action_state.cpp ../shared/hunter_state.cpp ../shared/analog_camera.cpp
+# The game itself, built from code recompiled on the developer's machine (never committed, CONTRIBUTING.md): one program
+# per copy (cmake/game_editions.cmake). Prepare the code with games/mhfu/tools/prepare.py.
+mhf_game_editions(mhfu DEFAULT_NAME mhfu
+    KNOWN ULES01213=mhfu ULUS10391=mhfu-us ULJM05500=mhfu-jp ULJM05500-FUC=mhfu-fuc)
+if(MSVC)
+    # Debug info on this much code runs the compiler out of memory; this directory only.
+    string(REPLACE "/Zi" "" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+endif()
+foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition_programs)
+    mhf_add_psp_code(${program}_generated ${folder})
+    mhf_add_game_program(${program} host/main.cpp host/action_state.cpp ../shared/hunter_state.cpp ../shared/analog_camera.cpp
         ../shared/enhancements.cpp ../shared/fast_start.cpp ../shared/hold_to_gather.cpp host/horn_songs.cpp host/gathering.cpp ../shared/gathering_logic.cpp host/gathering_art.cpp
         host/gathering_game_art.cpp ../shared/sharpness_gauge.cpp ../shared/sharpness_logic.cpp host/loadouts.cpp host/loadout_logic.cpp
         host/weapon_tree.cpp host/weapon_tree_logic.cpp host/game_ui.cpp host/quest_return.cpp host/key_quests.cpp)
-    # One program per region; the launcher picks it by the disc (launcher.cpp, game_program_name).
-    set(MHF_MHFU_PROGRAM_NAME "mhfu" CACHE STRING "File name of the Freedom Unite program: mhfu (EU), mhfu-us (NA), mhfu-jp (JP) or mhfu-fuc (FUComplete)")
-    set_target_properties(mhfu PROPERTIES OUTPUT_NAME ${MHF_MHFU_PROGRAM_NAME})
+    set_target_properties(${program} PROPERTIES OUTPUT_NAME ${name})
     # The FUComplete program leaves out what FUComplete's own options replace (host/main.cpp, kFucomplete).
-    target_compile_definitions(mhfu PRIVATE MHF_MHFU_FUC=$<STREQUAL:${MHF_MHFU_PROGRAM_NAME},mhfu-fuc>)
-    target_include_directories(mhfu PRIVATE ${MHF_MHFU_GENERATED})
-    target_link_libraries(mhfu PRIVATE mhfu_generated mhf_psp_runtime mhf_psp_tools mhf_core mhf_mhfu_data
+    target_compile_definitions(${program} PRIVATE MHF_MHFU_FUC=$<STREQUAL:${name},mhfu-fuc>)
+    target_include_directories(${program} PRIVATE ${folder})
+    target_link_libraries(${program} PRIVATE ${program}_generated mhf_psp_runtime mhf_psp_tools mhf_core mhf_mhfu_data
         mhf_texture_pack mhf_texture_images mhf_psp_achievements)
-    mhf_psp_copy_fonts(mhfu)
+    mhf_psp_copy_fonts(${program})
     if(WIN32)
-        target_sources(mhfu PRIVATE ${MHF_WINDOWS_ICON_RC})
+        target_sources(${program} PRIVATE ${MHF_WINDOWS_ICON_RC})
     endif()
     if(TARGET mhf_psp_frontend)
-        target_link_libraries(mhfu PRIVATE mhf_psp_frontend)
+        target_link_libraries(${program} PRIVATE mhf_psp_frontend)
     endif()
-    mhf_target_warnings(mhfu)
+    mhf_target_warnings(${program})
 
-    if(MHF_BUILD_TESTS)
+    if(MHF_BUILD_TESTS AND NOT TARGET test_mhfu_horn_songs)
         # The song matching of host/horn_songs.cpp, which reads this release's region data (hence the generated folder).
         add_executable(test_mhfu_horn_songs tests/test_horn_songs.cpp host/horn_songs.cpp)
-        target_include_directories(test_mhfu_horn_songs PRIVATE host ${MHF_MHFU_GENERATED} ${PROJECT_SOURCE_DIR}/tests/support)
+        target_include_directories(test_mhfu_horn_songs PRIVATE host ${folder} ${PROJECT_SOURCE_DIR}/tests/support)
         target_link_libraries(test_mhfu_horn_songs PRIVATE mhf_psp_runtime mhf_core)
         mhf_target_warnings(test_mhfu_horn_songs)
         add_test(NAME mhfu_horn_songs COMMAND test_mhfu_horn_songs)
     endif()
-endif()
+endforeach()

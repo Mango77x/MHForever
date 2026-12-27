@@ -3,52 +3,31 @@
 add_library(mhf_game_mhp3 INTERFACE)
 target_link_libraries(mhf_game_mhp3 INTERFACE mhf_psp)
 
-# The game itself, built from code recompiled on the developer's machine (never committed, CONTRIBUTING.md).
-# Prepare it with games/mhp3/tools/prepare.py, then configure with -DMHF_MHP3_GENERATED=<that folder>.
-set(MHF_MHP3_GENERATED "" CACHE PATH "Folder with mhf_recomp output for Portable 3rd (developer-only)")
-if(MHF_MHP3_GENERATED)
-    file(GLOB mhp3_generated_sources CONFIGURE_DEPENDS ${MHF_MHP3_GENERATED}/*.cpp)
-    # The generated code is its own library, compiled only against the stable ABI headers, so that host-side changes
-    # never force the long rebuild of the game code.
-    if(MSVC)
-        # Debug info (/Zi) and /O2 push the compiler out of heap on the largest generated files; this directory only.
-        string(REGEX REPLACE "/Zi|/O2|/Ob[0-9]" "" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
-        string(REGEX REPLACE "/Zi|/O2|/Ob[0-9]" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
-    endif()
-    add_library(mhp3_generated STATIC ${mhp3_generated_sources})
-    target_include_directories(mhp3_generated PRIVATE ${MHF_MHP3_GENERATED})
-    target_link_libraries(mhp3_generated PRIVATE mhf_psp_runtime)
-    if(MSVC)
-        target_compile_options(mhp3_generated PRIVATE /w /bigobj /O1)
-        # Generated files MSVC stops with an internal error (C1001) on when it optimizes them (bytes decoded as code in an
-        # overlay), as in Freedom 2: they are compiled unoptimized. None so far.
-        set(MHF_MHP3_UNOPTIMIZED "" CACHE STRING "Generated files MSVC compiles without optimizing")
-        foreach(src ${mhp3_generated_sources})
-            file(SIZE ${src} src_size)
-            get_filename_component(src_name ${src} NAME)
-            if(src_size GREATER 5000000 OR src_name IN_LIST MHF_MHP3_UNOPTIMIZED)
-                set_source_files_properties(${src} PROPERTIES COMPILE_OPTIONS /Od)
-            endif()
-        endforeach()
-    else()
-        target_compile_options(mhp3_generated PRIVATE -w -O1)
-    endif()
-    mhf_add_game_program(mhp3 host/main.cpp host/action_state.cpp host/enhancements.cpp ../shared/analog_camera.cpp
+# The game itself, built from code recompiled on the developer's machine (never committed, CONTRIBUTING.md): one program
+# per copy (cmake/game_editions.cmake). Prepare the code with games/mhp3/tools/prepare.py.
+mhf_game_editions(mhp3 DEFAULT_NAME mhp3-jp
+    KNOWN mhp3/ULJM05800=mhp3-jp mhp3/NPJB40001=mhp3-hd)
+if(MSVC)
+    # Debug info on this much code runs the compiler out of memory; this directory only.
+    string(REPLACE "/Zi" "" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+endif()
+foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition_programs)
+    mhf_add_psp_code(${program}_generated ${folder})
+    mhf_add_game_program(${program} host/main.cpp host/action_state.cpp host/enhancements.cpp ../shared/analog_camera.cpp
         ../shared/enhancements.cpp ../shared/fast_start.cpp ../shared/gathering_logic.cpp ../shared/hold_to_gather.cpp
         ../shared/sharpness_logic.cpp)
-    set(MHF_MHP3_PROGRAM_NAME "mhp3-jp" CACHE STRING "File name of the Portable 3rd program (one per region)")
-    set_target_properties(mhp3 PROPERTIES OUTPUT_NAME ${MHF_MHP3_PROGRAM_NAME})
-    target_include_directories(mhp3 PRIVATE ${MHF_MHP3_GENERATED})
-    target_link_libraries(mhp3 PRIVATE mhp3_generated mhf_psp_runtime mhf_psp_tools mhf_core mhf_psp_achievements)
-    mhf_psp_copy_fonts(mhp3)
+    set_target_properties(${program} PROPERTIES OUTPUT_NAME ${name})
+    target_include_directories(${program} PRIVATE ${folder})
+    target_link_libraries(${program} PRIVATE ${program}_generated mhf_psp_runtime mhf_psp_tools mhf_core mhf_psp_achievements)
+    mhf_psp_copy_fonts(${program})
     if(WIN32)
-        target_sources(mhp3 PRIVATE ${MHF_WINDOWS_ICON_RC})
+        target_sources(${program} PRIVATE ${MHF_WINDOWS_ICON_RC})
     endif()
     if(TARGET mhf_psp_frontend)
-        target_link_libraries(mhp3 PRIVATE mhf_psp_frontend)
+        target_link_libraries(${program} PRIVATE mhf_psp_frontend)
     endif()
-    mhf_target_warnings(mhp3)
-endif()
+    mhf_target_warnings(${program})
+endforeach()
 
 if(MHF_BUILD_TESTS AND NOT CMAKE_CROSSCOMPILING)
     add_executable(mhp3_test_region_data tests/region_data.cpp)

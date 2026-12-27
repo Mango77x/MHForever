@@ -63,7 +63,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       - name: Configure (Linux)
         if: runner.os == 'Linux'
-        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DMHF_PRECOMPILED_HEADERS=OFF
       - name: Configure (Windows)
         if: runner.os == 'Windows'
         run: cmake --preset ${{ matrix.preset }}
@@ -150,7 +150,7 @@ jobs:
           key: build-${{ matrix.preset }}
           max-size: 1G
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DMHF_PRECOMPILED_HEADERS=OFF
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Check the game library's shape
@@ -289,7 +289,7 @@ jobs:
           key: sanitizers
           max-size: 2G
       - name: Configure
-        run: cmake --preset linux-clang-asan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake --preset linux-clang-asan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DMHF_PRECOMPILED_HEADERS=OFF
       - name: Build
         run: cmake --build --preset linux-clang-asan
       - name: Test
