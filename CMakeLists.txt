@@ -88,6 +88,11 @@ add_subdirectory(platforms/3ds)
 add_subdirectory(platforms/ps2)
 foreach(game IN LISTS MHF_GAMES)
     add_subdirectory(games/${game})
+    # A compiler cache (CMAKE_CXX_COMPILER_LAUNCHER) is for our code, which every game's build folder compiles again. The
+    # recompiled code is each folder's own and hardly changes: it would only fill the cache.
+    if(TARGET ${game}_generated)
+        set_target_properties(${game}_generated PROPERTIES CXX_COMPILER_LAUNCHER "")
+    endif()
 endforeach()
 if(MHF_BUILD_LAUNCHER)
     add_subdirectory(launcher)

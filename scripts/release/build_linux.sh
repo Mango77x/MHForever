@@ -4,6 +4,7 @@
 # Usage: build_linux.sh <linux.env written by release.py>
 set -euo pipefail
 source "$1"
+export CCACHE_DIR=$TREE/ccache CCACHE_BASEDIR=$TREE CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=5G # with ccache in release.toml
 
 echo "== sources"
 rm -rf "$TREE/src.new" && mkdir -p "$TREE/src.new" && tar xf "$SRC_TAR" -C "$TREE/src.new"

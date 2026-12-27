@@ -344,6 +344,21 @@ def build_targets(programs: dict, folder: str, launcher: str) -> list[str]:
     return found
 
 
+def cache_options(ccache: str) -> list[str]:
+    """Configure options that send our code (CMakeLists.txt leaves the recompiled code out) through ccache."""
+    return [f"-DCMAKE_{lang}_COMPILER_LAUNCHER={ccache}" for lang in ("C", "CXX")] if ccache else []
+
+
+def windows_cache(env: dict, folder: str) -> None:
+    """Point ccache at its folder and tell it how this cl.exe names an included file: Ninja found that out for the folder."""
+    home = ROOT / "user_data/release/ccache"
+    home.mkdir(parents=True, exist_ok=True)
+    env |= {"CCACHE_DIR": str(home), "CCACHE_BASEDIR": ROOT.as_posix(), "CCACHE_NOHASHDIR": "1", "CCACHE_MAXSIZE": "5G"}
+    rules = (ROOT / folder / "CMakeFiles/rules.ninja").read_bytes() # in the console's code page: copied as it is
+    if prefix := re.search(rb"^msvc_deps_prefix = (.*?)\r?$", rules, re.M):
+        (home / "ccache.conf").write_bytes(b"msvc_dep_prefix = " + prefix[1] + b"\n")
+
+
 def windows_package_args(cfg: dict, version: str, out: Path) -> list[str]:
     w = cfg["windows"]
     launcher = ROOT / w["launcher"]
@@ -364,9 +379,12 @@ def build_windows(cfg: dict, version: str, out: Path) -> None:
     env = msvc_env(cfg)
     logs = out / "logs"
     folders = build_folders(cfg["windows"]["programs"])
+    ccache = cfg["windows"].get("ccache", "")
     for folder in folders + [cfg["windows"]["tests"]]:
         say(f"== Windows {folder}")
-        run(["cmake", "-S", ".", "-B", folder], env=env, log=logs / f"win_{Path(folder).name}.cfg.log")
+        run(["cmake", "-S", ".", "-B", folder, *cache_options(ccache)], env=env, log=logs / f"win_{Path(folder).name}.cfg.log")
+        if ccache:
+            windows_cache(env, folder)
         targets = [] if folder == cfg["windows"]["tests"] else \
             build_targets(cfg["windows"]["programs"], folder, cfg["windows"]["launcher"])
         run(["cmake", "--build", folder, *(["--target", *targets] if targets else [])], env=env,
@@ -405,7 +423,7 @@ def write_linux_env(cfg: dict, version: str, out: Path, extra: dict) -> Path:
         "WT": wsl_path(ROOT),
         "OUT": wsl_path(out),
         "LAUNCHER": f"{tree}/{l['launcher']}",
-        "CMAKE_OPTIONS": l.get("cmake_options", ""),
+        "CMAKE_OPTIONS": " ".join([l.get("cmake_options", ""), *cache_options(l.get("ccache", ""))]).strip(),
         "MIN_FREE_MB": str(int(float(cfg.get("smoke", {}).get("min_free_gb", 2)) * 1000)),
         **extra,
     }
@@ -444,7 +462,7 @@ def cmd_build(args) -> None:
         build_windows(cfg, version, out)
     if everything or args.linux_only:
         say("== Linux (WSL)")
-        src = out / "src.tar"
+        src = out / "src-linux.tar" # Android has its own: both can be built at the same time
         run(["git", "archive", "--format=tar", "-o", str(src), "HEAD"])
         env_file = write_linux_env(cfg, version, out, {"SRC_TAR": wsl_path(src)})
         wsl("build_linux.sh", env_file, out / "logs" / "linux_build.log")
@@ -493,10 +511,11 @@ def build_android(cfg: dict, version: str, out: Path) -> None:
     a = cfg["android"]
     say("== Android (WSL)")
     keystore, env = android_key(cfg)
-    src = out / "src.tar"
+    src = out / "src-android.tar"
     run(["git", "archive", "--format=tar", "-o", str(src), "HEAD"])
     tree = a["tree"].rstrip("/")
     values = {"TREE": tree, "WT": wsl_path(ROOT), "OUT": wsl_path(out), "SRC_TAR": wsl_path(src), "NDK": a["ndk"], "ABI": "arm64",
+              "CMAKE_OPTIONS": " ".join(cache_options(a.get("ccache", ""))),
               "CODE_3DS": a.get("code_3ds", ""), "PATCH_TOOL": a.get("patch_tool", ""),
               "MIN_FREE_MB": str(int(float(cfg.get("smoke", {}).get("min_free_gb", 2)) * 1000))}
     lines = ["# Written by scripts/release/release.py for this release; sourced by scripts/release/build_android.sh."]

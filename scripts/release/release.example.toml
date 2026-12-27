@@ -7,6 +7,9 @@
 vcvars = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
 cmake_bin = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin'
 ninja_bin = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
+# Optional, here and in [linux] and [android]: ccache (https://ccache.dev), so that our code, the same in every game's
+# build folder, is compiled once. Leave it out to do without.
+# ccache = 'C:/tools/ccache/ccache.exe'
 # The build folder whose test suite runs before packaging (configured with MHF_BUILD_TESTS=ON).
 tests = 'build/tests'
 # The launcher's folder (MHForever.exe, MHForever-cli.exe, the fonts and FFmpeg's DLLs).
@@ -43,6 +46,7 @@ code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike
 tree = '/home/YOU/mhf'
 launcher = 'build_eu/launcher'
 code_3ds = ['/home/YOU/3ds-code/0004000000126100/0004000000126100.so', '/home/YOU/3ds-code/0004000000126300/0004000000126300.so']
+# ccache = '/usr/bin/ccache'
 # Extra configure options for every Linux build folder (npm-noop: the UI comes from the Windows build).
 cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 
@@ -87,6 +91,7 @@ cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 
 # The Android app (docs/19-android.md). Leave this section out and the release has no APK.
 [android]
+# ccache = '/usr/bin/ccache'
 # The WSL folder for the sources and the build folders, and the NDK there.
 tree = '/home/YOU/mhf-android-release'
 ndk = '/home/YOU/android/android-ndk-r27d'

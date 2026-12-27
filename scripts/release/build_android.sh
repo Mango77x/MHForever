@@ -5,6 +5,7 @@
 # Usage: build_android.sh <android.env written by release.py>
 set -euo pipefail
 source "$1"
+export CCACHE_DIR=$TREE/ccache CCACHE_BASEDIR=$TREE CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=5G # with ccache in release.toml
 export ANDROID_NDK_HOME=$NDK
 
 echo "== sources"
@@ -26,7 +27,8 @@ for pair in "${GAMES[@]}"; do
   echo "== $name"
   mkdir -p "$TREE/generated/$name" "$build"
   rsync -r --checksum --delete "$WT/user_data/generated/$name/" "$TREE/generated/$name/"
-  (cd "$TREE/src" && nice -n 19 cmake --preset "android-$ABI" -B "$build" -DMHF_BUILD_TESTS=OFF -DMHF_BUILD_LAUNCHER=$launcher \
+  # shellcheck disable=SC2086
+  (cd "$TREE/src" && nice -n 19 cmake --preset "android-$ABI" -B "$build" -DMHF_BUILD_TESTS=OFF -DMHF_BUILD_LAUNCHER=$launcher $CMAKE_OPTIONS \
     "-DMHF_${game^^}_GENERATED=$TREE/generated/$name" "-DMHF_${game^^}_PROGRAM_NAME=$program") > "$build.cfg.log" 2>&1 || { tail "$build.cfg.log"; exit 1; }
   target=$game
   [ "$launcher" = OFF ] || target=all
