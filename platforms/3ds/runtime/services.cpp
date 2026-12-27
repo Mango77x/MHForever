@@ -75,6 +75,9 @@ void Process::handle_request(const Object& session) {
     if (name == "ir:USER" && handle_ir(id)) {
         return;
     }
+    if (name == "nwm::UDS" && handle_uds(id)) {
+        return;
+    }
     if (name == "y2r:u" && handle_y2r(id)) {
         return;
     }

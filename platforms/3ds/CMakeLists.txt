@@ -33,6 +33,7 @@ add_library(mhf_3ds_runtime STATIC
     runtime/interpreter_run.cpp
     runtime/y2r.cpp
     runtime/ir.cpp
+    runtime/uds.cpp
     runtime/sampler.cpp
     gpu/pica.cpp
     gpu/pica_shader.cpp

@@ -308,6 +308,19 @@ private:
     void ir_report();
     Ir ir_;
 
+    // nwm::UDS, local wireless with nobody in range (uds.cpp).
+    struct Uds {
+        std::uint32_t event{};                           // says the connection's status changed
+        std::map<std::uint32_t, std::uint32_t> received; // an event for each bind id
+        std::array<std::uint32_t, 10> node{};            // this console's, as the title gave it
+        std::uint32_t most{1};                           // nodes its network takes
+        bool host{};
+        bool joined{}; // the title was not told yet that this console is in the network
+    };
+    bool handle_uds(std::uint16_t id);
+    void uds_changed();
+    Uds uds_;
+
     // y2r:u (y2r.cpp): the video colour converter.
     struct Y2r {
         struct Buffer {
