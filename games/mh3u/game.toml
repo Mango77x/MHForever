@@ -1,0 +1,7 @@
+# Game module metadata. See docs/02-architecture.md §6.
+# Not in MHF_GAMES: the launcher lists it (launcher/CMakeLists.txt) and starts the 3DS runtime for it.
+id = "mh3u"
+platform = "3ds"
+display_name = "3 Ultimate (3DS)"   # descriptive only, never used as the product name
+short_title = "3 Ultimate"          # shown in the launcher library (descriptive compatibility statement)
+regions = ["CTR-P-AMHP", "CTR-P-AMHE"] # Europe and North America

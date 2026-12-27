@@ -22,6 +22,7 @@ add_library(mhf_3ds_runtime STATIC
     runtime/process.cpp
     runtime/kernel.cpp
     runtime/services.cpp
+    runtime/keyboard.cpp
     runtime/scheduler.cpp
     runtime/fs.cpp
     runtime/system.cpp
@@ -55,7 +56,7 @@ mhf_target_warnings(mhf_3ds_run)
 # Developer tool: the same in a window, with both screens and a controller, the keyboard and the mouse.
 if(MHF_WITH_SDL)
     mhf_add_game_program(mhf_3ds_play runtime/play_main.cpp runtime/play_menu.cpp gpu/pica_gl.cpp gpu/shader_builder.cpp gpu/texture_pack.cpp)
-    target_include_directories(mhf_3ds_play PRIVATE gpu ${PROJECT_SOURCE_DIR}/games/mh4u)
+    target_include_directories(mhf_3ds_play PRIVATE gpu ${PROJECT_SOURCE_DIR}/games ${PROJECT_SOURCE_DIR}/games/mh4u)
     target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_game_menu mhf_xxhash mhf_cityhash mhf_stb_image)
     mhf_target_warnings(mhf_3ds_play)
     if(ANDROID)

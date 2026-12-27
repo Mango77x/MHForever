@@ -34,7 +34,7 @@ public:
     // Widens the view to `aspect` (width over height); nothing when it is the 3DS's own.
     static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, ctr::Pica& pica, float aspect, const Addresses& at) {
         memory_ = &memory;
-        camera_system_ = at.camera;
+        at_ = at;
         pica.set_vertex_patch(&narrower_layouts);
         factor_ = kNative / aspect;
         // One a mod changed has no recompiled code to run first, and stays as the mod left it.
@@ -82,11 +82,11 @@ private:
     // The touch screen has a camera of its own (viewport 7), which keeps its shape.
     static bool on_bottom_screen(std::uint32_t camera) {
         try {
-            const std::uint32_t system = memory_->read32(camera_system_); // sCamera: 8 viewports of 0x1a8 bytes at +0x18
+            const std::uint32_t system = memory_->read32(at_.camera); // sCamera
             if (system == 0) return false;
             for (std::uint32_t i = 0; i < 8; ++i) {
-                const std::uint32_t viewport = system + 0x18 + i * 0x1a8;
-                if (memory_->read32(viewport + 0x04) == camera && memory_->read8(viewport + 0x16) == 1) return true;
+                const std::uint32_t viewport = system + at_.viewports + i * at_.viewport_size;
+                if (memory_->read32(viewport + 0x04) == camera && memory_->read8(viewport + at_.viewport_display) == 1) return true;
             }
         } catch (const ctr::GuestFault&) {
         }
@@ -94,7 +94,7 @@ private:
     }
 
     static inline ctr::GuestMemory* memory_{};
-    static inline std::uint32_t camera_system_{};
+    static inline Addresses at_{};
     static inline float factor_{1.0f};
     static inline std::array<ctr::recomp::Code, 3> originals_{};
 };

@@ -104,6 +104,8 @@ public:
     // (odd for Thumb).
     [[nodiscard]] const std::set<std::uint32_t>& interpreted_entries() const noexcept { return interpreted_entries_; }
 
+    // What each thread waits for, in words.
+    [[nodiscard]] std::string describe_waits() const;
     // Each svc and service request the guest makes, with its arguments and results, for traces.
     std::function<void(const std::string&)> on_trace;
     // Each vertical blank, after the screens took their new pictures: the frame's number.
@@ -127,6 +129,18 @@ public:
     [[nodiscard]] std::uint32_t virtual_address(std::uint32_t physical) const { return to_virtual(physical); }
     // Where a screen's framebuffer is, as the GPU sees it.
     [[nodiscard]] std::uint32_t screen_address(int screen) const { return to_physical(framebuffers_[static_cast<std::size_t>(screen)].address); }
+
+    // The console's software keyboard, while the title waits for the player to write something; the answer, or none when
+    // the player gives up. The title goes on by itself after answer_keyboard().
+    struct Keyboard {
+        std::string text;   // what is written already
+        std::string hint;   // what the title asks for
+        std::string error;  // why the title refused the last answer
+        std::uint32_t max_length{}; // in UTF-16 units
+        bool can_cancel{};
+    };
+    [[nodiscard]] const std::optional<Keyboard>& keyboard() const noexcept { return keyboard_; }
+    void answer_keyboard(const std::optional<std::string>& text);
 
 private:
     struct Thread;
@@ -183,7 +197,6 @@ private:
     void ready(Thread& t, std::uint32_t result, std::uint32_t index);
     void sleep_current(std::uint64_t wake_tick);
     [[nodiscard]] std::uint64_t next_event() const;
-    [[nodiscard]] std::string describe_waits() const;
     [[nodiscard]] static std::uint64_t nanos_to_ticks(std::int64_t nanos);
 
     std::uint32_t new_handle(Object::Type type, std::string name, std::uint32_t value = 0);
@@ -351,7 +364,17 @@ private:
     struct AptParameter {
         std::uint32_t sender{};
         std::uint32_t signal{};
+        std::vector<std::uint8_t> data{};
+        std::uint32_t block_size{}; // of the memory it shares, if any
     };
+    void apt_send(AptParameter parameter); // to the title, which waits for it on its parameter event
+    void open_keyboard();
+    void keyboard_checked(const std::vector<std::uint8_t>& config); // the title looked at the answer
+    void finish_keyboard(std::int32_t result);
+    std::vector<std::uint8_t> keyboard_config_; // as the title filled it (keyboard.cpp)
+    std::uint32_t keyboard_text_{};             // the block the title shares for the text
+    std::string keyboard_answer_;
+    std::optional<Keyboard> keyboard_;
     std::optional<AptParameter> apt_parameter_;
     std::uint64_t program_id_{};
     RomFsLayer* layer_{};

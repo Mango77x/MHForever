@@ -205,6 +205,22 @@ void Process::interpret(std::uint64_t end) {
 
 void Process::stop(Stop::Kind kind, std::string message) {
     if (!stop_) {
+        if (kind == Stop::Kind::Fault) { // where from: the registers, and what looks like return addresses on the stack
+            std::string line = "registers of thread " + current_->name + ":";
+            for (const std::uint32_t r : current_->ctx.r) line += " " + hex(r);
+            trace(line);
+            line = "stack:";
+            const std::uint32_t top = current_->ctx.r[13];
+            for (std::uint32_t at = top; at < top + 0x400; at += 4) {
+                try {
+                    const std::uint32_t word = memory_.read32(at);
+                    if (word > 0x100000 && word < 0xB00000 && (word & 3) == 0) line += " " + hex(word);
+                } catch (const GuestFault&) {
+                    break;
+                }
+            }
+            trace(line);
+        }
         stop_ = Stop{kind, std::move(message)};
     }
 }

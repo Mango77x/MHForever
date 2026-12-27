@@ -145,6 +145,8 @@ namespace {
 
 constexpr std::uint32_t kAptApplication = 0x300; // the running title's applet id
 constexpr std::uint32_t kAptSignalWakeup = 1;     // the parameter that starts an application
+constexpr std::uint32_t kAptSignalRequest = 2, kAptSignalResponse = 3, kAptSignalMessage = 5;
+constexpr std::uint32_t kAptKeyboard = 0x401;     // the software keyboard, the one library applet there is (keyboard.cpp)
 constexpr std::uint32_t kAptNoParameter = 0xC8A0CFFC;
 
 // The translate descriptor that copies `count` handles to the caller, and the one for a static buffer.
@@ -154,7 +156,7 @@ constexpr std::uint32_t static_buffer(std::uint32_t size, std::uint32_t id) { re
 } // namespace
 
 // APT, the applet manager: the lock every applet shares, the events that bring notifications and parameters, and the
-// Wakeup parameter that starts the application. There are no other applets.
+// Wakeup parameter that starts the application. The one other applet is the software keyboard (keyboard.cpp).
 bool Process::handle_apt(std::uint16_t id) {
     const std::uint32_t buffer = current_->ctx.tls + layout::kIpcBuffer;
     switch (id) {
@@ -209,7 +211,7 @@ bool Process::handle_apt(std::uint16_t id) {
             reply_error(id, kAptNoParameter);
             return true;
         }
-        const AptParameter p = *apt_parameter_;
+        AptParameter p = *apt_parameter_;
         if (id == 0x000D) {
             apt_parameter_.reset();
         }
@@ -218,14 +220,54 @@ bool Process::handle_apt(std::uint16_t id) {
         memory_.write32(buffer + 4, 0);
         memory_.write32(buffer + 8, p.sender);
         memory_.write32(buffer + 12, p.signal);
-        memory_.write32(buffer + 16, 0); // no data
+        p.data.resize(std::min<std::size_t>(p.data.size(), command(2)));
+        if (!p.data.empty()) memory_.write(receive, p.data.data(), p.data.size());
+        memory_.write32(buffer + 16, static_cast<std::uint32_t>(p.data.size()));
         memory_.write32(buffer + 20, move_handles(1));
-        memory_.write32(buffer + 24, 0); // no object
-        memory_.write32(buffer + 28, static_buffer(0, 0));
+        // A handle of its own each time: the title closes the one it glanced at.
+        memory_.write32(buffer + 24, p.block_size != 0 ? service_block("shared capture", p.block_size) : 0);
+        memory_.write32(buffer + 28, static_buffer(static_cast<std::uint32_t>(p.data.size()), 0));
         memory_.write32(buffer + 32, receive);
         trace(format("APT:%sParameter -> signal %u", id == 0x000D ? "Receive" : "Glance", p.signal));
         return true;
     }
+    case 0x000C: { // SendParameter(sender, receiver, signal, size, object, data) -> sent
+        const std::uint32_t receiver = command(2), signal = command(3), size = command(4), data = command(8); // the reply takes their place
+        trace(format("APT:SendParameter(to 0x%X, signal %u, 0x%X bytes)", receiver, signal, size));
+        reply(id, {1});
+        if (receiver != kAptKeyboard) return true;
+        if (signal == kAptSignalRequest) { // the block where the title puts its last pictures: room for them all
+            const std::uint32_t wanted = size >= 4 ? memory_.read32(data) : 0;
+            apt_send({kAptKeyboard, kAptSignalResponse, {}, std::max(wanted, 0x100000u)});
+        } else if (signal == kAptSignalMessage) {
+            std::vector<std::uint8_t> config(std::min<std::uint32_t>(size, 0x400));
+            memory_.read(data, config.data(), config.size());
+            keyboard_checked(config);
+        }
+        return true;
+    }
+    case 0x001E: { // StartLibraryApplet(app id, size, object, data)
+        trace(format("APT:StartLibraryApplet(0x%X, 0x%X bytes)", command(1), command(2)));
+        if (command(1) != kAptKeyboard) return false;
+        keyboard_config_.assign(0x400, 0);
+        memory_.read(command(6), keyboard_config_.data(), std::min<std::uint32_t>(command(2), 0x400));
+        const Object* shared = object(command(4));
+        keyboard_text_ = shared != nullptr ? shared->address : 0;
+        reply(id, {});
+        open_keyboard();
+        return true;
+    }
+    case 0x0016: // PreloadLibraryApplet(app id)
+    case 0x0018: // PrepareToStartLibraryApplet(app id)
+    case 0x003B: // CancelLibraryApplet(to exit)
+    case 0x003C: // SendDspSleep(sender, object)
+    case 0x003D: // SendDspWakeUp(sender, object)
+    case 0x003E: // ReplySleepQuery(app id, answer)
+    case 0x003F: // ReceiveSleepQuery's end
+    case 0x0040: // SendCaptureBufferInfo(size, data): the picture a library applet would show behind it
+        trace(format("APT:command 0x%04X(0x%X, 0x%X)", id, command(1), command(2)));
+        reply(id, {});
+        return true;
     case 0x000F: // CancelParameter -> cancelled
         apt_parameter_.reset();
         reply(id, {1});

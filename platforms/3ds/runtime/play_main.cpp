@@ -53,6 +53,7 @@
 #include "romfs_layer.hpp"
 #include "title_mods.hpp"
 #include "quest_hud.hpp"
+#include "mh3u/addresses.hpp"
 #include "widescreen.hpp"
 #include "filters.hpp"
 #include "frame_rate.hpp"
@@ -115,6 +116,16 @@ void blit(std::vector<std::uint32_t>& frame, const std::vector<std::uint8_t>& rg
             out[x] = 0xFF000000u | static_cast<std::uint32_t>(p[2]) << 16 | static_cast<std::uint32_t>(p[1]) << 8 | p[0];
         }
     }
+}
+
+// How many UTF-16 units, the console's characters, a UTF-8 text takes.
+std::size_t utf16_length(const std::string& text) {
+    std::size_t units = 0;
+    for (const char c : text) {
+        const auto byte = static_cast<unsigned char>(c);
+        if ((byte & 0xC0) != 0x80) units += byte >= 0xF0 ? 2 : 1;
+    }
+    return units;
 }
 
 // One line of an input script: from frame `from` to before `to`, these buttons, circle pad, C-stick and touch.
@@ -385,20 +396,24 @@ int main(int argc, char** argv) {
 
         mhf::host::HostOptions options;
         const char* known_name = mhf::mh4u::name_for(image.program_id());
+        if (known_name == nullptr) known_name = mhf::mh3u::name_for(image.program_id());
         const std::string game_name = known_name != nullptr ? known_name : "3DS";
         const std::string window_title = "MHForever - " + game_name;
         options.title = window_title.c_str();
-        const mhf::mh4u::Addresses* mh4u_at = mhf::mh4u::addresses_for(
-            image.program_id(), (update ? *update : image).exheader().text.size); // the releases games/mh4u knows
+        const std::uint32_t text_size = (update ? *update : image).exheader().text.size;
+        const mhf::mh4u::Addresses* mh4u_at = mhf::mh4u::addresses_for(image.program_id(), text_size); // the releases games/mh4u knows
         const bool is_mh4u = mh4u_at != nullptr;
-        if (!is_mh4u) top_aspect = mhf::ctr::kTopAspect;
-        if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), process.pica(), top_aspect, *mh4u_at);
+        // The engine both games share, whose cameras, filters and frame rate take the same code.
+        const mhf::mh4u::Addresses* engine_at = is_mh4u ? mh4u_at : mhf::mh3u::addresses_for(image.program_id(), text_size);
+        const bool engine_known = engine_at != nullptr;
+        if (!engine_known) top_aspect = mhf::ctr::kTopAspect;
+        if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), process.pica(), top_aspect, *engine_at);
         mhf::mh4u::FrameRate frame_rate;
-        if (is_mh4u && fps > 60) {
+        if (engine_known && fps > 60) {
             process.set_refresh_rate(fps);
             frame_rate.cap = static_cast<float>(fps);
         }
-        if (is_mh4u && !filters_off.empty()) mhf::mh4u::ScreenFilters::without(filters_off).install(code, *mh4u_at);
+        if (engine_known && !filters_off.empty()) mhf::mh4u::ScreenFilters::without(filters_off).install(code, *engine_at);
         mhf::ctr::layout_size(layout, options.width, options.height, top_aspect);
         options.scale = scale;
         options.hidden = hidden;
@@ -542,12 +557,13 @@ int main(int argc, char** argv) {
         render_settings.dither = keep_dither;
         render_settings.stereo = keep_stereo;
         if (const char* c = std::getenv("MHF_RENDER_CLEAR")) render_settings.also_clear = static_cast<std::uint32_t>(std::strtoul(c, nullptr, 16));
+        const bool trace_waits = std::getenv("MHF_TRACE") != nullptr;
         mhf::mh4u::QuestHud::State quest{};
         process.on_frame = [&](std::uint64_t number) {
             frame_number = number;
-            if (is_mh4u) {
-                render_settings.apply(process.memory(), *mh4u_at);
-                if (fps > 60) frame_rate.apply(process.memory(), *mh4u_at);
+            if (engine_known) {
+                render_settings.apply(process.memory(), *engine_at);
+                if (fps > 60) frame_rate.apply(process.memory(), *engine_at);
             }
             if (quest_hud_on) {
                 const auto before = quest;
@@ -601,6 +617,7 @@ int main(int argc, char** argv) {
                             static_cast<unsigned long long>(flips - last_swaps),
                             100.0 * static_cast<double>(c.idle_ticks - last_idle) / static_cast<double>(mhf::ctr::kTicksPerSecond * 120 * 100 / 5983));
                 // What the title's code did per refresh: instructions run, those the interpreter took, and its svcs.
+                if (trace_waits) std::printf("  %s\n", process.describe_waits().c_str()); // MHF_TRACE
                 std::printf("  per refresh: %.2fM instructions, %.1fk interpreted, %.1fk svcs\n",
                             static_cast<double>(c.instructions - last_instructions) / 120e6, static_cast<double>(c.interpreted - last_interpreted) / 120e3,
                             static_cast<double>(c.svcs - last_svcs) / 120e3);
@@ -693,6 +710,10 @@ int main(int argc, char** argv) {
         bool menu_changed_screens = false; // the menu changed the screens: they go to --controls-file at the end
         bool menu_changed_volume = false;  // and the volume
         bool guide_held = false;
+        bool writing = false;       // the title asked for text (Process::keyboard)
+        bool write_held = false;
+        std::string written;
+        std::string written_shown; // what the card shows, to draw it again only when it changes
         bool input_latched = false; // the menu just closed: the game sees no buttons until those held are let go
         // MHF_MENU_SHOT="<frame>,<file>[,<keys>]" opens the menu at that frame (a hidden run too), presses the keys (u d l r
         // arrows, a Enter, b Esc, n and p the next and previous section), writes the window to the PPM file and ends, so that
@@ -744,6 +765,45 @@ int main(int argc, char** argv) {
                     key_events.push_back({kind, {}});
                 }
                 shot_stage = 2;
+            }
+            // The console's software keyboard: a card over the game shows what the player writes. Enter or A gives it to the
+            // title, Esc or B gives up when the title lets one.
+            if (const auto& keyboard = process.keyboard(); keyboard && !writing) {
+                writing = true;
+                written = keyboard->text.empty() ? "Hunter" : keyboard->text;
+                written_shown.clear();
+                host.set_text_input(true);
+                input_latched = true;
+                if (hidden) process.answer_keyboard(written); // nobody is there to write
+            }
+            if (writing && !process.keyboard()) {
+                writing = false;
+                host.set_text_input(false);
+                if (gl != nullptr) gl->set_overlay({}, 0, 0, 0, 0, 0, 0, 0);
+            } else if (writing && !menu.is_open()) {
+                const auto& keyboard = *process.keyboard();
+                bool done = pad.east && !write_held, given_up = pad.south && !write_held;
+                write_held = pad.east || pad.south;
+                for (const auto& k : key_events) {
+                    using K = mhf::host::KeyEvent::Kind;
+                    if (k.kind == K::Text) {
+                        if (utf16_length(written + k.text) <= keyboard.max_length) written += k.text;
+                    } else if (k.kind == K::Backspace) {
+                        while (!written.empty() && (static_cast<unsigned char>(written.back()) & 0xC0) == 0x80) written.pop_back();
+                        if (!written.empty()) written.pop_back();
+                    } else if (k.kind == K::Enter) {
+                        done = true;
+                    } else if (k.kind == K::Escape) {
+                        given_up = true;
+                    }
+                }
+                key_events.clear();
+                input_latched = true; // the title sees no buttons until those held are let go
+                if (done && !written.empty()) {
+                    process.answer_keyboard(written);
+                } else if (given_up && keyboard.can_cancel) {
+                    process.answer_keyboard(std::nullopt);
+                }
             }
             if (menu.is_open()) {
                 const mhf::ctr::PlaySettings before = menu_settings;
@@ -820,7 +880,7 @@ int main(int argc, char** argv) {
             process.input.circle_y = -pad.left_y;
             process.input.c_stick_x = pad.right_x;
             process.input.c_stick_y = -pad.right_y;
-            if (is_mh4u && !hidden && !menu.is_open()) {
+            if (engine_known && !hidden && !menu.is_open()) {
                 const auto& acting = action_player.state();
                 const bool hunting = (acting.now & mhf::host::when::kMenu) == 0 &&
                                      (action_player.mapper().uses("Mouse1", acting) || action_player.mapper().uses("Mouse2", acting));
@@ -998,7 +1058,7 @@ int main(int argc, char** argv) {
                         const std::string text = "The game stopped and cannot go on.\n\n" + stop.message +
                                                  (mods_path.empty() ? "" : "\n\nMods are on: one of them may be the cause. Game settings > Mods turns them off.") +
                                                  "\n\nThe console window has the details.";
-                        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MH4U", text.c_str(), nullptr);
+                        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, game_name.c_str(), text.c_str(), nullptr);
                     }
                 }
             }
@@ -1091,7 +1151,24 @@ int main(int argc, char** argv) {
                     gl->set_overlay(std::move(pixels), width, height, place[0], place[1], place[2], place[3], 0.55f);
                 }
             }
-            if (gl != nullptr && !menu.is_open()) {
+            if (gl != nullptr && !menu.is_open() && writing && process.keyboard()) {
+                int shown_width = 0;
+                int shown_height = 0;
+                host.window_pixel_size(shown_width, shown_height);
+                const auto& keyboard = *process.keyboard();
+                const std::string title = written + "_";
+                const std::string detail = !keyboard.error.empty() ? keyboard.error : !keyboard.hint.empty() ? keyboard.hint : keyboard.can_cancel ? "Enter: OK. Esc: Cancel." : "Enter: OK.";
+                if (const std::string now = title + "\n" + detail + std::to_string(shown_width) + "x" + std::to_string(shown_height); now != written_shown) {
+                    written_shown = now;
+                    std::vector<std::uint32_t> pixels;
+                    int width = 0;
+                    int height = 0;
+                    float place[4] = {};
+                    if (menu.notice(title, detail, shown_width, shown_height, pixels, width, height, place)) {
+                        gl->set_overlay(std::move(pixels), width, height, place[0], place[1], place[2], place[3], 0.35f);
+                    }
+                }
+            } else if (gl != nullptr && !menu.is_open()) {
                 if (!hint_given && quest.show == mhf::mh4u::QuestHud::Show::Panels) {
                     hint_given = true;
                     int shown_width = 0;
