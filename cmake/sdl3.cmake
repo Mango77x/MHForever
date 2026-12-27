@@ -30,4 +30,8 @@ if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
     target_compile_options(SDL3-static PRIVATE "/d1trimfile:${_sdl3_folder}")
 elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(SDL3-static PRIVATE "-ffile-prefix-map=${SDL3_SOURCE_DIR}/=")
+    if(WIN32) # Clang there: the compiler is given the files with the system's separators
+        file(TO_NATIVE_PATH "${SDL3_SOURCE_DIR}/" _sdl3_folder)
+        target_compile_options(SDL3-static PRIVATE "-ffile-prefix-map=${_sdl3_folder}=")
+    endif()
 endif()
