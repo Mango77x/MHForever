@@ -20,6 +20,7 @@
 #include "pnach.hpp"
 #include "param_sfo.hpp"
 #include "platform.hpp"
+#include "texture_names.hpp"
 #include "texture_pack.hpp"
 
 #include <algorithm>
@@ -788,11 +789,17 @@ Json &own_settings(Json &data, const std::string &disc_id) {
 
 } // namespace
 
+bool Launcher::is_ps2_disc(const std::string &disc_id) const {
+    const CatalogEntry *entry = entry_for(disc_id);
+    return entry != nullptr && is_ps2(*entry);
+}
 fs::path Launcher::installed_texture_pack(const std::string &disc_id) const { return data_dir_ / "textures" / disc_id; }
 
 Json Launcher::review_texture_pack(const std::string &disc_id, const fs::path &chosen) const {
     Json out;
-    const fs::path folder = mhf::psp::textures::Pack::locate(chosen, disc_id);
+    const bool ps2 = is_ps2_disc(disc_id); // PCSX2's format: images only, no ini
+    const mhf::ps2::TextureFiles ps2_files = ps2 ? mhf::ps2::find_textures(chosen) : mhf::ps2::TextureFiles{};
+    const fs::path folder = ps2 ? (ps2_files.images.empty() ? fs::path() : chosen) : mhf::psp::textures::Pack::locate(chosen, disc_id);
     out["chosen"] = platform::to_utf8(chosen);
     out["folder"] = platform::to_utf8(folder);
     out["game"] = disc_id;
@@ -811,7 +818,17 @@ Json Launcher::review_texture_pack(const std::string &disc_id, const fs::path &c
         std::error_code ec;
         const bool zip = fs::is_regular_file(chosen, ec) || chosen.extension() == ".zip";
         out["error"] = std::string(zip ? "Unzip the pack first, then choose its folder."
+                                   : ps2 ? "No texture pack here: choose the folder that holds the pack's images."
                                        : "No texture pack here: choose the folder that holds textures.ini (or the pack's main folder).");
+        out["warnings"] = warnings;
+        return out;
+    }
+    if (ps2) {
+        out["ok"] = true;
+        out["keys"] = static_cast<double>(ps2_files.images.size());
+        out["images"] = out["keys"];
+        out["bytes"] = static_cast<double>(ps2_files.bytes);
+        out["installed"] = folder == installed_texture_pack(disc_id);
         out["warnings"] = warnings;
         return out;
     }
@@ -853,7 +870,7 @@ bool Launcher::set_texture_pack(const std::string &disc_id, const fs::path &fold
         return true;
     }
     own["texturePack"] = review["folder"].as_string();
-    own["texturePackSummary"] = std::to_string(static_cast<long long>(review["keys"].as_number())) + " textures (" + review["ini"].as_string() + ")";
+    own["texturePackSummary"] = std::to_string(static_cast<long long>(review["keys"].as_number())) + " textures" + (review["ini"].as_string().empty() ? "" : " (" + review["ini"].as_string() + ")");
     own["texturePackEnabled"] = true;
     save();
     return true;
@@ -1400,7 +1417,7 @@ void Launcher::set_texture_pack_enabled(const std::string &disc_id, bool enabled
 bool Launcher::install_texture_pack(const std::string &disc_id, const fs::path &folder,
                                     const std::function<bool(double, const std::string &)> &progress, std::string &error) {
     std::error_code ec;
-    const fs::path pack = mhf::psp::textures::Pack::locate(folder, disc_id);
+    const fs::path pack = is_ps2_disc(disc_id) ? folder : mhf::psp::textures::Pack::locate(folder, disc_id);
     if (pack.empty() || disc_id.empty()) {
         error = "No texture pack in that folder.";
         return false;
@@ -1427,6 +1444,7 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const fs::path &
 bool Launcher::install_texture_pack(const std::string &disc_id, const std::vector<PackFile> &files, const PackCopy &copy, unsigned threads,
                                     const std::function<bool(double, const std::string &)> &progress, std::string &error) {
     std::error_code ec;
+    const bool ps2 = is_ps2_disc(disc_id); // no ini: the images' names say it all, and nothing else is copied
     // What to copy, the ini files first, and whether it fits (with 64 MB to spare).
     std::vector<std::size_t> inis, images;
     std::uintmax_t total = 0;
@@ -1436,10 +1454,11 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const std::vecto
         if (path.empty() || path.substr(slash == std::string::npos ? 0 : slash + 1).starts_with('.')) continue; // .DS_Store and the like
         const fs::path parts = platform::from_utf8(path);
         if (parts.is_absolute() || std::find(parts.begin(), parts.end(), fs::path("..")) != parts.end()) continue; // stays in the pack
+        if (ps2 && !mhf::ps2::is_texture_file(path)) continue;
         (slash == std::string::npos && (path.ends_with(".ini") || path.ends_with(".INI")) ? inis : images).push_back(i);
         total += files[i].size;
     }
-    if (disc_id.empty() || inis.empty()) {
+    if (disc_id.empty() || (ps2 ? images : inis).empty()) {
         error = "No texture pack in that folder.";
         return false;
     }
@@ -1500,7 +1519,7 @@ bool Launcher::install_texture_pack(const std::string &disc_id, const std::vecto
     };
     // The ini files say whether the pack is for this release: known before the images, which take minutes.
     if (!copy_files(inis, 1)) return give_up();
-    if (mhf::psp::textures::Pack::open(incomplete, disc_id, error) == nullptr) return give_up();
+    if (!ps2 && mhf::psp::textures::Pack::open(incomplete, disc_id, error) == nullptr) return give_up();
     if (!copy_files(images, std::max(1u, threads))) return give_up();
     // Complete: this copy's pack there before is kept as a backup, and the new one takes its place.
     const fs::path installed = installed_texture_pack(disc_id);
@@ -3792,6 +3811,17 @@ void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     if (s["volume"].is_number() && s["volume"].as_number() < 100) {
         plan.args.push_back("--volume");
         plan.args.push_back(num("volume"));
+    }
+    std::error_code pack_ec;
+    if (s["texturePackEnabled"].is_bool() && s["texturePackEnabled"].as_bool() && s["texturePack"].is_string() &&
+        fs::is_directory(platform::from_utf8(s["texturePack"].as_string()), pack_ec)) {
+        plan.args.push_back("--texture-pack");
+        plan.args.push_back(s["texturePack"].as_string());
+        if (s["packMipmaps"].as_bool()) plan.args.push_back("--pack-mipmaps");
+        if (s["anisotropy"].is_number() && s["anisotropy"].as_number() != 16) {
+            plan.args.push_back("--anisotropy");
+            plan.args.push_back(num("anisotropy"));
+        }
     }
     if (s["pspControls"].as_bool()) plan.args.push_back("--psp-controls");
     // The camera's settings even without the PSP controls it needs: the in-game menu can turn them on while playing.

@@ -24,6 +24,9 @@ int main() {
     for (const char* no : {"readme.png", "1a2b.png", "1a2b-3c-00002614-mip1.png", "1a2b-3c-00002614", "-3c-00002614.png", "1a2b-3c-x-00002614.png", "1a2b-3c-r8x-00002614.png"})
         MHF_CHECK(!TextureName::read(no));
 
+    MHF_CHECK(mhf::ps2::is_texture_file("SLPM-66280/replacements/1A2B-3c-00002614.PNG") && mhf::ps2::is_texture_file("1a2b-3c-00002614.dds"));
+    MHF_CHECK(!mhf::ps2::is_texture_file("SLPM-66280/dumps/1a2b-3c-00002614.png") && !mhf::ps2::is_texture_file("a/readme.txt"));
+
     namespace fs = std::filesystem;
     const fs::path folder = fs::temp_directory_path() / "mhf_test_texture_names";
     fs::remove_all(folder);

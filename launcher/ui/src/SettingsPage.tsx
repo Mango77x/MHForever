@@ -1150,7 +1150,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
       {state.mods?.supported && <Section id="game.mods" title="Mods" summary={state.mods.on ? `${state.mods.on} on` : 'None'} delay={0.07}>
         <ModsSection state={state} onState={onState} say={say} toggle={(p) => <Toggle {...p} />} />
       </Section>}
-      {is3ds && game && <Section id="game.textures" title="Texture pack" summary={isPsp ? (s.texturePack && s.texturePackEnabled ? 'On' : 'None') : undefined} delay={0.07}>
+      {is3ds && game && <Section id="game.textures" title="Texture pack" delay={0.07}>
         <div className="srow">
           <div className="slabel">
             <b>Azahar-format packs</b>
@@ -1158,8 +1158,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
         </div>
       </Section>}
-      {isPsp && <Section id="game.textures" title="Texture pack" summary={isPsp ? (s.texturePack && s.texturePackEnabled ? 'On' : 'None') : undefined} delay={0.07}>
-        <TexturePackSection state={state} onState={onState} say={say} toggle={(p) => <Toggle {...p} />} />
+      {(isPsp || isPs2) && <Section id="game.textures" title="Texture pack" summary={s.texturePack && s.texturePackEnabled ? 'On' : 'None'} delay={0.07}>
+        <TexturePackSection isPs2={isPs2} state={state} onState={onState} say={say} toggle={(p) => <Toggle {...p} />} />
         {s.texturePack && s.texturePackEnabled && (
           <>
             <div className="srow">

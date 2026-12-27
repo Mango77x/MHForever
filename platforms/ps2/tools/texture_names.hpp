@@ -43,5 +43,7 @@ struct TextureFiles {
 };
 // The images of a pack, from its folder or any above it. A folder named "dumps" is left out: PCSX2 writes the game's own there.
 TextureFiles find_textures(const std::filesystem::path& folder);
+// The same for a list of paths with '/' (a folder that cannot be read by path): whether this one is an image of a pack.
+bool is_texture_file(std::string_view path);
 
 } // namespace mhf::ps2

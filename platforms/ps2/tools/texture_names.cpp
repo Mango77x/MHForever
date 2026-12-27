@@ -90,4 +90,10 @@ TextureFiles find_textures(const std::filesystem::path& folder) {
     return out;
 }
 
+bool is_texture_file(std::string_view path) {
+    const std::string whole = "/" + lower(std::string(path));
+    const std::string name = whole.substr(whole.rfind('/') + 1);
+    return whole.find("/dumps/") == std::string::npos && (name.ends_with(".png") || name.ends_with(".dds")) && TextureName::read(name).has_value();
+}
+
 } // namespace mhf::ps2

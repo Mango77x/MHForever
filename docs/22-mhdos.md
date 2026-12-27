@@ -128,6 +128,21 @@ some hits land exactly there. The last bit then decides, and the console's is it
 function at `0x3C49E0` follows the console in this. The cases are those Break Arts found and published for emulators
 (break-arts.com/projects/mh2dos_floats); the code is ours.
 
+### Texture packs
+
+A pack in PCSX2's format works as it is: a folder of PNG or DDS images, each named by the texture it replaces
+(`platforms/ps2/tools/texture_names.hpp` has the format). PCSX2 keeps them in `<serial>/replacements`; any folder will do.
+The launcher's Texture pack section takes them (`--texture-pack <folder>`, with `--pack-mipmaps` and `--anisotropy`), and
+achievements work with one.
+
+`platforms/ps2/texture_pack.cpp` makes PCSX2's name for each texture the renderer reads from the console's memory: XXH3 of its
+blocks (of its texels, when it is smaller than a block, only a part of it is used or its format leaves bits of the block to
+others), XXH3 of its palette, and its registers. A texture with mip levels has two names, with them and without, since PCSX2
+takes one or the other by how far it is drawn. Images are loaded off the game's thread and the game's own texture is drawn
+until they are ready. Mip level files (`-mip1`) are not read: *Mipmaps* makes them.
+
+`--dump-textures <folder>` writes every texture the game draws with, once, under those names, to make a pack from.
+
 ### Online play
 
 Not available. Three choices would leave the game waiting forever, and show a notice instead
