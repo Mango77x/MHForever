@@ -5,9 +5,9 @@
                                  the merged pull requests since the last release listed (PRS.md) and the notes'
                                  templates, committed as "Bump version to <version>"
   release.py build               every Windows, Linux and Android build folder, the test suite, both archives and the APK
-  release.py smoke               both archives: every program starts, the CLI's version, 4 Ultimate boots hidden, and the
-                                 update from the latest published release to this one (through a file:// release); the
-                                 APK: its version, its games and the key it is signed with
+  release.py smoke               the downloads: no path of this PC inside, every program starts, the CLI's version,
+                                 4 Ultimate boots hidden, and the update from the latest published release to this one
+                                 (through a file:// release); the APK: its version, its games and the key it is signed with
   release.py pr                  push the branch and open "Bump version to <version>"
   release.py publish             once that pull request is merged: tag v<version> on main, the release with its notes and
                                  both archives and the APK, GitHub's checksums compared, and the real update from the
@@ -510,6 +510,7 @@ def smoke_android(cfg: dict, version: str) -> None:
     apk = apk_path(version)
     if not apk.is_file() or Path(f"{apk}.sha256").read_text().split()[0] != sha256(apk):
         fail(f"{apk.name} is missing or does not match its .sha256: run `release.py build --android-only`")
+    check_no_home_paths(apk)
     _, env = android_key(cfg)
     badging = run([android_tool(cfg, "aapt2"), "dump", "badging", str(apk)], capture=True).stdout
     if f"versionName='{version}'" not in badging:
@@ -574,6 +575,22 @@ def release_json(path: Path, version: str, archive: Path) -> Path:
     return path
 
 
+def check_no_home_paths(archive: Path) -> None:
+    """No file of a download may name this PC's user: a path of the build left in a program (an assertion's, a .pdb's)."""
+    name = re.escape(Path.home().name.encode())
+    home = re.compile(rb"(?:[\\/]Users|/home)[\\/]+" + name + rb"[\\/][ -~]{0,120}", re.IGNORECASE)
+    if archive.suffix == ".gz":
+        with tarfile.open(archive) as t:
+            found = {m.name: home.search(t.extractfile(m).read()) for m in t if m.isfile()}
+    else:
+        with zipfile.ZipFile(archive) as z:
+            found = {n: home.search(z.read(n)) for n in z.namelist()}
+    bad = [f"{n}: {hit.group().decode('ascii', 'replace')}" for n, hit in found.items() if hit]
+    if bad:
+        fail(f"{archive.name} has paths of this PC in {len(bad)} files:\n  " + "\n  ".join(bad[:5]))
+    say(f"{archive.name}: no paths of this PC")
+
+
 def programs_folder(release: Path) -> Path:
     return release / "app" if (release / "app").is_dir() else release
 
@@ -601,6 +618,7 @@ def unzip(archive: Path, into: Path) -> Path:
 
 def smoke_windows(cfg: dict, version: str, zip_path: Path, work: Path) -> None:
     say("== Windows archive")
+    check_no_home_paths(zip_path)
     x = unzip(zip_path, work / "fresh")
     env = scratch_env(work / "fresh")
     apps = programs_folder(x)
@@ -676,6 +694,7 @@ def cmd_smoke(args) -> None:
             update_windows(version, zip_path, work)
         if systems["smoke_linux"]:
             say("== Linux archive and update (WSL)")
+            check_no_home_paths(tar_path)
             prev, old_tar = previous_archive(version, "linux-x64.tar.gz")
             images = listed(cfg.get("smoke", {}).get("mh4u_image"))
             env_file = write_linux_env(cfg, version, out, {
