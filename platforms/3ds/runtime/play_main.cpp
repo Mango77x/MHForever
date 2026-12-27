@@ -54,6 +54,7 @@
 #include "title_mods.hpp"
 #include "quest_hud.hpp"
 #include "mh3u/addresses.hpp"
+#include "mh3u/quest_hud.hpp"
 #include "widescreen.hpp"
 #include "filters.hpp"
 #include "frame_rate.hpp"
@@ -549,12 +550,14 @@ int main(int argc, char** argv) {
                 if (end == p && *p != 0) break;
             }
         }
-        // Monster Hunter 4 Ultimate's quest HUD (quest_hud.hpp): the map and the target camera beside the top screen while
+        // Monster Hunter 4 Ultimate's quest HUD (quest_hud.hpp), and 3 Ultimate's (mh3u/quest_hud.hpp): the map and the target camera beside the top screen while
         // hunting, the top screen alone in a quest's cutscenes (--no-quest-hud keeps the whole touch screen), the kick and
         // the target camera on keys. MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
-        const bool quest_hud_on = is_mh4u && !no_quest_hud;
+        const bool quest_hud_on = engine_known && !no_quest_hud;
+        const bool is_mh3u = engine_known && !is_mh4u;
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
         mhf::mh4u::QuestHud quest_hud(is_mh4u ? *mh4u_at : mhf::mh4u::kEurope10);
+        mhf::mh3u::QuestHud quest_hud_3u;
         // MH4U's dither pattern and its second eye's picture, off unless --dither or --stereo.
         mhf::mh4u::RenderSettings render_settings;
         render_settings.dither = keep_dither;
@@ -570,7 +573,7 @@ int main(int argc, char** argv) {
             }
             if (quest_hud_on) {
                 const auto before = quest;
-                quest = quest_hud.update(process.memory());
+                quest = is_mh3u ? quest_hud_3u.update(process.memory()) : quest_hud.update(process.memory());
                 if (quest_hud_trace && (before.show != quest.show || before.hud_state != quest.hud_state || before.panel_state != quest.panel_state || before.game_mode != quest.game_mode || before.cutscene != quest.cutscene ||
                                         (before.still < 4) != (quest.still < 4) || before.has_map != quest.has_map || before.map.x != quest.map.x ||
                                         before.map.y != quest.map.y || before.has_target != quest.has_target || before.target.y != quest.target.y)) {
@@ -749,10 +752,12 @@ int main(int argc, char** argv) {
         double mouse_last_y = 0;
         bool quit = false;
         mhf::host::ActionPlayer action_player;
-        if (is_mh4u) {
-            menu.set_actions("mh4u", actions);
-            action_player.set(host, mhf::host::game_actions("mh4u"), actions,
-                              [&] { return mhf::mh4u::action_state(process.memory(), *mh4u_at, quest); });
+        if (engine_known) {
+            const char* const game = is_mh4u ? "mh4u" : "mh3u";
+            menu.set_actions(game, actions);
+            action_player.set(host, mhf::host::game_actions(game), actions, [&] {
+                return is_mh4u ? mhf::mh4u::action_state(process.memory(), *mh4u_at, quest) : mhf::mh3u::QuestHud::action_state(process.memory(), quest);
+            });
         }
         while (!quit && host.poll()) {
             if (live != nullptr && frame_number >= script_end && frame_number != 0) {
@@ -990,7 +995,8 @@ int main(int argc, char** argv) {
                 }
             }
 #endif
-            if (is_mh4u) {
+            std::optional<std::pair<int, int>> tap; // 3 Ultimate: where the touch screen has what a key asks for
+            if (engine_known) {
                 // The kick (F, or a click of the left stick) and the target camera (T, or the right stick), which only
                 // the touch screen's panels give on the console.
                 const auto free = [&](std::string_view input) { return !action_player.mapper().uses(input, action_player.state()); };
@@ -1011,8 +1017,13 @@ int main(int argc, char** argv) {
                     }
                     SDL_free(pads);
                 }
-                if (kick) mhf::mh4u::QuestHud::kick(process.memory(), *mh4u_at);
-                if (target && !target_held) mhf::mh4u::QuestHud::target(process.memory(), *mh4u_at);
+                if (is_mh3u) {
+                    if (kick) tap = mhf::mh3u::QuestHud::kick_at(quest);
+                    if (target) tap = mhf::mh3u::QuestHud::target_at(quest);
+                } else {
+                    if (kick) mhf::mh4u::QuestHud::kick(process.memory(), *mh4u_at);
+                    if (target && !target_held) mhf::mh4u::QuestHud::target(process.memory(), *mh4u_at);
+                }
                 target_held = target;
             }
             if (press_a != 0) {
@@ -1039,6 +1050,11 @@ int main(int argc, char** argv) {
                         process.input.touch_y = static_cast<std::uint16_t>(step.touch_y);
                     }
                 }
+            }
+            if (tap && !process.input.touching) {
+                process.input.touching = true;
+                process.input.touch_x = static_cast<std::uint16_t>(tap->first);
+                process.input.touch_y = static_cast<std::uint16_t>(tap->second);
             }
             process.input.buttons |= acted.buttons & 0xFFF;
             if (acted.stick_x != 0) process.input.circle_x = static_cast<float>(acted.stick_x);
@@ -1217,7 +1233,7 @@ int main(int argc, char** argv) {
             }
             if (fresh) {
                 if (gl != nullptr) {
-                    if (!window_dump.empty() && frames != 0 && frame_number + 1 >= frames) {
+                    if (!window_dump.empty() && ((frames != 0 && frame_number + 1 >= frames) || (live != nullptr && frame_number + 1 >= script_end))) {
                         gl->dump_window(window_dump);
                     }
                     if (shot_stage == 2 && (menu.is_open() || frame_number >= shot_frame + 60)) {
