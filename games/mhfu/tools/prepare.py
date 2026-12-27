@@ -14,8 +14,12 @@ region is its own program: configure with -DMHF_MHFU_PROGRAM_NAME=mhfu (EU), mhf
 """
 import argparse
 import os
+from pathlib import Path
+import runpy
+import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -27,6 +31,33 @@ def tool(build, name):
             if os.path.exists(path):
                 return path
     sys.exit(f"error: {name} not found under {build}; build the tools first")
+
+
+def compile_game(command, region, overlays):
+    resolve = runpy.run_path(str(Path(__file__).with_name("poison_map.py")))["resolve"]
+    try:
+        mapped = resolve(region, overlays)
+    except (ValueError, OSError) as error:
+        print(f"warning: poison numbers disabled ({error})", file=sys.stderr)
+    else:
+        # mhf_recomp reads sibling maps to declare symbols optional across
+        # releases. Preserve them when adding the two local observations.
+        with tempfile.TemporaryDirectory(prefix="mhf-fu-") as tmp:
+            for source in region.parent.glob("*/symbols.toml"):
+                dest = Path(tmp) / source.parent.name / "symbols.toml"
+                dest.parent.mkdir()
+                shutil.copyfile(source, dest)
+            active = Path(tmp) / region.name / "symbols.toml"
+            active.write_text(mapped, encoding="utf-8")
+            result = subprocess.run([*command, "--symbols", str(active)], stderr=subprocess.PIPE)
+            sys.stderr.buffer.write(result.stderr)
+            if not result.returncode:
+                print(f"Verified poison observations for {region.name}.")
+                return
+            if b"patch mh_poison_" not in result.stderr:
+                result.check_returncode()
+            print("warning: poison numbers disabled (unreachable observation)", file=sys.stderr)
+    subprocess.run([*command, "--symbols", str(region / "symbols.toml")], check=True)
 
 
 def main():
@@ -44,13 +75,13 @@ def main():
     region_dir = os.path.join(ROOT, "games", "mhfu", "regions", a.region)
 
     subprocess.run([tool(a.tools, "mhfu_extract_overlays"), "--iso", a.iso, "--exe", a.exe, "--out", overlays], check=True)
-    subprocess.run([tool(a.tools, "mhf_recomp"), "--elf", a.exe, "--out", generated, "--name", "mhfu", "--parts", a.parts,
+    compile_game([tool(a.tools, "mhf_recomp"), "--elf", a.exe, "--out", generated, "--name", "mhfu", "--parts", a.parts,
                     "--overlays", os.path.join(overlays, "overlays.toml"),
-                    "--symbols", os.path.join(region_dir, "symbols.toml"), "--hook", "mh_overlay_prepare",
+                    "--hook", "mh_overlay_prepare",
                     "--hook", "mh_supply_box_update", "--hook", "mh_smithy_create_list_update",
                     "--hook", "mh_smithy_improve_list_update", "--hook", "mh_smithy_panel_draw",
                     "--hook", "mh_smithy_model_update", "--hook", "mh_draw_wait",
-                    "--hook", "mh_intro_title_screen"], check=True)
+                    "--hook", "mh_intro_title_screen"], Path(region_dir), overlays)
     print(f"\nGenerated code: {generated}\nConfigure with: cmake --preset <preset> -DMHF_MHFU_GENERATED={generated}")
 
 

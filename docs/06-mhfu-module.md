@@ -408,6 +408,31 @@ Research references include [Pokee](https://github.com/LocalBBQ/Pokee-MHFU_Recom
 [pggkun's PSP display](https://github.com/pggkun/mhfu_damage_numbers) for critical flags. See
 [the visual references](../THIRD_PARTY.md#damage-display-references) for timing and size progression.
 
+#### Poison damage
+
+With **Damage numbers** on and **Only my damage** off, each poison tick displays the HP lost in purple.
+The number follows the monster and pulses twice in either style. The pulses are visual and represent a
+single loss. A tick has no reliable attacker, so filtering hides it even if the local hunter applied poison.
+Weapon hits on a poisoned monster keep their own colours and critical markers.
+
+Regenerate the selected program with [prepare.py](../games/mhfu/tools/prepare.py). For EU, US, Portable 2nd G and
+FUComplete the preparation step checks the quest overlay against that release's manifest. It looks for one HP
+store in the poison countdown routine and adds two observations to a temporary symbol map. A mismatch, ambiguous
+site or unreachable observation disables poison numbers with a warning. The regular hit observers remain available.
+
+The first observation records the poisoned actor's current HP. The second consumes that sample once, on the
+same thread and stack, after the store. The actor must still be in the current area's monster list with the
+same species and maximum HP. An unchanged or increased HP value produces nothing. The host never estimates
+poison from elapsed time, buildup or a difference between frames. Missing observations can therefore omit a tick.
+
+The [Pokee status notes](https://github.com/LocalBBQ/Pokee-MHFU_Recomp/blob/7dfffcd2d99e5fa5710673ab63d3457e2de96329/profiles/mhfu/host/game/damage_numbers.hpp#L6-L17)
+describe the poison flag and timers. See also the [PSP memory map](https://github.com/MEKCCK/mh-psp-memory-map/blob/main/docs/en/memory-map.md)
+for monster tables. The preparation and HUD implementations here use no game data in the source tree.
+
+Run the synthetic checks with `ctest --test-dir <build> -R "mhfu_(damage_|region_maps|poison_map)"`.
+For a live check in each edition, inflict poison and stop attacking. Compare both styles, toggle the
+filter during poison, then leave the area and check that the old numbers disappear.
+
 ## 10. Specific risks
 
 - System fonts: FU imports `sceLibFont` → free replacement fonts with compatible metrics (no PGF).

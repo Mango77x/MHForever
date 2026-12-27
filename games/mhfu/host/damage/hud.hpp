@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "poison.hpp"
 #include "numbers.hpp"
 #include "mhf/psp/runtime.hpp"
 #include "damage_display/options.hpp"
@@ -11,6 +12,7 @@ namespace map = psp::generated::mhfu_region_data;
 // All reads and menu changes run on the game thread. Publish immutable sprites
 // to the overlay worker, keeping the normal 50 ms cadence of gathering hints.
 class Hud : public Numbers {
+    PoisonWrite poison_;
     std::string hint_;
     std::vector<Sprite> icons_;
 
@@ -27,6 +29,26 @@ public:
     static constexpr bool mapped() {
         return map::mh_damage_camera && hit_return && map::mh_gathering_probe &&
                map::mh_game_sys && map::mh_cockpit && map::mh_player_manager;
+    }
+
+    void clear() {
+        poison_.clear();
+        Numbers::clear();
+    }
+    void adjust(int Tuning::*member, int value) {
+        poison_.clear();
+        Numbers::adjust(member, value);
+    }
+    void poison(psp::Runtime &rt, const psp::Context &c, std::uint32_t actor, bool before) {
+        if (!enabled || tuning.only_mine || !visible(rt)) {
+            poison_.clear();
+            return;
+        }
+        if (before) poison_.begin(rt.memory(), c, actor, rt.now_us());
+        else if (auto hit = poison_.finish(rt.memory(), c, actor, rt.now_us())) submit(*hit);
+    }
+    void track_poison(const Memory &m) {
+        follow_poison([&](std::uint32_t actor, unsigned kind) { return PoisonWrite::locate(m, actor, kind); });
     }
 
     void contact(psp::Runtime &rt, const psp::Context &ctx) {
@@ -46,6 +68,7 @@ public:
     void refresh(psp::Frontend &frontend, psp::Runtime &rt, Clock now) {
         auto sprites = icons_;
         if (mapped() && enabled && !frontend.game_input_blocked() && visible(rt)) {
+            track_poison(rt.memory());
             append(sprites, rt.memory(), now, *map::mh_damage_camera, frontend.game_aspect(), rt.options().font_directory);
         } else {
             clear();
@@ -58,8 +81,16 @@ public:
 
 // The PSP runtime takes plain function pointers. Bind the host's HUD once
 // and check the setting at each call so the player can toggle it mid-quest.
-template<Hud &hud>
+template<Hud &hud, unsigned reg = map::mh_damage_poison_reg.value_or(0)>
 void register_hooks(psp::Runtime &rt) {
+    if constexpr ((reg >= 2 && reg <= 25) || reg == 30) {
+        rt.register_hook("mh_poison_before", [](psp::Runtime &runtime, psp::Context &ctx) {
+            hud.poison(runtime, ctx, ctx.gpr[reg], true);
+        });
+        rt.register_hook("mh_poison_after", [](psp::Runtime &runtime, psp::Context &ctx) {
+            hud.poison(runtime, ctx, ctx.gpr[reg], false);
+        });
+    }
     rt.register_hook("mh_damage_contact", [](psp::Runtime &runtime, psp::Context &ctx) {
         hud.contact(runtime, ctx);
     });
