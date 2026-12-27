@@ -35,6 +35,9 @@ inline constexpr mh4u::Addresses kCartridge = [] {
     a.viewport_size = 0x198;
     a.viewport_display = 0x15;
     a.render_flags = 0x6bb4;
+    a.more_layouts = true;
+    a.interface_begin = 0x0033c000;
+    a.interface_end = 0x0042d000;
     return a;
 }();
 

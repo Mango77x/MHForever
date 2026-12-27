@@ -35,8 +35,9 @@ public:
     static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, ctr::Pica& pica, float aspect, const Addresses& at) {
         memory_ = &memory;
         at_ = at;
-        pica.set_vertex_patch(&narrower_layouts);
+        pica.set_vertex_patch(at.more_layouts ? &narrower_layouts_and_text : &narrower_layouts);
         factor_ = kNative / aspect;
+        if (at.more_layouts) pica.set_layout_width(factor_);
         // One a mod changed has no recompiled code to run first, and stays as the mod left it.
         const auto widen = [&](int i, ctr::recomp::Code wider) {
             if (code.lookup(at.cameras[i]) != nullptr) originals_[i] = code.replace(at.cameras[i], wider);
@@ -56,17 +57,42 @@ private:
         if (std::fabs(across - 0.005f) < 1e-7f && std::fabs(floats[24][3] - 1.0f / 120.0f) < 1e-7f) across *= factor_;
     }
 
+    // 3 Ultimate draws its text, dialogs and touch-screen-like windows with more shaders than its HUD. Those have the
+    // same projection in two rows of their own, the screen's height in one and its width in the next, whose origin is the
+    // left edge: the whole row is narrowed, about the middle. One, whose geometry shader makes each sprite of a point, has
+    // both in c12, the two scales and the two origins. Rows left from an earlier draw do no harm to one that does not
+    // read them.
+    static void narrower_layouts_and_text(std::array<ctr::Pica::Vec4, 96>& floats) {
+        narrower_layouts(floats);
+        const auto is = [](float value, float wanted) { return std::fabs(std::fabs(value) - wanted) < 1e-7f; };
+        constexpr float kDown = 1.0f / 120.0f, kAcross = 0.005f;
+        for (const std::size_t row : {8, 14, 18}) {
+            const auto& down = floats[row];
+            auto& across = floats[row + 1];
+            if ((is(down[2], kDown) && is(across[3], kAcross)) || (is(down[3], kDown) && is(across[2], kAcross))) {
+                for (float& v : across) v *= factor_;
+            }
+        }
+        if (is(floats[12][2], kAcross) && is(floats[12][3], kDown)) {
+            floats[12][0] *= factor_;
+            floats[12][2] *= factor_;
+        }
+    }
+
     template <int I>
     static void projection(ctr::recomp::Context* ctx) {
         const std::uint32_t out = ctx->r[0];
         const std::uint32_t camera = ctx->r[1];
+        // Asked by the interface to put a mark over something: its layouts are drawn narrower, so the place it works out
+        // with the title's own matrix is where the thing is in the wider picture.
+        const bool for_interface = ctx->r[14] >= at_.interface_begin && ctx->r[14] < at_.interface_end;
         // The original must run to its end before the matrix is changed: no time slice ends inside it.
         const std::int32_t budget = ctx->budget;
         constexpr std::int32_t kPlenty = std::numeric_limits<std::int32_t>::max() / 2;
         ctx->budget = kPlenty;
         if (originals_[I] != nullptr) originals_[I](ctx);
         ctx->budget = budget - (kPlenty - ctx->budget);
-        if (ctx->exit != ctr::recomp::kExitNone || on_bottom_screen(camera)) return;
+        if (ctx->exit != ctr::recomp::kExitNone || for_interface || on_bottom_screen(camera)) return;
         try {
             const std::uint32_t bits = memory_->read32(out);
             float m00 = 0;

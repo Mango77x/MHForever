@@ -226,6 +226,9 @@ public:
     // copy the draw runs with, never the registers the title set.
     using VertexPatch = void (*)(std::array<Vec4, 96>& floats);
     void set_vertex_patch(VertexPatch patch) noexcept { vertex_patch_ = patch; }
+    // The share of the screen's width that patch gives the layouts it narrows. A rectangle that covered the whole screen,
+    // a tint or a background, is drawn over the whole width again, not that share of it. 0 leaves everything as it is.
+    void set_layout_width(float share) noexcept { layout_width_ = share; }
     void flush(std::uint32_t physical, std::uint32_t size) {
         if (backend_ != nullptr) backend_->flush(physical, size);
     }
@@ -308,6 +311,8 @@ private:
     ShaderUnit gs_;
     Backend* backend_{};
     VertexPatch vertex_patch_{};
+    float layout_width_{};
+    void widen_full_screen(Vertex* vertices, std::size_t count) const;
     std::vector<std::unique_ptr<Job>> jobs_;
     std::vector<std::unique_ptr<Job>> spare_jobs_; // sent already, kept for their vectors' room
     std::vector<std::uint32_t> scratch_indices_;

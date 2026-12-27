@@ -472,6 +472,24 @@ void Pica::draw(bool indexed) {
     }
 }
 
+// The screens lie on their side: across them is the clip space's y.
+void Pica::widen_full_screen(Vertex* vertices, std::size_t count) const {
+    const float edge = layout_width_ * 0.995f;
+    bool left = false, right = false, top = false, bottom = false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const Vec4& at = vertices[i].clip;
+        if (at[3] != 1.0f) return;
+        const bool on_left = at[1] <= -edge, on_right = at[1] >= edge, on_top = at[0] >= 0.995f, on_bottom = at[0] <= -0.995f;
+        if (!(on_left || on_right) || !(on_top || on_bottom)) return; // a corner inside the screen
+        left = left || on_left;
+        right = right || on_right;
+        top = top || on_top;
+        bottom = bottom || on_bottom;
+    }
+    if (!(left && right && top && bottom)) return;
+    for (std::size_t i = 0; i < count; ++i) vertices[i].clip[1] /= layout_width_;
+}
+
 void Pica::shade_range(Job& job, std::size_t first, std::size_t end) {
     std::array<std::uint8_t, 256> buffer{};
     // A vertex's input registers, from the arrays the loaders read.
@@ -499,9 +517,13 @@ void Pica::shade_range(Job& job, std::size_t first, std::size_t end) {
             }
         }
     };
+    std::array<Vertex, 8> rectangle; // a draw of one, or of the same one twice, looked at whole before it goes where the graphics card reads it
+    const bool may_fill = layout_width_ != 0 && !job.geometry && first == 0 && end == job.distinct.size() && end >= 3 && end <= rectangle.size();
     const auto keep = [&](std::size_t at, const std::array<Vec4, 16>& output) {
         if (job.geometry) {
             job.shaded[at] = output;
+        } else if (may_fill) {
+            rectangle[at] = job.plan.vertex(output);
         } else {
             job.out[at] = job.plan.vertex(output);
         }
@@ -530,6 +552,10 @@ void Pica::shade_range(Job& job, std::size_t first, std::size_t end) {
             std::array<Vec4, 16> output;
             job.vs.run(input, output);
             keep(at, output);
+        }
+        if (may_fill) {
+            widen_full_screen(rectangle.data(), end);
+            std::copy_n(rectangle.begin(), end, job.out);
         }
     } catch (const GuestFault&) {
         job.faulted = true;
@@ -676,12 +702,14 @@ void Pica::finish_job(Job& job) {
         Emitter emitter;
         std::array<Vec4, 16> output;
         job.gs.run(input, output, &emitter);
+        const std::size_t before = job.vertices.size();
         for (const auto& triangle : emitter.triangles) {
             for (const auto& outputs : triangle) {
                 list.push_back(static_cast<std::uint32_t>(job.vertices.size()));
                 job.vertices.push_back(job.plan.vertex(outputs));
             }
         }
+        if (layout_width_ != 0 && job.vertices.size() - before == 6) widen_full_screen(job.vertices.data() + before, 6);
     }
     send(list, true);
 }
