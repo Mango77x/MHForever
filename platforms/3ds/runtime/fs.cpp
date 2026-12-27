@@ -5,6 +5,7 @@
 #include "process.hpp"
 
 #include "ctr_image.hpp"
+#include "host/disc_reads.hpp"
 
 #include <algorithm>
 #include <cstdarg>
@@ -196,6 +197,8 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
             if (file.host.empty()) {
                 length = offset < file.size ? std::min<std::uint64_t>(size, file.size - offset) : 0;
                 if (length != 0) {
+                    // For the texture pack: the update's image is told apart from the game's by a bit no image reaches.
+                    mhf::host::disc_reads().note(file.base + offset + (file.image == &image_ ? 0 : std::uint64_t{1} << 42), length);
                     const auto bytes = file.image->read_bytes(file.base + offset, static_cast<std::size_t>(length));
                     memory_.write(pointer, bytes.data(), bytes.size());
                 }

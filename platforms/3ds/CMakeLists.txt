@@ -40,7 +40,7 @@ add_library(mhf_3ds_runtime STATIC
     gpu/work_thread.cpp
 )
 target_include_directories(mhf_3ds_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
-target_link_libraries(mhf_3ds_runtime PUBLIC mhf_3ds_tools ${CMAKE_DL_LIBS} PRIVATE mhf_xxhash)
+target_link_libraries(mhf_3ds_runtime PUBLIC mhf_3ds_tools ${CMAKE_DL_LIBS} PRIVATE mhf_xxhash mhf_core)
 if(WIN32)
     target_link_libraries(mhf_3ds_runtime PRIVATE dbghelp winmm)
 endif()

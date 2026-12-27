@@ -445,6 +445,10 @@ int main(int argc, char** argv) {
                 std::string message;
                 texture_pack = mhf::ctr::TexturePack::open(pack_folder, message);
                 std::printf("%s\n", message.c_str());
+                if (texture_pack != nullptr) {
+                    const std::filesystem::path use = std::filesystem::path(controls_file).parent_path() / "texture-use" / (std::string(title) + ".txt");
+                    texture_pack->learn(controls_file.empty() ? std::filesystem::path{} : use);
+                }
                 gl->set_texture_pack(texture_pack.get());
             }
             if (!dump_textures_path.empty()) {

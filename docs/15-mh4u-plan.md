@@ -287,7 +287,8 @@ read in its own executable ("How the game's objects are found", below). Two ways
 - **Texture packs in Azahar's format** (`7232579`, `266c4bc`, `d55d135`): `--textures <folder>`, or
   `<data>/textures/<title id>` (for MH4U, either region's id). A texture is found by Azahar's name for it, CityHash64
   of its bytes (`use_new_hash`) or of its decoded pixels (the old hashes), with CityHash taken from Azahar unchanged;
-  PNGs load on their own thread, at their own size, within 2 GB of the graphics card. `--dump-textures` writes the
+  images load on threads of their own, at their own size, within 2 GB of the graphics card, and what each area needs is
+  learnt and sent to the GPU while it loads (docs/05-runtime-hle.md, "Before they are drawn"). `--dump-textures` writes the
   title's textures under the same names. Checked with packs made from our own dumps, both hashes; the community's
   MH4U HD pack (mhondeck and the MH classic HD Project, 12 GB, USA build) is not tried yet. DDS images (RGBA8, BC1,
   BC3, BC5, BC7: their first level, unflipped, as Azahar) too; not read yet: KTX, separate mip levels.

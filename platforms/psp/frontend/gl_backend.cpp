@@ -19,6 +19,8 @@
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
 #include "overlay/painter.hpp"
+#include "host/disc_reads.hpp"
+#include "host/texture_use.hpp"
 #include "mhf/psp/font_glyphs.hpp"
 #include "mhf/psp/host_threads.hpp"
 
@@ -1109,6 +1111,7 @@ private:
         std::uint16_t max_seen_v{}, keyed_max_v{};
         float holes{-1.0f}; // projected shadows: the share of texels clearly transparent (alpha < 128); < 0: not counted yet
         int zone{-1};       // projected shadows: the part of a map its pack image belongs to, by its folder (-1: none)
+        std::uint64_t visit{};     // the last one it was counted in (TextureUse)
         std::uint64_t hd_sheets{}; // a page of HD text: sheets_generation_ when it was drawn
     };
 
@@ -1543,12 +1546,18 @@ private:
     std::uint16_t *seen_v_ = nullptr;          // the lowest through-mode row drawn of the bound texture (packs)
     // Pack images put on the GPU this flip: a scene arriving with dozens of them spreads them over a few flips instead
     // of holding one up (each is an upload and its mip levels).
-    static constexpr unsigned kPackUploadsPerFlip = 6;
+    // The time a flip may give to them: what is left waits for the next one.
+    static constexpr std::chrono::milliseconds kPackUploadTime{12};
     static constexpr GLenum kAstc4x4 = 0x93B0; // GL_COMPRESSED_RGBA_ASTC_4x4_KHR
     bool astc_ = false;                        // the graphics card reads ASTC, and the pack's images are kept in it
     // Mip levels are made only of images kept in RGBA.
     [[nodiscard]] bool pack_astc(const std::string &name) const { return astc_ && !pack_mips_ && !name.starts_with(kBuiltinImage); }
-    unsigned pack_uploads_ = 0;
+    std::chrono::steady_clock::duration pack_upload_time_{};
+    // The images the game is about to need, asked for while it loads (texture_use.hpp).
+    std::unique_ptr<host::TextureUse> texture_use_;
+    std::vector<std::pair<std::string, std::vector<std::filesystem::path>>> expected_images_;
+    void expect_images();
+    void make_pack_image(const std::string &name, const textures::Image &image);
     bool pack_log_ = false;                    // MHF_TEXTURE_LOG=1: each texture's key and what the pack does with it
     std::uint64_t pack_logged_at_ = 0, pack_replaced_ = 0, pack_missed_ = 0;
     std::filesystem::path dump_folder_;        // MHF_TEXTURE_DUMP=<folder>: the game's textures as a pack to edit
@@ -2448,7 +2457,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
                     use_pack_image(t, t.pending); // on the GPU already: no decoding, no upload
                     t.pending.clear();
                     kept = true;
-                } else if (!t.pending.empty() && (pack_uploads_ >= kPackUploadsPerFlip ||
+                } else if (!t.pending.empty() && (pack_upload_time_ >= kPackUploadTime ||
                                                   loader_->get(t.pending, t.pending_files, image, pack_astc(t.pending)) != textures::Loader::State::Ready)) {
                     image.reset();
                 }
@@ -2485,7 +2494,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
         }
     }
     // The pack's image arrived (the loader moves on only when one finished): it takes the game's texture's place.
-    if (!t.pending.empty() && packs_on && loader_->generation() != t.pending_generation && pack_uploads_ < kPackUploadsPerFlip) {
+    if (!t.pending.empty() && packs_on && loader_->generation() != t.pending_generation && pack_upload_time_ < kPackUploadTime) {
         t.pending_generation = loader_->generation();
         std::shared_ptr<const textures::Image> image;
         const auto state = pack_images_.count(t.pending) != 0 ? textures::Loader::State::Ready : loader_->get(t.pending, t.pending_files, image, pack_astc(t.pending));
@@ -2497,6 +2506,13 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
             t.pending.clear();
         } else if (state == textures::Loader::State::Failed) {
             t.pending.clear(); // the game's texture stays
+        }
+    }
+    if (texture_use_ && t.visit != texture_use_->visit()) {
+        const std::string &image = t.pending.empty() ? t.shown : t.pending;
+        if (!image.empty()) {
+            t.visit = texture_use_->visit();
+            if (!image.starts_with(kBuiltinImage) && image != kHdTextImage) texture_use_->drawn(image);
         }
     }
     uv_xform[0] = t.uv_scale[0];
@@ -2924,8 +2940,27 @@ void GlBackend::open_texture_pack() {
         if (builtin_) std::fprintf(stderr, "[textures] built-in textures: %zu from %s\n", builtin_->size(), textures::utf8(builtin).c_str());
     }
     if (pack_ || builtin_) {
+        // An area's images come all at once: most of the processor, behind the game's threads (Loader::run).
         const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
-        loader_ = std::make_unique<textures::Loader>(std::clamp(cores / 3u, 1u, 3u), pack_budget_ / 2u);
+#if defined(MHF_GLES)
+        const unsigned threads = std::clamp(cores / 3u, 1u, 3u);
+#else
+        const unsigned threads = std::clamp(cores * 2u / 3u, 1u, 8u);
+#endif
+        loader_ = std::make_unique<textures::Loader>(threads, pack_budget_ / 2u);
+    }
+    if (pack_) {
+        const std::string ini = textures::utf8(pack_->ini());
+        std::filesystem::path file;
+        if (!live_->texture_use_folder.empty()) {
+            std::uint32_t hash = 2166136261u; // FNV-1a: one file for each pack
+            for (const char c : ini) hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+            char name[32];
+            std::snprintf(name, sizeof name, "-%08x.txt", hash);
+            file = live_->texture_use_folder / (live_->texture_pack_game + name);
+        }
+        texture_use_ = std::make_unique<host::TextureUse>(std::move(file), std::to_string(pack_->size()) + ' ' + ini);
+        host::disc_reads().listen(true);
     }
     // Dumps take their keys from the pack's options when there is a pack (so edited images fit in it), else from a
     // new pack's: the quick hash, as PPSSPP writes them.
@@ -3026,39 +3061,78 @@ void GlBackend::use_pack_image(CachedTexture &t, const std::string &name) {
     ++pack_reused_;
 }
 
-// Puts a decoded image on the GPU, once, with the mip levels it brings, and draws the cached texture with it.
+// Puts a decoded image on the GPU, with the mip levels it brings.
+void GlBackend::make_pack_image(const std::string &name, const textures::Image &image) {
+    const auto start = std::chrono::steady_clock::now();
+    const GLuint texture = new_texture();
+    sent_params_.clear(); // the name may have been another texture's
+    gl_.BindTexture(GL_TEXTURE_2D, texture);
+    gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    for (std::size_t level = 0; level < image.levels.size(); ++level) {
+        const auto w = static_cast<GLsizei>(std::max(1u, image.width >> level)), h = static_cast<GLsizei>(std::max(1u, image.height >> level));
+        const auto &data = image.levels[level];
+        if (image.astc) {
+            gl_.CompressedTexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), kAstc4x4, w, h, 0, static_cast<GLsizei>(data.size()), data.data());
+        } else {
+            gl_.TexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+        }
+    }
+    texture_sizes_[texture] = {static_cast<int>(image.width), static_cast<int>(image.height)};
+    // The pack's own mip levels only, as PPSSPP: an image without them is sampled at full size (with anisotropic
+    // filtering), sharp at a distance as its author saw it. Packs such as KHD ship a single level. With the player's
+    // mipmaps setting (or MHF_TEXTURE_PACK_MIPMAPS=1) the levels are made here instead (softer far away, no shimmer).
+    // The built-in images always get them: the HD text is drawn much smaller than its image.
+    const bool made = (pack_mips_ || name.starts_with(kBuiltinImage)) && image.levels.size() == 1 && !image.astc;
+    if (made) gl_.GenerateMipmap(GL_TEXTURE_2D);
+    gl_.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, made ? 1000 : static_cast<GLint>(image.levels.size() - 1));
+    const std::size_t bytes = std::size_t(image.width) * image.height * (image.astc ? 1u : 4u) * (made || image.levels.size() > 1 ? 4u : 3u) / 3u;
+    pack_images_[name] = PackImage{texture, bytes, frame_};
+    pack_bytes_ += bytes;
+    ++pack_replaced_;
+    textures_changed_ = true;
+    pack_upload_time_ += std::chrono::steady_clock::now() - start;
+}
+
+// The same, once, and draws the cached texture with it.
 void GlBackend::upload_pack_image(CachedTexture &t, const std::string &name, const textures::Image &image) {
     textures_changed_ = true;
-    if (pack_images_.count(name) == 0) {
-        const GLuint texture = new_texture();
-        sent_params_.clear(); // the name may have been another texture's
-        gl_.BindTexture(GL_TEXTURE_2D, texture);
-        gl_.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        for (std::size_t level = 0; level < image.levels.size(); ++level) {
-            const auto w = static_cast<GLsizei>(std::max(1u, image.width >> level)), h = static_cast<GLsizei>(std::max(1u, image.height >> level));
-            const auto &data = image.levels[level];
-            if (image.astc) {
-                gl_.CompressedTexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), kAstc4x4, w, h, 0, static_cast<GLsizei>(data.size()), data.data());
-            } else {
-                gl_.TexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
-            }
-        }
-        texture_sizes_[texture] = {static_cast<int>(image.width), static_cast<int>(image.height)};
-        // The pack's own mip levels only, as PPSSPP: an image without them is sampled at full size (with anisotropic
-        // filtering), sharp at a distance as its author saw it. Packs such as KHD ship a single level. With the player's
-        // mipmaps setting (or MHF_TEXTURE_PACK_MIPMAPS=1) the levels are made here instead (softer far away, no shimmer).
-        // The built-in images always get them: the HD text is drawn much smaller than its image.
-        const bool made = (pack_mips_ || name.starts_with(kBuiltinImage)) && image.levels.size() == 1 && !image.astc;
-        if (made) gl_.GenerateMipmap(GL_TEXTURE_2D);
-        gl_.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, made ? 1000 : static_cast<GLint>(image.levels.size() - 1));
-        const std::size_t bytes = std::size_t(image.width) * image.height * (image.astc ? 1u : 4u) * (made || image.levels.size() > 1 ? 4u : 3u) / 3u;
-        pack_images_[name] = PackImage{texture, bytes, frame_};
-        pack_bytes_ += bytes;
-        ++pack_replaced_;
-        ++pack_uploads_;
-    }
+    if (pack_images_.count(name) == 0) make_pack_image(name, image);
     use_pack_image(t, name);
     --pack_reused_; // counted as an upload, not a reuse
+}
+
+// At every flip: what the game has begun to load since the last one says which images it will draw with. They are decoded and sent
+// to the GPU during the loading screen, so that its first picture has them.
+void GlBackend::expect_images() {
+    const auto reads = host::disc_reads().take();
+    if (!pack_on_) {
+        expected_images_.clear();
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    for (const std::uint32_t sector : reads) {
+        for (const std::string &name : texture_use_->reading(sector, now)) {
+            if (const auto have = pack_images_.find(name); have != pack_images_.end()) {
+                have->second.last_use = frame_; // it stays
+                continue;
+            }
+            if (std::any_of(expected_images_.begin(), expected_images_.end(), [&](const auto &e) { return e.first == name; })) continue;
+            std::vector<std::filesystem::path> files;
+            for (const std::string &file : textures::files_of(name)) files.push_back(pack_->path_of(file));
+            if (!files.empty()) expected_images_.emplace_back(name, std::move(files));
+        }
+    }
+    texture_use_->tick(now);
+    std::erase_if(expected_images_, [this](const auto &e) {
+        if (pack_images_.count(e.first) != 0) return true; // drawn already
+        std::shared_ptr<const textures::Image> image;
+        const auto state = loader_->get(e.first, e.second, image, pack_astc(e.first), true);
+        if (state == textures::Loader::State::Failed) return true;
+        if (state != textures::Loader::State::Ready || pack_upload_time_ >= kPackUploadTime) return false;
+        make_pack_image(e.first, *image);
+        loader_->forget(e.first);
+        return true;
+    });
 }
 
 // The game's texture as a PNG named by its key, once: with a textures.ini next to them the folder is a pack (named
@@ -6768,7 +6842,8 @@ void GlBackend::finish_flip() {
     }
 
     seen_v_ = nullptr;
-    pack_uploads_ = 0;
+    pack_upload_time_ = {};
+    if (texture_use_) expect_images();
     trim_pack_memory();
     if (pack_log_ && loader_ && frame_ >= pack_logged_at_ + 300) {
         pack_logged_at_ = frame_;

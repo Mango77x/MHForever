@@ -525,9 +525,9 @@ its folder (`--texture-pack`, or `MHF_TEXTURE_PACK`).
   images in the pack's top folder named by their key count too; names leaving the pack (`..`) are refused, and a name in
   another case is found again (Linux).
 - **When.** A key is made only when the backend uploads a texture (its content changed), never per draw. Until the pack's
-  image is decoded the game's own texture is drawn; loader threads (a third of the cores, 1 to 3) decode KTX2 through Basis
+  image is decoded the game's own texture is drawn; loader threads (two thirds of the cores, 1 to 8, behind the game's; on Android a third, 1 to 3) decode KTX2 through Basis
   Universal (UASTC/ETC1S, zstd) and PNG through stb_image, with the mip levels a file or the pack (`_1`, `_2`...) gives.
-  At most 6 images reach the GPU a flip, each with the mip levels the pack gives (none made: an image of one level is
+  A flip gives at most some 12 ms to sending images to the GPU, each with the mip levels the pack gives (none made: an image of one level is
   sampled at full size, as PPSSPP, sharp at a distance; `--pack-mipmaps`, the launcher's Mipmaps choice, or
   `MHF_TEXTURE_PACK_MIPMAPS=1` makes them with `glGenerateMipmap`), with anisotropic filtering up to 16x (as PPSSPP;
   surfaces seen at a slant stay sharp; `--anisotropy 1|2|4|8|16`, 1 being off, caps it below what the GPU offers);
@@ -535,6 +535,13 @@ its folder (`--texture-pack`, or `MHF_TEXTURE_PACK`).
   texture, so its coordinates are scaled. Pack images on the GPU are kept within 1 GB (`MHF_TEXTURE_PACK_MEMORY` in MB):
   past it, those drawn least recently go and are loaded again when drawn. Decoded images nobody took are dropped past
   512 MB. A failed image is not retried.
+- **Before they are drawn** (`core/host/texture_use.*`, for every console). A key needs the texture's bytes, so an area's
+  images were only known at its first picture, and the game's own textures showed for up to a second after a loading screen.
+  But the game reads the same places of its disc (`core/host/disc_reads.hpp`) each time it loads an area: what was drawn in the
+  seconds after each place was read is learnt, and those images (the ones that followed at least half of the times) are decoded
+  and sent to the GPU as soon as the place is read again, behind the loading screen. Learnt per pack in
+  `texture-use/` in the launcher's data folder, a line a visit; deleting it only means learning again. Freedom Unite with KHD:
+  46 textures of the village were the game's own for 0.56 s; now 0.16 s the first time and none after.
 - **Measured** (village, KHD, EU, 180 fps): 74 textures replaced, 13 not in the pack, 74 images decoded at about 13 ms each
   on the loader threads, about 250 to 370 MB on the GPU, the game's own drawing time unchanged (about 15 ms a frame).
 - The in-game menu's Video tab turns the pack off and on (every texture is uploaded again). `MHF_TEXTURE_LOG=1` logs each
