@@ -1735,6 +1735,49 @@ int main(int argc, char **argv) {
         }
     }
 
+    // The two original Portable 3rd copies share a program and save folder. The launcher
+    // still keeps the HUD per disc and the smithy's choices with Freedom Unite.
+    {
+        const auto base = dir / "damage_copies", data = base / "data";
+        fs::create_directories(data);
+        const auto image = base / "disc.iso";
+        std::ofstream(image) << "synthetic image";
+        std::ofstream(data / "launcher.json") << R"({"games":[{"discId":"ULES01213","isoPath":")" << image.generic_string()
+            << R"("},{"discId":"ULJM05800","isoPath":")" << image.generic_string()
+            << R"("},{"discId":"NPJB40001-EN","isoPath":")" << image.generic_string()
+            << R"("},{"discId":"ULJM05800-EN","isoPath":")" << image.generic_string() << R"("}]})";
+        Launcher l(base, data);
+        CHECK(l.select_game("ULES01213"));
+        Json fu;
+        fu["weaponTree"] = 2;
+        fu["damageNumbers"] = true;
+        fu["damageStyle"] = 1;
+        l.set_settings(fu);
+        CHECK(l.select_game("ULJM05800-EN"));
+        CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        Json en;
+        en["damageNumbers"] = true;
+        en["damageStyle"] = 0;
+        en["damageSize"] = 85;
+        l.set_settings(en);
+        CHECK(l.select_game("ULJM05800"));
+        CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(l.state()["settings"]["damageStyle"].as_number(-1) == 1);
+        CHECK(l.state()["settings"]["damageSize"].as_number() == 100);
+        Launcher again(base, data);
+        CHECK(again.select_game("NPJB40001-EN"));
+        CHECK(!again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(again.state()["settings"]["damageSize"].as_number() == 100);
+        CHECK(again.select_game("ULJM05800-EN"));
+        CHECK(again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(again.state()["settings"]["damageStyle"].as_number(-1) == 0);
+        CHECK(again.state()["settings"]["damageSize"].as_number() == 85);
+        CHECK(again.select_game("ULES01213"));
+        CHECK(again.state()["settings"]["weaponTree"].as_number() == 2);
+        CHECK(again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(again.state()["settings"]["damageStyle"].as_number(-1) == 1);
+    }
+
     // Portable 3rd's Japanese copy and its English translation: one program, one saves folder. The HD Ver. the same, with
     // a program and a folder of its own.
     for (const char *disc : {"ULJM05800", "ULJM05800-EN", "NPJB40001", "NPJB40001-EN"}) {
@@ -1758,8 +1801,6 @@ int main(int argc, char **argv) {
         std::ofstream(data / "launcher.json") << "{\"games\":[{\"discId\":\"" << disc << "\",\"isoPath\":\""
                                               << image.generic_string() << "\"}]}";
         Launcher l(base, data);
-        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageStyle=1\n";
-        l.import_game_controls();
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
         // The enhancements it shares with Freedom Unite, off until they are turned on.
         for (const bool on : {true, false}) {
@@ -1771,8 +1812,32 @@ int main(int argc, char **argv) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
         }
-        const auto plan = l.plan_launch("mhp3");
-        for (const auto &arg : plan.args) CHECK(!arg.starts_with("--damage-"));
+        // Both programs accept the same damage settings. All four copies opt in separately.
+        const auto first = l.plan_launch("mhp3");
+        CHECK(first.error.empty());
+        CHECK(std::find(first.args.begin(), first.args.end(), "--damage-numbers") == first.args.end());
+        {
+            const auto style = std::find(first.args.begin(), first.args.end(), "--damage-style");
+            CHECK(style != first.args.end() && style + 1 != first.args.end() && *(style + 1) == "1");
+        }
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\n"
+            "option.damageStyle=0\noption.damageSize=85\noption.damageDuration=1000\noption.damageSpread=65\n";
+        l.import_game_controls();
+        Launcher restored(base, data);
+        const auto plan = restored.plan_launch("mhp3");
+        CHECK(restored.state()["settings"]["damageNumbers"].as_bool());
+        {
+            for (const char *flag : {"--damage-numbers", "--damage-only-mine"})
+                CHECK(std::find(plan.args.begin(), plan.args.end(), flag) != plan.args.end());
+            const auto verify = [&](const char *flag, const char *value) {
+                auto it = std::find(plan.args.begin(), plan.args.end(), flag);
+                CHECK(it != plan.args.end() && it + 1 != plan.args.end() && *(it + 1) == value);
+            };
+            verify("--damage-style", "0");
+            verify("--damage-size", "85");
+            verify("--damage-duration", "1000");
+            verify("--damage-spread", "70"); // 65 rounds up to the next ten.
+        }
         CHECK(plan.error.empty());
         const auto stick = std::find(plan.args.begin(), plan.args.end(), "--memstick");
         CHECK(stick != plan.args.end() && stick + 1 != plan.args.end() && fs::path(*(stick + 1)).filename() == saves);

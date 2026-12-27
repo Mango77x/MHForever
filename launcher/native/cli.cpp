@@ -49,7 +49,7 @@ void usage() {
                  "        fullscreen, smoothTextures, smaa, fpsCounter, packMipmaps, trueWeaponValues, fastSupplyBox, fastTransitions, questReturn, keyQuests, loadouts, hallChat, hallChangeEquipment, hallFelyneMeal, sharpnessGauge,\n"
                  "        smithyBrowse, smithyLayout, holdToGather, projectedShadows, wholeMapShadows, widescreen, useCustomArt,\n"
                  "        showGameIcon, autoFetchArtwork, discordPresence: true or false\n"
-                 "        Freedom Unite: damageNumbers and damageOnlyMine true or false, damageStyle 1 (Classic, default) or 0 (Modern),\n"
+                 "        Freedom Unite and Portable 3rd: damageNumbers and damageOnlyMine true or false, damageStyle 1 (Classic, default) or 0 (Modern),\n"
                  "        damageSize 30-300, damageDuration 400-2000, damageSpread 0-200\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
                  "        textureFilter: auto, linear or nearest\n"

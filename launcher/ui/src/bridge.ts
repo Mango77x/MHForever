@@ -110,7 +110,7 @@ export interface Settings {
   fastSupplyBox?: boolean; // the supply box takes the next button soon after a take-out
   hallFelyneMeal?: boolean; // Triangle at a hall table opens the Felyne Kitchen's meals
   hallChangeEquipment?: boolean; // the hall's Small Item Box offers Change Equipment, and the others see the change
-  damageNumbers?: boolean; // floating quest HUD for Freedom Unite
+  damageNumbers?: boolean; // floating quest HUD for Freedom Unite and Portable 3rd
   damageOnlyMine?: boolean;
   damageStyle?: number;
   damageSize?: number;
