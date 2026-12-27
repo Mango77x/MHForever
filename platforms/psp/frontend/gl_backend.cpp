@@ -1109,6 +1109,7 @@ private:
         std::uint16_t max_seen_v{}, keyed_max_v{};
         float holes{-1.0f}; // projected shadows: the share of texels clearly transparent (alpha < 128); < 0: not counted yet
         int zone{-1};       // projected shadows: the part of a map its pack image belongs to, by its folder (-1: none)
+        std::uint64_t hd_sheets{}; // a page of HD text: sheets_generation_ when it was drawn
     };
 
     void prepare(const gpu::Ge &ge) {
@@ -1482,14 +1483,27 @@ private:
     // Each page has a texture of its own, kept and updated where the game's page changed (a menu or a dialog adds
     // letters every frame or so; drawing and uploading the whole page each time cost a third of a frame).
     struct HdTextPage {
+        // A texture the page had before, for the next change once no picture shows it: when that was, and the part of the page
+        // that has changed since (in the game's texels).
+        struct Spare {
+            GLuint texture{};
+            std::uint64_t used{};
+            int x0{}, y0{}, x1{}, y1{};
+        };
         GLuint texture{};
         int width{}, height{};
-        std::array<std::uint32_t, 16> clut{};
         std::vector<std::uint32_t> source; // the game's page as last drawn (width x height)
         std::vector<std::uint32_t> pixels; // the HD page (kScale times each way)
-        std::uint64_t last_use{};
+        std::uint64_t last_use{}; // the flip it was last looked at in; its texture may have been drawn since (hd_text_used)
         std::uint64_t sheets_generation{};
+        std::vector<Spare> spares;
     };
+    using HdTextKey = std::pair<std::uint32_t, std::array<std::uint32_t, 16>>;
+    static constexpr std::size_t kHdPalettesKept = 4, kHdPagesKept = 12;
+    HdTextPage &hd_text_page(const HdTextKey &key);
+    [[nodiscard]] std::uint64_t hd_text_used(const HdTextPage &page) const;
+    void forget_hd_text(GLuint texture);
+    void trim_hd_text();
     GLuint draw_hd_text(const gpu::Ge &ge, const gpu::Ge::TextureInfo &info);
     // Glyph sheets (font_glyphs.hpp): decoded away from the drawing thread when a glyph of their block is first
     // wanted (the font draws it meanwhile), kept as one byte a texel, a few at a time; the glyphs taken from them are
@@ -1510,7 +1524,7 @@ private:
     std::map<std::uint32_t, GlyphSheet> glyph_sheets_;
     std::unordered_map<std::uint32_t, std::shared_ptr<const SheetGlyph>> sheet_glyphs_;
     std::uint64_t sheets_generation_ = 0; // a sheet arrived: the HD pages are drawn again with it
-    std::map<std::uint32_t, HdTextPage> hd_pages_; // by the page's guest address
+    std::map<HdTextKey, HdTextPage> hd_pages_; // by the page's guest address and its palette: text of two colours is two pages
     std::vector<std::uint8_t> hd_text_cover_;
     std::unique_ptr<textures::Loader> loader_; // decodes its images
     bool pack_on_ = false;                     // drawing it (the player can turn it off in the menu)
@@ -2395,8 +2409,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
     key = key * 1315423911u ^ (static_cast<std::uint64_t>(info.format) << 40u) ^ (static_cast<std::uint64_t>(info.width) << 20u) ^
           info.height ^ (static_cast<std::uint64_t>(info.stride) << 48u) ^ (info.swizzled ? 0x8000000000000000ull : 0u);
     if (indexed) key ^= static_cast<std::uint64_t>(ge.reg(kClutFormat)) * 0x9E3779B97F4A7C15ull;
-    // A page of HD text is drawn again in place for each palette (draw_hd_text), so it has one entry.
-    const std::uint64_t palette = hd_pages_.count(info.address & 0x1FFFFFFFu) == 0 ? ge.palette_hash() : 0;
+    const std::uint64_t palette = ge.palette_hash();
     if (palette != 0) {
         const std::uint64_t texture = key;
         key ^= palette * 0xC2B2AE3D27D4EB4Full;
@@ -2416,20 +2429,13 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
         // A 512-tall texture drawn lower than before has another pack key.
         const bool rekey = packs_on && info.height == 512 && t.max_seen_v != t.keyed_max_v;
         // A text page drawn before a glyph sheet arrived: drawn again with it.
-        bool hd_outdated = false;
-        if (t.shown == kHdTextImage) {
-            const auto page = hd_pages_.find(info.address & 0x1FFFFFFFu);
-            hd_outdated = page != hd_pages_.end() && page->second.sheets_generation != sheets_generation_;
-        }
+        const bool hd_outdated = t.shown == kHdTextImage && t.hd_sheets != sheets_generation_;
         t.hash = hash;
         t.texels = texels;
         if (t.texture == 0 || changed || rekey || hd_outdated) {
             // The new content goes to a texture of its own while pictures in between may draw the old one again: what is
-            // waiting to be drawn can go on waiting. A page of HD text is drawn again in place.
-            if (!interpolate_ || hd_pages_.count(info.address & 0x1FFFFFFFu) != 0) {
-                end_handed_flip(); // whose pictures may show the page as it is
-                submit();
-            }
+            // waiting to be drawn can go on waiting.
+            if (!interpolate_) submit();
             ++uploads_;
             textures_changed_ = true;
             t.holes = -1.0f; // the content changed: counted again below
@@ -2462,6 +2468,7 @@ GLuint GlBackend::texture_for(const gpu::Ge &ge, float uv_xform[4]) {
                     if (t.shown != kHdTextImage) release_texture(t);
                     t.texture = hd;
                     t.shown = kHdTextImage;
+                    t.hd_sheets = sheets_generation_;
                     t.mips = true;
                 } else {
                     if (!t.shown.empty() || interpolate_) release_texture(t); // a pack image's, or one a batch may replay
@@ -2639,6 +2646,65 @@ std::shared_ptr<const GlBackend::SheetGlyph> GlBackend::sheet_glyph(const font_g
     return glyph;
 }
 
+// The flip in which a page of HD text was last drawn with.
+std::uint64_t GlBackend::hd_text_used(const HdTextPage &page) const {
+    std::uint64_t used = page.last_use;
+    for (const auto &[key, t] : textures_) {
+        if (t.texture == page.texture && t.shown == kHdTextImage) used = std::max(used, t.last_use);
+    }
+    return used;
+}
+
+// The page has another texture now, or none: whatever is drawn with it asks for it again.
+void GlBackend::forget_hd_text(GLuint texture) {
+    for (auto &[key, t] : textures_) {
+        if (t.texture == texture && t.shown == kHdTextImage) release_texture(t);
+    }
+}
+
+// The page of an address in a palette. A text that fades has a new palette in every flip: past kHdPalettesKept, a new one takes the
+// place (and the textures) of the one unused for longest.
+GlBackend::HdTextPage &GlBackend::hd_text_page(const HdTextKey &key) {
+    if (const auto it = hd_pages_.find(key); it != hd_pages_.end()) return it->second;
+    std::size_t palettes = 0;
+    auto oldest = hd_pages_.end();
+    std::uint64_t oldest_use = ~0ull;
+    for (auto it = hd_pages_.lower_bound({key.first, {}}); it != hd_pages_.end() && it->first.first == key.first; ++it) {
+        ++palettes;
+        if (const std::uint64_t used = hd_text_used(it->second); used < oldest_use) {
+            oldest_use = used;
+            oldest = it;
+        }
+    }
+    if (palettes < kHdPalettesKept || oldest_use + 2 >= frame_) return hd_pages_[key];
+    forget_hd_text(oldest->second.texture);
+    auto node = hd_pages_.extract(oldest);
+    node.key() = key;
+    node.mapped().source.clear(); // all of it is drawn again
+    return hd_pages_.insert(std::move(node)).position->second;
+}
+
+// Now and then: textures no longer needed for text that is changing, and pages not drawn for a long while (another screen's), give
+// their memory back.
+void GlBackend::trim_hd_text() {
+    if (frame_ % 64 != 0) return;
+    for (auto it = hd_pages_.begin(); it != hd_pages_.end();) {
+        HdTextPage &hp = it->second;
+        std::erase_if(hp.spares, [this](const HdTextPage::Spare &spare) {
+            if (spare.used + 120 > frame_) return false;
+            gl_.DeleteTextures(1, &spare.texture);
+            return true;
+        });
+        if (hd_pages_.size() > kHdPagesKept && hp.spares.empty() && hd_text_used(hp) + 600 < frame_) {
+            forget_hd_text(hp.texture);
+            gl_.DeleteTextures(1, &hp.texture);
+            it = hd_pages_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 // The game's text pages (4-bit, palette) drawn at kScale times their size: the texture as the game has it, scaled up,
 // with every glyph still in it drawn again sharp, from a glyph sheet when there is one for its block, else from the
 // font at that size (the runtime drew it already). A glyph is still in the page when something other than the
@@ -2654,12 +2720,13 @@ GLuint GlBackend::draw_hd_text(const gpu::Ge &ge, const gpu::Ge::TextureInfo &in
     for (std::uint32_t i = 0; i < 16; ++i) clut[i] = ge.clut_lookup(i);
     const std::uint32_t background = clut[0];
 
-    HdTextPage &hp = hd_pages_[info.address & 0x1FFFFFFFu];
+    HdTextPage &hp = hd_text_page({info.address & 0x1FFFFFFFu, clut});
     hp.last_use = frame_;
-    // Where the game's page changed: all of it for a new page or another palette, else the box of the texels that
-    // differ (a letter or a line), one texel wider for the filter.
+    // Where the game's page changed: all of it for a new page, else the box of the texels that differ (a letter or a
+    // line), one texel wider for the filter.
     int rx0 = 0, ry0 = 0, rx1 = w, ry1 = h;
-    const bool whole = hp.texture == 0 || hp.width != w || hp.height != h || hp.clut != clut || hp.source.size() != pixels_.size() ||
+    const bool resized = hp.texture == 0 || hp.width != w || hp.height != h;
+    const bool whole = resized || hp.source.size() != pixels_.size() ||
                        hp.sheets_generation != sheets_generation_;
     if (!whole) {
         rx0 = w;
@@ -2683,12 +2750,13 @@ GLuint GlBackend::draw_hd_text(const gpu::Ge &ge, const gpu::Ge::TextureInfo &in
         rx1 = std::min(w, rx1 + 1);
         ry1 = std::min(h, ry1 + 1);
     }
+    if (resized) { // of another size, so no use
+        for (const HdTextPage::Spare &spare : hp.spares) retired_textures_.emplace_back(frame_, spare.texture);
+        hp.spares.clear();
+    }
     if (whole) {
-        if (hp.texture == 0) gl_.GenTextures(1, &hp.texture);
-        sent_params_.clear(); // the name may have been another texture's
         hp.width = w;
         hp.height = h;
-        hp.clut = clut;
         hp.sheets_generation = sheets_generation_;
         hp.pixels.assign(static_cast<std::size_t>(hw) * static_cast<std::size_t>(hh), background);
     }
@@ -2769,31 +2837,49 @@ GLuint GlBackend::draw_hd_text(const gpu::Ge &ge, const gpu::Ge::TextureInfo &in
         }
     }
     textures_changed_ = true;
+    // With the window thread, the pictures it is showing read the page as it was: the new one goes to another texture, one the page
+    // had a few flips ago if there is one, brought up to date. Without it, in place.
+    int ux0 = rx0, uy0 = ry0, ux1 = rx1, uy1 = ry1; // what the texture lacks
+    bool all = resized;
+    if (hp.texture == 0) {
+        hp.texture = new_texture();
+    } else if (window_backend_ == nullptr) {
+        submit(); // what is waiting to be drawn reads the page as it was
+    } else {
+        for (HdTextPage::Spare &spare : hp.spares) {
+            spare.x0 = std::min(spare.x0, rx0);
+            spare.y0 = std::min(spare.y0, ry0);
+            spare.x1 = std::max(spare.x1, rx1);
+            spare.y1 = std::max(spare.y1, ry1);
+        }
+        const GLuint before = hp.texture;
+        const auto free = std::find_if(hp.spares.begin(), hp.spares.end(), [this](const HdTextPage::Spare &spare) { return spare.used + 2 < frame_; });
+        if (free != hp.spares.end()) {
+            hp.texture = free->texture;
+            ux0 = free->x0;
+            uy0 = free->y0;
+            ux1 = free->x1;
+            uy1 = free->y1;
+            hp.spares.erase(free);
+        } else {
+            hp.texture = new_texture();
+            all = true;
+        }
+        hp.spares.push_back({before, frame_, rx0, ry0, rx1, ry1});
+        forget_hd_text(before);
+    }
+    sent_params_.clear(); // the name may have been another texture's
     gl_.BindTexture(GL_TEXTURE_2D, hp.texture);
-    if (whole) {
+    if (all) {
         gl_.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, hw, hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, hp.pixels.data());
     } else {
         gl_.PixelStorei(GL_UNPACK_ROW_LENGTH, hw);
-        gl_.TexSubImage2D(GL_TEXTURE_2D, 0, hx0, hy0, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE,
-                          hp.pixels.data() + static_cast<std::size_t>(hy0) * static_cast<std::size_t>(hw) + static_cast<std::size_t>(hx0));
+        gl_.TexSubImage2D(GL_TEXTURE_2D, 0, ux0 * s, uy0 * s, (ux1 - ux0) * s, (uy1 - uy0) * s, GL_RGBA, GL_UNSIGNED_BYTE,
+                          hp.pixels.data() + static_cast<std::size_t>(uy0 * s) * static_cast<std::size_t>(hw) + static_cast<std::size_t>(ux0 * s));
         gl_.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     }
     gl_.GenerateMipmap(GL_TEXTURE_2D);
     gl_.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
-    // Pages not drawn for a long while (another screen's) give their memory back.
-    if (hd_pages_.size() > 6) {
-        for (auto it = hd_pages_.begin(); it != hd_pages_.end();) {
-            if (frame_ - it->second.last_use > 600 && &it->second != &hp) {
-                if (it->second.texture != 0) {
-                    if (interpolate_) retired_textures_.emplace_back(frame_, it->second.texture);
-                    else gl_.DeleteTextures(1, &it->second.texture);
-                }
-                it = hd_pages_.erase(it);
-            } else {
-                ++it;
-            }
-        }
-    }
     return hp.texture;
 }
 
@@ -6671,6 +6757,7 @@ void GlBackend::finish_flip() {
     cameras_.clear();
     camera_ = kNoCamera;
     draw_uses_.reset();
+    trim_hd_text();
     for (auto i = retired_textures_.begin(); i != retired_textures_.end();) {
         if (i->first + 4 < frame_) {
             gl_.DeleteTextures(1, &i->second);
