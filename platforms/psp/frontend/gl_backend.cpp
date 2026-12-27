@@ -5946,6 +5946,17 @@ template <typename Box> std::array<float, 2> third_hud_icon_middle(const Box &b)
     if (w < 20.0f) return {b.x2 - 24.0f, b.y2 - 25.5f};                 // the button
     return {0.5f * (b.x1 + b.x2), 0.5f * (b.y1 + b.y2)};
 }
+// Another piece of it, once the first one said where it is: also when the hunter stands so high on the screen that the diamond
+// is where the health bar ends.
+template <typename Box> bool third_hud_icon_piece(const Box &b, std::size_t vertices, const std::array<float, 2> &middle) {
+    const float w = b.x2 - b.x1, h = b.y2 - b.y1;
+    return vertices == 6 && w >= 12.0f && w <= 40.0f && h >= 15.5f && h <= 40.0f && b.x1 >= middle[0] - 21.0f && b.x2 <= middle[0] + 46.0f &&
+           b.y1 >= middle[1] - 21.0f && b.y2 <= middle[1] + 36.0f;
+}
+// How many uses are left of what it asks for (nets, pickaxes): a letter of 8x14, or two, on a dark disc at the diamond's right.
+inline bool third_hud_icon_count(float x, float y, const std::array<float, 2> &middle) {
+    return x >= middle[0] + 8.0f && x <= middle[0] + 46.0f && y >= middle[1] - 14.0f && y <= middle[1] + 22.0f;
+}
 constexpr float kThirdHudTop = 100.0f; // its health bar, which reaches past the middle, is above this; the item panel's text below
 // There all the names may come in one draw, a letter of 8x14 every two triangles. Calls f(first vertex, count, left, right)
 // for each name; returns false, without a call, when the draw holds anything else.
@@ -6045,10 +6056,12 @@ void GlBackend::size_hud() {
             // sharpness, the minimap and the item panel, then the clock and what hangs from it, and last the text of
             // both sides, often in one draw.
             const bool before = third_hud_layer_ == kNoLayer, right = before && box.x2 > 240.0f;
-            icon = !before && setup_.texture != 0 && third_hud_icon(box, batch_.size());
+            icon = !before && setup_.texture != 0 &&
+                   (hud_icon_ ? third_hud_icon_piece(box, batch_.size(), *hud_icon_) : third_hud_icon(box, batch_.size()));
             if (icon && !hud_icon_) hud_icon_ = third_hud_icon_middle(box);
             if (right && hud_right_ != HudRight::items) hud_right_ = hud_item_panel_start(box) ? HudRight::items : HudRight::map;
-            text = !before && !icon && box.x2 > 240.0f && box.y2 > kThirdHudTop && batch_.size() % 6u == 0;
+            text = !before && !icon && batch_.size() % 6u == 0 &&
+                   ((box.x2 > 240.0f && box.y2 > kThirdHudTop) || (hud_icon_ && third_hud_icon_count(box.x1, box.y1, *hud_icon_)));
             what = icon ? "over the hunter" : text ? "HUD text" : !right ? "health" : hud_right_ == HudRight::map ? "minimap" : "items";
             sized = true;
             ax = icon ? (*hud_icon_)[0] : right ? 480.0f : 0.0f;
@@ -6144,10 +6157,14 @@ void GlBackend::size_hud() {
         bool inside = true; // texture coordinates (through mode: 0..1 across the texture)
         for (std::size_t i = 0; i < batch_.size(); ++i) {
             GpuVertex &v = batch_[i];
-            if (text && i % 6u == 0) { // the item panel's to its corner, the name plates' to theirs
+            if (text && i % 6u == 0) { // the item panel's to its corner, the name plates' to theirs, the icon's with it
                 const bool items = v.x >= 240.0f && v.y >= kThirdHudTop;
                 ax = toward = items ? 480.0f : 0.0f;
                 ay = items ? 272.0f : 0.0f;
+                if (hud_icon_ && third_hud_icon_count(v.x, v.y, *hud_icon_)) {
+                    ax = toward = (*hud_icon_)[0];
+                    ay = (*hud_icon_)[1];
+                }
             }
             v.x = ax + (v.x - ax) * s;
             v.y = ay + (v.y - ay) * s;
