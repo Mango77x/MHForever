@@ -538,6 +538,9 @@ int main(int argc, char** argv) {
         // MHF_MEMDUMP="<frame>,<frame>..." writes the title's writable memory at those frames into MHF_MEMDUMP_DIR (default
         // "memdump"), one file per region named by its address, for developers looking for the title's structures.
         std::vector<std::uint64_t> memdump_frames;
+        // MHF_LIVE=<file> plays the script a piece at a time (developers): when one ends the title waits, <file>.at says at
+        // which frame, for the next piece in <file>, whose frames count from there. "quit" there ends the run.
+        const char* const live = std::getenv("MHF_LIVE");
         if (const char* m = std::getenv("MHF_MEMDUMP")) {
             for (const char* p = m; *p != 0;) {
                 char* end = nullptr;
@@ -642,7 +645,7 @@ int main(int argc, char** argv) {
                     screens[screen].height = height;
                     blit(frame, rgb[screen], width, height, screen == 0 ? 0 : kBottomLeft, screen == 0 ? 0 : 240);
                 }
-                if (!dump.empty() && number % every == 0) { // both screens, one over the other as in the window
+                if (!dump.empty() && (number % every == 0 || (live != nullptr && number == script_end))) { // both screens, one over the other as in the window
                     std::vector<std::uint8_t> picture = kept ? gl->read_screen(screens[screen].physical, width, height) : rgb[screen];
                     if (screen == 0) {
                         dump_scale = std::max(1, width / 400);
@@ -752,6 +755,27 @@ int main(int argc, char** argv) {
                               [&] { return mhf::mh4u::action_state(process.memory(), *mh4u_at, quest); });
         }
         while (!quit && host.poll()) {
+            if (live != nullptr && frame_number >= script_end && frame_number != 0) {
+                std::ofstream(std::string(live) + ".at") << frame_number << std::endl;
+                while (!std::filesystem::exists(live)) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                script = read_script(live);
+                {
+                    std::ifstream in(live);
+                    std::string word;
+                    while (in >> word) {
+                        if (word == "quit") quit = true;
+                        if (word == "memdump") memdump_frames.push_back(frame_number + 1);
+                    }
+                }
+                std::filesystem::remove(live);
+                script_end = frame_number + 1;
+                for (ScriptStep& step : script) {
+                    step.from += frame_number + 1;
+                    step.to += frame_number + 1;
+                    script_end = std::max<std::uint64_t>(script_end, step.to);
+                }
+                if (quit) break;
+            }
             // By the console's own clock: a press has to last so many of its frames, however fast they go by.
             const auto action_time = static_cast<std::uint64_t>(static_cast<double>(process.ticks()) * 1e6 / static_cast<double>(mhf::ctr::kTicksPerSecond));
             const mhf::host::ActionOutput acted = action_player.update(host, action_time, false, menu.is_open());
