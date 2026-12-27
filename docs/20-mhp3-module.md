@@ -167,3 +167,44 @@ intro, in the in-game menu. The addresses are in the region maps, the HD Ver.'s 
 - **Sharpness gauge** (`--sharpness-gauge`): the bar comes from the weapon's record, which the game's own function finds
   (`mh_weapon_record`), called at `mh_pad_updated`. The blade is a white sprite as in Freedom Unite, at (66,22)-(117,32),
   drawn before the clock; the handle covers what is left of x 77 (`sharpness_blade.hpp`).
+
+## 10. Damage numbers
+
+Enable **Damage numbers** in **Enhancements → Hunting** with OpenGL. Classic is first and selected initially.
+The same six controls as Freedom Unite are saved per copy (see [launcher settings](07-launcher-ux.md)).
+The Japanese and English copies use one program per edition. ULJM05800 runs with 32 MiB and NPJB40001 with
+64 MiB. Each uses its own addresses. Only the rendering and menu settings are shared with Freedom Unite.
+
+### Observations
+
+Regenerate each program with the normal command in section 4, adding `--region NPJB40001` for the HD Ver.
+The preparation step verifies the original call and part counter in `game_task`, the corresponding caller in
+`game_sub`, its stack frame, the calculation operands and the parent that supplies the collision point. If any
+check fails it warns and builds without the observations. The temporary map includes the sibling program so
+the recompiler still emits optional symbols for features such as the HD camera.
+
+- The two read-only task observations prefer the HP decrease, then the increase in the struck part's counter
+  when HP has yet to change. Both are capped at remaining HP. A standalone notification can show an
+  unclassified amount. A stale or mismatched contact cannot supply the next hit's grade.
+- **Only my damage** requires agreement between the collision owner and the game's local player slot.
+  Unconfirmed sources, companions, other hunters and poison ticks are hidden. A valid point is independent
+  of ownership. A point that cannot be checked falls back to actor placement.
+- The physical hit zone must reach 45 for a weak-point colour. Check the cutting and impact products or the
+  bowgun calculation separately. Ambiguous hits keep the neutral colour. Critical indicators use the observed
+  affinity multiplier. Two negative hammer inputs also have a narrow experimental check, which does not
+  establish all negative criticals. Bow and unusual ammunition paths have no dedicated classification.
+- Poison uses the change in HP across a poison counter boundary, subtracting damage already observed directly.
+  The counter alone cannot create a number. The purple number pulses and follows the target. Coincident
+  unobserved damage can still affect a tick. The status does not identify the hunter who applied it.
+
+### Checking a change
+
+With tests enabled, run `ctest --test-dir <build> -R '^mhp3_' --output-on-failure` after building. The suites
+exercise both region maps, memory bounds, contact placement, grading, filtering, settings and poison using
+synthetic data. The launcher tests cover all four disc IDs. A successful synthetic test cannot establish
+that an edition's original quest code matches the expected operations.
+
+For each program, verify the preparation message, start with the display off, enable it in a quest, change
+styles and check both settings of the filter with a companion. Compare melee and bowgun placement. After
+inflicting poison, stop attacking and watch the periodic losses. Check that changing areas clears the display.
+`MHF_P3_COUNTS=1` prints aggregate counts on normal exit for local diagnosis. Keep game data and logs private.

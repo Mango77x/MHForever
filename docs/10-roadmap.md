@@ -159,6 +159,7 @@ Done too: a fast supply box, the box takes the next button 2 frames after a take
 launcher setting; `06-mhfu-module.md` §9).
 Done too: Skip intro, Fast transitions, Hold to gather, the Sharpness gauge, the Fast supply box and aiming with the mouse
 in Freedom, Freedom 2 and Portable 3rd as well (0.23.0; `06-mhfu-module.md` §9).
+Portable 3rd and the HD Ver. also share Freedom Unite's optional damage display (`20-mhp3-module.md` §10).
 Done too: the game being played on the player's Discord profile (0.23.0; `07-launcher-ux.md`).
 Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd (0.19.0) and Dos (0.20.0), with
 RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
