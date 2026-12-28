@@ -26,6 +26,7 @@ struct Order {
     int from = 0, to = 0;
     std::string what;
     float x = 0, y = 0;
+    std::string text;
 };
 std::vector<Order> orders;
 int now = 0;
@@ -39,12 +40,21 @@ void read_orders(std::istream& in, int base) {
         Order o;
         if (!(words >> o.from >> o.what)) continue;
         if (o.what == "stick" || o.what == "camera" || o.what == "touch") words >> o.x >> o.y;
+        if (o.what == "type") words >> o.text;
         int length = 6;
         words >> length;
         o.from += base, o.to = o.from + length;
         orders.push_back(o);
     }
 }
+
+// The system's keyboard: what is typed in the window, taken with Enter.
+struct Form {
+    bool shown = false, accepted = false, cancelled = false;
+    std::u16string text;
+    size_t most = 256;
+    uint32_t guest = 0;
+} form;
 
 Pad read_pad() {
     static SDL_Gamepad* gamepad = nullptr;
@@ -71,7 +81,7 @@ Pad read_pad() {
         if (axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.3f) p.held |= 0x40;
         p.left[0] = axis(SDL_GAMEPAD_AXIS_LEFTX), p.left[1] = -axis(SDL_GAMEPAD_AXIS_LEFTY), p.right[0] = axis(SDL_GAMEPAD_AXIS_RIGHTX), p.right[1] = -axis(SDL_GAMEPAD_AXIS_RIGHTY);
     }
-    if (!options.hidden) {
+    if (!options.hidden && !form.shown) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
         static const std::pair<SDL_Scancode, const char*> map[] = {
             {SDL_SCANCODE_L, "a"}, {SDL_SCANCODE_K, "b"}, {SDL_SCANCODE_I, "x"}, {SDL_SCANCODE_J, "y"}, {SDL_SCANCODE_RETURN, "plus"}, {SDL_SCANCODE_BACKSPACE, "minus"}, {SDL_SCANCODE_Q, "l"},
@@ -116,10 +126,52 @@ void controls_frame() {
     for (const Order& o : orders) {
         if (o.from != now) continue;
         if (o.what == "shot") gl_dump_next();
+        if (o.what == "type" && form.shown) form.text.assign(o.text.begin(), o.text.end()), form.accepted = true;
         if (o.what == "quit") stop(0);
         if (o.what == "threads") print_threads(), std::fflush(stdout);
     }
     std::erase_if(orders, [](const Order& o) { return o.to < now; });
+}
+
+void typed(const char* text) {
+    if (!form.shown) return;
+    for (const char16_t letter : utf8_path(text).u16string())
+        if (form.text.size() < form.most) form.text += letter;
+}
+bool typing_key(int key) {
+    if (!form.shown) return false;
+    if (key == SDLK_BACKSPACE && !form.text.empty()) form.text.pop_back();
+    if (key == SDLK_RETURN || key == SDLK_KP_ENTER) form.accepted = !form.text.empty();
+    if (key == SDLK_ESCAPE) form.cancelled = true;
+    return true;
+}
+static void show_form(bool shown) {
+    form.shown = shown;
+    int count = 0;
+    if (SDL_Window** windows = SDL_GetWindows(&count)) {
+        for (int i = 0; i < count; ++i) shown ? SDL_StartTextInput(windows[i]) : SDL_StopTextInput(windows[i]);
+        SDL_free(windows);
+    }
+}
+WIIU_FUNCTION(SwkbdCreate__3RplFPUcQ3_2nn5swkbd10RegionTypeUiP8FSClient) { c->r[3] = 1; }
+WIIU_FUNCTION(SwkbdAppearInputForm__3RplFRCQ3_2nn5swkbd9AppearArg) {
+    form.text.clear(), form.accepted = form.cancelled = false, show_form(true);
+    std::printf("the keyboard:");
+    for (uint32_t i = 0; i < 0x40; ++i) std::printf("%s%08x", i % 16 ? " " : "\n  ", l32(c->r[3] + 4 * i));
+    std::printf("\n");
+    c->r[3] = 1;
+}
+WIIU_FUNCTION(SwkbdDisappearInputForm__3RplFv) { show_form(false), c->r[3] = 1; }
+WIIU_FUNCTION(SwkbdGetStateInputForm__3RplFv) { c->r[3] = form.shown ? 2 : 0; }
+WIIU_FUNCTION(SwkbdIsDecideOkButton__3RplFPb) {
+    c->r[3] = form.shown && form.accepted;
+}
+WIIU_FUNCTION(SwkbdIsDecideCancelButton__3RplFPb) { c->r[3] = form.shown && form.cancelled; }
+WIIU_FUNCTION(SwkbdGetInputFormString__3RplFv) {
+    if (!form.guest) form.guest = guest_allocate(0x400);
+    std::memset(P(form.guest), 0, 0x400);
+    for (uint32_t i = 0; i < form.text.size(); ++i) s16(form.guest + 2 * i, form.text[i]);
+    c->r[3] = form.guest;
 }
 
 WIIU_RETURNS(VPADInit, 0)

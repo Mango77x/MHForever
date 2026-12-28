@@ -58,6 +58,7 @@ WIIU_FUNCTION(H264DECExecute) {
             const uint8_t *cb = &p.cb[static_cast<size_t>(y) * half], *cr = &p.cr[static_cast<size_t>(y) * half];
             for (uint32_t x = 0; x < half; ++x) out[2 * x] = cb[x], out[2 * x + 1] = cr[x];
         }
+        memory_written(into, pitch * rows * 3 / 2);
         s32(result, 100), sfd(result + 8, *m.times.begin()), s32(result + 0x10, p.width), s32(result + 0x14, p.height), s32(result + 0x18, pitch), s32(result + 0x44, into);
         m.times.erase(m.times.begin());
         if (++m.frames == 1) std::printf("a movie: %ux%u\n", p.width, p.height);

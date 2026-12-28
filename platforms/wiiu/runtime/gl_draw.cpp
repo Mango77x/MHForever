@@ -599,8 +599,11 @@ void gl_show(const Buffer& b, uint32_t screen) {
 void gl_dump_next() { dump_next = true; }
 void gl_swap() {
     SDL_Event e;
-    while (SDL_PollEvent(&e))
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_TEXT_INPUT) typed(e.text.text);
+        if (e.type == SDL_EVENT_KEY_DOWN && typing_key(static_cast<int>(e.key.key))) continue;
         if (e.type == SDL_EVENT_QUIT) return stop(0);
+    }
     ++frame_number;
     std::array<uint64_t, 9> key{};
     const bool wanted = !options.dump.empty() && (dump_next || (options.every && frame_number % options.every == 0));

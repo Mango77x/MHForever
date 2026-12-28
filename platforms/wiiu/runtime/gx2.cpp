@@ -75,13 +75,13 @@ uint32_t memory_version(uint32_t address, uint32_t size) {
     for (uint32_t p = address >> 12, end = (address + std::max(size, 1u) - 1) >> 12; p <= end; ++p) sum += versions[p & 0xfffff];
     return sum;
 }
-static void written(uint32_t address, uint32_t size) {
+void memory_written(uint32_t address, uint32_t size) {
     if (!size || size > 0x40000000) return;
     for (uint32_t p = address >> 12, end = (address + size - 1) >> 12; p <= end; ++p) ++versions[p & 0xfffff];
 }
-WIIU_FUNCTION(DCFlushRange) { written(c->r[3], c->r[4]); }
+WIIU_FUNCTION(DCFlushRange) { memory_written(c->r[3], c->r[4]); }
 WIIU_FUNCTION(GX2Invalidate) {
-    if (c->r[5] != 0xffffffff) written(c->r[4], c->r[5]);
+    if (c->r[5] != 0xffffffff) memory_written(c->r[4], c->r[5]);
 }
 
 // Start, screens and time -----------------------------------------------------------------------------------------------
@@ -183,7 +183,7 @@ namespace {
 uint32_t level_at(uint32_t surface, uint32_t level) {
     return !level ? l32(surface + 0x24) : l32(surface + 0x2c) + (level > 1 ? l32(surface + 0x40 + 4 * (level - 1)) : 0);
 }
-void surface_written(uint32_t at) { written(l32(at + 0x24), l32(at + 0x20)), written(l32(at + 0x2c), l32(at + 0x28)); }
+void surface_written(uint32_t at) { memory_written(l32(at + 0x24), l32(at + 0x20)), memory_written(l32(at + 0x2c), l32(at + 0x28)); }
 }  // namespace
 WIIU_FUNCTION(GX2RLockSurfaceEx) { c->r[3] = level_at(c->r[3], c->r[4]); }
 WIIU_FUNCTION(GX2RUnlockSurfaceEx) { surface_written(c->r[3]); }
@@ -217,7 +217,7 @@ WIIU_FUNCTION(GX2FreeTilingAperture) {
     if (found == apertures.end()) return;
     const Aperture& a = found->second;
     tile(P(a.rows), P(a.to), a.shape, a.bits, a.swizzle, a.slice, a.width, a.height);
-    written(a.to, a.shape.size), aperture_memory.emplace(a.bytes, a.rows), apertures.erase(found);
+    memory_written(a.to, a.shape.size), aperture_memory.emplace(a.bytes, a.rows), apertures.erase(found);
 }
 WIIU_FUNCTION(GX2CopySurface) {
     const Surface from = read_surface(c->r[3]), to = read_surface(c->r[6]);
