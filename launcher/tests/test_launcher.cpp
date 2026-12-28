@@ -2335,6 +2335,8 @@ int main(int argc, char **argv) {
         settings["fps"] = 120; // not for a 3DS game: it plays at its own 60
         settings["volume"] = 64.4;
         settings["integerScale"] = true;
+        settings["hideTouchScreen"] = true;
+        settings["screenKeys"] = false;
         settings["renderScale"] = 12; // past the largest, 8
         settings["screenFilter"] = "sharp";
         l.set_settings(settings);
@@ -2347,7 +2349,7 @@ int main(int argc, char **argv) {
         const std::vector<std::string> expected = {
             fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "elsewhere" / library).string(), "--data",
             (data / "saves" / "CTR-P-BFGP").string(), "--scale", "3", "--layout", "top-corner", "--corner-size", "70", "--widescreen",
-            "16:9", "--render", "8", "--integer-scale", "--screen-filter", "sharp", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
+            "16:9", "--render", "8", "--integer-scale", "--no-touch-screen", "--no-screen-keys", "--screen-filter", "sharp", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
             l.controls_file().string()};
         CHECK(plan.args == expected);
         if (plan.args != expected) {
@@ -2355,11 +2357,13 @@ int main(int argc, char **argv) {
         }
         CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
         // The screens chosen in the game's menu come back through the controls file.
-        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\noption.renderScale=0\noption.integerScale=false\noption.screenFilter=smooth\n"
+        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\noption.renderScale=0\noption.integerScale=false\noption.hideTouchScreen=false\noption.screenKeys=true\noption.screenFilter=smooth\n"
                                             "option.controlsHintSeen=true\nvolume=35\n";
         l.import_game_controls();
         CHECK(l.state()["settings"]["volume"].as_number() == 35);
         CHECK(!l.state()["settings"]["integerScale"].as_bool());
+        CHECK(!l.state()["settings"]["hideTouchScreen"].as_bool());
+        CHECK(l.state()["settings"]["screenKeys"].as_bool());
         CHECK(l.state()["settings"]["screenFilter"].as_string() == "smooth");
         // The kick notice, once shown, is not asked for again.
         CHECK(l.state()["settings"]["controlsHintSeen"].as_bool());

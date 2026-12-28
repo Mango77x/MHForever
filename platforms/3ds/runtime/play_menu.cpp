@@ -10,7 +10,7 @@ namespace {
 
 using Kind = overlay::MenuItem::Kind;
 
-enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution };
+enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution, kHideTouch, kScreenKeys };
 
 // The screens' layouts in the order the launcher shows them (launcher/ui/src/format.ts, screenLayouts).
 constexpr std::array<std::pair<ScreenLayout, const char*>, 5> kLayouts = {{
@@ -49,8 +49,13 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
 #if defined(__ANDROID__)
     screens.detail = "Where the touch screen goes.";
 #else
-    screens.detail = "Where the touch screen goes. F9 changes it while playing, F10 moves the small screen.";
+    screens.detail = settings_.screen_keys ? "Where the touch screen goes. F9 changes it while playing, F10 moves the small screen."
+                                           : "Where the touch screen goes.";
 #endif
+    overlay::MenuItem hide = item(Kind::Toggle, kHideTouch, "Hide the touch screen", settings_.hide_touch ? 1 : 0);
+    hide.detail = "Shows the top screen alone, always. For mods that move everything to it.";
+    overlay::MenuItem shortcuts = item(Kind::Toggle, kScreenKeys, "F9 and F10 shortcuts", settings_.screen_keys ? 1 : 0);
+    shortcuts.detail = "F9 changes the screens while playing, F10 moves the small screen.";
     overlay::MenuItem corner = item(Kind::Slider, kCornerSize, "Small screen size", settings_.corner_size);
     corner.min = 50;
     corner.max = 150;
@@ -68,8 +73,9 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     filter.options = {"Smooth", "Sharp"};
     filter.detail = settings_.sharp ? "Sharp pixels, without smoothing." : "Smooths the screens as they are fitted to the window.";
     // In the launcher's order (launcher/ui/src/SettingsPage.tsx).
-    std::vector<overlay::MenuItem> video{resolution, screens, corner, integer, filter};
-#if !defined(__ANDROID__) // always fullscreen there
+    std::vector<overlay::MenuItem> video{resolution, screens, hide, corner, integer, filter};
+#if !defined(__ANDROID__) // no keys, and always fullscreen there
+    video.insert(video.begin() + 3, std::move(shortcuts));
     overlay::MenuItem fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0);
     fullscreen.detail = "Press F11 to switch while playing.";
     video.push_back(std::move(fullscreen));
@@ -88,6 +94,8 @@ void PlayMenu::changed(int id, int value) {
     case kCornerSize: settings_.corner_size = std::clamp(value, 50, 150); break;
     case kVolume: settings_.volume = std::clamp(value, 0, 100); break;
     case kFullscreen: settings_.fullscreen = value != 0; break;
+    case kHideTouch: settings_.hide_touch = value != 0; break;
+    case kScreenKeys: settings_.screen_keys = value != 0; break;
     case kIntegerScale: settings_.integer_scale = value != 0; break;
     case kResolution: settings_.render = std::clamp(value, 0, kMaxRender); break;
     case kScreenFilter: settings_.sharp = value == 1; break;
