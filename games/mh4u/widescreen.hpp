@@ -31,13 +31,10 @@ class Widescreen {
 public:
     static constexpr float kNative = 400.0f / 240.0f;
 
-    // Widens the view to `aspect` (width over height); nothing when it is the 3DS's own.
-    static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, ctr::Pica& pica, float aspect, const Addresses& at) {
+    // Puts the cameras' functions in place, once, before the title runs; set() then says how wide, at any time.
+    static void install(ctr::CodeLibrary& code, ctr::GuestMemory& memory, const Addresses& at) {
         memory_ = &memory;
         at_ = at;
-        pica.set_vertex_patch(at.more_layouts ? &narrower_layouts_and_text : &narrower_layouts);
-        factor_ = kNative / aspect;
-        if (at.more_layouts) pica.set_layout_width(factor_);
         // One a mod changed has no recompiled code to run first, and stays as the mod left it.
         const auto widen = [&](int i, ctr::recomp::Code wider) {
             if (code.lookup(at.cameras[i]) != nullptr) originals_[i] = code.replace(at.cameras[i], wider);
@@ -45,6 +42,15 @@ public:
         widen(0, &projection<0>);
         widen(1, &projection<1>);
         widen(2, &projection<2>);
+    }
+
+    // Widens the view to `aspect` (width over height), or leaves it as the 3DS has it when it is the 3DS's own. Called
+    // between two runs of the title, by the thread that runs it.
+    static void set(ctr::Pica& pica, float aspect) {
+        const bool wider = aspect != kNative;
+        factor_ = wider ? kNative / aspect : 1.0f;
+        pica.set_vertex_patch(!wider ? nullptr : at_.more_layouts ? &narrower_layouts_and_text : &narrower_layouts);
+        pica.set_layout_width(wider && at_.more_layouts ? factor_ : 0.0f);
     }
 
 private:
@@ -92,7 +98,7 @@ private:
         ctx->budget = kPlenty;
         if (originals_[I] != nullptr) originals_[I](ctx);
         ctx->budget = budget - (kPlenty - ctx->budget);
-        if (ctx->exit != ctr::recomp::kExitNone || for_interface || on_bottom_screen(camera)) return;
+        if (ctx->exit != ctr::recomp::kExitNone || factor_ == 1.0f || for_interface || on_bottom_screen(camera)) return;
         try {
             const std::uint32_t bits = memory_->read32(out);
             float m00 = 0;

@@ -280,6 +280,7 @@ read in its own executable ("How the game's objects are found", below). Two ways
   through their virtual `getProjMatrix` and stretches the top screen; the layouts (HUD, menus, dialogs) are drawn
   narrower by the same factor in the copy of their vertex shader's uniforms (`Pica::set_vertex_patch`), so they keep
   their proportions, centred. Not done: moving the HUD's sides to the edges.
+  The in-game menu turns it on and off (`Widescreen::set`, between two runs of the title); the launcher keeps the choice.
 - **Screen filters** (`193fc97`): `--filters-off bloom,dof,motion_blur,radial_blur,haze`.
 - **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps
   its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). A quest starts and plays at 120 too (2026-12-17).

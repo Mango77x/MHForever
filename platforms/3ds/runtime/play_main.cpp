@@ -257,7 +257,8 @@ int main(int argc, char** argv) {
     std::vector<ScriptStep> script;
     std::uint64_t script_end = 0;
     mhf::ctr::ScreenLayout layout = mhf::ctr::ScreenLayout::Stacked;
-    float top_aspect = mhf::ctr::kTopAspect; // --widescreen: MH4U's top screen as wide as this (width over height)
+    float top_aspect = mhf::ctr::kTopAspect; // --widescreen: the top screen as wide as this (width over height)
+    float wide_aspect = 16.0f / 9.0f;        // and as wide as the in-game menu makes it
     std::string textures_path;      // --textures: a texture pack in Azahar's format
     std::string dump_textures_path; // --dump-textures: the title's textures written there
     int fps = 0;                             // --fps: MH4U's frames a second above 60, with the screens refreshed as often
@@ -354,7 +355,7 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--widescreen takes a shape such as 16:9\n");
                 return 2;
             }
-            top_aspect = w / h;
+            top_aspect = wide_aspect = w / h;
         } else if (arg == "--window-dump" && i + 1 < argc) {
             window_dump = argv[++i];
         } else if (arg == "--script" && i + 1 < argc) {
@@ -409,7 +410,10 @@ int main(int argc, char** argv) {
         const mhf::mh4u::Addresses* engine_at = is_mh4u ? mh4u_at : mhf::mh3u::addresses_for(image.program_id(), text_size);
         const bool engine_known = engine_at != nullptr;
         if (!engine_known) top_aspect = mhf::ctr::kTopAspect;
-        if (top_aspect != mhf::ctr::kTopAspect) mhf::mh4u::Widescreen::install(code, process.memory(), process.pica(), top_aspect, *engine_at);
+        if (engine_known) {
+            mhf::mh4u::Widescreen::install(code, process.memory(), *engine_at);
+            mhf::mh4u::Widescreen::set(process.pica(), top_aspect);
+        }
         mhf::mh4u::FrameRate frame_rate;
         if (engine_known && fps > 60) {
             process.set_refresh_rate(fps);
@@ -418,6 +422,7 @@ int main(int argc, char** argv) {
         if (engine_known && !filters_off.empty()) mhf::mh4u::ScreenFilters::without(filters_off).install(code, *engine_at);
         mhf::ctr::layout_size(layout, options.width, options.height, top_aspect);
         options.scale = scale;
+        if (!hidden) options.display_share = 0.8f;
         options.hidden = hidden;
         options.opengl = !software;
         options.audio_rate = 32728;
@@ -442,7 +447,7 @@ int main(int argc, char** argv) {
                 if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display)) {
                     const float density = mode->pixel_density > 0 ? mode->pixel_density : 1.0f;
                     const float fill = std::min(static_cast<float>(mode->w) * density / (240.0f * top_aspect), static_cast<float>(mode->h) * density / 240.0f);
-                    render_scale = std::clamp(static_cast<int>(std::ceil(fill - 0.05f)), scale, 8);
+                    render_scale = std::clamp(static_cast<int>(std::ceil(fill - 0.05f)), std::min(scale, 8), 8);
                     if (integer_scale) {
                         const int display_w = static_cast<int>(static_cast<float>(mode->w) * density);
                         const int display_h = static_cast<int>(static_cast<float>(mode->h) * density);
@@ -851,7 +856,11 @@ int main(int argc, char** argv) {
                 }
                 if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size ||
                     menu_settings.integer_scale != before.integer_scale || menu_settings.sharp != before.sharp ||
-                    menu_settings.render != before.render) {
+                    menu_settings.render != before.render || menu_settings.widescreen != before.widescreen) {
+                    if (engine_known && menu_settings.widescreen != before.widescreen) {
+                        top_aspect = menu_settings.widescreen ? wide_aspect : mhf::ctr::kTopAspect;
+                        mhf::mh4u::Widescreen::set(process.pica(), top_aspect);
+                    }
                     layout = menu_settings.layout;
                     corner_size = menu_settings.corner_size;
                     integer_scale = menu_settings.integer_scale;
@@ -890,6 +899,8 @@ int main(int argc, char** argv) {
                     menu_settings.integer_scale = integer_scale;
                     menu_settings.render = render;
                     menu_settings.sharp = sharp;
+                    menu_settings.can_widen = engine_known;
+                    menu_settings.widescreen = top_aspect != mhf::ctr::kTopAspect;
                     menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
                     menu.look_at(action_player.look());
@@ -1269,6 +1280,7 @@ int main(int argc, char** argv) {
                 out << "option.cornerSize=" << corner_size << "\n";
                 out << "option.renderScale=" << render << "\n";
                 out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
+                if (engine_known) out << "option.widescreen=" << (top_aspect != mhf::ctr::kTopAspect ? "true" : "false") << "\n";
                 out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }
             if (menu.actions().changed()) out << "actions=" << mhf::host::format_action_map(menu.actions().map()) << "\n";

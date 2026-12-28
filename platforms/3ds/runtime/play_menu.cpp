@@ -10,7 +10,7 @@ namespace {
 
 using Kind = overlay::MenuItem::Kind;
 
-enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution };
+enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution, kWidescreen };
 
 // The screens' layouts in the order the launcher shows them (launcher/ui/src/format.ts, screenLayouts).
 constexpr std::array<std::pair<ScreenLayout, const char*>, 6> kLayouts = {{
@@ -75,6 +75,11 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     fullscreen.detail = "Press F11 to switch while playing.";
     video.push_back(std::move(fullscreen));
 #endif
+    if (settings_.can_widen) {
+        overlay::MenuItem wide = item(Kind::Toggle, kWidescreen, "Widescreen", settings_.widescreen ? 1 : 0);
+        wide.detail = "Widens the top screen to 16:9.";
+        video.push_back(std::move(wide));
+    }
 
     overlay::MenuItem volume = item(Kind::Slider, kVolume, "Volume", settings_.volume);
     volume.detail = "Music and sound effects together.";
@@ -88,6 +93,7 @@ void PlayMenu::changed(int id, int value) {
         break;
     case kCornerSize: settings_.corner_size = std::clamp(value, 50, 150); break;
     case kVolume: settings_.volume = std::clamp(value, 0, 100); break;
+    case kWidescreen: settings_.widescreen = value != 0; break;
     case kFullscreen: settings_.fullscreen = value != 0; break;
     case kIntegerScale: settings_.integer_scale = value != 0; break;
     case kResolution: settings_.render = std::clamp(value, 0, kMaxRender); break;
