@@ -243,7 +243,7 @@ if(ANDROID)
     add_library(mhforever SHARED
         native/android_bridge.cpp
         native/app.cpp
-        native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp
+        native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp native/graphics_cards.cpp
         native/json.cpp
         native/hash.cpp
         native/platform.cpp
