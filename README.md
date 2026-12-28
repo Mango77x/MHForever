@@ -13,7 +13,7 @@
 MHForever turns the PSP versions of *Monster Hunter Freedom Unite*, *Monster Hunter Freedom*, *Monster Hunter Freedom 2*
 and *Monster Hunter Portable 3rd* into native programs for Windows, Linux and Android: no emulator, any
 controller, and a launcher that sets everything up from your own disc image. *Monster Hunter 2* (*Dos*, PlayStation 2)
-and *Monster Hunter 4 Ultimate* (3DS) play there too. Each game is a module of its own, and more games of the series are
+and *Monster Hunter 3 Ultimate* and *4 Ultimate* (3DS) play there too. Each game is a module of its own, and more games of the series are
 planned.
 
 > Not affiliated with, endorsed by or sponsored by Capcom, Sony or Nintendo. Requires your own legitimate copy of the game.
@@ -39,6 +39,7 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | **Monster Hunter Portable 3rd** | Japan and Asia (`ULJM05800`, v1.02), also with the English fan patch | **Playable** |
 | Monster Hunter Portable 3rd HD Ver. | Japan (`NPJB40001`, v1.00), a PSP image (`.iso`), also with the English fan patch | **Playable** |
 | **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04), also with the English fan patch | **Playable**, offline |
+| **Monster Hunter 3 Ultimate** (3DS) | Europe (`CTR-P-AMHP`) and North America (`CTR-P-AMHE`), a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | **Monster Hunter 4 Ultimate** (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Other Monster Hunter games | | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
@@ -89,12 +90,12 @@ If you enjoy the project and would like to support its continued development, yo
 ## How to play
 
 On Android, download the `.apk` from the [Releases](../../releases) page on your phone, open it, and allow your browser to
-install apps when Android asks. Then add your own `.iso` (or `.cci`, for 4 Ultimate and 4G) in the app. On a PC:
+install apps when Android asks. Then add your own `.iso` (or `.cci`, for the 3DS games) in the app. On a PC:
 
 1. Download MHForever from the [Releases](../../releases) page and unzip it anywhere (on Linux, see
    [BUILDING.md](BUILDING.md#running-on-linux) for what the launcher needs).
 2. Open `MHForever.exe` (Windows) or `MHForever` (Linux) and add **your own** plain `.iso` of the game (for
-   4 Ultimate or 4G, a decrypted `.cci` of your cartridge). To play 4 Ultimate with its 1.1 update, add the decrypted
+   the 3DS games, a decrypted `.cci` of your cartridge). To play 4 Ultimate with its 1.1 update, add the decrypted
    update (`.cia`) from your own 3DS in Game settings, or a copy that already includes it.
 3. The launcher checks your copy and prepares everything from it on your PC. Press **Play**.
 
@@ -130,7 +131,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Game wiki](docs/17-wiki.md) | [Freedom 2 module](docs/18-mhf2-module.md) |
 | [Android](docs/19-android.md) | [Portable 3rd module](docs/20-mhp3-module.md) |
 | [RetroAchievements](docs/21-retroachievements.md) | [Dos (PlayStation 2)](docs/22-mhdos.md) |
-| [Mods](docs/23-mods.md) | |
+| [Mods](docs/23-mods.md) | [3 Ultimate module](docs/24-mh3u.md) |
 
 ## Special thanks
 

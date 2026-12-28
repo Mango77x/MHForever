@@ -1,0 +1,23 @@
+# Europe, as the cartridge holds it. Identification data only (hashes identify a dump; they contain no game content).
+disc_id = "CTR-P-AMHP"
+disc_version = "1.0"
+market = "EU"
+program_id = "00040000000B1D00"
+languages = ["en", "fr", "de", "es", "it"]
+status = "in-development" # playable from the launcher in developer builds
+
+# A decrypted, untrimmed cartridge image (.cci/.3ds). A trimmed dump has another size and hash; the executable below
+# identifies the game either way.
+[[accepted_dumps]]
+kind = "cci"
+size = 2147483648
+sha1 = "2a6adde218cfd66fe4970c09d34ff71e5c9ac931"
+md5 = "431dd53a4c029787deaa595099a3e198"
+
+# The executable (ExeFS .code), decompressed, that the recompiled code is generated from. Read with
+# `mhf_3ds_info <image> --code-out <file>`. Identification only: never shipped, never committed.
+[dev_executable]
+size = 12296192
+sha1 = "e72f65f81239e6f63e7b4c91b041737e3fcc3d70"
+entry = 0x00100000
+text_base = 0x00100000

@@ -192,13 +192,12 @@ struct RenderSettings {
         try {
             const std::uint32_t render = memory.read32(at.render);
             if (render == 0) return;
-            const std::uint32_t flags = memory.read32(render + kFlags);
-            if ((flags & clear) != 0) memory.write32(render + kFlags, flags & ~clear);
+            const std::uint32_t flags = memory.read32(render + at.render_flags);
+            if ((flags & clear) != 0) memory.write32(render + at.render_flags, flags & ~clear);
         } catch (const ctr::GuestFault&) {
         }
     }
 
-    static constexpr std::uint32_t kFlags = 0x6ba8;
     static constexpr std::uint32_t kDither = 0x300000;
     static constexpr std::uint32_t kStereo = 0x40;
 };

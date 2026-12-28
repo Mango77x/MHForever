@@ -35,6 +35,14 @@ struct Addresses {
     std::uint32_t player;       // sPlayer's (action_state.hpp)
     std::uint32_t hud;          // the quest HUD
     std::uint32_t panels;       // its panel block
+    // Where the engine's objects keep what games/mh4u reads of them, which its versions differ in (games/mh3u has an older one).
+    std::uint32_t viewports = 0x18;        // sCamera's eight viewports,
+    std::uint32_t viewport_size = 0x1a8;   // the size of each,
+    std::uint32_t viewport_display = 0x16; // and in it the screen it is for: 1 is the touch screen
+    std::uint32_t render_flags = 0x6ba8;   // sLtRender's settings word
+    // The interface's code, whose marks over people and things ask the camera where those stand on the screen (widescreen.hpp).
+    std::uint32_t interface_begin = 0, interface_end = 0;
+    bool more_layouts = false;             // layouts drawn by more shaders than one (widescreen.hpp)
 };
 
 inline constexpr std::uint64_t kEurope = 0x0004000000126100ull;       // CTR-P-BFGP

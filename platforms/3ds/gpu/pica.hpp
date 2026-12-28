@@ -212,6 +212,8 @@ public:
         virtual void flush(std::uint32_t physical, std::uint32_t size) = 0;
         // After something else wrote guest memory.
         virtual void invalidate(std::uint32_t physical, std::uint32_t size) = 0;
+        // The title says it wrote there (a flush of the processor's cache): textures in it have to be looked at again.
+        virtual void written(std::uint32_t physical, std::uint32_t size) { (void)physical, (void)size; }
         // The same for memory just filled with one value of `width` bytes (2 to 4), over and over: how a title clears its buffers.
         virtual void fill(std::uint32_t physical, std::uint32_t size, [[maybe_unused]] std::uint32_t value, [[maybe_unused]] std::uint32_t width) {
             invalidate(physical, size);
@@ -224,11 +226,17 @@ public:
     // copy the draw runs with, never the registers the title set.
     using VertexPatch = void (*)(std::array<Vec4, 96>& floats);
     void set_vertex_patch(VertexPatch patch) noexcept { vertex_patch_ = patch; }
+    // The share of the screen's width that patch gives the layouts it narrows. A rectangle that covered the whole screen,
+    // a tint or a background, is drawn over the whole width again, not that share of it. 0 leaves everything as it is.
+    void set_layout_width(float share) noexcept { layout_width_ = share; }
     void flush(std::uint32_t physical, std::uint32_t size) {
         if (backend_ != nullptr) backend_->flush(physical, size);
     }
     void invalidate(std::uint32_t physical, std::uint32_t size) {
         if (backend_ != nullptr) backend_->invalidate(physical, size);
+    }
+    void written(std::uint32_t physical, std::uint32_t size) {
+        if (backend_ != nullptr) backend_->written(physical, size);
     }
     void filled(std::uint32_t physical, std::uint32_t size, std::uint32_t value, std::uint32_t width) {
         if (backend_ != nullptr) backend_->fill(physical, size, value, width);
@@ -303,6 +311,8 @@ private:
     ShaderUnit gs_;
     Backend* backend_{};
     VertexPatch vertex_patch_{};
+    float layout_width_{};
+    void widen_full_screen(Vertex* vertices, std::size_t count) const;
     std::vector<std::unique_ptr<Job>> jobs_;
     std::vector<std::unique_ptr<Job>> spare_jobs_; // sent already, kept for their vectors' room
     std::vector<std::uint32_t> scratch_indices_;

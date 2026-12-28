@@ -315,7 +315,10 @@ void Process::gsp_command(std::uint32_t id, const std::uint32_t* d) {
         texture_copy(to_virtual(to_physical(d[0])), to_virtual(to_physical(d[1])), d[2], d[3], d[4]);
         gsp_interrupt(kInterruptPpf);
         return;
-    case 0x05: // FlushCacheRegions: memory is coherent here
+    case 0x05: // FlushCacheRegions(address, size, three times): memory is coherent here
+        for (std::uint32_t i = 0; i < 6; i += 2) {
+            if (d[i + 1] != 0) pica_.written(to_physical(d[i]), d[i + 1]);
+        }
         return;
     default:
         trace(format("gsp: GX command 0x%02X not written", id));
@@ -377,7 +380,11 @@ bool Process::handle_gsp(std::uint16_t id) {
         gsp_interrupt(kInterruptP3d);
         reply(id, {});
         return true;
-    case 0x0008: // FlushDataCache
+    case 0x0008: // FlushDataCache(address, size)
+    case 0x001F: // StoreDataCache, the same
+        pica_.written(to_physical(command(1)), command(2));
+        reply(id, {});
+        return true;
     case 0x0009: // InvalidateDataCache
     case 0x000A: // RegisterInterruptEvents
     case 0x000B: // SetLcdForceBlack
@@ -392,7 +399,6 @@ bool Process::handle_gsp(std::uint16_t id) {
     case 0x001B: // ResetGpuCore
     case 0x001C: // SetLedForceOff
     case 0x001E: // SetInternalPriorities
-    case 0x001F: // StoreDataCache
         reply(id, {});
         return true;
     case 0x000C: // TriggerCmdReqQueue: run what the title queued in the shared block

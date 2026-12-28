@@ -24,7 +24,18 @@ std::uint64_t Process::nanos_to_ticks(std::int64_t nanos) {
 
 Process::Thread& Process::create_thread(std::string name, std::uint32_t entry, std::uint32_t argument,
                                         std::uint32_t stack_top, std::int32_t priority) {
-    const auto slot = static_cast<std::uint32_t>(threads_.size());
+    // Threads that ended make room: a title can start one after another all along. One a handle still names stays, for whoever
+    // asks how it ended, but its thread-local storage goes to the next.
+    std::erase_if(threads_, [&](const auto& t) {
+        return t->state == Thread::State::Dead && t.get() != current_ &&
+               std::none_of(handles_.begin(), handles_.end(), [&](const auto& h) { return h.second->owner == t.get(); });
+    });
+    std::uint32_t slot = 0;
+    while (std::any_of(threads_.begin(), threads_.end(), [&](const auto& t) {
+        return t->state != Thread::State::Dead && t->ctx.tls == layout::kTlsArea + slot * layout::kTlsSize;
+    })) {
+        ++slot;
+    }
     if (slot >= layout::kTlsPages * (GuestMemory::kPageSize / layout::kTlsSize)) {
         throw std::runtime_error("too many threads for the TLS area");
     }
@@ -39,6 +50,9 @@ Process::Thread& Process::create_thread(std::string name, std::uint32_t entry, s
     c.r[15] = entry & ~1u;
     c.thumb = static_cast<std::uint8_t>(entry & 1);
     c.tls = layout::kTlsArea + slot * layout::kTlsSize;
+    for (std::uint32_t at = 0; at < layout::kTlsSize; at += 4) {
+        memory_.write32(c.tls + at, 0);
+    }
     c.read_pages = memory_.read_pages();
     c.write_pages = memory_.write_pages();
     c.vfp = t->vfp.data();

@@ -46,7 +46,7 @@ Layers, bottom-up:
    **platforms/3ds/** — the same role for the Nintendo 3DS (`15-mh4u-plan.md`); **platforms/android/** — the Android app
    around the launcher and the games (`19-android.md`).
 3. **games/<game>/** — one module per game, `mhfu` (Freedom Unite), `mhf1` (Freedom), `mhf2` (Freedom 2), `mhp3` (Portable 3rd),
-   `mh4u` (4 Ultimate and 4G) and `mhdos` (Dos): regions (hashes, symbol maps),
+   `mh4u` (4 Ultimate and 4G), `mh3u` (3 Ultimate) and `mhdos` (Dos): regions (hashes, symbol maps),
    overlay table, the game program, game-specific enhancements, tests. A game module never includes another's code.
 
 Dependency rule: `games → platforms → core`. Never the other way. `core` and `platforms` contain no game addresses.
@@ -82,6 +82,7 @@ Dependency rule: `games → platforms → core`. Never the other way. `core` and
 ├─ games/mhf2/               the same shape for Freedom 2 (regions ULES00851, ULUS10266)
 ├─ games/mhp3/               the same shape for Portable 3rd (regions ULJM05800 and its English copy, ULJM05800-EN)
 ├─ games/mhdos/              Dos, on platforms/ps2 (22-mhdos.md)
+├─ games/mh3u/               3 Ultimate (24-mh3u.md): game.toml, regions (CTR-P-AMHP, CTR-P-AMHE), addresses
 ├─ games/mh4u/               4 Ultimate and 4G: game.toml, regions (CTR-P-BFGP, CTR-P-BFGE, CTR-P-BFGJ) and enhancements;
 │                            not in MHF_GAMES, the launcher's build adds it to the catalog
 ├─ launcher/                 native/ (+ install/), ui/ (React), tests/

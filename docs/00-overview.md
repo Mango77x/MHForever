@@ -18,7 +18,8 @@ provides their own copy.
 `games/mhf2`: EU, US) is playable since 0.15.0, with widescreen and frame interpolation (`18-mhf2-module.md`). Portable
 3rd (PSP, `games/mhp3`: Japan and Asia and the HD Ver., also with the English patch) is playable (`20-mhp3-module.md`). Dos (PS2,
 `games/mhdos`: Japan, also with the English patch) is playable on Windows, Linux and Android (`22-mhdos.md`). 4 Ultimate
-(3DS, `games/mh4u`: EU, US, and 4G in Japan) is playable on Windows and Linux, offline (`15-mh4u-plan.md`).
+(3DS, `games/mh4u`: EU, US, and 4G in Japan) and 3 Ultimate (3DS, `games/mh3u`: EU and US) are playable, offline
+(`15-mh4u-plan.md`, `24-mh3u.md`).
 
 **Where it runs:** Windows and Linux (Steam Deck included), and Android since 0.16.0, with the PSP games
 and Dos (`19-android.md`).

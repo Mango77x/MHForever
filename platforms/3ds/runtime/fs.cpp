@@ -443,6 +443,15 @@ bool Process::handle_fs(const Object& session, std::uint16_t id) {
         reply(id, {});
         return true;
     }
+    case 0x0830:   // CreateExtSaveData(media type, id, icon size, folders, files, icon), of titles made with an older SDK
+    case 0x0835: { // DeleteExtSaveData(media type, id), the same
+        std::error_code ec;
+        const std::filesystem::path folder = archive_folder(kExtSaveData, {command(1), command(2), 0});
+        id == 0x0830 ? static_cast<void>(std::filesystem::create_directories(folder, ec)) : static_cast<void>(std::filesystem::remove_all(folder, ec));
+        trace(format("fs: %sExtSaveData(%08X), older form", id == 0x0830 ? "Create" : "Delete", command(2)));
+        reply(id, {});
+        return true;
+    }
     case 0x0851: { // CreateExtSaveData(info: media type, id, ...)
         std::error_code ec;
         const std::vector<std::uint32_t> path = {command(1), command(2), command(3)};

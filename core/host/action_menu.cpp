@@ -278,7 +278,7 @@ Row ActionMenu::action_row(std::size_t index, const Simple &simple) const {
 
 void ActionMenu::add_buttons(Page &page, const Simple &simple) const {
     page.actions = false;
-    const bool n3ds = game_ == "mh4u", ps2 = game_ == "mhdos";
+    const bool n3ds = game_ == "mh4u" || game_ == "mh3u", ps2 = game_ == "mhdos";
     const auto setting = [&](std::string label, std::string detail, Control control = Control::None, int id = 0) -> Row & {
         Row row;
         row.label = std::move(label);

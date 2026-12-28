@@ -581,6 +581,14 @@ std::span<const ActionInfo> game_actions(std::string_view game) {
         static const std::vector<ActionInfo> list = with_draws(mh4u::actions());
         return list;
     }
+    if (game == "mh3u") { // 4 Ultimate's buttons, without the two weapons that came with it
+        static const std::vector<ActionInfo> list = [] {
+            std::vector<ActionInfo> own = mh4u::actions();
+            std::erase_if(own, [](const ActionInfo &a) { return a.weapon == 12 || a.weapon == 13; });
+            return with_draws(own);
+        }();
+        return list;
+    }
     if (game == "mhdos") {
         static const std::vector<ActionInfo> list = with_draws(dos::actions());
         return list;
@@ -619,7 +627,7 @@ constexpr ButtonName k3dsButtons[] = {{0x200, "left_shoulder"}, {0x100, "right_s
                                       {0x80, "down"}, {0x20, "left"}, {0x10, "right"}, {0x10000, "kick"}, {0x20000, "target"}};
 
 std::span<const ButtonName> button_names(std::string_view game) {
-    return game == "mhdos" ? std::span<const ButtonName>(kPs2Buttons) : game == "mh4u" ? std::span<const ButtonName>(k3dsButtons) : std::span<const ButtonName>(kPspButtons);
+    return game == "mhdos" ? std::span<const ButtonName>(kPs2Buttons) : game == "mh4u" || game == "mh3u" ? std::span<const ButtonName>(k3dsButtons) : std::span<const ButtonName>(kPspButtons);
 }
 
 // What the player calls them. The consoles' own names come first.
@@ -649,7 +657,7 @@ std::vector<std::string_view> action_buttons(std::string_view game, const Action
 }
 
 std::string button_label(std::string_view game, std::string_view button) {
-    const std::span<const ButtonLabel> own = game == "mhdos" ? std::span<const ButtonLabel>(kPs2Labels) : game == "mh4u" ? std::span<const ButtonLabel>(k3dsLabels) : std::span<const ButtonLabel>{};
+    const std::span<const ButtonLabel> own = game == "mhdos" ? std::span<const ButtonLabel>(kPs2Labels) : game == "mh4u" || game == "mh3u" ? std::span<const ButtonLabel>(k3dsLabels) : std::span<const ButtonLabel>{};
     for (const std::span<const ButtonLabel> labels : {own, std::span<const ButtonLabel>(kLabels)}) {
         if (const auto at = std::ranges::find(labels, button, &ButtonLabel::name); at != labels.end()) return std::string(at->label);
     }

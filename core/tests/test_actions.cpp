@@ -250,7 +250,7 @@ int main() {
         MHF_CHECK(p.hold({"KeyG"}, 12) == (kR | kCircle));
     }
     { // Every weapon draws with its own bindings, or with every weapon's while it has none.
-        for (const std::string_view game : {"mhf1", "mhf2", "mhfu", "mhp3", "mhdos", "mh4u"}) {
+        for (const std::string_view game : {"mhf1", "mhf2", "mhfu", "mhp3", "mhdos", "mh4u", "mh3u"}) {
             const auto list = game_actions(game);
             const std::uint32_t draw = std::ranges::find(list, "hunt.draw", &ActionInfo::id)->buttons;
             for (const ActionInfo &own : list) {
@@ -281,11 +281,11 @@ int main() {
         MHF_CHECK(std::ranges::count(freedom, "weapon", &ActionInfo::tab) == 6 + 6 + 7 + 5 + 4 + 6 + 7 + 7);
         MHF_CHECK(actions.back().command == "chat" && std::ranges::count(game_actions("mhf2"), "chat", &ActionInfo::command) == 0);
         const auto weapons = [](std::string_view game) { return weapon_count(game_actions(game)); };
-        MHF_CHECK(weapons("mhf1") == 7 && weapons("mhf2") == 11 && weapons("mhfu") == 11 && weapons("mhp3") == 12 && weapons("mhdos") == 11 && weapons("mh4u") == 14);
+        MHF_CHECK(weapons("mhf1") == 7 && weapons("mhf2") == 11 && weapons("mhfu") == 11 && weapons("mhp3") == 12 && weapons("mhdos") == 11 && weapons("mh4u") == 14 && weapons("mh3u") == 12);
         const auto find = [](std::string_view game, std::string_view id) { return *std::ranges::find(game_actions(game), id, &ActionInfo::id); };
         MHF_CHECK(find("mhfu", "menu.confirm").buttons == 0x4000 && find("mhp3", "menu.confirm").buttons == 0x2000);
         MHF_CHECK((find("mhdos", "gunlance.reload").buttons & 0xFFFF) == 0 && find("mhdos", "gunlance.reload").with == 0x8000000);
-        for (const std::string_view game : {"mhf1", "mhf2", "mhfu", "mhp3", "mhdos", "mh4u"}) {
+        for (const std::string_view game : {"mhf1", "mhf2", "mhfu", "mhp3", "mhdos", "mh4u", "mh3u"}) {
             const auto list = game_actions(game);
             for (const ActionInfo &a : list) {
                 MHF_CHECK(std::ranges::count(list, a.id, &ActionInfo::id) == 1);
