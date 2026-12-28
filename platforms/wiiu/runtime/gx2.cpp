@@ -101,16 +101,27 @@ WIIU_FUNCTION(GX2CopyColorBufferToScanBuffer) {
     const uint32_t screen = c->r[4];
     command([=] { gl_show(b, screen); });
 }
+// Each picture is shown at a refresh, `swap_interval` of them after the one before; the game waits when too many are due.
+static uint32_t swap_interval = 1, flips = 0;
+static std::deque<uint64_t> due;
+static uint64_t last_flip = 0;
+static void flip() {
+    const uint64_t now = system_ticks();
+    for (; !due.empty() && due.front() <= now; due.pop_front()) last_flip = due.front(), ++flips;
+}
 WIIU_FUNCTION(GX2SwapScanBuffers) {
-    ++swaps;
+    ++swaps, flip();
+    const uint64_t before = due.empty() ? last_flip : due.back();
+    due.push_back(std::max(before + swap_interval * vsync_period(), next_vsync()));
     gl_swap();
     after_frame();
+    // The console's picture processor holds two; a program that does not ask is held up by it.
+    for (; due.size() > 2; flip()) sleep_until(due.front());
 }
 WIIU_FUNCTION(GX2GetSwapStatus) {
-    const uint64_t now = system_ticks() / vsync_period() * vsync_period();
-    s32(c->r[3], swaps), s32(c->r[4], swaps), s64(c->r[5], now), s64(c->r[6], now);
+    flip();
+    s32(c->r[3], swaps), s32(c->r[4], flips), s64(c->r[5], last_flip), s64(c->r[6], system_ticks() / vsync_period() * vsync_period());
 }
-static uint32_t swap_interval = 1;
 WIIU_FUNCTION(GX2SetSwapInterval) { swap_interval = c->r[3]; }
 WIIU_FUNCTION(GX2GetSwapInterval) { c->r[3] = swap_interval; }
 WIIU_FUNCTION(GX2GetLastSubmittedTimeStamp) { set_pair(c, system_ticks()); }

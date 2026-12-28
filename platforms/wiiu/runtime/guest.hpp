@@ -66,7 +66,7 @@ std::vector<uint8_t> read_archive_file(const std::string& suffix);  // the first
 
 // Picture, sound and controls ---------------------------------------------------------------------------------------
 struct Options {
-    std::string game, code, data = "data", dump, script;
+    std::string game, code, data = "data", dump, script, live;
     int frames = 0, every = 0;
     bool hidden = false, trace = false, graphics = false;
 };
@@ -74,5 +74,7 @@ extern Options options;
 void open_window();
 void after_frame();  // a new picture was shown
 uint64_t vsync_period();
+void controls_frame();
+void picture_done();
 
 }  // namespace mhf::wiiu

@@ -65,8 +65,14 @@ void set_state(Thread& t, State s) {
     if (t.guest) s8(t.guest + 0x324, s == State::Ready ? (&t == current ? 2 : 1) : s == State::Waiting ? 4 : 0);
 }
 
+uint64_t picture_at = ~0ull / 2;
+
 Thread* pick() {
     const uint64_t now = system_ticks();
+    if (now > picture_at + 5 * kTicksPerSecond) {  // no picture for five seconds: say what everything waits for
+        picture_at = ~0ull / 2;
+        std::printf("no picture for five seconds\n"), print_threads(), std::fflush(stdout);
+    }
     for (Thread& t : threads)
         if (t.state == State::Waiting && t.deadline && now >= t.deadline) t.timed_out = true, set_state(t, State::Ready);
     // Each core runs its most urgent thread; the host gives the three of them turns.
@@ -186,6 +192,7 @@ void wake(uint32_t object) {
         if (t.state == State::Waiting && t.object == object && object) set_state(t, State::Ready);
 }
 void sleep_until(uint64_t ticks) { wait_on(0, std::max<uint64_t>(ticks, 1)); }
+void picture_done() { picture_at = system_ticks(); }
 void yield_turn() { switch_thread(); }
 void stop(int code) { stopping = true, exit_code = code, switch_thread(); }
 

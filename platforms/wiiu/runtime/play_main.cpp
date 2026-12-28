@@ -280,6 +280,7 @@ int main(int argc, char** argv) {
             else if (a == "--dump") options.dump = next();
             else if (a == "--every") options.every = std::stoi(next());
             else if (a == "--script") options.script = next();
+            else if (a == "--live") options.live = next();
             else if (a == "--hidden") options.hidden = true;
             else if (a == "--trace") options.trace = true;
             else if (a == "--graphics") options.graphics = true;  // says what it draws with and keeps the shaders

@@ -11,9 +11,14 @@ if(MHF_WITH_SDL)
         runtime/latte_shader.cpp
         runtime/latte_tiles.cpp
         runtime/sound.cpp
+        runtime/controls.cpp
+        runtime/movie.cpp
+        ${PROJECT_SOURCE_DIR}/platforms/psp/runtime/src/media/avc_decoder.cpp
         runtime/window.cpp)
     target_link_libraries(mhf_wiiu_play PRIVATE mhf_basisu mhf_stb_image mhf_xxhash SDL3::SDL3 ${CMAKE_DL_LIBS})
     target_include_directories(mhf_wiiu_play SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/basisu/zstd)
+    target_include_directories(mhf_wiiu_play PRIVATE ${PROJECT_SOURCE_DIR}/platforms/psp/runtime/src)
+    mhf_use_ffmpeg(mhf_wiiu_play)
     if(WIN32)
         target_link_libraries(mhf_wiiu_play PRIVATE opengl32)
     endif()

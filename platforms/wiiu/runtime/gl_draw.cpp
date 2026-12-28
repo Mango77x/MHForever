@@ -53,6 +53,7 @@ SDL_Window* window = nullptr;
 SDL_GLContext context = nullptr;
 GLuint vertex_array = 0;
 int draws = 0, frame_number = 0;
+bool dump_next = false;
 
 struct Format {
     GLenum internal = 0, format = 0, type = 0;
@@ -595,13 +596,15 @@ void gl_show(const Buffer& b, uint32_t screen) {
                            GL_NEAREST);
 }
 
+void gl_dump_next() { dump_next = true; }
 void gl_swap() {
     SDL_Event e;
     while (SDL_PollEvent(&e))
         if (e.type == SDL_EVENT_QUIT) return stop(0);
     ++frame_number;
     std::array<uint64_t, 9> key{};
-    const bool wanted = options.every && !options.dump.empty() && frame_number % options.every == 0;
+    const bool wanted = !options.dump.empty() && (dump_next || (options.every && frame_number % options.every == 0));
+    dump_next = false;
     if (wanted) {
         for (int i = 0; i < 2; ++i) {
             const Shown& s = screens[i];
