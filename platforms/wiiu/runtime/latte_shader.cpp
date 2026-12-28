@@ -318,9 +318,14 @@ struct Translator {
             store(b, "v");
             return add("}");
         }
-        if (id < 128 || id >= 144 || format != 35) return problem("a fetch of the buffer", id);
+        // Whole vectors, or one to three words of them (14, 30, 48); with bit 21 the block's own form, which is vectors.
+        const bool whole = b >> 21 & 1 || format == 35;
+        if (id < 128 || id >= 144 || (!whole && format != 13 && format != 14 && format != 29 && format != 30 && format != 47 && format != 48)) return problem("a fetch of the buffer, format", id << 8 | format);
         out.blocks |= 1u << (id - 128);
         add("if (on) { uvec4 v = B%u.v[int(R[%u].%c) + %u];", id - 128, a >> 16 & 127, "xyzw"[a >> 24 & 3], (c & 0xffff) / 16);
+        for (uint32_t k = (c & 15) / 4, i = 0; k && i < 4; ++i) add("v.%c = %s;", "xyzw"[i], i + k < 4 ? (std::string("v.") + "xyzw"[i + k]).c_str() : "0u");
+        if (!whole && format < 47) add("v.z = 0u;"), format < 29 ? add("v.y = 0u;") : void();
+        if (!whole) add("v.w = 0x3f800000u;");
         store(b, "v");
         add("}");
     }
