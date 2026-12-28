@@ -3,6 +3,7 @@
 
 #include "code_patch.hpp"
 #include "fuc_config.hpp"
+#include "graphics_cards.hpp"
 #include "hash.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
@@ -22,6 +23,13 @@
 #include <regex>
 #include <sstream>
 #include <string>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace mhf::launcher;
 namespace fs = std::filesystem;
@@ -48,6 +56,45 @@ static std::string sha256_of(const std::string &s) {
     return to_hex(d.data(), d.size());
 }
 
+// What Windows keeps for a program, and which card a log names.
+void test_graphics_cards(const fs::path &folder) {
+    namespace g = graphics;
+    CHECK(g::with_choice("", "high") == "GpuPreference=2;" && g::with_choice("", "low") == "GpuPreference=1;");
+    CHECK(g::with_choice("AutoHDREnable=1;GpuPreference=1;", "high") == "AutoHDREnable=1;GpuPreference=2;"); // the rest stays
+    CHECK(g::with_choice("SpecificAdapter=4318&9861;GpuPreference=1073741824;", "low") == "GpuPreference=1;");
+    CHECK(g::with_choice("AutoHDREnable=1;GpuPreference=2;", "auto") == "AutoHDREnable=1;" && g::with_choice("GpuPreference=2;", "auto").empty());
+    CHECK(g::choice_in("AutoHDREnable=1;GpuPreference=2;") == "high" && g::choice_in("GpuPreference=1;") == "low");
+    CHECK(g::choice_in("GpuPreference=0;") == "auto" && g::choice_in("") == "auto");
+
+    const std::vector<std::string> known = {"NVIDIA GeForce RTX 4060 Ti", "NVIDIA GeForce RTX 4060", "AMD Radeon(TM) Graphics"};
+    CHECK(g::card_in_log("[textures] AMD Radeon(TM) Graphics\n[gl] NVIDIA GeForce RTX 4060 Ti/PCIe/SSE2, 3.3.0 NVIDIA 617.42\n", known) == known[0]);
+    CHECK(g::card_in_log("[gl] NVIDIA GeForce RTX 4060/PCIe/SSE2, 3.3.0\r\n", known) == known[1]);
+    CHECK(g::card_in_log("OpenGL: AMD Radeon(TM) Graphics\n", known) == known[2]);
+    CHECK(g::card_in_log("[vulkan] device: NVIDIA GeForce RTX 4060, Vulkan 1.4.0\n", known) == known[1]);
+    CHECK(g::card_in_log("[gl] Mesa llvmpipe\n", known).empty() && g::card_in_log("", known).empty());
+#if defined(_WIN32)
+    // Written, kept through a second start, and taken back; a program with another choice of its own is left alone.
+    const auto kept = [](const fs::path &program) {
+        wchar_t text[256]{};
+        DWORD size = sizeof text;
+        const std::wstring name = fs::absolute(program).lexically_normal().make_preferred().wstring();
+        const LSTATUS found = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\DirectX\\UserGpuPreferences", name.c_str(), RRF_RT_REG_SZ, nullptr, text, &size);
+        return found == ERROR_SUCCESS ? std::wstring(text) : std::wstring();
+    };
+    const fs::path place = folder / "graphics", one = place / "one.exe", other = place / "other.exe";
+    fs::create_directories(place);
+    std::ofstream(one) << "x";
+    std::ofstream(other) << "x";
+    CHECK(g::apply(one, "auto") && kept(one).empty());
+    CHECK(g::apply(one, "high") && g::apply(one, "high") && kept(one) == L"GpuPreference=2;");
+    CHECK(g::apply(other, "low") && kept(other) == L"GpuPreference=1;");
+    g::take_back(place, "high");
+    CHECK(kept(one).empty() && kept(other) == L"GpuPreference=1;");
+    g::take_back(place, "low");
+    CHECK(kept(other).empty());
+#endif
+}
+
 int main(int argc, char **argv) {
     // The process test below starts this same program and expects it to return this code.
     if (argc > 2 && std::string(argv[1]) == "--exit-code") {
@@ -61,6 +108,13 @@ int main(int argc, char **argv) {
             std::printf("%s=%s\n", name, value != nullptr ? value : "(unset)");
         }
         return 0;
+    }
+
+    {
+        const fs::path folder = fs::temp_directory_path() / "mhf-graphics-cards-test";
+        fs::remove_all(folder);
+        test_graphics_cards(folder);
+        fs::remove_all(folder);
     }
 
     // Hashes: FIPS 180 test vectors.
@@ -308,6 +362,18 @@ int main(int argc, char **argv) {
         key_quests["keyQuests"] = "no";
         l.set_settings(key_quests);
         CHECK(l.state()["settings"]["keyQuests"].as_bool());
+        // The graphics card is the launcher's own setting, the same for every game: one of three words.
+        CHECK(l.graphics_choice() == "auto" && l.state()["graphicsCards"].is_array());
+        Json graphics_card;
+        graphics_card["graphicsCard"] = "high";
+        l.set_settings(graphics_card);
+        CHECK(l.graphics_choice() == "high" && l.state()["settings"]["graphicsCard"].as_string() == "high");
+        graphics_card["graphicsCard"] = "best";
+        l.set_settings(graphics_card);
+        CHECK(l.graphics_choice() == "high");
+        graphics_card["graphicsCard"] = "auto";
+        l.set_settings(graphics_card);
+        CHECK(l.graphics_choice() == "auto");
         CHECK(!l.state()["settings"]["fpsCounter"].as_bool(true));
         Json fps_counter;
         fps_counter["fpsCounter"] = true;

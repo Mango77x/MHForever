@@ -176,6 +176,7 @@ export interface Settings {
   // The private room's code ("K7QF29XM"), '' for the public halls (docs/14-rooms-and-friends.md section 3).
   adhocRoom: string;
   checkUpdates: boolean; // ask GitHub for a newer release when the launcher starts
+  graphicsCard?: 'auto' | 'high' | 'low'; // on a PC with more than one, which the games get
   discordPresence?: boolean; // the game being played shows on the player's Discord profile
   friendRelays: string[]; // the public Nostr relays friends meet through (wss:// addresses)
   // This copy's texture pack (Game settings > Texture pack): its folder ('' or missing: none), whether the game gets
@@ -229,6 +230,7 @@ export interface GameAction {
 export interface State {
   version: string;
   platform: string;
+  graphicsCards?: string[]; // the PC's, the faster first (Windows)
   pseudonym: string;
   nostrKey: string; // the secret key of the player's friends identity (hex), derived from the identity seed
   friends: FriendEntry[];
@@ -308,7 +310,7 @@ export type LauncherEvent =
   | { type: 'verified'; game: Game }
   | { type: 'verifyFailed'; message: string }
   | { type: 'launch'; phase: 'checking' | 'starting' | 'running' }
-  | { type: 'exited'; code: number; seconds: number }
+  | { type: 'exited'; code: number; seconds: number; slowCard?: string; fastCard?: string } // slowCard: it drew with that one although the PC has fastCard
   | { type: 'launchFailed'; message: string }
   | { type: 'state'; state: State }
   | { type: 'gameFriend'; action: 'invite' | 'dismiss'; key: string } // the player's choice in the game's Online tab
@@ -522,8 +524,9 @@ function simulated(): Native {
   ] as const).map(([id, tab, group, label, when, weapon, simple, command, base, preset]): GameAction => (
     { id, tab, group, label, when, weapon, simple: simple ? simple.split('+') : [], command, base, preset }));
   const state: State = {
-    version: '0.24.1-dev',
+    version: '0.24.2-dev',
     platform: new URLSearchParams(location.search).get('platform') ?? 'browser', // ?platform=android shows the page as the phone has it
+    graphicsCards: new URLSearchParams(location.search).has('cards') ? ['NVIDIA GeForce RTX 4070', 'AMD Radeon(TM) Graphics'] : undefined, // ?cards: a PC with two
     pseudonym: 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],
@@ -661,7 +664,7 @@ function simulated(): Native {
           stats.secondsPlayed += 3725;
           stats.lastPlayed = Math.floor(Date.now() / 1000);
         }
-        emit({ type: 'exited', code: 0, seconds: 3725 });
+        emit({ type: 'exited', code: 0, seconds: 3725, ...(state.graphicsCards && state.settings.graphicsCard !== 'low' ? { slowCard: state.graphicsCards[1], fastCard: state.graphicsCards[0] } : {}) });
         emit({ type: 'state', state: copy() });
       }, 6000);
       return { started: true };

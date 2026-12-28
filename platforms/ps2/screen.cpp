@@ -175,6 +175,9 @@ Screen::Screen(void* window) : impl_(std::make_unique<Impl>()) {
     MHF_GL_FUNCTIONS(X)
 #undef X
     if (!all) throw std::runtime_error(kNoOpenGl);
+    using GetString = const unsigned char*(APIENTRY*)(GLenum);
+    if (const auto get_string = reinterpret_cast<GetString>(SDL_GL_GetProcAddress("glGetString")); get_string != nullptr)
+        std::fprintf(stderr, "[gl] %s\n", reinterpret_cast<const char*>(get_string(GL_RENDERER))); // for a report, and the launcher
 
     const auto shader = [&](GLenum kind, const char* text) {
         const GLuint id = d.gl.CreateShader(kind);

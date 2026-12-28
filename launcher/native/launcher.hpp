@@ -105,6 +105,8 @@ public:
     // Settings belong to a copy of a game (Home's "Game settings": video, audio, controls), except `copyImage`, which is the
     // launcher's own. set_settings() changes the copy chosen in the Library; state()["settings"] shows the same copy's values.
     void set_settings(const Json &partial);
+    // The card the player chose for the games (graphics_cards.hpp): "auto", "high" or "low".
+    [[nodiscard]] std::string graphics_choice();
     // The player's own cover (Library card) or banner (Home), cropped in the launcher; empty clears it.
     void set_game_art(const std::string &disc_id, const std::string &kind, const std::string &data_url);
     // The same picture as a data URL for the web UI, read from the data folder on demand.

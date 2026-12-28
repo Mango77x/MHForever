@@ -80,6 +80,7 @@ export default function App() {
   const [now, setNow] = useState(Date.now());
   const [padMode, setPadMode] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [slowCard, setSlowCard] = useState<{ used: string; better: string } | null>(null); // the last game drew with the slower card of two
   const [updating, setUpdating] = useState<{ phase: string; progress: number; message?: string } | null>(null);
   const [artFetch, setArtFetch] = useState<{ running: boolean; targetDiscId: string; title?: string; done?: number; total?: number; error?: string }>({
     running: false,
@@ -112,6 +113,7 @@ export default function App() {
       case 'verifyFailed': setVerify((v) => ({ phase: 'failed', progress: 0, file: v?.file ?? '', message: e.message })); break;
       case 'launch': setLaunch((l) => ({ phase: e.phase, startedAt: e.phase === 'running' ? Date.now() : l?.startedAt ?? Date.now() })); break;
       case 'exited':
+        setSlowCard(e.slowCard && e.fastCard ? { used: e.slowCard, better: e.fastCard } : null);
         setLaunchAside(false);
         setLaunch((l) => (l ? { ...l, phase: 'exited', seconds: e.seconds } : l));
         window.setTimeout(() => setLaunch(null), 2600);
@@ -353,6 +355,22 @@ export default function App() {
             <motion.div className="update-bar" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
               <span><b>MHForever {update.version}</b> is available{update.size > 0 ? ` (${Math.round(update.size / 1048576)} MB)` : ''}.</span>
               <button className="ghost mid" onClick={startUpdate}>{android ? 'Download' : 'Update now'}</button>
+            </motion.div>
+          )}
+
+          {slowCard && !gameRunning && (
+            <motion.div className="update-bar" role="status" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+              {state.settings.graphicsCard === 'high'
+                ? <span>The game still ran on <b>{slowCard.used}</b>. If the monitor is connected to the motherboard, connect it to the graphics card.</span>
+                : <span>The game ran on <b>{slowCard.used}</b>. This PC also has a faster card, <b>{slowCard.better}</b>.</span>}
+              <span className="bar-actions">
+                {state.settings.graphicsCard === 'high'
+                  ? <button className="ghost mid" onClick={() => setSlowCard(null)}>Close</button>
+                  : <>
+                    <button className="ghost mid" onClick={() => { setSlowCard(null); setSettings({ graphicsCard: 'low' }); }}>Keep it</button>
+                    <button className="ghost mid" onClick={() => { setSlowCard(null); setSettings({ graphicsCard: 'high' }); say('The games use the faster card from the next start'); }}>Use the faster card</button>
+                  </>}
+              </span>
             </motion.div>
           )}
 

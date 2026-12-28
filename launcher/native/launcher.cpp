@@ -5,6 +5,7 @@
 #include "ctr_image.hpp"
 #include "fdx_config.hpp"
 #include "fuc_config.hpp"
+#include "graphics_cards.hpp"
 #include "hash.hpp"
 #include "host/actions.hpp"
 #include "host/keymap.hpp"
@@ -461,7 +462,7 @@ bool is_launcher_setting(const std::string &key) {
     return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" ||
            key == "steamGridDbApiKey" || key == "autoFetchArtwork" || key == "adhocServer" ||
            key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "discordPresence" ||
-           key == "friendRelays";
+           key == "friendRelays" || key == "graphicsCard";
 }
 
 // What a copy's settings start as: what the launcher.json "settings" hold. A PlayStation 2 game starts with its wide
@@ -576,6 +577,7 @@ Json default_settings() {
     s["shareFriendLocation"] = true; // existing players share their server and room through friend presence
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["discordPresence"] = true; // the game being played shows on the player's Discord profile (discord_presence.hpp)
+    s["graphicsCard"] = "auto"; // on a PC with more than one, which the games get: auto, high or low (graphics_cards.hpp)
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
     s["pspControls"] = false; // Dos: attacks on Triangle and Circle, the camera on the right stick
@@ -2262,6 +2264,12 @@ Json Launcher::ra_game(const std::string &disc_id) {
     return r;
 }
 
+std::string Launcher::graphics_choice() {
+    std::lock_guard lock(mutex_);
+    const std::string choice = std::as_const(data_)["settings"]["graphicsCard"].as_string();
+    return choice.empty() ? "auto" : choice;
+}
+
 Json Launcher::state() {
     std::lock_guard lock(mutex_);
     Json s;
@@ -2273,6 +2281,9 @@ Json Launcher::state() {
 #else
     s["platform"] = "linux";
 #endif
+    Json::Array cards; // the faster first
+    for (const std::string &name : graphics::cards()) cards.emplace_back(name);
+    s["graphicsCards"] = Json(cards);
     s["pseudonym"] = data_["pseudonym"];
     s["nostrKey"] = nostr_key();
     {
@@ -2822,6 +2833,13 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     if (partial["shareFriendLocation"].is_bool()) launcher_settings["shareFriendLocation"] = partial["shareFriendLocation"];
     if (partial["checkUpdates"].is_bool()) launcher_settings["checkUpdates"] = partial["checkUpdates"];
     if (partial["discordPresence"].is_bool()) launcher_settings["discordPresence"] = partial["discordPresence"];
+    if (partial["graphicsCard"].is_string()) {
+        const std::string choice = partial["graphicsCard"].as_string(), before = launcher_settings["graphicsCard"].as_string();
+        if (std::ranges::find(graphics::kChoices, choice) != std::end(graphics::kChoices)) {
+            if (choice == "auto") graphics::take_back(programs_dir(), before);
+            launcher_settings["graphicsCard"] = choice;
+        }
+    }
     if (partial["adhocServer"].is_string() && valid_server(partial["adhocServer"].as_string())) launcher_settings["adhocServer"] = partial["adhocServer"];
     if (partial["adhocRoom"].is_string()) { // "" or a valid code; anything else is ignored
         const std::string text = partial["adhocRoom"].as_string(), code = room_code(text);
