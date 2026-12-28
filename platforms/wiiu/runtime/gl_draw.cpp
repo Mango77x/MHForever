@@ -38,7 +38,7 @@
     X(PFNGLBINDBUFFERBASEPROC, glBindBufferBase) X(PFNGLBINDBUFFERPROC, glBindBuffer) X(PFNGLCREATEVERTEXARRAYSPROC, glCreateVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
     X(PFNGLDRAWARRAYSINSTANCEDPROC, glDrawArraysInstanced) X(PFNGLDRAWELEMENTSINSTANCEDBASEVERTEXPROC, glDrawElementsInstancedBaseVertex) X(PFNGLCLIPCONTROLPROC, glClipControl)       \
     X(PFNGLBLENDFUNCSEPARATEIPROC, glBlendFuncSeparatei) X(PFNGLBLENDEQUATIONSEPARATEIPROC, glBlendEquationSeparatei) X(PFNGLBLENDCOLORPROC, glBlendColor) X(PFNGLENABLEIPROC, glEnablei) \
-    X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers) X(PFNGLDISABLEIPROC, glDisablei) X(PFNGLCOLORMASKIPROC, glColorMaski) X(PFNGLSTENCILFUNCSEPARATEPROC, glStencilFuncSeparate) X(PFNGLSTENCILOPSEPARATEPROC, glStencilOpSeparate)   \
+    X(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers) X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers) X(PFNGLDISABLEIPROC, glDisablei) X(PFNGLCOLORMASKIPROC, glColorMaski) X(PFNGLSTENCILFUNCSEPARATEPROC, glStencilFuncSeparate) X(PFNGLSTENCILOPSEPARATEPROC, glStencilOpSeparate)   \
     X(PFNGLSTENCILMASKSEPARATEPROC, glStencilMaskSeparate) X(PFNGLVIEWPORTINDEXEDFPROC, glViewportIndexedf) X(PFNGLDEPTHRANGEFPROC, glDepthRangef)                                   \
     X(PFNGLPRIMITIVERESTARTINDEXPROC, glPrimitiveRestartIndex) X(PFNGLFENCESYNCPROC, glFenceSync) X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync) X(PFNGLDELETESYNCPROC, glDeleteSync)   \
     X(PFNGLGENERATETEXTUREMIPMAPPROC, glGenerateTextureMipmap) X(PFNGLNAMEDFRAMEBUFFERREADBUFFERPROC, glNamedFramebufferReadBuffer)
@@ -113,16 +113,28 @@ struct Target {
     uint32_t width = 0, height = 0, slices = 1, format = 0;
     Format gl;
     std::map<uint32_t, GLuint> views;  // by kind and swizzle
+    int left = 0;                      // the picture in which another surface took its place
 };
 std::unordered_map<uint32_t, Target> targets;
+// The game uses one piece of memory for several surfaces in every picture. Those not in use wait here for their turn.
+std::unordered_multimap<uint32_t, Target> waiting;
+void set_aside(uint32_t image, Target& t) {
+    if (t.texture) t.left = frame_number, waiting.emplace(image, std::move(t));
+    t = {};
+}
 std::map<std::array<uint64_t, 9>, GLuint> framebuffers;
 
 Target& target_for(const Surface& s, bool depth) {
     Target& t = targets[s.image];
     const uint32_t slices = std::max(s.depth, 1u);
     if (t.texture && t.width == s.width && t.height == s.height && t.slices >= slices && t.format == s.format && t.gl.depth == depth) return t;
-    // Textures are never deleted yet: the game makes its targets at the start of each place.
-    t = {};
+    set_aside(s.image, t);
+    for (auto [i, end] = waiting.equal_range(s.image); i != end; ++i) {
+        const Target& w = i->second;
+        if (w.width != s.width || w.height != s.height || w.slices < slices || w.format != s.format || w.gl.depth != depth) continue;
+        t = std::move(i->second), waiting.erase(i);
+        return t;
+    }
     t.width = s.width, t.height = s.height, t.slices = slices, t.format = s.format, t.gl = format_of(s.format, depth);
     glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &t.texture);
     glTextureStorage3D(t.texture, 1, t.gl.internal, static_cast<GLsizei>(s.width), static_cast<GLsizei>(s.height), static_cast<GLsizei>(slices));
@@ -602,7 +614,7 @@ void gl_copy(const Surface& from, uint32_t from_slice, const Surface& to, uint32
     if (t.gl.internal != source.gl.internal && t.gl.depth) {  // a depth buffer read as a colour keeps its own kind
         Surface own = to;
         own.format = source.format;
-        t = {};
+        set_aside(to.image, t);
         Target& again = target_for(own, true);
         glCopyImageSubData(source.texture, GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(from_slice), again.texture, GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(to_slice),
                            static_cast<GLsizei>(std::min(source.width, again.width)), static_cast<GLsizei>(std::min(source.height, again.height)), 1);
@@ -655,6 +667,18 @@ void gl_swap() {
             if (v.buffer) glDeleteBuffers(1, &v.buffer);
             return true;
         });
+        std::erase_if(waiting, [](auto& each) {
+            Target& t = each.second;
+            if (frame_number - t.left < 1800) return false;
+            std::erase_if(framebuffers, [&](const auto& f) {
+                if (std::none_of(f.first.begin(), f.first.end(), [&](uint64_t k) { return static_cast<GLuint>(k) == t.texture; })) return false;
+                glDeleteFramebuffers(1, &f.second);
+                return true;
+            });
+            for (const auto& [key, view] : t.views) glDeleteTextures(1, &view);
+            glDeleteTextures(1, &t.texture);
+            return true;
+        });
         std::erase_if(decoded, [](auto& each) {
             if (frame_number - each.second.used < 3600) return false;
             glDeleteTextures(1, &each.second.texture);
@@ -678,7 +702,7 @@ void gl_swap() {
             out << "P6\n" << s.width << " " << s.height << "\n255\n";
             out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
         }
-        std::printf("picture %d: %d draws, %zu programs, %zu textures, %zu vertex buffers, %zu targets, GL error %x\n", frame_number, draws, programs.size(), decoded.size(), vertex_buffers.size(), targets.size(), glGetError());
+        std::printf("picture %d: %d draws, %zu programs, %zu textures, %zu vertex buffers, %zu targets (%zu waiting), GL error %x\n", frame_number, draws, programs.size(), decoded.size(), vertex_buffers.size(), targets.size(), waiting.size(), glGetError());
     }
     draws = 0;
     if (screens[0].texture) {
