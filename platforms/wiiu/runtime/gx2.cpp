@@ -49,7 +49,7 @@ void shape_surface(uint32_t at) {
     const uint32_t dimension = l32(at), width = l32(at + 4), height = l32(at + 8), depth = std::max(l32(at + 12), 1u), format = l32(at + 0x14), samples = l32(at + 0x18);
     const uint32_t levels = std::max(l32(at + 0x10), 1u);
     const bool volume = dimension == 2;
-    const uint32_t mode = l32(at + 0x30);
+    const uint32_t asked = l32(at + 0x30), mode = asked == 0 && dimension == 0 ? 1 : asked;  // a row of texels is not tiled
     const SurfaceShape first = surface_shape(format, mode, width, std::max(height, 1u), depth, 0, volume);
     s32(at + 0x10, levels), s32(at + 0x20, first.size << samples), s32(at + 0x30, first.tile_mode), s32(at + 0x38, first.alignment), s32(at + 0x3c, first.pitch);
     uint32_t swizzle = l32(at + 0x34) & 0xffff, offset = 0, changed = first.tile_mode >= 4 && first.tile_mode < 16 ? levels : 0;

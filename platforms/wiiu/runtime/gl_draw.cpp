@@ -449,7 +449,7 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
                     static_cast<unsigned long long>(key[0]), static_cast<unsigned long long>(key[8]), s.viewport[2], s.viewport[3], s.depth_test, s.depth_write, s.depth_how, s.channels & 15, s.blend_on & 1, s.blend[0].source, s.blend[0].target,
                     s.alpha_test, s.alpha_how, s.alpha_value, s.stencil_test, s.cull_front, s.cull_back);
         for (int i = 0; i < 18; ++i)
-            if (p->textures >> i & 1) std::printf(" T%d %x %ux%u %x", i, s.textures[i].image, s.textures[i].width, s.textures[i].height, s.textures[i].format);
+            if (p->textures >> i & 1) std::printf(" T%d %x %ux%u %x (%x)", i, s.textures[i].image, s.textures[i].width, s.textures[i].height, s.textures[i].format, s.samplers[i].word);
         std::printf(" offset %d %g %g view %g %g %g %g half %d clip %d", s.offset_on, s.offset_units, s.offset_factor, s.viewport[0], s.viewport[1], s.viewport[4], s.viewport[5], s.half_depth, s.depth_clip);
         for (int i = 0; i < 16; ++i)
             if (p->vertex_blocks >> i & 1) std::printf(" B%d %x %x %llx", i, s.vertex_blocks[i].address, s.vertex_blocks[i].size, static_cast<unsigned long long>(XXH3_64bits(P(s.vertex_blocks[i].address), s.vertex_blocks[i].size)));
