@@ -23,6 +23,9 @@ struct PlaySettings {
     bool integer_scale = false; // the screens at whole multiples of the 3DS's size
     bool sharp = false;         // fitted to the window with the nearest pixel, not smoothed
     bool fullscreen = false;
+    bool can_widen = false;     // the game is one whose view and quest HUD can be changed
+    int hud_size = 100;         // the quest HUD, in percent of its own size, 50..100 in steps of 10
+    bool widescreen = false;    // the top screen wider than the 3DS's
     int volume = 100;      // percent of the game's own loudness, 0..100
 };
 
