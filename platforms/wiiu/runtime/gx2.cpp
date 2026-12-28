@@ -351,7 +351,11 @@ WIIU_FUNCTION(GX2SetPixelUniformBlock) {
     const Block b{c->r[5], c->r[4], 0};
     command([=] { state->pixel_blocks[i] = b; });
 }
-NOTHING(GX2SetGeometryUniformBlock)
+WIIU_FUNCTION(GX2SetGeometryUniformBlock) {
+    const uint32_t i = c->r[3] & 15;
+    const Block b{c->r[5], c->r[4], 0};
+    command([=] { state->geometry_blocks[i] = b; });
+}
 WIIU_FUNCTION(GX2SetPixelTexture) {
     const uint32_t at = c->r[3], i = c->r[4];
     if (i >= 18) return;

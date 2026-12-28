@@ -25,8 +25,11 @@ uint bits(bool v) { return v ? 0xffffffffu : 0u; }
 uint one(bool v) { return v ? 0x3f800000u : 0u; }
 )";
 
+enum class Stage { Vertex, Pixel, ToGeometry, Geometry, Copy };
+
 struct Translator {
     const ShaderInput& in;
+    const Stage stage;
     const bool pixel;
     ShaderText out;
     std::string body;
@@ -37,7 +40,10 @@ struct Translator {
     uint32_t cache_bank[2]{}, cache_address[2]{}, cache_mode[2]{};
     uint32_t literals[4]{};
 
-    Translator(const ShaderInput& input, bool is_pixel) : in(input), pixel(is_pixel) {}
+    Translator(const ShaderInput& input, Stage which) : in(input), stage(which), pixel(which == Stage::Pixel), code(which == Stage::Copy ? input.copy : input.code), words(which == Stage::Copy ? input.copy_words : input.words) {}
+    const uint32_t* code;
+    const size_t words;
+    int emits = 0;
 
     void add(const char* format, ...) {
         char line[1024];
@@ -53,7 +59,7 @@ struct Translator {
         std::snprintf(line, sizeof line, "%s %u", what, value);
         out.problem = line;
     }
-    uint32_t word(size_t i) { return i < in.words ? in.code[i] : (problem("read past the end", static_cast<uint32_t>(i)), 0); }
+    uint32_t word(size_t i) { return i < words ? code[i] : (problem("read past the end", static_cast<uint32_t>(i)), 0); }
 
     // The bits of an operand, as a uint expression.
     std::string source(uint32_t select, bool relative, uint32_t channel) {
@@ -128,7 +134,7 @@ struct Translator {
             const uint32_t channel = w1 >> 29 & 3;
             const bool three = w1 >> 15 & 7;
             const uint32_t op = three ? w1 >> 13 & 31 : w1 >> 7 & 0x7ff;
-            const bool only_scalar = three ? op >= 12 && op <= 15 : op >= 96 && op < 128;
+            const bool only_scalar = three ? op >= 12 && op <= 15 : op >= 96 && op < 128 && (op < 112 || op > 114);  // the shifts go in any of the five
             const bool scalar = only_scalar || (taken >> channel & 1);
             if (!scalar) taken |= 1u << channel;
             slots.push_back({w0, w1, scalar});
@@ -305,6 +311,13 @@ struct Translator {
     }
     void buffer_fetch(uint32_t a, uint32_t b, uint32_t c) {
         const uint32_t id = a >> 8 & 255, format = b >> 22 & 63;
+        if (id >= 144 && (stage == Stage::Geometry || stage == Stage::Copy)) {
+            const uint32_t at = (c & 0xffff) / 16;
+            if (stage == Stage::Copy) add("{ uvec4 v = ring[%u];", at);
+            else add("if (on) { uvec4 v = ringIn[R[%u].%c].r[%u];", a >> 16 & 127, "xyzw"[a >> 24 & 3], at);
+            store(b, "v");
+            return add("}");
+        }
         if (id < 128 || id >= 144 || format != 35) return problem("a fetch of the buffer", id);
         out.blocks |= 1u << (id - 128);
         add("if (on) { uvec4 v = B%u.v[int(R[%u].%c) + %u];", id - 128, a >> 16 & 127, "xyzw"[a >> 24 & 3], (c & 0xffff) / 16);
@@ -361,6 +374,16 @@ struct Translator {
         add("}");
     }
 
+    void ring_write(uint32_t w0, uint32_t w1) {
+        const uint32_t from = w0 >> 15 & 127, count = (w1 >> 17 & 15) + 1, mask = w1 >> 12 & 15;
+        uint32_t base = (w0 & 0x1fff) / 4;
+        if (stage == Stage::Geometry && in.vertex_words >= 4) base %= static_cast<uint32_t>(in.vertex_words) / 4;
+        for (uint32_t i = 0; i < count; ++i) {
+            out.ring_size = std::max(out.ring_size, static_cast<int>(base + i) + 1);
+            for (uint32_t k = 0; k < 4; ++k)
+                if (mask >> k & 1) add("if (on) %s[%u].%c = R[%u].%c;", stage == Stage::Geometry ? "ring" : "ringOut.r", base + i, "xyzw"[k], from + i, "xyzw"[k]);
+        }
+    }
     void export_values(uint32_t w0, uint32_t w1) {
         const uint32_t base = w0 & 0x1fff, type = w0 >> 13 & 3, from = w0 >> 15 & 127, count = (w1 >> 17 & 15) + 1;
         for (uint32_t i = 0; i < count; ++i) {
@@ -389,7 +412,7 @@ struct Translator {
 
     void run() {
         bool ended = false;
-        for (size_t at = 0; at + 1 < in.words && !ended && out.problem.empty(); at += 2) {
+        for (size_t at = 0; at + 1 < words && !ended && out.problem.empty(); at += 2) {
             const uint32_t w0 = word(at), w1 = word(at + 1);
             if (w1 >> 29 & 1) {
                 alu_clause(w0, w1);
@@ -426,6 +449,11 @@ struct Translator {
             case 13: other_side(); break;
             case 14: pop(pops); break;
             case 20: ended = true; break;
+            case 21: case 22: case 23:
+                if (op != 23) add("if (on) { copyRing(); EmitVertex(); }"), ++emits;
+                if (op != 21) add("if (on) EndPrimitive();");
+                break;
+            case 38: ring_write(w0, w1); break;
             case 39: case 40: export_values(w0, w1); break;
             default: return problem("control instruction", op);
             }
@@ -449,7 +477,7 @@ vec3 direction(vec3 c) {
 )";
         char line[160];
         for (int i = 0; i < 16; ++i)
-            if (out.blocks >> i & 1) std::snprintf(line, sizeof line, "layout(std430, binding = %d) readonly buffer Block%d { uvec4 v[]; } B%d;\n", i + (pixel ? 16 : 0), i, i), s += line;
+            if (out.blocks >> i & 1) std::snprintf(line, sizeof line, "layout(std430, binding = %d) readonly buffer Block%d { uvec4 v[]; } B%d;\n", i + (pixel ? 16 : stage == Stage::Geometry ? 48 : 0), i + (pixel ? 16 : stage == Stage::Geometry ? 48 : 0), i), s += line;
         for (int i = 0; i < 18; ++i) {
             if (!(out.textures >> i & 1)) continue;
             static const char* kinds[] = {"2D", "3D", "Cube", "2DArray", "1D"};
@@ -507,8 +535,9 @@ std::string fetch_attribute(const Attribute& a, int target) {
 }
 }  // namespace
 
-ShaderText translate_vertex_shader(const ShaderInput& in) {
-    Translator t(in, false);
+namespace {
+ShaderText vertex_shader(const ShaderInput& in, Stage stage) {
+    Translator t(in, stage);
     t.run();
     std::string s = t.head(), fetch;
     uint32_t buffers = 0;
@@ -536,6 +565,7 @@ ShaderText translate_vertex_shader(const ShaderInput& in) {
         const uint32_t semantic = static_cast<size_t>(p) < in.semantics.size() ? in.semantics[p] : 255;
         std::snprintf(line, sizeof line, "out vec4 s%u_%s;\nvec4 p%d = vec4(0.0);\n", semantic, semantic == 255 ? std::to_string(p).c_str() : "v", p), s += line;
     }
+    if (stage == Stage::ToGeometry) std::snprintf(line, sizeof line, "out Ring { flat uvec4 r[%d]; } ringOut;\n", std::max(t.out.ring_size, 1)), s += line;
     s += "void main() {\nR[0] = uvec4(gl_VertexID, 0, 0, gl_InstanceID);\ngl_Position = vec4(0.0, 0.0, 0.0, 1.0);\n" + fetch + t.body;
     for (const int p : t.parameters) {
         const uint32_t semantic = static_cast<size_t>(p) < in.semantics.size() ? in.semantics[p] : 255;
@@ -544,9 +574,36 @@ ShaderText translate_vertex_shader(const ShaderInput& in) {
     t.out.text = s + "}\n";
     return t.out;
 }
+}  // namespace
+ShaderText translate_vertex_shader(const ShaderInput& in) { return vertex_shader(in, Stage::Vertex); }
+ShaderText translate_vertex_shader_for_geometry(const ShaderInput& in) { return vertex_shader(in, Stage::ToGeometry); }
+
+ShaderText translate_geometry_shader(const ShaderInput& in) {
+    Translator t(in, Stage::Geometry), copy(in, Stage::Copy);
+    t.run(), copy.run();
+    if (t.out.problem.empty()) t.out.problem = copy.out.problem;
+    std::string s = t.head();
+    char line[400];
+    static const char* shapes_in[] = {"", "points", "lines", "triangles"};
+    static const char* shapes_out[] = {"points", "line_strip", "triangle_strip", "triangle_strip"};
+    const int most = t.loops ? 32 : std::max(t.emits, 1);
+    std::snprintf(line, sizeof line, "layout(%s) in;\nlayout(%s, max_vertices = %d) out;\nin Ring { flat uvec4 r[%d]; } ringIn[];\nuvec4 ring[%d];\n", shapes_in[in.vertices_in], shapes_out[in.shape_out & 3], most,
+                  std::max(in.ring_size, 1), std::max({t.out.ring_size, in.vertex_words / 4, 1}));
+    s += line;
+    std::string given;
+    for (const int p : copy.parameters) {
+        const uint32_t semantic = static_cast<size_t>(p) < in.semantics.size() ? in.semantics[p] : 255;
+        const std::string name = "s" + std::to_string(semantic) + "_" + (semantic == 255 ? std::to_string(p) : "v");
+        s += "out vec4 " + name + ";\nvec4 p" + std::to_string(p) + " = vec4(0.0);\n", given += name + " = p" + std::to_string(p) + ";\n";
+    }
+    s += "void copyRing() {\nuvec4 R[128]; uvec4 PV; uint PS; bool on = true;\n" + copy.body + given + "}\n";
+    s += "void main() {\nR[0] = uvec4(0, 1, gl_PrimitiveIDIn, 2);\nR[1] = uvec4(3, 4, 5, 0);\n" + t.body + "}\n";
+    t.out.text = s;
+    return t.out;
+}
 
 ShaderText translate_pixel_shader(const ShaderInput& in) {
-    Translator t(in, true);
+    Translator t(in, Stage::Pixel);
     t.run();
     std::string s = t.head(), load;
     char line[200];

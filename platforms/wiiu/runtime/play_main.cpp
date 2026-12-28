@@ -282,6 +282,7 @@ int main(int argc, char** argv) {
             else if (a == "--script") options.script = next();
             else if (a == "--hidden") options.hidden = true;
             else if (a == "--trace") options.trace = true;
+            else if (a == "--graphics") options.graphics = true;  // says what it draws with and keeps the shaders
             else options.game = a;
         }
         if (options.game.empty() || options.code.empty()) throw std::runtime_error("usage: mhf_wiiu_play <game.wua> --code <library>");

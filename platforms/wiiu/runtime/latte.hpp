@@ -23,14 +23,21 @@ struct ShaderInput {
     std::vector<uint32_t> interpolated;
     int position_register = -1;
     Dimension dimensions[18]{};
+    // With a geometry shader: what a vertex hands over, four words each, and the shapes that go in and come out.
+    int ring_size = 0, vertices_in = 0, shape_out = 0, vertex_words = 0;
+    const uint32_t* copy = nullptr;  // the program that turns the geometry shader's memory into its exports
+    size_t copy_words = 0;
 };
 struct ShaderText {
     std::string text;
     uint32_t textures = 0, shadows = 0, blocks = 0;  // which units it uses; shadows: with a comparison
     bool writes_depth = false;
+    int ring_size = 0;
     std::string problem;  // what could not be translated
 };
 ShaderText translate_vertex_shader(const ShaderInput& in);
+ShaderText translate_vertex_shader_for_geometry(const ShaderInput& in);
+ShaderText translate_geometry_shader(const ShaderInput& in);
 ShaderText translate_pixel_shader(const ShaderInput& in);
 
 struct SurfaceShape {

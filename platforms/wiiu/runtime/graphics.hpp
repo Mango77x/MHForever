@@ -40,7 +40,7 @@ struct GraphicsState {
     } stencil[2];
     uint32_t restart = 0xffffffff;
     uint32_t vertex_shader = 0, pixel_shader = 0, fetch_shader = 0, geometry_shader = 0, mode = 0;
-    Block attributes[16], vertex_blocks[16], pixel_blocks[16];
+    Block attributes[16], vertex_blocks[16], pixel_blocks[16], geometry_blocks[16];
     Texture textures[18];
     Sampler samplers[18];
 };

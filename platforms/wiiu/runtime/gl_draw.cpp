@@ -124,7 +124,7 @@ Target& target_for(const Surface& s, bool depth) {
     t.width = s.width, t.height = s.height, t.slices = slices, t.format = s.format, t.gl = format_of(s.format, depth);
     glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &t.texture);
     glTextureStorage3D(t.texture, 1, t.gl.internal, static_cast<GLsizei>(s.width), static_cast<GLsizei>(s.height), static_cast<GLsizei>(slices));
-    if (options.trace) std::printf("target %08x: %ux%ux%u format %03x\n", s.image, s.width, s.height, slices, s.format);
+    if (options.graphics) std::printf("target %08x: %ux%ux%u format %03x\n", s.image, s.width, s.height, slices, s.format);
     return t;
 }
 
@@ -238,7 +238,7 @@ GLuint texture_for(const Texture& t) {
         if (kind == GL_TEXTURE_2D || kind == GL_TEXTURE_CUBE_MAP) glTextureStorage2D(d.texture, levels, f.internal, static_cast<GLsizei>(t.width), static_cast<GLsizei>(std::max(t.height, 1u)));
         else glTextureStorage3D(d.texture, levels, f.internal, static_cast<GLsizei>(t.width), static_cast<GLsizei>(t.height), static_cast<GLsizei>(std::max(t.depth, 1u)));
         set_swizzle(d.texture, t.components);
-        if (options.trace) std::printf("texture %08x: %ux%ux%u levels %u format %03x tiles %u pitch %u swizzle %x\n", t.image, t.width, t.height, t.depth, t.levels, t.format, t.tile_mode, t.pitch, t.swizzle);
+        if (options.graphics) std::printf("texture %08x: %ux%ux%u levels %u format %03x tiles %u pitch %u swizzle %x\n", t.image, t.width, t.height, t.depth, t.levels, t.format, t.tile_mode, t.pitch, t.swizzle);
     }
     upload(d.texture, t, f, kind);
     return d.texture;
@@ -267,7 +267,7 @@ GLuint sampler_for(const Sampler& s, bool compares) {
 // Shaders ---------------------------------------------------------------------------------------------------------------
 struct Program {
     GLuint name = 0;
-    uint32_t textures = 0, shadows = 0, vertex_blocks = 0, pixel_blocks = 0, buffers = 0;
+    uint32_t textures = 0, shadows = 0, vertex_blocks = 0, pixel_blocks = 0, geometry_blocks = 0, buffers = 0;
     bool writes_depth = false;
 };
 std::unordered_map<uint64_t, Program> programs;
@@ -297,19 +297,22 @@ GLuint compile(GLenum kind, const std::string& text, uint64_t key) {
         glGetShaderInfoLog(s, sizeof log, nullptr, log);
         std::printf("a shader the driver refuses (%016llx): %s\n", static_cast<unsigned long long>(key), log);
     }
-    if (!ok || options.trace) std::ofstream(options.data + "/shader_" + std::to_string(key) + (kind == GL_VERTEX_SHADER ? ".vert" : ".frag"), std::ios::binary) << text;
+    if (!ok || options.graphics) std::ofstream(options.data + "/shader_" + std::to_string(key) + (kind == GL_VERTEX_SHADER ? ".vert" : kind == GL_GEOMETRY_SHADER ? ".geom" : ".frag"), std::ios::binary) << text;
     return s;
 }
 
-const Program* program_for(const GraphicsState& s) {
+const Program* program_for(const GraphicsState& s, int vertices_in) {
     if (!s.vertex_shader || !s.pixel_shader || !s.fetch_shader) return nullptr;
     const uint32_t vs = s.vertex_shader, ps = s.pixel_shader, fs = l32(s.fetch_shader + 12), attributes = l32(s.fetch_shader + 16);
     const Code& vc = code_at(l32(vs + 0xd4), l32(vs + 0xd0));
     const Code& pc = code_at(l32(ps + 0xa8), l32(ps + 0xa4));
     uint64_t parts[6] = {vc.hash, pc.hash, XXH3_64bits(P(fs + 32), 32 * attributes), XXH3_64bits(P(vs), 0xd0), XXH3_64bits(P(ps), 0xa4), 0};
-    const uint32_t samplers = l32(ps + 0xd0), names = l32(ps + 0xd4);
-    (void)samplers, (void)names;
+    const uint32_t gs = s.mode == 2 ? s.geometry_shader : 0;
     for (int i = 0; i < 18; ++i) parts[5] = parts[5] * 7 + static_cast<uint64_t>(dimension_of(s.textures[i]));
+    if (gs) {
+        const uint64_t more[4] = {code_at(l32(gs + 0x50), l32(gs + 0x4c)).hash, code_at(l32(gs + 0x58), l32(gs + 0x54)).hash, XXH3_64bits(P(gs), 0x4c), static_cast<uint64_t>(vertices_in)};
+        parts[5] ^= XXH3_64bits(more, sizeof more);
+    }
     const uint64_t key = XXH3_64bits(parts, sizeof parts);
     const auto [found, fresh] = programs.try_emplace(key);
     Program& p = found->second;
@@ -323,20 +326,31 @@ const Program* program_for(const GraphicsState& s) {
         v.attributes.push_back({l32(a), l32(a + 4), l32(a + 8), l32(a + 12), l32(a + 16), l32(a + 20), l32(a + 24), l32(a + 28)});
         p.buffers |= 1u << (l32(a + 4) & 15);
     }
-    const uint32_t outputs = ((l32(vs + 8) >> 1) & 31) + 1;  // spi_vs_out_config: how many parameters, less one
-    for (uint32_t i = 0; i < std::min(outputs, 40u); ++i) v.semantics.push_back(l32(vs + 0x10 + 4 * (i / 4)) >> (8 * (i % 4)) & 255);
+    // spi_vs_out_config: how many parameters, less one; then what each is
+    const uint32_t outputs = ((l32(gs ? gs + 0x18 : vs + 8) >> 1) & 31) + 1, names = gs ? gs + 0x20 : vs + 0x10;
+    for (uint32_t i = 0; i < std::min(outputs, 40u); ++i) v.semantics.push_back(l32(names + 4 * (i / 4)) >> (8 * (i % 4)) & 255);
     f.semantics = v.semantics;
     const uint32_t control = l32(ps + 8), inputs = std::min(l32(ps + 16), 32u);
     for (uint32_t i = 0; i < inputs; ++i) f.interpolated.push_back(l32(ps + 20 + 4 * i));
     if (control >> 8 & 1) f.position_register = static_cast<int>(control >> 10 & 31);
     for (int i = 0; i < 18; ++i) f.dimensions[i] = dimension_of(s.textures[i]);
-    const ShaderText vt = translate_vertex_shader(v), pt = translate_pixel_shader(f);
-    if (!vt.problem.empty() || !pt.problem.empty()) {
-        std::printf("a shader not translated: %s | %s\n", vt.problem.c_str(), pt.problem.c_str());
+    const ShaderText vt = gs ? translate_vertex_shader_for_geometry(v) : translate_vertex_shader(v), pt = translate_pixel_shader(f);
+    ShaderText gt;
+    if (gs) {
+        ShaderInput g;
+        const Code& main = code_at(l32(gs + 0x50), l32(gs + 0x4c));
+        const Code& copy = code_at(l32(gs + 0x58), l32(gs + 0x54));
+        g.code = main.words.data(), g.words = main.words.size(), g.copy = copy.words.data(), g.copy_words = copy.words.size();
+        g.semantics = v.semantics, g.ring_size = vt.ring_size, g.vertices_in = vertices_in, g.shape_out = static_cast<int>(l32(gs + 4)), g.vertex_words = static_cast<int>(l32(gs + 0x14));
+        gt = translate_geometry_shader(g);
+    }
+    if (!vt.problem.empty() || !pt.problem.empty() || !gt.problem.empty()) {
+        std::printf("a shader not translated: %s | %s | %s\n", vt.problem.c_str(), gt.problem.c_str(), pt.problem.c_str());
         return nullptr;
     }
     const GLuint name = glCreateProgram();
     glAttachShader(name, compile(GL_VERTEX_SHADER, vt.text, key)), glAttachShader(name, compile(GL_FRAGMENT_SHADER, pt.text, key));
+    if (gs) glAttachShader(name, compile(GL_GEOMETRY_SHADER, gt.text, key));
     glLinkProgram(name);
     GLint ok = 0;
     glGetProgramiv(name, GL_LINK_STATUS, &ok);
@@ -346,7 +360,7 @@ const Program* program_for(const GraphicsState& s) {
         std::printf("shaders that do not go together (%016llx): %s\n", static_cast<unsigned long long>(key), log);
         return nullptr;
     }
-    p.name = name, p.textures = pt.textures, p.shadows = pt.shadows, p.vertex_blocks = vt.blocks, p.pixel_blocks = pt.blocks, p.writes_depth = pt.writes_depth;
+    p.name = name, p.textures = pt.textures, p.shadows = pt.shadows, p.vertex_blocks = vt.blocks, p.pixel_blocks = pt.blocks, p.geometry_blocks = gt.blocks, p.writes_depth = pt.writes_depth;
     return &p;
 }
 
@@ -410,7 +424,7 @@ void gl_start(bool hidden) {
 void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {
     ++draws;
     if (!count || !s.rasterize) return;
-    const Program* p = program_for(s);
+    const Program* p = program_for(s, mode == 1 ? 1 : mode == 2 || mode == 3 || mode == 0x12 ? 2 : 3);
     if (!p) return;
     // Where to
     std::array<uint64_t, 9> key{};
@@ -470,6 +484,7 @@ void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t fir
     for (GLuint i = 0; i < 16; ++i) {
         if (p->vertex_blocks >> i & 1) bind_block(i, s.vertex_blocks[i]);
         if (p->pixel_blocks >> i & 1) bind_block(16 + i, s.pixel_blocks[i]);
+        if (p->geometry_blocks >> i & 1) bind_block(48 + i, s.geometry_blocks[i]);
     }
     GLint strides[16];
     for (GLuint i = 0; i < 16; ++i) {
