@@ -207,7 +207,7 @@ void test_layouts() {
                 MHF_CHECK(p.bottom.x0 >= -0.001f && p.bottom.x1 <= 1.001f && p.bottom.y0 >= -0.001f && p.bottom.y1 <= 1.001f);
             }
             MHF_CHECK(p.top.shown);
-            MHF_CHECK(p.bottom.shown == (layout != ScreenLayout::TopOnly));
+            MHF_CHECK(p.bottom.shown == (layout != ScreenLayout::TopOnly && layout != ScreenLayout::Hidden));
             ScreenLayout back{};
             MHF_CHECK(parse_layout(layout_name(layout), back) && back == layout);
         }

@@ -194,8 +194,8 @@ walking on the sandship's deck:
 - **Screens**: `mhf_3ds_play --layout` (`screen_layout.hpp`) shows them stacked, side by side, one filling the window
   with the other in a corner (F10 picks the corner), or the top screen alone; F9 changes layout while playing, and the
   mouse touches the bottom screen wherever it is. Every feature of the touch screen stays reachable in one window.
-  *Hide the touch screen* (`--no-touch-screen`) shows the top one alone at all times, also in a quest's menus, for mods such
-  as Heavenfall that move everything to it; *F9 and F10 shortcuts* (`--no-screen-keys`) can be turned off.
+  *Hidden* shows the top screen alone at all times, without a quest's panels or menus and with F9 and F10 off, for mods such as
+  Heavenfall that move everything to it.
   Integer scaling (`--integer-scale`, launcher and in-game menu) puts each screen at a whole multiple of its size on
   whole window pixels, and draws at the main screen's multiple on the display. At 1080p the top screen is then 1600 x 960 and
   shown pixel for pixel. Without it, the picture is drawn at 5 times and fitted at 4.5, which softens it.

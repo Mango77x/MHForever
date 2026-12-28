@@ -530,8 +530,6 @@ Json default_settings() {
     s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
     s["cornerSize"] = 100; // 3DS: the small screen and the quest HUD's panels, in percent, 50..150 in steps of 10
     s["renderScale"] = 0;         // 3DS: what is drawn, times the console's size: 1..8, or 0 as large as the display needs
-    s["hideTouchScreen"] = false; // 3DS: the top screen alone, always
-    s["screenKeys"] = true;       // 3DS: F9 and F10 change the screens while playing
     s["integerScale"] = false;    // 3DS: the screens at whole multiples of the console's size
     s["screenFilter"] = "smooth"; // 3DS: the screens fitted to the window smoothed, or "sharp" (the nearest pixel)
     s["controlsHintSeen"] = false; // 4U: the kick and target camera notice was shown once; the game's Controls list them
@@ -2407,7 +2405,7 @@ void Launcher::import_game_controls() {
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
                                                                     "shadowDarkness", "widescreen", "screenLayout", "cornerSize",
-                                                                    "renderScale", "integerScale", "hideTouchScreen", "screenKeys", "screenFilter", "controlsHintSeen"};
+                                                                    "renderScale", "integerScale", "screenFilter", "controlsHintSeen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
                 int value = 0;
@@ -2759,7 +2757,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     if (partial["screenLayout"].is_string()) {
         const std::string layout = partial["screenLayout"].as_string();
-        for (const char *known : {"stacked", "top-corner", "top", "bottom-corner", "side"}) {
+        for (const char *known : {"stacked", "top-corner", "top", "bottom-corner", "side", "hidden"}) {
             if (layout == known) s["screenLayout"] = layout;
         }
     }
@@ -2789,7 +2787,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "hideTouchScreen", "screenKeys", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -3905,8 +3903,6 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back(num("renderScale"));
     }
     if (s["integerScale"].as_bool()) plan.args.push_back("--integer-scale");
-    if (s["hideTouchScreen"].as_bool()) plan.args.push_back("--no-touch-screen");
-    if (s["screenKeys"].is_bool() && !s["screenKeys"].as_bool()) plan.args.push_back("--no-screen-keys");
     if (s["controlsHintSeen"].as_bool()) plan.args.push_back("--controls-hint-seen");
     if (s["screenFilter"].is_string() && s["screenFilter"].as_string() == "sharp") {
         plan.args.push_back("--screen-filter");

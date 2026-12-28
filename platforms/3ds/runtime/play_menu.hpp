@@ -21,8 +21,6 @@ struct PlaySettings {
     int corner_size = 100; // percent, 50..150 in steps of 10
     int render = 0;        // what is drawn, times the 3DS's size (1..kMaxRender), 0 as large as the display needs
     bool integer_scale = false; // the screens at whole multiples of the 3DS's size
-    bool hide_touch = false;    // the top screen alone, always
-    bool screen_keys = true;    // F9 and F10 change the screens
     bool sharp = false;         // fitted to the window with the nearest pixel, not smoothed
     bool fullscreen = false;
     int volume = 100;      // percent of the game's own loudness, 0..100

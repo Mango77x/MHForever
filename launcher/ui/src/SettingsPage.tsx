@@ -884,7 +884,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </div>
           <div className="srow">
-            <div className="slabel"><b>Screens</b><span>Where the touch screen goes.{android || s.screenKeys === false ? '' : ' F9 changes it while playing, F10 moves the small screen.'}</span></div>
+            <div className="slabel"><b>Screens</b><span>Where the touch screen goes.{android ? '' : ' F9 changes it while playing, F10 moves the small screen.'}</span></div>
             <div className="seg wide" role="radiogroup" aria-label="Screens" style={{ '--n': screenLayouts.length } as CSSProperties}>
               <span className="pill" style={{ transform: `translateX(${Math.max(0, screenLayouts.findIndex((l) => l.id === (s.screenLayout ?? 'top-corner'))) * 100}%)` }} />
               {screenLayouts.map((l) => (
@@ -893,14 +893,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               ))}
             </div>
           </div>
-          <div className="srow">
-            <div className="slabel"><b>Hide the touch screen</b><span>Shows the top screen alone, always. For mods that move everything to it.</span></div>
-            <Toggle on={!!s.hideTouchScreen} onToggle={() => onChange({ hideTouchScreen: !s.hideTouchScreen })} label="Hide the touch screen" />
-          </div>
-          {!android && <div className="srow">
-            <div className="slabel"><b>F9 and F10 shortcuts</b><span>F9 changes the screens while playing, F10 moves the small screen.</span></div>
-            <Toggle on={s.screenKeys !== false} onToggle={() => onChange({ screenKeys: s.screenKeys === false })} label="F9 and F10 shortcuts" />
-          </div>}
           <NumericSlider id="corner-size" label="Small screen size" help="The small screen and the map and target panels during quests." min={50} max={150} step={10}
             value={s.cornerSize ?? 100} onCommit={(v) => onChange({ cornerSize: v })} />
           <div className="srow">

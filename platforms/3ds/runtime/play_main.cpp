@@ -7,7 +7,7 @@
 //
 // --update plays the game with its update (the decrypted .cia), whose recompiled code <library> has to be.
 //
-// Both screens as --layout says (screen_layout.hpp: stacked, top-corner, top, bottom-corner, side; F9 the next one, F10
+// Both screens as --layout says (screen_layout.hpp: stacked, top-corner, top, bottom-corner, side, hidden; F9 the next one, F10
 // moves the small screen to the next corner), with a controller or the keyboard (arrows the D-pad, WASD the circle pad,
 // L A, K B, I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen wherever it is shown.
 // --script plays an input script (read_script below). Runs no faster than the console; a GPU in software
@@ -17,8 +17,7 @@
 // --fullscreen starts in borderless fullscreen (F11 toggles it); --corner-size <percent> sizes the small screen of the
 // corner layouts and the quest HUD's panels (100 by default). --integer-scale shows the screens at whole multiples of
 // the 3DS's size and draws at the main screen's multiple on the display, so that fullscreen is pixel for pixel;
-// --no-touch-screen shows the top screen alone, whatever the
-// layout and the quest, and --no-screen-keys leaves F9 and F10 without use. --screen-filter sharp fits the screens to the window with the nearest pixel instead of smoothing them. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
+// --screen-filter sharp fits the screens to the window with the nearest pixel instead of smoothing them. --software fills triangles on the processor (pica_raster.cpp) instead of the graphics card.
 // Esc or a controller's guide button opens the in-game menu over the paused game (play_menu.hpp); P pauses without it.
 // --controls-file <file> is where the screens chosen in that menu are written when it changed them, for the launcher.
 // --keymap and --padmap take the launcher's bindings (core/host/keymap.hpp, padmap.hpp), by position: east is A, south
@@ -239,8 +238,6 @@ int main(int argc, char** argv) {
     int corner_size = 100;   // --corner-size: the small screen and the quest HUD's panels, in percent of their default size
     bool fullscreen = false; // --fullscreen: start in borderless fullscreen (F11 goes back)
     bool integer_scale = false; // --integer-scale
-    bool hide_touch = false;    // --no-touch-screen
-    bool screen_keys = true;    // --no-screen-keys: F9 and F10 do nothing
     bool sharp = false;         // --screen-filter sharp
     std::string controls_file; // --controls-file: where the in-game menu's choices go for the launcher
     mhf::host::KeyBindings keymap;  // --keymap
@@ -291,10 +288,6 @@ int main(int argc, char** argv) {
             fullscreen = true;
         } else if (arg == "--integer-scale") {
             integer_scale = true;
-        } else if (arg == "--no-touch-screen") {
-            hide_touch = true;
-        } else if (arg == "--no-screen-keys") {
-            screen_keys = false;
         } else if (arg == "--screen-filter" && i + 1 < argc) {
             const std::string filter = argv[++i];
             if (filter != "sharp" && filter != "smooth") {
@@ -330,7 +323,7 @@ int main(int argc, char** argv) {
             cushion_ms = std::max(0, std::atoi(argv[++i]));
         } else if (arg == "--layout" && i + 1 < argc) {
             if (!mhf::ctr::parse_layout(argv[++i], layout)) {
-                std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side\n");
+                std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side, hidden\n");
                 return 2;
             }
         } else if (arg == "--textures" && i + 1 < argc) {
@@ -442,7 +435,6 @@ int main(int argc, char** argv) {
         // never less than --scale.
         // With --integer-scale, the multiple the layout shows its main screen at on the display: fullscreen then shows
         // what is drawn pixel for pixel.
-        const auto shown_layout = [&] { return hide_touch ? mhf::ctr::ScreenLayout::TopOnly : layout; };
         const auto drawn_scale = [&] {
             int render_scale = render != 0 ? render : scale;
             if (render != 0 || hidden) return render_scale;
@@ -455,7 +447,7 @@ int main(int argc, char** argv) {
                         const int display_w = static_cast<int>(static_cast<float>(mode->w) * density);
                         const int display_h = static_cast<int>(static_cast<float>(mode->h) * density);
                         const mhf::ctr::ScreenPlacement on_display =
-                            mhf::ctr::place_screens(shown_layout(), display_w, display_h, mhf::ctr::ScreenCorner::BottomRight, top_aspect, mhf::ctr::kCornerShare, true);
+                            mhf::ctr::place_screens(layout, display_w, display_h, mhf::ctr::ScreenCorner::BottomRight, top_aspect, mhf::ctr::kCornerShare, true);
                         render_scale = std::clamp(mhf::ctr::shown_scale(on_display, display_h), 1, 8);
                     }
                 }
@@ -859,11 +851,8 @@ int main(int argc, char** argv) {
                 }
                 if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size ||
                     menu_settings.integer_scale != before.integer_scale || menu_settings.sharp != before.sharp ||
-                    menu_settings.render != before.render || menu_settings.hide_touch != before.hide_touch ||
-                    menu_settings.screen_keys != before.screen_keys) {
+                    menu_settings.render != before.render) {
                     layout = menu_settings.layout;
-                    hide_touch = menu_settings.hide_touch;
-                    screen_keys = menu_settings.screen_keys;
                     corner_size = menu_settings.corner_size;
                     integer_scale = menu_settings.integer_scale;
                     sharp = menu_settings.sharp;
@@ -899,8 +888,6 @@ int main(int argc, char** argv) {
                     menu_settings.layout = layout;
                     menu_settings.corner_size = std::clamp(corner_size, 50, 150);
                     menu_settings.integer_scale = integer_scale;
-                    menu_settings.hide_touch = hide_touch;
-                    menu_settings.screen_keys = screen_keys;
                     menu_settings.render = render;
                     menu_settings.sharp = sharp;
                     menu_settings.volume = volume;
@@ -950,19 +937,20 @@ int main(int argc, char** argv) {
                     if (std::fabs(sy) > std::fabs(process.input.c_stick_y)) process.input.c_stick_y = sy;
                 }
             }
-            // F9 moves to the next layout of the screens, unless there is one screen only or the player left the keys out.
-            const bool screen_keys_on = screen_keys && !hide_touch;
+            // F9 moves to the next layout of the screens. With the touch screen hidden, F9 and F10 do nothing, and F9 never
+            // hides it: only the settings do.
+            const bool screen_keys = layout != mhf::ctr::ScreenLayout::Hidden;
             const bool* keys = SDL_GetKeyboardState(nullptr);
             const bool f9 = keys != nullptr && keys[SDL_SCANCODE_F9];
-            if (f9 && !f9_held && screen_keys_on) {
-                layout = static_cast<mhf::ctr::ScreenLayout>((static_cast<int>(layout) + 1) % mhf::ctr::kScreenLayouts);
+            if (f9 && !f9_held && screen_keys) {
+                layout = static_cast<mhf::ctr::ScreenLayout>((static_cast<int>(layout) + 1) % static_cast<int>(mhf::ctr::ScreenLayout::Hidden));
                 std::printf("screens: %s\n", mhf::ctr::layout_name(layout));
                 std::fflush(stdout);
             }
             f9_held = f9;
             // F10 moves the small screen to the next corner.
             const bool f10 = keys != nullptr && keys[SDL_SCANCODE_F10];
-            if (f10 && !f10_held && screen_keys_on) {
+            if (f10 && !f10_held && screen_keys) {
                 corner = static_cast<mhf::ctr::ScreenCorner>((static_cast<int>(corner) + 1) % mhf::ctr::kScreenCorners);
             }
             f10_held = f10;
@@ -970,10 +958,10 @@ int main(int argc, char** argv) {
             int window_height = 0;
             host.window_pixel_size(window_width, window_height);
             const float corner_scale = static_cast<float>(corner_size) / 100.0f;
-            placement = mhf::ctr::place_screens(shown_layout(), window_width, window_height, corner, top_aspect, mhf::ctr::kCornerShare * corner_scale, integer_scale);
+            placement = mhf::ctr::place_screens(layout, window_width, window_height, corner, top_aspect, mhf::ctr::kCornerShare * corner_scale, integer_scale);
             // While hunting, the layouts that put the top screen first show the quest's map and target camera beside
             // it instead of the whole touch screen, and the whole touch screen for the quest menu and the big panels.
-            if (quest_hud_on && !hide_touch && (layout == mhf::ctr::ScreenLayout::TopOnly || layout == mhf::ctr::ScreenLayout::TopCorner)) {
+            if (quest_hud_on && (layout == mhf::ctr::ScreenLayout::TopOnly || layout == mhf::ctr::ScreenLayout::TopCorner)) {
                 using Show = mhf::mh4u::QuestHud::Show;
                 if (quest.show == Show::Panels) {
                     mhf::ctr::TouchPart parts[2];
@@ -1281,8 +1269,6 @@ int main(int argc, char** argv) {
                 out << "option.cornerSize=" << corner_size << "\n";
                 out << "option.renderScale=" << render << "\n";
                 out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
-                out << "option.hideTouchScreen=" << (hide_touch ? "true" : "false") << "\n";
-                out << "option.screenKeys=" << (screen_keys ? "true" : "false") << "\n";
                 out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }
             if (menu.actions().changed()) out << "actions=" << mhf::host::format_action_map(menu.actions().map()) << "\n";
