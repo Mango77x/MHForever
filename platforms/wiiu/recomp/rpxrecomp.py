@@ -39,6 +39,11 @@ class Rpx:
                     n, value, size, info, _, section = struct.unpack_from('>IIIBBH', s['data'], k)
                     self.symbols.append((self.text(own, n), value, size, info & 15, section))
 
+        # A variable of a system library gets a page of its own: the stub sections are too small to hold one.
+        for k, (_, _, address, is_function) in enumerate(self.imports()):
+            if not is_function:
+                self.symbols = [(n, 0xC1000000 + 0x1000 * k, *rest) if value == address else (n, value, *rest) for n, value, *rest in self.symbols]
+
     @staticmethod
     def text(table, at):
         return table[at:table.index(b'\0', at)].decode('latin1')
@@ -337,14 +342,18 @@ class Recompiler:
 
     def write(self, folder, per_file):
         os.makedirs(folder, exist_ok=True)
-        with open(folder + '/functions.h', 'w', newline='\n') as f:
-            f.write('#pragma once\n#include "ppc.h"\n' + ''.join('void f_%08x(MhfPpc*);\n' % s for s in self.starts))
+        header = '#pragma once\n#include "ppc.h"\n' + ''.join('void f_%08x(MhfPpc*);\n' % s for s in self.starts)
+        if not os.path.exists(folder + '/functions.h') or open(folder + '/functions.h', newline='').read() != header:
+            with open(folder + '/functions.h', 'w', newline='\n') as f:
+                f.write(header)
         files, body, count = 0, [], 0
         def flush():
             nonlocal files, body, count
             if body:
-                with open('%s/code%03d.c' % (folder, files), 'w', newline='\n') as f:
-                    f.write('#include "functions.h"\n' + '\n'.join(body) + '\n')
+                path, text = '%s/code%03d.c' % (folder, files), '#include "functions.h"\n' + '\n'.join(body) + '\n'
+                if not os.path.exists(path) or open(path, newline='').read() != text:  # what is the same is not compiled again
+                    with open(path, 'w', newline='\n') as f:
+                        f.write(text)
                 files, body, count = files + 1, [], 0
         for first, last in zip(self.starts, self.starts[1:] + [self.end]):
             body.append(self.function(first, last))

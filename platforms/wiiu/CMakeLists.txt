@@ -1,0 +1,15 @@
+# Nintendo Wii U platform: rpxrecomp.py writes a game's PowerPC code as C (recomp/), the runtime stands in for the console.
+if(MHF_WITH_SDL)
+    add_executable(mhf_wiiu_play
+        runtime/play_main.cpp
+        runtime/archive.cpp
+        runtime/threads.cpp
+        runtime/system.cpp
+        runtime/files.cpp
+        runtime/gx2.cpp
+        runtime/sound.cpp
+        runtime/window.cpp)
+    target_link_libraries(mhf_wiiu_play PRIVATE mhf_basisu mhf_stb_image SDL3::SDL3 ${CMAKE_DL_LIBS})
+    target_include_directories(mhf_wiiu_play SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/basisu/zstd)
+    mhf_target_warnings(mhf_wiiu_play)
+endif()
