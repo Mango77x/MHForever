@@ -38,7 +38,7 @@
     X(PFNGLBINDBUFFERBASEPROC, glBindBufferBase) X(PFNGLBINDBUFFERPROC, glBindBuffer) X(PFNGLCREATEVERTEXARRAYSPROC, glCreateVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
     X(PFNGLDRAWARRAYSINSTANCEDPROC, glDrawArraysInstanced) X(PFNGLDRAWELEMENTSINSTANCEDBASEVERTEXPROC, glDrawElementsInstancedBaseVertex) X(PFNGLCLIPCONTROLPROC, glClipControl)       \
     X(PFNGLBLENDFUNCSEPARATEIPROC, glBlendFuncSeparatei) X(PFNGLBLENDEQUATIONSEPARATEIPROC, glBlendEquationSeparatei) X(PFNGLBLENDCOLORPROC, glBlendColor) X(PFNGLENABLEIPROC, glEnablei) \
-    X(PFNGLDISABLEIPROC, glDisablei) X(PFNGLCOLORMASKIPROC, glColorMaski) X(PFNGLSTENCILFUNCSEPARATEPROC, glStencilFuncSeparate) X(PFNGLSTENCILOPSEPARATEPROC, glStencilOpSeparate)   \
+    X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers) X(PFNGLDISABLEIPROC, glDisablei) X(PFNGLCOLORMASKIPROC, glColorMaski) X(PFNGLSTENCILFUNCSEPARATEPROC, glStencilFuncSeparate) X(PFNGLSTENCILOPSEPARATEPROC, glStencilOpSeparate)   \
     X(PFNGLSTENCILMASKSEPARATEPROC, glStencilMaskSeparate) X(PFNGLVIEWPORTINDEXEDFPROC, glViewportIndexedf) X(PFNGLDEPTHRANGEFPROC, glDepthRangef)                                   \
     X(PFNGLPRIMITIVERESTARTINDEXPROC, glPrimitiveRestartIndex) X(PFNGLFENCESYNCPROC, glFenceSync) X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync) X(PFNGLDELETESYNCPROC, glDeleteSync)   \
     X(PFNGLGENERATETEXTUREMIPMAPPROC, glGenerateTextureMipmap) X(PFNGLNAMEDFRAMEBUFFERREADBUFFERPROC, glNamedFramebufferReadBuffer)
@@ -165,6 +165,7 @@ void set_swizzle(GLuint texture, uint32_t components) {
     glTextureParameteriv(texture, GL_TEXTURE_SWIZZLE_RGBA, v);
 }
 struct Decoded {
+    int used = 0;
     GLuint texture = 0;
     uint32_t version = 0;
     uint64_t hash = 0;
@@ -227,6 +228,7 @@ GLuint texture_for(const Texture& t) {
     }
     const uint64_t key = XXH3_64bits(static_cast<const Surface*>(&t), sizeof(Surface)) ^ t.components * 0x9e3779b97f4a7c15ull;
     Decoded& d = decoded[key];
+    d.used = frame_number;
     const uint32_t version = memory_version(t.image, t.image_size) + (t.mip_size ? memory_version(t.mipmaps, t.mip_size) : 0);
     if (d.texture && d.version == version) return d.texture;
     const uint64_t hash = XXH3_64bits_withSeed(P(t.image), t.image_size, t.mip_size && t.mipmaps ? XXH3_64bits(P(t.mipmaps), t.mip_size) : 0);
@@ -389,6 +391,8 @@ size_t reserve(size_t size) {
 struct Cached {
     GLuint buffer = 0;
     uint32_t version = 0;
+    int used = 0, since = 0;  // the pictures it was last drawn in and last changed in
+    size_t streamed = 0;
 };
 std::unordered_map<uint64_t, Cached> vertex_buffers;
 
@@ -508,11 +512,21 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
         strides[i] = static_cast<GLint>(b.stride);
         if (!(p->buffers >> i & 1) || !b.address || !b.size) continue;
         Cached& v = vertex_buffers[static_cast<uint64_t>(b.address) << 32 | b.size];
-        const uint32_t version = memory_version(b.address, b.size) + 1;
-        if (v.version != version) {
-            if (!v.buffer) glCreateBuffers(1, &v.buffer);
-            glNamedBufferData(v.buffer, (b.size + 7) & ~3u, P(b.address), GL_DYNAMIC_DRAW), v.version = version;
+        // What changes from picture to picture goes through the stream; what stays gets a buffer of its own.
+        const uint32_t version = memory_version(b.address, b.size) + 1, size = (b.size + 3) & ~3u;
+        if (v.version != version || !v.since) {
+            v.version = version, v.since = frame_number + 1;
+            if (v.buffer) glDeleteBuffers(1, &v.buffer), v.buffer = 0;
         }
+        const bool stays = frame_number > v.since + 4 || size > kStream / 16;
+        if (!v.buffer && !stays) {
+            if (v.used != frame_number + 1 || v.streamed == ~size_t{0} || v.since == frame_number + 1) v.streamed = reserve(size), std::memcpy(stream_memory + v.streamed, P(b.address), size);
+            v.used = frame_number + 1;
+            glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 32 + i, stream, static_cast<GLintptr>(v.streamed), size);
+            continue;
+        }
+        v.used = frame_number + 1;
+        if (!v.buffer) glCreateBuffers(1, &v.buffer), glNamedBufferStorage(v.buffer, size, P(b.address), 0);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 32 + i, v.buffer);
     }
     glUniform1iv(0, 16, strides);
@@ -634,6 +648,19 @@ void gl_swap() {
     }
     ++frame_number;
     listed = list_next, list_next = false;
+    if (frame_number % 256 == 0) {  // what has not been drawn for a while goes
+        std::erase_if(vertex_buffers, [](auto& each) {
+            Cached& v = each.second;
+            if (frame_number - v.used < 600) return false;
+            if (v.buffer) glDeleteBuffers(1, &v.buffer);
+            return true;
+        });
+        std::erase_if(decoded, [](auto& each) {
+            if (frame_number - each.second.used < 3600) return false;
+            glDeleteTextures(1, &each.second.texture);
+            return true;
+        });
+    }
     std::array<uint64_t, 9> key{};
     const bool wanted = !options.dump.empty() && (dump_next || (options.every && frame_number % options.every == 0));
     dump_next = false;
@@ -651,7 +678,7 @@ void gl_swap() {
             out << "P6\n" << s.width << " " << s.height << "\n255\n";
             out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
         }
-        std::printf("picture %d: %d draws, %zu programs, %zu textures, GL error %x\n", frame_number, draws, programs.size(), decoded.size(), glGetError());
+        std::printf("picture %d: %d draws, %zu programs, %zu textures, %zu vertex buffers, %zu targets, GL error %x\n", frame_number, draws, programs.size(), decoded.size(), vertex_buffers.size(), targets.size(), glGetError());
     }
     draws = 0;
     if (screens[0].texture) {

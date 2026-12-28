@@ -133,6 +133,7 @@ void controls_frame() {
         if (o.what == "draws") gl_list_next();
         if (o.what == "hide") gl_hide(static_cast<int>(o.x), static_cast<int>(o.y));
         if (o.what == "probe") gl_probe(static_cast<int>(o.x), static_cast<int>(o.y));
+        if (o.what == "profile") profile(5);
         if (o.what == "quit") stop(0);
         if (o.what == "threads") print_threads(), std::fflush(stdout);
     }

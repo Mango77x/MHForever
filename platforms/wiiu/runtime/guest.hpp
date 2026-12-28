@@ -78,6 +78,7 @@ void controls_frame();
 void typed(const char* text);  // to the system's keyboard, when the game has it open
 bool typing_key(int key);
 void picture_done();
+void profile(int seconds);
 void memory_written(uint32_t address, uint32_t size);  // for the drawing, which keeps copies
 
 }  // namespace mhf::wiiu

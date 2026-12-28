@@ -13,6 +13,7 @@ if(MHF_WITH_SDL)
         runtime/sound.cpp
         runtime/controls.cpp
         runtime/movie.cpp
+        runtime/profile.cpp
         ${PROJECT_SOURCE_DIR}/platforms/psp/runtime/src/media/avc_decoder.cpp
         runtime/window.cpp)
     target_link_libraries(mhf_wiiu_play PRIVATE mhf_basisu mhf_stb_image mhf_xxhash SDL3::SDL3 ${CMAKE_DL_LIBS})
