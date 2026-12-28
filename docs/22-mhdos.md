@@ -15,7 +15,9 @@ Monster Hunter 2, known as Dos (PlayStation 2, 2006; released in Japan only), as
 
 The launcher tells a PS2 disc by the `BOOT2` line of its `SYSTEM.CNF`, and the translated copy as it does Portable 3rd's
 (`20-mhp3-module.md` section 2): the first bytes the translation changes in `DATA.BIN` are not the release's. MHForever
-never patches anything; players patch their own image. Both copies use one memory card.
+never patches anything; players patch their own image. The code was made from version 1.03 of the translation (Break Arts):
+with 1.02 the game stays on a black screen (a player's report, 2026-12-28), so the launcher names the version to use when a
+translated copy's program is another one. Both copies use one memory card.
 
 One program serves both. Their code differs in 32 instructions of 8 functions (how wide a letter is, which characters
 take two bytes, where a table of names is, one call the translation sends through its own code), and each of those
