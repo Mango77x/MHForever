@@ -478,18 +478,24 @@ void Pica::widen_full_screen(Vertex* vertices, std::size_t count) const {
     const float w = vertices[0].clip[3];
     if (!(w > 0)) return;
     const float edge = layout_width_ * 0.995f * w, height = 0.995f * w;
-    bool left = false, right = false, top = false, bottom = false;
+    bool left = false, right = false, top = false, bottom = false, whole = true;
     for (std::size_t i = 0; i < count; ++i) {
         const Vec4& at = vertices[i].clip;
+        whole = whole && std::abs(at[1]) >= 0.995f * w;
         if (std::abs(at[3] - w) > w * 0.005f) return;
         const bool on_left = at[1] <= -edge, on_right = at[1] >= edge, on_top = at[0] >= height, on_bottom = at[0] <= -height;
-        if (!(on_left || on_right) || !(on_top || on_bottom)) return; // a corner inside the screen
+        if (!(on_left || on_right)) return; // a corner between the sides (between top and bottom: a gradient in bands)
         left = left || on_left;
         right = right || on_right;
         top = top || on_top;
         bottom = bottom || on_bottom;
     }
-    if (!(left && right && top && bottom)) return;
+    if (top && bottom && left != right && w == 1.0f) {
+        // A border the game draws beside its screen, which the widened picture would show: nothing is drawn.
+        for (std::size_t i = 0; i < count; ++i) vertices[i].clip = {0, 0, 0, 1};
+        return;
+    }
+    if (!(left && right && top && bottom) || whole) return; // whole: it was not narrowed, and reaches the sides as it is
     for (std::size_t i = 0; i < count; ++i) vertices[i].clip[1] /= layout_width_;
 }
 

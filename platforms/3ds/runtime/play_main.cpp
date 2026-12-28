@@ -54,6 +54,7 @@
 #include "title_mods.hpp"
 #include "quest_hud.hpp"
 #include "mh3u/addresses.hpp"
+#include "mh3u/circle_pad_pro.hpp"
 #include "mh3u/quest_hud.hpp"
 #include "widescreen.hpp"
 #include "filters.hpp"
@@ -573,6 +574,7 @@ int main(int argc, char** argv) {
                 render_settings.apply(process.memory(), *engine_at);
                 if (fps > 60 || !is_mh4u) frame_rate.apply(process.memory(), *engine_at); // 3 Ultimate has none of its own: its cap is 3000
             }
+            if (is_mh3u) mhf::mh3u::CirclePadPro{}.apply(process.memory());
             if (quest_hud_on) {
                 const auto before = quest;
                 quest = is_mh3u ? quest_hud_3u.update(process.memory()) : quest_hud.update(process.memory());
