@@ -2559,6 +2559,8 @@ int main(int argc, char **argv) {
         const auto *mhp3_hd_en = entry_of("NPJB40001-EN");
         const auto *mh4u_eu = entry_of("CTR-P-BFGP");
         const auto *mh4u_jp = entry_of("CTR-P-BFGJ");
+        const auto *mh3u_eu = entry_of("CTR-P-AMHP");
+        const auto *mh3u_us = entry_of("CTR-P-AMHE");
         CHECK(mhf1_eu && mhf1_eu->steamgriddb_id == 38802u && std::string_view(mhf1_eu->artwork_language) == "en");
         CHECK(mhf1_us && mhf1_us->steamgriddb_id == 38802u && std::string_view(mhf1_us->artwork_language) == "en");
         CHECK(mhf1_jp && mhf1_jp->steamgriddb_id == 38802u && std::string_view(mhf1_jp->artwork_language) == "ja");
@@ -2576,6 +2578,8 @@ int main(int argc, char **argv) {
         CHECK(mhp3_hd_en && mhp3_hd_en->steamgriddb_id == 35988u && std::string_view(mhp3_hd_en->artwork_language) == "en");
         CHECK(mh4u_eu && mh4u_eu->steamgriddb_id == 5252764u && std::string_view(mh4u_eu->artwork_language) == "en");
         CHECK(mh4u_jp && mh4u_jp->steamgriddb_id == 5252764u && std::string_view(mh4u_jp->artwork_language) == "ja");
+        CHECK(mh3u_eu && mh3u_eu->steamgriddb_id == 36834u && std::string_view(mh3u_eu->artwork_language) == "en");
+        CHECK(mh3u_us && mh3u_us->steamgriddb_id == 36834u && std::string_view(mh3u_us->artwork_language) == "en");
         // Every catalog entry must declare a SteamGridDB ID so newly added games never silently skip artwork downloads.
         for (const auto &e : catalog()) CHECK(e.steamgriddb_id != 0u);
     }

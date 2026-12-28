@@ -5,3 +5,4 @@ platform = "3ds"
 display_name = "3 Ultimate (3DS)"   # descriptive only, never used as the product name
 short_title = "3 Ultimate"          # shown in the launcher library (descriptive compatibility statement)
 regions = ["CTR-P-AMHP", "CTR-P-AMHE"] # Europe and North America
+steamgriddb_id = 36834
