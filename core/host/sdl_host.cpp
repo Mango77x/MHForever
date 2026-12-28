@@ -12,6 +12,16 @@
 #include <cstdlib>
 #include <vector>
 
+#if defined(_WIN32)
+// On a PC with integrated graphics and a graphics card, the drivers of NVIDIA and AMD look for these in the program and give
+// it the card. Without them it may get the integrated graphics, and a choice made in Windows' settings is lost when the
+// program's folder changes, as with a new release. Here because every game's program has this file.
+extern "C" {
+__declspec(dllexport) extern const unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) extern const int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 namespace mhf::host {
 
 struct SdlHost::Impl {
