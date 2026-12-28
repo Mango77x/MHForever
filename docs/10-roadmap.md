@@ -95,7 +95,7 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
   the game's own screen at every start.
 - [ ] Launcher: signed updates.
 - [x] Windows zip with `scripts/package_release.py`; v0.1.0 published (2026-10-19), and a release every few days since
-      (v0.24.2 on 2026-12-27). What each one brought is in the GitHub Releases' notes.
+      (v0.25.0 on 2026-12-28). What each one brought is in the GitHub Releases' notes.
 - [x] Linux release (2026-10-22): portable `MHForever-<version>-linux-x64.tar.gz` from
       `scripts/package_release.py --platform linux` (programs, fonts, licenses, `dist/PLAYER_README_LINUX.txt`), embedded
       application icon, and a `cmake --install` layout with the desktop entry and the icon. CI builds and packages the layout
@@ -164,6 +164,8 @@ Done too: the game being played on the player's Discord profile (0.23.0; `07-lau
 Done too: mods in the PSP games, those that replace files and those that change the game's code (0.24.0; `23-mods.md`), and
 both in the 3DS games (0.24.1) and in Dos (0.24.2), which has HD texture packs too.
 Done too: the in-between pictures drawn by a thread of their own, for steady high frame rates (0.24.0; `05-runtime-hle.md`).
+Done too: 3 Ultimate on the 3DS, European and North American copies (0.25.0; `24-mh3u.md`), and the choice of the graphics card on
+Windows (0.25.0; `07-launcher-ux.md`).
 Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd (0.19.0) and Dos (0.20.0), with
 RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
 Done too: "Return from Quest" in the Start menu, to the rewards without the wait once a solo quest is done
@@ -217,8 +219,8 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       its milestones are in `15-mh4u-plan.md`. Playable since 0.14.0, offline: the European 1.0 (0.14.0), the North
       American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), the 1.1 update of the first two (0.18.0), and
       Android (0.22.0). Pending: hunting together.
-- [ ] 3 Ultimate (3DS, `games/mh3u`, `24-mh3u.md`): the European and North American releases on 4 Ultimate's runtime,
-      with widescreen, high resolution, the hunt's panels and the right stick, offline. Then the Wii U release.
+- [x] 3 Ultimate (3DS, `games/mh3u`, `24-mh3u.md`): the European and North American releases on 4 Ultimate's runtime,
+      with widescreen, high resolution, the hunt's panels and the right stick, offline (0.25.0). Pending: the Wii U release.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
 - [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux (0.20.0) and Android, and the
       original Japanese one (0.24.1), on PS2Recomp's runtime with our own window, menu and renderer, with widescreen and
