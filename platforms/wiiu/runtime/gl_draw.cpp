@@ -26,7 +26,7 @@
     X(PFNGLCOMPRESSEDTEXTURESUBIMAGE3DPROC, glCompressedTextureSubImage3D) X(PFNGLTEXTUREVIEWPROC, glTextureView) X(PFNGLTEXTUREPARAMETERIPROC, glTextureParameteri)                 \
     X(PFNGLTEXTUREPARAMETERIVPROC, glTextureParameteriv) X(PFNGLBINDTEXTUREUNITPROC, glBindTextureUnit) X(PFNGLCREATESAMPLERSPROC, glCreateSamplers)                                 \
     X(PFNGLSAMPLERPARAMETERIPROC, glSamplerParameteri) X(PFNGLSAMPLERPARAMETERFPROC, glSamplerParameterf) X(PFNGLSAMPLERPARAMETERFVPROC, glSamplerParameterfv)                       \
-    X(PFNGLBINDSAMPLERPROC, glBindSampler) X(PFNGLCREATEFRAMEBUFFERSPROC, glCreateFramebuffers) X(PFNGLNAMEDFRAMEBUFFERTEXTURELAYERPROC, glNamedFramebufferTextureLayer)             \
+    X(PFNGLTEXTUREBARRIERPROC, glTextureBarrier) X(PFNGLBINDSAMPLERPROC, glBindSampler) X(PFNGLCREATEFRAMEBUFFERSPROC, glCreateFramebuffers) X(PFNGLNAMEDFRAMEBUFFERTEXTURELAYERPROC, glNamedFramebufferTextureLayer)             \
     X(PFNGLNAMEDFRAMEBUFFERDRAWBUFFERSPROC, glNamedFramebufferDrawBuffers) X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) X(PFNGLBLITNAMEDFRAMEBUFFERPROC, glBlitNamedFramebuffer)    \
     X(PFNGLCLEARNAMEDFRAMEBUFFERFVPROC, glClearNamedFramebufferfv) X(PFNGLCLEARNAMEDFRAMEBUFFERFIPROC, glClearNamedFramebufferfi)                                                    \
     X(PFNGLCLEARNAMEDFRAMEBUFFERIVPROC, glClearNamedFramebufferiv) X(PFNGLCHECKNAMEDFRAMEBUFFERSTATUSPROC, glCheckNamedFramebufferStatus)                                            \
@@ -55,6 +55,7 @@ GLuint vertex_array = 0;
 int draws = 0, frame_number = 0;
 bool dump_next = false, list_next = false, listed = false;
 int hidden_from = 0, hidden_to = 0;
+uint64_t hidden_program = 0;  // the first eight digits of a program's name
 
 struct Format {
     GLenum internal = 0, format = 0, type = 0;
@@ -469,9 +470,14 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
         std::printf(" offset %d %g %g view %g %g %g %g half %d clip %d", s.offset_on, s.offset_units, s.offset_factor, s.viewport[0], s.viewport[1], s.viewport[4], s.viewport[5], s.half_depth, s.depth_clip);
         for (int i = 0; i < 16; ++i)
             if (p->vertex_blocks >> i & 1) std::printf(" B%d %x %x %llx", i, s.vertex_blocks[i].address, s.vertex_blocks[i].size, static_cast<unsigned long long>(XXH3_64bits(P(s.vertex_blocks[i].address), s.vertex_blocks[i].size)));
+        for (int i = 0; i < 16; ++i)
+            if (p->pixel_blocks >> i & 1) {
+                std::printf(" P%d %x", i, s.pixel_blocks[i].size);
+                for (uint32_t k = 0; k < std::min(s.pixel_blocks[i].size, 144u) && s.pixel_blocks[i].address; k += 4) std::printf(" %08x", l32(s.pixel_blocks[i].address + k));
+            }
         std::printf("\n");
     }
-    if (draws >= hidden_from && draws < hidden_to) return;
+    if ((draws >= hidden_from && draws < hidden_to) || (hidden_program && p->key >> 32 == hidden_program)) return;
     // How
     glClipControl(GL_UPPER_LEFT, s.half_depth ? GL_ZERO_TO_ONE : GL_NEGATIVE_ONE_TO_ONE);
     glViewportIndexedf(0, s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]), glDepthRangef(s.half_depth ? (s.viewport[4] + s.viewport[5]) / 2 : s.viewport[4], s.viewport[5]);
@@ -507,6 +513,12 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
     // With what
     for (GLuint i = 0; i < 18; ++i)
         if (p->textures >> i & 1) glBindTextureUnit(i, texture_for(s.textures[i])), glBindSampler(i, sampler_for(s.samplers[i], p->shadows >> i & 1));
+    // A pass that reads the picture it draws over: what the passes before it drew has to be there
+    bool own = false;
+    for (int i = 0; i < 18; ++i)
+        if (p->textures >> i & 1)
+            for (const Surface& c : s.colour) own |= c.image && c.image == s.textures[i].image;
+    if (own) glTextureBarrier();
     const auto bind_block = [&](GLuint at, const Block& b) {
         const uint32_t size = std::max(b.size, 16u);
         const size_t to = reserve(size);
@@ -651,6 +663,7 @@ void gl_dump_next() { dump_next = true; }
 void gl_list_next() { list_next = true; }  // says every draw of the next picture
 void gl_probe(int x, int y) { probe[0] = x, probe[1] = y; }
 void gl_hide(int from, int to) { hidden_from = from, hidden_to = to; }
+void gl_without(uint32_t program) { hidden_program = program; }
 void gl_swap() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
