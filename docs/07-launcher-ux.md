@@ -197,6 +197,15 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   The migration is marked complete once, so later personal backups are not removed.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
   (tests use a `file://` or `http://127.0.0.1` one). Saves and settings live outside the program folder, so they are never touched.
+- **Graphics card (2026-12-28, `graphicsCard`: `auto`, `high` or `low`)**: on Windows OpenGL draws with the card the system
+  gives the program, and on a PC with integrated graphics and a card of its own that was sometimes the first: a player had
+  30 fps instead of 120. The games now ask the drivers of NVIDIA and AMD for the card (two exported names in
+  `core/host/sdl_host.cpp`). Game settings > Video has the choice on a PC with more than one card, the same for every game.
+  High performance and Power saving are written at every start to Windows' own setting for that program
+  (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, by full path, so a release in another folder gets it too);
+  Automatic writes nothing, and takes back what the launcher wrote. The names come from DXGI, the faster first
+  (`launcher/native/graphics_cards.cpp`). When a game ends, the launcher looks in `game.log` for the card it drew with and
+  says so if it was not the faster one. `MHF_GRAPHICS_CARDS="one|other"` stands for the cards, to try it on a PC with one.
 - **Show my game on Discord (2026-12-25, `discordPresence`, on by default)**: while a game runs, the player's Discord
   profile says "Playing MHForever" with the game, its edition when it has a name of its own (FUComplete, Freedom DX, HD
   Ver.), its picture and the time played (`launcher/native/discord_presence.cpp`). The launcher does it, not the games: it

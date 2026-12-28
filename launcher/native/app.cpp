@@ -5,6 +5,7 @@
 #include "app.hpp"
 
 #include "discord_presence.hpp"
+#include "graphics_cards.hpp"
 #include "install/data_dir.hpp"
 #include "platform.hpp"
 #include "probe.hpp"
@@ -34,6 +35,7 @@ namespace {
 using mhf::launcher::DiscordPresence;
 using mhf::launcher::Json;
 using mhf::launcher::Launcher;
+namespace graphics = mhf::launcher::graphics;
 namespace platform = mhf::launcher::platform;
 namespace install = mhf::launcher::install;
 namespace fs = std::filesystem;
@@ -796,6 +798,15 @@ void on_export_identity(const char *id, const Json &) {
     reply(id, r);
 }
 
+// Where a game names the card it draws with.
+std::string start_of_log(const fs::path &log) {
+    std::ifstream in(log, std::ios::binary);
+    std::string out(256u * 1024u, '\0');
+    in.read(out.data(), static_cast<std::streamsize>(out.size()));
+    out.resize(static_cast<std::size_t>(in.gcount()));
+    return out;
+}
+
 std::string tail_of_log(const fs::path &log, std::size_t lines) {
     std::ifstream in(log);
     std::vector<std::string> all;
@@ -937,6 +948,8 @@ void on_play(const char *id, const Json &args) {
         if (!plan.error.empty()) return fail(plan.error);
         std::this_thread::sleep_for(std::chrono::milliseconds(350)); // let the step animate
         std::string error;
+        const std::string graphics_choice = g_app.launcher->graphics_choice();
+        graphics::apply(plan.program, graphics_choice); // at every start: Windows keeps it by path, and a new release may have another
         auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error, plan.env);
         if (!process) return fail(error);
         phase("starting");
@@ -990,6 +1003,14 @@ void on_play(const char *id, const Json &args) {
         e["type"] = "exited";
         e["code"] = code;
         e["seconds"] = static_cast<std::int64_t>(seconds);
+        // The game drew with the slower card, and nobody asked for it.
+        if (const auto &cards = graphics::cards(); cards.size() > 1 && graphics_choice != "low") {
+            const std::string used = graphics::card_in_log(start_of_log(plan.log), cards);
+            if (!used.empty() && used != cards.front()) {
+                e["slowCard"] = used;
+                e["fastCard"] = cards.front();
+            }
+        }
         g_app.emit(e);
         g_app.emit_state();
         g_app.busy = false;

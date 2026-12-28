@@ -36,6 +36,13 @@ type Props = {
   onLocateExecutable: () => void;
 };
 
+const graphicsChoices = [{ id: 'auto', label: 'Automatic' }, { id: 'high', label: 'High performance' }, { id: 'low', label: 'Power saving' }] as const;
+function graphicsCardHelp(choice: Settings['graphicsCard'], cards: string[]): string {
+  if (choice === 'high') return `${cards[0]}, in every game.`;
+  if (choice === 'low') return `${cards[cards.length - 1]}, in every game. Saves battery on a laptop.`;
+  return 'The faster one, unless Windows has its own setting for the game.';
+}
+
 function Toggle({ on, onToggle, label }: { on: boolean; onToggle: () => void; label: string }) {
   return <button className={'tog' + (on ? ' on' : '')} onClick={onToggle} role="switch" aria-checked={on} aria-label={label} />;
 }
@@ -924,6 +931,16 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         {enhanced && <div className="srow">
           <div className="slabel"><b>FPS counter</b><span>Shows the frames per second in the top right corner of the game.</span></div>
           <Toggle on={s.fpsCounter ?? false} onToggle={() => onChange({ fpsCounter: !(s.fpsCounter ?? false) })} label="FPS counter" />
+        </div>}
+        {(state.graphicsCards?.length ?? 0) > 1 && <div className="srow">
+          <div className="slabel"><b>Graphics card</b><span>{graphicsCardHelp(s.graphicsCard, state.graphicsCards!)}</span></div>
+          <div className="seg wide" role="radiogroup" aria-label="Graphics card" style={{ '--n': graphicsChoices.length } as CSSProperties}>
+            <span className="pill" style={{ transform: `translateX(${Math.max(0, graphicsChoices.findIndex((c) => c.id === (s.graphicsCard ?? 'auto'))) * 100}%)` }} />
+            {graphicsChoices.map((c) => (
+              <button key={c.id} className={(s.graphicsCard ?? 'auto') === c.id ? 'on' : ''} role="radio" aria-checked={(s.graphicsCard ?? 'auto') === c.id}
+                onClick={() => onChange({ graphicsCard: c.id })}>{c.label}</button>
+            ))}
+          </div>
         </div>}
         {state.platform !== 'android' && <div className="srow">
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>

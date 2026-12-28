@@ -1,6 +1,7 @@
 #include "cli.hpp"
 
 #include "discord_presence.hpp"
+#include "graphics_cards.hpp"
 #include "launcher.hpp"
 #include "platform.hpp"
 #include "steamgriddb.hpp"
@@ -37,7 +38,7 @@ constexpr const char *kNumberSettings[] = {"damageStyle", "damageSize", "damageD
 
 bool is_launcher_only_setting(const std::string &name) {
     return name == "useCustomArt" || name == "showGameIcon" || name == "autoFetchArtwork" || name == "steamGridDbApiKey" ||
-           name == "discordPresence";
+           name == "discordPresence" || name == "graphicsCard";
 }
 
 void usage() {
@@ -49,6 +50,7 @@ void usage() {
                  "        fullscreen, smoothTextures, smaa, fpsCounter, packMipmaps, trueWeaponValues, fastSupplyBox, fastTransitions, questReturn, keyQuests, loadouts, hallChat, hallChangeEquipment, hallFelyneMeal, sharpnessGauge,\n"
                  "        smithyBrowse, smithyLayout, holdToGather, projectedShadows, wholeMapShadows, widescreen, useCustomArt,\n"
                  "        showGameIcon, autoFetchArtwork, discordPresence: true or false\n"
+                 "        graphicsCard auto, high or low: on Windows with two, which the games get\n"
                  "        Freedom Unite and Portable 3rd: damageNumbers and damageOnlyMine true or false, damageStyle 1 (Classic, default) or 0 (Modern),\n"
                  "        damageSize 30-300, damageDuration 400-2000, damageSpread 0-200\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
@@ -234,6 +236,12 @@ int set(const std::vector<std::string> &args) {
                 return 2;
             }
             partial[name] = *clean;
+        } else if (name == "graphicsCard") {
+            if (std::find(std::begin(graphics::kChoices), std::end(graphics::kChoices), value) == std::end(graphics::kChoices)) {
+                std::fprintf(stderr, "error: %s is auto, high or low\n", name.c_str());
+                return 2;
+            }
+            partial[name] = value;
         } else if (name == "textureFilter") {
             if (value == "auto" || value == "linear" || value == "nearest") {
                 partial[name] = value;
@@ -467,6 +475,7 @@ int play(const std::vector<std::string> &args) {
         return 1;
     }
     std::string error;
+    graphics::apply(plan.program, launcher.graphics_choice());
     auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error, plan.env);
     if (!process) {
         std::fprintf(stderr, "error: %s\n", error.c_str());

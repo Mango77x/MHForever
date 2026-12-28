@@ -282,7 +282,7 @@ endif()
 # What the launcher, its program without a window and its tests share. Not platform.cpp, which is another with GTK.
 add_library(mhf_launcher_core STATIC
     native/cli.cpp
-    native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp
+    native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp native/graphics_cards.cpp
     native/json.cpp
     native/hash.cpp
     native/probe.cpp
