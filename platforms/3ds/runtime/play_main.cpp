@@ -7,7 +7,7 @@
 //
 // --update plays the game with its update (the decrypted .cia), whose recompiled code <library> has to be.
 //
-// Both screens as --layout says (screen_layout.hpp: stacked, top-corner, top, bottom-corner, side; F9 the next one, F10
+// Both screens as --layout says (screen_layout.hpp: stacked, top-corner, top, bottom-corner, side, hidden; F9 the next one, F10
 // moves the small screen to the next corner), with a controller or the keyboard (arrows the D-pad, WASD the circle pad,
 // L A, K B, I X, J Y, Q and E the shoulders, Enter Start), and the mouse as the touch screen wherever it is shown.
 // --script plays an input script (read_script below). Runs no faster than the console; a GPU in software
@@ -323,7 +323,7 @@ int main(int argc, char** argv) {
             cushion_ms = std::max(0, std::atoi(argv[++i]));
         } else if (arg == "--layout" && i + 1 < argc) {
             if (!mhf::ctr::parse_layout(argv[++i], layout)) {
-                std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side\n");
+                std::fprintf(stderr, "layouts: stacked, top-corner, top, bottom-corner, side, hidden\n");
                 return 2;
             }
         } else if (arg == "--textures" && i + 1 < argc) {
@@ -937,18 +937,20 @@ int main(int argc, char** argv) {
                     if (std::fabs(sy) > std::fabs(process.input.c_stick_y)) process.input.c_stick_y = sy;
                 }
             }
-            // F9 moves to the next layout of the screens.
+            // F9 moves to the next layout of the screens. With the touch screen hidden, F9 and F10 do nothing, and F9 never
+            // hides it: only the settings do.
+            const bool screen_keys = layout != mhf::ctr::ScreenLayout::Hidden;
             const bool* keys = SDL_GetKeyboardState(nullptr);
             const bool f9 = keys != nullptr && keys[SDL_SCANCODE_F9];
-            if (f9 && !f9_held) {
-                layout = static_cast<mhf::ctr::ScreenLayout>((static_cast<int>(layout) + 1) % mhf::ctr::kScreenLayouts);
+            if (f9 && !f9_held && screen_keys) {
+                layout = static_cast<mhf::ctr::ScreenLayout>((static_cast<int>(layout) + 1) % static_cast<int>(mhf::ctr::ScreenLayout::Hidden));
                 std::printf("screens: %s\n", mhf::ctr::layout_name(layout));
                 std::fflush(stdout);
             }
             f9_held = f9;
             // F10 moves the small screen to the next corner.
             const bool f10 = keys != nullptr && keys[SDL_SCANCODE_F10];
-            if (f10 && !f10_held) {
+            if (f10 && !f10_held && screen_keys) {
                 corner = static_cast<mhf::ctr::ScreenCorner>((static_cast<int>(corner) + 1) % mhf::ctr::kScreenCorners);
             }
             f10_held = f10;

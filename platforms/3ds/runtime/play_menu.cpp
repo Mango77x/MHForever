@@ -13,8 +13,9 @@ using Kind = overlay::MenuItem::Kind;
 enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution };
 
 // The screens' layouts in the order the launcher shows them (launcher/ui/src/format.ts, screenLayouts).
-constexpr std::array<std::pair<ScreenLayout, const char*>, 5> kLayouts = {{
+constexpr std::array<std::pair<ScreenLayout, const char*>, 6> kLayouts = {{
     {ScreenLayout::TopCorner, "Corner"},
+    {ScreenLayout::Hidden, "Hidden"},
     {ScreenLayout::TopOnly, "Top only"},
     {ScreenLayout::Stacked, "Stacked"},
     {ScreenLayout::SideBySide, "Side by side"},

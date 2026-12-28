@@ -2757,7 +2757,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     if (partial["screenLayout"].is_string()) {
         const std::string layout = partial["screenLayout"].as_string();
-        for (const char *known : {"stacked", "top-corner", "top", "bottom-corner", "side"}) {
+        for (const char *known : {"stacked", "top-corner", "top", "bottom-corner", "side", "hidden"}) {
             if (layout == known) s["screenLayout"] = layout;
         }
     }

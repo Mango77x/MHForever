@@ -93,7 +93,7 @@ export interface Settings {
   anisotropy?: number; // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
   widescreen?: boolean; // the 3D fills a window wider than the PSP's screen, 2D keeps its shape
   fps: number; // 30..180, a multiple of 30
-  screenLayout?: string; // 3DS: where the two screens go ('top-corner', 'top', 'stacked', 'side', 'bottom-corner')
+  screenLayout?: string; // 3DS: where the two screens go ('top-corner', 'top', 'stacked', 'side', 'bottom-corner', 'hidden')
   cornerSize?: number; // 3DS: the small screen and the quest panels, in percent, 50..150 in steps of 10
   renderScale?: number; // 3DS: what is drawn, times the console's size, 1..8; 0 as large as the display needs
   integerScale?: boolean; // 3DS: the screens at whole multiples of the console's size

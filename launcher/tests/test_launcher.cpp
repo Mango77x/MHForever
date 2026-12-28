@@ -2355,7 +2355,7 @@ int main(int argc, char **argv) {
         }
         CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
         // The screens chosen in the game's menu come back through the controls file.
-        std::ofstream(l.controls_file()) << "option.screenLayout=side\noption.cornerSize=120\noption.renderScale=0\noption.integerScale=false\noption.screenFilter=smooth\n"
+        std::ofstream(l.controls_file()) << "option.screenLayout=hidden\noption.cornerSize=120\noption.renderScale=0\noption.integerScale=false\noption.screenFilter=smooth\n"
                                             "option.controlsHintSeen=true\nvolume=35\n";
         l.import_game_controls();
         CHECK(l.state()["settings"]["volume"].as_number() == 35);
@@ -2374,7 +2374,7 @@ int main(int argc, char **argv) {
         // The resolution back to automatic: the runtime works it out from the display.
         CHECK(l.state()["settings"]["renderScale"].as_number() == 0);
         CHECK(std::find(again.begin(), again.end(), "--render") == again.end());
-        CHECK(l.state()["settings"]["screenLayout"].as_string() == "side");
+        CHECK(l.state()["settings"]["screenLayout"].as_string() == "hidden");
         CHECK(l.state()["settings"]["cornerSize"].as_number() == 120);
         CHECK(!fs::exists(l.controls_file()));
         // The state the UI gets marks the copy as a 3DS game.
