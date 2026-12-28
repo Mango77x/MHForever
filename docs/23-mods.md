@@ -1,7 +1,7 @@
 # Mods
 
 Players can add mods to the PSP games (Freedom, Freedom 2, Freedom Unite and Portable 3rd, in every edition), to the 3DS
-games (4 Ultimate and 4G) and to the PS2 one (Dos). Game settings → **Mods** takes them, for each copy of a game. The game's image is never changed.
+games (3 Ultimate, 4 Ultimate and 4G) and to the PS2 one (Dos). Game settings → **Mods** takes them, for each copy of a game. The game's image is never changed.
 
 Sections 1 to 4 are the PSP games'; section 9 is the 3DS games' and section 10 the PS2 ones'. The rest is the same for both.
 
