@@ -279,10 +279,15 @@ WIIU_FUNCTION(OSDynLoad_Acquire) {
     if (!handle) handle = 0x1000 + static_cast<uint32_t>(modules.size());
     s32(c->r[4], handle), c->r[3] = 0;
 }
+static const char* guest_name(const std::string& name) { return reinterpret_cast<const char*>(P(guest_text(name))); }
 WIIU_FUNCTION(OSDynLoad_FindExport) {
     const std::string name = text_at(c->r[5]);
-    const uint32_t at = c->r[4] ? 0 : function_address(name);
-    if (!at) std::printf("not found for the game: %s\n", name.c_str());
+    uint32_t at = c->r[4] ? 0 : function_address(name);
+    if (!at && !c->r[4]) {  // the system's own windows (errors, the keyboard): there, and doing nothing
+        Registration(guest_name(name), [](MhfPpc* r) { r->r[3] = 0; });
+        at = function_address(name);
+        std::printf("does nothing yet: %s\n", name.c_str());
+    }
     s32(c->r[6], at), c->r[3] = at ? 0 : 0xbad10001;
 }
 WIIU_FUNCTION(__gh_set_errno) {}
