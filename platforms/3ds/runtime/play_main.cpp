@@ -540,7 +540,8 @@ int main(int argc, char** argv) {
         // "memdump"), one file per region named by its address, for developers looking for the title's structures.
         std::vector<std::uint64_t> memdump_frames;
         // MHF_LIVE=<file> plays the script a piece at a time (developers): when one ends the title waits, <file>.at says at
-        // which frame, for the next piece in <file>, whose frames count from there. "quit" there ends the run.
+        // which frame, for the next piece in <file>, whose frames count from there. "quit" there ends the run, "memdump"
+        // writes the memory as above, and "poke:<address>:<word>", both in hexadecimal, changes a word of it.
         const char* const live = std::getenv("MHF_LIVE");
         if (const char* m = std::getenv("MHF_MEMDUMP")) {
             for (const char* p = m; *p != 0;) {
@@ -550,9 +551,10 @@ int main(int argc, char** argv) {
                 if (end == p && *p != 0) break;
             }
         }
-        // Monster Hunter 4 Ultimate's quest HUD (quest_hud.hpp), and 3 Ultimate's (mh3u/quest_hud.hpp): the map and the target camera beside the top screen while
-        // hunting, the top screen alone in a quest's cutscenes (--no-quest-hud keeps the whole touch screen), the kick and
-        // the target camera on keys. MHF_QUEST_HUD_TRACE=1 prints what it reads whenever that changes (developers).
+        // The quest HUD of 4 Ultimate (mh4u/quest_hud.hpp) and 3 Ultimate (mh3u/quest_hud.hpp): the map and the target
+        // camera beside the top screen while hunting, the top screen alone in a quest's cutscenes (--no-quest-hud keeps
+        // the whole touch screen), the kick and the target camera on keys. MHF_QUEST_HUD_TRACE=1 prints what it reads
+        // whenever that changes (developers).
         const bool quest_hud_on = engine_known && !no_quest_hud;
         const bool is_mh3u = engine_known && !is_mh4u;
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
@@ -770,6 +772,8 @@ int main(int argc, char** argv) {
                     while (in >> word) {
                         if (word == "quit") quit = true;
                         if (word == "memdump") memdump_frames.push_back(frame_number + 1);
+                        unsigned address = 0, value = 0;
+                        if (std::sscanf(word.c_str(), "poke:%x:%x", &address, &value) == 2) process.memory().write32(address, value);
                     }
                 }
                 std::filesystem::remove(live);

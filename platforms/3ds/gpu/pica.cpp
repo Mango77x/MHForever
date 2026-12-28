@@ -474,12 +474,15 @@ void Pica::draw(bool indexed) {
 
 // The screens lie on their side: across them is the clip space's y.
 void Pica::widen_full_screen(Vertex* vertices, std::size_t count) const {
-    const float edge = layout_width_ * 0.995f;
+    // Flat on the screen, or held up in front of the camera: every corner at the same distance.
+    const float w = vertices[0].clip[3];
+    if (!(w > 0)) return;
+    const float edge = layout_width_ * 0.995f * w, height = 0.995f * w;
     bool left = false, right = false, top = false, bottom = false;
     for (std::size_t i = 0; i < count; ++i) {
         const Vec4& at = vertices[i].clip;
-        if (at[3] != 1.0f) return;
-        const bool on_left = at[1] <= -edge, on_right = at[1] >= edge, on_top = at[0] >= 0.995f, on_bottom = at[0] <= -0.995f;
+        if (std::abs(at[3] - w) > w * 0.005f) return;
+        const bool on_left = at[1] <= -edge, on_right = at[1] >= edge, on_top = at[0] >= height, on_bottom = at[0] <= -height;
         if (!(on_left || on_right) || !(on_top || on_bottom)) return; // a corner inside the screen
         left = left || on_left;
         right = right || on_right;
