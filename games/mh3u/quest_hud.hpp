@@ -16,6 +16,8 @@
 //   - sPlayer+0x20 is the player's hunter (uPlayer): +0x147c is set while the weapon is out, in the middle of a roll too,
 //     and +0x233b is the kind of weapon.
 //   - the top right corner of the touch screen, in the bar over the panels, is the kick.
+//   - sGame+0x271 is set while both screens show the loading picture. A hunt has its panels some 70 frames before that
+//     ends, so what is under them until then is a piece of the picture.
 
 #include "../mh4u/quest_hud.hpp"
 #include "../mh4u/action_state.hpp"
@@ -89,6 +91,7 @@ private:
     static constexpr std::uint32_t kPlayers = 0x00c40738;   // sPlayer's
     static constexpr std::uint32_t kCameras = 0x00c3b9cc;   // sGameCamera's: +0x14 is the hunt's camera
     static constexpr std::uint32_t kScreens = 0x00ca8914;   // sCamera's: +0x2c is the camera the top screen shows
+    static constexpr std::uint32_t kGame = 0x00c3b978;      // sGame's
     static constexpr std::uint32_t kPanels = 0x00b56ccc;    // uIDPanelModule's table of functions
     static constexpr std::uint8_t kHunt = 1, kVillage = 2;  // State::game_mode, as 4 Ultimate's
     static constexpr std::uint8_t kFree = 3;
@@ -106,6 +109,7 @@ private:
         const std::uint32_t screens = memory.read32(kScreens);
         s.cutscene = cameras != 0 && screens != 0 && memory.read32(screens + 0x2c) != memory.read32(cameras + 0x14);
         if (!hunt) return s;
+        if (const std::uint32_t game = memory.read32(kGame); game != 0 && memory.read8(game + 0x271) != 0) return s; // loading
         if (s.cutscene) {
             s.show = Show::None;
             return s;
