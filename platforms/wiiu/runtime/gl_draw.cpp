@@ -53,7 +53,8 @@ SDL_Window* window = nullptr;
 SDL_GLContext context = nullptr;
 GLuint vertex_array = 0;
 int draws = 0, frame_number = 0;
-bool dump_next = false;
+bool dump_next = false, list_next = false, listed = false;
+int hidden_from = 0, hidden_to = 0;
 
 struct Format {
     GLenum internal = 0, format = 0, type = 0;
@@ -270,6 +271,7 @@ struct Program {
     GLuint name = 0;
     uint32_t textures = 0, shadows = 0, vertex_blocks = 0, pixel_blocks = 0, geometry_blocks = 0, buffers = 0;
     bool writes_depth = false;
+    uint64_t key = 0;
 };
 std::unordered_map<uint64_t, Program> programs;
 struct Code {
@@ -317,6 +319,7 @@ const Program* program_for(const GraphicsState& s, int vertices_in) {
     const uint64_t key = XXH3_64bits(parts, sizeof parts);
     const auto [found, fresh] = programs.try_emplace(key);
     Program& p = found->second;
+    p.key = key;
     if (!fresh) return p.name ? &p : nullptr;
 
     ShaderInput v, f;
@@ -422,7 +425,7 @@ void gl_start(bool hidden) {
     glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE);
 }
 
-void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {
+static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {
     ++draws;
     if (!count || !s.rasterize) return;
     const Program* p = program_for(s, mode == 1 ? 1 : mode == 2 || mode == 3 || mode == 0x12 ? 2 : 3);
@@ -441,9 +444,21 @@ void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t fir
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer(key));
     toggle(GL_FRAMEBUFFER_SRGB, gamma);
     glUseProgram(p->name);
+    if (listed) {
+        std::printf("draw %d program %llx mode %u count %u into %llx/%llx %gx%g depth %d%d how %u channels %x blend %x (%u %u) alpha %d %u %.2f stencil %d cull %d%d", draws, static_cast<unsigned long long>(p->key), mode, count,
+                    static_cast<unsigned long long>(key[0]), static_cast<unsigned long long>(key[8]), s.viewport[2], s.viewport[3], s.depth_test, s.depth_write, s.depth_how, s.channels & 15, s.blend_on & 1, s.blend[0].source, s.blend[0].target,
+                    s.alpha_test, s.alpha_how, s.alpha_value, s.stencil_test, s.cull_front, s.cull_back);
+        for (int i = 0; i < 18; ++i)
+            if (p->textures >> i & 1) std::printf(" T%d %x %ux%u %x", i, s.textures[i].image, s.textures[i].width, s.textures[i].height, s.textures[i].format);
+        std::printf(" offset %d %g %g view %g %g %g %g half %d clip %d", s.offset_on, s.offset_units, s.offset_factor, s.viewport[0], s.viewport[1], s.viewport[4], s.viewport[5], s.half_depth, s.depth_clip);
+        for (int i = 0; i < 16; ++i)
+            if (p->vertex_blocks >> i & 1) std::printf(" B%d %x %x %llx", i, s.vertex_blocks[i].address, s.vertex_blocks[i].size, static_cast<unsigned long long>(XXH3_64bits(P(s.vertex_blocks[i].address), s.vertex_blocks[i].size)));
+        std::printf("\n");
+    }
+    if (draws >= hidden_from && draws < hidden_to) return;
     // How
     glClipControl(GL_UPPER_LEFT, s.half_depth ? GL_ZERO_TO_ONE : GL_NEGATIVE_ONE_TO_ONE);
-    glViewportIndexedf(0, s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]), glDepthRangef(s.viewport[4], s.viewport[5]);
+    glViewportIndexedf(0, s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]), glDepthRangef(s.half_depth ? (s.viewport[4] + s.viewport[5]) / 2 : s.viewport[4], s.viewport[5]);
     glEnable(GL_SCISSOR_TEST), glScissor(static_cast<GLint>(s.scissor[0]), static_cast<GLint>(s.scissor[1]), static_cast<GLsizei>(std::min(s.scissor[2], 16384u)), static_cast<GLsizei>(std::min(s.scissor[3], 16384u)));
     toggle(GL_DEPTH_CLAMP, !s.depth_clip);
     toggle(GL_DEPTH_TEST, s.depth_test), glDepthMask(s.depth_write), glDepthFunc(GL_NEVER + s.depth_how);
@@ -528,6 +543,16 @@ void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t fir
     glEnable(GL_PRIMITIVE_RESTART), glPrimitiveRestartIndex(0xffffffff);
     glDrawElementsInstancedBaseVertex(shape, static_cast<GLsizei>(total), GL_UNSIGNED_INT, reinterpret_cast<const void*>(at), copies, static_cast<GLint>(first));
 }
+int probe[2] = {-1, -1};  // a point whose colour and depth are said after each listed draw
+void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {
+    draw(s, mode, count, first, instances, index_type, indices, indexed);
+    if (!listed || probe[0] < 0) return;
+    float depth = -1, colour[4]{};
+    static float before[5]{};
+    glReadPixels(probe[0], probe[1], 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth), glReadPixels(probe[0], probe[1], 1, 1, GL_RGBA, GL_FLOAT, colour), glGetError();
+    if (depth != before[4] || std::memcmp(before, colour, 16)) std::printf("probe after %d: depth %.9f colour %.3f %.3f %.3f %.3f\n", draws, depth, colour[0], colour[1], colour[2], colour[3]);
+    std::memcpy(before, colour, 16), before[4] = depth;
+}
 
 void gl_clear_colour(const Buffer& b, const float colour[4]) {
     if (!b.image) return;
@@ -597,6 +622,9 @@ void gl_show(const Buffer& b, uint32_t screen) {
 }
 
 void gl_dump_next() { dump_next = true; }
+void gl_list_next() { list_next = true; }  // says every draw of the next picture
+void gl_probe(int x, int y) { probe[0] = x, probe[1] = y; }
+void gl_hide(int from, int to) { hidden_from = from, hidden_to = to; }
 void gl_swap() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -605,6 +633,7 @@ void gl_swap() {
         if (e.type == SDL_EVENT_QUIT) return stop(0);
     }
     ++frame_number;
+    listed = list_next, list_next = false;
     std::array<uint64_t, 9> key{};
     const bool wanted = !options.dump.empty() && (dump_next || (options.every && frame_number % options.every == 0));
     dump_next = false;

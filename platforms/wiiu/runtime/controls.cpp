@@ -12,6 +12,9 @@
 
 namespace mhf::wiiu {
 void gl_dump_next();
+void gl_list_next();
+void gl_hide(int from, int to);
+void gl_probe(int x, int y);
 namespace {
 const std::map<std::string, uint32_t> kButtons = {{"home", 2}, {"minus", 4}, {"plus", 8}, {"r", 0x10}, {"l", 0x20}, {"zr", 0x40}, {"zl", 0x80}, {"down", 0x100}, {"up", 0x200},
                                                   {"right", 0x400}, {"left", 0x800}, {"y", 0x1000}, {"x", 0x2000}, {"b", 0x4000}, {"a", 0x8000}, {"rs", 0x20000}, {"ls", 0x40000}};
@@ -39,7 +42,7 @@ void read_orders(std::istream& in, int base) {
         std::istringstream words(line);
         Order o;
         if (!(words >> o.from >> o.what)) continue;
-        if (o.what == "stick" || o.what == "camera" || o.what == "touch") words >> o.x >> o.y;
+        if (o.what == "stick" || o.what == "camera" || o.what == "touch" || o.what == "hide" || o.what == "probe") words >> o.x >> o.y;
         if (o.what == "type") words >> o.text;
         int length = 6;
         words >> length;
@@ -127,6 +130,9 @@ void controls_frame() {
         if (o.from != now) continue;
         if (o.what == "shot") gl_dump_next();
         if (o.what == "type" && form.shown) form.text.assign(o.text.begin(), o.text.end()), form.accepted = true;
+        if (o.what == "draws") gl_list_next();
+        if (o.what == "hide") gl_hide(static_cast<int>(o.x), static_cast<int>(o.y));
+        if (o.what == "probe") gl_probe(static_cast<int>(o.x), static_cast<int>(o.y));
         if (o.what == "quit") stop(0);
         if (o.what == "threads") print_threads(), std::fflush(stdout);
     }

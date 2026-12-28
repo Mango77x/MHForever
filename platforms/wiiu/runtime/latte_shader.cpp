@@ -15,11 +15,11 @@ constexpr const char* kPrelude = R"(#version 450 core
 #define F(v) uintBitsToFloat(v)
 #define U(v) floatBitsToUint(v)
 #define I(v) int(v)
-uvec4 R[128];
-uvec4 PV; uint PS;
+precise uvec4 R[128];
+precise uvec4 PV; precise uint PS;
 int AR = 0;
 bool on = true;
-float mul0(float a, float b) { return a == 0.0 || b == 0.0 ? 0.0 : a * b; }
+float mul0(float a, float b) { precise float r = a == 0.0 || b == 0.0 ? 0.0 : a * b; return r; }
 uint rcp(float v) { return U(v == 0.0 ? (floatBitsToUint(v) >> 31 != 0u ? -3.4028235e38 : 3.4028235e38) : 1.0 / v); }
 uint bits(bool v) { return v ? 0xffffffffu : 0u; }
 uint one(bool v) { return v ? 0x3f800000u : 0u; }
@@ -236,7 +236,7 @@ struct Translator {
             case 66: case 67: case 68: case 69: predicate("(" + ia + tests[op - 66] + ib + ")", false); break;
             case 70: case 71: case 72: case 73: kill(ia + tests[op - 70] + ib); break;
             case 80: case 81: {  // the four channels together; every one of them gets the sum
-                if (channel == 0 || dot_.empty()) dot_name_ = "d" + std::to_string(t), body += "float " + dot_name_ + " = 0.0;\n", dot_ = dot_name_;
+                if (channel == 0 || dot_.empty()) dot_name_ = "d" + std::to_string(t), body += "precise float " + dot_name_ + " = 0.0;\n", dot_ = dot_name_;
                 body += dot_name_ + " += " + (op == 80 ? "mul0(" + fa + ", " + fb + ")" : fa + " * " + fb) + ";\n";
                 value = dot_name_, late_ = true;
                 break;
@@ -251,7 +251,7 @@ struct Translator {
                 break;
             }
             case 83: {
-                if (channel == 0 || dot_.empty()) dot_name_ = "d" + std::to_string(t), body += "float " + dot_name_ + " = " + fa + ";\n", dot_ = dot_name_;
+                if (channel == 0 || dot_.empty()) dot_name_ = "d" + std::to_string(t), body += "precise float " + dot_name_ + " = " + fa + ";\n", dot_ = dot_name_;
                 body += dot_name_ + " = max(" + dot_name_ + ", " + fa + ");\n";
                 value = dot_name_, late_ = true;
                 break;
@@ -571,7 +571,8 @@ ShaderText vertex_shader(const ShaderInput& in, Stage stage) {
         std::snprintf(line, sizeof line, "out vec4 s%u_%s;\nvec4 p%d = vec4(0.0);\n", semantic, semantic == 255 ? std::to_string(p).c_str() : "v", p), s += line;
     }
     if (stage == Stage::ToGeometry) std::snprintf(line, sizeof line, "out Ring { flat uvec4 r[%d]; } ringOut;\n", std::max(t.out.ring_size, 1)), s += line;
-    s += "void main() {\nR[0] = uvec4(gl_VertexID, 0, 0, gl_InstanceID);\ngl_Position = vec4(0.0, 0.0, 0.0, 1.0);\n" + fetch + t.body;
+    // The same shape is drawn twice, for its depth and for its colours: both must land on the same depth.
+    s += "invariant gl_Position;\nvoid main() {\nR[0] = uvec4(gl_VertexID, 0, 0, gl_InstanceID);\ngl_Position = vec4(0.0, 0.0, 0.0, 1.0);\n" + fetch + t.body;
     for (const int p : t.parameters) {
         const uint32_t semantic = static_cast<size_t>(p) < in.semantics.size() ? in.semantics[p] : 255;
         std::snprintf(line, sizeof line, "s%u_%s = p%d;\n", semantic, semantic == 255 ? std::to_string(p).c_str() : "v", p), s += line;
@@ -601,7 +602,7 @@ ShaderText translate_geometry_shader(const ShaderInput& in) {
         const std::string name = "s" + std::to_string(semantic) + "_" + (semantic == 255 ? std::to_string(p) : "v");
         s += "out vec4 " + name + ";\nvec4 p" + std::to_string(p) + " = vec4(0.0);\n", given += name + " = p" + std::to_string(p) + ";\n";
     }
-    s += "void copyRing() {\nuvec4 R[128]; uvec4 PV; uint PS; bool on = true;\n" + copy.body + given + "}\n";
+    s += "void copyRing() {\nprecise uvec4 R[128]; precise uvec4 PV; precise uint PS; bool on = true;\n" + copy.body + given + "}\n";
     s += "void main() {\nR[0] = uvec4(0, 1, gl_PrimitiveIDIn, 2);\nR[1] = uvec4(3, 4, 5, 0);\n" + t.body + "}\n";
     t.out.text = s;
     return t.out;

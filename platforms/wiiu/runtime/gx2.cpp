@@ -316,7 +316,7 @@ WIIU_FUNCTION(GX2SetStencilMask) {
 }
 WIIU_FUNCTION(GX2SetCullOnlyControl) {
     const bool clockwise = c->r[3] & 255, front = c->r[4] & 255, back = c->r[5] & 255;
-    command([=] { state->clockwise = clockwise, state->cull_front = front, state->cull_back = back; });
+    command([=] { state->clockwise = clockwise, state->cull_front = front, state->cull_back = back, state->offset_on = false; });  // it writes the whole register
 }
 WIIU_FUNCTION(GX2SetPolygonControl) {
     const bool clockwise = c->r[3] & 255, front = c->r[4] & 255, back = c->r[5] & 255, offset = c->r[9] & 255;
