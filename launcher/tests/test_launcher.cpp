@@ -2332,6 +2332,7 @@ int main(int argc, char **argv) {
         settings["widescreen"] = true;
         settings["screenLayout"] = "sideways"; // not a layout: ignored
         settings["cornerSize"] = 67;           // to the nearest step of 10
+        settings["hudSize"] = 60;
         settings["fps"] = 120; // not for a 3DS game: it plays at its own 60
         settings["volume"] = 64.4;
         settings["integerScale"] = true;
@@ -2347,7 +2348,7 @@ int main(int argc, char **argv) {
         const std::vector<std::string> expected = {
             fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "elsewhere" / library).string(), "--data",
             (data / "saves" / "CTR-P-BFGP").string(), "--scale", "3", "--layout", "top-corner", "--corner-size", "70", "--widescreen",
-            "16:9", "--render", "8", "--integer-scale", "--screen-filter", "sharp", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
+            "16:9", "--hud-size", "60", "--render", "8", "--integer-scale", "--screen-filter", "sharp", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
             l.controls_file().string()};
         CHECK(plan.args == expected);
         if (plan.args != expected) {
@@ -2356,9 +2357,10 @@ int main(int argc, char **argv) {
         CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
         // The screens chosen in the game's menu come back through the controls file.
         std::ofstream(l.controls_file()) << "option.screenLayout=hidden\noption.cornerSize=120\noption.renderScale=0\noption.integerScale=false\noption.screenFilter=smooth\n"
-                                            "option.controlsHintSeen=true\nvolume=35\n";
+                                            "option.controlsHintSeen=true\nhud-size=80\nvolume=35\n";
         l.import_game_controls();
         CHECK(l.state()["settings"]["volume"].as_number() == 35);
+        CHECK(l.state()["settings"]["hudSize"].as_number() == 80);
         CHECK(!l.state()["settings"]["integerScale"].as_bool());
         CHECK(l.state()["settings"]["screenFilter"].as_string() == "smooth");
         // The kick notice, once shown, is not asked for again.

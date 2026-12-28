@@ -3897,6 +3897,10 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("--widescreen");
         plan.args.push_back("16:9");
     }
+    if (s["hudSize"].is_number() && s["hudSize"].as_number() < 100) {
+        plan.args.push_back("--hud-size");
+        plan.args.push_back(num("hudSize"));
+    }
     if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
     if (s["renderScale"].is_number() && s["renderScale"].as_number() >= 1) {
         plan.args.push_back("--render");

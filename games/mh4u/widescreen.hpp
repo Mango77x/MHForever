@@ -53,6 +53,9 @@ public:
         pica.set_layout_width(wider && at_.more_layouts ? factor_ : 0.0f);
     }
 
+    // The share of the top screen's width the layouts have.
+    static float layout_width() { return factor_; }
+
 private:
     // The cameras' getProjMatrix (addresses.hpp) returns the matrix by
     // value: the result's address in r0, the camera in r1.

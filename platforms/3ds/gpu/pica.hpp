@@ -229,6 +229,11 @@ public:
     // The share of the screen's width that patch gives the layouts it narrows. A rectangle that covered the whole screen,
     // a tint or a background, is drawn over the whole width again, not that share of it. 0 leaves everything as it is.
     void set_layout_width(float share) noexcept { layout_width_ = share; }
+    // Moves a small draw's shaded vertices before it is drawn, for the draws whose uniforms, as the title set them, `asks`
+    // says yes to. Null leaves every draw alone.
+    using LayoutAsk = bool (*)(const std::array<Vec4, 96>& floats);
+    using LayoutMove = void (*)(Vertex* vertices, std::size_t count);
+    void set_layout_mover(LayoutAsk asks, LayoutMove move) noexcept { layout_ask_ = asks; layout_move_ = move; }
     void flush(std::uint32_t physical, std::uint32_t size) {
         if (backend_ != nullptr) backend_->flush(physical, size);
     }
@@ -312,6 +317,9 @@ private:
     Backend* backend_{};
     VertexPatch vertex_patch_{};
     float layout_width_{};
+    LayoutAsk layout_ask_{};
+    LayoutMove layout_move_{};
+    static constexpr std::size_t kLayoutVertices = 256; // a draw with more is no piece of a layout
     void widen_full_screen(Vertex* vertices, std::size_t count) const;
     std::vector<std::unique_ptr<Job>> jobs_;
     std::vector<std::unique_ptr<Job>> spare_jobs_; // sent already, kept for their vectors' room

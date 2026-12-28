@@ -31,6 +31,7 @@
 // --press-a holds A for 10 frames every so many.
 //
 // Monster Hunter 4 Ultimate (European and North American, 1.0 and 1.1) and 4G (Japan), games/mh4u:
+// --hud-size <percent> (50 to 100) sizes the top screen's quest HUD;
 // --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n> above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
 // motion_blur, radial_blur, haze); --dither and --stereo keep the dither pattern and the second eye's picture, which
 // are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
@@ -56,6 +57,7 @@
 #include "mh3u/addresses.hpp"
 #include "mh3u/circle_pad_pro.hpp"
 #include "mh3u/quest_hud.hpp"
+#include "hud_size.hpp"
 #include "widescreen.hpp"
 #include "filters.hpp"
 #include "frame_rate.hpp"
@@ -235,6 +237,7 @@ int main(int argc, char** argv) {
     std::string data_path;
     int scale = 2;
     int render = 0;
+    int hud_size = 100;      // --hud-size: the top screen's quest HUD, in percent of its own size
     int corner_size = 100;   // --corner-size: the small screen and the quest HUD's panels, in percent of their default size
     bool fullscreen = false; // --fullscreen: start in borderless fullscreen (F11 goes back)
     bool integer_scale = false; // --integer-scale
@@ -283,6 +286,8 @@ int main(int argc, char** argv) {
             scale = std::max(1, std::atoi(argv[++i]));
         } else if (arg == "--render" && i + 1 < argc) {
             render = std::max(1, std::atoi(argv[++i]));
+        } else if (arg == "--hud-size" && i + 1 < argc) {
+            hud_size = std::clamp(std::atoi(argv[++i]), 50, 100);
         } else if (arg == "--corner-size" && i + 1 < argc) {
             corner_size = std::clamp(std::atoi(argv[++i]), 50, 200);
         } else if (arg == "--fullscreen") {
@@ -856,7 +861,9 @@ int main(int argc, char** argv) {
                 }
                 if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size ||
                     menu_settings.integer_scale != before.integer_scale || menu_settings.sharp != before.sharp ||
-                    menu_settings.render != before.render || menu_settings.widescreen != before.widescreen) {
+                    menu_settings.render != before.render || menu_settings.widescreen != before.widescreen ||
+                    menu_settings.hud_size != before.hud_size) {
+                    hud_size = menu_settings.hud_size;
                     if (engine_known && menu_settings.widescreen != before.widescreen) {
                         top_aspect = menu_settings.widescreen ? wide_aspect : mhf::ctr::kTopAspect;
                         mhf::mh4u::Widescreen::set(process.pica(), top_aspect);
@@ -900,6 +907,7 @@ int main(int argc, char** argv) {
                     menu_settings.render = render;
                     menu_settings.sharp = sharp;
                     menu_settings.can_widen = engine_known;
+                    menu_settings.hud_size = hud_size;
                     menu_settings.widescreen = top_aspect != mhf::ctr::kTopAspect;
                     menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
@@ -1104,6 +1112,11 @@ int main(int argc, char** argv) {
             const bool ahead = paced && guest > real;
 
             if (!stopped && !ahead && !halted) {
+                if (quest_hud_on) {
+                    // Whole is the quest menu, whose pieces stand where the HUD's do: it keeps its size.
+                    mhf::mh4u::HudSize::set(process.pica(), hud_size, quest.show == mhf::mh4u::QuestHud::Show::Panels,
+                                            mhf::mh4u::Widescreen::layout_width(), is_mh3u);
+                }
                 const mhf::ctr::Stop stop = process.run(50'000'000, true);
                 if (stop.kind != mhf::ctr::Stop::Kind::Budget) {
                     for (const std::string& line : recent) {
@@ -1280,6 +1293,7 @@ int main(int argc, char** argv) {
                 out << "option.cornerSize=" << corner_size << "\n";
                 out << "option.renderScale=" << render << "\n";
                 out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
+                if (quest_hud_on) out << "hud-size=" << hud_size << "\n";
                 if (engine_known) out << "option.widescreen=" << (top_aspect != mhf::ctr::kTopAspect ? "true" : "false") << "\n";
                 out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }
