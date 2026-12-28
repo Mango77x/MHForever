@@ -78,6 +78,11 @@ const char *region_name(const CatalogEntry &e) {
 std::string copy_notice(const CatalogEntry &e, const std::string &verification) {
     const bool cartridge = std::string_view(e.platform) == "3ds";
     if (verification == install::kCopyDifferent) {
+        if (std::string_view(e.disc_id) == "SLPM-66280-EN") {
+            // An older version of the translation has other code in the overlays: the game stays on a black screen.
+            return "This copy was not made with version 1.03 of the English patch, the one MHForever supports, and it may not "
+                   "start. Apply version 1.03 to your own Japanese disc image.";
+        }
         return "The game program in this copy is not the one MHForever was made for: it is another version, or a modified one. "
                "Parts of the game may not work.";
     }

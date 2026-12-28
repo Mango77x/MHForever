@@ -1963,7 +1963,7 @@ int main(int argc, char **argv) {
         const auto added = l.add_game(disc("dos.iso", "SLPM_662.80"), {});
         CHECK(added.game && (*added.game)["discId"].as_string() == "SLPM-66280-EN" && (*added.game)["platform"].as_string() == "ps2");
         CHECK(added.game && (*added.game)["verification"].as_string() == "different" && (*added.game)["supported"].as_bool());
-        CHECK(added.game && (*added.game)["notice"].as_string().find("another version") != std::string::npos); // its program is not the release's
+        CHECK(added.game && (*added.game)["notice"].as_string().find("version 1.03 of the English patch") != std::string::npos); // its program is not that one's
         CHECK(l.plan_launch("mhdos").error.find("mhdos-en") != std::string::npos); // its program is not there
 #if defined(_WIN32)
         std::ofstream(base / "mhdos-en.exe") << "synthetic program";
