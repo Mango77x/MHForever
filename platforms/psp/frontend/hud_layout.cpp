@@ -28,12 +28,13 @@ namespace {
 // made screens change size back and forth. Doing it well needs the game's own layout code (where each element is
 // anchored), not guesses from the outside.
 constexpr float kHudClock[4] = {8.0f, 8.0f, 60.0f, 56.0f}; // the clock's box (measured, EU, US and JP alike)
+constexpr float kHudClockRaised = 2.0f; // Freedom DX draws it this much higher
 // The clock may come alone or in one batch with the pieces drawn next to it (draws with the same state are drawn
 // together): a batch that starts at the clock's corner, covers the clock and stays within the HUD's rows (the fourth
 // name plate ends at y 133). Menus start their windows at the screen's corner, not the clock's.
 template <typename Box> bool hud_is_clock(const Box &b) {
-    return std::fabs(b.x1 - kHudClock[0]) < 1.5f && std::fabs(b.y1 - kHudClock[1]) < 1.5f && b.x2 >= kHudClock[2] - 1.5f &&
-           b.y2 >= kHudClock[3] - 1.5f && b.y2 <= 160.0f;
+    return std::fabs(b.x1 - kHudClock[0]) < 1.5f && b.y1 > kHudClock[1] - kHudClockRaised - 1.5f && b.y1 < kHudClock[1] + 1.5f &&
+           b.x2 >= kHudClock[2] - 1.5f && b.y2 >= kHudClock[3] - kHudClockRaised - 1.5f && b.y2 <= 160.0f;
 }
 // Something in the clock's corner (for the log: a flip with it and no HUD found is described in full).
 template <typename Box> bool hud_in_clock_corner(const Box &b) { return b.x1 < 16.0f && b.y1 < 16.0f && b.y2 <= 80.0f; }

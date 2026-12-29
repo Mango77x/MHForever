@@ -820,12 +820,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const game = selectedGame(state) ?? state.games[0];
   const fucomplete = game?.discId === 'ULJM05500-FUC'; // FUComplete's own options apply
   const damageStyleIndex = Math.max(0, damageStyles.findIndex((style) => style.value === s.damageStyle));
-  // Freedom Unite's own enhancements (widescreen, the Enhancements section); Freedom 2 has its widescreen. Frame
+  // Freedom Unite's own enhancements (the Enhancements section). Frame
   // interpolation and the HUD scale are the frontend's and work for every PSP game.
   const enhanced = !game || game.id === 'mhfu';
   const damage = game?.id === 'mhfu' || game?.id === 'mhp3';
   const shared = enhanced || game.id === 'mhf1' || game.id === 'mhf2' || game.id === 'mhp3'; // the enhancements these have in common with it
-  const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
   const isPs2 = game?.platform === 'ps2'; // on the PS2 runtime, which has its own list too
@@ -837,7 +836,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const videoSummary = [
     is3ds ? (s.renderScale ? `${s.renderScale}× resolution` : 'Resolution of the window') : (isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1],
     `${is3ds ? s.frameCap ?? 60 : s.fps} fps`,
-    (widescreen || is3ds || isPs2) && s.widescreen && 'Widescreen',
+    s.widescreen && 'Widescreen',
   ].filter(Boolean).join(' · ');
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
@@ -955,10 +954,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
         </div>}
-        {(widescreen || is3ds || isPs2) && <div className="srow">
+        <div className="srow">
           <div className="slabel"><b>Widescreen</b><span>{is3ds ? 'Widens the top screen to 16:9.' : isPs2 ? 'The original game is 4:3. Turn it on for 16:9 or wider screens.' : 'Fills wide windows and screens with a wider view.'}</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />
-        </div>}
+        </div>
         {!is3ds && (() => {
           const filter = s.textureFilter ?? (s.smoothTextures ? 'linear' : 'auto');
           const help = filter === 'linear'
