@@ -1,7 +1,13 @@
 # Portable 3rd module (docs/20-mhp3-module.md): its own game program on the PSP platform, independent of the other games.
 
+# The wiki's reader (docs/27-wiki-mhp3.md). It reads DATA.BIN, the texts and the quests' cipher as Freedom Unite's does.
+add_library(mhf_mhp3_wiki STATIC wiki/wiki.cpp ../mhfu/wiki/wiki_extract.cpp)
+target_include_directories(mhf_mhp3_wiki PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/wiki)
+target_link_libraries(mhf_mhp3_wiki PUBLIC mhf_psp_tools)
+mhf_target_warnings(mhf_mhp3_wiki)
+
 add_library(mhf_game_mhp3 INTERFACE)
-target_link_libraries(mhf_game_mhp3 INTERFACE mhf_psp)
+target_link_libraries(mhf_game_mhp3 INTERFACE mhf_psp mhf_mhp3_wiki)
 
 # The game itself, built from code recompiled on the developer's machine (never committed, CONTRIBUTING.md): one program
 # per copy (cmake/game_editions.cmake). Prepare the code with games/mhp3/tools/prepare.py.
@@ -18,7 +24,7 @@ foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition
         ../shared/sharpness_logic.cpp)
     set_target_properties(${program} PROPERTIES OUTPUT_NAME ${name})
     target_include_directories(${program} PRIVATE ${folder})
-    target_link_libraries(${program} PRIVATE ${program}_generated mhf_psp_runtime mhf_psp_tools mhf_core mhf_psp_achievements)
+    target_link_libraries(${program} PRIVATE ${program}_generated mhf_mhp3_wiki mhf_psp_runtime mhf_psp_tools mhf_core mhf_psp_achievements)
     mhf_psp_copy_fonts(${program})
     if(WIN32)
         target_sources(${program} PRIVATE ${MHF_WINDOWS_ICON_RC})
@@ -28,6 +34,14 @@ foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition
     endif()
     mhf_target_warnings(${program})
 endforeach()
+
+if(MHF_BUILD_TESTS)
+    add_executable(test_mhp3_wiki tests/test_wiki.cpp)
+    target_include_directories(test_mhp3_wiki PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mhp3_wiki PRIVATE mhf_mhp3_wiki)
+    mhf_target_warnings(test_mhp3_wiki)
+    add_test(NAME mhp3_wiki COMMAND test_mhp3_wiki)
+endif()
 
 if(MHF_BUILD_TESTS AND NOT CMAKE_CROSSCOMPILING)
     add_executable(mhp3_test_region_data tests/region_data.cpp)

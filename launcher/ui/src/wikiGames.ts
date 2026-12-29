@@ -215,8 +215,56 @@ const mh4u: WikiGame = {
   torso: { tree: 1, name: 'Torso Up' },
 };
 
+// ------------------------------------------------------------------ Portable 3rd
+
+// The monster families' icons are nearly Freedom Unite's; scraps, wood and charms have their own.
+const mhp3IconGroups: Record<number, string> = {
+  9: 'monster', 10: 'monster', 14: 'monster', 23: 'monster', 31: 'monster', 32: 'monster', 54: 'monster', 58: 'monster',
+  57: 'scraps', 27: 'ores', 12: 'plants', 15: 'plants', 18: 'plants', 60: 'plants', 20: 'bugs', 5: 'fish', 43: 'decorations',
+  56: 'charms', 55: 'spheres', 34: 'coins', 37: 'coins', 36: 'books',
+};
+
+const mhp3: WikiGame = {
+  id: 'mhp3',
+  title: 'Monster Hunter Portable 3rd',
+  items: {
+    groups: [
+      { id: 'all', label: 'All' }, { id: 'consumables', label: 'Consumables' }, { id: 'ammo', label: 'Ammo & coatings' },
+      { id: 'monster', label: 'Monster materials' }, { id: 'scraps', label: 'Scraps' }, { id: 'ores', label: 'Ores' },
+      { id: 'plants', label: 'Plants & mushrooms' }, { id: 'bugs', label: 'Bugs' }, { id: 'fish', label: 'Fish' },
+      { id: 'decorations', label: 'Decorations' }, { id: 'charms', label: 'Charms' }, { id: 'spheres', label: 'Armor spheres' },
+      { id: 'coins', label: 'Coins & tickets' }, { id: 'books', label: 'Books & guides' }, { id: 'other', label: 'Other' },
+    ],
+    of: (i) => (i.type === 1 ? 'consumables' : i.type === 2 || i.type === 4 ? 'ammo' : (i.icon !== undefined && mhp3IconGroups[i.icon]) || 'other'),
+  },
+  // By the quest's number: the village's below 1000, the Gathering Hall's from 10000 (high rank from its sixth star), the
+  // training ones from 20000. What the others have in common is not known.
+  quests: {
+    groups: [
+      { id: 'village', label: 'Yukumo Village' }, { id: 'hallLow', label: 'Gathering Hall · Low Rank' },
+      { id: 'hallHigh', label: 'Gathering Hall · High Rank' }, { id: 'training', label: 'Training' }, { id: 'other', label: 'Other' },
+    ],
+    of: ({ id, level }) => (id < 1000 ? 'village' : id >= 10000 && id < 11000 ? (level >= 6 ? 'hallHigh' : 'hallLow') : id >= 20000 && id < 21000 ? 'training' : 'other'),
+  },
+  // A quest's column (byte 0x91 of its data).
+  drops: {
+    columns: { 0: 'First quests', 1: 'Low Rank', 2: 'High Rank', 3: 'Training' },
+    shown: (lists) => {
+      if (!lists) return [];
+      const own = JSON.stringify(lists[0] ?? null) !== JSON.stringify(lists[1] ?? null);
+      return [...(own ? [0] : []), 1, 2].filter((c) => lists[c]);
+    },
+    order: [0, 1, 2, 3],
+  },
+  shops: { village: { name: 'Yukumo Village store', when: grows }, guild: { name: 'Gathering Hall store', when: grows } },
+  places: { 1: 'Deserted Island', 2: 'Sandy Plains', 3: 'Flooded Forest', 12: 'Misty Peaks' },
+  dayMap: { 14: 1, 15: 2, 16: 3, 17: 4, 18: 5, 19: 12 },
+  numberedMonsters: true,
+  torso: { tree: 1, name: 'Torso Up' },
+};
+
 // The games that have a wiki, by the launcher's game id (Launcher::wiki_schema has the same).
-export const wikiGames: WikiGame[] = [mhfu, mh4u, mh3u];
+export const wikiGames: WikiGame[] = [mhfu, mh4u, mh3u, mhp3];
 // The game a file was read from.
 export const gameOf = (wiki: WikiData): WikiGame => wikiGames.find((g) => g.id === wiki.game) ?? { id: wiki.game, title: wiki.game };
 

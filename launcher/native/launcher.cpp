@@ -3585,7 +3585,7 @@ bool Launcher::set_executable(const fs::path &path) {
 
 // The games whose programs extract a wiki (and say so when their release is not mapped: exit code 3).
 int Launcher::wiki_schema(const std::string &game_id) {
-    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 10}, {"mh4u", 1}, {"mh3u", 1}};
+    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 10}, {"mh4u", 1}, {"mh3u", 1}, {"mhp3", 1}};
     for (const auto &[game, schema] : kWikiSchemas) {
         if (game == game_id) return schema;
     }

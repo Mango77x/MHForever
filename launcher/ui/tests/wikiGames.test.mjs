@@ -54,3 +54,15 @@ test('3 Ultimate does not inherit Freedom Unite or 4 Ultimate rules', () => {
   assert.deepEqual(questGroups({ ...three, quests }), [{ id: 'port', label: 'Port Tanzia' }, { id: 'test_group', label: 'Test group' }]);
   assert.equal(questGroups({ ...three, quests: [{ group: 'village' }] })[0].label, 'Moga Village');
 });
+
+test('Portable 3rd groups its quests by number and names its columns', () => {
+  const third = { game: 'mhp3' };
+  assert.equal(gameOf(third).title, 'Monster Hunter Portable 3rd');
+  assert.deepEqual([[101, 1], [10501, 5], [10601, 6], [20101, 1], [40201, 1]].map(([id, level]) => questGroup(third, { id, level })),
+    ['village', 'hallLow', 'hallHigh', 'training', 'other']);
+  assert.equal(columnName(third, 2), 'High Rank');
+  assert.equal(columnName(third, 0), 'First quests');
+  assert.deepEqual(gameOf(third).drops.shown([[[1, 100, 1]], [[1, 100, 1]], null]), [1]);
+  assert.deepEqual(gameOf(third).drops.shown([null, [[1, 100, 1]], [[2, 100, 1]]]), [0, 1, 2].filter((c) => c));
+  assert.equal(gameOf(third).items.of({ icon: 57 }), 'scraps');
+});

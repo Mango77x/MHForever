@@ -55,6 +55,51 @@ mh_damage_notify         = 0x0A09BD60
 mh_damage_parent_words   = 6530 # verified relative displacement of the impact caller
 mh_damage_ready          = 1 # disabled by prepare.py on an unrecognised layout
 
+# The game wiki (--extract-wiki, games/mhp3/wiki, docs/27-wiki-mhp3.md; found 2026-12-30 by the code that reads each one).
+mh_wiki_items               = 0x089D0FA4 # 20 bytes per item id
+mh_wiki_armor               = 0x08983934 # 40 bytes per piece: arms, chest, head, waist, legs
+mh_wiki_ranged_weapons      = 0x0898EB14 # 80 bytes per weapon: bow, heavy bowgun, light bowgun
+mh_wiki_blade_weapons       = 0x08992F0C # 28 bytes per weapon, nine classes
+mh_wiki_descriptions        = 0x089CD700 # u16 per piece of equipment, a table per kind
+mh_wiki_weapon_upgrades     = 0x08983290 # u32 per kind of weapon: its upgrades
+mh_wiki_weapon_recipes      = 0x089A2DB8
+mh_wiki_armor_recipes       = 0x089A57A0
+mh_wiki_decoration_recipes  = 0x089A11BC
+mh_wiki_decorations         = 0x089832EC
+mh_wiki_skill_activations   = 0x089E8430
+mh_wiki_sharpness_bars      = 0x08983060
+mh_wiki_combo_list          = 0x089D0190
+mh_wiki_combo_index         = 0x089D0368
+mh_wiki_combo_records       = 0x089D0B10
+mh_wiki_combo_rates         = 0x089D0140
+mh_wiki_combo_most          = 0x089D0148
+mh_wiki_combo_least         = 0x089D0150
+mh_wiki_item_icon_sprites   = 0x089FE63C
+mh_wiki_weapon_icon_sprites = 0x089FE608
+mh_wiki_sprites             = 0x089FEF24
+mh_wiki_rarity_colors       = 0x089FE73C
+mh_wiki_color_palettes      = 0x089FE758
+mh_wiki_quest_moduli        = 0x089D5CD0 # the quest files' cipher
+mh_wiki_quest_multipliers   = 0x089D5CE0
+mh_wiki_quest_salt          = 0x0896B8F8
+mh_wiki_lobby_file          = 122 # DATA.BIN file: lobby_task.ovl
+mh_wiki_lobby_address       = 0x0A05E600 # where its first byte is loaded
+mh_wiki_quest_file          = 123 # DATA.BIN file: game_task.ovl
+mh_wiki_quest_address       = 0x0A05E600 # where its first byte is loaded
+mh_wiki_shop_village        = 0x0A1961E0 # in lobby_task.ovl, as shop_guild
+mh_wiki_shop_guild          = 0x0A196228
+mh_wiki_reward_first        = 0x0A17B7B0 # in game_task.ovl, as the four after it
+mh_wiki_reward_lists        = 0x0A17B8DC
+mh_wiki_carve_columns       = 0x0A192FB4
+mh_wiki_monster_carves      = 0x0A194B0C
+mh_wiki_shiny_drops         = 0x0A195278
+mh_wiki_text                = 16 # DATA.BIN file: the menu text
+mh_wiki_icons               = 4074 # DATA.BIN file: the item icons
+mh_wiki_quest_data_first    = 2842 # DATA.BIN files: one per quest, encrypted
+mh_wiki_quest_data_last     = 4058
+mh_wiki_quest_files_first   = 4059 # DATA.BIN files: the quests' texts
+mh_wiki_quest_files_last    = 4073
+
 [patches]
 # Hold to gather and the sharpness gauge: the game has just read the pad.
 mh_pad_updated = "executable 0x088E87B0 call"

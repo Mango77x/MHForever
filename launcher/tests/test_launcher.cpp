@@ -23,6 +23,7 @@
 #include "../../games/mh3u/wiki/wiki.hpp"
 #include "../../games/mh4u/wiki/wiki.hpp"
 #include "../../games/mhfu/wiki/wiki_extract.hpp"
+#include "../../games/mhp3/wiki/wiki.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -2373,6 +2374,7 @@ int main(int argc, char **argv) {
             // Each game's file has its own layout number: what the launcher reads is what the reader writes.
             CHECK(Launcher::wiki_schema("mhfu") == mhf::mhfu::wiki::kSchemaVersion && Launcher::wiki_schema("mh4u") == mhf::mh4u::wiki::kSchemaVersion);
             CHECK(Launcher::wiki_schema("mh3u") == mhf::mh3u::wiki::kSchemaVersion);
+            CHECK(Launcher::wiki_schema("mhp3") == mhf::mhp3::wiki::kSchemaVersion);
             CHECK(Launcher::wiki_schema("mhf1") == 0);
             CHECK(Launcher::wiki_schema("") == 0);
             const auto holds = [&](const std::string &text) { std::ofstream(file, std::ios::binary) << text; };
