@@ -14,15 +14,24 @@
 #include "platform.hpp"
 #include "updater.hpp"
 
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#include "stb_image.h"
+
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <regex>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -2653,6 +2662,142 @@ int main(int argc, char **argv) {
         CHECK(mh3u_us && mh3u_us->steamgriddb_id == 36834u && std::string_view(mh3u_us->artwork_language) == "en");
         // Every catalog entry must declare a SteamGridDB ID so newly added games never silently skip artwork downloads.
         for (const auto &e : catalog()) CHECK(e.steamgriddb_id != 0u);
+    }
+
+    // 3DS cartridge SMDH icon extraction on add and startup backfill (synthetic decrypted .cci, no game data).
+    {
+        const fs::path base = dir / "cartridge_icon", data = base / "data";
+        fs::create_directories(data);
+        const auto put_le32 = [](std::vector<std::uint8_t> &buf, std::size_t off, std::uint32_t v) {
+            for (std::size_t i = 0; i < 4; ++i) buf[off + i] = static_cast<std::uint8_t>((v >> (8 * i)) & 0xFFu);
+        };
+        const auto put_le64 = [](std::vector<std::uint8_t> &buf, std::size_t off, std::uint64_t v) {
+            for (std::size_t i = 0; i < 8; ++i) buf[off + i] = static_cast<std::uint8_t>((v >> (8 * i)) & 0xFFu);
+        };
+        const auto make_cci = [&](const char *name, std::uint64_t title_id, const char *smdh_magic) {
+            constexpr std::size_t kNcch = 0x1000;
+            constexpr std::size_t kExeFs = kNcch + 0x600;
+            constexpr std::size_t kSmdh = kExeFs + 0x200;
+            constexpr std::size_t kSmdhSize = 0x36C0;
+            std::vector<std::uint8_t> img(kSmdh + 0x3A00, 0);
+            std::memcpy(img.data() + 0x100, "NCSD", 4);
+            put_le64(img, 0x108, title_id);
+            put_le32(img, 0x120, static_cast<std::uint32_t>(kNcch / 0x200));
+            std::memcpy(img.data() + kNcch + 0x100, "NCCH", 4);
+            put_le64(img, kNcch + 0x118, title_id);
+            std::memcpy(img.data() + kNcch + 0x150, "CTR-P-BFGP", 10);
+            put_le32(img, kNcch + 0x180, 0x400);
+            img[kNcch + 0x18F] = 0x04; // NoCrypto
+            put_le32(img, kNcch + 0x1A0, 3);    // ExeFS at +0x600
+            put_le32(img, kNcch + 0x1A4, 0x1E); // ExeFS size 0x3C00
+            std::memcpy(img.data() + kExeFs, "icon", 4);
+            put_le32(img, kExeFs + 8, 0);
+            put_le32(img, kExeFs + 12, static_cast<std::uint32_t>(kSmdhSize));
+            std::memcpy(img.data() + kSmdh, smdh_magic, 4);
+
+            static constexpr std::uint32_t kMortonX[8] = {0x00, 0x01, 0x04, 0x05, 0x10, 0x11, 0x14, 0x15};
+            static constexpr std::uint32_t kMortonY[8] = {0x00, 0x02, 0x08, 0x0A, 0x20, 0x22, 0x28, 0x2A};
+            const auto set_px = [&](std::uint32_t x, std::uint32_t y, std::uint16_t rgb565) {
+                const std::uint32_t tile = (y / 8) * 6 + (x / 8);
+                const std::size_t off = kSmdh + 0x24C0 + (std::size_t(tile) * 64 + kMortonX[x & 7] + kMortonY[y & 7]) * 2;
+                img[off] = static_cast<std::uint8_t>(rgb565 & 0xFFu);
+                img[off + 1] = static_cast<std::uint8_t>(rgb565 >> 8);
+            };
+            set_px(0, 0, 0xF800);                                         // red
+            set_px(47, 0, 0x07E0);                                        // green
+            set_px(0, 47, 0x001F);                                        // blue
+            set_px(47, 47, 0xFFFF);                                       // white
+            set_px(9, 13, static_cast<std::uint16_t>((20u << 11) | (40u << 5) | 10u)); // (165, 162, 82)
+
+            const fs::path p = base / name;
+            std::ofstream out(p, std::ios::binary);
+            out.write(reinterpret_cast<const char *>(img.data()), static_cast<std::streamsize>(img.size()));
+            return p;
+        };
+        const auto decode_b64 = [](std::string_view text) {
+            const auto val = [](char c) -> int {
+                if (c >= 'A' && c <= 'Z') return c - 'A';
+                if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+                if (c >= '0' && c <= '9') return c - '0' + 52;
+                if (c == '+') return 62;
+                if (c == '/') return 63;
+                return -1;
+            };
+            std::vector<std::uint8_t> out;
+            std::uint32_t buf = 0;
+            int bits = 0;
+            for (char c : text) {
+                if (c == '=') break;
+                const int v = val(c);
+                if (v < 0) return std::vector<std::uint8_t>{};
+                buf = (buf << 6) | static_cast<std::uint32_t>(v);
+                bits += 6;
+                if (bits >= 8) {
+                    bits -= 8;
+                    out.push_back(static_cast<std::uint8_t>((buf >> bits) & 0xFFu));
+                }
+            }
+            return out;
+        };
+
+        const fs::path good = make_cci("mh4u_icon.cci", 0x0004000000126100ull, "SMDH");
+        std::string first_icon;
+        {
+            Launcher l(base, data);
+            const auto added = l.add_game(good, {});
+            CHECK(added.game && (*added.game)["discId"].as_string() == "CTR-P-BFGP");
+            const Json st = l.state();
+            const auto &games = st["games"].as_array();
+            CHECK(games.size() == 1);
+            first_icon = games.empty() ? std::string() : games[0]["iconUrl"].as_string();
+            constexpr std::string_view kPrefix = "data:image/png;base64,";
+            CHECK(first_icon.rfind(kPrefix, 0) == 0);
+            if (first_icon.rfind(kPrefix, 0) == 0) {
+                const auto png = decode_b64(std::string_view(first_icon).substr(kPrefix.size()));
+                int w = 0, h = 0, ch = 0;
+                stbi_uc *px = stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &w, &h, &ch, 3);
+                CHECK(px != nullptr && w == 48 && h == 48);
+                if (px && w == 48 && h == 48) {
+                    const auto px_is = [&](int x, int y, int r, int g, int b) {
+                        const int o = (y * 48 + x) * 3;
+                        return px[o] == r && px[o + 1] == g && px[o + 2] == b;
+                    };
+                    CHECK(px_is(0, 0, 255, 0, 0));
+                    CHECK(px_is(47, 0, 0, 255, 0));
+                    CHECK(px_is(0, 47, 0, 0, 255));
+                    CHECK(px_is(47, 47, 255, 255, 255));
+                    CHECK(px_is(9, 13, 165, 162, 82));
+                }
+                stbi_image_free(px);
+            }
+        }
+        // Existing 3DS copies in launcher.json without iconUrl are backfilled on startup.
+        {
+            std::ifstream in(data / "launcher.json");
+            auto saved = Json::parse(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+            CHECK(saved && saved->is_object() && !(*saved)["games"].as_array().empty());
+            if (saved && saved->is_object() && !(*saved)["games"].as_array().empty()) {
+                (*saved)["games"].array()[0].object().erase("iconUrl");
+                std::ofstream(data / "launcher.json") << saved->dump(true);
+            }
+            Launcher reloaded(base, data);
+            const Json st = reloaded.state();
+            const auto &games = st["games"].as_array();
+            CHECK(games.size() == 1 && games[0]["iconUrl"].as_string() == first_icon);
+        }
+        // A malformed icon must never prevent adding a valid 3DS cartridge.
+        {
+            const fs::path bad = make_cci("mh4u_bad_icon.cci", 0x0004000000126300ull, "NOPE");
+            Launcher l(base, data);
+            const auto added = l.add_game(bad, {});
+            CHECK(added.game && (*added.game)["discId"].as_string() == "CTR-P-BFGE");
+            const Json st = l.state();
+            const auto &games = st["games"].as_array();
+            const auto it = std::find_if(games.begin(), games.end(), [](const Json &g) {
+                return g["discId"].as_string() == "CTR-P-BFGE";
+            });
+            CHECK(it != games.end() && (*it)["iconUrl"].as_string().empty());
+        }
     }
 
     fs::remove_all(dir);

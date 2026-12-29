@@ -139,7 +139,7 @@ CtrImage::ExHeader parse_exheader(const std::vector<std::uint8_t>& exh) {
 
 } // namespace
 
-CtrImage::CtrImage(const std::filesystem::path& path) : file_(path, std::ios::binary) {
+CtrImage::CtrImage(const std::filesystem::path& path, bool index_romfs) : file_(path, std::ios::binary) {
     if (!file_) {
         throw std::runtime_error("cannot open image: " + path.string());
     }
@@ -177,7 +177,9 @@ CtrImage::CtrImage(const std::filesystem::path& path) : file_(path, std::ios::bi
     exheader_ = parse_exheader(exh);
 
     read_exefs(ncch, header);
-    read_romfs(ncch, header);
+    if (index_romfs) {
+        read_romfs(ncch, header);
+    }
 }
 
 // Where a .cia's first content, the title itself, starts: after the header, the certificates, the ticket and the title
