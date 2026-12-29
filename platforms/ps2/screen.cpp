@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 
@@ -71,6 +73,40 @@ struct Screen::Impl {
     float place[4]{};
     float dim{};
     bool overlay_shown{};
+
+    // PS2X_GS_STATS (developers): how long a picture handed to the driver waits there, by the card's clock.
+    struct Wait {
+        PFNGLQUERYCOUNTERPROC counter{};
+        PFNGLGETQUERYOBJECTUI64VPROC result{};
+        PFNGLGETINTEGER64VPROC clock{};
+        GLuint queries[16]{};
+        GLint64 handed[16]{};
+        unsigned made{}, read{}, count{};
+        double sum{}, most{};
+    } wait;
+
+    void note_wait(bool swapped) {
+        Wait& w = wait;
+        if (w.counter == nullptr) return;
+        const unsigned slot = w.made % 16;
+        if (!swapped) {
+            w.clock(GL_TIMESTAMP, &w.handed[slot]);
+            return;
+        }
+        w.counter(w.queries[slot], GL_TIMESTAMP);
+        ++w.made;
+        if (w.made - w.read < 8) return; // long done
+        GLuint64 when = 0;
+        w.result(w.queries[w.read % 16], GL_QUERY_RESULT, &when);
+        const double ms = static_cast<double>(static_cast<GLint64>(when) - w.handed[w.read % 16]) * 1e-6;
+        ++w.read;
+        w.sum += ms;
+        w.most = std::max(w.most, ms);
+        if (++w.count < 240) return;
+        std::fprintf(stderr, "[blend] the driver shows a picture %.1f ms after it gets it (at most %.1f)\n", w.sum / w.count, w.most);
+        w.sum = w.most = 0;
+        w.count = 0;
+    }
 
     // With the window's context current, whose textures and buffers it shares. False when it cannot be made.
     bool make_console_context() {
@@ -195,6 +231,16 @@ Screen::Screen(void* window) : impl_(std::make_unique<Impl>()) {
     if (linked == 0) throw std::runtime_error("OpenGL did not take the window's shaders");
     d.rect = d.gl.GetUniformLocation(d.program, "rect");
     d.gl.GenVertexArrays(1, &d.vertices); // empty, but core OpenGL draws nothing without one
+#if !defined(MHF_GLES)
+    if (std::getenv("PS2X_GS_STATS") != nullptr) {
+        const auto make = reinterpret_cast<PFNGLGENQUERIESPROC>(SDL_GL_GetProcAddress("glGenQueries"));
+        d.wait.counter = reinterpret_cast<PFNGLQUERYCOUNTERPROC>(SDL_GL_GetProcAddress("glQueryCounter"));
+        d.wait.result = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(SDL_GL_GetProcAddress("glGetQueryObjectui64v"));
+        d.wait.clock = reinterpret_cast<PFNGLGETINTEGER64VPROC>(SDL_GL_GetProcAddress("glGetInteger64v"));
+        if (make == nullptr || d.wait.result == nullptr || d.wait.clock == nullptr) d.wait.counter = nullptr;
+        if (d.wait.counter != nullptr) make(16, d.wait.queries);
+    }
+#endif
 }
 
 Screen::~Screen() {
@@ -233,7 +279,9 @@ void Screen::present(const GSGpuRenderer::Picture& picture, float stretch, int w
     if (window_width <= 0 || window_height <= 0) return;
     impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     impl_->draw(picture, stretch, window_width, window_height);
+    impl_->note_wait(false);
     SDL_GL_SwapWindow(impl_->window);
+    impl_->note_wait(true);
 }
 
 bool Screen::dump(const std::string& path, const GSGpuRenderer::Picture& picture, float stretch, int width, int height) {
