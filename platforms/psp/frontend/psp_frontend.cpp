@@ -12,6 +12,7 @@
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
 #include "overlay/menu.hpp"
+#include "mod_options.hpp"
 #if defined(MHF_HAS_VULKAN)
 #include "vk_backend.hpp"
 #endif
@@ -242,7 +243,8 @@ struct Frontend::Impl {
     std::optional<overlay::SongSpot> song_spot; // where the player wants them (std::nullopt: the songs are off)
     bool songs_offered{}; // offer_songs: the in-game menu turns them on and off
     bool songs_on{true};  // and they are on
-    std::vector<Frontend::GameOption> game_options; // add_game_option: the game's options
+    std::vector<Frontend::GameOption> game_options; // add_game_option: the game's options, and the mods' (add_mod_options)
+    bool mod_options_added = false;
     std::function<bool()> mouse_look;               // set_mouse_look
     host::ActionPlayer actions;                     // set_actions
     host::ActionMenu action_menu;                   // and their rows in the Controls tab
@@ -1123,6 +1125,8 @@ enum MenuId {
 constexpr const char *kNotYetWithVulkan = "Not yet with the Vulkan renderer (experimental).";
 constexpr int kGameOptionBase = 3000; // the game's options: kGameOptionBase + an index into Impl::game_options
 constexpr int kFoldBase = 3900;       // the titles that fold the enhancements away, by section
+constexpr int kModFoldBase = 3950;    // and those of the mods, by mod
+constexpr std::size_t kMostGameOptions = 900;
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
 
 // The ad hoc servers the Online section offers: the launcher's list (launcher/ui/src/servers.ts, keep the two alike).
@@ -1407,6 +1411,7 @@ overlay::MenuItem option_row(const Frontend::Impl &impl, std::size_t index) {
         row.max = o.max;
         row.step = o.step;
         row.unit = o.unit;
+        row.decimals = o.decimals;
     }
     return row;
 }
@@ -1458,7 +1463,7 @@ std::vector<overlay::MenuItem> enhancement_rows(const Frontend::Impl &impl) {
     std::vector<overlay::MenuItem> rows;
     std::vector<std::string_view> sections;
     for (const Frontend::GameOption &o : impl.game_options) {
-        if (!camera_option(o) && std::ranges::find(sections, o.section) == sections.end()) sections.push_back(o.section);
+        if (!camera_option(o) && o.mod.empty() && std::ranges::find(sections, o.section) == sections.end()) sections.push_back(o.section);
     }
     constexpr std::string_view kSongsSection = "Hunting";
     if (impl.song_spot && std::ranges::find(sections, kSongsSection) == sections.end()) sections.push_back(kSongsSection);
@@ -1470,7 +1475,7 @@ std::vector<overlay::MenuItem> enhancement_rows(const Frontend::Impl &impl) {
         int on = 0, of = 0;
         for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
             const Frontend::GameOption &o = impl.game_options[i];
-            if (camera_option(o) || o.section != sections[n]) continue;
+            if (camera_option(o) || !o.mod.empty() || o.section != sections[n]) continue;
             if (o.shown_with.empty()) {
                 ++of;
                 on += o.value != 0 ? 1 : 0;
@@ -1487,6 +1492,59 @@ std::vector<overlay::MenuItem> enhancement_rows(const Frontend::Impl &impl) {
         if (!sections[n].empty()) rows[title].detail = on == 0 ? "All off" : std::to_string(on) + " of " + std::to_string(of) + " on";
     }
     return rows;
+}
+
+// The options of the mods that are on, under each one's name, which folds them away when there are more.
+std::vector<overlay::MenuItem> mod_rows(const Frontend::Impl &impl) {
+    std::vector<overlay::MenuItem> rows;
+    std::set<std::string_view> mods;
+    for (const Frontend::GameOption &o : impl.game_options) {
+        if (!o.mod.empty()) mods.insert(o.mod);
+    }
+    std::string_view mod;
+    int n = 0;
+    for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
+        const Frontend::GameOption &o = impl.game_options[i];
+        if (o.mod.empty()) continue;
+        if (o.mod != mod) {
+            mod = o.mod;
+            rows.push_back(menu_item(overlay::MenuItem::Kind::Heading, mods.size() > 1 ? kModFoldBase + std::min(n++, 49) : 0, o.section));
+        }
+        if (option_shown(impl, o)) rows.push_back(option_row(impl, i));
+    }
+    return rows;
+}
+
+// The mods' options, which the runtime knows once the game runs.
+void add_mod_options(Frontend::Impl &impl, Runtime &rt) {
+    if (std::exchange(impl.mod_options_added, true)) return;
+    const auto &mods = rt.mod_options();
+    for (std::size_t m = 0; m < mods.size(); ++m) {
+        const std::string prefix = "mod/" + mods[m].mod + "/";
+        for (std::size_t i = 0; i < mods[m].options.size(); ++i) {
+            if (impl.game_options.size() >= kMostGameOptions) return;
+            const mhf::mhfu::ModOption &of = mods[m].options[i];
+            Frontend::GameOption o;
+            o.setting = prefix + of.name;
+            o.label = of.label;
+            o.detail = of.detail;
+            if (!of.live) o.detail += (o.detail.empty() ? "" : " ") + std::string("Changes the next time the game starts.");
+            o.slider = of.type == mhf::mhfu::ModOption::Type::Number;
+            o.value = of.value;
+            o.min = of.min;
+            o.max = of.max;
+            o.step = of.step;
+            o.unit = of.unit;
+            o.decimals = of.decimals;
+            if (!of.shown_with.empty()) o.shown_with = prefix + of.shown_with;
+            for (std::size_t c = 0; c < of.choices.size(); ++c) o.choices.push_back({static_cast<int>(c), of.choices[c]});
+            o.section = mods[m].name;
+            o.mod = mods[m].mod;
+            o.mod_option = of.name;
+            o.changed = [&rt, m, i](int value) { rt.set_mod_option(m, i, value); };
+            impl.game_options.push_back(std::move(o));
+        }
+    }
 }
 
 // A section as the launcher's game settings show it.
@@ -1657,6 +1715,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     // The launcher's sections, in its order.
     v.tabs = {settings_tab("Game", v.subtitle, game), settings_tab("Video", v.subtitle, video)};
     if (const auto rows = enhancement_rows(impl); !rows.empty()) v.tabs.push_back(settings_tab("Enhancements", v.subtitle, rows));
+    if (const auto rows = mod_rows(impl); !rows.empty()) v.tabs.push_back(settings_tab("Mods", v.subtitle, rows));
     if (!pack.empty()) v.tabs.push_back(settings_tab("Texture pack", v.subtitle, pack));
     v.tabs.push_back(controls);
     v.tabs.push_back(settings_tab("Audio", v.subtitle, audio));
@@ -1706,6 +1765,13 @@ void save_controls(const Frontend::Impl &impl) {
             out << "option.shadowDarkness=" << static_cast<int>(impl.live.shadow_strength * 100.0f + 0.5f) << "\n";
         }
         for (const Frontend::GameOption &o : impl.game_options) {
+            if (!o.mod.empty()) { // only what changed here: the launcher may have others by now
+                if (!o.touched) continue;
+                mhf::mhfu::ModOption as;
+                as.decimals = o.decimals;
+                out << "mod-option." << o.mod_option << "=" << mhf::mhfu::value_text(as, o.value) << "\t" << o.mod << "\n";
+                continue;
+            }
             out << "option." << o.setting << "=";
             if (o.slider || !o.choices.empty()) out << o.value << "\n";
             else out << (o.value != 0 ? "true" : "false") << "\n";
@@ -2109,6 +2175,7 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
             o.value = !o.choices.empty() ? o.choice_value(e.value)
                       : o.slider         ? std::clamp(e.value, o.min, o.max)
                                          : (e.value != 0 ? 1 : 0);
+            o.touched = true;
             if (o.changed) o.changed(o.value);
             save_controls(impl); // the launcher keeps it for the next time
             refresh_menu(impl); // the page shows the new value, and the rows shown with this one come and go
@@ -2307,6 +2374,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     if (impl.online) look_at_hall(impl, rt);
     if (!impl.menu_layouter) impl.menu_layouter = std::make_unique<overlay::MenuRenderer>(impl.font_directory);
     impl.menu.measure_with(impl.menu_layouter.get());
+    add_mod_options(impl, rt);
     impl.menu.set(menu_main(impl));
     impl.menu_open = true;
     {

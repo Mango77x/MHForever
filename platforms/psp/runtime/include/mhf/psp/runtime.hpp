@@ -24,6 +24,10 @@
 #include <atomic>
 #include <thread>
 
+namespace mhf::mhfu {
+struct ModOptions;
+}
+
 namespace mhf::psp {
 
 // Error codes returned to the guest (subset of SceKernelErrorCode).
@@ -147,6 +151,9 @@ public:
     [[nodiscard]] const Program *program_at(std::uint32_t address) const noexcept;
     // Mods that change the game's code (src/code_mods.hpp): null without any.
     [[nodiscard]] CodeMods *code_mods() const noexcept { return code_mods_.get(); }
+    // The options of those mods (tools/mod_options.hpp), and a change to one by the player: on the game's thread.
+    [[nodiscard]] const std::vector<mhf::mhfu::ModOptions> &mod_options() const noexcept;
+    void set_mod_option(std::size_t mod, std::size_t option, int value);
     // Whether an overlay whose name ends like this is in memory ("_ovl_game_task").
     [[nodiscard]] bool overlay_active(std::string_view name_end) const noexcept;
 

@@ -45,6 +45,7 @@ struct ControlsPage {
         enum class Control { None, Segments, Caps, Button, Switch, Slider } control = Control::None;
         int id = 0, value = 0, min = 0, max = 100, step = 5; // Setting: Segments, Switch and Slider are Changed
         std::string unit = "%";                              // Slider: after the number
+        int decimals = 0;                                    // Slider: how many of the number's digits go after its point
         bool danger = false;                                 // Button: red
         std::vector<std::string> options;                    // Segments; a Button's label
         std::vector<Cap> caps;

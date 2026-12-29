@@ -148,6 +148,11 @@ public:
         bool opengl_only = false;         // only the OpenGL renderer draws it: shown as unavailable with Vulkan's
         std::string section{};            // the part of the menu's Enhancements it is in, as in the launcher: "Hunting"
         std::string unit = "%";           // after a slider's number
+        int decimals = 0;                 // how many of that number's digits go after its point
+        // An option of a mod (docs/23-mods.md): it has the Mods tab, and only what the player changes there is saved, as
+        // "mod-option.<name>=<value><tab><mod>".
+        std::string mod{}, mod_option{};
+        bool touched = false;
     };
     void add_game_option(GameOption option);
     void add_enhancement(std::string section, GameOption option);

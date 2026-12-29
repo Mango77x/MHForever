@@ -72,6 +72,9 @@ Kernel::Kernel(Runtime &runtime)
     : runtime_(runtime), sysmem_(SysMem::kKernelPartitionStart + runtime.options().ram_size),
       boot_(std::chrono::steady_clock::now()) {
     sysmem_.set_next_uid(&next_uid_);
+    // The 4 MB a game borrows with sceKernelVolatileMemLock: theirs from the start, so that nothing of ours
+    // (Runtime::allocate_kernel_block) is ever there.
+    (void)sysmem_.reserve(1, "volatile", kVolatileStart, kVolatileSize);
 }
 
 Kernel::~Kernel() = default;

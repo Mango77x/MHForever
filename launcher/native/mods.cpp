@@ -309,10 +309,13 @@ std::vector<Choice> choices(Numbering numbering, std::string_view equipment) {
 namespace {
 constexpr const char *kOtherCode = "Its code is for another release of the game.";
 
-bool is_code(const fs::path &file) {
+// The marks for options in a file of code (mod_options.hpp), or std::nullopt when it is not one.
+std::optional<std::size_t> marks_of_code(const fs::path &file) {
     std::ifstream in(file, std::ios::binary);
     const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return mhf::mhfu::read_code_mod(bytes).has_value();
+    const auto blocks = mhf::mhfu::read_code_mod(bytes);
+    if (!blocks) return std::nullopt;
+    return mhf::mhfu::count_marks(*blocks);
 }
 } // namespace
 
@@ -379,7 +382,7 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
     }
     // Code is written for one release: Portable 3rd's two, which say which, and the Japanese Portable 2nd G.
     const bool takes_code = hd || numbering == Numbering::portable3 || numbering == Numbering::unite_japan;
-    bool code = false;
+    bool code = false, marked = false, marked_twice = false;
     for (const std::string &section : sections) {
         const std::string part = ini.get(section, "Type");
         if (part == "Code" || part == "Patch") {
@@ -394,9 +397,14 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
         const std::vector<std::string> targets = split(own.empty() ? ini.get(section, "Target") : own, ';');
         for (std::size_t i = 0; i < names.size(); ++i) {
             const fs::path file = file_in(folder, names[i]);
-            if (part != "File" && !file.empty() && !is_code(file)) {
-                mod.problem = "Its code cannot be read: " + names[i];
-                continue;
+            if (part != "File" && !file.empty()) {
+                const auto marks = marks_of_code(file);
+                if (!marks) {
+                    mod.problem = "Its code cannot be read: " + names[i];
+                    continue;
+                }
+                marked = marked || *marks > 0;
+                marked_twice = marked_twice || *marks > 1;
             }
             if (part == "Code") {
                 if (file.empty()) mod.problem = "One of its files is missing: " + names[i];
@@ -436,6 +444,16 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
         for (const std::string &other : needs) mod.note += (mod.note.empty() ? "It needs another mod: " : ", ") + other;
     } else if (!file_in(folder, "settings.lua").empty() || !file_in(folder, "setting.lua").empty()) {
         mod.note = "Its own settings cannot be changed here.";
+    }
+    if (changes_code && mod.problem.empty()) {
+        std::string wrong;
+        mod.options = mhf::mhfu::read_mod_options([&](std::string_view section, std::string_view key) { return ini.get(section, key); }, wrong);
+        if (!mod.options.empty() && !marked) wrong = "its code does not read them";
+        if (!mod.options.empty() && marked_twice) wrong = "its code has two marks for them in one file";
+        if (!wrong.empty()) {
+            mod.options.clear();
+            mod.note = "Its options cannot be used: " + wrong + ".";
+        }
     }
     mod.kind = code && mod.files.empty() ? "Code" : type == "Pack" ? "Pack" : "Files";
     return mod;

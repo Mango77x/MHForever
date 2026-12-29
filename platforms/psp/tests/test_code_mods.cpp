@@ -2,12 +2,15 @@
 // (runtime/src/code_mods.hpp), on synthetic programs. No game data.
 #include "code_mods.hpp"
 #include "interpreter.hpp"
+#include "kernel.hpp"
 
 #include "mhf/psp/generated.hpp"
 #include "check.hpp"
 
 #include <array>
 #include <initializer_list>
+#include <map>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -175,6 +178,103 @@ void test_overlay() {
     MHF_CHECK(other.mods.changed(kInOverlay));
 }
 
+using mhf::mhfu::ModOption;
+
+// The options of a [Settings], as mod.ini has them: "section/key" and its value.
+std::vector<ModOption> read(const std::map<std::string, std::string> &ini, std::string &problem) {
+    return mhf::mhfu::read_mod_options([&](std::string_view section, std::string_view key) {
+        const auto it = ini.find(std::string(section) + "/" + std::string(key));
+        return it == ini.end() ? std::string() : it->second;
+    }, problem);
+}
+
+const std::map<std::string, std::string> kIni{
+    {"Settings/Items", "on;speed;side;"},
+    {"Setting on/Type", "Switch"}, {"Setting on/Default", "1"}, {"Setting on/Label", "Turn"},
+    {"Setting speed/Type", "Number"}, {"Setting speed/Format", "F32"}, {"Setting speed/Default", "0.25"}, {"Setting speed/Min", "-0.5"},
+    {"Setting speed/Max", "2"}, {"Setting speed/Step", "0.05"}, {"Setting speed/ShownWith", "on"},
+    {"Setting side/Type", "Choice"}, {"Setting side/Options", "Left; Right;Both"}, {"Setting side/Default", "2"}, {"Setting side/Live", "0"},
+};
+
+void test_options() {
+    std::string problem;
+    const auto options = read(kIni, problem);
+    MHF_CHECK(problem.empty() && options.size() == 3);
+    if (options.size() != 3) return;
+    const ModOption &speed = options[1];
+    MHF_CHECK(options[0].label == "Turn" && options[0].value == 1 && options[0].live);
+    MHF_CHECK(speed.real && speed.decimals == 2 && speed.value == 25 && speed.min == -50 && speed.max == 200 && speed.step == 5);
+    MHF_CHECK(speed.label == "speed" && speed.shown_with == "on");
+    MHF_CHECK(options[2].choices == std::vector<std::string>({"Left", "Right", "Both"}) && options[2].value == 2 && !options[2].live);
+
+    // As text and as the mod reads them.
+    MHF_CHECK(mhf::mhfu::value_text(speed, 25) == "0.25" && mhf::mhfu::value_text(speed, -5) == "-0.05" && mhf::mhfu::value_text(options[0], 1) == "1");
+    MHF_CHECK(mhf::mhfu::read_value(speed, "0.3") == 30 && mhf::mhfu::read_value(speed, "-0.50") == -50);
+    for (const char *bad : {"", "nan", "inf", "2.01", "0.001", "1e1", "-", ".", "99999999999999999999"}) MHF_CHECK(!mhf::mhfu::read_value(speed, bad));
+    MHF_CHECK(mhf::mhfu::value_bits(speed, 25) == 0x3E800000u && mhf::mhfu::value_bits(options[2], 2) == 2u);
+
+    // One line each, there and back.
+    for (const ModOption &o : options) {
+        const auto back = mhf::mhfu::read_option_line(mhf::mhfu::option_line(o));
+        MHF_CHECK(back && mhf::mhfu::option_line(*back) == mhf::mhfu::option_line(o));
+        MHF_CHECK(back && back->value == o.value && back->choices == o.choices && back->label == o.label && back->live == o.live);
+    }
+    MHF_CHECK(!mhf::mhfu::read_option_line("") && !mhf::mhfu::read_option_line("on\t0\t0"));
+
+    // A mistake in one leaves out all of them, and says which.
+    const std::vector<std::pair<std::string, std::string>> mistakes{
+        {"Settings/Items", "on;on"}, {"Settings/Items", "on;a b"}, {"Setting on/Type", "Slider"}, {"Setting on/Default", "2"},
+        {"Setting speed/Format", ""}, {"Setting speed/Default", "3"}, {"Setting speed/Max", "nan"}, {"Setting speed/Step", "0"},
+        {"Setting speed/Max", "-0.5"}, {"Setting speed/ShownWith", "side"}, {"Setting speed/Step", "0.00001"}, {"Setting side/Options", "Left"},
+    };
+    for (const auto &[key, value] : mistakes) {
+        auto ini = kIni;
+        ini[key] = value;
+        MHF_CHECK(read(ini, problem).empty() && !problem.empty());
+    }
+    MHF_CHECK(read({}, problem).empty() && problem.empty()); // a mod without any
+}
+
+void test_options_in_memory() {
+    Game g;
+    auto &memory = g.rt.memory();
+    std::string problem;
+    const auto mod = g.mods.add_options({"turn", "Turn", read(kIni, problem)});
+    MHF_CHECK(mod == 0u);
+    if (!mod) return;
+    Bytes own = words({kReturn, kNop, 0x4F46484Du, 0x31305450u, 0, 0});
+    auto code = blocks(words({1, static_cast<std::uint32_t>(own.size()), 7}) + own);
+    MHF_CHECK(mhf::mhfu::count_marks(code) == 1);
+    g.mods.tell_options(*mod, code);
+    const auto word = [&](std::size_t at) {
+        const auto &b = code[0].bytes;
+        return static_cast<std::uint32_t>(b[at] | b[at + 1] << 8 | b[at + 2] << 16) | static_cast<std::uint32_t>(b[at + 3]) << 24;
+    };
+    const std::uint32_t values = word(16);
+    MHF_CHECK(word(20) == 3u && word(8) == 0x4F46484Du);
+    MHF_CHECK(memory.load32(values) == 1u && memory.load32(values + 4) == 0x3E800000u && memory.load32(values + 8) == 2u);
+    MHF_CHECK(memory.load32(values - 4) == 0u);
+    g.mods.set_option(0, 1, 50);
+    MHF_CHECK(memory.load32(values + 4) == 0x3F000000u && memory.load32(values - 4) == 1u);
+    g.mods.set_option(0, 1, 50);  // the same: not a change
+    g.mods.set_option(0, 1, 900); // outside its limits
+    MHF_CHECK(memory.load32(values + 4) == 0x3F000000u && memory.load32(values - 4) == 1u);
+    g.mods.set_option(0, 2, 0); // not live: kept for the next start
+    MHF_CHECK(memory.load32(values + 8) == 2u && memory.load32(values - 4) == 1u && g.mods.options()[0].options[2].value == 0);
+
+    auto two = blocks(words({1, static_cast<std::uint32_t>(own.size()), 7}) + own + words({1, static_cast<std::uint32_t>(own.size()), 8}) + own);
+    MHF_CHECK(!mhf::mhfu::fill_mark(two, 1, 1)); // which of them?
+}
+
+// What we give the game is never where it may put its own: the 4 MB it borrows from the system.
+void test_borrowed_memory() {
+    Game g;
+    for (int i = 0; i < 3; ++i) {
+        const auto at = g.rt.allocate_kernel_block("ours", 0x100000u);
+        MHF_CHECK(at && *at + 0x100000u <= Kernel::kVolatileStart);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -183,5 +283,8 @@ int main() {
     test_hook();
     test_run();
     test_overlay();
+    test_options();
+    test_options_in_memory();
+    test_borrowed_memory();
     return mhf::test::finish("test_code_mods");
 }

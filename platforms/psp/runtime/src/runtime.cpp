@@ -179,6 +179,15 @@ std::optional<std::uint32_t> Runtime::allocate_user_block(const std::string &nam
     return block->address;
 }
 
+const std::vector<mhf::mhfu::ModOptions> &Runtime::mod_options() const noexcept {
+    static const std::vector<mhf::mhfu::ModOptions> none;
+    return code_mods_ ? code_mods_->options() : none;
+}
+
+void Runtime::set_mod_option(std::size_t mod, std::size_t option, int value) {
+    if (code_mods_) code_mods_->set_option(mod, option, value);
+}
+
 std::uint32_t Runtime::user_free() const { return kernel_->sysmem().max_free(2); }
 
 std::optional<std::uint32_t> Runtime::allocate_kernel_block(const std::string &name, std::uint32_t size) {

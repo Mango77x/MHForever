@@ -28,6 +28,7 @@ namespace mhf::psp {
 class Kernel {
 public:
     static constexpr std::uint64_t kNoDeadline = ~0ull;
+    static constexpr std::uint32_t kVolatileStart = 0x08400000u, kVolatileSize = 0x00400000u;
 
     enum class ThreadState { Ready, Running, Waiting, Suspended, Dormant, Dead };
     enum class WaitType { None, Delay, Sleep, Semaphore, EventFlag, Mutex, LwMutex, ThreadEnd, Vblank, Generic };

@@ -397,7 +397,8 @@ int texture_pack(const std::vector<std::string> &args) {
     return 0;
 }
 
-// `--mods [add <file or folder> | on <mod> | off <mod> | remove <mod> | up <mod> | down <mod> | replace <mod> <name>]
+// `--mods [add <file or folder> | on <mod> | off <mod> | remove <mod> | up <mod> | down <mod> | replace <mod> <name> |
+// set <mod> <option> <value> | defaults <mod>]
 // [--disc <disc id>]`: the copy's mods, as Game settings > Mods; on its own it lists them. `replace` says what an
 // equipment mod replaces, by the name the launcher shows.
 int mods(const std::vector<std::string> &args) {
@@ -409,11 +410,11 @@ int mods(const std::vector<std::string> &args) {
         else words.push_back(args[i]);
     }
     const std::string action = words.empty() ? "" : words[0];
-    const std::size_t wanted = action.empty() ? 0 : action == "replace" ? 3 : 2;
+    const std::size_t wanted = action.empty() ? 0 : action == "set" ? 4 : action == "replace" ? 3 : 2;
     const bool known = action.empty() || action == "add" || action == "on" || action == "off" || action == "remove" ||
-                       action == "up" || action == "down" || action == "replace";
+                       action == "up" || action == "down" || action == "replace" || action == "set" || action == "defaults";
     if (!known || words.size() != wanted) {
-        std::fprintf(stderr, "usage: MHForever-cli --mods [add <file or folder> | on|off|up|down|remove <mod> | replace <mod> <name>] "
+        std::fprintf(stderr, "usage: MHForever-cli --mods [add <file or folder> | on|off|up|down|remove|defaults <mod> | replace <mod> <name> | set <mod> <option> <value>] "
                              "[--disc <disc id>]\n");
         return 2;
     }
@@ -437,6 +438,12 @@ int mods(const std::vector<std::string> &args) {
             return 1;
         }
         launcher.set_mod(chosen, words[1], true, key);
+    } else if (action == "set" || action == "defaults") {
+        const bool one = action == "set";
+        if ((one && words[2].empty()) || !launcher.set_mod_option(chosen, words[1], one ? words[2] : "", one ? words[3] : "")) {
+            std::fprintf(stderr, "error: %s has no such option, or it does not take that value\n", words[1].c_str());
+            return 1;
+        }
     } else if (action == "on" || action == "off") {
         launcher.set_mod(chosen, words[1], action == "on");
     } else if (action == "up" || action == "down") {
@@ -452,6 +459,9 @@ int mods(const std::vector<std::string> &args) {
             if (!m[line].as_string().empty()) std::printf("    %s\n", m[line].as_string().c_str());
         }
         for (const auto &c : m["conflicts"].as_array()) std::printf("    %s wins over it\n", c.as_string().c_str());
+        for (const auto &o : m["options"].as_array()) {
+            std::printf("    %s = %s (%s)\n", o["name"].as_string().c_str(), o["value"].as_string().c_str(), o["label"].as_string().c_str());
+        }
     }
     return 0;
 }

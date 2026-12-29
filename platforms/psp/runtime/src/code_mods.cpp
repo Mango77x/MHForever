@@ -86,6 +86,36 @@ void CodeMods::place(const std::vector<CodeBlock> &blocks, std::map<std::size_t,
 
 void CodeMods::add(const std::vector<CodeBlock> &blocks) { place(blocks); }
 
+std::optional<std::size_t> CodeMods::add_options(mhf::mhfu::ModOptions options) {
+    const auto count = static_cast<std::uint32_t>(options.options.size());
+    const auto at = rt_.allocate_kernel_block("mod options", 4u + 4u * count);
+    if (!at) return std::nullopt;
+    auto &memory = rt_.memory();
+    memory.store32(*at, 0u);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto &o = options.options[i];
+        memory.store32(*at + 4u + 4u * i, mhf::mhfu::value_bits(o, o.value));
+    }
+    values_.push_back(*at + 4u);
+    options_.push_back(std::move(options));
+    return options_.size() - 1;
+}
+
+void CodeMods::tell_options(std::size_t mod, std::vector<CodeBlock> &blocks) const {
+    mhf::mhfu::fill_mark(blocks, values_[mod], static_cast<std::uint32_t>(options_[mod].options.size()));
+}
+
+void CodeMods::set_option(std::size_t mod, std::size_t option, int value) {
+    auto &o = options_[mod].options[option];
+    if (value < o.min || value > o.max || value == o.value) return;
+    o.value = value;
+    if (!o.live) return;
+    auto &memory = rt_.memory();
+    memory.store32(values_[mod] + 4u * static_cast<std::uint32_t>(option), mhf::mhfu::value_bits(o, value));
+    const std::uint32_t changes = values_[mod] - 4u;
+    memory.store32(changes, memory.load32(changes) + 1u);
+}
+
 void CodeMods::add_to_overlay(std::int32_t overlay, std::vector<CodeBlock> blocks) {
     auto &all = overlays_[overlay].blocks;
     all.insert(all.end(), std::make_move_iterator(blocks.begin()), std::make_move_iterator(blocks.end()));

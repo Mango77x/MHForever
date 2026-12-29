@@ -6,6 +6,7 @@
 // image never changes. Mods come as their authors publish them, a folder with a mod.ini (the format of P3rd ML Mod
 // Manager), or as files named by their number in DATA.BIN.
 
+#include "mod_options.hpp"
 #include "title_mods.hpp"
 
 #include <cstdint>
@@ -56,6 +57,7 @@ struct Mod {
     std::vector<std::filesystem::path> code;
     std::vector<std::pair<std::uint32_t, std::filesystem::path>> code_of_file;
     int priority = 3; // the format's own
+    std::vector<mhfu::ModOption> options; // what the player can change in its code, with the author's values
     // Equipment: the player chooses what it replaces. The type in the mod's format ("GS", "SET"), empty for the rest.
     std::string equipment;
     std::vector<std::filesystem::path> pieces; // in the order of Choice::files; empty: not in the mod

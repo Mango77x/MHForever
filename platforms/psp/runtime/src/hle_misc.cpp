@@ -207,19 +207,15 @@ void SetCompilerVersion(Runtime &, Context &ctx) { ret(ctx, 0); }
 // ---------------------------------------------------------------- volatile memory (the 4 MB the system can lend)
 
 bool g_volatile_locked = false;
-bool g_volatile_reserved = false;
 
 void VolatileMemLock(Runtime &rt, Context &ctx) {
-    if (!g_volatile_reserved) {
-        g_volatile_reserved = k(rt).sysmem().reserve(1, "volatile", 0x08400000u, 0x00400000u).has_value();
-    }
     if (g_volatile_locked) {
         ret(ctx, 0x802B0200u); // SCE_KERNEL_ERROR_POWER_VMEM_IN_USE
         return;
     }
     g_volatile_locked = true;
-    if (arg(ctx, 1) != 0) rt.memory().store32(arg(ctx, 1), 0x08400000u);
-    if (arg(ctx, 2) != 0) rt.memory().store32(arg(ctx, 2), 0x00400000u);
+    if (arg(ctx, 1) != 0) rt.memory().store32(arg(ctx, 1), Kernel::kVolatileStart);
+    if (arg(ctx, 2) != 0) rt.memory().store32(arg(ctx, 2), Kernel::kVolatileSize);
     ret(ctx, 0);
 }
 

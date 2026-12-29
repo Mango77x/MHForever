@@ -80,13 +80,20 @@ constexpr const char *kArchivePath = "/PSP_GAME/USRDIR/DATA.BIN";
 
 // What options.mods lists.
 struct ModList {
-    std::map<std::uint32_t, fs::path> files;                      // in place of the game's, by their number in DATA.BIN
-    std::vector<fs::path> code;                                   // changes to the executable
-    std::vector<std::pair<std::uint32_t, fs::path>> code_of_file; // changes to an overlay, by its number in DATA.BIN
+    struct Code {
+        fs::path path;
+        std::optional<std::uint32_t> file;    // changes to the overlay with this number in DATA.BIN; none: to the executable
+        std::optional<std::size_t> options{}; // of its mod: a place among `options`
+    };
+    std::map<std::uint32_t, fs::path> files; // in place of the game's, by their number in DATA.BIN
+    std::vector<Code> code;
+    std::vector<mhf::mhfu::ModOptions> options;
 };
 
 ModList read_mod_list(const fs::path &list) {
     ModList mods;
+    // "options=<mod>\t<name>" and an "option=" line for each go before the files of a mod that has them, and "options=" after.
+    std::optional<std::size_t> options;
     std::ifstream in(list, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
@@ -95,14 +102,34 @@ ModList read_mod_list(const fs::path &list) {
         const fs::path path(std::u8string(line.begin() + static_cast<std::ptrdiff_t>(equals) + 1, line.end()));
         std::string what = line.substr(0, equals);
         if (what == "code") {
-            mods.code.push_back(path);
+            mods.code.push_back({path, std::nullopt, options});
+            continue;
+        }
+        if (what == "options") {
+            options.reset();
+            const auto tab = line.find('\t', equals);
+            if (tab == std::string::npos) continue;
+            options = mods.options.size();
+            mods.options.push_back({line.substr(equals + 1, tab - equals - 1), line.substr(tab + 1), {}});
+            continue;
+        }
+        if (what == "option") {
+            if (!options) continue;
+            auto option = mhf::mhfu::read_option_line(std::string_view(line).substr(equals + 1));
+            auto &all = mods.options[*options].options;
+            if (option) {
+                all.push_back(std::move(*option));
+            } else { // the values go by their place, so none is right without it
+                all.clear();
+                options.reset();
+            }
             continue;
         }
         const bool patch = what.starts_with("patch ");
         if (patch) what.erase(0, 6);
         if (what.empty() || what.size() > 9 || what.find_first_not_of("0123456789") != std::string::npos) continue;
         const auto number = static_cast<std::uint32_t>(std::stoul(what));
-        if (patch) mods.code_of_file.emplace_back(number, path);
+        if (patch) mods.code.push_back({path, number, options});
         else mods.files[number] = path;
     }
     return mods;
@@ -854,37 +881,47 @@ std::unique_ptr<CodeMods> load_code_mods(Runtime &rt) {
     const ModList list = read_mod_list(rt.options().mods);
     IoState &s = state(rt); // opens the archive with the replaced files
     const bool replaced = s.archive && !s.archive->overlays().empty();
-    if (list.code.empty() && list.code_of_file.empty() && !replaced) return nullptr;
+    if (list.code.empty() && !replaced) return nullptr;
     auto mods = std::make_unique<CodeMods>(rt);
     std::size_t used = 0;
-    const auto read = [&](const fs::path &path) {
-        auto blocks = mhf::mhfu::read_code_mod(file_bytes(path));
+    std::vector<std::optional<std::size_t>> options; // where each of the list's is in `mods`
+    for (const mhf::mhfu::ModOptions &o : list.options) {
+        options.push_back(o.options.empty() ? std::nullopt : mods->add_options(o));
+        if (!options.back()) std::fprintf(stderr, "[mods] %s: its options are not used\n", o.mod.c_str());
+    }
+    const auto read = [&](const ModList::Code &code) {
+        auto blocks = mhf::mhfu::read_code_mod(file_bytes(code.path));
         if (blocks) ++used;
-        else std::fprintf(stderr, "[mods] %s is not a mod of the game's code\n", path.filename().string().c_str());
+        else std::fprintf(stderr, "[mods] %s is not a mod of the game's code\n", code.path.filename().string().c_str());
+        if (blocks && code.options && options[*code.options]) mods->tell_options(*options[*code.options], *blocks);
         return blocks;
     };
-    for (const fs::path &path : list.code) {
-        if (const auto blocks = read(path)) mods->add(*blocks);
+    for (const ModList::Code &code : list.code) {
+        if (code.file) continue;
+        if (const auto blocks = read(code)) mods->add(*blocks);
     }
     if (replaced) {
         for (const auto &o : s.archive->overlays()) {
             mods->replace_overlay(static_cast<std::int32_t>(o.header.overlay_id), o.header.load_address, o.original);
         }
     }
-    const auto entry = s.disc && !list.code_of_file.empty() ? s.disc->find(kArchivePath) : std::nullopt;
+    const bool of_files = std::any_of(list.code.begin(), list.code.end(), [](const ModList::Code &c) { return c.file.has_value(); });
+    const auto entry = s.disc && of_files ? s.disc->find(kArchivePath) : std::nullopt;
     if (entry) {
         const auto start = static_cast<std::uint64_t>(entry->lba) * IsoImage::kSectorSize;
         auto archive = mhf::mhfu::DataBin::open(
             [&](std::uint64_t offset, std::size_t size) { return s.disc->read_bytes(start + offset, size); }, entry->size,
             mhf::mhfu::find_substitution_table_candidates(file_bytes(rt.options().executable)));
-        for (const auto &[number, path] : list.code_of_file) {
+        for (const ModList::Code &code : list.code) {
+            if (!code.file) continue;
+            const std::uint32_t number = *code.file;
             std::optional<mhf::mhfu::OverlayHeader> header;
             if (archive && number < archive->files().size() && archive->files()[number].size != 0) {
                 header = mhf::mhfu::parse_overlay_header(archive->read(number, mhf::mhfu::OverlayHeader::kSize));
             }
             if (!header) {
                 std::fprintf(stderr, "[mods] file %u: it holds no code to change\n", number);
-            } else if (auto blocks = read(path)) {
+            } else if (auto blocks = read(code)) {
                 mods->add_to_overlay(static_cast<std::int32_t>(header->overlay_id), std::move(*blocks));
             }
         }

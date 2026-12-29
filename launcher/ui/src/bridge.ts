@@ -268,6 +268,23 @@ export interface ModItem {
   choice: string; // the key of that, or ''
   replaces: string; // and its name
   conflicts: string[]; // the mods above it that replace the same files
+  options: ModOption[]; // what the player can change in its code
+}
+
+export interface ModOption {
+  name: string;
+  label: string;
+  detail: string;
+  type: 'switch' | 'number' | 'choice';
+  value: string; // '1', '0.25', or the place in choices
+  changed: boolean; // from the author's
+  shownWith: string; // the switch that must be on for it to show, or ''
+  min?: string;
+  max?: string;
+  step?: string;
+  decimals?: number;
+  unit?: string;
+  choices: string[];
 }
 
 export interface ModDetails {
@@ -448,7 +465,8 @@ type Native = {
   mhf_texturePack(mode: 'review' | 'use' | 'copy' | 'cancel' | 'on' | 'off' | 'none'): Promise<{ picked?: boolean; copying?: boolean; review?: PackReview; error?: string; state: State }>;
   // Mods of the chosen copy: 'file' and 'folder' ask for one and add the mods in it, 'on', 'off', 'up', 'down' and 'remove'
   // change the mod `id`, 'choose' says what it replaces (a key of its choices) and turns it on, 'details' only reads.
-  mhf_mods(action: 'file' | 'folder' | 'on' | 'off' | 'up' | 'down' | 'remove' | 'choose' | 'details', id?: string, value?: string): Promise<{ added?: number; error?: string; details?: ModDetails; state?: State }>;
+  // 'option' sets its option `value` to `to`, and 'defaults' puts all of them back.
+  mhf_mods(action: 'file' | 'folder' | 'on' | 'off' | 'up' | 'down' | 'remove' | 'choose' | 'details' | 'option' | 'defaults', id?: string, value?: string, to?: string): Promise<{ added?: number; error?: string; details?: ModDetails; state?: State }>;
   // Text font: 'choose' asks for a font file and uses it for the chosen copy, 'default' goes back to the default font.
   mhf_textFont(mode: 'choose' | 'default'): Promise<{ picked?: boolean; error?: string; state: State }>;
   // Freedom DX: asks for the FDXDAT folder of the player's download and copies it into the copy's saves.
@@ -721,16 +739,23 @@ function simulated(): Native {
       }
       return { picked: mode === 'choose', state: copy() };
     },
-    async mhf_mods(action, id, value) {
+    async mhf_mods(action, id, value, to) {
       const choices = ['Defender', 'Iron Sword', 'Buster Sword', 'Jawblade', 'Giant Jawblade', 'Bone Blade', 'Red Wing', 'Rathalos Firesword'].map((name, i) => ({ name, key: String(1465 + i) }));
       const mods = state.mods ??= { supported: true, on: 0, items: [] };
       const items = mods.items ??= [];
       if (action === 'details') return { details: { picture: raBadge(items.findIndex((m) => m.id === id) * 90 + 20, true), choices: choices } };
       const mod = items.find((m) => m.id === id);
       const at = items.findIndex((m) => m.id === id);
-      const blank = { description: '', problem: '', note: '', on: false, picture: true, chooses: false, choice: '', replaces: '', conflicts: [] };
+      const blank = { description: '', problem: '', note: '', on: false, picture: true, chooses: false, choice: '', replaces: '', conflicts: [], options: [] as ModOption[] };
       if (action === 'file') items.unshift({ ...blank, id: `sword${items.length}`, name: 'Crystal great sword', author: 'Someone', kind: 'Great Sword', chooses: true });
-      if (action === 'folder') items.unshift({ ...blank, id: `files${items.length}`, name: 'Clear sky village', author: 'Someone', kind: 'Files', on: true });
+      if (action === 'folder') items.unshift({ ...blank, id: `files${items.length}`, name: 'Turn with the camera', author: 'Someone', kind: 'Code', on: true, options: [
+        { name: 'enabled', label: 'Turn with the camera', detail: '', type: 'switch', value: '1', changed: false, shownWith: '', choices: [] },
+        { name: 'speed', label: 'Turn speed', detail: 'How fast the hunter turns.', type: 'number', value: '0.25', changed: false, shownWith: 'enabled', min: '0.05', max: '0.8', step: '0.05', decimals: 2, unit: '', choices: [] },
+        { name: 'side', label: 'Side of the screen', detail: '', type: 'choice', value: '0', changed: false, shownWith: '', choices: ['Left', 'Right'] },
+      ] });
+      const option = mod?.options.find((o) => o.name === value);
+      if (option && action === 'option') { option.value = to ?? option.value; option.changed = true; }
+      if (action === 'defaults') mod?.options.forEach((o) => { o.value = { enabled: '1', speed: '0.25', side: '0' }[o.name] ?? o.value; o.changed = false; });
       if (mod && (action === 'on' || action === 'off')) mod.on = action === 'on';
       if (mod && action === 'choose') { mod.on = true; mod.choice = value ?? ''; mod.replaces = choices.find((c) => c.key === value)?.name ?? ''; }
       if (mod && action === 'remove') items.splice(at, 1);

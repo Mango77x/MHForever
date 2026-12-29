@@ -1785,6 +1785,31 @@ int main(int argc, char **argv) {
             CHECK(!takes_code || (both.starts_with("code=") && both.find("base/c") < both.find("first/c") && l.plan_launch("mhfu").env.empty()));
             l.remove_mod(disc, "first");
             l.remove_mod(disc, "base");
+            if (takes_code) { // The options of a mod: kept, given to the game, and changed from it.
+                const std::string marked("0.01" "\1\0\0\0" "\x10\0\0\0" "\1\0\0\0" "MHFOPT01" "\0\0\0\0" "\0\0\0\0" "\xFF\xFF\xFF\xFF", 36);
+                text(base / "mods/turn/mod.ini", "[MOD INFO]\nName=Turn\nType=Code\nFiles=c\n[Settings]\nItems=on;speed\n[Setting on]\nType=Switch\n"
+                                                 "[Setting speed]\nType=Number\nFormat=F32\nMin=0\nMax=1\nStep=0.25\nDefault=0.5\n");
+                text(base / "mods/turn/c", marked);
+                CHECK(l.import_mods(disc, base / "mods/turn").added.size() == 1);
+                l.set_mod(disc, "turn", true);
+                const auto speed = [&](Launcher &from) { return from.state()["mods"]["items"].as_array().at(0)["options"].as_array().at(1); };
+                CHECK(speed(l)["value"].as_string() == "0.50" && !speed(l)["changed"].as_bool());
+                CHECK(l.set_mod_option(disc, "turn", "speed", "0.75"));
+                CHECK(!l.set_mod_option(disc, "turn", "speed", "2") && !l.set_mod_option(disc, "turn", "other", "1") && !l.set_mod_option(disc, "x", "on", "1"));
+                CHECK(speed(l)["value"].as_string() == "0.75" && speed(l)["changed"].as_bool());
+                l.set_mod(disc, "turn", false); // which keeps them
+                l.set_mod(disc, "turn", true);
+                Launcher again(base, data);
+                CHECK(speed(again)["value"].as_string() == "0.75");
+                const std::string list = given(l.plan_launch("mhfu"));
+                CHECK(list.starts_with("options=turn\tTurn\noption=on\t") && list.find("option=speed\t1\t1\t1\t2\t75\t0\t100\t25\t") != std::string::npos);
+                CHECK(list.find("code=") > list.find("option=speed") && list.ends_with("options=\n"));
+                text(l.controls_file(), "mod-option.speed=0.25\tturn\nmod-option.on=5\tturn\nmod-option.on=1\tother\n");
+                l.import_game_controls();
+                CHECK(speed(l)["value"].as_string() == "0.25");
+                CHECK(l.set_mod_option(disc, "turn", "", "") && speed(l)["value"].as_string() == "0.50" && !speed(l)["changed"].as_bool());
+                l.remove_mod(disc, "turn");
+            }
         }
         for (const char *mode : {"auto", "linear", "nearest"}) {
             Json tf;
