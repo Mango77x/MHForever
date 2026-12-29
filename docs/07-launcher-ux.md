@@ -252,8 +252,9 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 ## 3c. The in-game menu (decided 2026-10-22)
 
 **Escape** (or the controller's guide button) opens a menu drawn *inside the game window*, across the whole screen,
-without pausing the game (since 0.6, decided 2026-10-27: a paused game drops out of an ad hoc quest, and a PSP had no
-pause either). The game runs on behind it, blurred and darkened, filling the window (cropped, never stretched). Since
+over the paused game. The PSP games run on behind it while their ad hoc network is up, because a paused game drops out of
+an online quest (from 0.6 to 0.26 they never paused; players asked for it in solo quests). The game is seen behind the
+menu, blurred and darkened, filling the window (cropped, never stretched). Since
 2026-10-29 the menu is made for the mouse first (the owner found the keyboard-first one hard to use): the sections sit in
 a sidebar on the left with "Back to the game" at its foot, the selected section's rows fill a panel on the right with a ×
 in its corner, and every option is on screen (chips for the resolution and the frame rate, switches, sliders with their
@@ -311,8 +312,9 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   field, note; the navigation, and the mouse targets of `MenuLayout`) and `MenuRenderer`. The system dialogs
   (`DialogOverlay`) draw with the same `Painter`. The look follows the launcher: rounded panels and cards, one amber accent.
 - The frontend (`platforms/psp/frontend`) owns what the menu does: while the menu is up the game gets no
-  input (no button stays pressed) but keeps running, the clock and the sound included, and changes apply at once. A dialog open in the game takes
-  Escape first (it cancels the dialog).
+  input (no button stays pressed) and waits, with its clock and its sound (`pause_behind_menu`, `Runtime::hold_time`), so
+  a setting that changes the picture shows when it goes on. Online (`Runtime::adhoc_in_use`) it keeps running and changes
+  apply at once. A dialog open in the game takes Escape first (it cancels the dialog).
 - The GL backend, while the menu is up, draws the game's pictures as they come, and the last one again whenever the
   display refreshes with nothing new: it shrinks each picture to a small target, blurs it (three Gaussian passes, wider each time), and draws it over the whole window darkened, with the
   menu image (letterboxed to 16:9) on top. The Vulkan renderer does the same (`05-runtime-hle.md` §6). Changes from the menu reach the drawing thread through `LiveSettings`: the

@@ -110,7 +110,8 @@ struct GeState {
         const auto result = renderer().run(list.pc, list.stall, [&](bool finish, std::uint32_t value) {
             raised.push_back({list.callback, finish, value, list.pc});
         });
-        std::uint64_t took = rt->now_us() - started;
+        const std::uint64_t ended = rt->now_us();
+        std::uint64_t took = ended - std::min(started, ended); // a pause may have begun in between, on the other thread
         if (backend) { // without the pictures of frame interpolation drawn meanwhile
             const auto theirs = std::chrono::duration_cast<std::chrono::microseconds>(backend->tick_time() - pictures);
             took -= std::min(took, static_cast<std::uint64_t>(theirs.count()));

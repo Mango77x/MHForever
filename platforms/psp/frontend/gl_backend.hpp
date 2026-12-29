@@ -32,8 +32,8 @@ struct OverlayImage {
     std::vector<std::uint32_t> pixels;
     int width = 0, height = 0;
     bool visible = false;
-    // The image is the in-game menu: the game runs on behind it, blurred, and the backend draws it at least as often as the
-    // display refreshes, also when the game shows nothing new.
+    // The image is the in-game menu: the game is behind it, blurred, and the backend draws it at least as often as the
+    // display refreshes, also when the game shows nothing new (it is paused, except online).
     bool continuous = false;
     // The shape it covers: 0 the PSP's 480:272, centred in the window; wider, the stretched widescreen picture (the
     // hunting horn's songs, which sit by the quest HUD).

@@ -448,6 +448,12 @@ void Runtime::set_adhoc_name_source(AdhocNameSource source) { hle::net_state(*th
 
 bool Runtime::adhoc_in_hall() { return hle::net_state(*this).adhocctl->state() == adhoc::State::Connected; }
 
+bool Runtime::adhoc_in_use() {
+    const hle::NetState &s = hle::net_state(*this);
+    if (s.adhocctl->initialized() || s.adhoc_inited || (s.sockets && !s.sockets->empty())) return true;
+    return s.server_pending && s.poller_added;
+}
+
 Runtime::AdhocHall Runtime::adhoc_hall() {
     const adhoc::Adhocctl &c = *hle::net_state(*this).adhocctl;
     AdhocHall hall;

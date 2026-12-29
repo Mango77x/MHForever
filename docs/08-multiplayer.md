@@ -80,7 +80,7 @@ uses its ad hoc libraries.
 - Hall names are the game's: `MHP2Q0` or `MHP2A0` and two digits (`MHP2Q000`–`MHP2Q023`), the same in the European and
   North American executables; the Japanese release uses `集会所` and two digits (`14-rooms-and-friends.md` §1).
 - The game must never pause while online: a paused game stops answering and the others drop it from the quest. The
-  Escape menu does not pause the game (since 0.6.0), as a PSP had no pause either.
+  Escape menu pauses the game only while the game's ad hoc network is down (`Runtime::adhoc_in_use`).
 
 ### 1.4 What Freedom does on the network [measured 2026-11-24, all three releases]
 
