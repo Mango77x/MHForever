@@ -569,10 +569,7 @@ int main(int argc, char **argv) {
                                     filter_mode, target_fps, keyboard, controller)) {
             if (region::mh_damage_ready.value_or(0)) {
                 mhf::mhp3::damage::register_hooks<g_damage>(runtime);
-                for (auto &option : g_damage.options()) {
-                    option.opengl_only = true;
-                    frontend.add_enhancement("Hunting", std::move(option));
-                }
+                for (auto &option : g_damage.options()) frontend.add_enhancement("Hunting", std::move(option));
             } else {
                 g_damage.enabled = false;
             }

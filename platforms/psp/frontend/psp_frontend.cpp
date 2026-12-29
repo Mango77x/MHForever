@@ -1433,12 +1433,9 @@ std::vector<host::ActionMenu::Camera> camera_options(const Frontend::Impl &impl)
 void add_song_rows(const Frontend::Impl &impl, std::vector<overlay::MenuItem> &rows) {
     using Kind = overlay::MenuItem::Kind;
     if (!impl.song_spot) return;
-    // Only the OpenGL renderer finds the quest HUD, which the songs are shown over (set_song_panel).
-    const bool shown = !(impl.gpu_state == 1 && impl.vulkan);
     if (impl.songs_offered) { // the songs can be shown: the player turns them on and off here
         overlay::MenuItem on = menu_item(Kind::Toggle, kSongsOn, "Show hunting horn songs", impl.songs_on ? 1 : 0);
-        on.detail = shown ? "Displays the hunting horn's songs, the song being played and active effects during quests." : kNotYetWithVulkan;
-        on.enabled = shown;
+        on.detail = "Displays the hunting horn's songs, the song being played and active effects during quests.";
         rows.push_back(on);
     }
     if (!impl.songs_on) return;
@@ -1447,12 +1444,11 @@ void add_song_rows(const Frontend::Impl &impl, std::vector<overlay::MenuItem> &r
     overlay::MenuItem place = menu_item(Kind::Choice, kSongPlace, "Hunting horn songs position", own ? -1 : static_cast<int>(impl.song_spot->place));
     for (const std::string_view label : overlay::kSongPlaceLabels) place.options.emplace_back(label);
     place.detail = own ? "Custom position." : "Position of the song list.";
-    place.enabled = shown;
     rows.push_back(place);
     overlay::MenuItem move = menu_item(Kind::Button, kSongMove, "Move the songs anywhere");
     move.text = "Move";
     move.detail = impl.songs_seen ? "Drag with the mouse, or use the arrow keys or the D-pad." : "Available after a quest with a hunting horn.";
-    move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1 && shown;
+    move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1;
     rows.push_back(move);
 }
 
@@ -1688,8 +1684,8 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     }
     if (impl.gpu_state == 1 && impl.vulkan) {
         // What only the OpenGL renderer does so far is shown as unavailable, never drawn wrong (issue #216).
-        static constexpr int kOpenGlOnly[] = {kFps, kWidescreen, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
-                                              kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize};
+        static constexpr int kOpenGlOnly[] = {kFps, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
+                                              kShadowWholeMap, kShadowQuality, kShadowStrength};
         for (auto *rows : {&video, &pack}) {
             for (overlay::MenuItem &item : *rows) {
                 if (std::find(std::begin(kOpenGlOnly), std::end(kOpenGlOnly), item.id) == std::end(kOpenGlOnly)) continue;
@@ -2022,8 +2018,8 @@ void start_frame_pacing(Frontend::Impl &impl) {
         if (!impl.live.texture_pack_folder.empty()) label += impl.live.texture_pack ? ", pack on" : ", pack off";
         label += filter;
         label += impl.live.smaa ? ", SMAA on" : ", SMAA off";
-        label += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
     }
+    label += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
     impl.live.frame_pacing.start(FramePacingCapture::Clock::now());
 }
 
@@ -2875,7 +2871,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 return;
             }
             // Widescreen: the shape the game draws its 3D at, the window's (from the PSP's 480:272 up to 32:9). Only the
-            // GPU renderer stretches the picture; a window narrower than 480:272 keeps the game as it is.
+            // GPU renderers stretch the picture; a window narrower than 480:272 keeps the game as it is.
             {
                 float aspect = 0.0f;
                 int pixel_w = 0, pixel_h = 0;
@@ -2885,9 +2881,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                                                  static_cast<std::uint32_t>(pixel_h),
                                              std::memory_order_relaxed);
 #endif
-                // The Vulkan renderer (issue #216) does not stretch it yet.
-                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && !impl->vulkan && pixel_w > 0 &&
-                    pixel_h > 0) {
+                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && pixel_w > 0 && pixel_h > 0) {
                     const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);
                     if (window > 480.0f / 272.0f * 1.01f) aspect = std::min(window, 32.0f / 9.0f);
                 }

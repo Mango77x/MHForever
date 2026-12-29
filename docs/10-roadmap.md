@@ -49,8 +49,9 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
 - [ ] Vulkan backend (experimental and opt-in, OpenGL stays the default; issue #216). Done: `--renderer vulkan` with the fallback to OpenGL,
       device and swapchain through SDL3, lavapipe tests; the GE's core drawing (targets, textures and CLUT, blending,
       depth, alpha test, fog, scissor, block transfers, render to texture, read back) with the dialogs and the menu
-      over it (2026-12-11); the frame pacing measurement, SMAA and the in-game menu's blurred background (2026-12-25).
-      Next: widescreen and HUD sizing, texture packs, frame interpolation, shadows (`05` §6).
+      over it (2026-12-11); the frame pacing measurement, SMAA and the in-game menu's blurred background (2026-12-25);
+      widescreen and the HUD size, and what is shown over the quest HUD (2026-12-29). Next: texture packs, frame
+      interpolation, shadows (`05` §6).
 - [x] Developer build of the game: `games/mhfu/tools/prepare.py` + `-DMHF_MHFU_GENERATED=...` → `mhfu` executable that
       reads the ISO directly (2026-10-16).
 - [x] `sceLibFont` over a free font (Liberation Sans + stb_truetype); menu and dialog text render (2026-10-16).
