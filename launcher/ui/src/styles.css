@@ -32,7 +32,7 @@ body {
 button, input { font: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
 :focus { outline: none; }
-:focus-visible {
+:focus-visible, [data-pad] :focus {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
   box-shadow: 0 0 0 6px rgba(242, 165, 65, 0.18);
@@ -86,7 +86,7 @@ button { -webkit-tap-highlight-color: transparent; }
   padding: 7px 11px; border-radius: 9px; border: 1px solid var(--line);
   transition: opacity 0.2s var(--ease), transform 0.25s var(--ease); z-index: 10;
 }
-.rail-btn:hover .tip, .rail-btn:focus-visible .tip { opacity: 1; transform: translate(0, -50%); }
+.rail-btn:hover .tip, .rail-btn:focus-visible .tip, [data-pad] .rail-btn:focus .tip { opacity: 1; transform: translate(0, -50%); }
 
 .main {
   position: relative; z-index: 2; flex: 1 1 auto; min-width: 0; height: 100%; overflow-y: auto; overflow-x: hidden;
@@ -279,7 +279,7 @@ button { -webkit-tap-highlight-color: transparent; }
   border: 1px solid rgba(255, 236, 210, 0.18); background: rgba(8, 12, 9, 0.62); backdrop-filter: blur(8px); color: var(--ink); font-size: 20px; line-height: 1;
   opacity: 0; transition: opacity 0.2s, background 0.2s;
 }
-.cardbox:hover .card-more, .card-more:focus-visible { opacity: 1; }
+.cardbox:hover .card-more, .card-more:focus-visible, [data-pad] .card-more:focus { opacity: 1; }
 .card-more:hover { background: rgba(8, 12, 9, 0.9); }
 @media (hover: none) { .card-more { opacity: 1; } }
 .card-menu-scrim { position: fixed; inset: 0; z-index: 60; }
@@ -329,7 +329,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .slider output { width: 42px; text-align: right; font-weight: 700; }
 .rng { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px; outline: none; cursor: pointer; background: linear-gradient(90deg, var(--accent) var(--v), rgba(255, 236, 210, 0.12) var(--v)); }
 .rng::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); border: 4px solid var(--accent); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); transition: transform 0.3s var(--spring); }
-.rng::-webkit-slider-thumb:hover, .rng:focus-visible::-webkit-slider-thumb { transform: scale(1.2); }
+.rng::-webkit-slider-thumb:hover, .rng:focus-visible::-webkit-slider-thumb, [data-pad] .rng:focus::-webkit-slider-thumb { transform: scale(1.2); }
 .rng::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 4px solid var(--accent); }
 .text-input {
   height: 46px; border-radius: 14px; border: 1px solid rgba(255, 236, 210, 0.12); background: rgba(0, 0, 0, 0.35);
@@ -565,7 +565,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .ra-badge-button .ra-badge { display: block; }
 .ra-badge-button:hover, .ra-badge-button:focus-visible { transform: scale(1.14); opacity: 1; position: relative; z-index: 1;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); }
-.ra-badge-button:focus-visible { outline: 2px solid var(--accent, #f5a742); outline-offset: 2px; }
+.ra-badge-button:focus-visible, [data-pad] .ra-badge-button:focus { outline: 2px solid var(--accent, #f5a742); outline-offset: 2px; }
 .ra-badge-button:active { transform: scale(1.06); }
 @media (prefers-reduced-motion: reduce) { .ra-badge-button { transition: none; } }
 .ra-subset { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -610,7 +610,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .ctop .ghost.on { opacity: 1; border-color: var(--accent); color: var(--accent); background: rgba(242, 165, 65, 0.12); cursor: default; }
 .ctop .custom { color: var(--mute); font-size: 13px; margin-right: 4px; }
 .ctop .field { height: 36px; width: 220px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--ink); border-radius: 10px; padding: 0 12px; font: 600 13px var(--body); }
-.ctop .field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ctop .field:focus-visible, [data-pad] .ctop .field:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ctabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .ctabs button { border: 0; background: none; padding: 10px 14px; margin-bottom: -1px; color: var(--mute); font: 700 14px var(--body); border-bottom: 2px solid transparent; cursor: pointer; }
 .ctabs button:hover { color: var(--ink-2); }
@@ -651,7 +651,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .bind-add { min-width: 30px; height: 30px; border: 1px dashed var(--line-2); border-radius: 8px; background: none; color: var(--mute); font: 600 13px var(--body); cursor: pointer; }
 .bind-add:hover { color: var(--accent); border-color: var(--accent); }
 .bind-add.listening { padding: 0 10px; border-style: solid; border-color: var(--accent); background: rgba(242, 165, 65, 0.12); color: var(--accent); }
-.bind button:focus-visible { outline-offset: -2px; }
+.bind button:focus-visible, [data-pad] .bind button:focus { outline-offset: -2px; }
 .cnote { margin: 0; padding: 0 4px; min-height: 40px; color: var(--mute); font-size: 13px; line-height: 1.5; }
 .cnote.warn { color: var(--warn); }
 .link { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }

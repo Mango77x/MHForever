@@ -114,6 +114,13 @@ export function setGameOpen(value: boolean) {
 export function startNavigation(onPadUsed: (used: boolean) => void) {
   if (started) return;
   started = true;
+  // The browser does not count a pad as a keyboard: once the player has touched or clicked, :focus-visible stays off and
+  // what the pad chose would not show. styles.css shows it by this.
+  const report = onPadUsed;
+  onPadUsed = (used) => {
+    document.documentElement.toggleAttribute('data-pad', used);
+    report(used);
+  };
   padUsedCallback = onPadUsed;
 
   window.addEventListener('keydown', (e) => {
