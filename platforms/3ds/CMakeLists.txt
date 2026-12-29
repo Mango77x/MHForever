@@ -90,7 +90,7 @@ if(MHF_BUILD_TESTS)
     add_test(NAME ctr_code_patch COMMAND test_code_patch)
 
     add_executable(test_ctr_runtime tests/test_ctr_runtime.cpp)
-    target_include_directories(test_ctr_runtime PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_include_directories(test_ctr_runtime PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/games)
     target_link_libraries(test_ctr_runtime PRIVATE mhf_3ds_runtime)
     mhf_target_warnings(test_ctr_runtime)
     add_test(NAME ctr_runtime COMMAND test_ctr_runtime)

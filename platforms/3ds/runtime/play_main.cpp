@@ -57,6 +57,7 @@
 #include "mh3u/addresses.hpp"
 #include "mh3u/circle_pad_pro.hpp"
 #include "mh3u/quest_hud.hpp"
+#include "mh3u/time_steps.hpp"
 #include "hud_size.hpp"
 #include "widescreen.hpp"
 #include "filters.hpp"
@@ -395,6 +396,9 @@ int main(int argc, char** argv) {
                 std::printf("mods: %zu files replaced, %zu added\n", layer->replaced(), layer->added());
             }
             if (!mods.code.empty() || !mods.patches.empty()) std::printf("mods: the executable is changed\n");
+        }
+        if (mhf::mh3u::addresses_for(image.program_id(), image.exheader().text.size) != nullptr) {
+            if (auto executable = image.code(); mhf::mh3u::TimeSteps::apply(executable)) image.use_executable(std::move(executable), {});
         }
         mhf::ctr::Process process{image, code, data_path, update ? &*update : nullptr};
         process.set_romfs_layers(layer ? &*layer : nullptr, update_layer ? &*update_layer : nullptr);

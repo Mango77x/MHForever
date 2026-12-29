@@ -5,6 +5,7 @@
 #include "ctr_image.hpp"
 #include "guest_memory.hpp"
 #include "interpreter.hpp"
+#include "mh3u/time_steps.hpp"
 #include "process.hpp"
 #include "screen_layout.hpp"
 #include "work_thread.hpp"
@@ -417,10 +418,79 @@ void check_interpreter() {
     MHF_CHECK(many.c.r[1] == 2 * 2 + 4 * 3 && many.c.r[15] == kCode + 0x100);
 }
 
+// 3 Ultimate's steps by time (games/mh3u/time_steps.hpp): what is written into its executable, run.
+void check_time_steps() {
+    using Steps = mhf::mh3u::TimeSteps;
+    constexpr std::uint32_t kStart = 0x00100000, kSize = 0x00a00000, kHeap = 0x08000000, kMain = kHeap + 0x100, kStep = kHeap + 0x400,
+                            kStack = kHeap + 0xf00, kReturn = 0xe12fff1e;
+    const auto link = [](std::uint32_t from, std::uint32_t to) { return 0xeb000000u | (((to - from - 8) >> 2) & 0xffffffu); };
+    Bytes code(kSize, 0);
+    const auto word = [&](std::uint32_t address, std::uint32_t value) { put32(code, address - kStart, value); };
+    MHF_CHECK(!Steps::apply(code)); // another executable
+    for (const auto& move : Steps::kMoves) word(move.at, link(move.at, move.to)), word(move.to, kReturn);
+    for (const std::uint32_t at : Steps::kStamina) word(at, Steps::kMoveR1One);
+    word(Steps::kCamera, Steps::kCameraTurn ^ 1u);
+    const Bytes before = code;
+    MHF_CHECK(!Steps::apply(code) && code == before); // one place changed by a mod: all stay
+    word(Steps::kCamera, Steps::kCameraTurn);
+    MHF_CHECK(Steps::apply(code));
+
+    mhf::ctr::GuestMemory memory;
+    memory.map(kStart, kSize, true, "code");
+    memory.map(mhf::mh3u::kCartridge.main & ~0xfffu, 0x1000, true, "data");
+    memory.map(kHeap, 0x1000, true, "heap");
+    for (std::uint32_t at = 0; at < kSize; at += 4) {
+        std::uint32_t value = 0;
+        std::memcpy(&value, &code[at], 4);
+        if (value != 0) memory.write32(kStart + at, value);
+    }
+    const auto number = [&](std::uint32_t address, float value) {
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &value, 4);
+        memory.write32(address, bits);
+    };
+    const auto number_at = [&](std::uint32_t address) {
+        const std::uint32_t bits = memory.read32(address);
+        float value = 0;
+        std::memcpy(&value, &bits, 4);
+        return value;
+    };
+    memory.write32(mhf::mh3u::kCartridge.main, kMain);
+    mhf::ctr::Interpreter interpreter{memory};
+    std::uint32_t vfp[32] = {}, fpscr = 0;
+    Context c{};
+    const auto call = [&](std::uint32_t at) { // from a call to what follows it
+        c.vfp = vfp, c.fpscr = &fpscr;
+        c.r[4] = 44, c.r[13] = kStack, c.r[15] = at, c.z = 1;
+        for (int i = 0; i < 100 && c.r[15] != at + 4; ++i) {
+            if (interpreter.step(c) != mhf::ctr::Interpreter::Result::Ok) return false; // not of the console's processor
+        }
+        return c.r[15] == at + 4 && c.r[4] == 44 && c.r[13] == kStack && c.z == 1;
+    };
+    const auto put_float = [&](int reg, float value) { std::memcpy(&vfp[reg], &value, 4); };
+    for (const float time : {2.0f, 1.0f, 0.5f}) { // 30, 60 and 120 pictures a second
+        number(kMain + 0x5c, time);
+        for (const auto& move : Steps::kMoves) {
+            for (std::uint32_t axis = 0; axis < 3; ++axis) number(kStep + 4 * axis, 8.0f * static_cast<float>(axis + 1));
+            c.r[0] = kStep;
+            MHF_CHECK(call(move.at));
+            MHF_CHECK(number_at(kStep) == 4 * time && number_at(kStep + 4) == 8 * time && number_at(kStep + 8) == 12 * time);
+        }
+        put_float(1, 0.5f), put_float(3, 512.0f);
+        c.r[0] = 7;
+        MHF_CHECK(call(Steps::kCamera));
+        float turn = 0;
+        std::memcpy(&turn, &vfp[0], 4);
+        MHF_CHECK(turn == 128 * time && c.r[0] == 7);
+    }
+    for (const std::uint32_t at : Steps::kStamina) MHF_CHECK(memory.read32(at) == Steps::kMoveR1Zero);
+}
+
 } // namespace
 
 int main() {
     check_interpreter();
+    check_time_steps();
     test_memory();
     test_layouts();
     test_whole_layouts();
