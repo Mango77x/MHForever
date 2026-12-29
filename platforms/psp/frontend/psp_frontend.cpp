@@ -54,7 +54,7 @@ struct MenuPad {
 
 // Where the hunting horn's songs go (overlay/song_panel.hpp): the point (x, y) of the 480x272 canvas that the card's
 // point (ax, ay) sits on (0 left or top, 1 right or bottom). The places stay out of the HUD's way at its size
-// (gl_backend.cpp, size_hud, where its parts were measured at full size: the health and stamina bars down to y 26, the
+// (hud_layout.cpp, where its parts were measured at full size: the health and stamina bars down to y 26, the
 // clock and the sharpness down to y 41, up to four name plates from y 54, the minimap's square from x 316, the item bar
 // from y 196). Next to the sheet is under the bars, its top left corner right of the horn's note sheet (which ends at x
 // 247): a longer language makes the card grow to the right, never over the sheet.

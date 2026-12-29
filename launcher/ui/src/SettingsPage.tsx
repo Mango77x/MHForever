@@ -820,12 +820,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const game = selectedGame(state) ?? state.games[0];
   const fucomplete = game?.discId === 'ULJM05500-FUC'; // FUComplete's own options apply
   const damageStyleIndex = Math.max(0, damageStyles.findIndex((style) => style.value === s.damageStyle));
-  // Freedom Unite's own enhancements (widescreen, the Enhancements section); Freedom 2 has its widescreen. Frame
+  // Freedom Unite's own enhancements (the Enhancements section). Frame
   // interpolation and the HUD scale are the frontend's and work for every PSP game.
   const enhanced = !game || game.id === 'mhfu';
   const damage = game?.id === 'mhfu' || game?.id === 'mhp3';
   const shared = enhanced || game.id === 'mhf1' || game.id === 'mhf2' || game.id === 'mhp3'; // the enhancements these have in common with it
-  const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
   const isPs2 = game?.platform === 'ps2'; // on the PS2 runtime, which has its own list too
@@ -836,8 +835,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const count = (...on: (boolean | undefined)[]) => { const n = on.filter(Boolean).length; return n ? `${n} of ${on.length} on` : 'All off'; };
   const videoSummary = [
     is3ds ? (s.renderScale ? `${s.renderScale}× resolution` : 'Resolution of the window') : (isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1],
-    !is3ds && `${s.fps} fps`,
-    (widescreen || is3ds || isPs2) && s.widescreen && 'Widescreen',
+    `${is3ds ? s.frameCap ?? 60 : s.fps} fps`,
+    s.widescreen && 'Widescreen',
   ].filter(Boolean).join(' · ');
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
@@ -928,6 +927,15 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
+        {is3ds && <div className="srow">
+          <div className="slabel"><b>Frame rate</b><span>{(s.frameCap ?? 60) === 30 ? 'At most 30 fps, close to the 3DS.' : 'Up to 60 fps.'}</span></div>
+          <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': 2 } as CSSProperties}>
+            <span className="pill" style={{ transform: `translateX(${(s.frameCap ?? 60) === 30 ? 0 : 100}%)` }} />
+            {[30, 60].map((n) => (
+              <button key={n} className={(s.frameCap ?? 60) === n ? 'on' : ''} role="radio" aria-checked={(s.frameCap ?? 60) === n} onClick={() => onChange({ frameCap: n })}>{n}</button>
+            ))}
+          </div>
+        </div>}
         {enhanced && <div className="srow">
           <div className="slabel"><b>FPS counter</b><span>Shows the frames per second in the top right corner of the game.</span></div>
           <Toggle on={s.fpsCounter ?? false} onToggle={() => onChange({ fpsCounter: !(s.fpsCounter ?? false) })} label="FPS counter" />
@@ -946,10 +954,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
         </div>}
-        {(widescreen || is3ds || isPs2) && <div className="srow">
+        <div className="srow">
           <div className="slabel"><b>Widescreen</b><span>{is3ds ? 'Widens the top screen to 16:9.' : isPs2 ? 'The original game is 4:3. Turn it on for 16:9 or wider screens.' : 'Fills wide windows and screens with a wider view.'}</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />
-        </div>}
+        </div>
         {!is3ds && (() => {
           const filter = s.textureFilter ?? (s.smoothTextures ? 'linear' : 'auto');
           const help = filter === 'linear'

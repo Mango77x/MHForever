@@ -56,8 +56,9 @@ public:
         std::uint64_t size{};
     };
 
-    // Opens the image and indexes its ExeFS and RomFS. Throws std::runtime_error on malformed or encrypted images.
-    explicit CtrImage(const std::filesystem::path& path);
+    // Opens the image and indexes its ExeFS and (when index_romfs is true) RomFS. Throws std::runtime_error on
+    // malformed or encrypted images.
+    explicit CtrImage(const std::filesystem::path& path, bool index_romfs = true);
 
     [[nodiscard]] std::uint64_t image_size() const noexcept { return image_size_; }
     [[nodiscard]] bool is_cartridge() const noexcept { return cartridge_; }

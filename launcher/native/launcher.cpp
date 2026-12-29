@@ -24,6 +24,11 @@
 #include "texture_names.hpp"
 #include "texture_pack.hpp"
 
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBI_WRITE_NO_STDIO
+#include "stb_image_write.h"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -160,8 +165,52 @@ std::string disc_png(psp::IsoImage &image, std::string_view path, std::size_t ma
     return png_data_url(image.read_file(*entry, 0, entry->size), max_side);
 }
 
+// Decode a 3DS title's 48x48 SMDH large icon (ExeFS "icon", PICA200 8x8 Morton-tiled RGB565) into a PNG data URL.
+std::string ctr_icon_png(ctr::CtrImage &image) {
+    constexpr std::size_t kIconOffset = 0x24C0; // SMDH 48x48 large icon
+    constexpr std::uint32_t kSide = 48;
+    constexpr std::size_t kIconBytes = std::size_t(kSide) * kSide * 2;
+    constexpr std::size_t kSmdhMinSize = kIconOffset + kIconBytes;
+    const auto entry = image.find_exefs("icon");
+    if (!entry || entry->size < kSmdhMinSize || entry->size > 64 * 1024) return {};
+    const auto magic = image.read_bytes(entry->offset, 4);
+    if (std::memcmp(magic.data(), "SMDH", 4) != 0) return {};
+    const auto tiled = image.read_bytes(entry->offset + kIconOffset, kIconBytes);
+
+    static constexpr std::uint32_t kMortonX[8] = {0x00, 0x01, 0x04, 0x05, 0x10, 0x11, 0x14, 0x15};
+    static constexpr std::uint32_t kMortonY[8] = {0x00, 0x02, 0x08, 0x0A, 0x20, 0x22, 0x28, 0x2A};
+    std::vector<std::uint8_t> rgb(std::size_t(kSide) * kSide * 3);
+    for (std::uint32_t y = 0; y < kSide; ++y) {
+        for (std::uint32_t x = 0; x < kSide; ++x) {
+            const std::uint32_t tile = (y / 8) * (kSide / 8) + (x / 8);
+            const std::size_t src = (std::size_t(tile) * 64 + kMortonX[x & 7] + kMortonY[y & 7]) * 2;
+            const std::uint16_t px = static_cast<std::uint16_t>(tiled[src] | (std::uint16_t(tiled[src + 1]) << 8));
+            const std::uint32_t r5 = (px >> 11) & 0x1Fu;
+            const std::uint32_t g6 = (px >> 5) & 0x3Fu;
+            const std::uint32_t b5 = px & 0x1Fu;
+            const std::size_t dst = (std::size_t(y) * kSide + x) * 3;
+            rgb[dst + 0] = static_cast<std::uint8_t>((r5 << 3) | (r5 >> 2));
+            rgb[dst + 1] = static_cast<std::uint8_t>((g6 << 2) | (g6 >> 4));
+            rgb[dst + 2] = static_cast<std::uint8_t>((b5 << 3) | (b5 >> 2));
+        }
+    }
+
+    std::vector<std::uint8_t> png;
+    const auto write_cb = [](void *ctx, void *data, int size) {
+        if (size <= 0) return;
+        auto *out = static_cast<std::vector<std::uint8_t> *>(ctx);
+        const auto *bytes = static_cast<const std::uint8_t *>(data);
+        out->insert(out->end(), bytes, bytes + size);
+    };
+    if (!stbi_write_png_to_func(write_cb, &png, static_cast<int>(kSide), static_cast<int>(kSide), 3, rgb.data(),
+                                static_cast<int>(kSide * 3))) {
+        return {};
+    }
+    return png_data_url(png, 512);
+}
+
 struct DiscArt {
-    std::string icon; // ICON0.PNG, the small Library-card icon
+    std::string icon; // small Library-card icon (PSP ICON0.PNG or 3DS ExeFS SMDH icon)
 };
 
 // Read the small icon in one pass over the image. A missing or broken icon must never stop a copy from working.
@@ -171,6 +220,12 @@ DiscArt disc_art(const fs::path &iso) {
     try {
         psp::IsoImage image(iso);
         art.icon = disc_png(image, "/PSP_GAME/ICON0.PNG", 256 * 1024, 512);
+        if (!art.icon.empty()) return art;
+    } catch (const std::exception &) {
+    }
+    try {
+        ctr::CtrImage image(iso, false);
+        art.icon = ctr_icon_png(image);
     } catch (const std::exception &) {
     }
     return art;
@@ -531,6 +586,7 @@ Json default_settings() {
     s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
     s["fpsCounter"] = false; // Freedom Unite: frames shown per second, in the top right corner
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
+    s["frameCap"] = 60; // 3DS: pictures a second at most, 30 or 60 (they have no in-between pictures, as "fps" has)
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
     s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
     s["cornerSize"] = 100; // 3DS: the small screen and the quest HUD's panels, in percent, 50..150 in steps of 10
@@ -2409,7 +2465,7 @@ void Launcher::import_game_controls() {
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
-                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize",
+                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize", "frameCap",
                                                                     "renderScale", "integerScale", "screenFilter", "controlsHintSeen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
@@ -2754,6 +2810,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     num("renderScale", 0, 8);
     num("shadowQuality", 0, 2);
     num("shadowDarkness", 0, 100);
+    if (partial["frameCap"].is_number()) s["frameCap"] = partial["frameCap"].as_number() < 45 ? 30 : 60;
     if (partial["hudSize"].is_number()) { // the in-game menu's steps: 50, 60, ... 100
         s["hudSize"] = std::clamp(std::round(partial["hudSize"].as_number() / 10.0), 5.0, 10.0) * 10.0;
     }
@@ -3126,6 +3183,14 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
     // The runtime reads the files it needs from the cartridge in place (no installation step).
     if (progress.report) progress.report("checking", 0);
     const auto [verification, included] = check_cartridge(image, *entry);
+    std::string icon;
+    if (image) {
+        try {
+            icon = ctr_icon_png(*image);
+        } catch (const std::exception &) {
+        }
+    }
+    image.reset();
     std::string update = included ? "included" : ""; // update_state()
     if (progress.report) progress.report("checking", 1);
     // Now, with the progress in sight; if it cannot be, Play tries again and says why.
@@ -3158,6 +3223,7 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
         g["isoPath"] = platform::to_utf8(fs::weakly_canonical(stored, ec));
         g["verification"] = verification;
         g["checked"] = check_stamp(stored);
+        if (!icon.empty()) g["iconUrl"] = icon;
         if (!update.empty()) g["update"] = update;
         result.game = describe(g);
         games.insert(games.begin(), g);
@@ -3930,7 +3996,11 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("--actions");
         plan.args.push_back(actions);
     }
-    // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    // Never above the game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    if (s["frameCap"].is_number() && s["frameCap"].as_number() == 30) {
+        plan.args.push_back("--fps");
+        plan.args.push_back("30");
+    }
     plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
     plan.args.push_back(platform::to_utf8(controls_file()));
     std::error_code ec;
