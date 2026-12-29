@@ -3585,7 +3585,7 @@ bool Launcher::set_executable(const fs::path &path) {
 
 // The games whose programs extract a wiki (and say so when their release is not mapped: exit code 3).
 int Launcher::wiki_schema(const std::string &game_id) {
-    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 10}, {"mh4u", 1}};
+    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 10}, {"mh4u", 1}, {"mh3u", 1}};
     for (const auto &[game, schema] : kWikiSchemas) {
         if (game == game_id) return schema;
     }
@@ -3600,15 +3600,13 @@ fs::path Launcher::wiki_file(const std::string &game_id) {
 }
 
 bool Launcher::wiki_current(const fs::path &file, const std::string &game_id) {
+    // Several games share a schema number. Check both fields in the reader's compact JSON header.
+    const int schema = wiki_schema(game_id);
+    if (!schema) return false;
+    const std::string prefix = "{\"schema\":" + std::to_string(schema) + ",\"game\":\"" + game_id + "\"";
     std::ifstream in(file, std::ios::binary);
-    char head[32] = {};
-    in.read(head, sizeof head - 1);
-    const std::string_view text(head, static_cast<std::size_t>(in.gcount()));
-    const std::string_view key = "{\"schema\":";
-    if (!text.starts_with(key)) return false;
-    int schema = 0;
-    for (std::size_t i = key.size(); i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i) schema = schema * 10 + (text[i] - '0');
-    return schema != 0 && schema == wiki_schema(game_id);
+    std::string head(prefix.size(), '\0');
+    return in.read(head.data(), static_cast<std::streamsize>(head.size())) && head == prefix;
 }
 
 Launcher::WikiPlan Launcher::plan_wiki(const std::string &game_id) {

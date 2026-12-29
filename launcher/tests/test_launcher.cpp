@@ -20,6 +20,7 @@
 #define STBI_NO_STDIO
 #include "stb_image.h"
 
+#include "../../games/mh3u/wiki/wiki.hpp"
 #include "../../games/mh4u/wiki/wiki.hpp"
 #include "../../games/mhfu/wiki/wiki_extract.hpp"
 
@@ -2371,6 +2372,7 @@ int main(int argc, char **argv) {
             CHECK(l.wiki_file("mhfu").empty() && !l.plan_wiki("mhfu").launch.error.empty()); // no copy of it
             // Each game's file has its own layout number: what the launcher reads is what the reader writes.
             CHECK(Launcher::wiki_schema("mhfu") == mhf::mhfu::wiki::kSchemaVersion && Launcher::wiki_schema("mh4u") == mhf::mh4u::wiki::kSchemaVersion);
+            CHECK(Launcher::wiki_schema("mh3u") == mhf::mh3u::wiki::kSchemaVersion);
             CHECK(Launcher::wiki_schema("mhf1") == 0);
             CHECK(Launcher::wiki_schema("") == 0);
             const auto holds = [&](const std::string &text) { std::ofstream(file, std::ios::binary) << text; };
@@ -2381,6 +2383,23 @@ int main(int argc, char **argv) {
             CHECK(Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mh4u"));
             holds("{\"game\":\"mh4u\",\"schema\":1}");
             CHECK(!Launcher::wiki_current(file, "mh4u"));
+        }
+        {
+            // Same runtime and layout number, but a different cartridge, cache and log.
+            Launcher three(base, base / "data3");
+            const auto image3 = cartridge("mh3u.cci", 0x00040000000B1D00ull);
+            CHECK(three.add_game(image3, {}).game.has_value());
+            const auto wiki = three.plan_wiki("mh3u");
+            const fs::path file = base / "data3" / "wiki" / "CTR-P-AMHP.json";
+            const std::vector<std::string> args = {fs::weakly_canonical(image3).string(), "--extract-wiki", file.string()};
+            CHECK(wiki.launch.error.empty() && wiki.launch.program == base / program && wiki.launch.args == args);
+            CHECK(wiki.file == file && wiki.launch.log == file.parent_path() / "CTR-P-AMHP.log");
+            std::ofstream(file) << "{\"schema\":1,\"game\":\"mh3u\"}";
+            CHECK(Launcher::wiki_current(file, "mh3u") && !Launcher::wiki_current(file, "mh4u"));
+            std::ofstream(file) << "{\"schema\":1,\"game\":\"mh4u\"}";
+            CHECK(!Launcher::wiki_current(file, "mh3u"));
+            std::ofstream(file) << "{\"schema\":0,\"game\":\"mh3u\"}";
+            CHECK(!Launcher::wiki_current(file, "mh3u"));
         }
         fs::create_directories(base / "elsewhere");
         std::ofstream(base / "elsewhere" / library) << "code";

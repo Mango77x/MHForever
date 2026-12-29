@@ -19,8 +19,10 @@ export interface WikiGame {
   // The quest groups and a quest's; without them, those the file gives (a quest's `group`).
   // level: a level's name in a group, when it is not its number.
   quests?: { groups: Group[]; of: (q: Quest) => string; level?: (group: string, level: number) => string | undefined };
+  // Display names when the groups come directly from the file.
+  questLabels?: Record<string, string>;
   // The weapon classes' names by number, where the file has none.
-  weaponClasses?: string[];
+  weaponClasses?: Record<number, string>;
   // An item without `maxCarry` has no limit (else its limit is not known).
   noCarryLimit?: boolean;
   // The quest columns by number, for a file without `dropColumns`: their names, those a drop table shows, and the order
@@ -130,6 +132,43 @@ const mhfu: WikiGame = {
   torso: { tree: 1, name: 'Torso Inc' },
 };
 
+// ------------------------------------------------------------------ 3 Ultimate
+
+// The same families use different icon numbers on this cartridge. A few icons cover more than one family.
+const mh3uIconGroups: Record<number, string> = {
+  2: 'monster', 4: 'monster', 10: 'monster', 11: 'monster', 15: 'monster', 24: 'monster', 32: 'monster', 33: 'monster',
+  36: 'monster', 44: 'monster', 52: 'monster', 55: 'monster', 63: 'monster', 6: 'fish', 13: 'plants', 16: 'plants',
+  19: 'plants', 21: 'bugs', 28: 'ores', 35: 'coins', 37: 'books', 38: 'coins', 40: 'decorations', 43: 'ammo',
+  50: 'coins', 53: 'charms', 54: 'spheres',
+};
+
+const mh3u: WikiGame = {
+  id: 'mh3u',
+  title: 'Monster Hunter 3 Ultimate',
+  items: {
+    groups: [
+      { id: 'all', label: 'All' }, { id: 'consumables', label: 'Consumables' }, { id: 'ammo', label: 'Ammo & coatings' },
+      { id: 'monster', label: 'Monster materials' }, { id: 'ores', label: 'Ores & fossils' }, { id: 'plants', label: 'Plants & mushrooms' },
+      { id: 'bugs', label: 'Bugs' }, { id: 'fish', label: 'Fish' }, { id: 'decorations', label: 'Jewels' },
+      { id: 'charms', label: 'Charms' }, { id: 'spheres', label: 'Armor spheres' }, { id: 'coins', label: 'Coins & tickets' },
+      { id: 'books', label: 'Books & guides' }, { id: 'other', label: 'Other' },
+    ],
+    of: (i) => (i.type === 1 ? 'consumables' : i.type === 2 || i.type === 4 ? 'ammo' : (i.icon !== undefined && mh3uIconGroups[i.icon]) || 'other'),
+  },
+  questLabels: { village: 'Moga Village', port: 'Port Tanzia' },
+  shops: {
+    village: { name: 'Moga Village store', when: grows },
+    guild: { name: 'Port Tanzia store', when: grows },
+  },
+  // The reader keeps the same class numbers as 4 Ultimate, skipping Charge Blade and Insect Glaive.
+  weaponClasses: {
+    0: 'Great Sword', 1: 'Long Sword', 2: 'Sword & Shield', 3: 'Dual Blades', 4: 'Hammer', 5: 'Hunting Horn',
+    6: 'Lance', 7: 'Gunlance', 8: 'Switch Axe', 11: 'Light Bowgun', 12: 'Heavy Bowgun', 13: 'Bow',
+  },
+  numberedMonsters: true,
+  torso: { tree: 1, name: 'Torso Up' },
+};
+
 // ------------------------------------------------------------------ 4 Ultimate
 
 const numbered = (at: number[], count: number) => `${at.length === 1 ? 'Stage' : 'Stages'} ${stages(at)} of ${count}`;
@@ -177,7 +216,7 @@ const mh4u: WikiGame = {
 };
 
 // The games that have a wiki, by the launcher's game id (Launcher::wiki_schema has the same).
-export const wikiGames: WikiGame[] = [mhfu, mh4u];
+export const wikiGames: WikiGame[] = [mhfu, mh4u, mh3u];
 // The game a file was read from.
 export const gameOf = (wiki: WikiData): WikiGame => wikiGames.find((g) => g.id === wiki.game) ?? { id: wiki.game, title: wiki.game };
 
@@ -201,9 +240,9 @@ export function questGroup(wiki: WikiData, q: Quest): string {
 // A quest level's name: the game's own ("G1"), else its number after `word` ("Lv 3").
 export const levelName = (wiki: WikiData, group: string, level: number, word: string) => gameOf(wiki).quests?.level?.(group, level) ?? `${word} ${level}`;
 export function questGroups(wiki: WikiData): Group[] {
-  const known = gameOf(wiki).quests;
-  if (known) return known.groups;
-  return [...new Set((wiki.quests ?? []).map((q) => questGroup(wiki, q)))].map((id) => ({ id, label: words(id) }));
+  const { quests, questLabels } = gameOf(wiki);
+  if (quests) return quests.groups;
+  return [...new Set((wiki.quests ?? []).map((q) => questGroup(wiki, q)))].map((id) => ({ id, label: questLabels?.[id] ?? words(id) }));
 }
 
 // A quest column's name, empty when it has none.

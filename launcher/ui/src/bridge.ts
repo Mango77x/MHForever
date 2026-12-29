@@ -344,7 +344,7 @@ export type LauncherEvent =
   | { type: 'artFetchDone'; covers: number; banners: number; skipped: number; autoFetch: boolean; error?: string; errorCode?: string };
 
 // The game wiki (docs/17-wiki.md): read from the player's copy by the game program, laid out as
-// each game's reader writes it (games/mhfu/wiki, games/mh4u/wiki). Texts are per language ({en: ..., fr: ...}). A section
+// each game's reader writes it (games/<id>/wiki). Texts are per language ({en: ..., fr: ...}). A section
 // or a number a game's reader does not know is left out: the page then does not show it.
 export type WikiText = Record<string, string>;
 export type WikiElement = { type: string; value: number; name: WikiText; awaken?: boolean }; // awaken: only with that skill
