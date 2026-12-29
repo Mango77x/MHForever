@@ -630,6 +630,10 @@ void on_mods(const char *id, const Json &args) {
         g_app.launcher->set_mod(disc, mod, action == "on");
     } else if (action == "choose") {
         g_app.launcher->set_mod(disc, mod, true, text(2));
+    } else if (action == "option" && !text(2).empty()) {
+        g_app.launcher->set_mod_option(disc, mod, text(2), text(3));
+    } else if (action == "defaults") {
+        g_app.launcher->set_mod_option(disc, mod, "", "");
     } else if (action == "up" || action == "down") {
         g_app.launcher->move_mod(disc, mod, action == "up" ? -1 : 1);
     } else if (action == "remove") {

@@ -30,6 +30,7 @@
 #include "stb_image_write.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -1117,6 +1118,10 @@ std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry)
         use.mod = &shelf.mods[i];
         use.warning = &shelf.warnings[i];
         use.choice = saved["choice"].as_string();
+        use.options = use.mod->options;
+        for (mhfu::ModOption &o : use.options) {
+            if (const auto value = mhfu::read_value(o, saved["options"][o.name].as_string())) o.value = *value;
+        }
         use.on = saved["on"].as_bool() && use.mod->problem.empty();
         if (use.on) use.files = mods::replaced_files(*use.mod, shelf.numbering, use.choice);
         use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty() || !use.mod->disc_files.empty() || !use.mod->patches.empty());
@@ -1175,6 +1180,30 @@ Json Launcher::mods_state(const CatalogEntry &entry) {
             Json conflicts(Json::Array{});
             for (const std::string &name : under) conflicts.array().push_back(Json(name));
             item["conflicts"] = conflicts;
+            Json options(Json::Array{});
+            for (std::size_t i = 0; i < use.options.size(); ++i) {
+                const mhfu::ModOption &o = use.options[i];
+                Json option;
+                option["name"] = o.name;
+                option["label"] = o.label;
+                option["detail"] = o.detail;
+                option["type"] = o.type == mhfu::ModOption::Type::Switch ? "switch" : o.type == mhfu::ModOption::Type::Number ? "number" : "choice";
+                option["value"] = mhfu::value_text(o, o.value);
+                option["changed"] = o.value != mod.options[i].value;
+                option["shownWith"] = o.shown_with;
+                if (o.type == mhfu::ModOption::Type::Number) {
+                    option["min"] = mhfu::value_text(o, o.min);
+                    option["max"] = mhfu::value_text(o, o.max);
+                    option["step"] = mhfu::value_text(o, o.step);
+                    option["decimals"] = o.decimals;
+                    option["unit"] = o.unit;
+                }
+                Json choices(Json::Array{});
+                for (const std::string &c : o.choices) choices.array().push_back(Json(c));
+                option["choices"] = choices;
+                options.array().push_back(option);
+            }
+            item["options"] = options;
             if (use.on) ++on;
             items.array().push_back(item);
         }
@@ -1226,20 +1255,23 @@ fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
         return list;
     }
     std::map<std::uint32_t, fs::path> files;
-    std::vector<const mods::Mod *> code;
-    for (const ModUse &use : mods_in_order(entry)) {
+    std::vector<ModUse> code;
+    for (ModUse &use : mods_in_order(entry)) {
         files.insert(use.files.begin(), use.files.end()); // the first one stays
-        if (use.on && (!use.mod->code.empty() || !use.mod->code_of_file.empty())) code.push_back(use.mod);
+        if (use.on && (!use.mod->code.empty() || !use.mod->code_of_file.empty())) code.push_back(std::move(use));
     }
     if (files.empty() && code.empty()) return {};
     // Changes to the same place of the code: the last one stays.
     std::reverse(code.begin(), code.end());
-    std::stable_sort(code.begin(), code.end(), [](const mods::Mod *a, const mods::Mod *b) { return a->priority < b->priority; });
+    std::stable_sort(code.begin(), code.end(), [](const ModUse &a, const ModUse &b) { return a.mod->priority < b.mod->priority; });
     std::ofstream out(list, std::ios::binary | std::ios::trunc);
     for (const auto &[id, file] : files) out << id << '=' << platform::to_utf8(file) << '\n';
-    for (const mods::Mod *mod : code) {
-        for (const fs::path &file : mod->code) out << "code=" << platform::to_utf8(file) << '\n';
-        for (const auto &[id, file] : mod->code_of_file) out << "patch " << id << '=' << platform::to_utf8(file) << '\n';
+    for (const ModUse &use : code) {
+        if (!use.options.empty()) out << "options=" << use.mod->id << '\t' << use.mod->name << '\n';
+        for (const mhfu::ModOption &o : use.options) out << "option=" << mhfu::option_line(o) << '\n';
+        for (const fs::path &file : use.mod->code) out << "code=" << platform::to_utf8(file) << '\n';
+        for (const auto &[id, file] : use.mod->code_of_file) out << "patch " << id << '=' << platform::to_utf8(file) << '\n';
+        if (!use.options.empty()) out << "options=\n";
     }
     return list;
 }
@@ -1304,6 +1336,9 @@ Json::Array saved_mods(const Json &shown) {
         saved["id"] = item["id"];
         saved["on"] = item["on"];
         saved["choice"] = item["choice"];
+        for (const Json &option : item["options"].as_array()) { // only the player's own: the author's may change with the mod
+            if (option["changed"].as_bool()) saved["options"][option["name"].as_string()] = option["value"];
+        }
         out.push_back(saved);
     }
     return out;
@@ -1323,6 +1358,31 @@ void Launcher::set_mod(const std::string &disc_id, const std::string &mod, bool 
     }
     own_settings(data_, disc_id)["mods"] = Json(std::move(items));
     save();
+}
+
+bool Launcher::set_mod_option(const std::string &disc_id, const std::string &mod, const std::string &option, const std::string &value) {
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr) return false;
+    std::lock_guard lock(mutex_);
+    const auto &shelf = mod_shelf(*entry).mods;
+    const auto of = std::find_if(shelf.begin(), shelf.end(), [&](const mods::Mod &m) { return m.id == mod; });
+    if (of == shelf.end()) return false;
+    std::string text;
+    if (!option.empty()) {
+        const auto o = std::find_if(of->options.begin(), of->options.end(), [&](const mhfu::ModOption &x) { return x.name == option; });
+        const auto number = o == of->options.end() ? std::nullopt : mhfu::read_value(*o, value);
+        if (!number) return false;
+        text = mhfu::value_text(*o, *number);
+    }
+    Json::Array items = saved_mods(mods_state(*entry));
+    for (Json &item : items) {
+        if (std::as_const(item)["id"].as_string() != mod) continue;
+        if (option.empty()) item["options"] = Json(Json::Object{});
+        else item["options"][option] = text;
+    }
+    own_settings(data_, disc_id)["mods"] = Json(std::move(items));
+    save();
+    return true;
 }
 
 void Launcher::move_mod(const std::string &disc_id, const std::string &mod, int by) {
@@ -2436,6 +2496,7 @@ void Launcher::import_game_controls() {
     std::error_code ec;
     if (!fs::is_regular_file(controls_file(), ec)) return;
     Json keys, pad, room, server, music, sfx, volume, song_place, options, actions;
+    std::vector<std::array<std::string, 3>> mod_options; // of the mods: which, the option, the value
     {
         std::ifstream in(controls_file());
         for (std::string line; std::getline(in, line);) {
@@ -2456,6 +2517,10 @@ void Launcher::import_game_controls() {
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
                 if (error == std::errc{} && end == text.data() + text.size()) (name == "music-volume" ? music : name == "sfx-volume" ? sfx : volume) = value;
+            } else if (name.starts_with("mod-option.")) {
+                if (const std::size_t tab = text.find('\t'); tab != std::string::npos) {
+                    mod_options.push_back({text.substr(tab + 1), name.substr(11), text.substr(0, tab)});
+                }
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
@@ -2500,12 +2565,17 @@ void Launcher::import_game_controls() {
     if (options.is_object()) {
         for (const auto &[setting, value] : options.as_object()) partial[setting] = value;
     }
+    std::string disc;
     {
         std::lock_guard lock(mutex_);
         const CatalogEntry *entry = nullptr;
         chosen_copy(data_, kAnyGame, &entry);
         // The game that wrote the file is the one that was started, even if the Library shows another copy by now.
-        apply_settings(!launched_disc_.empty() ? launched_disc_ : (entry != nullptr ? std::string(entry->disc_id) : std::string()), partial);
+        disc = !launched_disc_.empty() ? launched_disc_ : (entry != nullptr ? std::string(entry->disc_id) : std::string());
+        apply_settings(disc, partial);
+    }
+    for (const auto &[mod, option, value] : mod_options) {
+        if (!option.empty()) set_mod_option(disc, mod, option, value); // which checks all three
     }
     fs::remove(controls_file(), ec);
 }

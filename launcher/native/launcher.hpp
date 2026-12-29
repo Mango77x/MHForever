@@ -274,6 +274,9 @@ public:
     ModImport import_mods(const std::string &disc_id, const std::filesystem::path &from); // an archive or a folder
     // `choice`: what an equipment mod replaces (mods::Choice::key); without one it stays off.
     void set_mod(const std::string &disc_id, const std::string &mod, bool on, const std::optional<std::string> &choice = std::nullopt);
+    // An option of a mod's, by its name: the value as the page shows it ("1", "0.25"). Without a name, every one goes back
+    // to the author's. False: no such option, or not a value it takes.
+    bool set_mod_option(const std::string &disc_id, const std::string &mod, const std::string &option, const std::string &value);
     void move_mod(const std::string &disc_id, const std::string &mod, int by);
     void remove_mod(const std::string &disc_id, const std::string &mod);
     // What the page asks for one mod: its picture (a data: address) and what it can replace.
@@ -353,6 +356,7 @@ private:
         bool on = false;
         std::string choice;
         std::map<std::uint32_t, std::filesystem::path> files; // when it is on
+        std::vector<mhfu::ModOption> options;                 // with the player's values
     };
     std::vector<ModUse> mods_in_order(const CatalogEntry &entry);
     Json mods_state(const CatalogEntry &entry);

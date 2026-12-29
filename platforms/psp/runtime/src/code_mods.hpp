@@ -5,12 +5,14 @@
 // changed one runs in the interpreter (abi::run_changed). Nothing here exists, and nothing is asked, without a mod.
 
 #include "code_mod.hpp"
+#include "mod_options.hpp"
 
 #include "mhf/psp/runtime.hpp"
 
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -27,6 +29,14 @@ public:
     void add_to_overlay(std::int32_t overlay, std::vector<mhf::mhfu::CodeBlock> blocks);
     // The overlay's own code, when a mod replaces its whole file: what is different from it is changed code.
     void replace_overlay(std::int32_t overlay, std::uint32_t load_address, std::vector<std::uint8_t> original);
+
+    // A mod's options: their values go to memory of their own, which its code is told of (tell_options) before it is added.
+    // The place among options(), or std::nullopt without memory for them.
+    std::optional<std::size_t> add_options(mhf::mhfu::ModOptions options);
+    void tell_options(std::size_t mod, std::vector<mhf::mhfu::CodeBlock> &blocks) const;
+    [[nodiscard]] const std::vector<mhf::mhfu::ModOptions> &options() const noexcept { return options_; }
+    // The player changed one: on the game's thread, between two frames. An option that is not live waits for the next start.
+    void set_option(std::size_t mod, std::size_t option, int value);
 
     // Runs the code mods asked to run: on the game's thread, once its imports work.
     void start(Context &ctx);
@@ -60,6 +70,8 @@ private:
     std::map<std::uint32_t, std::uint32_t> ids_; // where each main block is, by its id
     std::vector<std::uint32_t> to_run_;
     std::map<std::int32_t, Overlay> overlays_;
+    std::vector<mhf::mhfu::ModOptions> options_;
+    std::vector<std::uint32_t> values_; // where the first value of each of options_ is; the word before it counts changes
 };
 
 } // namespace mhf::psp

@@ -5,6 +5,7 @@ add_library(mhf_psp_tools STATIC
     tools/code_mod.cpp
     tools/data_bin.cpp
     tools/iso9660.cpp
+    tools/mod_options.cpp
     tools/modded_archive.cpp
     tools/param_sfo.cpp
 )

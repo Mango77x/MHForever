@@ -41,6 +41,7 @@ struct MenuItem {
     int value = 0;
     int min = 0, max = 100, step = 5;
     std::string unit = "%"; // Slider, on a settings page: after the number
+    int decimals = 0;       // Slider, on a settings page: how many of the number's digits go after its point
     std::vector<std::string> options;
     std::vector<std::string> option_details; // Choice: a line under each option, which turns them into cards
     std::vector<std::string> actions;        // Banner, Text: small buttons on the right

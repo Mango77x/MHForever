@@ -58,7 +58,7 @@ add_custom_command(
     VERBATIM)
 add_library(mhf_mods STATIC native/mods.cpp native/mods_disc.cpp native/mods_title.cpp native/archive.cpp ${_equipment_cpp})
 target_include_directories(mhf_mods PUBLIC native)
-target_link_libraries(mhf_mods PUBLIC mhf_3ds_tools mhf_ps2_tools PRIVATE mhf_psp_tools mhf_stb_image mhf_unrar)
+target_link_libraries(mhf_mods PUBLIC mhf_psp_tools mhf_3ds_tools mhf_ps2_tools PRIVATE mhf_stb_image mhf_unrar)
 mhf_target_warnings(mhf_mods)
 
 # ------------------------------------------------------------------ game catalog (from games/*/game.toml and regions)
