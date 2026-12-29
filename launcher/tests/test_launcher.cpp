@@ -1908,10 +1908,10 @@ int main(int argc, char **argv) {
         // The enhancements it shares with Freedom Unite, off until they are turned on.
         for (const bool on : {true, false}) {
             Json shared;
-            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge"}) shared[key] = on;
+            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge", "hallChat"}) shared[key] = on;
             l.set_settings(shared);
             const auto args = l.plan_launch("mhp3").args;
-            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge"}) {
+            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge", "--hall-chat"}) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
         }
@@ -2137,10 +2137,10 @@ int main(int argc, char **argv) {
         // The enhancements and the widescreen it shares with Freedom Unite, in every release of it.
         for (const bool on : {true, false}) {
             Json shared;
-            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge", "widescreen"}) shared[key] = on;
+            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge", "widescreen", "hallChat"}) shared[key] = on;
             l.set_settings(shared);
             const auto args = l.plan_launch("mhf1").args;
-            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge", "--widescreen"}) {
+            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge", "--widescreen", "--hall-chat"}) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
         }

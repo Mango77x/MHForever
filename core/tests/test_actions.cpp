@@ -279,7 +279,10 @@ int main() {
         MHF_CHECK(!actions.empty() && game_actions("none").empty());
         const auto freedom = game_actions("mhf1");
         MHF_CHECK(std::ranges::count(freedom, "weapon", &ActionInfo::tab) == 6 + 6 + 7 + 5 + 4 + 6 + 7 + 7);
-        MHF_CHECK(actions.back().command == "chat" && std::ranges::count(game_actions("mhf2"), "chat", &ActionInfo::command) == 0);
+        // The hall's chat is the PSP games'.
+        for (const std::string_view game : {"mhf1", "mhf2", "mhfu", "mhp3", "mhdos", "mh4u", "mh3u"}) {
+            MHF_CHECK(std::ranges::count(game_actions(game), "chat", &ActionInfo::command) == (game.starts_with("mhf") || game == "mhp3" ? 1 : 0));
+        }
         const auto weapons = [](std::string_view game) { return weapon_count(game_actions(game)); };
         MHF_CHECK(weapons("mhf1") == 7 && weapons("mhf2") == 11 && weapons("mhfu") == 11 && weapons("mhp3") == 12 && weapons("mhdos") == 11 && weapons("mh4u") == 14 && weapons("mh3u") == 12);
         const auto find = [](std::string_view game, std::string_view id) { return *std::ranges::find(game_actions(game), id, &ActionInfo::id); };

@@ -139,8 +139,7 @@ constexpr ActionInfo kFreedom2[] = {
     {.id = "bow.next", .tab = "weapon", .group = "Bow", .label = "Next coating", .when = kDrawn, .weapon = kBow, .buttons = kCross, .with = kL, .with_ms = kWindowOpen, .preset = "WheelDown"},
     {.id = "bow.previous", .tab = "weapon", .group = "Bow", .label = "Previous coating", .when = kDrawn, .weapon = kBow, .buttons = kTriangle, .with = kL, .with_ms = kWindowOpen, .preset = "WheelUp"},
 
-    // Freedom Unite only: the last one.
-    // Its key while the player's bindings leave it out: T (core/host/sdl_host.cpp).
+    // The PSP games' hall chat: the last one. Its key while the player's bindings leave it out: T (core/host/sdl_host.cpp).
     {.id = "online.chat", .tab = "village", .group = "Online", .label = "Hall chat", .when = kQuest | kVillage | kMenu, .preset = "KeyT", .command = "chat"},
 };
 
@@ -177,7 +176,7 @@ std::vector<ActionInfo> with_draws(std::span<const ActionInfo> actions) {
 std::vector<ActionInfo> freedom_actions() {
     std::vector<ActionInfo> out;
     for (ActionInfo action : kFreedom2) {
-        if (action.weapon >= kLongSword || !action.command.empty()) continue;
+        if (action.weapon >= kLongSword) continue;
         if (action.id == "great_sword.overhead") action.label = "Overhead slash";
         out.push_back(action);
     }
@@ -296,7 +295,7 @@ constexpr ActionInfo kWeapons[] = {
 std::vector<ActionInfo> actions() {
     std::vector<ActionInfo> out;
     for (ActionInfo a : kFreedom2) {
-        if (a.weapon != kAnyWeapon || !a.command.empty()) continue;
+        if (a.weapon != kAnyWeapon) continue;
         if (a.id == "village.talk") a.buttons = kCircle;
         else if (a.id == "village.online") a.buttons = kCross;
         else if (a.id == "menu.confirm") a.buttons = kCircle;
@@ -565,12 +564,8 @@ std::vector<ActionInfo> actions() {
 } // namespace
 
 std::span<const ActionInfo> game_actions(std::string_view game) {
-    if (game == "mhfu") {
+    if (game == "mhfu" || game == "mhf2") {
         static const std::vector<ActionInfo> list = with_draws(kFreedom2);
-        return list;
-    }
-    if (game == "mhf2") { // without the hall's chat
-        static const std::vector<ActionInfo> list = with_draws(std::span(kFreedom2).first(std::size(kFreedom2) - 1));
         return list;
     }
     if (game == "mhp3") {

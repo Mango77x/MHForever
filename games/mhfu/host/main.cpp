@@ -23,6 +23,7 @@
 
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
+#include "../../shared/hall_chat.hpp"
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
 #include "data_bin.hpp"
@@ -365,32 +366,8 @@ constexpr std::uint32_t kPeerCount = 0xEE3, kPeerEntries = 0x57C, kPeerEntrySize
 constexpr std::uint32_t kLobbySlotMacs = 0x50;       // lobby object: the MAC of each player slot, 8 bytes apart
 constexpr std::uint8_t kMessageEquipment = 'E', kMessageVersion = 1;
 constexpr std::size_t kEquipmentMessageSize = 8 + kEquipmentEntries * kEquipmentEntrySize;
-// The hunter's name, for the ad hoc server when the player gave no nickname ("" when none is loaded or it is not mapped):
-// GameSys + 0x4A0, 8 UTF-16 characters.
-std::string hunter_name(Runtime &rt) {
-    std::string name;
-    if constexpr (static_cast<bool>(region::mh_game_sys_ptr)) {
-        auto &m = rt.memory();
-        const std::uint32_t at = m.load32(*region::mh_game_sys_ptr) + 0x4A0;
-        if (!m.contains(at, 16)) return name;
-        for (std::uint32_t i = 0; i < 8; ++i) {
-            const std::uint32_t c = m.load16(at + i * 2);
-            if (c == 0) break;
-            if (c < 0x20 || (c >= 0xD800 && c < 0xE000)) return {}; // not a name
-            if (c < 0x80) {
-                name.push_back(static_cast<char>(c));
-            } else if (c < 0x800) {
-                name.push_back(static_cast<char>(0xC0 | (c >> 6)));
-                name.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-            } else {
-                name.push_back(static_cast<char>(0xE0 | (c >> 12)));
-                name.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
-                name.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-            }
-        }
-    }
-    return name;
-}
+// The hunter's name, for the ad hoc server when the player gave no nickname ("" when none is loaded or it is not mapped).
+std::string hunter_name(Runtime &rt) { return mhf::shared::hunter_name(rt, region::mh_game_sys_ptr.value_or(0), 0x4A0); }
 
 constexpr bool kHallAppearanceMapped = region::mh_game_sys_ptr && region::mh_peer_table_ptr &&
                                        region::mh_lobby_player_queue_ptr && region::mh_lobby_player_leave &&
@@ -1753,11 +1730,7 @@ int main(int argc, char **argv) {
                                           [](int v) { mhf::mhfu::set_key_quests(v != 0); }});
             }
             if (!options.adhoc_server.empty()) {
-                frontend.offer_hall_chat(hall_chat);
-                frontend.add_enhancement("Village and hall", {"hallChat", "Hall chat",
-                                          "Write to the hunters of your online hall with the T key, or from the Online tab. Their messages show in the corner.",
-                                          false, hall_chat ? 1 : 0, 0, 1, 1, "",
-                                          [&frontend](int v) { frontend.offer_hall_chat(v != 0); }});
+                mhf::shared::offer_hall_chat(frontend, hall_chat);
             }
             mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
             mhf::shared::add_camera_options(frontend);
