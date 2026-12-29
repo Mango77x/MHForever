@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -181,39 +182,62 @@ void on_set_pseudonym(const char *id, const Json &args) {
 
 // The game wiki (docs/17-wiki.md). The game program reads it from the player's copy in the background, once per copy
 // (and again when a launcher reads a newer layout); the UI asks for it and hears when it is ready.
-std::atomic<bool> g_wiki_running{false};
+// One game at a time: the others wait their turn, each asked for once.
+std::mutex g_wiki_mutex;              // what follows
+std::deque<std::string> g_wiki_games; // the game being read, then those waiting
 std::thread g_wiki_worker;
 
+// Whether `game` is being read or waits for it: its end will come as a "wiki" event.
+bool wiki_reading(const std::string &game) {
+    std::lock_guard lock(g_wiki_mutex);
+    return std::find(g_wiki_games.begin(), g_wiki_games.end(), game) != g_wiki_games.end();
+}
+
+// Reads the wiki of `game` from its copy; what came of it, as the UI's event.
+Json read_wiki(const std::string &game) {
+    const auto plan = g_app.launcher->plan_wiki(game);
+    Json e;
+    e["type"] = "wiki";
+    e["game"] = game;
+    if (!plan.launch.error.empty()) {
+        e["status"] = "unavailable";
+        e["message"] = plan.launch.error;
+        return e;
+    }
+    std::string error;
+    auto process = platform::Process::start(plan.launch.program, plan.launch.args, plan.launch.cwd, plan.launch.log, error);
+    const int code = process ? process->wait() : -1;
+    if (code == 0 && Launcher::wiki_current(plan.file, game)) {
+        e["status"] = "ready";
+    } else if (code == 3) {
+        e["status"] = "unavailable";
+        e["message"] = "The wiki is not available for this release yet.";
+    } else {
+        e["status"] = "failed";
+        e["message"] = process ? "The wiki could not be read from your copy (details in " + platform::to_utf8(plan.launch.log) + ")."
+                               : error;
+    }
+    return e;
+}
+
 void start_wiki(const std::string &game) {
-    if (g_wiki_running.exchange(true)) return;
-    if (g_wiki_worker.joinable()) g_wiki_worker.join();
+    if (Launcher::wiki_schema(game) == 0) return;
+    std::lock_guard lock(g_wiki_mutex);
+    if (std::find(g_wiki_games.begin(), g_wiki_games.end(), game) != g_wiki_games.end()) return;
+    g_wiki_games.push_back(game);
+    if (g_wiki_games.size() > 1) return;                // the worker takes it after the others
+    if (g_wiki_worker.joinable()) g_wiki_worker.join(); // it emptied the list, and needs the lock no more
     g_wiki_worker = std::thread([game] {
-        const auto plan = g_app.launcher->plan_wiki(game);
-        Json e;
-        e["type"] = "wiki";
-        e["game"] = game;
-        if (!plan.launch.error.empty()) {
-            e["status"] = "unavailable";
-            e["message"] = plan.launch.error;
-        } else {
-            std::string error;
-            auto process = platform::Process::start(plan.launch.program, plan.launch.args, plan.launch.cwd,
-                                                    plan.launch.log, error);
-            const int code = process ? process->wait() : -1;
-            if (code == 0 && Launcher::wiki_current(plan.file)) {
-                e["status"] = "ready";
-            } else if (code == 3) {
-                e["status"] = "unavailable";
-                e["message"] = "The wiki is not available for this release yet.";
-            } else {
-                e["status"] = "failed";
-                e["message"] = process ? "The wiki could not be read from your copy (details in " +
-                                             platform::to_utf8(plan.launch.log) + ")."
-                                       : error;
+        for (std::string now = game; !now.empty();) {
+            const Json e = read_wiki(now);
+            {
+                std::lock_guard next(g_wiki_mutex);
+                g_wiki_games.pop_front();
+                if (g_app.shutting_down.load()) g_wiki_games.clear();
+                now = g_wiki_games.empty() ? std::string() : g_wiki_games.front();
             }
+            g_app.emit(e); // once it left the list, so that the page, which asks again, gets the file
         }
-        g_wiki_running = false;
-        g_app.emit(e);
     });
 }
 
@@ -229,7 +253,7 @@ void on_get_wiki(const char *id, const Json &args) {
         reply(id, r);
         return;
     }
-    if (!g_wiki_running && Launcher::wiki_current(file)) {
+    if (!wiki_reading(game) && Launcher::wiki_current(file, game)) {
         std::ifstream in(file, std::ios::binary);
         std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         // The file is already JSON: it goes to the page as it is, without being parsed here.
@@ -245,14 +269,18 @@ void on_get_wiki(const char *id, const Json &args) {
 void on_rebuild_wiki(const char *id, const Json &args) {
     const std::string game = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
     Json r;
-    if (g_wiki_running) {
-        r["status"] = "building";
-    } else {
+    if (Launcher::wiki_schema(game) == 0) {
+        r["status"] = "unavailable";
+        r["message"] = "This game has no wiki yet.";
+        reply(id, r);
+        return;
+    }
+    if (!wiki_reading(game)) {
         std::error_code ec;
         if (const auto file = g_app.launcher->wiki_file(game); !file.empty()) fs::remove(file, ec);
         start_wiki(game);
-        r["status"] = "building";
     }
+    r["status"] = "building";
     reply(id, r);
 }
 
@@ -290,7 +318,8 @@ void on_add_game(const char *id, const Json &) {
             e["type"] = "verified";
             e["game"] = *result.game;
             // The wiki is read from the copy now, so that it is there the first time the player opens it.
-            if ((*result.game)["supported"].as_bool()) start_wiki((*result.game)["id"].as_string());
+            const std::string id = (*result.game)["id"].as_string();
+            if ((*result.game)["supported"].as_bool() && Launcher::wiki_schema(id) != 0) start_wiki(id);
         } else {
             e["type"] = "verifyFailed";
             e["message"] = result.error;

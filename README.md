@@ -72,7 +72,7 @@ If you enjoy the project and would like to support its continued development, yo
 - **Dos** with the PSP games' controls and an analog camera, both optional.
 - **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.
-- **Game wiki** (Freedom Unite): items, weapons, armor, monsters, drops and quests, read from your own copy.
+- **Game wiki** (Freedom Unite, 4 Ultimate Europe): items, weapons, armor, monsters, drops and quests, read from your own copy.
 - **Online play** in every PSP game (Freedom, Freedom 2, Freedom Unite and Portable 3rd) on the PSP ad hoc servers PPSSPP
   uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code and friends added by code.
 - **Discord** shows the game you are playing on your profile (Windows and Linux; it can be turned off).
@@ -132,6 +132,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Android](docs/19-android.md) | [Portable 3rd module](docs/20-mhp3-module.md) |
 | [RetroAchievements](docs/21-retroachievements.md) | [Dos (PlayStation 2)](docs/22-mhdos.md) |
 | [Mods](docs/23-mods.md) | [3 Ultimate module](docs/24-mh3u.md) |
+| [Game wiki: 4 Ultimate data](docs/25-wiki-mh4u.md) | |
 
 ## Special thanks
 

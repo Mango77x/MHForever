@@ -203,10 +203,11 @@ public:
     WikiPlan plan_wiki(const std::string &game_id);
     // The wiki of the chosen copy of `game_id` (empty when there is none).
     std::filesystem::path wiki_file(const std::string &game_id);
-    // The layout of the file this launcher reads (games/mhfu/wiki/wiki_extract.hpp, kSchemaVersion).
-    static constexpr int kWikiSchema = 10;
-    // True when `file` exists and has the layout this launcher reads.
-    static bool wiki_current(const std::filesystem::path &file);
+    // The layout of a game's file that this launcher reads, 0 for a game without a wiki. Each game counts its own: the
+    // kSchemaVersion of its reader (games/mhfu/wiki/wiki_extract.hpp, games/mh4u/wiki/wiki.hpp).
+    static int wiki_schema(const std::string &game_id);
+    // True when `file` exists and has the layout this launcher reads for `game_id`.
+    static bool wiki_current(const std::filesystem::path &file, const std::string &game_id);
     // Counts a session of that copy (Home's Activity), and in the total of every game.
     void record_session(const std::string &disc_id, std::int64_t seconds);
 
@@ -326,7 +327,7 @@ public:
     Json ra_game(const std::string &disc_id);
 
 private:
-    LaunchPlan plan_launch_files(const std::string &game_id); // plan_wiki(): the program, the copy, its executable
+    LaunchPlan plan_launch_files(const std::string &game_id); // plan_wiki(): the program and what it reads
     void load();
     void save();
     AddResult add_3ds_game(const std::filesystem::path &file, const Progress &progress);

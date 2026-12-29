@@ -4,7 +4,10 @@
 //                [--software] [--layout <name>] [--script <file>]
 //                [--hidden --frames <n> [--paced] [--press-a <frames>] [--dump <folder> [--every <frames>]]
 //                [--wav <file>] [--window-dump <file>]]
+//   mhf_3ds_play <image> --extract-wiki <file>
 //
+// --extract-wiki writes the game's wiki, read from the cartridge's own executable and files, for the launcher and exits
+// (wiki_extract.hpp, docs/17-wiki.md): no window, and no recompiled code needed.
 // --update plays the game with its update (the decrypted .cia), whose recompiled code <library> has to be.
 //
 // Both screens as --layout says (screen_layout.hpp: stacked, top-corner, top, bottom-corner, side, hidden; F9 the next one, F10
@@ -60,6 +63,7 @@
 #include "mh3u/time_steps.hpp"
 #include "hud_size.hpp"
 #include "widescreen.hpp"
+#include "wiki_extract.hpp"
 #include "filters.hpp"
 #include "frame_rate.hpp"
 #include "sampler.hpp"
@@ -236,6 +240,7 @@ int main(int argc, char** argv) {
     std::string update_path; // --update: the game's update
     std::string mods_path;   // --mods: the list of the player's mods (title_mods.hpp)
     std::string data_path;
+    std::string wiki_path;   // --extract-wiki: the file the game's wiki goes to
     int scale = 2;
     int render = 0;
     int hud_size = 100;      // --hud-size: the top screen's quest HUD, in percent of its own size
@@ -283,6 +288,8 @@ int main(int argc, char** argv) {
             mods_path = argv[++i];
         } else if (arg == "--data" && i + 1 < argc) {
             data_path = argv[++i];
+        } else if (arg == "--extract-wiki" && i + 1 < argc) {
+            wiki_path = argv[++i];
         } else if (arg == "--scale" && i + 1 < argc) {
             scale = std::max(1, std::atoi(argv[++i]));
         } else if (arg == "--render" && i + 1 < argc) {
@@ -376,6 +383,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    if (!wiki_path.empty() && !image_path.empty()) return mhf::ctr::extract_wiki(image_path, wiki_path);
     paced = !hidden || paced_asked;
     if (image_path.empty() || code_path.empty()) {
         std::fprintf(stderr, "usage: mhf_3ds_play <image> --code <library> [--update <file>] [--data <folder>] [--scale <n>]\n");

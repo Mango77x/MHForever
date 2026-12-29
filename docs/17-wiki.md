@@ -4,13 +4,18 @@ The launcher's Wiki page shows the game's own data: items, weapons, armor, skill
 monsters and quests, in every language the disc has. Nothing comes with MHForever or is downloaded (CONTRIBUTING.md):
 the data is read from the player's own copy, on their machine.
 
+Two games have one: Freedom Unite, described here with what is common to all, and 4 Ultimate (`25-wiki-mh4u.md`: where its
+data is in the cartridge).
+
 ## How it gets there
 
 1. The player adds their copy in the Library, as for playing. When the copy is verified, the launcher starts the
    game program in a mode that exits at once: `mhfu --iso <copy> --exe <executable> --extract-wiki <file>`.
 2. That mode (`games/mhfu/host/main.cpp`, `extract_wiki`) reads the tables from the decrypted executable and the text
    and quest files from `DATA.BIN`, and writes one JSON file: `<launcher data>/wiki/<disc id>.json`. It writes to a
-   `.part` file first and renames it, so a half-written file is never read. Its output goes to `wiki/extract.log`.
+   `.part` file first and renames it, so a half-written file is never read. Its output goes to
+   `wiki/<disc id>.log`. For a 3DS game the program is `mhf_3ds_play <image> --extract-wiki <file>`, which needs neither the
+   recompiled code nor a window. Copies are read one at a time; the others wait their turn.
 3. The Wiki page asks for it (`mhf_getWiki`). When the file is missing, or written by an older layout, the extraction
    starts again and a `wiki` event says when it is done (`ready`, `failed`, or `unavailable`). "Read again"
    (`mhf_rebuildWiki`) deletes the file and reads it again.
@@ -214,8 +219,10 @@ main monsters), its fee, reward, time and map, its large monsters and its reward
 
 ## The page
 
-`launcher/ui/src/Wiki.tsx` (and `WeaponTree.tsx`, a weapon's upgrade tree). The page opens on a game chosen at its top:
-the launcher is made for several games, and only Freedom Unite has a wiki so far, so the list has one entry. The copy
+`launcher/ui/src/Wiki.tsx` (and `WeaponTree.tsx`, a weapon's upgrade tree). The page opens on a game chosen at its top,
+among those that have a wiki. What is particular to a game (item families, quest groups, shop names...) is in
+`launcher/ui/src/wikiGames.ts`; what a game leaves out there is read from its file, or not shown, and a tab without data is
+hidden. The copy
 it reads is the one selected in the Library, else the first supported copy of that game. The launcher stays usable
 while the game runs: the "game running" screen can be set aside (Back to the launcher, or Back), and a badge in the
 corner brings it back, so the wiki can be read during a hunt.
@@ -225,12 +232,44 @@ corner brings it back, so the wiki can be read during a hunt.
 `{"schema":10,"game":"mhfu","disc":"ULES01213","languages":["en","fr",...], "items":[...], "itemIcons":{...}, "weapons":[...],
 "rarityColors":[...], "weaponIcons":{...}, "shops":[...], "farm":{...}, "quests":[...], "gathering":[...], "questRewards":[...], "monsterDrops":[...], ...}`.
 Texts are objects keyed by language. A table the region map does not give is left out rather than empty.
-`schema` goes up whenever the layout changes (`wiki::kSchemaVersion` and `Launcher::kWikiSchema` together); the
+`schema` goes up whenever the layout changes (the reader's `kSchemaVersion` and `Launcher::wiki_schema`
+together, a number per game); the
 launcher then reads the copy again.
+
+## Keys of other games
+
+Optional keys that 4 Ultimate added (types in `bridge.ts`):
+
+| Key | Shown as |
+|---|---|
+| `dropColumns` | the names of the drop lists' columns, also `questRewards[].column` |
+| `quests[].group`, `text.*.subGoal` | the group chips; "Sub-quest" |
+| `questMonsters[].intruders` | "May also appear", with the percentage |
+| `questRewards[].lists[].repel`, `.subquest` | "When repelled", "Sub-quest rewards" |
+| `monsterDrops[].frenzy`, `.rewards[].name` | "Frenzied or apex"; the name is the title of its table |
+| `weapons[].element.awaken`, `.status.awaken` | in parentheses: needs the Awaken skill |
+| `weapons[].shelling`, `.phial` | a line each |
+| `decorations[].create` | every recipe |
+| `combinations[].min`, `.max` | "makes 2-4" |
+| `shops[].special` | "On a condition of its own, apart from the stages" |
+| `skills[].description`, `skillTrees[].description` | on the set's page and in the skill table |
+| `monsterIcons.count` | the number of cells in the sheet |
+
+`weapons[].sharpness` and `rawAttack` are in the files of both games and not shown. Monsters that share a name are
+numbered in 4 Ultimate ("Rajang", "Rajang (2)"): the game's text does not tell them apart.
+
+## Adding a game
+
+1. A reader in `games/<id>/wiki/` with its own `kSchemaVersion`, and `--extract-wiki` in its program with the exit codes
+   above. A 3DS game only needs a branch in `read_wiki` (`wiki_extract.cpp`) and its library in `platforms/3ds/CMakeLists.txt`.
+2. Its line in `Launcher::wiki_schema`, and in the test that compares the numbers.
+3. Its entry in `wikiGames.ts`; `id` and `title` are enough to start.
+
+Not yet: Freedom, Freedom 2, Portable 3rd, Dos and 3 Ultimate, whose tables nobody has mapped.
 
 ## Later
 
 - The Mushroom Tree, the bee hives, the Pokke Points prices from the game itself, the number of carves per monster,
   the names of the breakable parts, the game's table from a monster to its icon.
 - An in-game overlay reading the same file.
-- The other games, with their own readers and region entries.
+- The other games (below), and 4 Ultimate's other releases.

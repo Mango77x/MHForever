@@ -20,6 +20,9 @@
 #define STBI_NO_STDIO
 #include "stb_image.h"
 
+#include "../../games/mh4u/wiki/wiki.hpp"
+#include "../../games/mhfu/wiki/wiki_extract.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -2357,6 +2360,28 @@ int main(int argc, char **argv) {
 #endif
         std::ofstream(base / program) << "3ds runtime";
         CHECK(l.plan_launch("mh4u").error.find(library) != std::string::npos); // no code yet
+        // The wiki is read from the cartridge alone, without the code.
+        {
+            const auto wiki = l.plan_wiki("mh4u");
+            const fs::path file = data / "wiki" / "CTR-P-BFGP.json";
+            const std::vector<std::string> args = {fs::weakly_canonical(image).string(), "--extract-wiki", file.string()};
+            CHECK(wiki.launch.error.empty() && wiki.launch.program == base / program && wiki.launch.args == args);
+            CHECK(wiki.file == file && l.wiki_file("mh4u") == file && fs::is_directory(file.parent_path()));
+            CHECK(wiki.launch.log == data / "wiki" / "CTR-P-BFGP.log");
+            CHECK(l.wiki_file("mhfu").empty() && !l.plan_wiki("mhfu").launch.error.empty()); // no copy of it
+            // Each game's file has its own layout number: what the launcher reads is what the reader writes.
+            CHECK(Launcher::wiki_schema("mhfu") == mhf::mhfu::wiki::kSchemaVersion && Launcher::wiki_schema("mh4u") == mhf::mh4u::wiki::kSchemaVersion);
+            CHECK(Launcher::wiki_schema("mhf1") == 0);
+            CHECK(Launcher::wiki_schema("") == 0);
+            const auto holds = [&](const std::string &text) { std::ofstream(file, std::ios::binary) << text; };
+            CHECK(!Launcher::wiki_current(file, "mh4u")); // not there yet
+            holds("{\"schema\":" + std::to_string(mhf::mh4u::wiki::kSchemaVersion) + ",\"game\":\"mh4u\"}");
+            CHECK(Launcher::wiki_current(file, "mh4u") && !Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mhf1"));
+            holds("{\"schema\":" + std::to_string(mhf::mhfu::wiki::kSchemaVersion) + ",\"game\":\"mhfu\"}");
+            CHECK(Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mh4u"));
+            holds("{\"game\":\"mh4u\",\"schema\":1}");
+            CHECK(!Launcher::wiki_current(file, "mh4u"));
+        }
         fs::create_directories(base / "elsewhere");
         std::ofstream(base / "elsewhere" / library) << "code";
         CHECK(!l.set_executable(base / "elsewhere" / "other.dll"));

@@ -54,11 +54,23 @@ add_executable(mhf_3ds_run runtime/run_main.cpp)
 target_link_libraries(mhf_3ds_run PRIVATE mhf_3ds_runtime)
 mhf_target_warnings(mhf_3ds_run)
 
+# The games' wikis (docs/17-wiki.md), read from the player's cartridge by `mhf_3ds_play --extract-wiki`.
+add_library(mhf_mh4u_wiki STATIC
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/source.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/texture.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/items.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/equipment.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/quests.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/wiki.cpp
+)
+target_include_directories(mhf_mh4u_wiki PUBLIC ${PROJECT_SOURCE_DIR}/games)
+mhf_target_warnings(mhf_mh4u_wiki)
+
 # Developer tool: the same in a window, with both screens and a controller, the keyboard and the mouse.
 if(MHF_WITH_SDL)
-    mhf_add_game_program(mhf_3ds_play runtime/play_main.cpp runtime/play_menu.cpp gpu/pica_gl.cpp gpu/shader_builder.cpp gpu/texture_pack.cpp)
+    mhf_add_game_program(mhf_3ds_play runtime/play_main.cpp runtime/play_menu.cpp runtime/wiki_extract.cpp gpu/pica_gl.cpp gpu/shader_builder.cpp gpu/texture_pack.cpp)
     target_include_directories(mhf_3ds_play PRIVATE gpu ${PROJECT_SOURCE_DIR}/games ${PROJECT_SOURCE_DIR}/games/mh4u)
-    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_game_menu mhf_xxhash mhf_cityhash mhf_stb_image)
+    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_mh4u_wiki mhf_game_menu mhf_xxhash mhf_cityhash mhf_stb_image)
     mhf_target_warnings(mhf_3ds_play)
     if(ANDROID)
         target_link_libraries(mhf_3ds_play PRIVATE EGL GLESv3) # the thread that compiles shaders has a context of its own
@@ -88,6 +100,15 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_code_patch PRIVATE mhf_3ds_tools mhf_stb_image)
     mhf_target_warnings(test_code_patch)
     add_test(NAME ctr_code_patch COMMAND test_code_patch)
+
+    # The 4 Ultimate wiki, over synthetic files laid out as the game's.
+    foreach(test wiki wiki_items wiki_equipment wiki_quests)
+        add_executable(test_mh4u_${test} ${PROJECT_SOURCE_DIR}/games/mh4u/tests/test_${test}.cpp)
+        target_include_directories(test_mh4u_${test} PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/games/mh4u/wiki)
+        target_link_libraries(test_mh4u_${test} PRIVATE mhf_mh4u_wiki)
+        mhf_target_warnings(test_mh4u_${test})
+        add_test(NAME mh4u_${test} COMMAND test_mh4u_${test})
+    endforeach()
 
     add_executable(test_ctr_runtime tests/test_ctr_runtime.cpp)
     target_include_directories(test_ctr_runtime PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/games)
