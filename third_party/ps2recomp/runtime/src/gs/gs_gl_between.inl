@@ -88,6 +88,7 @@
 
         auto step = std::make_shared<Step>();
         step->tick = display.vsyncTick;
+        step->pushed = secondsNow();
         uint32_t zbp = kNoDepth;
         bool oneDepth = true;
         for (const Run &run : r.runs)
@@ -234,6 +235,21 @@
         const double wanted = latest - static_cast<double>(gap) - std::clamp(late + 0.25, 0.5, 2.0);
         m_shownFrom = std::fabs(wanted - wasAt) > 6.0 ? wanted : wasAt + (wanted - wasAt) * 0.1;
         m_shownSince = now;
+        // How long after the game drew it this picture is on the screen whole (developers).
+        if (static const bool stats = std::getenv("PS2X_GS_STATS") != nullptr; stats && step->drawable)
+        {
+            m_statBehind += now - step->pushed + (static_cast<double>(step->tick) - m_shownFrom) * m_period;
+            m_statMatching += now - step->pushed;
+            m_statLateness += late;
+            m_statGap += static_cast<double>(gap);
+            if (++m_statSteps == 120u)
+            {
+                std::fprintf(stderr, "[blend] shown whole %.1f ms after the game drew it: matching %.1f ms, %.2f vblanks between pictures, %.2f late\n", m_statBehind / 120.0 * 1e3,
+                             m_statMatching / 120.0 * 1e3, m_statGap / 120.0, m_statLateness / 120.0);
+                m_statBehind = m_statMatching = m_statLateness = m_statGap = 0.0;
+                m_statSteps = 0u;
+            }
+        }
         m_steps.push_back(std::move(step));
         while (m_steps.size() > 8u) // nobody is looking
         {

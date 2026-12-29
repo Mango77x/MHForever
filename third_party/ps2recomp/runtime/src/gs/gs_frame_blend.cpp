@@ -584,25 +584,21 @@ namespace ps2_blend
         return found;
     }
 
-    // What meets at a corner in the newer picture met there before. This finds the corners where the triangles say otherwise:
-    // a crack would open there.
-    void Matcher::findTorn(const Frame &newer, const std::vector<Before> &before)
+    // The vertices that are in the same place, by the first of them. It does not depend on the picture before, so another
+    // thread does it while the camera is worked out.
+    void Matcher::findCorners(const Frame &newer)
     {
         size_t size = 1024u;
         while (size < newer.vertices.size() * 2u)
             size *= 2u;
         m_first.assign(size, kNone);
-        m_next.assign(newer.vertices.size(), kNone);
-        m_meets.assign(newer.vertices.size(), kNone);
-        m_torn.clear();
+        m_corner.assign(newer.vertices.size(), kNone);
         for (const Packet &p : newer.packets)
         {
             if (!p.solid || !p.perspective)
                 continue;
             for (uint32_t v = p.first; v < p.first + p.count; ++v)
             {
-                if (before[v].how != static_cast<float>(InSpace))
-                    continue;
                 const Vertex &at = newer.vertices[v];
                 uint32_t bits[2];
                 std::memcpy(&bits[0], &at.x, 4);
@@ -615,17 +611,35 @@ namespace ps2_blend
                 };
                 while (m_first[slot] != kNone && !here(m_first[slot]))
                     slot = (slot + 1u) & (size - 1u);
-                uint32_t &first = m_first[slot];
-                if (first == kNone)
-                    first = v;
-                m_meets[v] = first;
-                if (first == v)
-                    continue;
-                if (!agree(before[first], before[v]) && (m_torn.empty() || m_torn.back() != first))
-                    m_torn.push_back(first);
-                m_next[v] = m_next[first];
-                m_next[first] = v;
+                if (m_first[slot] == kNone)
+                    m_first[slot] = v;
+                m_corner[v] = m_first[slot];
             }
+        }
+    }
+
+    // What meets at a corner in the newer picture met there before. This finds the corners where the triangles say otherwise:
+    // a crack would open there.
+    void Matcher::findTorn(const Frame &newer, const std::vector<Before> &before)
+    {
+        m_first.assign(newer.vertices.size(), kNone);
+        m_next.assign(newer.vertices.size(), kNone);
+        m_meets.assign(newer.vertices.size(), kNone);
+        m_torn.clear();
+        for (uint32_t v = 0; v < m_corner.size(); ++v)
+        {
+            if (m_corner[v] == kNone || before[v].how != static_cast<float>(InSpace))
+                continue;
+            uint32_t &first = m_first[m_corner[v]];
+            if (first == kNone)
+                first = v;
+            m_meets[v] = first;
+            if (first == v)
+                continue;
+            if (!agree(before[first], before[v]) && (m_torn.empty() || m_torn.back() != first))
+                m_torn.push_back(first);
+            m_next[v] = m_next[first];
+            m_next[first] = v;
         }
         std::sort(m_torn.begin(), m_torn.end());
         m_torn.erase(std::unique(m_torn.begin(), m_torn.end()), m_torn.end());
@@ -670,7 +684,8 @@ namespace ps2_blend
                         m_partDoubted[part] = 1;
         }
         for (uint32_t t = 0; t < m_partOf.size(); ++t)
-            m_partOf[t] = m_sure[t] && m_partDoubted[partOf(t)] ? 1u : 0u;
+            m_partSize[t] = m_sure[t] && m_partDoubted[partOf(t)] ? 1u : 0u; // not in m_partOf: partOf still reads it
+        m_partOf.swap(m_partSize);
     }
 
     // One with no partner goes with those it holds on to that have one, and takes along the next.
@@ -730,8 +745,12 @@ namespace ps2_blend
     {
         Report report;
         before.resize(newer.vertices.size());
-        for (size_t i = 0; i < before.size(); ++i)
-            put(before[i], newer.vertices[i], Still);
+        m_beside.give([&] { findCorners(newer); });
+        m_crew.split(before.size(), 16384u, [&](size_t first, size_t last)
+        {
+            for (size_t i = first; i < last; ++i)
+                put(before[i], newer.vertices[i], Still);
+        });
         m_partner.assign(newer.packets.size(), -1);
         m_taken.assign(older.packets.size(), 0);
 
@@ -808,13 +827,16 @@ namespace ps2_blend
 
         // Where the camera says each vertex of the newer picture was, and its Q.
         m_expected.resize(newer.vertices.size());
-        for (size_t i = 0; i < newer.vertices.size(); ++i)
+        m_crew.split(newer.vertices.size(), 8192u, [&](size_t first, size_t last)
         {
-            const Vertex &v = newer.vertices[i];
-            Expected &e = m_expected[i];
-            if (!report.camera || !(v.q > 0.0f) || !camera.apply(v, e.x, e.y, e.q))
-                e = {v.x, v.y, v.q};
-        }
+            for (size_t i = first; i < last; ++i)
+            {
+                const Vertex &v = newer.vertices[i];
+                Expected &e = m_expected[i];
+                if (!report.camera || !(v.q > 0.0f) || !camera.apply(v, e.x, e.y, e.q))
+                    e = {v.x, v.y, v.q};
+            }
+        });
         const auto expected = [&](const Vertex &v, float &x, float &y)
         {
             const Expected &e = m_expected[static_cast<size_t>(&v - newer.vertices.data())];
@@ -897,7 +919,7 @@ namespace ps2_blend
             if (far->newer->q > near->newer->q * 1.001f)
                 depthSlope = (static_cast<double>(far->newer->z) - near->newer->z) / (static_cast<double>(far->newer->q) - near->newer->q);
         }
-        const auto follow = [&](const Vertex *v, Before *b, bool perspective)
+        const auto follow = [&](const Vertex *v, Before *b, bool perspective, Report &counts)
         {
             Before moved[3];
             for (int k = 0; k < 3; ++k)
@@ -905,13 +927,13 @@ namespace ps2_blend
                 put(moved[k], v[k], InSpace);
                 if (!perspective || !report.camera || !(v[k].q > 0.0f) || !camera.apply(v[k], moved[k].x, moved[k].y, moved[k].q))
                 {
-                    ++report.still;
+                    ++counts.still;
                     return;
                 }
                 moved[k].z = v[k].z + static_cast<float>(depthSlope * (static_cast<double>(moved[k].q) - v[k].q));
             }
             std::memcpy(b, moved, sizeof(moved));
-            ++report.followed;
+            ++counts.followed;
         };
 
         // How far a triangle of the older picture is from where `n` should have been: its farthest corner. One corner says
@@ -955,7 +977,8 @@ namespace ps2_blend
         {
             uint32_t with = 0, apart = 0;
             std::vector<uint64_t> older, newer; // its triangles: how they look, as orderOf says, over their first vertex
-            bool sorted = false;
+            bool isCard = false;
+            Card card;
         };
         std::unordered_map<uint32_t, Place> places;
         for (uint32_t j = 0; j < newer.packets.size(); ++j)
@@ -981,17 +1004,6 @@ namespace ps2_blend
             if (const auto it = p.solid && p.perspective ? places.find(p.texture) : places.end(); it != places.end())
                 for (uint32_t i = 0; i < p.count; i += 3u)
                     it->second.older.push_back(p.first + i);
-        const auto sorted = [&](Place &place)
-        {
-            if (std::exchange(place.sorted, true))
-                return;
-            for (uint64_t &t : place.older)
-                t |= static_cast<uint64_t>(orderOf(lookOf(&older.vertices[t]))) << 32u;
-            for (uint64_t &t : place.newer)
-                t |= static_cast<uint64_t>(orderOf(lookOf(&newer.vertices[t]))) << 32u;
-            std::sort(place.older.begin(), place.older.end());
-            std::sort(place.newer.begin(), place.newer.end());
-        };
         const auto alikeIn = [](const std::vector<uint64_t> &in, float look)
         {
             const float close = 0.02f + 1e-4f * std::fabs(look);
@@ -1003,225 +1015,289 @@ namespace ps2_blend
             return std::pair(from, to);
         };
 
+        std::vector<Place *> bySize;
+        for (auto &[texture, place] : places)
+            bySize.push_back(&place);
+        std::sort(bySize.begin(), bySize.end(), [](const Place *a, const Place *b) { return a->older.size() + a->newer.size() > b->older.size() + b->newer.size(); });
+        m_crew.each(bySize.size(), [&](size_t i)
+        {
+            Place &place = *bySize[i];
+            place.isCard = !place.older.empty() && findCard(older, place.older, newer, place.newer, place.card);
+            for (uint64_t &t : place.older)
+                t |= static_cast<uint64_t>(orderOf(lookOf(&older.vertices[t]))) << 32u;
+            for (uint64_t &t : place.newer)
+                t |= static_cast<uint64_t>(orderOf(lookOf(&newer.vertices[t]))) << 32u;
+            std::sort(place.older.begin(), place.older.end());
+            std::sort(place.newer.begin(), place.newer.end());
+        });
         std::unordered_map<uint32_t, Card> cards;
         for (const auto &[texture, place] : places)
-            if (Card card; !place.older.empty() && findCard(older, place.older, newer, place.newer, card))
-                cards.emplace(texture, card);
+            if (place.isCard)
+                cards.emplace(texture, place.card);
 
         m_chosen.assign(newer.vertices.size() / 3u, -1);
         m_sure.assign(newer.vertices.size() / 3u, 0);
         m_doubts.clear();
         m_could.clear();
         std::vector<uint8_t> ofPlace(newer.packets.size(), 0);
-        uint32_t solid = 0, matched = 0;
-        std::vector<float> dx, dy, moves;
-        std::vector<int32_t> triangles; // for each of the packet's, the older frame's first vertex
-        uint32_t next = 0;              // where to look in the older frame for a packet that changed
+        // Which of the older picture's triangles each could be. This goes in order: what one packet takes, the next cannot.
+        m_triangles.assign(newer.vertices.size() / 3u, -1);
+        std::vector<const Packet *> fromOf(newer.packets.size(), nullptr); // the older picture's
+        uint32_t next = 0; // where to look in the older picture for a packet that changed
         for (uint32_t j = 0; j < newer.packets.size(); ++j)
         {
             const Packet &p = newer.packets[j];
-            const Vertex *v = &newer.vertices[p.first];
-            Before *b = &before[p.first];
             if (!p.solid)
-            {
-                if (m_partner[j] < 0)
-                    continue;
-                const Vertex *o = &older.vertices[older.packets[static_cast<size_t>(m_partner[j])].first];
-                for (uint32_t i = 0; i < p.count; ++i)
-                    put(b[i], o[i], Straight);
                 continue;
-            }
-            const uint32_t count = p.count / 3u;
-            solid += count;
-            triangles.assign(count, -1);
-            const Packet *from = nullptr; // the older frame's
             if (m_partner[j] >= 0)
             {
-                const Packet &o = older.packets[static_cast<size_t>(m_partner[j])];
-                // Near the viewer the VU1 cuts triangles, and the corners of a cut are not the same points each time.
-                for (uint32_t i = 0; i < count; ++i)
-                    if (!p.texture || sameTriangle(&older.vertices[o.first + i * 3u], &v[i * 3u]))
-                        triangles[i] = static_cast<int32_t>(o.first + i * 3u);
+                fromOf[j] = &older.packets[static_cast<size_t>(m_partner[j])];
                 next = static_cast<uint32_t>(m_partner[j]) + 1u;
-                from = &o;
-            }
-            else if (p.texture)
-            {
-                // It lost or gained a few triangles.
-                for (uint32_t i = next; i < older.packets.size() && i < next + 8u; ++i)
-                {
-                    const Packet &o = older.packets[i];
-                    if (m_taken[i] || o.texture != p.texture || o.kind != p.kind)
-                        continue;
-                    uint32_t found = 0;
-                    for (uint32_t k = 0; k < count; ++k)
-                        found += (triangles[k] = nearest(&v[k * 3u], o, 0.0f, 0.0f).first) >= 0;
-                    if (found * 2u >= count)
-                    {
-                        from = &o;
-                        m_taken[i] = 1;
-                        next = i + 1u;
-                        break;
-                    }
-                    std::fill(triangles.begin(), triangles.end(), -1);
-                }
-            }
-
-            // What the game holds before the viewer goes as a whole.
-            if (const auto card = p.perspective ? cards.find(p.texture) : cards.end(); card != cards.end())
-            {
-                matched += count;
-                for (uint32_t i = 0; i < p.count; ++i)
-                {
-                    Vertex was = v[i];
-                    card->second.apply(v[i].x, v[i].y, was.x, was.y);
-                    was.z = card->second.z;
-                    was.q = card->second.q;
-                    std::memcpy(was.rgba, card->second.rgba, 4);
-                    put(b[i], was, InSpace);
-                }
-                std::fill_n(m_sure.begin() + p.first / 3u, count, uint8_t{1});
                 continue;
             }
-
-            const auto found = p.perspective ? places.find(p.texture) : places.end();
-            Place *place = found != places.end() && found->second.with >= found->second.apart ? &found->second : nullptr;
-            ofPlace[j] = place != nullptr;
-
-            // How far the packet went on its own.
-            float ownX = 0.0f, ownY = 0.0f;
-            const auto findOwn = [&]
+            if (!p.texture)
+                continue;
+            // It lost or gained a few triangles.
+            const uint32_t count = p.count / 3u;
+            int32_t *triangles = m_triangles.data() + p.first / 3u;
+            for (uint32_t i = next; i < older.packets.size() && i < next + 8u; ++i)
             {
-                dx.clear();
-                dy.clear();
+                const Packet &o = older.packets[i];
+                if (m_taken[i] || o.texture != p.texture || o.kind != p.kind)
+                    continue;
+                uint32_t found = 0;
+                for (uint32_t k = 0; k < count; ++k)
+                    found += (triangles[k] = nearest(&newer.vertices[p.first + k * 3u], o, 0.0f, 0.0f).first) >= 0;
+                if (found * 2u >= count)
+                {
+                    fromOf[j] = &o;
+                    m_taken[i] = 1;
+                    next = i + 1u;
+                    break;
+                }
+                std::fill_n(triangles, count, -1);
+            }
+        }
+
+        // The packets in parts, each with its own of what is counted and listed. Put together in order they are as if one had
+        // done them all.
+        struct Part
+        {
+            uint32_t begin = 0, end = 0, solid = 0, matched = 0;
+            Report report;
+            std::vector<Doubt> doubts;
+            std::vector<uint32_t> could;
+            std::vector<float> dx, dy, moves;
+        };
+        std::vector<Part> parts(m_crew.hands() > 1u ? m_crew.hands() * 4u : 1u);
+        for (size_t i = 0, vertices = 0, j = 0; i < parts.size(); ++i)
+        {
+            parts[i].begin = static_cast<uint32_t>(j);
+            for (; j < newer.packets.size() && (i + 1u == parts.size() || vertices < newer.vertices.size() * (i + 1u) / parts.size()); ++j)
+                vertices += newer.packets[j].count;
+            parts[i].end = static_cast<uint32_t>(j);
+        }
+        const auto matchPart = [&](Part &part)
+        {
+            auto &[begin, end_, solid, matched, counts, doubts, could, dx, dy, moves] = part;
+            for (uint32_t j = begin; j < end_; ++j)
+            {
+                const Packet &p = newer.packets[j];
+                const Vertex *v = &newer.vertices[p.first];
+                Before *b = &before[p.first];
+                if (!p.solid)
+                {
+                    if (m_partner[j] < 0)
+                        continue;
+                    const Vertex *o = &older.vertices[older.packets[static_cast<size_t>(m_partner[j])].first];
+                    for (uint32_t i = 0; i < p.count; ++i)
+                        put(b[i], o[i], Straight);
+                    continue;
+                }
+                const uint32_t count = p.count / 3u;
+                solid += count;
+                int32_t *triangles = m_triangles.data() + p.first / 3u;
+                const Packet *from = fromOf[j];
+                // Near the viewer the VU1 cuts triangles, and the corners of a cut are not the same points each time.
+                if (m_partner[j] >= 0)
+                    for (uint32_t i = 0; i < count; ++i)
+                        if (!p.texture || sameTriangle(&older.vertices[from->first + i * 3u], &v[i * 3u]))
+                            triangles[i] = static_cast<int32_t>(from->first + i * 3u);
+
+                // What the game holds before the viewer goes as a whole.
+                if (const auto card = p.perspective ? cards.find(p.texture) : cards.end(); card != cards.end())
+                {
+                    matched += count;
+                    for (uint32_t i = 0; i < p.count; ++i)
+                    {
+                        Vertex was = v[i];
+                        card->second.apply(v[i].x, v[i].y, was.x, was.y);
+                        was.z = card->second.z;
+                        was.q = card->second.q;
+                        std::memcpy(was.rgba, card->second.rgba, 4);
+                        put(b[i], was, InSpace);
+                    }
+                    std::fill_n(m_sure.begin() + p.first / 3u, count, uint8_t{1});
+                    continue;
+                }
+
+                const auto found = p.perspective ? places.find(p.texture) : places.end();
+                Place *place = found != places.end() && found->second.with >= found->second.apart ? &found->second : nullptr;
+                ofPlace[j] = place != nullptr;
+
+                // How far the packet went on its own.
+                float ownX = 0.0f, ownY = 0.0f;
+                const auto findOwn = [&]
+                {
+                    dx.clear();
+                    dy.clear();
+                    for (uint32_t i = 0; i < count; ++i)
+                    {
+                        if (triangles[i] < 0)
+                            continue;
+                        float x = 0.0f, y = 0.0f;
+                        expected(v[i * 3u], x, y);
+                        const Vertex &o = older.vertices[static_cast<size_t>(triangles[i])];
+                        dx.push_back(o.x - x);
+                        dy.push_back(o.y - y);
+                    }
+                    ownX = dx.empty() ? 0.0f : median(dx);
+                    ownY = dy.empty() ? 0.0f : median(dy);
+                    return !dx.empty();
+                };
+                bool believable = findOwn();
+                if (believable)
+                {
+                    // Tiles alike, all taken for the one beside them?
+                    if (from && p.texture && length(ownX, ownY) > 3.0f)
+                    {
+                        for (uint32_t k = 0; k < count; ++k)
+                            if (const int32_t there = nearest(&v[k * 3u], *from, 0.0f, 0.0f).first; there >= 0)
+                                triangles[k] = there;
+                        findOwn();
+                    }
+                    if (place)
+                        ownX = ownY = 0.0f;
+                    believable = length(ownX, ownY) < (groupOf[j] && groupOf[j]->packets.size() > 1u ? 96.0f : 192.0f);
+                }
                 for (uint32_t i = 0; i < count; ++i)
                 {
-                    if (triangles[i] < 0)
-                        continue;
-                    float x = 0.0f, y = 0.0f;
-                    expected(v[i * 3u], x, y);
-                    const Vertex &o = older.vertices[static_cast<size_t>(triangles[i])];
-                    dx.push_back(o.x - x);
-                    dy.push_back(o.y - y);
-                }
-                ownX = dx.empty() ? 0.0f : median(dx);
-                ownY = dy.empty() ? 0.0f : median(dy);
-                return !dx.empty();
-            };
-            bool believable = findOwn();
-            if (believable)
-            {
-                // Tiles alike, all taken for the one beside them?
-                if (from && p.texture && length(ownX, ownY) > 3.0f)
-                {
-                    for (uint32_t k = 0; k < count; ++k)
-                        if (const int32_t there = nearest(&v[k * 3u], *from, 0.0f, 0.0f).first; there >= 0)
-                            triangles[k] = there;
-                    findOwn();
-                }
-                if (place)
-                    ownX = ownY = 0.0f;
-                believable = length(ownX, ownY) < (groupOf[j] && groupOf[j]->packets.size() > 1u ? 96.0f : 192.0f);
-            }
-            for (uint32_t i = 0; i < count; ++i)
-            {
-                const Vertex *n = &v[i * 3u];
-                const Vertex *o = believable && triangles[i] >= 0 ? &older.vertices[static_cast<size_t>(triangles[i])] : nullptr;
-                if (place)
-                {
-                    if (!o || away(o, n, 0.0f, 0.0f) > 2.0f)
+                    const Vertex *n = &v[i * 3u];
+                    const Vertex *o = believable && triangles[i] >= 0 ? &older.vertices[static_cast<size_t>(triangles[i])] : nullptr;
+                    if (place)
                     {
-                        uint32_t alike = 0, now = 0;
-                        float best = 1e30f;
-                        const Vertex *there = nullptr;
-                        sorted(*place);
-                        const float look = lookOf(n);
-                        for (auto [c, end] = alikeIn(place->older, look); c != end; ++c)
-                            if (const Vertex *t = &older.vertices[static_cast<uint32_t>(*c)]; sameTriangle(t, n))
-                            {
-                                ++alike;
-                                if (const float off = away(t, n, 0.0f, 0.0f); off < best)
-                                {
-                                    best = off;
-                                    there = t;
-                                }
-                            }
-                        if (best >= 2.0f && alike < 2u)
-                            for (auto [c, end] = alikeIn(place->newer, look); c != end && now < 2u; ++c)
-                                now += sameTriangle(&newer.vertices[static_cast<uint32_t>(*c)], n);
-                        if (best < 2.0f)
-                            o = there;
-                        else if (std::max(alike, now) > 1u)
-                            o = nullptr;
-                    }
-                }
-                const Vertex *own = believable && triangles[i] >= 0 ? &older.vertices[static_cast<size_t>(triangles[i])] : nullptr;
-                if (o)
-                {
-                    float x = 0.0f, y = 0.0f;
-                    const float q = expected(*n, x, y);
-                    const float size = std::max({std::fabs(n[1].x - n[0].x), std::fabs(n[2].x - n[0].x), std::fabs(n[1].y - n[0].y), std::fabs(n[2].y - n[0].y)});
-                    float off = away(o, n, ownX, ownY);
-                    const float little = 4.0f + 0.35f * size;
-                    if (off > little && from && p.texture)
-                    {
-                        // Ground is tiles that show the same, one beside another: only the one in its place will do.
-                        const auto [index, alike] = nearest(n, *from, ownX, ownY);
-                        if (alike > 1u)
+                        if (!o || away(o, n, 0.0f, 0.0f) > 2.0f)
                         {
-                            o = &older.vertices[static_cast<size_t>(index)];
-                            off = away(o, n, ownX, ownY);
-                            if (off > little)
+                            uint32_t alike = 0, now = 0;
+                            float best = 1e30f;
+                            const Vertex *there = nullptr;
+                            const float look = lookOf(n);
+                            for (auto [c, end] = alikeIn(place->older, look); c != end; ++c)
+                                if (const Vertex *t = &older.vertices[static_cast<uint32_t>(*c)]; sameTriangle(t, n))
+                                {
+                                    ++alike;
+                                    if (const float off = away(t, n, 0.0f, 0.0f); off < best)
+                                    {
+                                        best = off;
+                                        there = t;
+                                    }
+                                }
+                            if (best >= 2.0f && alike < 2u)
+                                for (auto [c, end] = alikeIn(place->newer, look); c != end && now < 2u; ++c)
+                                    now += sameTriangle(&newer.vertices[static_cast<uint32_t>(*c)], n);
+                            if (best < 2.0f)
+                                o = there;
+                            else if (std::max(alike, now) > 1u)
                                 o = nullptr;
                         }
                     }
-                    // A triangle that went elsewhere, or much nearer or farther, is another one: a particle used again,
-                    // or the next tree.
-                    if (off > 24.0f + std::min(2.0f * size, 160.0f) || (o && p.perspective && std::fabs(o->q - q) > 0.3f * q))
-                        o = nullptr;
-                }
-                if (p.perspective && (own ? o != own : o != nullptr))
-                {
-                    // Not another thing altogether: as below, but that this one was seen to be elsewhere.
-                    const auto could = [&](const Vertex *t)
+                    const Vertex *own = believable && triangles[i] >= 0 ? &older.vertices[static_cast<size_t>(triangles[i])] : nullptr;
+                    if (o)
                     {
-                        const float size = std::max({std::fabs(n[1].x - n[0].x), std::fabs(n[2].x - n[0].x), std::fabs(n[1].y - n[0].y), std::fabs(n[2].y - n[0].y)});
                         float x = 0.0f, y = 0.0f;
                         const float q = expected(*n, x, y);
-                        if (away(t, n, 0.0f, 0.0f) <= 24.0f + std::min(2.0f * size, 160.0f) && std::fabs(t->q - q) <= 0.3f * q)
-                            m_could.push_back(static_cast<uint32_t>(t - older.vertices.data()));
-                    };
-                    const uint32_t first = static_cast<uint32_t>(m_could.size());
-                    if (own)
-                        could(own);
-                    if (own && from && p.texture) // or another side of the same thing
-                        for (uint32_t c = from->first; c < from->first + from->count; c += 3u)
-                            if (const Vertex *t = &older.vertices[c]; t != own && sameTriangle(t, n))
-                                could(t);
-                    if (!own && place && place->sorted)
-                        for (auto [c, end] = alikeIn(place->older, lookOf(n)); c != end; ++c)
-                            if (const Vertex *t = &older.vertices[static_cast<uint32_t>(*c)]; sameTriangle(t, n))
-                                could(t);
-                    if (o)
-                        m_could.push_back(static_cast<uint32_t>(o - older.vertices.data()));
-                    m_doubts.push_back({p.first + i * 3u, first, static_cast<uint32_t>(m_could.size()), o != nullptr});
+                        const float size = std::max({std::fabs(n[1].x - n[0].x), std::fabs(n[2].x - n[0].x), std::fabs(n[1].y - n[0].y), std::fabs(n[2].y - n[0].y)});
+                        float off = away(o, n, ownX, ownY);
+                        const float little = 4.0f + 0.35f * size;
+                        if (off > little && from && p.texture)
+                        {
+                            // Ground is tiles that show the same, one beside another: only the one in its place will do.
+                            const auto [index, alike] = nearest(n, *from, ownX, ownY);
+                            if (alike > 1u)
+                            {
+                                o = &older.vertices[static_cast<size_t>(index)];
+                                off = away(o, n, ownX, ownY);
+                                if (off > little)
+                                    o = nullptr;
+                            }
+                        }
+                        // A triangle that went elsewhere, or much nearer or farther, is another one: a particle used again,
+                        // or the next tree.
+                        if (off > 24.0f + std::min(2.0f * size, 160.0f) || (o && p.perspective && std::fabs(o->q - q) > 0.3f * q))
+                            o = nullptr;
+                    }
+                    if (p.perspective && (own ? o != own : o != nullptr))
+                    {
+                        // Not another thing altogether: as below, but that this one was seen to be elsewhere.
+                        const auto mayBe = [&](const Vertex *t)
+                        {
+                            const float size = std::max({std::fabs(n[1].x - n[0].x), std::fabs(n[2].x - n[0].x), std::fabs(n[1].y - n[0].y), std::fabs(n[2].y - n[0].y)});
+                            float x = 0.0f, y = 0.0f;
+                            const float q = expected(*n, x, y);
+                            if (away(t, n, 0.0f, 0.0f) <= 24.0f + std::min(2.0f * size, 160.0f) && std::fabs(t->q - q) <= 0.3f * q)
+                                could.push_back(static_cast<uint32_t>(t - older.vertices.data()));
+                        };
+                        const uint32_t first = static_cast<uint32_t>(could.size());
+                        if (own)
+                            mayBe(own);
+                        if (own && from && p.texture) // or another side of the same thing
+                            for (uint32_t c = from->first; c < from->first + from->count; c += 3u)
+                                if (const Vertex *t = &older.vertices[c]; t != own && sameTriangle(t, n))
+                                    mayBe(t);
+                        if (!own && place)
+                            for (auto [c, end] = alikeIn(place->older, lookOf(n)); c != end; ++c)
+                                if (const Vertex *t = &older.vertices[static_cast<uint32_t>(*c)]; sameTriangle(t, n))
+                                    mayBe(t);
+                        if (o)
+                            could.push_back(static_cast<uint32_t>(o - older.vertices.data()));
+                        doubts.push_back({p.first + i * 3u, first, static_cast<uint32_t>(could.size()), o != nullptr});
+                    }
+                    else if (o)
+                        m_chosen[p.first / 3u + i] = static_cast<int32_t>(o - older.vertices.data());
+                    if (!o)
+                    {
+                        follow(n, &b[i * 3u], p.perspective, counts);
+                        continue;
+                    }
+                    ++matched;
+                    m_sure[p.first / 3u + i] = 1;
+                    moves.push_back(length(o->x - n->x, o->y - n->y));
+                    bool space = p.perspective;
+                    for (int k = 0; k < 3; ++k)
+                        space = space && o[k].q > 0.0f && n[k].q > 0.0f;
+                    for (int k = 0; k < 3; ++k)
+                        put(b[i * 3u + static_cast<uint32_t>(k)], o[k], space ? InSpace : Straight);
                 }
-                else if (o)
-                    m_chosen[p.first / 3u + i] = static_cast<int32_t>(o - older.vertices.data());
-                if (!o)
-                {
-                    follow(n, &b[i * 3u], p.perspective);
-                    continue;
-                }
-                ++matched;
-                m_sure[p.first / 3u + i] = 1;
-                moves.push_back(length(o->x - n->x, o->y - n->y));
-                bool space = p.perspective;
-                for (int k = 0; k < 3; ++k)
-                    space = space && o[k].q > 0.0f && n[k].q > 0.0f;
-                for (int k = 0; k < 3; ++k)
-                    put(b[i * 3u + static_cast<uint32_t>(k)], o[k], space ? InSpace : Straight);
             }
+        };
+        m_crew.each(parts.size(), [&](size_t i) { matchPart(parts[i]); });
+        uint32_t solid = 0, matched = 0;
+        std::vector<float> moves;
+        for (const Part &part : parts)
+        {
+            solid += part.solid;
+            matched += part.matched;
+            report.followed += part.report.followed;
+            report.still += part.report.still;
+            const uint32_t before = static_cast<uint32_t>(m_could.size());
+            for (Doubt d : part.doubts)
+            {
+                d.first += before;
+                d.last += before;
+                m_doubts.push_back(d);
+            }
+            m_could.insert(m_could.end(), part.could.begin(), part.could.end());
+            moves.insert(moves.end(), part.moves.begin(), part.moves.end());
         }
 
         const uint32_t kept = keepWhole(older, newer, before);
@@ -1231,7 +1307,7 @@ namespace ps2_blend
         for (const Doubt &d : m_doubts)
             if (d.hasAnother && !d.settled)
             {
-                follow(&newer.vertices[d.newer], &before[d.newer], true);
+                follow(&newer.vertices[d.newer], &before[d.newer], true, report);
                 m_sure[d.newer / 3u] = 0;
             }
 
@@ -1266,7 +1342,6 @@ namespace ps2_blend
                             addTo(along, newer.packets[other]);
                 if (along.count < 6.0 || along.apart < 4.0 * along.count || !along.solve())
                     break; // or it stands in the world, and the camera knows better
-                sorted(look->second);
                 size_t left = 0;
                 for (const uint32_t v : loose)
                 {
@@ -1320,6 +1395,7 @@ namespace ps2_blend
             }
         }
 
+        m_beside.finish();
         findTorn(newer, before);
         if (!m_torn.empty())
         {
@@ -1341,7 +1417,6 @@ namespace ps2_blend
                 {
                     if (!m_partOf[v / 3u] && (!torn || m_sure[v / 3u]))
                         continue;
-                    sorted(found->second);
                     const uint32_t first = static_cast<uint32_t>(m_could.size());
                     for (auto [c, end] = alikeIn(found->second.older, lookOf(&newer.vertices[v])); c != end; ++c)
                         if (const uint32_t t = static_cast<uint32_t>(*c); sameTriangle(&older.vertices[t], &newer.vertices[v]))

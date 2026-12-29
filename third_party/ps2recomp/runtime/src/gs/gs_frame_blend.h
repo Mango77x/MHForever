@@ -7,6 +7,8 @@
 // find each triangle in the picture before, to work out how the camera moved from the scenery that stood still, and to move
 // every vertex in space instead of across the screen. Nothing here touches OpenGL.
 
+#include "gs_crew.h"
+
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -80,6 +82,9 @@ namespace ps2_blend
     class Matcher
     {
     public:
+        Matcher() : Matcher(Crew::helpersFor(std::thread::hardware_concurrency())) {}
+        explicit Matcher(unsigned helpers) : m_crew(helpers), m_beside(helpers ? 1u : 0u) {}
+
         // Fills `before` with one entry per vertex of `newer`.
         Report match(const Frame &older, const Frame &newer, std::vector<Before> &before);
 
@@ -98,6 +103,7 @@ namespace ps2_blend
             bool hasAnother = false, settled = false;
         };
         uint32_t keepWhole(const Frame &older, const Frame &newer, std::vector<Before> &before);
+        void findCorners(const Frame &newer);
         void findTorn(const Frame &newer, const std::vector<Before> &before);
         void doubtSmaller(const std::vector<Before> &before);
         void goAlong(const Frame &newer, std::vector<Before> &before);
@@ -122,11 +128,14 @@ namespace ps2_blend
         std::vector<uint32_t> m_could;  // what they could have been: the older picture's first vertices
         std::vector<int32_t> m_chosen;  // for each triangle of the newer frame, the older one's first vertex, when sure
         std::vector<uint8_t> m_sure;    // for each triangle of the newer frame: found in the older one, and not only placed
+        std::vector<uint32_t> m_corner;                // for each vertex, the first one in the same place
         std::vector<uint32_t> m_first, m_next, m_torn; // the vertices that meet at each corner, and the corners in doubt
         std::vector<uint32_t> m_meets;                 // for each vertex, the first of those at its corner
         std::vector<uint32_t> m_partOf, m_partSize;    // the parts that hold together, by one of their triangles
         std::vector<uint8_t> m_partDoubted;
         std::vector<int32_t> m_partner; // for each packet of the newer frame
         std::vector<uint8_t> m_taken;   // of the older frame's
+        std::vector<int32_t> m_triangles; // for each triangle of the newer frame, the older one's it is paired with, or -1
+        Crew m_crew, m_beside;            // last: they stop before what they work on goes
     };
 }

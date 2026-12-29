@@ -224,10 +224,8 @@ float off(const Frame& newer, const std::vector<Before>& before, const Frame& mi
     return worst;
 }
 
-} // namespace
-
-int main() {
-    Matcher matcher;
+void scenes(unsigned helpers) {
+    Matcher matcher(helpers);
     std::vector<Before> before;
 
     // The camera slides and turns while the hunter walks the other way.
@@ -513,5 +511,11 @@ int main() {
     }
 
     MHF_CHECK(matcher.match({}, {}, before).cut == nullptr && before.empty());
+}
+
+} // namespace
+
+int main() {
+    for (const unsigned helpers : {0u, 1u, 3u}) scenes(helpers); // the threads that help change nothing
     return mhf::test::finish("frame_blend");
 }
