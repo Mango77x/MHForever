@@ -672,6 +672,8 @@ std::optional<Process> Process::start(const fs::path &program, const std::vector
         std::string self = read_file("/proc/self/cmdline");
         self = self.substr(0, self.find('\0'));
         p.process_ = self + (windowless ? ":tool" : ":game");
+        // The one that read the last wiki gives its exit code a moment before it ends (ToolService).
+        for (int i = 0; windowless && i < 50 && find_process(p.process_) > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         if (find_process(p.process_) > 0) {
             error = windowless ? "The wiki is being read already." : "The game is running already.";
             return std::nullopt;

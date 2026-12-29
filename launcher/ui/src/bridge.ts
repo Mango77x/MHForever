@@ -344,9 +344,10 @@ export type LauncherEvent =
   | { type: 'artFetchDone'; covers: number; banners: number; skipped: number; autoFetch: boolean; error?: string; errorCode?: string };
 
 // The game wiki (docs/17-wiki.md): read from the player's copy by the game program, laid out as
-// games/mhfu/wiki/wiki_extract.cpp writes it. Texts are per language ({en: ..., fr: ...}).
+// each game's reader writes it (games/mhfu/wiki, games/mh4u/wiki). Texts are per language ({en: ..., fr: ...}). A section
+// or a number a game's reader does not know is left out: the page then does not show it.
 export type WikiText = Record<string, string>;
-export type WikiElement = { type: string; value: number; name: WikiText };
+export type WikiElement = { type: string; value: number; name: WikiText; awaken?: boolean }; // awaken: only with that skill
 export type WikiMaterial = { item: number; quantity: number };
 export type WikiSkillPoints = { tree: number; points: number };
 export interface WikiData {
@@ -356,33 +357,37 @@ export interface WikiData {
   languages: string[];
   // icon, iconColor: the game's; iconSprite: the item's square in itemIcons.sheet (none when the icons could not be read).
   // type: 1 an item used in the field, 2 ammunition, 4 a coating, 0 the others.
-  items?: { id: number; name: WikiText; description: WikiText; rarity: number; maxCarry: number; type?: number; icon: number; iconColor: number; buy: number; sell: number; iconSprite?: number }[];
+  items?: { id: number; name: WikiText; description?: WikiText; rarity?: number; maxCarry?: number; type?: number; icon?: number; iconColor?: number; buy?: number; sell?: number; iconSprite?: number }[];
   // The item icons as the game draws them: `count` squares of `size` pixels, `columns` a row, in one PNG (a data: URL).
   itemIcons?: { size: number; columns: number; count: number; sheet: string };
-  // upgradeFrom, upgradeInto: weapon ids of the same kind (blade or gun), possibly of another class. iconSprite: the
-  // weapon's square in weaponIcons.sheet (its class's icon in its rarity's colour).
+  // id is unique per kind. upgradeFrom, upgradeInto: weapon ids of the same kind, possibly of another class. iconSprite: the
+  // weapon's square in weaponIcons.sheet (its class's icon in its rarity's colour). rawAttack and
+  // sharpness (each colour's hits, from red to purple, without and with Sharpness +1) are not shown yet. 4 Ultimate also
+  // has a gunlance's shelling and a switch axe's or a charge blade's phial.
   weapons?: {
-    uid: string; id: number; kind: 'blade' | 'gun'; class: number; className: WikiText; name: WikiText; description?: WikiText; rarity: number;
-    attack: number; affinity: number; defense?: number; slots: number; price: number; element: WikiElement | null; status: WikiElement | null;
+    uid: string; id: number; kind: 'blade' | 'gun' | string; class: number; className?: WikiText; name: WikiText; description?: WikiText; rarity: number;
+    attack?: number; rawAttack?: number; affinity?: number; defense?: number; slots?: number; price?: number; element?: WikiElement | null; status?: WikiElement | null;
     upgradeFrom?: number[]; upgradeInto?: number[]; upgradeMaterials?: WikiMaterial[]; create?: WikiMaterial[][]; iconSprite?: number;
+    sharpness?: { max: number; bar: number[]; barPlus1?: number[] }; shelling?: { type: WikiText; level: number }; phial?: WikiText;
   }[];
   // The game's colour of each rarity ('#rrggbb', by rarity - 1), and the weapon icons in them: a row per class, a column
   // per rarity.
   rarityColors?: string[];
   weaponIcons?: { size: number; columns: number; count: number; sheet: string };
-  // A piece's skills: points per skill tree. create: its recipes (lists of materials).
+  // A piece's skills: points per skill tree. create: its recipes (lists of materials). set: its armor set, in a game that
+  // numbers them (the page puts the others' together itself).
   armor?: {
-    uid: string; id: number; slot: string; name: WikiText; description?: WikiText; male: boolean; female: boolean;
-    blademaster: boolean; gunner: boolean; rarity: number; defense: number; slots: number; price: number;
-    resistances: Record<string, number>; skills: WikiSkillPoints[]; create?: WikiMaterial[][];
+    uid: string; id: number; slot: string; set?: number; name: WikiText; description?: WikiText; male: boolean; female: boolean;
+    blademaster: boolean; gunner: boolean; rarity: number; defense?: number; slots?: number; price?: number;
+    resistances?: Record<string, number>; skills: WikiSkillPoints[]; create?: WikiMaterial[][];
   }[];
   // Schema 10: the skills a tree's total gives, from the most points to the fewest (+20 to -20).
-  skillTrees?: { id: number; name: WikiText; skills?: { points: number; skill: number }[] }[];
-  skills?: { id: number; name: WikiText }[];
-  decorations?: { item: number; slots: number; skills: WikiSkillPoints[]; materials?: WikiMaterial[] }[];
-  combinations?: { number: number; a: number; b: number; result?: number; rate?: number }[];
+  skillTrees?: { id: number; name: WikiText; description?: WikiText; skills?: { points: number; skill: number }[] }[];
+  skills?: { id: number; name: WikiText; description?: WikiText }[];
+  decorations?: { item: number; slots?: number; skills: WikiSkillPoints[]; materials?: WikiMaterial[]; create?: WikiMaterial[][] }[]; // create: every recipe, when there are several
+  combinations?: { number: number; a: number; b: number; result?: number; rate?: number; min?: number; max?: number }[]; // min, max: how many it makes, when not 1
   // Schema 4. Each shop's stock per stage of the player's progress (Granny's: one of five a day), item ids.
-  shops?: { id: 'village' | 'guild' | 'granny' | 'pokke_points' | string; stock: number[][] }[];
+  shops?: { id: 'village' | 'guild' | 'granny' | 'pokke_points' | string; stock: number[][]; special?: number[] }[]; // special: sold apart from the stages
   // The Pokke Farm: the Mining Point and the Insect Thicket per stage of progress, the fishing pier, the fields (any
   // harvest, then per planted seed) and Trenya's boat (per destination, per kind of trip).
   farm?: {
@@ -392,35 +397,39 @@ export interface WikiData {
     fields?: { any?: number[]; seeds: { seed: number; items: number[] }[] };
     trenya?: number[][][];
   };
-  // Monster drops: per monster, lists per quest column (null: none). Carves are [item, percent]; capture and part
+  // Monster drops: per monster, lists per quest column (null: none). Carves are [item, percent], with the quantity in some games; capture and part
   // break rewards [item, percent, quantity]. A column is 0 the first Guild quests, 1 low rank, 2 high rank,
-  // 3 treasure, 4 training, 5 G rank (carves have a 7th, for some quests).
+  // 3 treasure, 4 training, 5 G rank (carves have a 7th, for some quests) in Freedom Unite; another game names its own in
+  // dropColumns ('low', 'high', 'g'...).
+  dropColumns?: string[];
   monsterDrops?: {
     monster: number;
     carve?: (number[][] | null)[];
     tail?: (number[][] | null)[];
     shiny?: (number[][] | null)[];
-    rewards?: { capture?: boolean; part?: number; lists: (number[][] | null)[] }[];
+    frenzy?: (number[][] | null)[]; // when frenzied or apex, [item, percent, quantity]
+    rewards?: { capture?: boolean; part?: number; name?: WikiText; lists: (number[][] | null)[] }[];
   }[];
   // A capture's and a part break's reward slots: each its chance out of 32, the draws stop at the first miss.
   captureDraws?: number[];
   breakDraws?: number[];
-  // Each quest's rewards ([item, percent, quantity]) and column.
-  questRewards?: { id: number; column: number; lists: { additional: boolean; items: number[][] }[] }[];
+  // Each quest's rewards ([item, percent, quantity]) and column. repel: when its monster is repelled; subquest: the sub-quest's.
+  questRewards?: { id: number; column?: number; lists: { additional: boolean; repel?: boolean; subquest?: boolean; items: number[][] }[] }[];
   // Gathering in quests: per map and rank, what its gathering points can give.
-  gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g'; items: number[] }[];
+  gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g' | 'arena' | string; items: number[] }[];
   // A monster's class and the game's notes on it (the gallery's), when it has some.
-  // The monster icons (36-pixel cells, `columns` a row; `unknown` is the question mark) and each monster's cell.
-  monsterIcons?: { size: number; columns: number; unknown: number; sheet: string };
+  // The monster icons (`size`-pixel cells, `columns` a row, 8 rows without a `count`; `unknown` is the question mark) and each monster's cell.
+  monsterIcons?: { size: number; columns: number; count?: number; unknown?: number; sheet: string };
   monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number }[];
   // A quest's text per language: its name, goal, failure conditions, description, main monsters (two lines) and client.
+  // group: where it is taken, in a game whose quest numbers do not tell (wikiGames.ts).
   quests?: {
-    id: number; file: number; level: number; fee: number; reward: number; minutes: number; map: number; mapName?: WikiText;
+    id: number; file?: number; group?: string; level: number; fee?: number; reward?: number; minutes?: number; map?: number; mapName?: WikiText;
     target?: { kind: 'monster' | 'item'; id: number; count: number };
-    text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string }>;
+    text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string; subGoal?: string }>;
   }[];
-  // Each quest's large monsters.
-  questMonsters?: { id: number; monsters: number[] }[];
+  // Each quest's large monsters. intruders: those that may come besides, [monster, percent].
+  questMonsters?: { id: number; monsters: number[]; intruders?: number[][] }[];
 }
 export type WikiReply =
   | { status: 'ready'; wiki: WikiData }
