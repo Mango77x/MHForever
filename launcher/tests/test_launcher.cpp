@@ -2097,13 +2097,13 @@ int main(int argc, char **argv) {
             CHECK(plan.error.empty());
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--smaa") != plan.args.end()) == enabled);
         }
-        // The enhancements it shares with Freedom Unite, in every release of it.
+        // The enhancements and the widescreen it shares with Freedom Unite, in every release of it.
         for (const bool on : {true, false}) {
             Json shared;
-            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge"}) shared[key] = on;
+            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge", "widescreen"}) shared[key] = on;
             l.set_settings(shared);
             const auto args = l.plan_launch("mhf1").args;
-            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge"}) {
+            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge", "--widescreen"}) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
         }

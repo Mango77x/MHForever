@@ -39,6 +39,10 @@ mh_intro_sound_banks       = 0x09A5AEF8 # demo_sub.ovl: (Sub*) -> done; loads th
 mh_intro_sub               = 0x09A5CEA0 # u32 in demo_sub's data: the Sub* both functions take
 
 [patches]
+# Widescreen (games/shared/widescreen.hpp; found 2026-12-28, the same code and places as in Freedom 2): right before the
+# camera's shape, 480:272 in v0, is stored at camera + 8.
+mh_camera_aspect_made  = "executable 0x088161E8 call" # a camera is made (s0 is the camera)
+mh_camera_aspect_reset = "executable 0x088162FC call" # a camera is set up again, as when a zone loads (a0 is the camera)
 # Hold to gather: the game has just read the pad.
 mh_pad_updated = "executable 0x08870B90 call"
 # Call patches registered by --analog-camera (found 2026-12-24 by matching Freedom Unite's code): the camera's d-pad code,

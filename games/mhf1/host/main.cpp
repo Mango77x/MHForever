@@ -5,7 +5,7 @@
 // headless for tests.
 //
 // Usage: mhf1 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
-//             [--fps 30..180] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
+//             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
 //             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge]
@@ -30,6 +30,7 @@
 
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
+#include "../../shared/widescreen.hpp"
 #if defined(MHF_HAS_FRONTEND)
 #include "../../shared/hunter_state.hpp"
 #include "achievement_notices.hpp"
@@ -170,7 +171,7 @@ void on_draw_wait([[maybe_unused]] Runtime &rt, Context &) {
 
 // --analog-camera and --mouse-camera (games/shared/analog_camera.hpp): the hooks in the camera's d-pad code. The camera
 // is in s4 and its tilt state in s0.
-constexpr int kRegV0 = 2, kRegV1 = 3, kRegS0 = 16, kRegS2 = 18, kRegS4 = 20;
+constexpr int kRegV0 = 2, kRegV1 = 3, kRegA0 = 4, kRegS0 = 16, kRegS2 = 18, kRegS4 = 20;
 constexpr std::uint32_t kCameraPresetTable = 0x6C; // u32 in the camera: the presets (the area's own, or the default)
 constexpr std::uint32_t kCameraButtons = 0x84;     // u16 in the camera: the buttons held, copied from the pad each frame
 constexpr std::uint32_t kTiltLevel = 0x14;         // u8 in the tilt state: 0 (from above) to 4 (from below)
@@ -210,6 +211,11 @@ void on_camera_tilt_preset_chosen(Runtime &rt, Context &ctx) {
     const bool reversed = memory.contains(setting) && memory.load8(setting) != 0;
     mhf::shared::camera_tilt(rt, camera, ctx.gpr[kRegS0] + kTiltLevel, mhf::shared::table_views(memory.load32(camera + kCameraPresetTable)), reversed);
 }
+
+// --widescreen (games/shared/widescreen.hpp).
+mhf::shared::WideCamera g_wide_camera;
+void on_camera_aspect_made(Runtime &, Context &ctx) { g_wide_camera.set_up(ctx, ctx.gpr[kRegS0]); }
+void on_camera_aspect_reset(Runtime &, Context &ctx) { g_wide_camera.set_up(ctx, ctx.gpr[kRegA0]); }
 
 // Scripted input for unattended runs: "12.5:cross,15:start" presses each button for 150 ms at that time; "20:sup/3"
 // holds the analog stick up (sup, sdown, sleft, sright), the right one (rup, rdown, rleft, rright) or a button for 3 seconds.
@@ -300,6 +306,7 @@ int main(int argc, char **argv) {
     double dump_from = 0.0;
     double seconds = 0;
     bool window = false, auto_dialogs = false, fullscreen = false, smaa = false;
+    bool widescreen = false; // --widescreen: the 3D fills a window wider than the PSP's screen (enhancement)
     int hud_size = 100; // --hud-size N: the quest HUD's size in percent (enhancement)
     std::string texture_filter = "auto";
     int render_scale = 4, target_fps = 30;
@@ -342,6 +349,7 @@ int main(int argc, char **argv) {
             else std::fprintf(stderr, "[mhf1] --texture-filter: unknown mode '%s' (auto, linear, nearest), ignored\n", mode.c_str());
         }
         else if (a == "--smaa") smaa = true;
+        else if (a == "--widescreen") widescreen = true; // enhancement, off by default
         else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--sfx-volume" && i + 1 < argc) options.sfx_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
@@ -421,6 +429,8 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_turn_buttons_test", &on_camera_turn_buttons_test);
         runtime.register_hook("mh_camera_turn_amount_chosen", &on_camera_turn_amount_chosen);
         runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
+        runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // --widescreen
+        runtime.register_hook("mh_camera_aspect_reset", &on_camera_aspect_reset);
         runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen); // --skip-intro's sounds
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
         runtime.register_hook("mh_pad_updated", &on_pad_updated);               // hold to gather
@@ -487,6 +497,7 @@ int main(int argc, char **argv) {
             frontend.set_hud(hud_size);
             frontend.set_world_scale(1000.0f); // it draws a hunter's step as 0.1, Freedom Unite as 100
             frontend.set_smaa(smaa);
+            frontend.set_widescreen(widescreen);
             if (!texture_pack.empty()) {
                 frontend.set_texture_pack(texture_pack, disc_product_code(options.disc_image), pack_mipmaps, anisotropy);
             }
@@ -497,6 +508,7 @@ int main(int argc, char **argv) {
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
             mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
             extra = [rt = &runtime, fe = &frontend, read_at = std::uint64_t{0}, previous = std::move(extra)]() mutable {
+                g_wide_camera.keep(rt->memory(), fe->game_aspect());
                 if (previous) previous();
                 if (const std::uint64_t now = rt->now_us(); now < read_at || now - read_at >= 50'000) { // a few times a second
                     read_at = now;
@@ -518,6 +530,7 @@ int main(int argc, char **argv) {
         (void)texture_filter;
         (void)smaa;
         (void)hud_size;
+        (void)widescreen;
         (void)keyboard;
         (void)actions;
         (void)controller;
