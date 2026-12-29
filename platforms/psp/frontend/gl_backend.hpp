@@ -91,7 +91,7 @@ struct LiveSettings {
     // HUD size in percent (100: as the game draws it): in quests, the HUD shrinks into the corners it sits in.
     std::atomic<int> hud_size{100};
     // Widescreen (enhancement, off by default): the game's 3D is drawn at the window's shape and the picture stretched
-    // to it, 2D kept in shape (gl_backend.cpp, size_hud). wide_aspect is that shape (width over height), worked out by
+    // to it, 2D kept in shape (hud_layout.hpp). wide_aspect is that shape (width over height), worked out by
     // the frontend at every poll: 0 while off, with the software renderer or in a window no wider than 480:272.
     std::atomic<bool> widescreen{false};
     std::atomic<float> wide_aspect{0.0f};

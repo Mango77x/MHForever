@@ -32,6 +32,12 @@ add_library(mhf_psp_interpolation STATIC frontend/frame_matching.cpp)
 target_include_directories(mhf_psp_interpolation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
 mhf_target_warnings(mhf_psp_interpolation)
 
+# HUD size and widescreen for the game's 2D (frontend/hud_layout.*), shared by the GPU renderers: pure, so the tests use
+# it without SDL.
+add_library(mhf_hud_layout STATIC frontend/hud_layout.cpp)
+target_include_directories(mhf_hud_layout PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+mhf_target_warnings(mhf_hud_layout)
+
 # Texture packs in PPSSPP's format (frontend/texture_pack.*: the ini, keys and lookups; frontend/texture_images.*: the
 # images and their loader; core/host/texture_use.*: which images each area needs). The launcher reviews packs with the first; neither needs SDL.
 add_library(mhf_texture_pack STATIC frontend/texture_pack.cpp)
@@ -65,7 +71,7 @@ if(MHF_WITH_SDL)
                                PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
     # mhf_overlay is public: psp_frontend.hpp takes the horn's song panel (overlay/song_panel.hpp).
     target_link_libraries(mhf_psp_frontend PUBLIC mhf_psp_runtime mhf_overlay PRIVATE mhf_core_host mhf_action_menu mhf_stb_truetype mhf_psp_interpolation
-                                                                    mhf_texture_pack mhf_texture_images mhf_smaa_shaders)
+                                                                    mhf_texture_pack mhf_texture_images mhf_smaa_shaders mhf_hud_layout)
     target_compile_definitions(mhf_psp_frontend PUBLIC MHF_HAS_FRONTEND=1)
     if(_mhf_frontend_vk)
         target_link_libraries(mhf_psp_frontend PUBLIC mhf_vulkan_headers)
@@ -236,6 +242,12 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_gl_shaders PRIVATE mhf_smaa_shaders)
     mhf_target_warnings(test_gl_shaders)
     add_test(NAME psp_gl_shaders COMMAND test_gl_shaders)
+
+    add_executable(test_hud_layout tests/test_hud_layout.cpp)
+    target_include_directories(test_hud_layout PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_hud_layout PRIVATE mhf_hud_layout)
+    mhf_target_warnings(test_hud_layout)
+    add_test(NAME psp_hud_layout COMMAND test_hud_layout)
 
     if(MHF_WITH_SDL)
         add_executable(test_frame_pacing_gl tests/test_frame_pacing_gl.cpp)

@@ -32,7 +32,7 @@
 //
 // Monster Hunter 4 Ultimate (European and North American, 1.0 and 1.1) and 4G (Japan), games/mh4u:
 // --hud-size <percent> (50 to 100) sizes the top screen's quest HUD;
-// --widescreen <w:h> (16:9, 21:9...) widens the view; --fps <n> above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
+// --widescreen <w:h> (16:9, 21:9...) widens the view; --fps 30 holds the game to 30 pictures a second, <n> above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
 // motion_blur, radial_blur, haze); --dither and --stereo keep the dither pattern and the second eye's picture, which
 // are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
 // a frame, right button held, to turn the camera at full speed (12). F kicks, T works the target camera (the left and
@@ -264,7 +264,7 @@ int main(int argc, char** argv) {
     float wide_aspect = 16.0f / 9.0f;        // and as wide as the in-game menu makes it
     std::string textures_path;      // --textures: a texture pack in Azahar's format
     std::string dump_textures_path; // --dump-textures: the title's textures written there
-    int fps = 0;                             // --fps: MH4U's frames a second above 60, with the screens refreshed as often
+    int fps = 0;                             // --fps: 30 holds the game there; above 60 the screens are refreshed as often
     std::string filters_off = std::getenv("MHF_FILTERS_OFF") != nullptr ? std::getenv("MHF_FILTERS_OFF") : "";
     bool keep_dither = std::getenv("MHF_DITHER") != nullptr && std::string(std::getenv("MHF_DITHER")) == "1";
     bool keep_stereo = std::getenv("MHF_STEREO") != nullptr && std::string(std::getenv("MHF_STEREO")) == "1";
@@ -423,7 +423,10 @@ int main(int argc, char** argv) {
         if (engine_known && fps > 60) {
             process.set_refresh_rate(fps);
             frame_rate.cap = static_cast<float>(fps);
+        } else if (fps == 30) {
+            frame_rate.cap = 30.0f;
         }
+        bool set_cap = fps > 60 || fps == 30 || !is_mh4u; // 3 Ultimate has none of its own: its cap is 3000
         if (engine_known && !filters_off.empty()) mhf::mh4u::ScreenFilters::without(filters_off).install(code, *engine_at);
         mhf::ctr::layout_size(layout, options.width, options.height, top_aspect);
         options.scale = scale;
@@ -582,7 +585,7 @@ int main(int argc, char** argv) {
             frame_number = number;
             if (engine_known) {
                 render_settings.apply(process.memory(), *engine_at);
-                if (fps > 60 || !is_mh4u) frame_rate.apply(process.memory(), *engine_at); // 3 Ultimate has none of its own: its cap is 3000
+                if (set_cap) frame_rate.apply(process.memory(), *engine_at);
             }
             if (is_mh3u) mhf::mh3u::CirclePadPro{}.apply(process.memory());
             if (quest_hud_on) {
@@ -862,8 +865,12 @@ int main(int argc, char** argv) {
                 if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size ||
                     menu_settings.integer_scale != before.integer_scale || menu_settings.sharp != before.sharp ||
                     menu_settings.render != before.render || menu_settings.widescreen != before.widescreen ||
-                    menu_settings.hud_size != before.hud_size) {
+                    menu_settings.hud_size != before.hud_size || menu_settings.fps != before.fps) {
                     hud_size = menu_settings.hud_size;
+                    if (menu_settings.fps != before.fps) {
+                        frame_rate.cap = static_cast<float>(menu_settings.fps);
+                        set_cap = true;
+                    }
                     if (engine_known && menu_settings.widescreen != before.widescreen) {
                         top_aspect = menu_settings.widescreen ? wide_aspect : mhf::ctr::kTopAspect;
                         mhf::mh4u::Widescreen::set(process.pica(), top_aspect);
@@ -909,6 +916,7 @@ int main(int argc, char** argv) {
                     menu_settings.can_widen = engine_known;
                     menu_settings.hud_size = hud_size;
                     menu_settings.widescreen = top_aspect != mhf::ctr::kTopAspect;
+                    menu_settings.fps = frame_rate.cap == 30.0f ? 30 : 60;
                     menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
                     menu.look_at(action_player.look());
@@ -1295,6 +1303,7 @@ int main(int argc, char** argv) {
                 out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
                 if (quest_hud_on) out << "hud-size=" << hud_size << "\n";
                 if (engine_known) out << "option.widescreen=" << (top_aspect != mhf::ctr::kTopAspect ? "true" : "false") << "\n";
+                if (engine_known) out << "option.frameCap=" << (frame_rate.cap == 30.0f ? 30 : 60) << "\n";
                 out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }
             if (menu.actions().changed()) out << "actions=" << mhf::host::format_action_map(menu.actions().map()) << "\n";

@@ -10,7 +10,7 @@ namespace {
 
 using Kind = overlay::MenuItem::Kind;
 
-enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution, kWidescreen, kHudSize };
+enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution, kWidescreen, kHudSize, kFrameRate };
 
 // The screens' layouts in the order the launcher shows them (launcher/ui/src/format.ts, screenLayouts).
 constexpr std::array<std::pair<ScreenLayout, const char*>, 6> kLayouts = {{
@@ -83,6 +83,10 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
         hud.options = {"100%", "90%", "80%", "70%", "60%", "50%"};
         hud.detail = settings_.hud_size == 100 ? std::string("Original size.") : "Quest HUD at " + std::to_string(settings_.hud_size) + "% of its original size.";
         video.push_back(std::move(hud));
+        overlay::MenuItem rate = item(Kind::Choice, kFrameRate, "Frame rate", settings_.fps == 30 ? 0 : 1);
+        rate.options = {"30", "60"};
+        rate.detail = settings_.fps == 30 ? "At most 30 fps, close to the 3DS." : "Up to 60 fps.";
+        video.push_back(std::move(rate));
     }
 
     overlay::MenuItem volume = item(Kind::Slider, kVolume, "Volume", settings_.volume);
@@ -98,6 +102,7 @@ void PlayMenu::changed(int id, int value) {
     case kCornerSize: settings_.corner_size = std::clamp(value, 50, 150); break;
     case kVolume: settings_.volume = std::clamp(value, 0, 100); break;
     case kHudSize: settings_.hud_size = 100 - 10 * std::clamp(value, 0, 5); break;
+    case kFrameRate: settings_.fps = value == 0 ? 30 : 60; break;
     case kWidescreen: settings_.widescreen = value != 0; break;
     case kFullscreen: settings_.fullscreen = value != 0; break;
     case kIntegerScale: settings_.integer_scale = value != 0; break;
