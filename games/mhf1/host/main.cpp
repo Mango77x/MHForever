@@ -7,7 +7,7 @@
 // Usage: mhf1 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
 //             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
-//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
+//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE] [--hall-chat]
 //             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge]
 
 #include "mhf/psp/abi.hpp"
@@ -30,6 +30,7 @@
 
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
+#include "../../shared/hall_chat.hpp"
 #include "../../shared/widescreen.hpp"
 #if defined(MHF_HAS_FRONTEND)
 #include "../../shared/hunter_state.hpp"
@@ -117,6 +118,8 @@ mhf::shared::HoldToGather g_hold_to_gather{kHoldLayout};
 std::atomic<bool> g_sharpness_gauge{false};
 
 mhf::shared::FastSupplyBox g_fast_supply_box{.cooldown = 0x53E};
+// The hunter's name, for the ad hoc server when the player gave no nickname.
+std::string hunter_name(Runtime &rt) { return mhf::shared::hunter_name(rt, region::mh_game_sys.value_or(0), 0x2A4); }
 void on_supply_box_update(Runtime &rt, Context &ctx) { g_fast_supply_box.update(rt, ctx.gpr[5]); }
 void on_intro_title_screen(Runtime &rt, Context &ctx) { g_skip_intro.title_screen(rt, ctx); }
 void on_pad_updated(Runtime &rt, Context &ctx) { g_hold_to_gather.pad_updated(rt, ctx); }
@@ -321,6 +324,7 @@ int main(int argc, char **argv) {
     int anisotropy = 16;
     std::string friends_file, friend_actions_file; // --friends-file, --friend-actions-file: friends in the Online tab
     std::string adhoc_nick;                        // --adhoc-nick: the name other players see online (default: --name)
+    bool hall_chat = false;                        // --hall-chat: the players of a hall write to each other (T key)
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--iso" && i + 1 < argc) options.disc_image = argv[++i];
@@ -384,6 +388,7 @@ int main(int argc, char **argv) {
         else if (a == "--skip-intro") g_skip_intro.on = true; // enhancements, off by default
         else if (a == "--fast-transitions") g_fast_transitions.on = true;
         else if (a == "--fast-supply-box") g_fast_supply_box.on = true;
+        else if (a == "--hall-chat") hall_chat = true;
         else if (a == "--hold-to-gather") g_hold_to_gather.on = true;
         else if (a == "--sharpness-gauge") g_sharpness_gauge = true;
         else if (mhf::shared::camera_option(argc, argv, i)) {} // the analog and mouse cameras: enhancements, off by default
@@ -421,6 +426,8 @@ int main(int argc, char **argv) {
         runtime.load_elf(exe);
         const auto programs = mhf::psp::generated::mhf1_programs();
         for (std::size_t i = 1; i < programs.size(); ++i) runtime.add_overlay(*programs[i]);
+        // Nobody chose a nickname: the others see the hunter's name, in the chat and in the hall's list.
+        if (hall_chat && options.adhoc_nickname == mhf::psp::RuntimeOptions{}.osk_default_text) runtime.set_adhoc_name_source(&hunter_name);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         runtime.register_hook("mh_draw_wait", &on_draw_wait);
         // The analog camera (region map call patches); each reads the switch, so the in-game menu turns it on and off.
@@ -507,6 +514,7 @@ int main(int argc, char **argv) {
             if (kSharpnessLayout.mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
             mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
+            if (!options.adhoc_server.empty()) mhf::shared::offer_hall_chat(frontend, hall_chat);
             extra = [rt = &runtime, fe = &frontend, read_at = std::uint64_t{0}, previous = std::move(extra)]() mutable {
                 g_wide_camera.keep(rt->memory(), fe->game_aspect());
                 if (previous) previous();

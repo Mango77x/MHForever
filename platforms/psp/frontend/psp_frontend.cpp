@@ -2925,9 +2925,10 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                     step_chat(*impl, *runtime, state);
                     if (!impl->chat.writing()) impl->chat_held = ~0u;
                     state = idle;
+                } else {
+                    impl->chat_held &= state.buttons;
+                    state.buttons &= ~impl->chat_held;
                 }
-                impl->chat_held &= state.buttons;
-                state.buttons &= ~impl->chat_held;
                 // A held Circle that closed the menu belongs to the menu until released.
                 if (impl->game_hint_input_latched) state.buttons &= ~buttons::kCircle;
                 impl->host.mouse_motion(state.mouse_x, state.mouse_y);

@@ -9,7 +9,7 @@
 //             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge] [--fast-supply-box]
-//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
+//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE] [--hall-chat]
 
 #include "mhf/psp/abi.hpp"
 #include "mhf/psp/achievements.hpp"
@@ -31,6 +31,7 @@
 
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
+#include "../../shared/hall_chat.hpp"
 #include "enhancements.hpp"
 #if defined(MHF_HAS_FRONTEND)
 #include "achievement_notices.hpp"
@@ -84,6 +85,8 @@ mhf::shared::FastTransitions g_fast_transitions{{.frame_started = region::mh_fra
                                                  .fade_fields = 0x18,
                                                  .fade_held = 4}};
 mhf::shared::FastSupplyBox g_fast_supply_box{.cooldown = region::mh_player_supply_wait.value_or(0)};
+// The hunter's name, for the ad hoc server when the player gave no nickname.
+std::string hunter_name(Runtime &rt) { return mhf::shared::hunter_name(rt, region::mh_game_sys.value_or(0), 0x85C); }
 void on_supply_box_update(Runtime &rt, Context &) {
     if (const auto player = mhf::mhp3::local_player(rt.memory(), g_fast_supply_box.cooldown + 1)) g_fast_supply_box.update(rt, *player);
 }
@@ -376,6 +379,7 @@ int main(int argc, char **argv) {
     int anisotropy = 16;
     std::string friends_file, friend_actions_file; // --friends-file, --friend-actions-file: friends in the Online tab
     std::string adhoc_nick;                        // --adhoc-nick: the name other players see online (default: --name)
+    bool hall_chat = false;                        // --hall-chat: the players of a hall write to each other (T key)
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--iso" && i + 1 < argc) options.disc_image = argv[++i];
@@ -416,6 +420,7 @@ int main(int argc, char **argv) {
         else if (a == "--skip-intro") g_skip_intro.on = true; // enhancements, off by default
         else if (a == "--fast-transitions") g_fast_transitions.on = true;
         else if (a == "--fast-supply-box") g_fast_supply_box.on = true;
+        else if (a == "--hall-chat") hall_chat = true;
         else if (a == "--hold-to-gather") g_hold_to_gather.on = true;
         else if (a == "--sharpness-gauge") g_sharpness_gauge = true;
         else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
@@ -491,6 +496,8 @@ int main(int argc, char **argv) {
         runtime.load_elf(exe);
         const auto programs = mhf::psp::generated::mhp3_programs();
         for (std::size_t i = 1; i < programs.size(); ++i) runtime.add_overlay(*programs[i]);
+        // Nobody chose a nickname: the others see the hunter's name, in the chat and in the hall's list.
+        if (hall_chat && options.adhoc_nickname == mhf::psp::RuntimeOptions{}.osk_default_text) runtime.set_adhoc_name_source(&hunter_name);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         runtime.register_hook("mh_draw_wait", &on_draw_wait);
         runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // widescreen (region map call patches)
@@ -589,6 +596,7 @@ int main(int argc, char **argv) {
             if (mhf::mhp3::sharpness_mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
             if (region::mh_player_supply_wait) mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
+            if (!options.adhoc_server.empty()) mhf::shared::offer_hall_chat(frontend, hall_chat);
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());

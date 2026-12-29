@@ -14,7 +14,7 @@ endif()
 foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition_programs)
     mhf_add_psp_code(${program}_generated ${folder} UNOPTIMIZED mhf2_ovl_em01_part1.cpp)
     mhf_add_game_program(${program} host/main.cpp ../shared/hunter_state.cpp ../shared/analog_camera.cpp
-        ../shared/enhancements.cpp ../shared/fast_start.cpp ../shared/gathering_logic.cpp ../shared/hold_to_gather.cpp
+        ../shared/enhancements.cpp ../shared/hall_chat.cpp ../shared/fast_start.cpp ../shared/gathering_logic.cpp ../shared/hold_to_gather.cpp
         ../shared/sharpness_gauge.cpp ../shared/sharpness_logic.cpp)
     set_target_properties(${program} PROPERTIES OUTPUT_NAME ${name})
     target_include_directories(${program} PRIVATE ${folder})

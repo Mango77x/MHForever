@@ -841,14 +841,14 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
   const hunting = [s.sharpnessGauge, s.holdToGather, ...(damage ? [s.damageNumbers] : []), ...(enhanced ? [s.gatheringAssistance, s.hornSongs] : [])];
-  const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : [];
+  const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : shared ? [s.hallChat] : [];
   const smithy = enhanced ? [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues] : [];
   const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
   const huntingSummary = count(...hunting), villageSummary = count(...village), startSummary = count(...start);
   const smithySummary = s.weaponTree ? `Weapon tree: ${weaponTrees[s.weaponTree].toLowerCase()}` : count(...smithy);
   const freedomDx = !!game?.discId.includes('-FDX');
   const enhancements = [
-    ...(enhanced ? ['game.hunting', 'game.village', 'game.smithy', 'game.start'] : shared ? ['game.hunting', 'game.start'] : []),
+    ...(enhanced ? ['game.hunting', 'game.village', 'game.smithy', 'game.start'] : shared ? ['game.hunting', 'game.village', 'game.start'] : []),
     ...(freedomDx ? ['game.fdx'] : []),
     ...(fucomplete ? ['game.fuc'] : []),
   ];
@@ -1064,31 +1064,31 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           )}
         </Subsection>}
-        {enhanced && <Subsection id="game.village" title="Village and hall" summary={villageSummary}>
-          <div className="srow">
+        {shared && <Subsection id="game.village" title="Village and hall" summary={villageSummary}>
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
             <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
-          </div>
-          <div className="srow">
+          </div>}
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Return from Quest</b><span>Once a solo quest is done, the last entry of the Start menu goes to the rewards without the wait.</span></div>
             <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
-          </div>
-          <div className="srow">
+          </div>}
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
             <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
-          </div>
+          </div>}
           <div className="srow">
             <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
             <Toggle on={s.hallChat ?? false} onToggle={() => onChange({ hallChat: !(s.hallChat ?? false) })} label="Hall chat" />
           </div>
-          <div className="srow">
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
             <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
-          </div>
-          <div className="srow">
+          </div>}
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>
             <Toggle on={s.hallFelyneMeal ?? false} onToggle={() => onChange({ hallFelyneMeal: !(s.hallFelyneMeal ?? false) })} label="Felyne meal in the hall" />
-          </div>
+          </div>}
         </Subsection>}
         {enhanced && <Subsection id="game.smithy" title="Smithy" summary={smithySummary}>
           <div className="srow">
