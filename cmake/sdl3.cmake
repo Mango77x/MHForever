@@ -6,6 +6,9 @@ set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+# SDL 3.4 stops the configuration on Linux when the packages of these two are missing. No release has had them.
+set(SDL_X11_XSCRNSAVER OFF CACHE BOOL "" FORCE)
+set(SDL_X11_XTEST OFF CACHE BOOL "" FORCE)
 # The archive is fetched first with retries (cmake/download.cmake), as GitHub release downloads fail now and then.
 include(${CMAKE_CURRENT_LIST_DIR}/download.cmake)
 set(_sdl3_url https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz)
