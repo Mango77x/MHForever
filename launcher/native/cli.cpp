@@ -32,7 +32,7 @@ constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork",
                                          "discordPresence"};
 constexpr const char *kNumberSettings[] = {"damageStyle", "damageSize", "damageDuration", "damageSpread",
-                                           "scale", "fps", "hudSize", "musicVolume", "sfxVolume",
+                                           "scale", "fps", "frameCap", "hudSize", "musicVolume", "sfxVolume",
                                            "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
                                            "shadowQuality", "shadowDarkness", "renderScale", "weaponTree", "volume"};
 
@@ -60,6 +60,7 @@ void usage() {
                  "        weaponTree 0 (off), 1 (the weapons discovered) or 2 (every weapon),\n"
                  "        Dos: pspControls true or false, volume 0-100 (4 Ultimate's too)\n"
                  "        renderScale 1-8, or 0 to match the display (4 Ultimate; scale is its window's size)\n"
+                 "        frameCap 30 or 60 (3 Ultimate, 4 Ultimate)\n"
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"
                  "  --mods [add <file or folder> | on|off|up|down|remove <mod> | replace <mod> <name>] [--disc <id>]\n"
                  "  --texture-pack <folder> | on | off [--disc <id>]\n"
