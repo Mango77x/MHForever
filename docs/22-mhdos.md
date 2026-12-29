@@ -51,7 +51,8 @@ The launcher's own settings, under the same names as the other games': internal 
 frame rate (60 unless the player chooses another), fullscreen, widescreen (on unless the player turns it off), volume, the bindings, the analog camera and its two speeds. Dos adds one:
 
 - **PSP controls** (`pspControls`, `--psp-controls`): attacks on Triangle and Circle instead of the right stick, which
-  turns the camera, as in the PSP games. The analog camera needs it.
+  turns the camera, as in the PSP games. The analog camera needs it. A tap of Triangle draws the Great Sword with a
+  slash at once, and holding it charges the slash: they are two attacks in Dos, right stick up and right stick down.
 
 All of them can be changed in the game's menu too, and the launcher keeps what was changed there.
 

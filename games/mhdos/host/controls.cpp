@@ -8,6 +8,7 @@
 // Triangle, Circle, both together   the weapon's three moves (table below)
 // Select                            kick; R3 opens the chat and L3 changes the map, which Triangle and Select did
 // Square                            puts the weapon away; with Sword and Shield, R1 + Square uses an item
+// Triangle, Great Sword put away    draws it with a slash at once; held, the slash is charged
 // L2 held                           the item bar: Square and Circle choose there, and a gunner's Triangle and Cross
 //
 // With "--analog-camera" as well, the right stick turns the camera as fast as it is pushed and tilts it smoothly
@@ -68,17 +69,25 @@ namespace
         {Up, Click, Down, None},     // Gunlance: thrust, shell, rising slash
         {Down, Up, Click, None},     // Bow: draw the string (hold), melee, coating
     };
-    enum : uint8_t { SwordAndShield = 4, DualBlades = 6, Gunlance = 9 };
+    enum : uint8_t { GreatSword = 0, SwordAndShield = 4, DualBlades = 6, Gunlance = 9 };
+
+    // What the hunter is doing: a group, a number in it and three steps the game counts from 0.
+    constexpr uint32_t kActionGroup = 0x14, kAction = 0x15, kActionSteps = 0x5;
+    // The Great Sword's two attacks out of the sheath: stick up slashes at once, stick down charges first.
+    constexpr uint8_t kAttacks = 1, kDrawSlash = 0x0D, kDrawCharge = 0x14;
+    constexpr int kDrawHeldFor = 5; // game frames (30 a second) after which Triangle is held, not tapped
+    constexpr uint32_t kStartMotion = 0x3B0430; // (hunter, motion, blend, first frame)
+    constexpr uint32_t kDrawChargeMotion = 0x597, kMotionFrame = 0x15C;
 
     uint16_t read16(const uint8_t *rdram, uint32_t a) { uint16_t v; std::memcpy(&v, rdram + a, 2); return v; }
     void write16(uint8_t *rdram, uint32_t a, uint16_t v) { std::memcpy(rdram + a, &v, 2); }
 
-    // Which of Triangle, Circle or both counts right now. A press waits one frame for the other button; it then lasts
-    // until its buttons are let go, and letting go of one never starts the other again.
+    // Which of Triangle, Circle or both counts right now. A press waits one frame for the other button, unless only one
+    // can count; it then lasts until its buttons are let go, and letting go of one never starts the other again.
     struct Attack
     {
         uint16_t previous = 0, waiting = 0, active = 0;
-        uint16_t next(uint16_t held)
+        uint16_t next(uint16_t held, bool onlyOne)
         {
             const uint16_t pressed = held & ~previous;
             previous = held;
@@ -88,7 +97,7 @@ namespace
                 waiting = 0;
                 return active;
             }
-            if (pressed == (Triangle | Circle))
+            if (pressed == (Triangle | Circle) || (pressed && onlyOne))
                 return active = pressed;
             if (pressed)
             {
@@ -249,6 +258,8 @@ namespace
     // Sword and Shield moves that need the shield lowered first: R1 is let go and the button tapped for a moment.
     int g_lowerShield = 0;
     uint16_t g_lowerFor = 0, g_lastButtons = 0;
+    int g_chargeFrom = 0;      // the frame of its motion the drawing charge starts at, for the time already spent
+    int g_drawHeld = 0;        // frames Triangle has been held since it drew the Great Sword, 0 when that is over
     uint16_t g_chosenWith = 0; // held since the item bar took them: no attack, even once L2 is let go
 
     // The hunter's copy of the right stick: one direction, or none.
@@ -258,6 +269,31 @@ namespace
         write16(rdram, kSticks, static_cast<uint16_t>((read16(rdram, kSticks) & ~AimAll) | aim));
         write16(rdram, kAimAngle, angle);
         write16(rdram, kAimPush, aim ? 0x7F : 0);
+    }
+
+    // Triangle draws the Great Sword with the slash that comes at once. Still held a moment later, the slash becomes the
+    // charged one, so that a tap never waits and holding charges as it does with the sword out.
+    Move drawGreatSword(uint8_t *rdram, uint32_t hunter, bool drawn, bool held)
+    {
+        const bool slashing = drawn && rdram[hunter + kActionGroup] == kAttacks && rdram[hunter + kAction] == kDrawSlash;
+        if (!held || (drawn && !slashing))
+        {
+            g_drawHeld = 0;
+            return None;
+        }
+        if (!drawn)
+        {
+            g_chargeFrom = 0;
+            g_drawHeld = 1;
+            return Up;
+        }
+        if (g_drawHeld == 0 || ++g_drawHeld <= kDrawHeldFor)
+            return g_drawHeld ? Up : None;
+        g_drawHeld = 0;
+        rdram[hunter + kAction] = kDrawCharge;
+        std::memset(rdram + hunter + kActionSteps, 0, 3);
+        g_chargeFrom = std::clamp(static_cast<int>(readFloat(rdram, hunter + kMotionFrame)) + 2, 0, 2 * kDrawHeldFor + 2); // two a game frame
+        return Down;
     }
 
     void translate(uint8_t *rdram, uint32_t hunter)
@@ -279,7 +315,7 @@ namespace
         if (sticks & AimRight) out |= PadRight;
 
         const bool guard = (pad & R1) != 0;
-        const uint16_t attack = g_attack.next(pad & ~bar & (drawn ? Triangle | Circle : Triangle));
+        const uint16_t attack = g_attack.next(pad & ~bar & (drawn ? Triangle | Circle : Triangle), !drawn);
         Move move = None;
         if (weapon < std::size(kMoves))
         {
@@ -289,6 +325,11 @@ namespace
             else if (attack == Circle) move = w.circle;
             else if (pad & Select) move = drawn ? w.select : Click;
 
+            if (weapon == GreatSword)
+            {
+                const Move draw = drawGreatSword(rdram, hunter, drawn, attack == Triangle);
+                if (draw != None) move = draw;
+            }
             if (drawn)
             {
                 out &= ~Circle;
@@ -374,6 +415,16 @@ namespace
         Hook<kHunterInput>::original(rdram, ctx, runtime);
     }
 
+    void startMotion(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (g_chargeFrom != 0 && getRegU32(ctx, 4) == kHunters && getRegU32(ctx, 5) == kDrawChargeMotion)
+        {
+            SET_GPR_U32(ctx, 7, static_cast<uint32_t>(g_chargeFrom));
+            g_chargeFrom = 0;
+        }
+        Hook<kStartMotion>::original(rdram, ctx, runtime);
+    }
+
     // The two callers keep the newly pressed buttons in a register and look at Triangle next.
     void chatKey(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -429,6 +480,7 @@ namespace
     {
         Hook<kReadPads>::install(runtime, readPads);
         Hook<kHunterInput>::install(runtime, hunterInput);
+        Hook<kStartMotion>::install(runtime, startMotion);
         Hook<kChatKey>::install(runtime, chatKey);
         Hook<kMapButton>::install(runtime, mapButton);
         Hook<kCameraInput>::install(runtime, cameraInput);
