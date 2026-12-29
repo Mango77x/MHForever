@@ -12,6 +12,7 @@
 #include "gl_shaders.hpp"
 #include "fps_counter.hpp"
 #include "frame_matching.hpp"
+#include "hud_layout.hpp"
 #include "mapped_memory.hpp"
 #include "picture_rate.hpp"
 #include "shadow_geometry.hpp"
@@ -666,9 +667,6 @@ public:
           overlay_(overlay), factor_(std::clamp(factor, 1, 6)), interpolate_(factor > 1), picture_rate_(factor_) {
         if (live == nullptr) own_live_.texture_filter = texture_filter;
         open_texture_pack();
-        const char *hud_log = std::getenv("MHF_HUD_LOG");
-        hud_log_ = hud_log != nullptr && hud_log[0] == '1';
-        if (const char *every = std::getenv("MHF_HUD_LOG_EVERY")) hud_log_every_ = static_cast<std::uint64_t>(std::max(1, std::atoi(every)));
     }
     // The one that puts the pictures on the window for `owner`, on a thread and with an OpenGL context of its own (start_window).
     explicit GlBackend(GlBackend &owner)
@@ -1310,10 +1308,7 @@ private:
     std::uint32_t shadow_mask_layer_ = 0xFFFFu;
     bool shadow_mask_moving_ = true;
     void size_hud();
-    void finish_hud_flip();
-    [[nodiscard]] bool shown_target(std::uint32_t address) const {
-        return std::find(shown_targets_.begin(), shown_targets_.end(), address) != shown_targets_.end();
-    }
+    [[nodiscard]] bool shown_target(std::uint32_t address) const { return hud_.is_shown(address); }
     void read_back();
     RenderTarget &target_for(std::uint32_t address, std::uint32_t stride, std::uint32_t format,
                              std::uint32_t needed_height);
@@ -1385,38 +1380,10 @@ private:
     bool redraw_only_ = false; // show() draws the same picture again (tick with nothing new): the blur can be kept
     GLuint last_texture_{}; // the picture shown last, kept on screen while the game is paused behind an overlay
     float last_uv_[2] = {1.0f, 1.0f};
-    // Widescreen (LiveSettings::wide_aspect): this flip's stretch (the window's shape over the PSP's 480:272, 1: none),
-    // whether 3D was drawn on a shown screen yet this flip (2D drawn after it is narrowed, see size_hud), and the shape
-    // the picture being shown is drawn at: stretched when it holds 3D, 480:272 otherwise (menus, movies, loading).
-    float frame_stretch_ = 1.0f;
-    bool frame_has_3d_ = false;
-    bool last_flip_had_3d_ = false; // the flip before: 2D drawn before this flip's 3D (a title over a model) follows it
-    // The skinned 3D of this flip on screen (hunters, Felynes, monsters), each draw's box in PSP pixels (a name tag sits
-    // on a head), and the tags placed this flip: anchor, bottom, and the span of their pieces' middles.
-    std::vector<std::array<float, 4>> figure_draws_;
-    std::vector<std::array<float, 4>> tags_, last_tags_; // anchor, bottom, the span of the pieces' boxes; the last flip's
-    std::vector<std::vector<float>> tag_pieces_, last_tag_pieces_; // each tag's pieces' left edges, by tags_' index
-    std::vector<std::array<float, 4>> panels_; // this flip's big 2D draws (a window's background): text on them is no tag
-    std::set<std::uint32_t> panel_layers_, last_panel_layers_; // the game's 2D layers that hold a window, this flip and the last
-    std::vector<std::array<float, 3>> window_rows_, last_window_rows_; // lines of a window's text: bottom, left, right
-    bool window_row(float x1, float y2, float x2) const;
-    float tag_anchor(float x1, float y1, float x2, float y2);
-    // In a quest the other hunters' names over their heads come in the clock's layer (see quest_tag_letter): this flip's
-    // names as drawn so far and the last flip's widths, in the order they come.
-    struct QuestTag {
-        float x1, x2, y2, anchor;
-    };
-    std::vector<QuestTag> quest_tags_, last_quest_tags_;
-    std::vector<std::array<float, 4>> name_plates_; // this flip's name plates on the left, whose letters are the HUD's
-    float quest_tag_anchor(float x1, float x2, float y2);
-    // Portable 3rd draws those names in the layer right before its HUD's: where the HUD was in the last flip.
-    std::uint32_t third_hud_layer_ = 0xFFFFFFFFu, last_third_hud_layer_ = 0xFFFFFFFFu;
-    std::optional<std::array<float, 2>> hud_icon_; // the middle of Portable 3rd's icon over the hunter, this flip
-    float picture_aspect_ = 480.0f / 272.0f;
-    void update_stretch() {
-        const float aspect = live_->wide_aspect.load(std::memory_order_relaxed);
-        frame_stretch_ = aspect > 480.0f / 272.0f ? aspect / (480.0f / 272.0f) : 1.0f;
-    }
+    // HUD size and widescreen (LiveSettings::hud_size, wide_aspect): where the 2D goes (hud_layout.hpp), and the shape the
+    // picture being shown is drawn at: stretched when it holds 3D, 480:272 otherwise (menus, movies, loading).
+    HudLayout hud_;
+    float picture_aspect_ = HudLayout::kPspAspect;
     std::chrono::steady_clock::time_point last_show_{};
     GLuint overlay_program_{}, overlay_texture_{};
     GLint overlay_tex_{}, overlay_alpha_{}, overlay_uv_max_{};
@@ -1985,34 +1952,12 @@ private:
     std::vector<std::uint32_t> shadow_player_groups_;
     std::uint64_t frame_{1};
 
-    // HUD size (LiveSettings::hud_size). Each 2D draw of a shown screen is placed as it comes, from this flip's draws
-    // only (see size_hud): the game draws its 2D in layers, and the quest HUD has two of its own, so nothing carries
-    // over from one flip to the next and nothing jumps when a menu opens. MHF_HUD_LOG=1 describes the 2D draws of
-    // every 300th flip (MHF_HUD_LOG_EVERY=<n>: of every n-th).
-    struct HudBox {
-        float x1, y1, x2, y2;
-    };
-    enum class HudRight { unknown, map, items, menu };
-    std::uint32_t hud_layer_ = kNoLayer;        // this flip's layer with the clock, the bars and the name plates
-    std::uint32_t hud_seen_layer_ = kNoLayer;   // the layer of the last 2D draw placed
-    HudRight hud_right_ = HudRight::unknown;    // where the layer after it is: in the minimap, in the item panel, or a menu
-    HudBox hud_items_{1e9f, 1e9f, -1e9f, -1e9f}; // this flip's item panel so far
-    static constexpr std::uint32_t kNoLayer = 0xFFFFFFFFu;
-    std::vector<HudBox> hud_flip_boxes_;                     // MHF_HUD_LOG: this flip's 2D draws and where they went
-    std::vector<const char *> hud_flip_kinds_;
-    bool hud_corner_seen_ = false;
-    std::uint64_t hud_missed_logged_ = 0;
-    std::array<std::uint32_t, 4> shown_targets_{~0u, ~0u, ~0u, ~0u}; // the screens presented lately
-    std::size_t shown_next_ = 0;
-    bool hud_log_ = false, hud_log_flip_ = false;
-    std::uint64_t hud_log_every_ = 300;
     std::uint32_t draw_layer_ = 0, batch_layer_ = 0; // the layer of the draw under way, and of the batch's draws
-    std::size_t hud_drawn_ = 0, hud_3d_after_ = 0; // in the logged flip: 2D draws sized, 3D draws on a screen after them
 
     // The sharpness gauge on the game's blade (sharpness_blade.hpp, LiveSettings::sharpness_left). The size of each
     // texture as it went to the GPU (the game's own and the packs' images), the blade's columns as last measured in its
     // texture, and the pieces to draw over the blade once its batch is sent (with their own state: see sharpness_overlay).
-    void sharpness_overlay(const HudBox &box);
+    void sharpness_overlay(const HudLayout::Box &box);
     std::unordered_map<GLuint, std::array<int, 2>> texture_sizes_;
     struct BladeTexels {
         GLuint texture{};
@@ -5501,55 +5446,19 @@ void GlBackend::draw_batch() {
     if (sharpness_pass_) {
         // The pieces over the sharpness gauge's blade (sharpness_overlay): placed with the blade already.
     } else if (setup_.through && !batch_.empty()) {
-        HudBox box{1e9f, 1e9f, -1e9f, -1e9f}; // where the game put the batch, before size_hud moves it
-        for (const GpuVertex &v : batch_) {
-            box.x1 = std::min(box.x1, v.x);
-            box.y1 = std::min(box.y1, v.y);
-            box.x2 = std::max(box.x2, v.x);
-            box.y2 = std::max(box.y2, v.y);
-        }
+        const HudLayout::Box box = HudLayout::box_of(std::span<const GpuVertex>(batch_)); // where the game put it, before size_hud moves it
         size_hud();
         // (Portable 3rd draws it before the clock, in the layer known from the last flip.)
-        const bool blade = hud_layer_ != kNoLayer ? batch_layer_ == hud_layer_ && is_sharpness_blade(box)
-                                                  : last_third_hud_layer_ != kNoLayer && batch_layer_ == last_third_hud_layer_ &&
-                                                        is_third_sharpness_blade(box);
+        const bool blade = hud_.in_quest_hud(batch_layer_) ? is_sharpness_blade(box)
+                                                           : hud_.in_third_quest_hud(batch_layer_) && is_third_sharpness_blade(box);
         if (blade && batch_.size() == 6 && setup_.texture != 0 && live_->sharpness_left.load(std::memory_order_relaxed) >= 0.0f) {
             sharpness_overlay(box);
         }
     } else if (!batch_.empty() && shown_target(setup_.target)) {
-        if (hud_log_flip_ && hud_drawn_ != 0) ++hud_3d_after_;
-        if ((key_reg(setup_.key, kClearMode) & 1u) == 0) frame_has_3d_ = true; // widescreen: this flip shows 3D
-        setup_.overlay_stretch = 1.0f;
-        if (frame_stretch_ > 1.0f && batch_.size() <= 24 && setup_.texture != 0 && (key_reg(setup_.key, kZWriteDisable) & 1u) != 0 &&
-            (key_reg(setup_.key, kAlphaBlendEnable) & 1u) != 0) {
-            // A weather overlay: a few textured, blended triangles in front of the camera, not writing the depth, from
-            // above the screen's top to below its bottom and around its middle, as wide as the PSP's picture or a little
-            // more. In a wider picture its sides showed as bands; it is widened with the picture.
-            float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
-            for (const GpuVertex &v : batch_) {
-                bx0 = std::min(bx0, v.x);
-                by0 = std::min(by0, v.y);
-                bx1 = std::max(bx1, v.x);
-                by1 = std::max(by1, v.y);
-            }
-            const float middle = 0.5f * (bx0 + bx1), width = bx1 - bx0;
-            if (by0 <= 4.0f && by1 >= 268.0f && std::fabs(middle - 240.0f) <= 40.0f && width >= 480.0f / frame_stretch_ * 0.9f &&
-                width <= 640.0f) {
-                setup_.overlay_stretch = frame_stretch_;
-            }
-        }
-        // (A busy village draws more than a thousand skinned pieces a flip: the hunter's head must not fall past the end.)
-        if (frame_stretch_ > 1.0f && ((key_reg(setup_.key, kVertexType) >> 9u) & 3u) != 0 && figure_draws_.size() < 8192) {
-            std::array<float, 4> box{1e9f, 1e9f, -1e9f, -1e9f};
-            for (const GpuVertex &v : batch_) {
-                box[0] = std::min(box[0], v.x);
-                box[1] = std::min(box[1], v.y);
-                box[2] = std::max(box[2], v.x);
-                box[3] = std::max(box[3], v.y);
-            }
-            const bool on_screen = box[2] >= 0.0f && box[0] <= 480.0f && box[3] >= 0.0f && box[1] <= 272.0f;
-            if (on_screen && box[3] - box[1] >= 4.0f && box[2] - box[0] <= 160.0f) figure_draws_.push_back(box); // tag_anchor's
-        }
+        setup_.overlay_stretch = hud_.note_3d(std::span<const GpuVertex>(batch_), (key_reg(setup_.key, kClearMode) & 1u) != 0,
+                                              setup_.texture != 0 && (key_reg(setup_.key, kZWriteDisable) & 1u) != 0 &&
+                                                  (key_reg(setup_.key, kAlphaBlendEnable) & 1u) != 0,
+                                              ((key_reg(setup_.key, kVertexType) >> 9u) & 3u) != 0);
     }
     if (interpolate_) {
         if (tape_.size() >= 20000) { // a game that never flips: do not keep everything
@@ -5568,9 +5477,8 @@ void GlBackend::draw_batch() {
         entry.raw_complete = raw_complete_;
         tape_.push_back(std::move(entry));
     }
-    if (setup_.overlay_stretch != 1.0f && !setup_.through) { // recorded as placed; widened only to be drawn
-        for (GpuVertex &v : batch_) v.x = 240.0f + (v.x - 240.0f) * setup_.overlay_stretch;
-    }
+    // Recorded as placed; widened only to be drawn.
+    if (!setup_.through) HudLayout::widen(std::span<GpuVertex>(batch_), setup_.overlay_stretch);
     if (!batch_.empty()) {
         const bool haze = setup_.haze || is_camera_haze(setup_.key, batch_) || weather_sheet(setup_);
         const bool shadows_next = shadow_scene_frame_ == frame_ && shadow_done_frame_ != frame_ && live_->shadow.load(std::memory_order_relaxed);
@@ -5641,7 +5549,7 @@ void GlBackend::draw_batch() {
 // to find the blade's columns (a texture pack's blade may be smaller than the sprite); then the worn part, darkened, and
 // a light edge where what is left ends are cut from the same sprite, to be drawn with the texture modulated by their
 // colour (the game tints the white blade the same way, but the state is set here so it does not depend on it).
-void GlBackend::sharpness_overlay(const HudBox &box) {
+void GlBackend::sharpness_overlay(const HudLayout::Box &box) {
     const auto size = texture_sizes_.find(setup_.texture);
     if (size == texture_sizes_.end()) return; // an HD text page or a copy of a target: not the blade
     float u_lo = 1e9f, u_hi = -1e9f, v_lo = 1e9f, v_hi = -1e9f;
@@ -5908,488 +5816,28 @@ bool GlBackend::shadow_effect(const DrawSetup &setup, const GpuVertex *vertices,
     return true;
 }
 
-// HUD size: only the quest HUD is sized. The game does not draw its 2D in one run: it sorts it into layers (a table of
-// jumps at the start of its display list, one entry per layer, gpu::DrawInfo::layer), and the quest HUD has two layers
-// to itself (seen in a quest with a long sword, 2026-11-09):
-// - the layer with the clock holds, from the clock on, the clock, the health and stamina bars, the weapon's own gauge (the long
-//   sword's spirit bar), the sharpness, the name plates of the hunter, a comrade and the other hunters, and the icons of
-//   the effects next to them. All of it shrinks into the top left corner. The names over the other hunters' heads come
-//   in it too, and stay over their heads (quest_tag_letter);
-// - the next layer holds the minimap and the item panel (the item bar, also while L opens it, and with the list of
-//   coatings or shots on top), which shrink into their corners. The game's start menu takes that layer over while it
-//   is open, with the minimap and the item panel gone: it keeps its size.
-// The supply box, the messages and every other menu are in later layers and keep their size (but for the cursor of the
-// coatings' list, see hud_over), and so do the village and the start screens, where no layer has the clock. Nothing carries over from one flip to the next.
-// Portable 3rd has all of its HUD in one layer, see size_hud.
-// Before, the HUD was found by where each piece lies, as one run of draws: every piece nobody had listed (a comrade's
-// plate, a hot drink's icon, the long sword's spirit bar) ended the run and left what followed at full size.
-// Sizing the menus too was tried and dropped: the game only hands over loose 2D draws, nothing says which belong to
-// one panel or which corner it hangs from, and every rule that guessed it from positions pulled some menu apart or
-// made screens change size back and forth. Doing it well needs the game's own layout code (where each element is
-// anchored), not guesses from the outside.
-constexpr float kHudClock[4] = {8.0f, 8.0f, 60.0f, 56.0f}; // the clock's box (measured, EU, US and JP alike)
-// The clock may come alone or in one batch with the pieces drawn next to it (draws with the same state are drawn
-// together): a batch that starts at the clock's corner, covers the clock and stays within the HUD's rows (the fourth
-// name plate ends at y 133). Menus start their windows at the screen's corner, not the clock's.
-template <typename Box> bool hud_is_clock(const Box &b) {
-    return std::fabs(b.x1 - kHudClock[0]) < 1.5f && std::fabs(b.y1 - kHudClock[1]) < 1.5f && b.x2 >= kHudClock[2] - 1.5f &&
-           b.y2 >= kHudClock[3] - 1.5f && b.y2 <= 160.0f;
-}
-// Something in the clock's corner (for the log: a flip with it and no HUD found is described in full).
-template <typename Box> bool hud_in_clock_corner(const Box &b) { return b.x1 < 16.0f && b.y1 < 16.0f && b.y2 <= 80.0f; }
-// The layer after the clock's holds two things, one after the other. First the minimap: pieces inside a square in the
-// top right corner (measured: 316,32 to 468,184; until the player takes the map from the supply box only the visited
-// areas and marks, the smallest 12x12). Then the item panel, which starts with the corner of its frame at x 312, left
-// of that square: the item bar in the bottom right (from y 208), taller while L opens it (from y 200), and taller
-// still (from y 128, over the minimap's place) with the list of a bow's coatings or a bowgun's shots on top of it. It
-// is one panel, so all of it shrinks into the bottom right corner, whatever its height. The start menu's window, which
-// takes the layer over, starts with the 8-high corner of its frame at y 40 (x 344, 328 or 232 as the window is wide).
-// Only the layer's first piece and the item panel's start are recognised; everything in between follows them, so a
-// minimap mark that reaches past the square (a monster's icon at its edge) stays with the minimap, and a longer panel
-// stays one panel. Checked against every recorded quest (EU and FUComplete, every weapon, menus): the minimap always
-// comes first and the item panel always starts with that corner.
-// Freedom's square is a few pixels further down and right (measured: 324,36 to 476,188); the bounds take both.
-template <typename Box> bool hud_in_map_square(const Box &b) {
-    return b.x1 >= 314.0f && b.y1 >= 30.0f && b.x2 <= 478.0f && b.y2 <= 190.0f;
-}
-// A small piece in the left half below the clock, as Freedom draws first in the layer after the clock's (measured:
-// 16,80 to 67,131). Freedom Unite's layer starts with the minimap or the item panel, and its start menu with a corner
-// at x 232 or more.
-template <typename Box> bool hud_left_piece(const Box &b) {
-    return b.x2 < 200.0f && b.y1 >= 60.0f && b.y2 <= 160.0f && b.x2 - b.x1 <= 64.0f && b.y2 - b.y1 <= 64.0f;
-}
-template <typename Box> bool hud_menu_frame(const Box &b) { return std::fabs(b.y1 - 40.0f) < 2.0f && b.y2 - b.y1 < 10.0f; }
-template <typename Box> bool hud_on_map(const Box &b) { return hud_in_map_square(b) && !hud_menu_frame(b); }
-// The item panel's first piece: the corner of its frame (x 312), or anything below the minimap's square.
-template <typename Box> bool hud_item_panel_start(const Box &b) {
-    return (b.x1 >= 304.0f && b.x1 < 314.0f && b.y1 >= 100.0f && b.x2 - b.x1 <= 32.0f) || b.y1 >= 190.0f;
-}
-// The coatings' or shots' list has a cursor (a bracket around the chosen row and two button marks), drawn in the layer
-// after: pieces over the item panel while it is that tall (the supply box and the menus of that layer come with the
-// item panel hidden, or leave it alone). They shrink with the panel.
-constexpr float kHudItemPanelTall = 190.0f; // a panel that starts above this holds the list
-// A window's background is one draw at least 32 wide, 12 high and 32x32 in area: the start menu's is 96x128, the
-// banner over an area's exit ("To Pokke Farm") 176x16. A letter is 7x14, a name tag's pieces at most 24x24.
-// A window's frame, around its background: 16 wide, and its lines of text start over it (the start menu's background
-// starts at x 360, its text at 352).
-constexpr float kPanelFrame = 24.0f; // and some windows' text starts further out (the quest details)
-template <typename Box> bool hud_panel(const Box &b) {
-    const float w = b.x2 - b.x1, h = b.y2 - b.y1;
-    return w >= 32.0f && h >= 12.0f && w * h >= 32.0f * 32.0f;
-}
-template <typename Box> bool hud_over(const Box &b, const Box &panel) {
-    return b.x1 <= panel.x2 + 8.0f && panel.x1 <= b.x2 + 8.0f && b.y1 <= panel.y2 + 8.0f && panel.y1 <= b.y2 + 8.0f;
-}
-
-// Widescreen: where a piece of 2D is narrowed toward. The game draws a name tag (a weapon icon, then each letter, each
-// its own small 2D draw) where a hunter's head is on screen, after the 3D, in a layer of its own. Narrowed toward the
-// middle like other 2D, a tag of a hunter away from the middle would leave its head; narrowed toward its own middle, it
-// stays where the game put it (over the head, by the wider camera) and only gets thinner. A piece is a tag's when it is
-// small and a skinned 3D draw (a hunter's head or hood) has its top right under the piece's bottom, across the piece's
-// middle. Its anchor is the middle of the tag as the last flip drew it (found by its row), so it does not follow the
-// figure's box, which changes with every arm and weapon movement; a tag new this flip takes the figure's middle. The
-// other pieces of the same tag (on the same row, next to it) take the anchor the first one found, so the letters keep
-// their spacing. A window's text is drawn the same way, letter by letter, and stays with its window: never a tag on a
-// window's background (frame included) or in a layer that holds a window, this flip or the last (a tag's layer holds
-// none; a menu's page counter over the hunter's head was taken for one). Anything else: the middle.
-// Whether a piece is on a line of a window's text, this flip's or the last's: the same row, next to it.
-bool GlBackend::window_row(float x1, float y2, float x2) const {
-    for (const auto *rows : {&window_rows_, &last_window_rows_}) {
-        for (const auto &r : *rows) {
-            if (std::fabs(r[0] - y2) <= 2.0f && x1 <= r[2] + 24.0f && x2 >= r[1] - 24.0f) return true;
-        }
-    }
-    return false;
-}
-
-float GlBackend::tag_anchor(float x1, float y1, float x2, float y2) {
-    if (x2 - x1 > 24.0f || y2 - y1 > 24.0f || figure_draws_.empty()) return 240.0f;
-    if (panel_layers_.contains(batch_layer_) || last_panel_layers_.contains(batch_layer_)) return 240.0f;
-    const float middle = 0.5f * (x1 + x2);
-    const float row = 0.5f * (y1 + y2);
-    for (const auto &p : panels_) {
-        if (middle >= p[0] - kPanelFrame && middle <= p[2] + kPanelFrame && row >= p[1] - kPanelFrame &&
-            row <= p[3] + kPanelFrame) {
-            // A line of the window's text: its first letter may come before the window's background reaches it
-            // (it starts over the frame), and is then known by the line it starts (window_row).
-            if (window_rows_.size() < 128) {
-                bool joined = false;
-                for (auto &r : window_rows_) {
-                    if (std::fabs(r[0] - y2) <= 2.0f && x1 <= r[2] + 24.0f && x2 >= r[1] - 24.0f) {
-                        r[1] = std::min(r[1], x1);
-                        r[2] = std::max(r[2], x2);
-                        joined = true;
-                        break;
-                    }
-                }
-                if (!joined) window_rows_.push_back({y2, x1, x2});
-            }
-            return 240.0f;
-        }
-    }
-    if (window_row(x1, y2, x2)) return 240.0f;
-    for (std::size_t i = 0; i < tags_.size(); ++i) { // a piece of a tag already placed this flip; the tag grows with it
-        auto &tag = tags_[i];
-        if (std::fabs(tag[1] - y2) <= 4.0f && x1 <= tag[3] + 40.0f && x2 >= tag[2] - 40.0f) {
-            tag[2] = std::min(tag[2], x1);
-            tag[3] = std::max(tag[3], x2);
-            if (tag_pieces_[i].size() < 32) tag_pieces_[i].push_back(x1);
-            return tag[0];
-        }
-    }
-    // The same tag in the last flip: its middle then, moved as this piece moved since. The piece is matched to the
-    // nearest piece of that tag, not to its first one (the game does not always draw them in the same order), and a
-    // tag known from the last flip needs no figure under it: the head's box changes with every movement, and the
-    // weapon icon, a little higher than the letters, lost its figure in some flips and went to the middle alone.
-    float best = 240.0f, nearest = 1e9f;
-    for (std::size_t i = 0; i < last_tags_.size(); ++i) {
-        const auto &last = last_tags_[i];
-        if (std::fabs(last[1] - y2) > 8.0f || x1 > last[3] + 24.0f || x2 < last[2] - 24.0f) continue;
-        for (const float piece : last_tag_pieces_[i]) {
-            if (std::fabs(piece - x1) < nearest) {
-                nearest = std::fabs(piece - x1);
-                best = 0.5f * (last[2] + last[3]) + (x1 - piece);
-            }
-        }
-    }
-    if (nearest >= 1e9f) { // a new tag: the figure under it, a skinned draw whose top is right under the piece
-        float best_above = 1e9f;
-        for (const auto &d : figure_draws_) {
-            if (d[3] - d[1] < 4.0f || d[2] - d[0] > 160.0f) continue; // a speck, or a monster
-            const float above = d[1] - y2; // the draw's top under the piece's bottom
-            if (above < -12.0f || above > 28.0f || middle < d[0] - 24.0f || middle > d[2] + 24.0f) continue;
-            if (std::fabs(above) < best_above) {
-                best_above = std::fabs(above);
-                best = 0.5f * (d[0] + d[2]);
-            }
-        }
-        if (best_above >= 1e9f) return 240.0f;
-    }
-    if (tags_.size() < 64) {
-        tags_.push_back({best, y2, x1, x2});
-        tag_pieces_.push_back({x1});
-    }
-    return best;
-}
-
-// In a quest the game draws the other hunters' names over their heads in the clock's layer, after the name plates on the
-// left (measured 2026-12-17, Freedom Unite and Freedom 2): no weapon icon, each letter its own 8x14 draw. They belong to
-// the hunters, not to the HUD: taken for a part of it, they shrank toward the top left corner with a sized HUD and went
-// to the left edge in a wide window, far from their hunter. The plates' letters have the same size, two rows below the
-// top of their plate.
-template <typename Box> bool quest_tag_letter(const Box &b, const std::vector<std::array<float, 4>> &plates) {
-    if (std::fabs(b.x2 - b.x1 - 8.0f) > 0.6f || std::fabs(b.y2 - b.y1 - 14.0f) > 0.6f) return false;
-    for (const auto &p : plates) {
-        if (std::fabs(b.y1 - p[1] - 2.0f) <= 0.6f && b.x1 >= p[0] - 1.0f && b.x2 <= p[2] + 8.0f) return false;
-    }
-    return true;
-}
-// The middle of a plate: 72x16, at the left edge (x 24).
-template <typename Box> bool hud_name_plate(const Box &b) {
-    return b.x1 >= 16.0f && b.x1 <= 32.0f && b.x2 - b.x1 >= 48.0f && b.x2 - b.x1 <= 96.0f && std::fabs(b.y2 - b.y1 - 16.0f) <= 1.0f;
-}
-
-// Portable 3rd's quest HUD starts with other pieces; its clock's frame (measured 2026-12-17: 2,4 to 69,50) marks its layer.
-template <typename Box> bool third_hud_clock(const Box &b) {
-    return std::fabs(b.x1 - 2.0f) < 1.5f && std::fabs(b.y1 - 4.0f) < 1.5f && std::fabs(b.x2 - 69.0f) < 1.5f && std::fabs(b.y2 - 50.0f) < 1.5f;
-}
-// The icon over the hunter where there is something to gather, take or use (measured 2026-12-24): after the clock, in the
-// same layer, five pieces: the button's shadow and the button, the two halves of a 38x37 diamond, and the picture on it.
-// They follow the hunter, so they are no part of a corner; text is lower than any of them (14).
-template <typename Box> bool third_hud_icon(const Box &b, std::size_t vertices) {
-    const float w = b.x2 - b.x1, h = b.y2 - b.y1;
-    return vertices == 6 && w >= 15.5f && w <= 40.0f && h >= 15.5f && h <= 40.0f && b.x1 >= 104.0f && b.y1 >= 56.0f;
-}
-// The middle of that icon's diamond, from the first of its pieces: the button hangs from its lower right.
-template <typename Box> std::array<float, 2> third_hud_icon_middle(const Box &b) {
-    const float w = b.x2 - b.x1, h = b.y2 - b.y1;
-    if (h > 30.0f && w < 0.6f * h) return {b.x2, 0.5f * (b.y1 + b.y2)}; // the diamond's left half
-    if (w < 20.0f) return {b.x2 - 24.0f, b.y2 - 25.5f};                 // the button
-    return {0.5f * (b.x1 + b.x2), 0.5f * (b.y1 + b.y2)};
-}
-// Another piece of it, once the first one said where it is: also when the hunter stands so high on the screen that the diamond
-// is where the health bar ends.
-template <typename Box> bool third_hud_icon_piece(const Box &b, std::size_t vertices, const std::array<float, 2> &middle) {
-    const float w = b.x2 - b.x1, h = b.y2 - b.y1;
-    return vertices == 6 && w >= 12.0f && w <= 40.0f && h >= 15.5f && h <= 40.0f && b.x1 >= middle[0] - 21.0f && b.x2 <= middle[0] + 46.0f &&
-           b.y1 >= middle[1] - 21.0f && b.y2 <= middle[1] + 36.0f;
-}
-// How many uses are left of what it asks for (nets, pickaxes): a letter of 8x14, or two, on a dark disc at the diamond's right.
-inline bool third_hud_icon_count(float x, float y, const std::array<float, 2> &middle) {
-    return x >= middle[0] + 8.0f && x <= middle[0] + 46.0f && y >= middle[1] - 14.0f && y <= middle[1] + 22.0f;
-}
-constexpr float kThirdHudTop = 100.0f; // its health bar, which reaches past the middle, is above this; the item panel's text below
-// There all the names may come in one draw, a letter of 8x14 every two triangles. Calls f(first vertex, count, left, right)
-// for each name; returns false, without a call, when the draw holds anything else.
-template <typename F> bool each_quest_name(const std::vector<GpuVertex> &batch, F f) {
-    struct Name {
-        std::size_t first, count;
-        float x1, x2, y2;
-    };
-    std::vector<Name> names;
-    if (batch.empty() || batch.size() % 6u != 0) return false;
-    for (std::size_t i = 0; i < batch.size(); i += 6u) {
-        float x1 = batch[i].x, x2 = x1, y1 = batch[i].y, y2 = y1;
-        for (std::size_t k = 1; k < 6u; ++k) {
-            x1 = std::min(x1, batch[i + k].x);
-            x2 = std::max(x2, batch[i + k].x);
-            y1 = std::min(y1, batch[i + k].y);
-            y2 = std::max(y2, batch[i + k].y);
-        }
-        if (std::fabs(x2 - x1 - 8.0f) > 0.6f || std::fabs(y2 - y1 - 14.0f) > 0.6f) return false;
-        if (!names.empty() && std::fabs(names.back().y2 - y2) <= 0.6f && x1 >= names.back().x2 - 1.0f && x1 <= names.back().x2 + 17.0f) {
-            names.back().count += 6u;
-            names.back().x2 = x2;
-        } else {
-            names.push_back({i, 6u, x1, x2, y2});
-        }
-    }
-    for (const Name &n : names) f(n.first, n.count, n.x1, n.x2);
-    return true;
-}
-
-// Widescreen: such a name is narrowed toward its own middle, wherever its hunter is, also far away or behind a hill,
-// where no figure is drawn under it. Its letters come one after the other, so its width is the one the same name had
-// in the last flip (they come in the hunters' order); a new name counts as four letters wide for one flip.
-float GlBackend::quest_tag_anchor(float x1, float x2, float y2) {
-    if (!quest_tags_.empty()) {
-        QuestTag &tag = quest_tags_.back();
-        if (std::fabs(tag.y2 - y2) <= 0.6f && x1 >= tag.x2 - 1.0f && x1 <= tag.x2 + 17.0f) { // its next letter, or a space
-            tag.x2 = x2;
-            return tag.anchor;
-        }
-    }
-    const std::size_t i = quest_tags_.size();
-    const float width = i < last_quest_tags_.size() ? last_quest_tags_[i].x2 - last_quest_tags_[i].x1 : 32.0f;
-    const float anchor = x1 + 0.5f * width;
-    if (i < 16) quest_tags_.push_back({x1, x2, y2, anchor});
-    return anchor;
-}
-
-// HUD size for the 2D batch about to be drawn: places it (see above), then sizes its vertices and its scissor.
+// HUD size and widescreen for the 2D batch about to be drawn (hud_layout.cpp): placed, its vertices moved, and its
+// scissor follows them (emit_state).
 void GlBackend::size_hud() {
-    setup_.hud[0] = 1.0f;
-    setup_.wide[0] = 1.0f;
-    setup_.wide_names = false;
-    HudBox box{1e9f, 1e9f, -1e9f, -1e9f};
-    for (const GpuVertex &v : batch_) {
-        box.x1 = std::min(box.x1, v.x);
-        box.y1 = std::min(box.y1, v.y);
-        box.x2 = std::max(box.x2, v.x);
-        box.y2 = std::max(box.y2, v.y);
-    }
-    const char *skip = nullptr;
-    if ((key_reg(setup_.key, kClearMode) & 1u) != 0) skip = "clear";
-    else if (setup_.self_sampled) skip = "copy of its own target";
-    else if (!shown_target(setup_.target)) skip = "not on a shown screen";
-    else if ((box.x2 - box.x1 >= 448.0f && box.y2 - box.y1 >= 32.0f && (box.x1 < 8.0f || box.x2 > 472.0f)) ||
-             box.y2 - box.y1 >= 256.0f ||
-             (box.x1 <= 0.5f && box.x2 >= 479.5f && (box.y1 <= 0.5f || box.y2 >= 271.5f))) {
-        // The whole screen, or all of its width or height: a fade, a background, the darkening of a snowstorm drawn in
-        // strips the screen's height. Narrowed, it would leave bands at the sides; it stretches with the picture. (Not
-        // a thin bar across: the quest HUD's longest health bar is one; nor a window with a margin at both sides, as
-        // Portable 3rd's dialogs. A bar along the screen's top or bottom is: the frame of a quest's banners.)
-        skip = "whole screen";
-    }
-    const char *what = "";
-    bool sized = false;
-    bool text = false, icon = false; // Portable 3rd's: a letter every two triangles, the icon over the hunter
-    float ax = 0.0f, ay = 0.0f;
-    if (skip == nullptr) {
-        ++hud_drawn_;
-        // Which layer this draw is in, and whether it is the first one of that layer placed.
-        const bool first = batch_layer_ != hud_seen_layer_;
-        hud_seen_layer_ = batch_layer_;
-        // The layer starts with the clock, or with the sight of a bowgun or a bow while aiming, which is no part of the
-        // HUD and keeps its size: the HUD is the clock and what follows it.
-        if (hud_layer_ == kNoLayer && hud_is_clock(box)) hud_layer_ = batch_layer_;
-        if (hud_layer_ == kNoLayer && third_hud_clock(box)) {
-            third_hud_layer_ = batch_layer_;
-            hud_right_ = HudRight::unknown; // the pieces of the right are done
-        }
-        if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_ && quest_tag_letter(box, name_plates_)) {
-            what = "name over a hunter";
-        } else if (hud_layer_ == kNoLayer && last_third_hud_layer_ != kNoLayer && batch_layer_ + 1u == last_third_hud_layer_ &&
-                   setup_.texture != 0 && each_quest_name(batch_, [](std::size_t, std::size_t, float, float) {})) {
-            what = "Names over hunters";
-        } else if (hud_layer_ == kNoLayer && (batch_layer_ == third_hud_layer_ || batch_layer_ == last_third_hud_layer_)) {
-            // Portable 3rd's HUD: all of it in one layer, known from the last flip until its clock comes. First the
-            // sharpness, the minimap and the item panel, then the clock and what hangs from it, and last the text of
-            // both sides, often in one draw.
-            const bool before = third_hud_layer_ == kNoLayer, right = before && box.x2 > 240.0f;
-            icon = !before && setup_.texture != 0 &&
-                   (hud_icon_ ? third_hud_icon_piece(box, batch_.size(), *hud_icon_) : third_hud_icon(box, batch_.size()));
-            if (icon && !hud_icon_) hud_icon_ = third_hud_icon_middle(box);
-            if (right && hud_right_ != HudRight::items) hud_right_ = hud_item_panel_start(box) ? HudRight::items : HudRight::map;
-            text = !before && !icon && batch_.size() % 6u == 0 &&
-                   ((box.x2 > 240.0f && box.y2 > kThirdHudTop) || (hud_icon_ && third_hud_icon_count(box.x1, box.y1, *hud_icon_)));
-            what = icon ? "over the hunter" : text ? "HUD text" : !right ? "health" : hud_right_ == HudRight::map ? "minimap" : "items";
-            sized = true;
-            ax = icon ? (*hud_icon_)[0] : right ? 480.0f : 0.0f;
-            ay = icon ? (*hud_icon_)[1] : right && hud_right_ == HudRight::items ? 272.0f : 0.0f;
-        } else if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_) {
-            if (hud_name_plate(box)) name_plates_.push_back({box.x1, box.y1, box.x2, box.y2});
-            // All of it but the names over the hunters, wherever it reaches: shrinking toward the top left corner keeps
-            // everything on screen, and the HUD's pieces change with the game's state (a Max Potion's longer health bar
-            // reaches the screen's right edge), so no limit from the outside fits them all.
-            what = "health";
-            sized = true;
-            ax = 0.0f;
-            ay = 0.0f;
-        } else if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_ + 1u && (first || hud_right_ == HudRight::unknown) &&
-                   hud_left_piece(box)) {
-            // Freedom starts the layer with a piece under the health bar, on the left, before the minimap: it shrinks
-            // with the health bar, and the next piece tells what the layer is.
-            hud_right_ = HudRight::unknown;
-            what = "health (left)";
-            sized = true;
-            ax = 0.0f;
-            ay = 0.0f;
-        } else if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_ + 1u) {
-            if (first || hud_right_ == HudRight::unknown)
-                hud_right_ = hud_item_panel_start(box) ? HudRight::items : hud_on_map(box) ? HudRight::map : HudRight::menu;
-            if (hud_right_ == HudRight::map && hud_item_panel_start(box)) hud_right_ = HudRight::items; // the minimap is over
-            if (hud_right_ == HudRight::menu || box.x1 < 240.0f) {
-                what = hud_right_ == HudRight::menu ? "kept (menu)" : "kept";
-            } else {
-                const bool map = hud_right_ == HudRight::map;
-                what = map ? "minimap" : "items";
-                sized = true;
-                ax = 480.0f;
-                ay = map ? 0.0f : 272.0f;
-                if (!map) {
-                    hud_items_.x1 = std::min(hud_items_.x1, box.x1);
-                    hud_items_.y1 = std::min(hud_items_.y1, box.y1);
-                    hud_items_.x2 = std::max(hud_items_.x2, box.x2);
-                    hud_items_.y2 = std::max(hud_items_.y2, box.y2);
-                }
-            }
-        } else if (hud_layer_ != kNoLayer && batch_layer_ == hud_layer_ + 2u && hud_right_ == HudRight::items &&
-                   hud_items_.y1 < kHudItemPanelTall && hud_over(box, hud_items_)) {
-            what = "items (cursor)";
-            sized = true;
-            ax = 480.0f;
-            ay = 272.0f;
-        } else {
-            what = "kept";
-        }
-    }
-    if (hud_log_ && skip == nullptr) {
-        hud_flip_boxes_.push_back(box);
-        hud_flip_kinds_.push_back(what);
-        hud_corner_seen_ = hud_corner_seen_ || hud_in_clock_corner(box);
-    }
-    if (hud_log_flip_) {
-        std::fprintf(stderr, "[hud] 2D layer=%u target=%06X tex=%s %gx%g verts=%zu box=(%.0f,%.0f)-(%.0f,%.0f) scissor=%u,%u-%u,%u blend=%u ",
-                     static_cast<unsigned>(batch_layer_), static_cast<unsigned>(setup_.target), setup_.texture != 0 ? "yes" : "no", setup_.tex_width, setup_.tex_height, batch_.size(),
-                     box.x1, box.y1, box.x2, box.y2, key_reg(setup_.key, kScissor1) & 0x3FFu,
-                     (key_reg(setup_.key, kScissor1) >> 10u) & 0x3FFu, key_reg(setup_.key, kScissor2) & 0x3FFu,
-                     (key_reg(setup_.key, kScissor2) >> 10u) & 0x3FFu, key_reg(setup_.key, kAlphaBlendEnable) & 1u);
-        if (skip != nullptr) std::fprintf(stderr, "skip: %s\n", skip);
-        else std::fprintf(stderr, "%s\n", what);
-    }
-    const int size = live_->hud_size.load(std::memory_order_relaxed);
-    const float s = skip == nullptr && sized && size > 0 && size < 100 ? static_cast<float>(size) / 100.0f : 1.0f;
-    // Widescreen: over a 3D picture that will be stretched to the window, 2D is narrowed by as much, so it keeps its
-    // shape. The quest HUD goes to the edge it sits at (the clock's layer to the left, the minimap and the item panel
-    // to the right), everything else toward the middle. What covers the whole screen (fades, backgrounds) is stretched
-    // with the picture, and so is all 2D on screens without 3D (menus, which are then shown at the PSP's shape).
-    float narrow = 1.0f, toward = 240.0f;
-    const bool names = what[0] == 'N'; // Portable 3rd's: one or more names in one draw
-    if (skip == nullptr && (frame_has_3d_ || last_flip_had_3d_) && frame_stretch_ > 1.0f) {
-        narrow = 1.0f / frame_stretch_;
-        if (icon) toward = ax;                                      // it stays over the hunter
-        else if (what[0] == 'h') toward = 0.0f;                     // health: the clock's layer
-        else if (what[0] == 'm' || what[0] == 'i') toward = 480.0f; // minimap, items, items (cursor)
-        else if (what[0] == 'n') toward = quest_tag_anchor(box.x1, box.x2, box.y2); // a name over a hunter
-        else if (!names) toward = tag_anchor(box.x1, box.y1, box.x2, box.y2); // a name tag: its figure; else the middle
-        if (hud_panel(box) && panels_.size() < 64) {
-            panels_.push_back({box.x1, box.y1, box.x2, box.y2});
-            panel_layers_.insert(batch_layer_);
-        }
-    }
-    if (s < 1.0f || narrow < 1.0f) {
-        if (names) { // each toward its own middle, here; the loop below then leaves their x alone
-            each_quest_name(batch_, [&](std::size_t first, std::size_t count, float x1, float x2) {
-                const float middle = 0.5f * (x1 + x2);
-                for (std::size_t i = first; i < first + count; ++i) batch_[i].x = middle + (batch_[i].x - middle) * narrow;
-            });
-        }
-        bool inside = true; // texture coordinates (through mode: 0..1 across the texture)
-        for (std::size_t i = 0; i < batch_.size(); ++i) {
-            GpuVertex &v = batch_[i];
-            if (text && i % 6u == 0) { // the item panel's to its corner, the name plates' to theirs, the icon's with it
-                const bool items = v.x >= 240.0f && v.y >= kThirdHudTop;
-                ax = toward = items ? 480.0f : 0.0f;
-                ay = items ? 272.0f : 0.0f;
-                if (hud_icon_ && third_hud_icon_count(v.x, v.y, *hud_icon_)) {
-                    ax = toward = (*hud_icon_)[0];
-                    ay = (*hud_icon_)[1];
-                }
-            }
-            v.x = ax + (v.x - ax) * s;
-            v.y = ay + (v.y - ay) * s;
-            if (!names) v.x = toward + (v.x - toward) * narrow;
-            inside = inside && v.u >= -1e-3f && v.u <= 1.001f && v.v >= -1e-3f && v.v <= 1.001f;
-        }
-        // A sized piece is drawn filtered (emit_state): at its edges the filter would take half a texel from outside
-        // the piece, which in the game's HUD textures is the next piece over, and left thin dark lines along the
-        // health and stamina bars (issue #91). Each triangle's texture coordinates are pulled in by half a texel at
-        // its extremes, so the filter stays inside the piece (a sprite's two triangles each span its whole rectangle).
-        if (setup_.texture != 0 && setup_.tex_width > 0.0f && setup_.tex_height > 0.0f) {
-            const float half_u = 0.5f / setup_.tex_width, half_v = 0.5f / setup_.tex_height;
-            for (std::size_t i = 0; i + 3u <= batch_.size(); i += 3u) {
-                GpuVertex *t = batch_.data() + i;
-                const float u_low = std::min({t[0].u, t[1].u, t[2].u}), u_high = std::max({t[0].u, t[1].u, t[2].u});
-                const float v_low = std::min({t[0].v, t[1].v, t[2].v}), v_high = std::max({t[0].v, t[1].v, t[2].v});
-                const bool wide = u_high - u_low > 2.0f * half_u * 2.0f, tall = v_high - v_low > 2.0f * half_v * 2.0f;
-                for (int k = 0; k < 3; ++k) {
-                    if (wide) t[k].u += t[k].u == u_low ? half_u : t[k].u == u_high ? -half_u : 0.0f;
-                    if (tall) t[k].v += t[k].v == v_low ? half_v : t[k].v == v_high ? -half_v : 0.0f;
-                }
-            }
-        }
-        setup_.hud[0] = s;
-        setup_.hud[1] = ax;
-        setup_.hud[2] = ay;
-        setup_.wide[0] = narrow;
-        setup_.wide[1] = toward;
-        setup_.wide_names = names || text || what[0] == 'n';
-        setup_.hud_clamp = inside;
-    }
-}
-
-// At the flip: the next flip's 2D draws start the HUD's run again.
-void GlBackend::finish_hud_flip() {
-    // Both clock layouts identify a quest. Keep their sizing rules separate.
-    const bool quest_hud = hud_layer_ != kNoLayer || third_hud_layer_ != kNoLayer;
-    if (hud_log_flip_) {
-        std::fprintf(stderr, "[hud] flip %llu: %zu 2D draws on screen, %zu 3D draws on screen after the first of them%s\n",
-                     static_cast<unsigned long long>(frame_), hud_drawn_, hud_3d_after_, quest_hud ? ", in a quest" : "");
-    }
-    // A flip with something in the clock's corner but no HUD found: described in full (at most once a second).
-    if (hud_log_ && hud_corner_seen_ && !quest_hud && frame_ >= hud_missed_logged_ + 30) {
-        hud_missed_logged_ = frame_;
-        std::fprintf(stderr, "[hud] flip %llu: no HUD found, %zu 2D draws:\n", static_cast<unsigned long long>(frame_), hud_flip_boxes_.size());
-        for (std::size_t i = 0; i < hud_flip_boxes_.size(); ++i) {
-            const HudBox &b = hud_flip_boxes_[i];
-            std::fprintf(stderr, "[hud]   (%.0f,%.0f)-(%.0f,%.0f) %s\n", b.x1, b.y1, b.x2, b.y2, hud_flip_kinds_[i]);
-        }
-    }
-    live_->quest_hud.store(quest_hud, std::memory_order_relaxed);
-    hud_flip_boxes_.clear();
-    hud_flip_kinds_.clear();
-    hud_corner_seen_ = false;
-    hud_layer_ = hud_seen_layer_ = kNoLayer;
-    hud_right_ = HudRight::unknown;
-    hud_items_ = HudBox{1e9f, 1e9f, -1e9f, -1e9f};
-    hud_drawn_ = hud_3d_after_ = 0;
-    last_quest_tags_ = std::move(quest_tags_);
-    quest_tags_.clear();
-    name_plates_.clear();
-    last_third_hud_layer_ = third_hud_layer_;
-    third_hud_layer_ = kNoLayer;
-    hud_icon_.reset();
+    HudLayout::Batch2d batch;
+    batch.layer = batch_layer_;
+    batch.target = setup_.target;
+    batch.clear = (key_reg(setup_.key, kClearMode) & 1u) != 0;
+    batch.self_sampled = setup_.self_sampled;
+    batch.textured = setup_.texture != 0;
+    batch.tex_width = setup_.tex_width;
+    batch.tex_height = setup_.tex_height;
+    batch.scissor1 = key_reg(setup_.key, kScissor1);
+    batch.scissor2 = key_reg(setup_.key, kScissor2);
+    batch.blend = key_reg(setup_.key, kAlphaBlendEnable);
+    const HudLayout::Placement p = hud_.place_2d(std::span<GpuVertex>(batch_), batch, live_->hud_size.load(std::memory_order_relaxed));
+    setup_.hud[0] = p.scale;
+    setup_.hud[1] = p.ax;
+    setup_.hud[2] = p.ay;
+    setup_.wide[0] = p.narrow;
+    setup_.wide[1] = p.toward;
+    setup_.wide_names = p.keep_scissor;
+    setup_.hud_clamp = p.clamp;
 }
 
 void GlBackend::submit() {
@@ -6557,10 +6005,7 @@ void GlBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32
     // made this screen (movies, loading screens), so show guest memory.
     if (it != targets_.end() && it->second.last_draw + 1 >= frame_) {
         drawn = &it->second;
-        if (!shown_target(offset)) { // the HUD is sized on the screens the game shows (two or three, in turn)
-            shown_targets_[shown_next_] = offset;
-            shown_next_ = (shown_next_ + 1) % shown_targets_.size();
-        }
+        hud_.shown(offset); // the HUD is sized on the screens the game shows (two or three, in turn)
         // 3D-only frames (no 2D HUD draw after 3D) run SMAA here before interpolation slots, present, or VRAM readback.
         if (live_->smaa.load(std::memory_order_relaxed) && smaa_scene_frame_ == frame_ &&
             smaa_done_frame_ != frame_ && smaa_scene_address_ == drawn->address) {
@@ -6595,7 +6040,7 @@ void GlBackend::present(std::uint32_t address, std::uint32_t stride, std::uint32
     }
 
     // Widescreen: a picture with 3D in it is stretched to the window's shape; the rest keeps the PSP's.
-    picture_aspect_ = drawn != nullptr && frame_has_3d_ ? 480.0f / 272.0f * frame_stretch_ : 480.0f / 272.0f;
+    picture_aspect_ = hud_.picture_aspect(drawn != nullptr);
     if (interpolate_) {
         if (drawn == nullptr) ++pacing_totals_[PacingEvent::NoRenderTarget];
         if (drawn == nullptr || !present_interpolated(*drawn, uv_max)) show(texture, uv_max[0], uv_max[1]);
@@ -6816,23 +6261,10 @@ void GlBackend::show(GLuint texture, float uv_max_x, float uv_max_y, bool interp
 }
 
 void GlBackend::finish_flip() {
-    finish_hud_flip();
+    live_->quest_hud.store(hud_.finish_flip(frame_), std::memory_order_relaxed);
     ++frame_;
-    last_flip_had_3d_ = frame_has_3d_;
-    frame_has_3d_ = false;
-    figure_draws_.clear();
-    last_tags_ = std::move(tags_);
-    tags_.clear();
-    last_tag_pieces_ = std::move(tag_pieces_);
-    last_window_rows_ = std::move(window_rows_);
     poll_glyph_sheets();
-    window_rows_.clear();
-    tag_pieces_.clear();
-    panels_.clear();
-    last_panel_layers_ = std::move(panel_layers_);
-    panel_layers_.clear();
-    update_stretch(); // the next flip's (the window or the setting may have changed)
-    hud_log_flip_ = hud_log_ && frame_ % hud_log_every_ == 0;
+    hud_.set_wide_aspect(live_->wide_aspect.load(std::memory_order_relaxed)); // the next flip's (the window or the setting may have changed)
     recycle(tape_);
     touched_.clear();
     cameras_.clear();
@@ -7698,9 +7130,7 @@ void GlBackend::place_between(const std::vector<TapeEntry> &now, const std::vect
             } else if (!(v2 && entry.raw_complete)) {
                 place_again(entry, cameras, vertices, t);
             }
-            if (entry.setup.overlay_stretch != 1.0f && !entry.setup.through) {
-                for (GpuVertex &v : vertices) v.x = 240.0f + (v.x - 240.0f) * entry.setup.overlay_stretch;
-            }
+            if (!entry.setup.through) HudLayout::widen(vertices, entry.setup.overlay_stretch);
         }
     };
     crew_.run(now.size(), 8, place_batches);
