@@ -272,4 +272,4 @@ Not yet: Freedom, Freedom 2, Portable 3rd, Dos and 3 Ultimate, whose tables nobo
 - The Mushroom Tree, the bee hives, the Pokke Points prices from the game itself, the number of carves per monster,
   the names of the breakable parts, the game's table from a monster to its icon.
 - An in-game overlay reading the same file.
-- The other games (below), and 4 Ultimate's other releases.
+- The other games (below).

@@ -33,10 +33,13 @@ struct EquipmentTables {
     std::uint32_t charge_blade_phials; // the same, 2
     std::uint32_t rarity_colours;      // R, G, B per rarity
     std::uint32_t icons;               // u8 per weapon class: its square in the icon texture
+    // Their messages of msg\common\Menu: fire, water, thunder, dragon and ice; poison, paralysis, sleep and blast.
+    std::array<std::uint16_t, 5> element_names{557, 555, 558, 559, 556};
+    std::array<std::uint16_t, 4> status_names{544, 545, 546, 550};
 };
 
-// The European cartridge, 1.0.
-inline constexpr EquipmentTables kEquipmentEurope10{
+// The European and North American cartridges, 1.0 and 1.1.
+inline constexpr EquipmentTables kEquipmentWest{
     .descriptions = 0x00DF4FE4,
     .blades = 0x00F58868,
     .guns = 0x00F588A0,
@@ -55,6 +58,31 @@ inline constexpr EquipmentTables kEquipmentEurope10{
     .charge_blade_phials = 0x00ED2480,
     .rarity_colours = 0x00E063F6,
     .icons = 0x00FB8117,
+};
+
+// The Japanese cartridge, Rev 1 (Monster Hunter 4G). The messages the others name the elements with are longer in it
+// ("fire attribute", "poison phial boost"), so these are the short ones.
+inline constexpr EquipmentTables kEquipmentJapanRev1{
+    .descriptions = 0x00DC8200,
+    .blades = 0x00F2A18C,
+    .guns = 0x00F2A1C4,
+    .armor = 0x00F2A200,
+    .attack_classes = 0x00F30E27,
+    .attack_multipliers = 0x00EA380C,
+    .sharpness_bars = 0x00F29B0A,
+    .armor_recipes = 0x00F112F4,
+    .weapon_recipes = 0x00F2348C,
+    .upgrades = 0x00F282A4,
+    .upgrade_counts = {228, 235, 231, 200, 172, 142, 207, 182, 206, 190, 215, 170, 0, 101},
+    .glaive_upgrades = 0x00F282DC,
+    .glaive_upgrade_count = 135,
+    .shelling_types = 0x00EA3A24,
+    .switch_axe_phials = 0x00EA3A30,
+    .charge_blade_phials = 0x00EA37EC,
+    .rarity_colours = 0x00DD9AFE,
+    .icons = 0x00F89C23,
+    .element_names = {327, 328, 330, 331, 329},
+    .status_names = {332, 333, 334, 335},
 };
 
 } // namespace mhf::mh4u::wiki

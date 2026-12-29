@@ -127,12 +127,26 @@ Bytes Source::resource(const std::string &path, std::string_view name, std::uint
     return {};
 }
 
+std::string Source::archive_path(const Language &language, const std::string &archive) {
+    return (language.only ? "/data/" : "/" + language.folder + "/data/") + archive + ".arc";
+}
+std::string Source::resource_name(const Language &language, const std::string &name) {
+    return language.only ? name : language.folder + "\\" + name;
+}
+std::string Source::shared_path(const std::string &archive) const {
+    return (languages_.front().only ? "/data/" : "/loc/data/") + archive + ".arc";
+}
+
+Bytes Source::texture(const std::string &archive, const std::string &name) {
+    return resource(archive_path(languages_.front(), archive), resource_name(languages_.front(), name), kTypeTexture);
+}
+
 const Source::Text &Source::text(const std::string &archive, const std::string &table) {
     const std::string key = archive + ':' + table;
     if (const auto it = texts_.find(key); it != texts_.end()) return it->second;
     Text text;
     for (const auto &l : languages_) {
-        const Bytes file = resource("/" + l.folder + "/data/" + archive + ".arc", l.folder + "\\" + table + "_" + l.folder, kTypeText);
+        const Bytes file = resource(archive_path(l, archive), resource_name(l, table + "_" + l.folder), kTypeText);
         if (!file.empty()) text.emplace(l.code, parse_text(file));
     }
     return texts_.emplace(key, std::move(text)).first->second;

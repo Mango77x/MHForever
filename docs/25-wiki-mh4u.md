@@ -1,13 +1,46 @@
 # 25 — Game wiki: 4 Ultimate's data
 
 Where the wiki (`17-wiki.md`) finds 4 Ultimate's data in the player's cartridge, how each table is laid out, how it was
-found and checked, and what is missing. Mapped on 2026-12-28 on the European release (CTR-P-BFGP), 1.0. Addresses and
-layouts only: the data stays in the player's copy.
+found and checked, and what is missing. Mapped on 2026-12-28 on the European release (CTR-P-BFGP), 1.0; the other
+releases on 2026-12-29 (below). Addresses and layouts only: the data stays in the player's copy.
 
 `mhf_3ds_play <image> --extract-wiki <file>` reads the cartridge's own executable and archives (never the update's or a
 mod's) and writes the file `17-wiki.md` describes, with the differences below. The reader is `games/mh4u/wiki/`: `source`
 (archives, texts), `texture`, and a section each for `items`, `equipment` and `quests`, each with its addresses in its
-header (`k...Europe10`). An executable with other tables (another release) has no wiki: exit code 3.
+header. An executable of another release has no wiki: exit code 3.
+
+## The releases
+
+`wiki.cpp` tells the release by the size of the executable's code, as `addresses.hpp` does. The addresses in the rest of
+this file are the European 1.0's.
+
+| Release | Tables | Texts |
+|---|---|---|
+| Europe, 1.0 and 1.1 | the same addresses; the icon colours' initialiser moves, and in 1.1 where it puts them | English, French, German, Spanish, Italian |
+| North America, 1.0 and 1.1 | as Europe | the same files as Europe's |
+| Japan, Monster Hunter 4G Rev 1 | 0x29000 to 0x2F000 back | Japanese |
+
+1.1 is for a copy that already has the update inside: a cartridge with the update added in the launcher is read as the
+cartridge it is. 4G's first print (Rev 0) is not mapped: no copy to read.
+
+The tables were found by the European ones' bytes in the other executables. In 4G those whose records differ, or that
+are pointers alone, were placed by the tables around them, then checked record by record. What 4G has of its own:
+
+- Its files have no language folder: `/data/core_common.arc`, `lyt\...`, `msg\itemName_jpn`; the quests and maps are in
+  `/data` too. A quest file still points to five languages, all of them the same Japanese texts (`Language::only`).
+- The dual blades' upgrade table has 215 records and the hunting horns' 170 (214 and 171 in the others).
+- Messages 544 to 559 of `msg\common\Menu`, which name the elements in the other languages, say more ("poison phial
+  boost"), so the short ones are used: 327 to 331 and 332 to 335.
+- Three forms have names of their own (Savage Deviljho, Furious Rajang) or none (Raging Brachydios), so their species
+  is given by number (`QuestTables::forms`).
+- What the Japanese text calls its unused records: "dummy" in Latin letters or in katakana, and for a quest full-width
+  question marks, "for the gallery" and "level quest".
+
+**Checks** (2026-12-29, read from the owner's cartridges and update files). North America 1.0 and both 1.1 give the same
+file as Europe 1.0, but for the product code. 4G's has the same skills, decorations, combinations, shops, monsters,
+drops, quests, rewards and gathering. Beyond them it has its collaborations, which the others name "dummy": 25 items, 44
+weapons and 49 armor pieces more, and 3 weapons and 32 armor pieces that are others in the West (the other way round, the
+horn 170 is only in the West). Every item, skill tree and upgrade link it names exists; all its drop lists add up to 100.
 
 ## Archives and texts
 

@@ -187,7 +187,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
       else setReply({ status: e.status, message: e.message ?? '' });
     });
     return () => { live = false; off(); };
-  }, [gameId]);
+  }, [gameId, game?.discId]); // and its copy: 4 Ultimate and 4G are the same game here, with different texts
 
   const wiki = reply?.status === 'ready' ? reply.wiki : null;
   useEffect(() => {
