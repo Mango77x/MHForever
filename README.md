@@ -64,11 +64,12 @@ If you enjoy the project and would like to support its continued development, yo
 - **HD texture packs** made for PPSSPP (such as KHD) and, for Dos, for PCSX2, one per copy of the game. None is included.
 - **Mods** in every game: a `.zip`, a `.rar` or a folder that replaces files of the game, and in
   Portable 3rd, the Japanese Portable 2nd G, Dos, 4 Ultimate and 4G mods that change its code. Each has a switch and a place in
-  the order. None is included.
+  the order, and a PSP game's mod can have options of its own. None is included.
 - **Analog, mouse and touch cameras** in every PSP game, optional; the mouse aims bows and bowguns too.
-- **Projected shadows**, **HUD scale** down to 50%, and optional extras in every PSP game: hold to gather, a sharpness
-  gauge, a fast supply box, fast transitions and skipping the intro. Freedom Unite has more: gathering indicators, the
-  hunting horn's songs, true weapon values, item and equipment sets, a weapon tree in the smithy, chat in the online hall.
+- **HUD scale** down to 50% in the PSP and 3DS games. **Projected shadows** and optional extras in every PSP game:
+  hold to gather, a sharpness gauge, a fast supply box, fast transitions and skipping the intro. Freedom Unite has
+  more: gathering indicators, the hunting horn's songs, true weapon values, item and equipment sets, a weapon tree in
+  the smithy, chat in the online hall.
 - **Dos** with the PSP games' controls and an analog camera, both optional.
 - **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.

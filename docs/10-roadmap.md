@@ -167,6 +167,8 @@ both in the 3DS games (0.24.1) and in Dos (0.24.2), which has HD texture packs t
 Done too: the in-between pictures drawn by a thread of their own, for steady high frame rates (0.24.0; `05-runtime-hle.md`).
 Done too: 3 Ultimate on the 3DS, European and North American copies (0.25.0; `24-mh3u.md`), and the choice of the graphics card on
 Windows (0.25.0; `07-launcher-ux.md`).
+Done too: in the 3DS games, a HUD scale, widescreen while playing, the touch screen hidden and 30 fps as a choice; widescreen in
+every Freedom and Freedom DX; and options for a PSP game's code mods, in the launcher and the in-game menu (0.26.0; `23-mods.md`).
 Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd (0.19.0) and Dos (0.20.0), with
 RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
 Done too: "Return from Quest" in the Start menu, to the rewards without the wait once a solo quest is done
