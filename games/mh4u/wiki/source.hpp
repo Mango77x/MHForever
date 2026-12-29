@@ -57,11 +57,19 @@ public:
     struct Language {
         std::string code;   // "en"
         std::string folder; // "eng": the RomFS folder and the suffix of the text resources
+        bool only = false;  // a release of one language (4G) has no folder for it, only the suffix
     };
     Source(Input input, std::vector<Language> languages); // the first language is the reference
 
     [[nodiscard]] const Input &input() const { return input_; }
     [[nodiscard]] const std::vector<Language> &languages() const { return languages_; }
+    // A language's archive ("/eng/data/core_common.arc"), the name of a resource in it ("eng\\lyt\\..."), and an archive
+    // that all the languages share ("/loc/data/quest00.arc"). In a release of one language: "/data/..." and "lyt\\...".
+    [[nodiscard]] static std::string archive_path(const Language &language, const std::string &archive);
+    [[nodiscard]] static std::string resource_name(const Language &language, const std::string &name);
+    [[nodiscard]] std::string shared_path(const std::string &archive) const;
+    // A texture of the reference language, as an archive entry holds it.
+    [[nodiscard]] Bytes texture(const std::string &archive, const std::string &name);
 
     // `size` bytes of the executable at a guest address. Throws std::runtime_error outside it.
     [[nodiscard]] std::span<const std::uint8_t> code(std::uint32_t address, std::size_t size) const;

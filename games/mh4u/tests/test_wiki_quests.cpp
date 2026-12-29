@@ -276,7 +276,28 @@ struct Game {
                                                    {"stage\\m01d\\m01d_high", 0x25fd693f, gather_lists()}});
     }
 
-    std::string write() const {
+    // A release of one language: its files are outside the languages' folders, and it calls its unused quests otherwise.
+    void make_japanese() {
+        files.clear();
+        const auto text = [](const char *name, const std::vector<std::u16string> &strings) {
+            return Resource{std::string("msg\\") + name + "_jpn", kTypeText, make_text(strings)};
+        };
+        files["/data/core_common.arc"] = make_archive({
+            text("emName", {u"-", u"Drake", u"Titan", u"Drake", u"Stranger"}),
+            text("emExp", {u"-", u"It bites.", u"dummy", u"\uFF10\uFF11\uFF12\uFF13", u""}),
+            text("common\\HunterNote", {u"?", u"Giant", u"Dragon"}),
+            text("common\\mapName", {u"-", u"Hills"}),
+        });
+        files["/data/quest00.arc"] = make_archive({{"quest\\m00201", kTypeQuest, make_quest(201, 2, u"Second")},
+                                                   {"quest\\m00351", kTypeQuest, make_quest(351, 1, u"\uFF1F\uFF1F\uFF1F")},
+                                                   {"quest\\m00001", kTypeQuest, make_quest(1, 1, u"\u25A0gallery")},
+                                                   {"quest\\m45100", kTypeQuest, make_quest(45100, 1, u"\u30EC\u30D9\u30EB\u30AF\u30A8\u30B9\u30C8" u"00")}});
+        files["/data/m01.arc"] = make_archive({{"stage\\m01d\\m01d", 0x52776ab1, gather_points()},
+                                               {"stage\\m01d\\m01d", 0x25fd693f, gather_lists()},
+                                               {"stage\\m01d\\m01d_high", 0x25fd693f, gather_lists()}});
+    }
+
+    std::string write(std::vector<Source::Language> languages = {{"en", "eng"}, {"fr", "fre"}}) const {
         Input input;
         input.code = code;
         input.file = [this](const std::string &path) {
@@ -284,7 +305,7 @@ struct Game {
             return it == files.end() ? Bytes{} : it->second;
         };
         input.inflate = [](std::span<const std::uint8_t> data, std::size_t) { return Bytes(data.begin(), data.end()); };
-        Source source(input, {{"en", "eng"}, {"fr", "fre"}});
+        Source source(input, std::move(languages));
         Json json;
         json.begin_object();
         write_quests(json, source, tables);
@@ -339,6 +360,24 @@ void test_quests(const std::string &json) {
     MHF_CHECK(has(json, R"("questMonsters":[{"id":201,"monsters":[1,2],"intruders":[[3,30]]})"));
 }
 
+void test_japanese() {
+    Game game;
+    game.make_japanese();
+    const std::string json = game.write({{"ja", "jpn", true}});
+    MHF_CHECK(has(json, R"({"id":1,"name":{"ja":"Drake"},"kind":{"ja":"Dragon"},"notes":[{"ja":"It bites."}],"icon":3})"));
+    MHF_CHECK(has(json, R"({"id":2,"name":{"ja":"Titan"},"kind":{"ja":"Giant"}})"));
+    MHF_CHECK(has(json, R"({"id":3,"name":{"ja":"Drake"},"kind":{"ja":"Dragon"},"icon":0})"));
+    MHF_CHECK(has(json, R"("quests":[{"id":201,)") && count(json, R"("group":)") == 1);
+    MHF_CHECK(has(json, R"("text":{"ja":{"name":"Second",)") && count(json, R"("en":)") == 0);
+    MHF_CHECK(has(json, R"("part":2,"name":{"ja":"Its head"})"));
+    // Forms told by number: one that has another name than its species, and one that is not the monster it is named as.
+    game.tables.forms = {{{4, 2}, {3, 0}}};
+    const std::string forms = game.write({{"ja", "jpn", true}});
+    MHF_CHECK(has(forms, R"({"id":3,"name":{"ja":"Drake"},"icon":0})"));
+    MHF_CHECK(has(forms, R"({"id":4,"name":{"ja":"Stranger"},"kind":{"ja":"Giant"}})"));
+    MHF_CHECK(has(json, R"("gathering":[{"map":1,"mapName":{"ja":"Hills"},"rank":"low","items":[4,5,6,9]}])"));
+}
+
 void test_gathering(const std::string &json) {
     // Only the ranks the map has quests of, and the lists its points use.
     MHF_CHECK(has(json, R"("gathering":[{"map":1,"mapName":{"en":"Hills"},"rank":"low","items":[4,5,6,9]}])"));
@@ -381,6 +420,7 @@ int main() {
     test_drops(json);
     test_quests(json);
     test_gathering(json);
+    test_japanese();
     test_damaged();
     return mhf::test::finish("test_wiki_quests");
 }

@@ -103,17 +103,25 @@ Monsters read_monsters(Source &source, const QuestTables &t) {
         if (const auto name = out.names.find(r[0]); name != out.names.end())
             if (const auto *text = english(source, name->second)) by_name.emplace(*text, entry);
     }
+    std::set<int> settled;
+    for (const auto &[form, species] : t.forms) {
+        if (form == 0) continue;
+        settled.insert(form);
+        if (const auto it = out.notebook.find(species); species != 0 && it != out.notebook.end()) out.notebook.emplace(form, Notebook{it->second});
+    }
     // The notebook has one entry for all the forms of a monster that share its name.
-    for (const auto &[id, name] : out.names)
-        if (const auto *text = english(source, name))
-            if (const auto it = by_name.find(*text); it != by_name.end()) out.notebook.emplace(id, it->second);
+    for (const auto &[id, name] : out.names) {
+        const auto *text = settled.contains(id) ? nullptr : english(source, name);
+        if (!text) continue;
+        if (const auto it = by_name.find(*text); it != by_name.end()) out.notebook.emplace(id, it->second);
+    }
     return out;
 }
 
 // The sheet's 36-pixel icons by number: seven a row in its left half, and from the 99th in its right half.
 void write_icons(Json &json, Source &source, const QuestTables &t) {
     constexpr std::uint32_t kSize = 36, kColumns = 7, kLeft = 98, kRight = 99, kRightX = 256;
-    const Bytes file = source.resource("/eng/data/core_common.arc", "eng\\lyt\\common\\texture\\cmn_micon_BM_MQ_NOMIP", kTypeTexture);
+    const Bytes file = source.texture("core_common", "lyt\\common\\texture\\cmn_micon_BM_MQ_NOMIP");
     const auto image = file.empty() ? std::nullopt : decode_texture(file);
     if (!image || !source.input().encode_png) return;
     const std::uint32_t rows = (t.icon_count + kColumns - 1) / kColumns, width = kColumns * kSize;
@@ -143,8 +151,9 @@ void write_monsters(Json &json, Source &source, const QuestTables &t, const Mons
         }
         const Text notes = source.string("core_common", "msg\\emExp", static_cast<std::size_t>(id));
         const auto *text = english(source, notes);
-        // What the game's file has for a monster without notes.
-        if (text && !text->empty() && *text != "DUMMY" && *text != "Invalid Message")
+        // What the game's file has for a monster without notes (in Japanese, "dummy" or full-width digits to fill the page).
+        constexpr std::string_view kDigitsJa = "\xEF\xBC\x90\xEF\xBC\x91\xEF\xBC\x92";
+        if (text && !text->empty() && *text != "DUMMY" && *text != "dummy" && *text != "Invalid Message" && !text->starts_with(kDigitsJa))
             json.begin_array("notes").text({}, notes).end_array();
         if (icons[static_cast<std::size_t>(id)] < t.icon_count) json.value("icon", static_cast<int>(icons[static_cast<std::size_t>(id)]));
         json.end_object();
@@ -154,7 +163,8 @@ void write_monsters(Json &json, Source &source, const QuestTables &t, const Mons
 
 // ------------------------------------------------------------------ quests
 
-// The game's order of the languages in a quest file, and of the texts in a language.
+// The game's order of the languages in a quest file (4G has the same five, all of them its Japanese), and of the texts
+// in a language.
 constexpr std::array<std::string_view, 5> kQuestLanguages = {"en", "fr", "es", "de", "it"};
 enum QuestText { kName, kGoal, kFailure, kDescription, kMonsters, kClient, kSubGoal, kQuestTexts };
 
@@ -224,7 +234,8 @@ void read_boxes(View file, std::uint32_t at, bool additional, bool subquest, std
     }
 }
 
-Quest read_quest(View file) {
+// `only`: the language of a release that has one.
+Quest read_quest(View file, std::string_view only) {
     constexpr std::size_t kSpawn = 40;
     Quest q;
     const std::uint32_t d = u32(file, 0);
@@ -240,9 +251,9 @@ Quest read_quest(View file) {
     q.objective = objective(0x2C);
     q.sub = objective(0x3C);
     const std::uint32_t languages = u32(file, d + std::size_t{0x1C});
-    for (std::size_t l = 0; l < kQuestLanguages.size(); ++l) {
+    for (std::size_t l = 0; l < (only.empty() ? kQuestLanguages.size() : 1); ++l) {
         const std::uint32_t strings = u32(file, languages + l * 4);
-        auto &text = q.text[std::string(kQuestLanguages[l])];
+        auto &text = q.text[std::string(only.empty() ? kQuestLanguages[l] : only)];
         for (std::size_t n = 0; n < text.size(); ++n) text[n] = read_string(file, u32(file, strings + n * 4));
     }
     // The main rewards, the additional ones, and the sub-quest's (often the main ones again).
@@ -261,17 +272,27 @@ Quest read_quest(View file) {
     return q;
 }
 
+// The quests the game does not offer: without a name or "???"; in Japanese, "???" in full width and what the makers
+// called them ("for the gallery", "level quest 00").
+bool offered(const std::string &name) {
+    constexpr std::array<std::string_view, 4> kUnused = {"???", "\xEF\xBC\x9F\xEF\xBC\x9F\xEF\xBC\x9F", "\xE2\x96\xA0",
+                                                         "\xE3\x83\xAC\xE3\x83\x99\xE3\x83\xAB\xE3\x82\xAF\xE3\x82\xA8\xE3\x82\xB9\xE3\x83\x88"};
+    return !name.empty() && std::none_of(kUnused.begin(), kUnused.end(), [&](std::string_view start) { return name.starts_with(start); });
+}
+
 std::vector<Quest> read_quests(Source &source) {
     std::vector<Quest> out;
     std::set<int> seen;
-    for (const char *path : {"/loc/data/quest00.arc", "/loc/data/quest01.arc"}) {
+    const auto &language = source.languages().front();
+    const std::string only = language.only ? language.code : std::string{};
+    for (const char *archive : {"quest00", "quest01"}) {
+        const std::string path = source.shared_path(archive);
         const std::vector<ArchiveEntry> entries = source.archive(path);
         for (const ArchiveEntry &e : entries) {
             if (e.type != kTypeQuest) continue;
-            Quest q = read_quest(source.resource(path, e.name, e.type));
-            // Both archives have a few of the quests; those without a name are not offered.
-            const std::string &name = q.text.at(source.languages().front().code)[kName];
-            if (!name.empty() && !name.starts_with("???") && seen.insert(q.id).second) out.push_back(std::move(q));
+            Quest q = read_quest(source.resource(path, e.name, e.type), only);
+            // Both archives have a few of the quests.
+            if (offered(q.text.at(language.code)[kName]) && seen.insert(q.id).second) out.push_back(std::move(q));
         }
     }
     std::sort(out.begin(), out.end(), [](const Quest &a, const Quest &b) { return a.id < b.id; });
@@ -519,8 +540,9 @@ void write_gathering(Json &json, Source &source, const QuestTables &t, const std
     for (const Quest &q : quests) used.emplace(q.map, q.gather);
     json.begin_array("gathering");
     for (int map = 1; map <= static_cast<int>(t.map_count); ++map) {
-        char path[32], stage[32];
-        std::snprintf(path, sizeof path, "/loc/data/m%02d.arc", map);
+        char archive[16], stage[32];
+        std::snprintf(archive, sizeof archive, "m%02d", map);
+        const std::string path = source.shared_path(archive);
         const int files = map == 21 ? 14 : map; // the game reads map 21 as map 14
         std::snprintf(stage, sizeof stage, "stage\\m%02dd\\m%02dd", files, files);
         for (std::size_t rank = 0; rank < kFiles.size(); ++rank) {

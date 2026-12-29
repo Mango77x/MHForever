@@ -9,6 +9,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -23,8 +24,7 @@ constexpr std::uint32_t kMaxList = 1000; // a list without its end is not one
 
 // The item icons are 24-pixel squares of one sheet, 10 a row from row 208.
 constexpr std::uint32_t kIconSize = 24, kIconsPerRow = 10, kIconsTop = 208, kSheetColumns = 16;
-constexpr const char *kIconArchive = "/eng/data/core_common.arc";
-constexpr const char *kIconSheet = "eng\\lyt\\common\\texture\\cmn_icon_GSM_NOMIP";
+constexpr const char *kIconSheet = "lyt\\common\\texture\\cmn_icon_GSM_NOMIP";
 constexpr const char *kTexts = "core_common";
 
 [[noreturn]] void unexpected(const char *what) {
@@ -80,8 +80,10 @@ public:
         // one, which its code treats as no item.
         for (std::uint32_t i = 1; i + 1 < t_.item_count; ++i) {
             const std::string name = reference("msg\\itemName", i), description = reference("msg\\itemExp", i);
+            // The Japanese text of the one item the others describe as "Dummy data for the software".
+            constexpr std::string_view kDummyJa = "\xE3\x82\xBD\xE3\x83\x95\xE3\x83\x88\xE4\xBB\xAE\xE3\x83\x87\xE3\x83\xBC\xE3\x82\xBF";
             used_[i] = !name.empty() && !description.empty() && description != "Invalid Message" && !description.starts_with("dummy") &&
-                       !description.starts_with("Dummy");
+                       !description.starts_with("Dummy") && description != kDummyJa;
         }
     }
 
@@ -112,7 +114,7 @@ private:
     std::vector<std::optional<std::uint32_t>> icons(std::string &sheet, std::uint32_t &count) {
         std::vector<std::optional<std::uint32_t>> out(t_.item_count);
         if (!source_.input().encode_png) return out;
-        const auto image = decode_texture(source_.resource(kIconArchive, kIconSheet, kTypeTexture));
+        const auto image = decode_texture(source_.texture(kTexts, kIconSheet));
         if (!image) return out;
         const auto colours = run_initialiser(source_, t_.colour_code, t_.colour_code_end);
         std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint32_t> squares; // (icon, colour) -> square

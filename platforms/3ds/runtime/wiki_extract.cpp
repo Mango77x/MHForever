@@ -66,7 +66,8 @@ struct Result {
 // Each game's reader, by title; std::nullopt when it has none or does not know this release.
 std::optional<Result> read_wiki(CtrImage& image) {
     const std::uint32_t text_size = image.exheader().text.size;
-    if (image.program_id() == mh4u::kEurope) {
+    const auto title = image.program_id();
+    if (title == mh4u::kEurope || title == mh4u::kNorthAmerica || title == mh4u::kJapan) {
         const Bytes code = image.code();
         mh4u::wiki::Input input;
         input.code = code;

@@ -73,7 +73,7 @@ If you enjoy the project and would like to support its continued development, yo
 - **Dos** with the PSP games' controls and an analog camera, both optional.
 - **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.
-- **Game wiki** (Freedom Unite, 4 Ultimate Europe): items, weapons, armor, monsters, drops and quests, read from your own copy.
+- **Game wiki** (Freedom Unite, 4 Ultimate, 4G): items, weapons, armor, monsters, drops and quests, read from your own copy.
 - **Online play** in every PSP game (Freedom, Freedom 2, Freedom Unite and Portable 3rd) on the PSP ad hoc servers PPSSPP
   uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code and friends added by code.
 - **Discord** shows the game you are playing on your profile (Windows and Linux; it can be turned off).

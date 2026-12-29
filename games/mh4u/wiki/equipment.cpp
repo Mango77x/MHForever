@@ -15,8 +15,7 @@ namespace mhf::mh4u::wiki {
 namespace {
 
 constexpr const char *kArchive = "core_common", *kMenu = "msg\\common\\Menu", *kCommon = "msg\\common\\Common";
-constexpr const char *kArchiveFile = "/eng/data/core_common.arc",
-                     *kIconTexture = "eng\\lyt\\common\\texture\\cmn_icon_GSM_NOMIP";
+constexpr const char *kIconTexture = "lyt\\common\\texture\\cmn_icon_GSM_NOMIP";
 constexpr std::size_t kClassNames = 43; // msg\common\Common: the weapon classes' names, in the game's order
 
 // The game numbers a piece of equipment by its type: 1 to 5 the armor, 6 a talisman, then the weapon classes.
@@ -57,13 +56,8 @@ constexpr std::uint8_t kRelicWeapon = 0x80, kRelicArmor = 0xC0;
 constexpr std::uint32_t kRarities = 10;
 constexpr std::uint32_t kIconSize = 24, kIconsPerRow = 10, kIconsTop = 208; // the large icons of the texture
 
-struct Kind {
-    const char *type;
-    std::size_t name; // msg\common\Menu
-};
-constexpr std::array<Kind, 5> kElements{
-    {{"fire", 557}, {"water", 555}, {"thunder", 558}, {"dragon", 559}, {"ice", 556}}};
-constexpr std::array<Kind, 4> kStatus{{{"poison", 544}, {"paralysis", 545}, {"sleep", 546}, {"blast", 550}}};
+constexpr std::array<const char *, 5> kElements{"fire", "water", "thunder", "dragon", "ice"};
+constexpr std::array<const char *, 4> kStatus{"poison", "paralysis", "sleep", "blast"};
 
 int signed8(std::uint8_t v) { return static_cast<std::int8_t>(v); }
 
@@ -149,8 +143,8 @@ private:
     // The records nobody can have: the first of a table ("None"), and those whose name is "dummy", with a number or
     // not.
     static bool dummy(const std::vector<std::string> &names, std::size_t index) {
-        constexpr std::string_view kDummy = "dummy";
-        if (index == 0 || index >= names.size() || names[index].empty()) return true;
+        constexpr std::string_view kDummy = "dummy", kDummyJa = "\xE3\x83\x80\xE3\x83\x9F\xE3\x83\xBC";
+        if (index == 0 || index >= names.size() || names[index].empty() || names[index] == kDummyJa) return true;
         const auto &name = names[index];
         return name.size() >= kDummy.size() &&
                std::equal(kDummy.begin(), kDummy.end(), name.begin(), [](char a, char b) {
@@ -234,8 +228,8 @@ private:
             if (cls.gun && c != kBow) { // a bowgun's element is its ammunition's
                 json_.null("element").null("status");
             } else {
-                element("element", r.subspan(cls.gun ? 0x12 : 0x0C, 2), kElements);
-                element("status", r.subspan(cls.gun ? 0x14 : 0x0E, 2), kStatus);
+                element("element", r.subspan(cls.gun ? 0x12 : 0x0C, 2), kElements, tables_.element_names);
+                element("status", r.subspan(cls.gun ? 0x14 : 0x0E, 2), kStatus, tables_.status_names);
             }
             if (!cls.gun) {
                 sharpness(r[2], r[3]);
@@ -257,16 +251,16 @@ private:
 
     // A type (from 1) and a value in tens, negative when the weapon needs the Awaken skill for it.
     template <std::size_t N>
-    void element(std::string_view key, std::span<const std::uint8_t> r, const std::array<Kind, N> &kinds) {
+    void element(std::string_view key, std::span<const std::uint8_t> r, const std::array<const char *, N> &kinds,
+                 const std::array<std::uint16_t, N> &names) {
         const int value = signed8(r[1]);
         if (r[0] == 0 || r[0] > N || value == 0) {
             json_.null(key);
             return;
         }
-        const auto &kind = kinds[r[0] - 1u];
-        json_.begin_object(key).value("type", kind.type).value("value", 10 * (value < 0 ? -value : value));
+        json_.begin_object(key).value("type", kinds[r[0] - 1u]).value("value", 10 * (value < 0 ? -value : value));
         if (value < 0) json_.value("awaken", true);
-        text("name", kMenu, kind.name);
+        text("name", kMenu, names[r[0] - 1u]);
         json_.end_object();
     }
 
@@ -308,7 +302,7 @@ private:
     // column per rarity. A data: URL, empty when the icons cannot be read (the wiki goes on without them).
     std::string weapon_icons() {
         if (!source_.input().encode_png) return {};
-        const auto texture = decode_texture(source_.resource(kArchiveFile, kIconTexture, kTypeTexture));
+        const auto texture = decode_texture(source_.texture(kArchive, kIconTexture));
         if (!texture) return {};
         constexpr std::uint32_t kWidth = kRarities * kIconSize;
         std::vector<std::uint32_t> rgba(std::size_t{kWidth} * kWeaponClasses * kIconSize);
@@ -346,7 +340,7 @@ private:
                 .value("price", le32(r, 8))
                 .value("slots", int{r[0x11]});
             json_.begin_object("resistances");
-            for (std::size_t e = 0; e < kElements.size(); ++e) json_.value(kElements[e].type, signed8(r[0x0C + e]));
+            for (std::size_t e = 0; e < kElements.size(); ++e) json_.value(kElements[e], signed8(r[0x0C + e]));
             json_.end_object().begin_array("skills");
             for (std::size_t k = 0; k < 5; ++k) {
                 const auto tree = r[0x1E + 2 * k];

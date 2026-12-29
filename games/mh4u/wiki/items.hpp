@@ -56,4 +56,46 @@ inline constexpr ItemTables kItemsEurope10{
     .merchant = {0x00F0DF86, 0x00F0DFBC, 0x00F0DFF2, 0x00F0E028, 0x00F0E05E, 0x00F0E094},
 };
 
+// The other European and North American releases differ in the initialiser and, in 1.1, in where it puts the colours.
+constexpr ItemTables with_colours(ItemTables tables, std::uint32_t code, std::uint32_t colours) {
+    tables.colour_code_end = code + (tables.colour_code_end - tables.colour_code);
+    tables.colour_code = code;
+    tables.colours = colours;
+    return tables;
+}
+inline constexpr ItemTables kItemsNorthAmerica10 = with_colours(kItemsEurope10, 0x00D5A33C, 0x0108A1AC);
+inline constexpr ItemTables kItemsEurope11 = with_colours(kItemsEurope10, 0x00D5A9FC, 0x0108A1B4);
+inline constexpr ItemTables kItemsNorthAmerica11 = with_colours(kItemsEurope10, 0x00D5A9AC, 0x0108A1B4);
+
+// Monster Hunter 4G (CTR-P-BFGJ), Rev 1.
+inline constexpr ItemTables kItemsJapanRev1{
+    .items = 0x00ED3BEC,
+    .item_count = 1937,
+    .colour_code = 0x00D2E860,
+    .colour_code_end = 0x00D2EB3C,
+    .colours = 0x0105B9C4,
+    .colour_count = 14,
+    .decorations = 0x00F291FA,
+    .decoration_count = 290,
+    .recipes = 0x00F26C3C,
+    .recipe_count = 238,
+    .activation = 0x00F2FB14,
+    .tree_count = 145,
+    .skill_count = 278,
+    .combo_groups = 0x00EFD40A,
+    .combo_group_count = 68,
+    .combos = 0x00EFCECA,
+    .combo_count = 168,
+    .combo_list = 0x00EFD51A,
+    .combo_rates = 0x00EFCE7E,
+    .combo_rate_count = 6,
+    .combo_maximum = 0x00EFCEB4,
+    .combo_quantities = 0x00EFCE88,
+    .combo_quantity_count = 11,
+    .village_shop = 0x00EDE904,
+    .guild_shop = 0x00EDEB92,
+    .elder_shop = 0x00EDEE26,
+    .merchant = {0x00EDF18E, 0x00EDF1C4, 0x00EDF1FA, 0x00EDF230, 0x00EDF266, 0x00EDF29C},
+};
+
 } // namespace mhf::mh4u::wiki

@@ -15,6 +15,9 @@ struct QuestTables {
     std::uint32_t icons{}, icon_count{};
     // The Hunter's Notes' monsters: 8 bytes each. The message of the first kind, and the monster whose kind they hide.
     std::uint32_t notebook{}, notebook_count{}, first_kind{}, hidden_kind{};
+    // Where a release's names do not tell a form's species by being the same: the form and its species (0 for a form that is
+    // not to be taken for the one it shares its name with).
+    std::array<std::array<std::uint8_t, 2>, 3> forms{};
     // Capture and part rewards: first pointer by monster id, then four pointers a part (by rank).
     std::uint32_t reward_index{}, reward_lists{}, reward_list_count{};
     // The items a reward list has when it is for a frenzied or apex monster.
@@ -29,8 +32,8 @@ struct QuestTables {
     std::uint32_t map_count{};
 };
 
-// European 1.0 (CTR-P-BFGP).
-inline constexpr QuestTables kQuestsEurope10{
+// The European and North American releases, 1.0 and 1.1.
+inline constexpr QuestTables kQuestsWest{
     .monster_count = 123,
     .not_monsters = {0, 81, 84, 85, 86, 87, 104},
     .icons = 0x00E06698,
@@ -53,5 +56,20 @@ inline constexpr QuestTables kQuestsEurope10{
     .break_draws = {32},
     .map_count = 21,
 };
+
+// Monster Hunter 4G (CTR-P-BFGJ), Rev 1: the same counts.
+inline constexpr QuestTables kQuestsJapanRev1 = [] {
+    QuestTables t = kQuestsWest;
+    t.icons = 0x00DD9D84;
+    t.notebook = 0x00DC6760;
+    t.forms = {{{43, 42}, {45, 19}, {98, 0}}}; // Savage Deviljho, Furious Rajang and Raging Brachydios
+    t.reward_index = 0x00F096C8;
+    t.reward_lists = 0x00F098B8;
+    t.carve_points = 0x00FD5420;
+    t.carve_points_end = 0x00FD6300;
+    t.carve_lists = 0x00FD4290;
+    t.shiny = 0x00FD5610;
+    return t;
+}();
 
 } // namespace mhf::mh4u::wiki
