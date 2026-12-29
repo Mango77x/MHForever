@@ -25,6 +25,9 @@ FetchContent_Declare(SDL3
     URL_HASH SHA256=${_sdl3_sha256}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(SDL3)
+# SDL has no C++ modules. Looking for them takes a clang-scan-deps of the compiler's own release, and CMake may find
+# another one: Android's compiler with the system's does not work.
+set_target_properties(SDL3-static PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 
 # SDL's assertions keep the name of their source file: without the folder it was built in, which says nothing to a player
 # and names the user of the PC that built it.
