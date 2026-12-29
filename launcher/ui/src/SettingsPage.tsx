@@ -835,7 +835,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const count = (...on: (boolean | undefined)[]) => { const n = on.filter(Boolean).length; return n ? `${n} of ${on.length} on` : 'All off'; };
   const videoSummary = [
     is3ds ? (s.renderScale ? `${s.renderScale}× resolution` : 'Resolution of the window') : (isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1],
-    !is3ds && `${s.fps} fps`,
+    `${is3ds ? s.frameCap ?? 60 : s.fps} fps`,
     s.widescreen && 'Widescreen',
   ].filter(Boolean).join(' · ');
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
@@ -924,6 +924,15 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             <span className="pill" style={{ transform: `translateX(${Math.max(0, frameRates.indexOf(s.fps)) * 100}%)` }} />
             {frameRates.map((n) => (
               <button key={n} className={s.fps === n ? 'on' : ''} role="radio" aria-checked={s.fps === n} onClick={() => onChange({ fps: n })}>{n}</button>
+            ))}
+          </div>
+        </div>}
+        {is3ds && <div className="srow">
+          <div className="slabel"><b>Frame rate</b><span>{(s.frameCap ?? 60) === 30 ? 'At most 30 fps, close to the 3DS.' : 'Up to 60 fps.'}</span></div>
+          <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': 2 } as CSSProperties}>
+            <span className="pill" style={{ transform: `translateX(${(s.frameCap ?? 60) === 30 ? 0 : 100}%)` }} />
+            {[30, 60].map((n) => (
+              <button key={n} className={(s.frameCap ?? 60) === n ? 'on' : ''} role="radio" aria-checked={(s.frameCap ?? 60) === n} onClick={() => onChange({ frameCap: n })}>{n}</button>
             ))}
           </div>
         </div>}

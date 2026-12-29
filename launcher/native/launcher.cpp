@@ -531,6 +531,7 @@ Json default_settings() {
     s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
     s["fpsCounter"] = false; // Freedom Unite: frames shown per second, in the top right corner
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
+    s["frameCap"] = 60; // 3DS: pictures a second at most, 30 or 60 (they have no in-between pictures, as "fps" has)
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
     s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
     s["cornerSize"] = 100; // 3DS: the small screen and the quest HUD's panels, in percent, 50..150 in steps of 10
@@ -2409,7 +2410,7 @@ void Launcher::import_game_controls() {
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
-                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize",
+                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize", "frameCap",
                                                                     "renderScale", "integerScale", "screenFilter", "controlsHintSeen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
@@ -2754,6 +2755,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     num("renderScale", 0, 8);
     num("shadowQuality", 0, 2);
     num("shadowDarkness", 0, 100);
+    if (partial["frameCap"].is_number()) s["frameCap"] = partial["frameCap"].as_number() < 45 ? 30 : 60;
     if (partial["hudSize"].is_number()) { // the in-game menu's steps: 50, 60, ... 100
         s["hudSize"] = std::clamp(std::round(partial["hudSize"].as_number() / 10.0), 5.0, 10.0) * 10.0;
     }
@@ -3930,7 +3932,11 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("--actions");
         plan.args.push_back(actions);
     }
-    // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    // Never above the game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    if (s["frameCap"].is_number() && s["frameCap"].as_number() == 30) {
+        plan.args.push_back("--fps");
+        plan.args.push_back("30");
+    }
     plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
     plan.args.push_back(platform::to_utf8(controls_file()));
     std::error_code ec;

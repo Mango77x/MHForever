@@ -2333,7 +2333,8 @@ int main(int argc, char **argv) {
         settings["screenLayout"] = "sideways"; // not a layout: ignored
         settings["cornerSize"] = 67;           // to the nearest step of 10
         settings["hudSize"] = 60;
-        settings["fps"] = 120; // not for a 3DS game: it plays at its own 60
+        settings["fps"] = 120; // not for a 3DS game: it has "frameCap", 30 or 60
+        settings["frameCap"] = 30;
         settings["volume"] = 64.4;
         settings["integerScale"] = true;
         settings["renderScale"] = 12; // past the largest, 8
@@ -2348,7 +2349,7 @@ int main(int argc, char **argv) {
         const std::vector<std::string> expected = {
             fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "elsewhere" / library).string(), "--data",
             (data / "saves" / "CTR-P-BFGP").string(), "--scale", "3", "--layout", "top-corner", "--corner-size", "70", "--widescreen",
-            "16:9", "--hud-size", "60", "--render", "8", "--integer-scale", "--screen-filter", "sharp", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file",
+            "16:9", "--hud-size", "60", "--render", "8", "--integer-scale", "--screen-filter", "sharp", "--volume", "64", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--fps", "30", "--controls-file",
             l.controls_file().string()};
         CHECK(plan.args == expected);
         if (plan.args != expected) {
@@ -2357,10 +2358,11 @@ int main(int argc, char **argv) {
         CHECK(fs::is_directory(data / "saves" / "CTR-P-BFGP"));
         // The screens chosen in the game's menu come back through the controls file.
         std::ofstream(l.controls_file()) << "option.screenLayout=hidden\noption.cornerSize=120\noption.renderScale=0\noption.integerScale=false\noption.screenFilter=smooth\n"
-                                            "option.controlsHintSeen=true\nhud-size=80\nvolume=35\n";
+                                            "option.controlsHintSeen=true\nhud-size=80\noption.frameCap=60\nvolume=35\n";
         l.import_game_controls();
         CHECK(l.state()["settings"]["volume"].as_number() == 35);
         CHECK(l.state()["settings"]["hudSize"].as_number() == 80);
+        CHECK(l.state()["settings"]["frameCap"].as_number() == 60);
         CHECK(!l.state()["settings"]["integerScale"].as_bool());
         CHECK(l.state()["settings"]["screenFilter"].as_string() == "smooth");
         // The kick notice, once shown, is not asked for again.
@@ -2376,6 +2378,7 @@ int main(int argc, char **argv) {
         // The resolution back to automatic: the runtime works it out from the display.
         CHECK(l.state()["settings"]["renderScale"].as_number() == 0);
         CHECK(std::find(again.begin(), again.end(), "--render") == again.end());
+        CHECK(std::find(again.begin(), again.end(), "--fps") == again.end()); // 60 is the runtime's own
         CHECK(l.state()["settings"]["screenLayout"].as_string() == "hidden");
         CHECK(l.state()["settings"]["cornerSize"].as_number() == 120);
         CHECK(!fs::exists(l.controls_file()));
