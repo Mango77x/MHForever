@@ -78,6 +78,19 @@ void controls_frame();
 void typed(const char* text);  // to the system's keyboard, when the game has it open
 bool typing_key(int key);
 void picture_done();
+// Where the time of each picture goes; the slow ones are told in the log.
+enum class Spent { Shaders, Textures, Files, Idle, Count };
+struct Timed {
+    explicit Timed(Spent what) : what_(what), from_(system_ticks()) {}
+    ~Timed() { total[static_cast<int>(what_)] += system_ticks() - from_; }
+    Timed(const Timed&) = delete;
+    Timed& operator=(const Timed&) = delete;
+    static inline uint64_t total[static_cast<int>(Spent::Count)]{};
+
+private:
+    Spent what_;
+    uint64_t from_;
+};
 void profile(int seconds);
 void memory_written(uint32_t address, uint32_t size);  // for the drawing, which keeps copies
 

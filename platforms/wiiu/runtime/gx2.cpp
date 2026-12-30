@@ -113,7 +113,7 @@ WIIU_FUNCTION(GX2SwapScanBuffers) {
     ++swaps, flip();
     const uint64_t before = due.empty() ? last_flip : due.back();
     due.push_back(std::max(before + swap_interval * vsync_period(), next_vsync()));
-    gl_swap();
+    gl_swap(due.back());
     after_frame();
     // The console's picture processor holds two; a program that does not ask is held up by it.
     for (; due.size() > 2; flip()) sleep_until(due.front());

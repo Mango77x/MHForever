@@ -102,6 +102,7 @@ void switch_thread() {
             if (to != from) jump(from, to);
             return;
         }
+        const Timed timed(Spent::Idle);
         uint64_t next = system_ticks() + kTicksPerSecond / 100;
         for (Thread& t : threads)
             if (t.state == State::Waiting && t.deadline) next = std::min(next, t.deadline);

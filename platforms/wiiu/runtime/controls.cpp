@@ -8,6 +8,7 @@
 #include <map>
 #include <sstream>
 
+#include "graphics.hpp"
 #include "guest.hpp"
 
 namespace mhf::wiiu {
@@ -94,6 +95,18 @@ Pad read_pad() {
             if (keys[key]) p.held |= kButtons.at(name);
         p.left[0] += static_cast<float>(keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A]), p.left[1] += static_cast<float>(keys[SDL_SCANCODE_W] - keys[SDL_SCANCODE_S]);
     }
+    // The mouse is a finger on the GamePad's picture.
+    float x = 0, y = 0;
+    int w = 0, h = 0;
+    SDL_Window* window = options.hidden ? nullptr : SDL_GetMouseFocus();
+    if (window && SDL_GetMouseState(&x, &y) & SDL_BUTTON_LMASK && SDL_GetWindowSize(window, &w, &h)) {
+        Place places[2];
+        const bool under = screen_places(w, h, places) == 1;  // the television's picture lies over it
+        const Place &on = places[1], &over = places[0];
+        const bool hidden = under && x >= static_cast<float>(over.x) && x < static_cast<float>(over.x + over.w) && y >= static_cast<float>(over.y) && y < static_cast<float>(over.y + over.h);
+        const float across = (x - static_cast<float>(on.x)) / static_cast<float>(std::max(on.w, 1)), down = (y - static_cast<float>(on.y)) / static_cast<float>(std::max(on.h, 1));
+        if (on.w && !hidden && across >= 0 && across < 1 && down >= 0 && down < 1) p.touched = true, p.touch[0] = across * 1280, p.touch[1] = down * 720;
+    }
     for (const Order& o : orders) {
         if (now < o.from || now >= o.to) continue;
         if (const auto b = kButtons.find(o.what); b != kButtons.end()) p.held |= b->second;
@@ -137,6 +150,8 @@ void controls_frame() {
         if (o.what == "probe") gl_probe(static_cast<int>(o.x), static_cast<int>(o.y));
         if (o.what == "profile") profile(5);
         if (o.what == "quit") stop(0);
+        if (o.what == "layout") next_layout();
+        if (o.what == "corner") next_corner();
         if (o.what == "threads") print_threads(), std::fflush(stdout);
     }
     std::erase_if(orders, [](const Order& o) { return o.to < now; });

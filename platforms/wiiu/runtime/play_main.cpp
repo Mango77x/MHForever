@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "graphics.hpp"
 #include "guest.hpp"
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -301,6 +302,7 @@ int main(int argc, char** argv) {
         std::printf("program loaded: entry %08x, %d functions of the console, memory from %08x\n", entry, import_count, main_memory_start);
         open_window();
         start_threads(entry, std::max(stack_size, 1u << 20));
+        gl_stop();
     } catch (const std::exception& e) {
         std::printf("error: %s\n", e.what());
         return 1;

@@ -49,10 +49,18 @@ Surface read_surface(uint32_t at);
 uint32_t memory_version(uint32_t address, uint32_t size);  // changes when the game says it wrote there
 
 void gl_start(bool hidden);
+void gl_stop();
 void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed);
 void gl_clear_colour(const Buffer& b, const float colour[4]);
 void gl_clear_depth(const Buffer& b, float depth, uint32_t stencil, uint32_t what);
 void gl_copy(const Surface& from, uint32_t from_slice, const Surface& to, uint32_t to_level, uint32_t to_slice, bool depth);
 void gl_show(const Buffer& b, uint32_t screen);  // 1: the television, 4: the GamePad
-void gl_swap();
+void gl_swap(uint64_t due);  // the picture is whole, to be shown at that time
+// Where the television (0) and the GamePad (1) go in a window; which of them lies below. An empty one is not shown.
+struct Place {
+    int x = 0, y = 0, w = 0, h = 0;
+};
+int screen_places(int w, int h, Place places[2]);
+void next_layout();
+void next_corner();
 }  // namespace mhf::wiiu

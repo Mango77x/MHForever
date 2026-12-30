@@ -91,6 +91,7 @@ int read(uint32_t handle, uint32_t into, uint32_t size, uint32_t count, int64_t 
     Open& f = found->second;
     if (position >= 0) f.at = position;
     size_t done = 0;
+    const Timed timed(Spent::Files);
     if (f.packed) done = archive->read(*f.packed, f.at, P(into), static_cast<size_t>(size) * count);
     else f.host.clear(), f.host.seekg(static_cast<std::streamoff>(f.at)), f.host.read(reinterpret_cast<char*>(P(into)), static_cast<std::streamsize>(size) * count), done = f.host.gcount();
     f.at += done;

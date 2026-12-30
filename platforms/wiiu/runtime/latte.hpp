@@ -19,6 +19,7 @@ struct ShaderInput {
     std::vector<uint32_t> inputs;
     std::vector<Attribute> attributes;
     std::vector<uint32_t> semantics;
+    bool loose = false;  // a vertex whose size is no multiple of four bytes
     // Pixel shaders: spi_ps_input_cntl of each register from 0 on, and where the position goes (-1: nowhere).
     std::vector<uint32_t> interpolated;
     int position_register = -1;

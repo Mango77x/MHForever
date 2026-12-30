@@ -71,9 +71,9 @@ void mix_voice(Voice& v, float* out) {
         if (v.filtered) s = v.low = v.low_a * s + v.low_b * v.low;
         s *= v.volume;
         for (int k = 0; k < 6; ++k) v.mix[k] = std::max(v.mix[k] + v.mix_step[k], 0.0f);
-        // Front, then centre, low and the ones behind, folded into two.
-        out[2 * i] += s * (v.mix[0] + 0.7f * (v.mix[2] + v.mix[4]) + 0.5f * v.mix[3]);
-        out[2 * i + 1] += s * (v.mix[1] + 0.7f * (v.mix[2] + v.mix[5]) + 0.5f * v.mix[3]);
+        // Left and right, the two behind, the centre and the low one, folded into two.
+        out[2 * i] += s * (v.mix[0] + 0.7f * (v.mix[2] + v.mix[4]) + 0.5f * v.mix[5]);
+        out[2 * i + 1] += s * (v.mix[1] + 0.7f * (v.mix[3] + v.mix[4]) + 0.5f * v.mix[5]);
         v.volume = std::max(v.volume + v.volume_step, 0.0f);
         for (v.fraction += v.ratio; v.fraction >= 1 && v.playing; v.fraction -= 1) v.last = v.next, v.playing = decode(v, v.next);
     }

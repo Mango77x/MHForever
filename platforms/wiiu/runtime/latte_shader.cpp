@@ -15,8 +15,6 @@ constexpr const char* kPrelude = R"(#version 450 core
 #define F(v) uintBitsToFloat(v)
 #define U(v) floatBitsToUint(v)
 #define I(v) int(v)
-precise uvec4 R[128];
-precise uvec4 PV; precise uint PS;
 int AR = 0;
 bool on = true;
 float mul0(float a, float b) { precise float r = a == 0.0 || b == 0.0 ? 0.0 : a * b; return r; }
@@ -497,6 +495,26 @@ vec3 direction(vec3 c) {
     }
 };
 
+// The registers as variables of `main`, one each when none is reached through an index: a driver is done with them in half
+// the time it takes for a table of the whole program.
+std::string registers(const std::string& text) {
+    const std::string others = "precise uvec4 PV; precise uint PS;\n";
+    std::set<int> used;
+    std::string out;
+    for (size_t at = 0;;) {
+        const size_t found = text.find("R[", at);
+        out.append(text, at, found == std::string::npos ? std::string::npos : found - at);
+        if (found == std::string::npos) break;
+        const size_t end = text.find(']', found);
+        const std::string number = text.substr(found + 2, end - found - 2);
+        if (number.find('+') != std::string::npos) return "precise uvec4 R[128]; " + others + text;
+        used.insert(std::atoi(number.c_str())), out += "R" + number, at = end + 1;
+    }
+    std::string declared;
+    for (const int i : used) declared += "precise uvec4 R" + std::to_string(i) + " = uvec4(0u);\n";
+    return declared + others + out;
+}
+
 // The bytes of a vertex as GLSL: `W(b, n)` is the word at byte n of attribute buffer b, as the console holds it.
 std::string fetch_attribute(const Attribute& a, int target) {
     static const struct { uint8_t bits, count; } kinds[] = {{8, 1}, {4, 2}, {16, 1}, {16, 1}, {8, 2}, {32, 1}, {32, 1}, {16, 2}, {16, 2}, {0, 3}, {8, 4}, {10, 4}, {32, 2}, {32, 2}, {16, 4}, {16, 4}, {32, 3}, {32, 3}, {32, 4}, {32, 4}};
@@ -547,11 +565,12 @@ ShaderText vertex_shader(const ShaderInput& in, Stage stage) {
     Translator t(in, stage);
     t.run();
     std::string s = t.head(), fetch;
-    uint32_t buffers = 0;
+    uint32_t buffers = 0, loose = 0;  // loose: its words may start anywhere
     for (size_t i = 0; i < in.inputs.size(); ++i)
         for (const Attribute& a : in.attributes)
             if (a.location == in.inputs[i] && in.inputs[i] < 32) {
                 buffers |= 1u << a.buffer;
+                if (in.loose || a.offset & 3) loose |= 1u << a.buffer;
                 const std::string one = fetch_attribute(a, static_cast<int>(i) + 1);
                 if (one.empty()) t.problem("a vertex format", a.format);
                 fetch += one;
@@ -566,6 +585,13 @@ ShaderText vertex_shader(const ShaderInput& in, Stage stage) {
                           "uint word%d(int at, int swap) { uint a = half%d(at, 0), b = half%d(at + 2, 0), v = a | b << 16; return swap == 0 ? v : (v >> 24) | (v >> 8 & 0xff00u) | (v << 8 & 0xff0000u) | v << 24; }\n",
                           i + 32, i, i, i, i, i, i, i, i, i, i);
             s += line;
+            if (loose >> i & 1) continue;
+            const size_t bytewise = s.find("uint half" + std::to_string(i) + "(");
+            std::snprintf(line, sizeof line,
+                          "uint half%d(int at, int swap) { uint v = V%d.d[at >> 2] >> ((at & 2) * 8) & 0xffffu; return swap == 0 ? v : (v >> 8 | v << 8) & 0xffffu; }\n"
+                          "uint word%d(int at, int swap) { uint v = V%d.d[at >> 2]; return swap == 0 ? v : (v >> 24) | (v >> 8 & 0xff00u) | (v << 8 & 0xff0000u) | v << 24; }\n",
+                          i, i, i, i);
+            s.replace(bytewise, std::string::npos, line);
         }
     s += "layout(location = 0) uniform int stride[16];\n";
     for (const int p : t.parameters) {
@@ -574,7 +600,7 @@ ShaderText vertex_shader(const ShaderInput& in, Stage stage) {
     }
     if (stage == Stage::ToGeometry) std::snprintf(line, sizeof line, "out Ring { flat uvec4 r[%d]; } ringOut;\n", std::max(t.out.ring_size, 1)), s += line;
     // The same shape is drawn twice, for its depth and for its colours: both must land on the same depth.
-    s += "invariant gl_Position;\nvoid main() {\nR[0] = uvec4(gl_VertexID, 0, 0, gl_InstanceID);\ngl_Position = vec4(0.0, 0.0, 0.0, 1.0);\n" + fetch + t.body;
+    s += "invariant gl_Position;\nvoid main() {\n" + registers("R[0] = uvec4(gl_VertexID, 0, 0, gl_InstanceID);\ngl_Position = vec4(0.0, 0.0, 0.0, 1.0);\n" + fetch + t.body);
     for (const int p : t.parameters) {
         const uint32_t semantic = static_cast<size_t>(p) < in.semantics.size() ? in.semantics[p] : 255;
         std::snprintf(line, sizeof line, "s%u_%s = p%d;\n", semantic, semantic == 255 ? std::to_string(p).c_str() : "v", p), s += line;
@@ -605,7 +631,7 @@ ShaderText translate_geometry_shader(const ShaderInput& in) {
         s += "out vec4 " + name + ";\nvec4 p" + std::to_string(p) + " = vec4(0.0);\n", given += name + " = p" + std::to_string(p) + ";\n";
     }
     s += "void copyRing() {\nprecise uvec4 R[128]; precise uvec4 PV; precise uint PS; bool on = true;\n" + copy.body + given + "}\n";
-    s += "void main() {\nR[0] = uvec4(0, 1, gl_PrimitiveIDIn, 2);\nR[1] = uvec4(3, 4, 5, 0);\n" + t.body + "}\n";
+    s += "void main() {\n" + registers("R[0] = uvec4(0, 1, gl_PrimitiveIDIn, 2);\nR[1] = uvec4(3, 4, 5, 0);\n" + t.body) + "}\n";
     t.out.text = s;
     return t.out;
 }
@@ -632,7 +658,7 @@ ShaderText translate_pixel_shader(const ShaderInput& in) {
     for (int i = 0; i < 8; ++i)
         if (t.colours >> i & 1) std::snprintf(line, sizeof line, "layout(location = %d) out vec4 o%d;\n", i, i), s += line;
     s += "layout(location = 40) uniform vec2 alphaTest;\n";  // the comparison (7: always) and its value
-    s += "void main() {\n" + load + t.body;
+    s += "void main() {\n" + registers(load + t.body);
     if (t.colours & 1)
         s += "int f = int(alphaTest.x); float a = o0.a, r = alphaTest.y;\n"
              "if (!(f == 7 || (f == 1 && a < r) || (f == 2 && a == r) || (f == 3 && a <= r) || (f == 4 && a > r) || (f == 5 && a != r) || (f == 6 && a >= r))) discard;\n";
