@@ -52,8 +52,13 @@ The 3DS runtime is included. For a 3DS title, select the ARM64 `.dylib` with **L
 `scripts/build_3ds_code_linux.sh` helper also builds that library on macOS when given existing generated C.
 
 The default launcher data folder is `~/Library/Application Support/MHForever`. `MHF_DATA_DIR` and `MHF_SAVES_DIR`
-can select a separate profile. These steps build a local application. Official macOS releases and automatic updates
-are pending.
+can select a separate profile. These steps build a local application.
+
+The launcher updates itself from a release asset named `MHForever-<version>-macos-arm64.zip` that holds the signed
+`MHForever.app` (made with `ditto -c -k --keepParent MHForever.app MHForever-<version>-macos-arm64.zip`). It checks the
+archive's SHA-256, unpacks it beside the installed application, refuses it unless `codesign --verify --deep --strict`
+accepts it, swaps the two applications in one step and starts the new one; the replaced one is deleted at the next start.
+Official macOS releases are pending.
 
 ## Running on Linux
 

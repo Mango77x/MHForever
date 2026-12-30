@@ -1030,6 +1030,38 @@ int main(int argc, char **argv) {
             "browser_download_url":"https://github.com/x.zip"}]})");
         CHECK(no_digest && !up::pick(*no_digest, "windows-x64.zip")); // no checksum, no update
 
+        // macOS: the update replaces the whole application, and the replaced one goes at the next start.
+        {
+            const fs::path apps = dir / "bundle_test";
+            fs::remove_all(apps);
+            const fs::path bundle = apps / "MHForever.app", macos = bundle / "Contents" / "MacOS";
+            fs::create_directories(macos);
+            std::ofstream(macos / "MHForever") << "old launcher";
+            CHECK(up::app_bundle(macos) == bundle);
+            CHECK(up::app_bundle(macos / "") == bundle);
+            CHECK(!up::app_bundle(apps));                                  // a development build: no bundle
+            CHECK(!up::app_bundle(apps / "Other.app" / "Contents" / "MacOS")); // not there
+            fs::create_directories(apps / "build" / "Contents" / "MacOS");
+            CHECK(!up::app_bundle(apps / "build" / "Contents" / "MacOS")); // not an .app
+            CHECK(up::replaced_bundle(bundle) == apps / ".MHForever-old.app");
+
+            const fs::path incoming = apps / ".MHForever-update" / "MHForever.app";
+            fs::create_directories(incoming / "Contents" / "MacOS");
+            std::ofstream(incoming / "Contents" / "MacOS" / "MHForever") << "new launcher";
+            const auto first_line = [](const fs::path &p) { std::ifstream in(p); std::string t; std::getline(in, t); return t; };
+            CHECK(up::replace_bundle(incoming, bundle).empty());
+            CHECK(first_line(macos / "MHForever") == "new launcher");
+            CHECK(first_line(apps / ".MHForever-old.app" / "Contents" / "MacOS" / "MHForever") == "old launcher");
+            CHECK(!fs::exists(incoming));
+            up::remove_old(macos);                     // the new launcher's start
+            CHECK(!fs::exists(apps / ".MHForever-old.app"));
+            CHECK(!fs::exists(apps / ".MHForever-update"));
+            CHECK(first_line(macos / "MHForever") == "new launcher");
+            CHECK(!up::replace_bundle(apps / "missing.app", bundle).empty()); // nothing to put in place
+            CHECK(first_line(macos / "MHForever") == "new launcher");          // left as it was
+            fs::remove_all(apps);
+        }
+
         const fs::path root = dir / "update_test", app = root / "app", unpacked = root / "unpacked";
         fs::remove_all(root);
         fs::create_directories(app / "fonts");
