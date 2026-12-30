@@ -11,8 +11,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/cinzel": "^6.0.1",
+    "@fontsource/crimson-pro": "^6.0.2",
+    "@fontsource/jetbrains-mono": "^6.0.2",
+    "@fontsource/kaisei-tokumin": "^6.0.1",
     "@fontsource/manrope": "5.3.0",
     "@fontsource/sora": "5.3.0",
+    "@fontsource/zen-kaku-gothic-new": "^6.0.1",
     "@noble/hashes": "2.0.1",
     "motion": "14.3.0",
     "nostr-tools": "2.25.2",

@@ -41,6 +41,7 @@ Fetched at build time (not stored in the repository):
 | WebView2 SDK headers | `launcher/` on Windows (headers only; the runtime is part of Windows) | BSD-3-Clause | 1.0.1150.38 | NuGet `Microsoft.Web.WebView2` |
 | React, React DOM | launcher UI, bundled into the launcher executable | MIT | 19.3.1 (`launcher/ui/package-lock.json`) | https://react.dev |
 | Motion | launcher UI animations, bundled | MIT | 14.3.0 | https://motion.dev |
+| Cinzel, Crimson Pro, JetBrains Mono, Kaisei Tokumin, Zen Kaku Gothic New via Fontsource | launcher UI, Latin subsets. Licenses under third_party/fonts/ | SIL OFL 1.1 | See launcher/ui/package-lock.json | https://fontsource.org |
 | Sora, Manrope (fonts via Fontsource) | launcher UI, bundled; the in-game menu (`core/overlay`, `third_party/fonts/{manrope,sora}`) | SIL OFL 1.1 | 5.3.0 | https://fontsource.org |
 | Vite, vite-plugin-singlefile, TypeScript | build tools for the launcher UI (not shipped) | MIT / Apache-2.0 | see `package.json` | npm |
 | SDL3 | `core/host` (window, input, audio) | zlib | 3.4.22 (SHA-256 pinned in `cmake/sdl3.cmake`) | https://github.com/libsdl-org/SDL |
