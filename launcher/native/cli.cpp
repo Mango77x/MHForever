@@ -33,7 +33,7 @@ constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine",
                                          "discordPresence"};
 constexpr const char *kNumberSettings[] = {"damageStyle", "damageSize", "damageDuration", "damageSpread",
                                            "scale", "fps", "frameCap", "hudSize", "musicVolume", "sfxVolume",
-                                           "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
+                                           "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed", "mouseCameraSpeed", "anisotropy",
                                            "shadowQuality", "shadowDarkness", "renderScale", "weaponTree", "volume"};
 
 bool is_launcher_only_setting(const std::string &name) {

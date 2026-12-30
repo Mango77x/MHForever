@@ -60,6 +60,9 @@ struct ControllerState {
 [[nodiscard]] const DisplayState &display_state(Runtime &rt);
 void set_controller_state(Runtime &rt, const ControllerState &state);
 [[nodiscard]] const ControllerState &controller_state(Runtime &rt);
+// Whether the host's right stick presses the d-pad for the game, as it does unless told otherwise. A host hook that moves
+// something with the stick itself turns it off meanwhile.
+void set_stick_presses_dpad(Runtime &rt, bool on);
 
 // Mixes up to `frames` stereo frames of what the game has output on its audio channels into `out` (interleaved
 // 16-bit, 44.1 kHz) and returns `frames`. Channels are jitter-buffered (see hle_media.cpp).

@@ -40,7 +40,8 @@ std::vector<ActionMenu::Camera> camera(int analog, int mouse) {
     using Kind = overlay::MenuItem::Kind;
     add("analogCamera", Kind::Toggle, 3000, analog, 0, 1, 1);
     if (analog != 0) add("analogCameraTurnSpeed", Kind::Slider, 3001, 100, 50, 200, 10);
-    if (analog != 0) add("mouseCamera", Kind::Toggle, 3002, mouse, 0, 1, 1);
+    if (analog != 0) add("analogAimSpeed", Kind::Slider, 3003, 100, 20, 200, 10);
+    add("mouseCamera", Kind::Toggle, 3002, mouse, 0, 1, 1);
     return out;
 }
 
@@ -282,6 +283,7 @@ int main() {
 
     // The camera's options keep the menu's ids; the simple buttons too.
     MHF_CHECK(row(*menu.page(simple()), "Analog camera")->id == 3000 && row(*menu.page(simple()), "Analog camera turn speed")->step == 10);
+    MHF_CHECK(row(*menu.page(simple()), "Analog aim speed")->id == 3003 && row(*menu.page(simple(0)), "Mouse camera")->id == 3002);
     tab("Buttons");
     page = menu.page(simple());
     MHF_CHECK(!page->actions && row(*page, "Face buttons")->caps.front().id == 40 && row(*page, "Face buttons")->caps.front().key == "K");
@@ -309,6 +311,12 @@ int main() {
     press(choice(menu.page(simple())->links, "Undo")->id);
     const auto undone = menu.take_camera();
     MHF_CHECK(undone && undone->analog && !undone->mouse && host::format_action_map(menu.map()) == mine);
+    // The mouse's layout leaves the controller's camera as it was.
+    menu.handle({Event::Kind::Activated, choice(menu.page(simple(0))->layouts, "Keyboard")->id}, camera(0, 0));
+    const auto mouse_only = menu.take_camera();
+    MHF_CHECK(mouse_only && !mouse_only->analog && mouse_only->mouse);
+    press(choice(menu.page(simple())->links, "Undo")->id);
+    (void)menu.take_camera();
     press(choice(menu.page(simple())->layouts, "Original")->id);
     MHF_CHECK(menu.map().empty() && !menu.take_camera() && choice(menu.page(simple())->layouts, "Original")->on && menu.page(simple())->top_note.empty());
     press(choice(menu.page(simple())->layouts, "Keyboard")->id);

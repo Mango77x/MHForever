@@ -6,8 +6,9 @@
 // The game turns its camera with the d-pad by a fixed amount per frame and tilts it in five steps (a level 0-4 that
 // picks one of five presets: where the eye sits and what it looks at). Each game's region map has call patches inside
 // that d-pad code, so the right stick turns and tilts the camera by how far it is pushed exactly where the d-pad works.
-// With --mouse-camera the mouse turns and tilts it the same way, its motion in a frame standing for a push. The game's
-// hooks (its host/main.cpp) know the registers and say here what the game is doing.
+// With --mouse-camera the mouse turns and tilts it the same way, its motion in a frame standing for a push; either works
+// without the other. Both move the aim of a ranged weapon too. The game's hooks (its host/main.cpp) know the registers and
+// say here what the game is doing.
 
 #include "mhf/psp/runtime.hpp"
 
@@ -31,7 +32,8 @@ struct CameraSettings {
     std::atomic<bool> analog{false};
     std::atomic<float> turn_speed{1.0f};  // a full push turns this many times as fast as the d-pad
     std::atomic<float> tilt_speed{1.0f};
-    std::atomic<bool> mouse{false};       // the mouse turns and tilts it too (needs `analog`)
+    std::atomic<float> aim_speed{1.0f};   // and moves the aim of a ranged weapon this many times as fast
+    std::atomic<bool> mouse{false};       // the mouse turns and tilts it, with or without `analog`
     std::atomic<float> mouse_speed{1.0f};
 };
 extern CameraSettings camera_settings;
@@ -42,21 +44,21 @@ bool camera_option(int argc, char **argv, int &i);
 void add_camera_options(psp::Frontend &frontend);
 
 // The hunter of this machine while they aim a bow or a bowgun: the d-pad then moves the aim, not the camera, and the
-// mouse does the same (mouse_aim). Offsets in the game's Player.
+// mouse and the right stick do the same. Offsets in the game's Player.
 struct AimLayout {
     std::uint32_t yaw{};      // u16: where the hunter faces and aims
     std::uint32_t yaw_copy{}; // u16: its copy, kept equal while aiming
-    std::uint32_t state{};    // u8: one of `aiming` while the hunter aims; anything but 0 when `aiming` is left out.
-                              // 0 here: the game's own aiming code is hooked, and `player` is given only while they aim
+    std::uint32_t scope{};    // u8: not 0 while the hunter looks through a bowgun's scope. 0 here: the game's own aiming code
+                              // is hooked, and `player` is given only while they aim
     std::uint32_t height{};   // s8: the aim's height, -100 (down) to 100 (up)
-    std::array<std::uint8_t, 2> aiming{};
 };
 
 // The camera has copied this frame's buttons from the pad (held and pressed, u16 at each of `copies`). `whole`: it took
 // them all. Otherwise a menu or a scene has the pad, or the hunter is aiming (`player` and `aim`, when the game knows
-// them), and the stick leaves the camera alone too. `turns`: false when the game keeps Left and Right for itself.
+// them), and the stick leaves the camera alone too. `turns`: false when the game keeps Left and Right for itself. `bow`:
+// the hunter has a bow out and no menu open; with R held the bow then aims.
 void camera_buttons_copied(psp::Runtime &rt, std::initializer_list<std::uint32_t> copies, bool whole, bool turns = true,
-                           std::uint32_t player = 0, const AimLayout *aim = nullptr);
+                           std::uint32_t player = 0, const AimLayout *aim = nullptr, bool bow = false);
 
 // Before the camera tests whether Left or Right is held (u16 at `buttons`): the stick, or else the mouse, holds one of
 // them down. The buttons then held, when that changed them.

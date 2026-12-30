@@ -1106,6 +1106,8 @@ int main(int argc, char** argv) {
             process.input.buttons |= acted.buttons & 0xFFF;
             if (acted.stick_x != 0) process.input.circle_x = static_cast<float>(acted.stick_x);
             if (acted.stick_y != 0) process.input.circle_y = static_cast<float>(-acted.stick_y);
+            if (acted.right_x != 0.0f) process.input.c_stick_x = acted.right_x;
+            if (acted.right_y != 0.0f) process.input.c_stick_y = -acted.right_y;
             if (frames != 0 && frame_number >= frames) {
                 break;
             }

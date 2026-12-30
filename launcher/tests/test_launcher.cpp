@@ -445,6 +445,14 @@ int main(int argc, char **argv) {
         l.set_settings(speeds);
         CHECK(l.state()["settings"]["analogCameraTurnSpeed"].as_number() == 50);
         CHECK(l.state()["settings"]["analogCameraTiltSpeed"].as_number() == 100);
+        // And the aim's: kept to 20..200.
+        CHECK(l.state()["settings"]["analogAimSpeed"].as_number() == 100);
+        speeds["analogAimSpeed"] = 44;
+        l.set_settings(speeds);
+        CHECK(l.state()["settings"]["analogAimSpeed"].as_number() == 40);
+        speeds["analogAimSpeed"] = 1;
+        l.set_settings(speeds);
+        CHECK(l.state()["settings"]["analogAimSpeed"].as_number() == 20);
         // Mouse camera: off by default, a bool turns it on; its sensitivity 100% by default, kept to 25..300 in steps of 25.
         CHECK(!l.state()["settings"]["mouseCamera"].as_bool(true));
         CHECK(l.state()["settings"]["mouseCameraSpeed"].as_number() == 100);
@@ -797,6 +805,29 @@ int main(int argc, char **argv) {
         CHECK(again.state()["settings"]["keys"]["east"].as_string() == "KeyL");
         CHECK(again.state()["settings"]["pad"]["south"].as_string() == "dpad_up+right_trigger");
         CHECK(again.state()["settings"]["pad"]["stick"].as_string() == "right");
+        // The mouse camera needed the analog camera before the aim speed came: settings from then do not start holding the
+        // mouse, and those from after keep what the player chose.
+        {
+            const fs::path camera_dir = dir / "legacy_mouse_camera";
+            fs::create_directories(camera_dir);
+            const fs::path img = camera_dir / "disc.iso";
+            std::ofstream(img) << "x";
+            std::ofstream(camera_dir / "launcher.json")
+                << R"({"settings": {"analogCamera": false, "mouseCamera": true}, "games": [{"discId": "ULES01213", "isoPath": ")"
+                << img.generic_string() << R"("}, {"discId": "ULUS10391", "isoPath": ")" << img.generic_string()
+                << R"("}], "gameSettings": {"ULES01213": {"analogCamera": false, "mouseCamera": true},)"
+                << R"( "ULUS10391": {"analogCamera": true, "mouseCamera": true}}})";
+            {
+                Launcher l(camera_dir, camera_dir);
+                CHECK(l.select_game("ULUS10391") && l.state()["settings"]["mouseCamera"].as_bool());
+                CHECK(l.select_game("ULES01213") && !l.state()["settings"]["mouseCamera"].as_bool(true));
+                Json only_mouse;
+                only_mouse["mouseCamera"] = true;
+                l.set_settings(only_mouse);
+            }
+            Launcher l(camera_dir, camera_dir);
+            CHECK(l.select_game("ULES01213") && l.state()["settings"]["mouseCamera"].as_bool() && !l.state()["settings"]["analogCamera"].as_bool(true));
+        }
         // Legacy launcher.json migration: smoothTextures: true without textureFilter migrates to linear (both global and per-copy).
         {
             const fs::path global_dir = dir / "legacy_tf_global";
@@ -2046,12 +2077,15 @@ int main(int argc, char **argv) {
         }
         // What the game's own menu changed.
         std::ofstream(l.controls_file()) << "volume=60\noption.scale=6\noption.fps=120\noption.textureFilter=nearest\noption.pspControls=true\n"
-                                         << "option.widescreen=false\noption.analogCamera=true\noption.analogCameraTurnSpeed=150\n";
+                                         << "option.widescreen=false\noption.analogCamera=true\noption.analogCameraTurnSpeed=150\n"
+                                         << "option.analogAimSpeed=70\noption.mouseCamera=true\noption.mouseCameraSpeed=200\n";
         l.import_game_controls();
         const auto changed = l.plan_launch("mhdos");
         CHECK(value(changed, "--scale") == "6" && value(changed, "--volume") == "60" && value(changed, "--texture-filter") == "nearest");
         CHECK(value(changed, "--fps") == "120");
         CHECK(has(changed, "--psp-controls") && has(changed, "--analog-camera") && !has(changed, "--widescreen"));
+        CHECK(value(changed, "--analog-aim-speed") == "70" && has(changed, "--mouse-camera") && value(changed, "--mouse-camera-speed") == "200");
+        CHECK(!has(first, "--mouse-camera") && !has(first, "--analog-aim-speed"));
         // The advanced controls, by the PS2's buttons on the page.
         CHECK(!has(changed, "--actions"));
         Json partial;

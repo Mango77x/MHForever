@@ -1383,8 +1383,7 @@ overlay::MenuTab menu_online(const Frontend::Impl &impl) {
     return tab;
 }
 
-// Whether a game option's row shows: while its switch is on, and that switch's own (the mouse's sensitivity needs the mouse
-// camera, which needs the analog camera).
+// Whether a game option's row shows: while its switch is on, and that switch's own.
 bool option_shown(const Frontend::Impl &impl, const Frontend::GameOption &option) {
     for (std::string above = option.shown_with; !above.empty();) {
         const auto with = std::ranges::find(impl.game_options, above, &Frontend::GameOption::setting);
@@ -1418,7 +1417,7 @@ overlay::MenuItem option_row(const Frontend::Impl &impl, std::size_t index) {
 }
 
 // The camera's options are on the Controls page, as in the launcher.
-constexpr std::string_view kCameraOptions[] = {"analogCamera", "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCamera", "mouseCameraSpeed"};
+constexpr std::string_view kCameraOptions[] = {"analogCamera", "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed", "mouseCamera", "mouseCameraSpeed"};
 bool camera_option(const Frontend::GameOption &option) { return std::ranges::find(kCameraOptions, option.setting) != std::end(kCameraOptions); }
 
 std::vector<host::ActionMenu::Camera> camera_options(const Frontend::Impl &impl) {
@@ -2962,13 +2961,14 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 step_song_placing(*impl);
                 show_songs(*impl, *runtime);
             } else {
-                ControllerState state = map_input(pad);
+                host::GamepadState held = pad;
+                if (acted.right_x != 0.0f) held.right_x = acted.right_x;
+                if (acted.right_y != 0.0f) held.right_y = acted.right_y;
+                ControllerState state = map_input(held);
                 state.buttons |= acted.buttons;
                 state.dpad_buttons |= acted.buttons & (buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight);
                 if (acted.stick_x != 0) state.lx = acted.stick_x < 0 ? 1 : 255;
                 if (acted.stick_y != 0) state.ly = acted.stick_y < 0 ? 1 : 255;
-                if (acted.right_x != 0.0f) state.right_stick_x = acted.right_x;
-                if (acted.right_y != 0.0f) state.right_stick_y = acted.right_y;
                 if (impl->chat_requested) open_chat(*impl, *runtime, kTouchKeyboard || impl->menu_pad_used);
                 impl->chat_requested = false;
                 if (impl->chat.writing()) { // writing has the input, the game runs on without it

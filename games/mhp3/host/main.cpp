@@ -583,7 +583,7 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
         runtime.register_hook("mh_camera_turn_amount_right", &on_camera_turn_amount_chosen);
         runtime.register_hook("mh_camera_low_views", &on_camera_low_views);
-        runtime.register_hook("mh_player_aims", &on_player_aims); // --mouse-camera
+        runtime.register_hook("mh_player_aims", &on_player_aims); // the stick's and the mouse's aim
 
         runtime.register_hook("mh_intro_next_screen", &on_intro_next_screen); // --skip-intro
         runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen);

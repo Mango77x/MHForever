@@ -137,7 +137,7 @@ lower ones (`mh_camera_low_views`), and one state of the hunter has a wider set 
 `games/mhp3/host/main.cpp` says which presets the five levels stand for; the curve goes through those. Left and Right use
 the turn in two places, so it has two call patches.
 
-The mouse aims bows and bowguns (since 2026-12-26). A heavy bowgun and a bow aim over the shoulder here, without the state
+The mouse aims bows and bowguns (since 2026-12-26), and so does the analog stick (2026-12-30). A heavy bowgun and a bow aim over the shoulder here, without the state
 the other games keep, so the game's own aiming function in `game_task.ovl`, which runs once a frame while a hunter aims, has
 a call patch (`mh_player_aims`). The hunter's facing is at +0x188 in the Player (copy at +0x74), the aim's height at +0xC12
 (+0xC22 in the HD Ver.). Measured with a light and a heavy bowgun and a bow, also while it charges.

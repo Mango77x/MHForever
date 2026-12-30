@@ -120,11 +120,12 @@ export interface Settings {
   sharpnessGauge?: boolean; // how much of the sharpness colour is left, shown on the blade
   smithyBrowse?: boolean; // the smithy's lists scroll with the R (materials) or Info panel open
   smithyLayout?: boolean; // and with Info open, Info on the left, the list and its materials on the right
-  analogCamera?: boolean; // the right stick turns and tilts the camera by how far it is pushed
+  analogCamera?: boolean; // the right stick moves the camera and the aim by how far it is pushed
   analogCameraTurnSpeed?: number; // and how fast, in percent of a full push: 50..200 in steps of 10
   analogCameraTiltSpeed?: number;
+  analogAimSpeed?: number; // of the aim: 20..200 in steps of 10
   pspControls?: boolean; // Dos: attacks on Triangle and Circle, the camera on the right stick
-  mouseCamera?: boolean; // with the analog camera: the mouse turns and tilts it too
+  mouseCamera?: boolean; // the mouse moves them too, with or without the analog camera
   mouseCameraSpeed?: number; // its sensitivity in percent: 25..300 in steps of 25
   gatheringAssistance?: boolean; // nearby indicators and automatic gathering tools
   holdToGather?: boolean; // holding the button keeps gathering until the spot is used up
@@ -561,7 +562,7 @@ function simulated(): Native {
     blocked: [],
     settings: {
       scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
-      smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
+      smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, analogAimSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],

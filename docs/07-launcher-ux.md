@@ -174,12 +174,13 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   or Info panel open), and under it, once that is on, **Smithy: improved layout** (`smithyLayout`, `--smithy-layout`,
   off by default: with Info open, Info on the left, the list with the materials on the right), and **Analog camera**
   (`analogCamera`, `--analog-camera`, off by default: the right stick turns the camera as fast as it is pushed and tilts
-  it smoothly from the game's lowest view to its highest; while it is on, **Analog camera turn speed** and **tilt speed**
+  it smoothly from the game's lowest view to its highest, and moves the aim of a bow or a bowgun in the same way; while it is on, **Analog camera turn speed** and **tilt speed**
   (`analogCameraTurnSpeed`, `analogCameraTiltSpeed`, 50% to 200% in steps of 10, passed as `--analog-camera-turn-speed`
-  and `--analog-camera-tilt-speed` when not 100%) set how fast a full push goes, and **Mouse camera** (`mouseCamera`,
-  `--mouse-camera`, off by default: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
+  and `--analog-camera-tilt-speed` when not 100%) set how fast a full push goes, and **Analog aim speed** (`analogAimSpeed`,
+  20% to 200% in steps of 10, `--analog-aim-speed` when not 100%) how fast it moves the aim), and **Mouse camera** (`mouseCamera`,
+  `--mouse-camera`, off by default and independent of the analog camera: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
   hidden while the game has the input; the in-game menu, a system dialog or another window lets it go) with **Mouse
-  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras, and aiming with the mouse, are in every PSP game), **Sharpness gauge**
+  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras, and aiming with them, are in every PSP game and in Dos, and a 3DS game has its own), **Sharpness gauge**
   (`sharpnessGauge`, `--sharpness-gauge`), **Gathering assistance** (`gatheringAssistance`, `--gathering-indicators` and
   `--auto-gathering-tools`) and **Hold to gather** (`holdToGather`, `--hold-to-gather`), all three off by default and
   described in `06-mhfu-module.md` §9. Freedom, Freedom 2 and Portable 3rd show the section with Hold to gather, Sharpness
@@ -292,7 +293,7 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   Faster start), **Texture pack** when one is in use, **Controls**, **Audio** (music, sound effects), and **Online** when a server
   is set. Enhancements changes, while playing, the ones whose hooks read a switch every
   time (`Frontend::add_enhancement`): true weapon values (not for FUComplete, which has its own), fast supply box, the
-  sharpness gauge, gathering assistance, hold to gather, the analog camera with its turn and tilt speeds and the mouse camera with its sensitivity, and the hunting horn songs on or off. The controls file
+  sharpness gauge, gathering assistance, hold to gather, the analog camera with its turn, tilt and aim speeds and the mouse camera with its sensitivity, and the hunting horn songs on or off. The controls file
   carries them back to the launcher (`option.<setting>=`, `horn-songs=`, and `hud-size=` for the Video section's HUD
   scale), which keeps only those settings. The smithy options, the language and FUComplete's own options stay in the
   launcher: the smithy's instruction patches are fixed when the game starts, and the others apply before it does.
@@ -371,7 +372,7 @@ the saved preferences on the next launch, including the style and sliders when t
   - START, SELECT → Menu/View.
   - **Right stick → D-pad** (FU's "claw" camera) with configurable deadzone and repeat. Level 1 is implemented; level 2 (analog camera) is the Analog camera setting.
 - Keyboard: every button of the pad answers to a physical key, and the player changes them in the launcher
-  (**Game settings → Controls → Edit controls → Buttons**), not by editing a file; with the analog camera, **Mouse camera** lets the mouse turn the
+  (**Game settings → Controls → Edit controls → Buttons**), not by editing a file; **Mouse camera** lets the mouse turn the
   camera and aim.
   - A binding is a UI Events code (`KeyK`, `ArrowLeft`, `Space`...): it names the key's position, not the character
     printed on it, so WASD stays where a player expects it on AZERTY or QWERTZ.

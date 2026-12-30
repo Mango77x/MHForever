@@ -12,7 +12,9 @@ using Kind = overlay::MenuItem::Kind;
 enum Id { kScale = 100, kFps, kTextureFilter, kFullscreen, kWidescreen, kVolume, kOptions = 120 };
 
 // These are on the Controls page, as in the launcher.
-bool controls_option(const GameOption& o) { return o.setting.starts_with("analogCamera") || o.setting == "pspControls"; }
+bool controls_option(const GameOption& o) {
+    return o.setting.starts_with("analog") || o.setting.starts_with("mouseCamera") || o.setting == "pspControls";
+}
 
 } // namespace
 
@@ -79,8 +81,10 @@ std::vector<host::ActionMenu::Camera> PlayMenu::camera() const {
 }
 
 void PlayMenu::set_camera(host::ActionMenu::CameraChoice choice) {
-    const auto it = std::ranges::find(settings_.options, "analogCamera", &GameOption::setting);
-    if (it != settings_.options.end()) it->value = choice.analog ? 1 : 0;
+    for (GameOption& o : settings_.options) {
+        if (o.setting == "analogCamera") o.value = choice.analog ? 1 : 0;
+        if (o.setting == "mouseCamera") o.value = choice.mouse ? 1 : 0;
+    }
 }
 
 std::vector<overlay::MenuTab> PlayMenu::sections() const {
