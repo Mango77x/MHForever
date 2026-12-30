@@ -66,3 +66,27 @@ test('Portable 3rd groups its quests by number and names its columns', () => {
   assert.deepEqual(gameOf(third).drops.shown([null, [[1, 100, 1]], [[2, 100, 1]]]), [0, 1, 2].filter((c) => c));
   assert.equal(gameOf(third).items.of({ icon: 57 }), 'scraps');
 });
+
+test('Freedom and Dos have their own quest groups and shops', () => {
+  const one = { game: 'mhf1' }, dos = { game: 'mhdos', dropColumns: ['low', 'high', 'training'] };
+  assert.deepEqual([1001, 2201, 3001, 3005, 4003, 10101, 20001].map((id) => questGroup(one, { id })),
+    ['guildLow', 'guildHigh', 'guildLow', 'guildHigh', 'treasure', 'village', 'training']);
+  assert.equal(gameOf(one).items.of({ icon: 4 }), 'bugs');
+  assert.equal(shopFacts(one, 'peddler', { buy: 50 }, [1], 4).price, 'Price not known');
+  assert.deepEqual(gameOf(one).drops.shown([[[1, 100]], null, [[2, 100]]]), [0, 2]);
+  assert.equal(questGroup(dos, { id: 11001, group: 'town_low' }), 'town_low');
+  assert.equal(columnName(dos, 1), 'High Rank');
+  assert.equal(shopFacts(dos, 'shop_18', { buy: 50 }, [1], 6).when, 'Stock 2 of 6'); // its lists are not stages
+});
+
+test('Freedom 2 follows Freedom Unite without its G rank and Nekoht', () => {
+  const two = { game: 'mhf2' };
+  assert.deepEqual([1, 1001, 2201, 4001, 10101, 10501, 21001].map((id) => questGroup(two, { id })),
+    ['guildLow', 'guildLow', 'guildHigh', 'treasure', 'village', 'village', 'training']);
+  assert.deepEqual(questGroups(two).map((g) => g.id), ['village', 'guildLow', 'guildHigh', 'treasure', 'training']);
+  assert.equal(columnName(two, 4), 'Training');
+  assert.deepEqual(gameOf(two).drops.shown([null, [[1, 100]], [[2, 100]], null, null]), [1, 2]);
+  assert.equal(gameOf(two).items.of({ id: 212, icon: 1 }), 'spheres');
+  assert.equal(gameOf(two).items.of({ id: 425, icon: 1 }), 'monster');
+  assert.equal(shopFacts(two, 'village', { buy: 50 }, [0], 5).name, 'Pokke Village store');
+});

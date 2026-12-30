@@ -386,6 +386,7 @@ export interface WikiData {
   skills?: { id: number; name: WikiText; description?: WikiText }[];
   decorations?: { item: number; slots?: number; skills: WikiSkillPoints[]; materials?: WikiMaterial[]; create?: WikiMaterial[][] }[]; // create: every recipe, when there are several
   combinations?: { number: number; a: number; b: number; result?: number; rate?: number; min?: number; max?: number }[]; // min, max: how many it makes, when not 1
+  tripleCombinations?: { number: number; a: number; b: number; c: number; result?: number; rate?: number; min?: number; max?: number }[]; // Dos: three items
   // Schema 4. Each shop's stock per stage of the player's progress (Granny's: one of five a day), item ids.
   shops?: { id: 'village' | 'guild' | 'granny' | 'pokke_points' | string; stock: number[][]; special?: number[] }[]; // special: sold apart from the stages
   // The Pokke Farm: the Mining Point and the Insect Thicket per stage of progress, the fishing pier, the fields (any
@@ -414,7 +415,7 @@ export interface WikiData {
   captureDraws?: number[];
   breakDraws?: number[];
   // Each quest's rewards ([item, percent, quantity]) and column. repel: when its monster is repelled; subquest: the sub-quest's.
-  questRewards?: { id: number; column?: number; lists: { additional: boolean; repel?: boolean; subquest?: boolean; items: number[][] }[] }[];
+  questRewards?: { id: number; column?: number; lists: { additional: boolean; repel?: boolean; subquest?: boolean; condition?: 'part' | 'damage' | string; items: number[][] }[] }[];
   // Gathering in quests: per map and rank, what its gathering points can give.
   gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g' | 'arena' | string; items: number[] }[];
   // A monster's class and the game's notes on it (the gallery's), when it has some.

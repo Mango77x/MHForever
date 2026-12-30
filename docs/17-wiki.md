@@ -5,7 +5,8 @@ monsters and quests, in every language the disc has. Nothing comes with MHForeve
 the data is read from the player's own copy, on their machine.
 
 This page covers Freedom Unite and the shared format. For the others see [4 Ultimate](25-wiki-mh4u.md),
-[3 Ultimate](26-wiki-mh3u.md) and [Portable 3rd](27-wiki-mhp3.md).
+[3 Ultimate](26-wiki-mh3u.md), [Portable 3rd](27-wiki-mhp3.md), [Freedom 2](28-wiki-mhf2.md), [Freedom](29-wiki-mhf1.md) and
+[Dos](30-wiki-mhdos.md).
 
 ## How it gets there
 
@@ -265,11 +266,9 @@ numbered in 4 Ultimate ("Rajang", "Rajang (2)"): the game's text does not tell t
 2. Its line in `Launcher::wiki_schema`, and in the test that compares the numbers.
 3. Its entry in `wikiGames.ts`; `id` and `title` are enough to start.
 
-Not yet: Freedom, Freedom 2 and Dos.
-
 ## Later
 
 - The Mushroom Tree, the bee hives, the Pokke Points prices from the game itself, the number of carves per monster,
   the names of the breakable parts, the game's table from a monster to its icon.
 - An in-game overlay reading the same file.
-- Other games and the remaining releases of 3 Ultimate and Portable 3rd.
+- The remaining releases of Freedom, Freedom 2, 3 Ultimate and Portable 3rd.

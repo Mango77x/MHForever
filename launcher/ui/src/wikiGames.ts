@@ -132,6 +132,100 @@ const mhfu: WikiGame = {
   torso: { tree: 1, name: 'Torso Inc' },
 };
 
+// ------------------------------------------------------------------ Freedom 2
+
+// Freedom Unite is its expansion: the same families, shops and maps, without G rank, Nekoht and the Great Forest. Its armor
+// spheres share an icon with other items, so they are told by their number.
+const mhf2: WikiGame = {
+  ...mhfu,
+  id: 'mhf2',
+  title: 'Monster Hunter Freedom 2',
+  items: { groups: mhfu.items!.groups, of: (i) => (i.id >= 211 && i.id <= 215 ? 'spheres' : mhfu.items!.of(i)) },
+  quests: {
+    groups: mhfu.quests!.groups.filter((g) => g.id !== 'nekoht' && g.id !== 'guildG'),
+    of: ({ id }) => (id >= 20000 ? 'training' : id >= 10000 ? 'village' : id >= 4000 ? 'treasure' : id >= 2000 ? 'guildHigh' : 'guildLow'),
+  },
+  // A quest's column (byte 0x34 of its data).
+  drops: {
+    columns: { 0: 'First quests', 1: 'Low Rank', 2: 'High Rank', 3: 'Treasure', 4: 'Training' },
+    shown: (lists) => mhfu.drops!.shown(lists).filter((c) => c < 5),
+    order: [0, 1, 2, 3, 4],
+  },
+};
+
+// ------------------------------------------------------------------ Freedom
+
+const mhf1IconGroups: Record<number, string> = {
+  1: 'monster', 9: 'monster', 10: 'monster', 14: 'monster', 23: 'monster', 31: 'monster', 32: 'monster', 27: 'ores',
+  12: 'plants', 15: 'plants', 18: 'plants', 28: 'plants', 4: 'bugs', 20: 'bugs', 5: 'fish', 34: 'coins', 37: 'coins', 36: 'books',
+};
+
+const mhf1: WikiGame = {
+  id: 'mhf1',
+  title: 'Monster Hunter Freedom',
+  items: {
+    groups: mhfu.items!.groups.filter((g) => g.id !== 'decorations' && g.id !== 'spheres'),
+    of: (i) => (i.type === 1 ? 'consumables' : i.type === 2 ? 'ammo' : (i.icon !== undefined && mhf1IconGroups[i.icon]) || 'other'),
+  },
+  // By the quest's number.
+  quests: {
+    groups: [
+      { id: 'village', label: 'Village' }, { id: 'guildLow', label: 'Guild · Low Rank' }, { id: 'guildHigh', label: 'Guild · High Rank' },
+      { id: 'treasure', label: 'Treasure' }, { id: 'training', label: 'Training' },
+    ],
+    of: ({ id }) => (id >= 20000 ? 'training' : id >= 10000 ? 'village' : id >= 4001 && id <= 4005 ? 'treasure'
+      : id === 3001 || id === 3002 ? 'guildLow' : id >= 2000 ? 'guildHigh' : 'guildLow'),
+  },
+  // A quest's column (byte 0x36 of its data).
+  drops: {
+    columns: { 0: 'Village, Guild 1–3★', 1: 'Guild 4–5★', 2: 'Guild 6–8★', 3: 'Training', 4: 'Event', 5: 'Treasure' },
+    shown: (lists) => [0, 1, 2].filter((c) => lists?.[c]),
+    order: [0, 1, 2, 5, 4, 3],
+  },
+  // The launcher's names, from what they sell. Area 87's place in the game is not known.
+  shops: {
+    store: { name: 'General store', when: grows },
+    books: { name: 'Book shop', when: grows },
+    store_87: { name: 'General store (area 87)' },
+    peddler: {
+      name: 'Peddler', price: () => 'Price not known',
+      when: (at, count) => (at.length === count ? 'Always' : `At random: stock ${stages(at)} of ${count} (one at a time)`),
+    },
+  },
+  farm: { name: 'Farm', mining: 'Mining', bugs: 'Bug catching', fishing: 'Fishing', fields: 'Fields', boat: '', boatPlaces: [] },
+  numberedMonsters: true,
+  torso: { tree: 43, name: 'Torso Inc' },
+};
+
+// ------------------------------------------------------------------ Dos
+
+const mhdos: WikiGame = {
+  id: 'mhdos',
+  title: 'Monster Hunter Dos',
+  items: { groups: mhfu.items!.groups.filter((g) => g.id !== 'spheres'), of: mhfu.items!.of },
+  // As the quest counters list them; the names come from the quests' titles and clients.
+  quests: {
+    groups: [
+      { id: 'village', label: 'Village' }, { id: 'village_urgent', label: 'Village · Urgent' },
+      { id: 'village_training', label: 'Village · Training' }, { id: 'town_low', label: 'Town · Low Rank' },
+      { id: 'town_high', label: 'Town · High Rank' }, { id: 'town_test', label: 'Town · Tests' },
+      { id: 'town_defense', label: 'Town · Defense' }, { id: 'town_tournament', label: 'Town · Tournament' },
+      { id: 'town_training', label: 'Town · Training' },
+    ],
+    of: (q) => q.group ?? 'other',
+  },
+  // The other shopkeepers have no known name: they keep their number.
+  shops: {
+    village: { name: 'Village store', when: grows },
+    village_market: { name: 'Village market', when: grows },
+    town: { name: 'Town store', when: grows },
+    shop_40: { name: 'Shop 40', when: grows },
+    shop_106: { name: 'Shop 106', when: grows },
+  },
+  numberedMonsters: true,
+  torso: { tree: 43, name: 'Torso Up' },
+};
+
 // ------------------------------------------------------------------ 3 Ultimate
 
 // The same families use different icon numbers on this cartridge. A few icons cover more than one family.
@@ -264,14 +358,14 @@ const mhp3: WikiGame = {
 };
 
 // The games that have a wiki, by the launcher's game id (Launcher::wiki_schema has the same).
-export const wikiGames: WikiGame[] = [mhfu, mh4u, mh3u, mhp3];
+export const wikiGames: WikiGame[] = [mhfu, mhf2, mhf1, mhdos, mh4u, mh3u, mhp3];
 // The game a file was read from.
 export const gameOf = (wiki: WikiData): WikiGame => wikiGames.find((g) => g.id === wiki.game) ?? { id: wiki.game, title: wiki.game };
 
 // ------------------------------------------------------------------ what the page asks
 
 // The names of the ranks a file gives as words; another word is shown as it is ("guild_low": "Guild low").
-export const rankNames: Record<string, string> = { low: 'Low Rank', high: 'High Rank', g: 'G Rank' };
+export const rankNames: Record<string, string> = { low: 'Low Rank', high: 'High Rank', g: 'G Rank', all: 'Any rank' };
 const words = (id: string) => {
   const text = id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase().trim();
   return text.charAt(0).toUpperCase() + text.slice(1);
