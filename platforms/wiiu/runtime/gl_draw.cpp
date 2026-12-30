@@ -468,8 +468,24 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
         for (int i = 0; i < 18; ++i)
             if (p->textures >> i & 1) std::printf(" T%d %x %ux%u %x (%x)", i, s.textures[i].image, s.textures[i].width, s.textures[i].height, s.textures[i].format, s.samplers[i].word);
         std::printf(" offset %d %g %g view %g %g %g %g half %d clip %d", s.offset_on, s.offset_units, s.offset_factor, s.viewport[0], s.viewport[1], s.viewport[4], s.viewport[5], s.half_depth, s.depth_clip);
+        for (uint32_t i = 0, fetch = l32(s.fetch_shader + 12); i < l32(s.fetch_shader + 16); ++i) {  // colours in bytes: the mean and the highest of each channel
+            const uint32_t at = fetch + 32 * (i + 1);
+            std::printf(" A%u %x %x %x %x", l32(at), l32(at + 4), l32(at + 8), l32(at + 12), l32(at + 24));
+            const Block& b = s.attributes[l32(at + 4) & 15];
+            if ((l32(at + 12) & 31) != 10 || !b.stride || !b.address) continue;
+            uint32_t sum[4]{}, top[4]{}, n = 0;
+            for (uint32_t v = 0; v < 4000 && (v + 1) * b.stride <= b.size; ++v, ++n)
+                for (int k = 0; k < 4; ++k) {
+                    const uint32_t c = P(b.address + v * b.stride + l32(at + 8))[k];
+                    sum[k] += c, top[k] = std::max(top[k], c);
+                }
+            if (n) std::printf(" colours of %u: mean %u %u %u %u highest %u %u %u %u", n, sum[0] / n, sum[1] / n, sum[2] / n, sum[3] / n, top[0], top[1], top[2], top[3]);
+        }
         for (int i = 0; i < 16; ++i)
-            if (p->vertex_blocks >> i & 1) std::printf(" B%d %x %x %llx", i, s.vertex_blocks[i].address, s.vertex_blocks[i].size, static_cast<unsigned long long>(XXH3_64bits(P(s.vertex_blocks[i].address), s.vertex_blocks[i].size)));
+            if (p->vertex_blocks >> i & 1) {
+                std::printf(" B%d %x %x %llx", i, s.vertex_blocks[i].address, s.vertex_blocks[i].size, static_cast<unsigned long long>(XXH3_64bits(P(s.vertex_blocks[i].address), s.vertex_blocks[i].size)));
+                for (uint32_t k = 0; k < std::min(s.vertex_blocks[i].size, 256u) && s.vertex_blocks[i].address; k += 4) std::printf(" %08x", l32(s.vertex_blocks[i].address + k));
+            }
         for (int i = 0; i < 16; ++i)
             if (p->pixel_blocks >> i & 1) {
                 std::printf(" P%d %x", i, s.pixel_blocks[i].size);

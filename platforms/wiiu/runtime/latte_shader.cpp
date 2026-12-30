@@ -274,6 +274,8 @@ struct Translator {
             case 121: bits_of("uint(" + fa + ")"); break;
             default: problem("operation", op); return;
             }
+            // A copy and a reciprocal are kept as bits, but they are floats: they are scaled too.
+            if ((w1 >> 5 & 3) && (op == 25 || (op >= 100 && op <= 102))) value = "F(" + value + ")", raw = false;
             if (!raw && (w1 >> 5 & 3)) value = "(" + value + ")" + (const char*[]){"", " * 2.0", " * 4.0", " * 0.5"}[w1 >> 5 & 3];
         }
         if (w1 >> 31) value = "clamp(" + (raw ? "F(" + value + ")" : value) + ", 0.0, 1.0)", raw = false;
