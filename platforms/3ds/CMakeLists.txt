@@ -88,7 +88,7 @@ if(MHF_WITH_SDL)
         target_link_libraries(mhf_3ds_play PRIVATE EGL GLESv3) # the thread that compiles shaders has a context of its own
     endif()
     if(WIN32)
-        target_sources(mhf_3ds_play PRIVATE ${MHF_WINDOWS_ICON_RC})
+        target_sources(mhf_3ds_play PRIVATE ${MHF_WINDOWS_RESOURCES})
     endif()
     # The in-game menu's fonts (play_menu.hpp) in fonts/ beside it, as the PSP games have them.
     add_custom_command(TARGET mhf_3ds_play POST_BUILD

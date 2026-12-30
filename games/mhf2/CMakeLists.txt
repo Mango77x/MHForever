@@ -27,7 +27,7 @@ foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition
     target_link_libraries(${program} PRIVATE ${program}_generated mhf_mhf2_wiki mhf_psp_runtime mhf_psp_tools mhf_core)
     mhf_psp_copy_fonts(${program})
     if(WIN32)
-        target_sources(${program} PRIVATE ${MHF_WINDOWS_ICON_RC})
+        target_sources(${program} PRIVATE ${MHF_WINDOWS_RESOURCES})
     endif()
     if(TARGET mhf_psp_frontend)
         target_link_libraries(${program} PRIVATE mhf_psp_frontend)
