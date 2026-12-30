@@ -172,8 +172,10 @@ void write_samples(Runtime &rt, std::uint32_t address, int count, bool negative)
         mem.store8(at + 9, c.ly);
         for (std::uint32_t r = 10; r < 16; ++r) mem.store8(at + r, 0);
         if (rt.options().second_stick || rt.code_mods() != nullptr) {
-            mem.store8(at + 10, stick_byte(c.right_stick_x));
-            mem.store8(at + 11, stick_byte(c.right_stick_y));
+            // The game's own second stick would move again what a host hook moves with it.
+            const bool taken = rt.options().second_stick && !video(rt).stick_presses_dpad;
+            mem.store8(at + 10, stick_byte(taken ? 0.0f : c.right_stick_x));
+            mem.store8(at + 11, stick_byte(taken ? 0.0f : c.right_stick_y));
         }
     }
 }
