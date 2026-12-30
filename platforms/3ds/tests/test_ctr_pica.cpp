@@ -5,8 +5,11 @@
 
 #include "check.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <memory>
+#include <utility>
 
 #include <bit>
 #include <cstdint>
@@ -106,6 +109,57 @@ int main() {
     MHF_CHECK(pica.counters().lists == 1);
     MHF_CHECK(pica.counters().triangles == 1);
     MHF_CHECK(pica.counters().pixels > 1500 && pica.counters().pixels < 2500); // half of 64 x 64
+    MHF_CHECK(pixel(memory, 8, 8) == 0xFF0000);
+    MHF_CHECK(pixel(memory, 60, 60) == 0);
+
+    // Gas, as the depth of field's mask is made: a plane adds up the distance to what the depth buffer holds in one
+    // buffer, and another writes the fog table's value for it in the alpha channel of the picture, leaving its colors.
+    constexpr std::uint32_t kDensity = kBuffer + 0x10000;
+    constexpr std::uint32_t kDepth = kBuffer + 0x20000;
+    std::vector<std::uint32_t> depths(kSize * kSize, 0x00C00000); // three quarters of the way
+    std::fill(depths.begin() + kSize * kSize / 2, depths.end(), 0x00400000u); // and one, in the picture's lower half
+    memory.write(kDepth, depths.data(), depths.size() * 4);
+    List gas;
+    for (const std::uint32_t stage : {0x0C0u, 0x0C8u, 0x0D0u, 0x0D8u, 0x0F0u, 0x0F8u}) {
+        gas.set(stage, 0x0E0E0E0E); // the constant, white
+        gas.set(stage + 3, 0xFFFFFFFF);
+    }
+    gas.set(0x051, 0x1F1F0D0C); // the second attribute is texture 0's coordinate
+    const auto plane = [&gas] {
+        gas.set(0x25E, 0);
+        gas.set(0x232, 0xF);
+        for (const auto& [x, y] : {std::pair{-1.0f, -1.0f}, {3.0f, -1.0f}, {-1.0f, 3.0f}}) {
+            gas.attribute(x, y, 0, 1);
+            gas.attribute((x + 1) / 2, (y + 1) / 2, 0, 1);
+        }
+    };
+    gas.set(0x11D, kDensity >> 3);
+    gas.set(0x11C, kDepth >> 3);
+    gas.set(0x116, 3);    // 24 bits and stencil
+    gas.set(0x107, 0xF51); // nearer or as near as what is drawn
+    gas.set(0x100, 1);    // the density mode
+    gas.set(0x126, 3u << 24 | 0x100); // what is in front counts, by its distance
+    plane();
+    gas.set(0x11D, kBuffer >> 3);
+    gas.set(0x107, 0x800);
+    gas.set(0x100, 0);
+    gas.set(0x080, 1);
+    gas.set(0x082, kSize << 16 | kSize);
+    gas.set(0x085, kDensity >> 3);
+    gas.set(0x08E, 0);
+    gas.set(0x0E6, 0);
+    for (std::uint32_t i = 0; i < 128; ++i) {
+        gas.set(0x0E8, i * 16 << 13 | 16); // as much as the distance
+    }
+    gas.set(0x0E5, 0x3C00); // 1
+    gas.set(0x0E0, 0xF);
+    plane();
+    gas.set(0x0E0, 0);
+    memory.write(kList, gas.words.data(), gas.words.size() * 4);
+    pica.run_list(kList, static_cast<std::uint32_t>(gas.words.size() * 4));
+    const auto alpha = [&](std::uint32_t row) { return static_cast<int>(memory.read32(kBuffer + row / 8 * kSize * 8 * 4) & 0xFF); };
+    MHF_CHECK(std::abs(alpha(0) - 191) <= 1);
+    MHF_CHECK(std::abs(alpha(kSize - 1) - 63) <= 1);
     MHF_CHECK(pixel(memory, 8, 8) == 0xFF0000);
     MHF_CHECK(pixel(memory, 60, 60) == 0);
 

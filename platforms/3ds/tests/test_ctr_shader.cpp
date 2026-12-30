@@ -5,6 +5,7 @@
 
 #include "check.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -91,5 +92,29 @@ int main() {
 #if defined(MHF_VECTOR4_PORTABLE) || defined(__aarch64__) || defined(_M_X64) || defined(__x86_64__)
     MHF_CHECK(four > 2000);
 #endif
+    // The geometry unit keeps its registers: a run draws with what the one before it left, as the games' particles do
+    // with the camera, which only the first run of a group brings.
+    for (const bool plain : {false, true}) {
+        Pica::ShaderUnit unit;
+        unit.descriptors[0] = 0xF | 0x1B << 5; // the four components, as they are
+        const auto mov = [](std::uint32_t to, std::uint32_t from) { return 0x13u << 26 | to << 21 | from << 12; };
+        const auto setemit = [](std::uint32_t slot, bool ends) { return 0x2Bu << 26 | slot << 24 | (ends ? 1u << 23 : 0u); };
+        const std::uint32_t emit = 0x2Au << 26;
+        const std::uint32_t code[] = {mov(0, 0x10), mov(0x10, 0), setemit(0, false), emit, setemit(1, false), emit, setemit(2, true), emit, 0x22u << 26};
+        std::copy(std::begin(code), std::end(code), unit.program.begin());
+        unit.decode();
+        Pica::Emitter emitter;
+        Registers input{}, output{};
+        const auto run = [&](const Vec4& value) {
+            input[0] = value;
+            emitter.triangles.clear();
+            plain ? unit.run_scalar(input, output, &emitter) : unit.run(input, output, &emitter);
+        };
+        run({1, 2, 3, 4});
+        run({5, 6, 7, 8});
+        MHF_CHECK(emitter.triangles.size() == 1 && emitter.triangles[0][0][0] == (Vec4{1, 2, 3, 4}) && emitter.triangles[0][2][0] == (Vec4{1, 2, 3, 4}));
+        run({9, 9, 9, 9});
+        MHF_CHECK(emitter.triangles.size() == 1 && emitter.triangles[0][0][0] == (Vec4{5, 6, 7, 8}));
+    }
     return mhf::test::finish("ctr_shader");
 }

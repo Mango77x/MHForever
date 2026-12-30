@@ -106,6 +106,24 @@ void Pica::LightTables::write(std::uint32_t& index_register, std::uint32_t value
     index_register = (index_register & ~0xFFu) | ((entry + 1) & 0xFF);
 }
 
+Pica::Gas Pica::Gas::read(const std::array<std::uint32_t, 0x300>& regs) {
+    Gas gas;
+    const std::uint32_t mode = regs[0x0E0];
+    const std::uint32_t operation = regs[0x100] & 3;
+    gas.accumulates = operation == 1;
+    if (operation == 0 && (mode & 7) == 7) {
+        gas.masks = (regs[0x107] >> 8 & 15) == 8;
+        gas.skipped = !gas.masks;
+    }
+    gas.by_distance = (mode & 8) != 0;
+    // The largest density's inverse, a 16-bit float: 5 bits of exponent and 10 of fraction.
+    const std::uint32_t largest = regs[0x0E5];
+    gas.scale = (largest & 0x7FFF) == 0 ? 0.0f : std::ldexp(1.0f + static_cast<float>(largest & 0x3FF) / 1024.0f, static_cast<int>(largest >> 10 & 31) - 15);
+    gas.slope = static_cast<float>(regs[0x126] & 0xFFFFFF) / 256.0f;
+    gas.function = regs[0x126] >> 24 & 3;
+    return gas;
+}
+
 void Pica::FogTable::write(std::uint32_t& index_register, std::uint32_t value) {
     // The factor in 0.11 above the step, 13 bits with the sign on top.
     const auto step = static_cast<float>(static_cast<std::int32_t>((value & 0x1FFF) << 19) >> 19);

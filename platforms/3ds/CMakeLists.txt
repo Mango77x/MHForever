@@ -128,6 +128,13 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_ctr_runtime)
     add_test(NAME ctr_runtime COMMAND test_ctr_runtime)
 
+    # The quest HUD at a smaller size, in 4 Ultimate and 3 Ultimate.
+    add_executable(test_mh4u_hud_size ${PROJECT_SOURCE_DIR}/games/mh4u/tests/test_hud_size.cpp)
+    target_include_directories(test_mh4u_hud_size PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mh4u_hud_size PRIVATE mhf_3ds_runtime)
+    mhf_target_warnings(test_mh4u_hud_size)
+    add_test(NAME mh4u_hud_size COMMAND test_mh4u_hud_size)
+
     add_executable(test_ctr_pica tests/test_ctr_pica.cpp)
     target_include_directories(test_ctr_pica PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_ctr_pica PRIVATE mhf_3ds_runtime)

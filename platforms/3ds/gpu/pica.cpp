@@ -712,11 +712,10 @@ void Pica::finish_job(Job& job) {
             input[gs_map >> (id * 4) & 0xF] = pending[id];
         }
         pending.clear();
-        Emitter emitter;
-        std::array<Vec4, 16> output;
-        job.gs.run(input, output, &emitter);
+        geometry_unit_.triangles.clear();
+        job.gs.run(input, geometry_outputs_, &geometry_unit_);
         const std::size_t before = job.vertices.size();
-        for (const auto& triangle : emitter.triangles) {
+        for (const auto& triangle : geometry_unit_.triangles) {
             for (const auto& outputs : triangle) {
                 list.push_back(static_cast<std::uint32_t>(job.vertices.size()));
                 job.vertices.push_back(job.plan.vertex(outputs));

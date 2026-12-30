@@ -369,6 +369,8 @@ struct FragmentBlock {
     Int4 table_rows[7];
     Float4 shadow; // a shadow map's lookup: bias, a map is there, the border's depth and intensity
     Float4 lod_bias; // the three units': OpenGL ES has none in its samplers
+    Float4 gas; // Pica::Gas: the scale to the table, the distance's slope and its function, 1 when the mask goes by the distance
+    Int4 gas_depth; // the depth test of a draw that adds up gas, which its shader makes: on, its function
 };
 
 Float4 unpack(std::uint32_t v) {
@@ -701,8 +703,8 @@ struct PicaGl::Impl {
         overlay_turned_location = gl.GetUniformLocation(overlay_program, "u_turned");
         overlay_source_location = gl.GetUniformLocation(overlay_program, "u_source");
         gl.UseProgram(program);
-        const char* samplers[7] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex", nullptr, "u_shadow"};
-        for (int i = 0; i < 7; ++i) {
+        const char* samplers[8] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex", nullptr, "u_shadow", "u_zbuffer"};
+        for (int i = 0; i < 8; ++i) {
             if (samplers[i] == nullptr) continue;
             gl.Uniform1i(gl.GetUniformLocation(program, samplers[i]), i);
         }
@@ -940,8 +942,8 @@ struct PicaGl::Impl {
 
     GLint prepare_program(GLuint p) {
         gl.UseProgram(p);
-        const char* samplers[7] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex", nullptr, "u_shadow"};
-        for (int i = 0; i < 7; ++i) {
+        const char* samplers[8] = {"u_texture0", "u_texture1", "u_texture2", "u_tables", "u_proctex", nullptr, "u_shadow", "u_zbuffer"};
+        for (int i = 0; i < 8; ++i) {
             if (samplers[i] == nullptr) continue;
             gl.Uniform1i(gl.GetUniformLocation(p, samplers[i]), i);
         }
@@ -1792,7 +1794,9 @@ struct PicaGl::Impl {
         const std::uint32_t alpha = regs[kAlphaTest];
         b.test = {{static_cast<std::int32_t>(alpha & 1), static_cast<std::int32_t>(alpha >> 4 & 7), static_cast<std::int32_t>(alpha >> 8 & 0xFF), lit ? 1 : 0}};
         const bool proc = (regs[kTextureConfig] >> 10 & 1) != 0;
-        b.modes = {{(update & 7) == 5, (update >> 16 & 1) != 0, (update & 7) == 7, proc ? static_cast<std::int32_t>(std::min<std::uint32_t>(regs[kTextureConfig] >> 8 & 3, 2)) : -1}};
+        const Pica::Gas gas = Pica::Gas::read(regs);
+        b.gas = {{gas.scale, gas.slope, static_cast<float>(gas.function), gas.by_distance ? 1.0f : 0.0f}};
+        b.modes = {{(update & 7) == 5, (update >> 16 & 1) != 0, gas.skipped ? 1 : gas.accumulates ? 2 : gas.masks ? 3 : 0, proc ? static_cast<std::int32_t>(std::min<std::uint32_t>(regs[kTextureConfig] >> 8 & 3, 2)) : -1}};
         // Unit 0's type: 1 projected, 2 a shadow map, 6 one made with an orthographic projection (no division by w).
         const std::uint32_t type0 = regs[kTextureUnits[0] + 2] >> 28 & 7;
         const std::int32_t unit0 = type0 == 3 ? 1 : type0 == 2 ? ((regs[kTextureShadow] & 1) != 0 ? 6 : 2) : 0;
@@ -2164,8 +2168,19 @@ struct PicaGl::Impl {
         // The shadow mode draws the nearest depth of each pixel into the color buffer instead of a color (here into the
         // surface's depth texture), with no depth buffer of the title's.
         const bool shadow_pass = (regs[kColorOperation] & 3) == 3;
+        // Gas adds up a density by its distance to what is drawn: the shader reads the depth buffer, which is then a
+        // texture and not attached, and makes the depth test itself.
+        const bool gas_pass = Pica::Gas::read(regs).accumulates;
+        const Surface* behind_gas = nullptr;
+        if (gas_pass) {
+            Surface& z = surface((regs[kDepthAddress] & 0x0FFFFFFF) << 3, buffer_width, buffer_height, depth_format, true);
+            if (z.behind || z.filled) {
+                load(z);
+            }
+            behind_gas = &z;
+        }
         Surface* depth = nullptr;
-        if (!shadow_pass && (depth_test || depth_writes || stencil)) {
+        if (!shadow_pass && !gas_pass && (depth_test || depth_writes || stencil)) {
             depth = &surface((regs[kDepthAddress] & 0x0FFFFFFF) << 3, buffer_width, buffer_height, depth_format, true);
         }
         if (color.behind && !color.filled) {
@@ -2286,7 +2301,7 @@ struct PicaGl::Impl {
             gx.Disable(GL_STENCIL_TEST);
         }
         const std::uint32_t logic = regs[kLogicOp] & 15;
-        if ((regs[kColorOperation] & 0x100) != 0) {
+        if ((regs[kColorOperation] & 0x100) != 0 && !gas_pass) {
             const std::uint32_t blend = regs[kBlendFunc];
             gx.Disable(GL_COLOR_LOGIC_OP);
             gx.Enable(GL_BLEND);
@@ -2296,7 +2311,7 @@ struct PicaGl::Impl {
             gx.BlendColor(constant.v[0], constant.v[1], constant.v[2], constant.v[3]);
         } else {
             gx.Disable(GL_BLEND);
-            if (logic != 3) {
+            if (logic != 3 && !gas_pass) {
 #if defined(MHF_GLES)
                 if (logic == 6) gx.ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE); // "leave it as it is"
 #endif
@@ -2312,6 +2327,11 @@ struct PicaGl::Impl {
         fill_block(input, block, lit, lighting, units_on);
         block.shadow = shadow;
         block.lod_bias = lod_bias;
+        if (behind_gas != nullptr) {
+            gx.ActiveTexture(GL_TEXTURE7);
+            gx.BindTexture(GL_TEXTURE_2D, behind_gas->texture);
+            block.gas_depth = {{depth_test ? 1 : 0, static_cast<std::int32_t>(mask >> 4 & 7), 0, 0}};
+        }
         if (shadow_write) {
             block.texturing.v[0] |= 8; // the depth it writes is its color (pica_gl_shaders.hpp)
         }
