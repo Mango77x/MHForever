@@ -3,19 +3,51 @@
 // and its wide view in widescreen.cpp; the recompiled code is
 // made on the developer's machine and never committed.
 
+#include "../wiki/wiki.hpp"
 #include "action_state.hpp"
 #include "controls.hpp"
 #include "player.hpp"
+#include "texture_images.hpp"
 #include "widescreen.hpp"
 
 #include "ps2_runtime.h"
 #include "runtime/ps2_changed_code.h"
 
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string_view>
 #include <utility>
 
 Ps2Code ps2GameCode(); // with the recompiled code
 
+namespace {
+
+// --extract-wiki <file>: the game wiki's data from the player's own copy (games/mhdos/wiki, docs/30-wiki-mhdos.md), for the
+// launcher. Runs before anything else starts and exits: no window, no game. 3 when the copy's tables are not mapped.
+std::optional<int> extract_wiki(int argc, char** argv) {
+    std::filesystem::path iso, out;
+    for (int i = 1; i + 1 < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--iso") iso = argv[++i];
+        else if (arg == "--extract-wiki") out = argv[++i];
+    }
+    if (out.empty()) return std::nullopt;
+    if (iso.empty()) {
+        std::fprintf(stderr, "[mhdos] --extract-wiki needs --iso\n");
+        return 2;
+    }
+    return mhf::mhdos::wiki::extract_file(iso, out, [](std::uint32_t width, std::uint32_t height, std::span<const std::uint32_t> rgba) {
+        return mhf::psp::textures::encode_png(width, height, rgba.data());
+    });
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
+    if (const auto done = extract_wiki(argc, argv)) return *done;
     using mhf::mhdos::control_settings;
     mhf::ps2::Game game;
     game.name = "Monster Hunter Dos";

@@ -7,7 +7,7 @@
 // Usage: mhf2 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
 //             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
-//             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge]
+//             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge] [--extract-wiki <file>]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE] [--hall-chat]
 
 #include "mhf/psp/abi.hpp"
@@ -17,6 +17,8 @@
 #include "mhf/psp/runtime.hpp"
 #include "iso9660.hpp"
 #include "param_sfo.hpp"
+#include "texture_images.hpp"
+#include "texture_pack.hpp"
 
 #include "host/actions.hpp"
 #include "host/keymap.hpp"
@@ -27,6 +29,7 @@
 #endif
 #include "mhf2_region_data.hpp" // generated from this release's regions/<disc>/symbols.toml [data]
 
+#include "../wiki/wiki.hpp"
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
 #include "../../shared/hall_chat.hpp"
@@ -47,6 +50,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -323,6 +327,87 @@ std::string window_title(const std::filesystem::path &disc_image) {
     return title.empty() ? std::string("MHForever") : "MHForever - " + title;
 }
 
+// --extract-wiki: the game wiki's data from the player's own copy (docs/28-wiki-mhf2.md), written to `out`. Exit code 3
+// when this release is not mapped.
+int extract_wiki(const std::filesystem::path &iso, const std::filesystem::path &exe, const std::filesystem::path &out) {
+    namespace wiki = mhf::mhf2::wiki;
+    wiki::Layout layout;
+    layout.format = wiki::format();
+    layout.items = region::mh_wiki_items;
+    layout.blade_weapons = region::mh_wiki_blade_weapons;
+    layout.gun_weapons = region::mh_wiki_gun_weapons;
+    layout.weapon_model_classes = region::mh_wiki_weapon_model_classes;
+    layout.attack_multipliers = region::mh_wiki_attack_multipliers;
+    layout.sharpness_bars = region::mh_wiki_sharpness_bars;
+    layout.armor = region::mh_wiki_armor;
+    layout.decorations = region::mh_wiki_decorations;
+    layout.skill_activations = region::mh_wiki_skill_activations;
+    layout.decoration_recipes = region::mh_wiki_decoration_recipes;
+    layout.weapon_upgrades = region::mh_wiki_weapon_upgrades;
+    layout.combo_list = region::mh_wiki_combo_list;
+    layout.combo_index = region::mh_wiki_combo_index;
+    layout.combo_records = region::mh_wiki_combo_records;
+    layout.combo_rates = region::mh_wiki_combo_rates;
+    layout.item_icon_colors = region::mh_wiki_item_icon_colors;
+    layout.sprites = region::mh_wiki_sprites;
+    layout.weapon_class_sprites = region::mh_wiki_weapon_class_sprites;
+    layout.item_icon_sprites = region::mh_wiki_item_icon_sprites;
+    layout.rarity_colors = region::mh_wiki_rarity_colors;
+    layout.rarity_palette = region::mh_wiki_rarity_palette;
+    layout.farm_fishing = region::mh_wiki_farm_fishing;
+    layout.farm_field = region::mh_wiki_farm_field;
+    layout.farm_trenya = region::mh_wiki_farm_trenya;
+    layout.drop_rows = region::mh_wiki_drop_rows;
+    layout.carve_lists = region::mh_wiki_carve_lists;
+    layout.reward_lists = region::mh_wiki_reward_lists;
+    layout.reward_descriptors = region::mh_wiki_reward_descriptors;
+    layout.capture_draws = region::mh_wiki_capture_draws;
+    layout.break_draws = region::mh_wiki_break_draws;
+    layout.quest_files_first = region::mh_wiki_quest_files_first;
+    layout.quest_files_last = region::mh_wiki_quest_files_last;
+    layout.quest_data_first = region::mh_wiki_quest_data_first;
+    layout.quest_data_last = region::mh_wiki_quest_data_last;
+    layout.item_icon_file = region::mh_wiki_item_icon_file;
+    layout.create_recipes = {region::mh_wiki_recipes_head,  region::mh_wiki_recipes_chest, region::mh_wiki_recipes_arms,
+                             region::mh_wiki_recipes_waist, region::mh_wiki_recipes_legs,  region::mh_wiki_recipes_blade,
+                             region::mh_wiki_recipes_gun};
+    layout.carve_list_count = region::mh_wiki_carve_list_count.value_or(0);
+    layout.reward_list_count = region::mh_wiki_reward_list_count.value_or(0);
+    if (region::mh_wiki_lobby_overlay_file && region::mh_wiki_lobby_overlay_address)
+        layout.lobby_overlay = wiki::Layout::Overlay{*region::mh_wiki_lobby_overlay_file, *region::mh_wiki_lobby_overlay_address};
+    if (region::mh_wiki_farm_overlay_file && region::mh_wiki_farm_overlay_address)
+        layout.farm_overlay = wiki::Layout::Overlay{*region::mh_wiki_farm_overlay_file, *region::mh_wiki_farm_overlay_address};
+    // Each shop's stages; Granny's are her five stocks.
+    for (const auto &[id, lists, count] : {std::tuple{"village", region::mh_wiki_shop_village, 5u},
+                                           {"guild", region::mh_wiki_shop_guild, 7u},
+                                           {"granny", region::mh_wiki_shop_granny, 5u},
+                                           {"pokke_points", region::mh_wiki_shop_pokke_points, 5u}})
+        if (lists) layout.shops.push_back({id, *lists, count});
+    // The Mining Point's stages: three spots, a table each, back to back.
+    for (const auto &[table, size] : {std::pair{region::mh_wiki_farm_mining_1, 72u}, {region::mh_wiki_farm_mining_2, 88u},
+                                      {region::mh_wiki_farm_mining_3, 92u}})
+        if (table) layout.farm_mining_spots.push_back({*table, *table + size, *table + 2 * size});
+    for (const auto table : {region::mh_wiki_farm_bugs_1, region::mh_wiki_farm_bugs_2, region::mh_wiki_farm_bugs_3})
+        if (table) layout.farm_bugs.push_back(*table);
+    // The seeds' item ids: Red and Green Seed.
+    for (const auto &[seed, table] : {std::pair{std::uint16_t{189}, region::mh_wiki_farm_seed_red},
+                                      {std::uint16_t{190}, region::mh_wiki_farm_seed_green}})
+        if (table) layout.farm_seeds.push_back({seed, *table});
+    for (const auto &[language, file] : {std::pair{"en", region::mh_wiki_text_en}, {"fr", region::mh_wiki_text_fr},
+                                         {"de", region::mh_wiki_text_de}, {"it", region::mh_wiki_text_it},
+                                         {"es", region::mh_wiki_text_es}})
+        if (file) layout.texts.push_back({language, *file});
+    layout.quest_languages = {"", "en", "de", "fr", "es", "it"}; // a quest's text blocks, as Freedom Unite's
+    if (layout.texts.empty()) {
+        std::fprintf(stderr, "[mhf2] --extract-wiki: the wiki is not mapped for this release\n");
+        return 3;
+    }
+    return wiki::extract_file(iso, exe, out, layout, disc_product_code(iso),
+                              [](std::uint32_t width, std::uint32_t height, std::span<const std::uint32_t> rgba) {
+                                  return mhf::psp::textures::encode_png(width, height, rgba.data());
+                              });
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -346,6 +431,7 @@ int main(int argc, char **argv) {
     std::string texture_pack;          // --texture-pack: a texture pack's folder
     bool pack_mipmaps = false;
     int anisotropy = 16;
+    std::string wiki_out;              // --extract-wiki <file>: the wiki's data, then exit
     std::string friends_file, friend_actions_file; // --friends-file, --friend-actions-file: friends in the Online tab
     std::string adhoc_nick;                        // --adhoc-nick: the name other players see online (default: --name)
     bool hall_chat = false;                        // --hall-chat: the players of a hall write to each other (T key)
@@ -354,6 +440,7 @@ int main(int argc, char **argv) {
         if (a == "--iso" && i + 1 < argc) options.disc_image = argv[++i];
         else if (a == "--exe" && i + 1 < argc) exe = argv[++i];
         else if (a == "--mods" && i + 1 < argc) options.mods = argv[++i]; // the list of files the player's mods replace
+        else if (a == "--extract-wiki" && i + 1 < argc) wiki_out = argv[++i];
         else if (a == "--memstick" && i + 1 < argc) options.memstick_root = argv[++i];
         else if (a == "--trace") options.trace_imports = true;
         else if (a == "--quiet-overlays") g_log_overlays = false;
@@ -435,6 +522,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "error: --iso and --exe are required\n");
         return 2;
     }
+    if (!wiki_out.empty()) return extract_wiki(options.disc_image, mhf::psp::textures::from_utf8(exe), mhf::psp::textures::from_utf8(wiki_out));
     options.interactive_dialogs = window && !auto_dialogs; // in a window the player answers the system dialogs
     if (options.adhoc_server.empty()) {
         if (const char *server = std::getenv("MHF_ADHOC_SERVER")) options.adhoc_server = server;

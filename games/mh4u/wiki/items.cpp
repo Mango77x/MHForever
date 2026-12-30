@@ -1,5 +1,6 @@
 #include "items.hpp"
 
+#include "initialiser.hpp"
 #include "texture.hpp"
 #include "wiki.hpp"
 
@@ -32,44 +33,6 @@ constexpr const char *kTexts = "core_common";
 }
 
 int signed8(std::uint8_t v) { return static_cast<std::int8_t>(v); }
-
-// Runs the static initialiser that builds the icon colours: straight-line ARM code of moves, logic and stores, with
-// one load of its literal pool. Anything else throws. Gives the words it stores, by address.
-std::map<std::uint32_t, std::uint32_t> run_initialiser(const Source &source, std::uint32_t begin, std::uint32_t end) {
-    std::array<std::uint32_t, 16> r{};
-    std::map<std::uint32_t, std::uint32_t> stored;
-    for (std::uint32_t pc = begin; pc < end; pc += 4) {
-        const std::uint32_t w = le32(source.code(pc, 4), 0), n = w >> 16 & 15, d = w >> 12 & 15;
-        if (w >> 28 != 14 || d == 15) unexpected("icon colours");
-        if ((w & 0x0F700000) == 0x05100000) { // ldr rd, [pc, #offset]  (or -offset)
-            if (n != 15) unexpected("icon colours");
-            const std::uint32_t offset = w & 0xFFF;
-            r[d] = le32(source.code(w & 0x00800000 ? pc + 8 + offset : pc + 8 - offset, 4), 0);
-        } else if ((w & 0x0FF00000) == 0x05800000) { // str rd, [rn, #offset]
-            stored[r[n] + (w & 0xFFF)] = r[d];
-        } else if ((w & 0x0C100000) == 0) { // data processing without flags
-            std::uint32_t operand = 0;
-            if (w & 0x02000000) {
-                const std::uint32_t rotate = w >> 7 & 30, value = w & 0xFF;
-                operand = rotate ? value >> rotate | value << (32 - rotate) : value;
-            } else {
-                const std::uint32_t shift = w >> 7 & 31, kind = w >> 5 & 3, value = r[w & 15];
-                if ((w & 0x10) || kind > 1 || (kind == 1 && shift == 0)) unexpected("icon colours");
-                operand = kind == 0 ? value << shift : value >> shift;
-            }
-            switch (w >> 21 & 15) {
-            case 0: r[d] = r[n] & operand; break;
-            case 12: r[d] = r[n] | operand; break;
-            case 13: r[d] = operand; break;
-            case 14: r[d] = r[n] & ~operand; break;
-            default: unexpected("icon colours");
-            }
-        } else {
-            unexpected("icon colours");
-        }
-    }
-    return stored;
-}
 
 class Writer {
 public:
@@ -116,7 +79,7 @@ private:
         if (!source_.input().encode_png) return out;
         const auto image = decode_texture(source_.texture(kTexts, kIconSheet));
         if (!image) return out;
-        const auto colours = run_initialiser(source_, t_.colour_code, t_.colour_code_end);
+        const auto colours = run_initialiser([&](std::uint32_t at) { return le32(source_.code(at, 4), 0); }, t_.colour_code, t_.colour_code_end);
         std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint32_t> squares; // (icon, colour) -> square
         std::vector<Image> pixels;
         for (std::uint32_t i = 0; i < t_.item_count; ++i) {

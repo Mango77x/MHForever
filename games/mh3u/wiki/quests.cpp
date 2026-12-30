@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "wiki.hpp"
 
 #include <algorithm>
@@ -224,7 +225,25 @@ void write_drops(Json &json, Source &source, unsigned id) {
     json.end_object();
 }
 
+// The monsters' icons: cells of 54 pixels, nine to a row (read by 0x0051B380).
+bool monster_icons(Json &json, Source &source) {
+    const auto texture = icon_texture(source, "/arc/ID/ID_com_eng.arc", "GUI\\Texture\\common\\td_icon_m_ID_eng");
+    constexpr std::uint32_t kSize = 54, kColumns = 9, kUnknown = 35;
+    if (!texture || texture->width < kColumns * kSize || texture->height < kColumns * kSize) return false;
+    Sheet sheet{kSize, kColumns, {}};
+    for (std::uint32_t n = 0; n < kColumns * kColumns; ++n)
+        sheet.squares.push_back(mh4u::wiki::crop(*texture, n % kColumns * kSize, n / kColumns * kSize, kSize, kSize));
+    const auto url = sheet.url(source);
+    if (url.empty()) return false;
+    json.begin_object("monsterIcons").value("size", kSize).value("columns", kColumns).value("count", kColumns * kColumns);
+    json.value("unknown", kUnknown).value("sheet", std::string_view(url)).end_object();
+    return true;
+}
+
 void write_monsters(Json &json, Source &source) {
+    // u16 per monster id: its icon. 0 is Aptonoth's (id 27), and what the ids without one have.
+    const bool icons = monster_icons(json, source);
+    const auto numbers = icons ? source.code(0xB91572, 2 * 86) : std::span<const std::uint8_t>{};
     // The notebook's order is the note index, not the monster id. Several forms share a page.
     std::map<std::string, std::pair<int, int>> pages;
     const auto &lang = source.languages().front().code;
@@ -244,6 +263,8 @@ void write_monsters(Json &json, Source &source) {
         const auto [page, kind] = it->second;
         json.begin_object().value("id", id).text("name", name);
         json.text("kind", source.string(kMenu, kNames, 128 + kind));
+        if (icons)
+            if (const auto n = le16(numbers, 2 * id); n || id == 27) json.value("icon", n);
         const auto note = source.string(kMenu, "GUI\\font\\HNote", id == 71 ? 72 : page);
         if (!note.empty()) json.begin_array("notes").text({}, note).end_array();
         json.end_object();

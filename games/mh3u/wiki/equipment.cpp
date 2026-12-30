@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "wiki.hpp"
 
 #include <algorithm>
@@ -152,7 +153,35 @@ void sharpness(Json &json, Source &source, unsigned pattern, unsigned level) {
     json.end_object();
 }
 
-void weapons(Json &json, Source &source, const Weapon &c) {
+// Each class's icon in each rarity's colour: a row per class number, a column per rarity.
+constexpr unsigned kRarities = 10, kClassNumbers = 14, kClassIcons = 0xB91555; // u8 per class index: its icon
+
+bool weapon_icons(Json &json, Source &source) {
+    const auto texture = icon_texture(source, "/arc/ID/ID_lb_eng.arc", "GUI\\Texture\\common\\td_icon_ID");
+    if (!texture) return false;
+    const auto colours = rarity_colours(source);
+    Sheet sheet{kIconSize, kRarities, std::vector<Image>(kClassNumbers * kRarities, Image{kIconSize, kIconSize, std::vector<std::uint32_t>(kIconSize * kIconSize)})};
+    for (const auto &c : kClasses)
+        for (unsigned r = 0; r < kRarities; ++r) {
+            auto image = icon(*texture, source.code(kClassIcons + c.index, 1)[0], colours[r]);
+            if (!image) return false;
+            sheet.squares[c.number * kRarities + r] = std::move(*image);
+        }
+    const auto url = sheet.url(source);
+    if (url.empty()) return false;
+    json.begin_array("rarityColors");
+    for (const auto &c : colours) {
+        static constexpr char kHex[] = "0123456789abcdef";
+        std::string text = "#";
+        for (const auto v : c) text += kHex[v >> 4], text += kHex[v & 15];
+        json.item(std::string_view(text));
+    }
+    json.end_array().begin_object("weaponIcons").value("size", sheet.size).value("columns", sheet.columns);
+    json.value("count", kClassNumbers * kRarities).value("sheet", std::string_view(url)).end_object();
+    return true;
+}
+
+void weapons(Json &json, Source &source, const Weapon &c, bool icons) {
     const Labels labels(source, 8 + c.index, c.table, c.count);
     if (labels.indices.empty()) return;
     const Recipes recipes(source, entry(source, kForgeWeapons, c.index), c.count);
@@ -186,6 +215,7 @@ void weapons(Json &json, Source &source, const Weapon &c) {
         json.value("rawAttack", raw).value("attack", static_cast<long long>(raw) * multiplier / 100);
         json.value("defense", r[c.ranged ? 6 : 12]).value("affinity", signed8(r[c.ranged ? 18 : 13]));
         json.value("slots", r[c.ranged ? 17 : 20]);
+        if (icons && r[2] < kRarities) json.value("iconSprite", c.number * kRarities + r[2]);
         if (!c.ranged) {
             sharpness(json, source, r[8], r[9]);
             effect(json, source, "element", r.subspan(14), kElements);
@@ -244,8 +274,9 @@ void armor(Json &json, Source &source, unsigned s) {
 } // namespace
 
 void write_equipment(Json &json, Source &source) {
+    const bool icons = weapon_icons(json, source);
     json.begin_array("weapons");
-    for (const auto &c : kClasses) weapons(json, source, c);
+    for (const auto &c : kClasses) weapons(json, source, c, icons);
     json.end_array().begin_array("armor");
     for (unsigned i = 0; i < std::size(kSlots); ++i) armor(json, source, i);
     json.end_array();

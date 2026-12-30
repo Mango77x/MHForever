@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 
@@ -502,13 +503,45 @@ private:
 
     // ---------------------------------------------------------------- monsters and quests
 
+    // Image 3 of the icons' container: the monsters', 42 pixels each, eight to a row, with a palette each. They are in the order
+    // of the monsters' ids, one icon for the four Bnahabra; the 61st is the question mark. Two have no palette of their own: they
+    // take the one before (told by the pictures, as the code that draws them was not found).
+    static constexpr std::uint32_t kMonsterIcon = 42, kMonsterColumns = 8, kUnknownIcon = 60;
+    static std::optional<std::uint32_t> monster_icon(std::uint32_t id) {
+        if (id >= 1 && id <= 34) return id - 1;
+        if (id >= 36 && id <= 39) return 34;
+        if (id >= 40 && id <= 64) return id - 5;
+        return std::nullopt;
+    }
+    bool monster_icons() {
+        if (!in_.encode_png) return false;
+        const auto image = decode_icons(in_.file(at_.icons), 3);
+        constexpr std::uint32_t kRows = kUnknownIcon / kMonsterColumns + 1, kWidth = kMonsterColumns * kMonsterIcon, kHeight = kRows * kMonsterIcon;
+        if (image.width < kWidth || image.height < kHeight || image.palettes.size() < kUnknownIcon * 16) return false;
+        std::vector<std::uint32_t> rgba(std::size_t{kWidth} * kHeight);
+        for (std::uint32_t y = 0; y < kHeight; ++y)
+            for (std::uint32_t x = 0; x < kWidth; ++x) {
+                const auto cell = y / kMonsterIcon * kMonsterColumns + x / kMonsterIcon;
+                if (cell > kUnknownIcon) continue;
+                const auto palette = cell - (cell >= 23) - (cell >= kUnknownIcon);
+                rgba[std::size_t{y} * kWidth + x] = image.palettes[palette * 16 + image.pixels[std::size_t{y} * image.width + x]];
+            }
+        const auto png = in_.encode_png(kWidth, kHeight, rgba);
+        if (png.empty()) return false;
+        j_.begin_object("monsterIcons").value("size", kMonsterIcon).value("columns", kMonsterColumns).value("count", kUnknownIcon + 1);
+        j_.value("unknown", kUnknownIcon).value("sheet", "data:image/png;base64," + mhfu::wiki::base64(png)).end_object();
+        return true;
+    }
+
     void monsters() {
+        const bool icons = monster_icons();
         std::size_t n = 0;
         j_.begin_array("monsters");
         for (std::uint32_t i = 1; i < kMonsters; ++i) {
             if (!is_monster(i) || string(kMisc, kMonsterNames + i).empty()) continue;
             j_.begin_object().value("id", i);
             name("name", kMisc, kMonsterNames + i);
+            if (const auto icon = monster_icon(i); icons && icon) j_.value("icon", *icon);
             j_.end_object();
             ++n;
         }
@@ -759,11 +792,17 @@ std::vector<std::uint8_t> read_whole(const std::filesystem::path &path) {
 
 } // namespace
 
-IconImage decode_icons(Bytes b) {
-    // ".TMH0.14", the image count, then at 16 the image: its size, its format at +24 (4: 4 bits a pixel), width and height
+IconImage decode_icons(Bytes b, std::uint32_t number) {
+    // ".TMH0.14", the image count, then at 16 the images: the size, its format at +24 (4: 4 bits a pixel), width and height
     // at +28, the pixels in blocks of 16 bytes by 8 rows, then a 16-byte header (format 3: RGBA8888, count) and the colours.
     static constexpr std::string_view kMagic = ".TMH0.14";
-    if (b.size() < 48 || !std::equal(kMagic.begin(), kMagic.end(), b.begin()) || le32(b, 8) == 0 || le32(b, 40) != 4) return {};
+    if (b.size() < 48 || !std::equal(kMagic.begin(), kMagic.end(), b.begin()) || le32(b, 8) <= number) return {};
+    for (; number; --number) {
+        const auto size = le32(b, 16);
+        if (size < 32 || size > b.size() - 48) return {};
+        b = b.subspan(size); // so that the next image is at 16
+    }
+    if (le32(b, 40) != 4) return {};
     IconImage image{le16(b, 44), le16(b, 46), {}, {}};
     if (!image.width || !image.height || image.width % 32 || image.height % 8 || image.width > 1024 || image.height > 1024) return {};
     const std::size_t row = image.width / 2, palette = 48 + row * image.height;

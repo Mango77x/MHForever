@@ -51,11 +51,11 @@ function ItemIcon({ icons, sprite }: { icons?: Icons; sprite?: number }) {
 }
 
 // A monster's icon: its own, else its species' (a subspecies' English name ends with the species' name: "Pink
-// Rathian"), else the question mark.
+// Rathian"; in Freedom it is the same name), else the question mark.
 function iconSpecies(wiki: WikiData, id: number) {
   const m = wiki.monsters?.find((x) => x.id === id);
   if (!m || m.icon !== undefined) return undefined;
-  return (wiki.monsters ?? []).filter((x) => x.icon !== undefined && x.name.en && (m.name.en ?? '').endsWith(` ${x.name.en}`))
+  return (wiki.monsters ?? []).filter((x) => x.icon !== undefined && x.name.en && (m.name.en === x.name.en || (m.name.en ?? '').endsWith(` ${x.name.en}`)))
     .sort((a, b) => b.name.en.length - a.name.en.length)[0];
 }
 function monsterCell(wiki: WikiData, id: number): number | undefined {
@@ -131,7 +131,7 @@ function rows(wiki: WikiData, category: Category, lang: string, open: OpenItem =
             cells: [levelName(wiki, questGroup(wiki, q), q.level, 'Lv'), joinLines((q.text[lang] ?? q.text.en)?.goal, lang), t(q.mapName)] })),
       };
     case 'combinations':
-      return { head: ['Result', 'Combine', 'Rate'], rows: (wiki.combinations ?? []).map((c) => ({ key: `c${c.number}`, name: itemName(c.result), icon: item(c.result)?.iconSprite, item: c.result, cells: [<span key="ab" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{named(c.a)}+{named(c.b)}</span>, `${c.rate === undefined ? '' : `${c.rate}%`}${makes(c)}`] })) };
+      return { head: ['Result', 'Combine', 'Rate'], rows: combinations(wiki).map((c) => ({ key: c.key, name: itemName(c.result), icon: item(c.result)?.iconSprite, item: c.result, cells: [<span key="ab" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{named(c.a)}+{named(c.b)}{c.c !== undefined && <>+{named(c.c)}</>}</span>, `${c.rate === undefined ? '' : `${c.rate}%`}${makes(c)}`] })) };
     case 'skillTrees': {
       const about = (wiki.skillTrees ?? []).some((s) => s.description);
       return {
@@ -426,11 +426,18 @@ function drawsText(draws?: number[]): string {
   const ord = (k: number) => `${k}${k === 1 ? 'st' : k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'}`;
   return `${n} reward${n === 1 ? '' : 's'}` + (n < draws.length && draws[n] > 0 ? `, a ${ord(n + 1)} at ${Math.round((draws[n] * 100) / 32)}%` : '');
 }
+// The combinations of two items, then those of three.
+type Combination = NonNullable<WikiData['combinations']>[number] & { key: string; c?: number };
+const combinations = (wiki: WikiData): Combination[] => [
+  ...(wiki.combinations ?? []).map((c) => ({ ...c, key: `c${c.number}` })),
+  ...(wiki.tripleCombinations ?? []).map((c) => ({ ...c, key: `t${c.number}` })),
+];
 // How many a combination makes, when it is not one.
 const makes = (c: { min?: number; max?: number }) => (c.max === undefined ? '' : ` · makes ${c.min !== undefined && c.min !== c.max ? `${c.min}–${c.max}` : c.max}`);
 // Which of a quest's reward lists it is; '' the main ones.
-const rewardKind = (l: { additional: boolean; repel?: boolean; subquest?: boolean }) => (l.subquest ? 'sub-quest' : l.repel ? 'when repelled' : l.additional ? 'additional' : '');
-const rewardTitles: Record<string, string> = { '': 'Rewards', additional: 'Additional rewards', 'sub-quest': 'Sub-quest rewards', 'when repelled': 'When repelled' };
+const rewardKind = (l: { additional: boolean; repel?: boolean; subquest?: boolean; condition?: string }) => (l.condition === 'part' ? 'part broken'
+  : l.condition === 'damage' ? 'by damage dealt' : l.subquest ? 'sub-quest' : l.repel ? 'when repelled' : l.additional ? 'additional' : '');
+const rewardTitles: Record<string, string> = { '': 'Rewards', 'part broken': 'For a broken part', 'by damage dealt': 'For the damage dealt', additional: 'Additional rewards', 'sub-quest': 'Sub-quest rewards', 'when repelled': 'When repelled' };
 const percent = (r: number[]) => `${r[1]}%${r[2] !== undefined && r[2] > 1 ? ` ×${r[2]}` : ''}`;
 // A monster's drop sources, in the order shown: its carves, then its capture and part breaks.
 function dropSources(wiki: WikiData, d: NonNullable<WikiData['monsterDrops']>[number]) {
@@ -935,12 +942,13 @@ function ItemPage({ wiki, lang, id, onOpen, onMonster, onQuest, onBack, backLabe
   const rewards = (wiki.questRewards ?? []).flatMap((q) => q.lists.flatMap((l) => {
     return dropLines(wiki, l.items, id).map((record) => ({ id: q.id, name: questName(q.id), rank: columnName(wiki, q.column), kind: rewardKind(l), record }));
   })).sort((a, b) => b.record[1] - a.record[1]);
-  const combos = wiki.combinations ?? [];
+  const combos = combinations(wiki);
   const madeBy = combos.filter((c) => c.result === id);
-  const usedIn = combos.filter((c) => c.result !== undefined && (c.a === id || c.b === id));
-  const combo = (c: NonNullable<WikiData['combinations']>[number], showResult: boolean) => (
-    <div key={c.number} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '3px 0' }}>
+  const usedIn = combos.filter((c) => c.result !== undefined && (c.a === id || c.b === id || c.c === id));
+  const combo = (c: Combination, showResult: boolean) => (
+    <div key={c.key} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '3px 0' }}>
       <ItemLink wiki={wiki} id={c.a} lang={lang} onOpen={onOpen} /> + <ItemLink wiki={wiki} id={c.b} lang={lang} onOpen={onOpen} />
+      {c.c !== undefined && <>+ <ItemLink wiki={wiki} id={c.c} lang={lang} onOpen={onOpen} /></>}
       {showResult && c.result !== undefined && <>→ <ItemLink wiki={wiki} id={c.result} lang={lang} onOpen={onOpen} /></>}
       {c.rate !== undefined && <span className="muted">{c.rate}%{makes(c)}</span>}
     </div>
