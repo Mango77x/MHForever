@@ -66,7 +66,8 @@ when the settings are off.
 The mouse camera works with the PSP controls and without them; Android has none, as a drag there is the right stick.
 While the hunter aims, the camera has no buttons, and the mouse and the analog stick move the aim, as in Freedom Unite: the
 D-pad turns the hunter (u16 at +0xE, copy at +0xA4) by 576 a frame and raises the aim (s8 at +0x821, -100 to 100) by 5. The
-byte at +0x6AF is not 0 meanwhile. Measured with a light bowgun.
+byte at +0x6AF is not 0 meanwhile for a bowgun. A bow (class 10) aims for as long as R1 is held with it out, and that byte is
+not for it. Measured with a light bowgun and a bow.
 
 ### Frame rate
 

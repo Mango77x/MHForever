@@ -70,7 +70,7 @@ namespace
         {Up, Click, Down, None},     // Gunlance: thrust, shell, rising slash
         {Down, Up, Click, None},     // Bow: draw the string (hold), melee, coating
     };
-    enum : uint8_t { GreatSword = 0, SwordAndShield = 4, DualBlades = 6, Gunlance = 9 };
+    enum : uint8_t { GreatSword = 0, SwordAndShield = 4, DualBlades = 6, Gunlance = 9, Bow = 10 };
 
     // What the hunter is doing: a group, a number in it and three steps the game counts from 0.
     constexpr uint32_t kActionGroup = 0x14, kAction = 0x15, kActionSteps = 0x5;
@@ -304,10 +304,11 @@ namespace
     }
 
     // While the hunter aims, the mouse and the analog stick move the aim. True when the stick does, which is then not the
-    // D-pad as well.
-    bool aimWithStick(uint8_t *rdram, uint32_t hunter)
+    // D-pad as well. A bow aims for as long as R1 is held with it out, and kAiming is not for it.
+    bool aimWithStick(uint8_t *rdram, uint32_t hunter, bool r1)
     {
-        if (rdram[hunter + kAiming] == 0)
+        const bool bow = r1 && rdram[hunter + kWeapon] == Bow && rdram[hunter + kWeaponDrawn] != 0;
+        if (rdram[hunter + kAiming] == 0 && !bow)
         {
             g_aimTurnRest = g_aimRaiseRest = 0.0f;
             return false;
@@ -478,7 +479,8 @@ namespace
         if (g_newFrame && getRegU32(ctx, 4) == 0u) // the first hunter is the one at this console
         {
             g_newFrame = false;
-            const bool stickAims = aimWithStick(rdram, kHunters);
+            const bool r1 = (read16(rdram, kButtons) & R1) != 0 || (g_actionHeld & PSPadBackend::R1) != 0;
+            const bool stickAims = aimWithStick(rdram, kHunters, r1);
             if (control_settings.psp_controls)
                 translate(rdram, kHunters, stickAims);
             if (g_actionHeld != 0)
