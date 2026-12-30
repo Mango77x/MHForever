@@ -58,7 +58,7 @@ add_custom_command(
     VERBATIM)
 add_library(mhf_mods STATIC native/mods.cpp native/mods_disc.cpp native/mods_title.cpp native/archive.cpp ${_equipment_cpp})
 target_include_directories(mhf_mods PUBLIC native)
-target_link_libraries(mhf_mods PUBLIC mhf_3ds_tools mhf_ps2_tools PRIVATE mhf_psp_tools mhf_stb_image mhf_unrar)
+target_link_libraries(mhf_mods PUBLIC mhf_psp_tools mhf_3ds_tools mhf_ps2_tools PRIVATE mhf_stb_image mhf_unrar)
 mhf_target_warnings(mhf_mods)
 
 # ------------------------------------------------------------------ game catalog (from games/*/game.toml and regions)
@@ -243,7 +243,7 @@ if(ANDROID)
     add_library(mhforever SHARED
         native/android_bridge.cpp
         native/app.cpp
-        native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp
+        native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp native/graphics_cards.cpp
         native/json.cpp
         native/hash.cpp
         native/platform.cpp
@@ -282,7 +282,7 @@ endif()
 # What the launcher, its program without a window and its tests share. Not platform.cpp, which is another with GTK.
 add_library(mhf_launcher_core STATIC
     native/cli.cpp
-    native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp
+    native/launcher.cpp native/action_settings.cpp native/discord_presence.cpp native/graphics_cards.cpp
     native/json.cpp
     native/hash.cpp
     native/probe.cpp
@@ -324,7 +324,7 @@ else()
 endif()
 if(WIN32)
     set_target_properties(mhf_launcher PROPERTIES WIN32_EXECUTABLE ON)
-    target_sources(mhf_launcher PRIVATE ${MHF_WINDOWS_ICON_RC})
+    target_sources(mhf_launcher PRIVATE ${MHF_WINDOWS_RESOURCES})
     if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_link_options(mhf_launcher PRIVATE -mwindows)
     endif()
@@ -341,6 +341,9 @@ add_executable(mhf_launcher_cli
 target_link_libraries(mhf_launcher_cli PRIVATE mhf_launcher_core ${CMAKE_DL_LIBS})
 target_compile_definitions(mhf_launcher_cli PRIVATE MHF_NO_GTK)
 set_target_properties(mhf_launcher_cli PROPERTIES OUTPUT_NAME MHForever-cli)
+if(WIN32)
+    target_sources(mhf_launcher_cli PRIVATE ${MHF_WINDOWS_MANIFEST})
+endif()
 mhf_target_warnings(mhf_launcher_cli)
 add_dependencies(mhf_launcher mhf_launcher_cli)
 
@@ -439,6 +442,10 @@ if(MHF_BUILD_TESTS)
     add_test(NAME launcher_cli_list COMMAND mhf_launcher_cli --list)
     set_tests_properties(launcher_cli_list PROPERTIES PASS_REGULAR_EXPRESSION "No copy of the game yet"
                          ENVIRONMENT "MHF_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli_test_data")
+    # The same in a folder no single code page of Windows can write (the manifest, assets/branding/MHForever.manifest).
+    add_test(NAME launcher_cli_folder COMMAND mhf_launcher_cli --list)
+    set_tests_properties(launcher_cli_folder PROPERTIES PASS_REGULAR_EXPRESSION "No copy of the game yet"
+                         ENVIRONMENT "MHF_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/José モンハン")
 
     # The installer on a synthetic disc image and a fake decryptor: no game data.
     add_executable(test_install tests/test_install.cpp native/platform.cpp)

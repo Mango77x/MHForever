@@ -46,6 +46,7 @@ export const windowScales3ds = [1, 2, 3, 4, 5, 6];
 export const renderScales3ds = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 export const screenLayouts = [
   { id: 'top-corner', label: 'Corner' },
+  { id: 'hidden', label: 'Hidden' },
   { id: 'top', label: 'Top only' },
   { id: 'stacked', label: 'Stacked' },
   { id: 'side', label: 'Side by side' },

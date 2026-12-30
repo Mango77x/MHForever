@@ -13,9 +13,11 @@
 //   - uIDPanelModule has six panels (cIDPanelBody) at +0x460, 0x90 bytes each: +0x51 the kind of each, +0x58 and +0x5c
 //     where it stands on the touch screen. The kinds are 4 Ultimate's: 6 is the map, two slots high, and 13 the target
 //     camera. The module's +0x2b0 is the panel opened to the whole screen, 0xffff none.
-//   - sPlayer+0x20 is the player's hunter (uPlayer): +0x147c is set while the weapon is out, in the middle of a roll too,
+//   - sPlayer+0x20 is the player's hunter (uPlayer): +0xdb8 is set while the weapon is out, in the middle of a roll too,
 //     and +0x233b is the kind of weapon.
 //   - the top right corner of the touch screen, in the bar over the panels, is the kick.
+//   - sGame+0x271 is set while both screens show the loading picture. A hunt has its panels some 70 frames before that
+//     ends, so what is under them until then is a piece of the picture.
 
 #include "../mh4u/quest_hud.hpp"
 #include "../mh4u/action_state.hpp"
@@ -66,7 +68,7 @@ public:
             if (quest.hud_state != kFree || quest.cutscene) return state;
             if (quest.game_mode == kVillage) state.now = host::when::kVillage;
             if (quest.game_mode == kHunt && quest.show == Show::Panels) {
-                state.now = memory.read8(hunter + 0x147c) != 0 ? host::when::kDrawn : host::when::kSheathed;
+                state.now = memory.read8(hunter + 0xdb8) != 0 ? host::when::kDrawn : host::when::kSheathed;
             }
         } catch (const ctr::GuestFault&) {
             state.now = host::when::kMenu;
@@ -89,6 +91,7 @@ private:
     static constexpr std::uint32_t kPlayers = 0x00c40738;   // sPlayer's
     static constexpr std::uint32_t kCameras = 0x00c3b9cc;   // sGameCamera's: +0x14 is the hunt's camera
     static constexpr std::uint32_t kScreens = 0x00ca8914;   // sCamera's: +0x2c is the camera the top screen shows
+    static constexpr std::uint32_t kGame = 0x00c3b978;      // sGame's
     static constexpr std::uint32_t kPanels = 0x00b56ccc;    // uIDPanelModule's table of functions
     static constexpr std::uint8_t kHunt = 1, kVillage = 2;  // State::game_mode, as 4 Ultimate's
     static constexpr std::uint8_t kFree = 3;
@@ -106,6 +109,7 @@ private:
         const std::uint32_t screens = memory.read32(kScreens);
         s.cutscene = cameras != 0 && screens != 0 && memory.read32(screens + 0x2c) != memory.read32(cameras + 0x14);
         if (!hunt) return s;
+        if (const std::uint32_t game = memory.read32(kGame); game != 0 && memory.read8(game + 0x271) != 0) return s; // loading
         if (s.cutscene) {
             s.show = Show::None;
             return s;

@@ -172,6 +172,21 @@ int main() {
         MHF_CHECK(code.note == "It needs another mod: one, two");
         MHF_CHECK(read_mod(root / "e", Numbering::portable3_hd).code == std::vector{root / "e/hd"});
         MHF_CHECK(!read_mod(root / "e", Numbering::unite_west).problem.empty() && !read_mod(root / "e", Numbering::plain).problem.empty());
+        // What the player can change, which the code must be able to read.
+        const std::string marked("0.01" "\1\0\0\0" "\x10\0\0\0" "\1\0\0\0" "MHFOPT01" "\0\0\0\0" "\0\0\0\0" "\xFF\xFF\xFF\xFF", 36);
+        const std::string options = "[MOD INFO]\nName=T\nType=Code\nFiles=x\n[Settings]\nItems=\"on\"\n[Setting on]\nType=\"Switch\"\nLabel=\"Turn\"\n";
+        write(root / "o/mod.ini", options);
+        write(root / "o/x", marked);
+        const Mod with = read_mod(root / "o", Numbering::portable3);
+        MHF_CHECK(with.problem.empty() && with.note.empty() && with.options.size() == 1 && with.options[0].label == "Turn");
+        write(root / "o/x", code_file);
+        const Mod without = read_mod(root / "o", Numbering::portable3);
+        MHF_CHECK(without.problem.empty() && !without.note.empty() && without.options.empty());
+        write(root / "o/x", marked);
+        write(root / "o/mod.ini", options + "Default=\"7\"\n");
+        const Mod wrong = read_mod(root / "o", Numbering::portable3);
+        MHF_CHECK(wrong.problem.empty() && wrong.note.find("on: ") != std::string::npos && wrong.options.empty());
+
         write(root / "e/x", "not code");
         MHF_CHECK(!read_mod(root / "e", Numbering::portable3).problem.empty());
         write(root / "h/mod.ini", "[MOD INFO]\nName=T\nType=Patch\nFiles=x\nTarget=0064\n");

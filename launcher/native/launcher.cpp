@@ -5,6 +5,7 @@
 #include "ctr_image.hpp"
 #include "fdx_config.hpp"
 #include "fuc_config.hpp"
+#include "graphics_cards.hpp"
 #include "hash.hpp"
 #include "host/actions.hpp"
 #include "host/keymap.hpp"
@@ -23,7 +24,13 @@
 #include "texture_names.hpp"
 #include "texture_pack.hpp"
 
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBI_WRITE_NO_STDIO
+#include "stb_image_write.h"
+
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -77,6 +84,11 @@ const char *region_name(const CatalogEntry &e) {
 std::string copy_notice(const CatalogEntry &e, const std::string &verification) {
     const bool cartridge = std::string_view(e.platform) == "3ds";
     if (verification == install::kCopyDifferent) {
+        if (std::string_view(e.disc_id) == "SLPM-66280-EN") {
+            // An older version of the translation has other code in the overlays: the game stays on a black screen.
+            return "This copy was not made with version 1.03 of the English patch, the one MHForever supports, and it may not "
+                   "start. Apply version 1.03 to your own Japanese disc image.";
+        }
         return "The game program in this copy is not the one MHForever was made for: it is another version, or a modified one. "
                "Parts of the game may not work.";
     }
@@ -154,8 +166,52 @@ std::string disc_png(psp::IsoImage &image, std::string_view path, std::size_t ma
     return png_data_url(image.read_file(*entry, 0, entry->size), max_side);
 }
 
+// Decode a 3DS title's 48x48 SMDH large icon (ExeFS "icon", PICA200 8x8 Morton-tiled RGB565) into a PNG data URL.
+std::string ctr_icon_png(ctr::CtrImage &image) {
+    constexpr std::size_t kIconOffset = 0x24C0; // SMDH 48x48 large icon
+    constexpr std::uint32_t kSide = 48;
+    constexpr std::size_t kIconBytes = std::size_t(kSide) * kSide * 2;
+    constexpr std::size_t kSmdhMinSize = kIconOffset + kIconBytes;
+    const auto entry = image.find_exefs("icon");
+    if (!entry || entry->size < kSmdhMinSize || entry->size > 64 * 1024) return {};
+    const auto magic = image.read_bytes(entry->offset, 4);
+    if (std::memcmp(magic.data(), "SMDH", 4) != 0) return {};
+    const auto tiled = image.read_bytes(entry->offset + kIconOffset, kIconBytes);
+
+    static constexpr std::uint32_t kMortonX[8] = {0x00, 0x01, 0x04, 0x05, 0x10, 0x11, 0x14, 0x15};
+    static constexpr std::uint32_t kMortonY[8] = {0x00, 0x02, 0x08, 0x0A, 0x20, 0x22, 0x28, 0x2A};
+    std::vector<std::uint8_t> rgb(std::size_t(kSide) * kSide * 3);
+    for (std::uint32_t y = 0; y < kSide; ++y) {
+        for (std::uint32_t x = 0; x < kSide; ++x) {
+            const std::uint32_t tile = (y / 8) * (kSide / 8) + (x / 8);
+            const std::size_t src = (std::size_t(tile) * 64 + kMortonX[x & 7] + kMortonY[y & 7]) * 2;
+            const std::uint16_t px = static_cast<std::uint16_t>(tiled[src] | (std::uint16_t(tiled[src + 1]) << 8));
+            const std::uint32_t r5 = (px >> 11) & 0x1Fu;
+            const std::uint32_t g6 = (px >> 5) & 0x3Fu;
+            const std::uint32_t b5 = px & 0x1Fu;
+            const std::size_t dst = (std::size_t(y) * kSide + x) * 3;
+            rgb[dst + 0] = static_cast<std::uint8_t>((r5 << 3) | (r5 >> 2));
+            rgb[dst + 1] = static_cast<std::uint8_t>((g6 << 2) | (g6 >> 4));
+            rgb[dst + 2] = static_cast<std::uint8_t>((b5 << 3) | (b5 >> 2));
+        }
+    }
+
+    std::vector<std::uint8_t> png;
+    const auto write_cb = [](void *ctx, void *data, int size) {
+        if (size <= 0) return;
+        auto *out = static_cast<std::vector<std::uint8_t> *>(ctx);
+        const auto *bytes = static_cast<const std::uint8_t *>(data);
+        out->insert(out->end(), bytes, bytes + size);
+    };
+    if (!stbi_write_png_to_func(write_cb, &png, static_cast<int>(kSide), static_cast<int>(kSide), 3, rgb.data(),
+                                static_cast<int>(kSide * 3))) {
+        return {};
+    }
+    return png_data_url(png, 512);
+}
+
 struct DiscArt {
-    std::string icon; // ICON0.PNG, the small Library-card icon
+    std::string icon; // small Library-card icon (PSP ICON0.PNG or 3DS ExeFS SMDH icon)
 };
 
 // Read the small icon in one pass over the image. A missing or broken icon must never stop a copy from working.
@@ -165,6 +221,12 @@ DiscArt disc_art(const fs::path &iso) {
     try {
         psp::IsoImage image(iso);
         art.icon = disc_png(image, "/PSP_GAME/ICON0.PNG", 256 * 1024, 512);
+        if (!art.icon.empty()) return art;
+    } catch (const std::exception &) {
+    }
+    try {
+        ctr::CtrImage image(iso, false);
+        art.icon = ctr_icon_png(image);
     } catch (const std::exception &) {
     }
     return art;
@@ -461,7 +523,7 @@ bool is_launcher_setting(const std::string &key) {
     return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" ||
            key == "steamGridDbApiKey" || key == "autoFetchArtwork" || key == "adhocServer" ||
            key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "discordPresence" ||
-           key == "friendRelays";
+           key == "friendRelays" || key == "graphicsCard";
 }
 
 // What a copy's settings start as: what the launcher.json "settings" hold. A PlayStation 2 game starts with its wide
@@ -525,6 +587,8 @@ Json default_settings() {
     s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
     s["fpsCounter"] = false; // Freedom Unite: frames shown per second, in the top right corner
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
+    s["frameCap"] = 60; // 3DS: pictures a second at most, 30 or 60 (they have no in-between pictures, as "fps" has)
+    s["removeMh3uDefenseBonus"] = false; // opt in per copy to remove 3 Ultimate's innate defense bonus
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
     s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
     s["cornerSize"] = 100; // 3DS: the small screen and the quest HUD's panels, in percent, 50..150 in steps of 10
@@ -557,11 +621,12 @@ Json default_settings() {
     s["analogCamera"] = true; // and a drag on it turns the camera
     s["mouseCamera"] = true;
 #else
-    s["analogCamera"] = false; // the right stick turns and tilts the camera by how far it is pushed
-    s["mouseCamera"] = false;     // with the analog camera: the mouse turns and tilts it too
+    s["analogCamera"] = false; // the right stick moves the camera and the aim by how far it is pushed
+    s["mouseCamera"] = false;     // the mouse moves them too, with or without the analog camera
 #endif
     s["analogCameraTurnSpeed"] = 100; // and how fast, in percent of a full push: 50..200 in steps of 10
     s["analogCameraTiltSpeed"] = 100;
+    s["analogAimSpeed"] = 100; // and how fast it moves the aim: 20..200 in steps of 10
     s["mouseCameraSpeed"] = 100;  // its sensitivity in percent: 25..300 in steps of 25
     s["gatheringAssistance"] = false; // nearby indicators and automatic pickaxe/bug-net selection
     s["holdToGather"] = false; // holding Circle keeps gathering until the spot is used up
@@ -576,6 +641,7 @@ Json default_settings() {
     s["shareFriendLocation"] = true; // existing players share their server and room through friend presence
     s["checkUpdates"] = true; // ask GitHub for a newer release when the launcher starts
     s["discordPresence"] = true; // the game being played shows on the player's Discord profile (discord_presence.hpp)
+    s["graphicsCard"] = "auto"; // on a PC with more than one, which the games get: auto, high or low (graphics_cards.hpp)
     s["musicVolume"] = 100;
     s["sfxVolume"] = 100;
     s["pspControls"] = false; // Dos: attacks on Triangle and Circle, the camera on the right stick
@@ -1054,6 +1120,10 @@ std::vector<Launcher::ModUse> Launcher::mods_in_order(const CatalogEntry &entry)
         use.mod = &shelf.mods[i];
         use.warning = &shelf.warnings[i];
         use.choice = saved["choice"].as_string();
+        use.options = use.mod->options;
+        for (mhfu::ModOption &o : use.options) {
+            if (const auto value = mhfu::read_value(o, saved["options"][o.name].as_string())) o.value = *value;
+        }
         use.on = saved["on"].as_bool() && use.mod->problem.empty();
         if (use.on) use.files = mods::replaced_files(*use.mod, shelf.numbering, use.choice);
         use.on = use.on && (!use.files.empty() || !use.mod->code.empty() || !use.mod->code_of_file.empty() || !use.mod->title.empty() || !use.mod->disc_files.empty() || !use.mod->patches.empty());
@@ -1112,6 +1182,30 @@ Json Launcher::mods_state(const CatalogEntry &entry) {
             Json conflicts(Json::Array{});
             for (const std::string &name : under) conflicts.array().push_back(Json(name));
             item["conflicts"] = conflicts;
+            Json options(Json::Array{});
+            for (std::size_t i = 0; i < use.options.size(); ++i) {
+                const mhfu::ModOption &o = use.options[i];
+                Json option;
+                option["name"] = o.name;
+                option["label"] = o.label;
+                option["detail"] = o.detail;
+                option["type"] = o.type == mhfu::ModOption::Type::Switch ? "switch" : o.type == mhfu::ModOption::Type::Number ? "number" : "choice";
+                option["value"] = mhfu::value_text(o, o.value);
+                option["changed"] = o.value != mod.options[i].value;
+                option["shownWith"] = o.shown_with;
+                if (o.type == mhfu::ModOption::Type::Number) {
+                    option["min"] = mhfu::value_text(o, o.min);
+                    option["max"] = mhfu::value_text(o, o.max);
+                    option["step"] = mhfu::value_text(o, o.step);
+                    option["decimals"] = o.decimals;
+                    option["unit"] = o.unit;
+                }
+                Json choices(Json::Array{});
+                for (const std::string &c : o.choices) choices.array().push_back(Json(c));
+                option["choices"] = choices;
+                options.array().push_back(option);
+            }
+            item["options"] = options;
             if (use.on) ++on;
             items.array().push_back(item);
         }
@@ -1163,20 +1257,23 @@ fs::path Launcher::write_mod_list(const CatalogEntry &entry) {
         return list;
     }
     std::map<std::uint32_t, fs::path> files;
-    std::vector<const mods::Mod *> code;
-    for (const ModUse &use : mods_in_order(entry)) {
+    std::vector<ModUse> code;
+    for (ModUse &use : mods_in_order(entry)) {
         files.insert(use.files.begin(), use.files.end()); // the first one stays
-        if (use.on && (!use.mod->code.empty() || !use.mod->code_of_file.empty())) code.push_back(use.mod);
+        if (use.on && (!use.mod->code.empty() || !use.mod->code_of_file.empty())) code.push_back(std::move(use));
     }
     if (files.empty() && code.empty()) return {};
     // Changes to the same place of the code: the last one stays.
     std::reverse(code.begin(), code.end());
-    std::stable_sort(code.begin(), code.end(), [](const mods::Mod *a, const mods::Mod *b) { return a->priority < b->priority; });
+    std::stable_sort(code.begin(), code.end(), [](const ModUse &a, const ModUse &b) { return a.mod->priority < b.mod->priority; });
     std::ofstream out(list, std::ios::binary | std::ios::trunc);
     for (const auto &[id, file] : files) out << id << '=' << platform::to_utf8(file) << '\n';
-    for (const mods::Mod *mod : code) {
-        for (const fs::path &file : mod->code) out << "code=" << platform::to_utf8(file) << '\n';
-        for (const auto &[id, file] : mod->code_of_file) out << "patch " << id << '=' << platform::to_utf8(file) << '\n';
+    for (const ModUse &use : code) {
+        if (!use.options.empty()) out << "options=" << use.mod->id << '\t' << use.mod->name << '\n';
+        for (const mhfu::ModOption &o : use.options) out << "option=" << mhfu::option_line(o) << '\n';
+        for (const fs::path &file : use.mod->code) out << "code=" << platform::to_utf8(file) << '\n';
+        for (const auto &[id, file] : use.mod->code_of_file) out << "patch " << id << '=' << platform::to_utf8(file) << '\n';
+        if (!use.options.empty()) out << "options=\n";
     }
     return list;
 }
@@ -1241,6 +1338,9 @@ Json::Array saved_mods(const Json &shown) {
         saved["id"] = item["id"];
         saved["on"] = item["on"];
         saved["choice"] = item["choice"];
+        for (const Json &option : item["options"].as_array()) { // only the player's own: the author's may change with the mod
+            if (option["changed"].as_bool()) saved["options"][option["name"].as_string()] = option["value"];
+        }
         out.push_back(saved);
     }
     return out;
@@ -1260,6 +1360,31 @@ void Launcher::set_mod(const std::string &disc_id, const std::string &mod, bool 
     }
     own_settings(data_, disc_id)["mods"] = Json(std::move(items));
     save();
+}
+
+bool Launcher::set_mod_option(const std::string &disc_id, const std::string &mod, const std::string &option, const std::string &value) {
+    const CatalogEntry *entry = entry_for(disc_id);
+    if (entry == nullptr) return false;
+    std::lock_guard lock(mutex_);
+    const auto &shelf = mod_shelf(*entry).mods;
+    const auto of = std::find_if(shelf.begin(), shelf.end(), [&](const mods::Mod &m) { return m.id == mod; });
+    if (of == shelf.end()) return false;
+    std::string text;
+    if (!option.empty()) {
+        const auto o = std::find_if(of->options.begin(), of->options.end(), [&](const mhfu::ModOption &x) { return x.name == option; });
+        const auto number = o == of->options.end() ? std::nullopt : mhfu::read_value(*o, value);
+        if (!number) return false;
+        text = mhfu::value_text(*o, *number);
+    }
+    Json::Array items = saved_mods(mods_state(*entry));
+    for (Json &item : items) {
+        if (std::as_const(item)["id"].as_string() != mod) continue;
+        if (option.empty()) item["options"] = Json(Json::Object{});
+        else item["options"][option] = text;
+    }
+    own_settings(data_, disc_id)["mods"] = Json(std::move(items));
+    save();
+    return true;
 }
 
 void Launcher::move_mod(const std::string &disc_id, const std::string &mod, int by) {
@@ -1784,12 +1909,21 @@ void Launcher::load() {
         changed = true;
     };
     migrate_weapon_tree(settings);
+    // The mouse camera used to work only with the analog camera on. Settings from before the aim speed, which came with
+    // that change, keep what they did: with the analog camera off, so is the mouse's.
+    const auto migrate_mouse_camera = [&changed](Json &s) {
+        s["analogAimSpeed"] = 100;
+        if (s["analogCamera"].is_bool() && !s["analogCamera"].as_bool()) s["mouseCamera"] = false;
+        changed = true;
+    };
+    if (data_["settings"].is_object() && !data_["settings"].has("analogAimSpeed")) migrate_mouse_camera(settings);
     data_["settings"] = settings;
     if (data_["settings"].object().erase("useGameImage") != 0) changed = true; // the old automatic-picture switch
     if (!data_["gameSettings"].is_object()) data_["gameSettings"] = Json(Json::Object{});
     for (auto &[disc, gs] : data_["gameSettings"].object()) {
         (void)disc;
         if (gs.is_object() && gs.has("weaponTree")) migrate_weapon_tree(gs);
+        if (gs.is_object() && !gs.has("analogAimSpeed")) migrate_mouse_camera(gs);
         if (gs.is_object() && !gs.has("textureFilter") && gs["smoothTextures"].is_bool()) {
             gs["textureFilter"] = gs["smoothTextures"].as_bool() ? "linear" : "auto";
             changed = true;
@@ -2262,6 +2396,12 @@ Json Launcher::ra_game(const std::string &disc_id) {
     return r;
 }
 
+std::string Launcher::graphics_choice() {
+    std::lock_guard lock(mutex_);
+    const std::string choice = std::as_const(data_)["settings"]["graphicsCard"].as_string();
+    return choice.empty() ? "auto" : choice;
+}
+
 Json Launcher::state() {
     std::lock_guard lock(mutex_);
     Json s;
@@ -2273,6 +2413,9 @@ Json Launcher::state() {
 #else
     s["platform"] = "linux";
 #endif
+    Json::Array cards; // the faster first
+    for (const std::string &name : graphics::cards()) cards.emplace_back(name);
+    s["graphicsCards"] = Json(cards);
     s["pseudonym"] = data_["pseudonym"];
     s["nostrKey"] = nostr_key();
     {
@@ -2364,6 +2507,7 @@ void Launcher::import_game_controls() {
     std::error_code ec;
     if (!fs::is_regular_file(controls_file(), ec)) return;
     Json keys, pad, room, server, music, sfx, volume, song_place, options, actions;
+    std::vector<std::array<std::string, 3>> mod_options; // of the mods: which, the option, the value
     {
         std::ifstream in(controls_file());
         for (std::string line; std::getline(in, line);) {
@@ -2384,16 +2528,20 @@ void Launcher::import_game_controls() {
                 int value = 0;
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
                 if (error == std::errc{} && end == text.data() + text.size()) (name == "music-volume" ? music : name == "sfx-volume" ? sfx : volume) = value;
+            } else if (name.starts_with("mod-option.")) {
+                if (const std::size_t tab = text.find('\t'); tab != std::string::npos) {
+                    mod_options.push_back({text.substr(tab + 1), name.substr(11), text.substr(0, tab)});
+                }
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
                 static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
                                                                     "damageSize", "damageDuration", "damageSpread",
                                                                     "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
-                                                                    "analogCameraTurnSpeed", "analogCameraTiltSpeed",
+                                                                    "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
-                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize",
+                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize", "frameCap",
                                                                     "renderScale", "integerScale", "screenFilter", "controlsHintSeen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
@@ -2428,12 +2576,17 @@ void Launcher::import_game_controls() {
     if (options.is_object()) {
         for (const auto &[setting, value] : options.as_object()) partial[setting] = value;
     }
+    std::string disc;
     {
         std::lock_guard lock(mutex_);
         const CatalogEntry *entry = nullptr;
         chosen_copy(data_, kAnyGame, &entry);
         // The game that wrote the file is the one that was started, even if the Library shows another copy by now.
-        apply_settings(!launched_disc_.empty() ? launched_disc_ : (entry != nullptr ? std::string(entry->disc_id) : std::string()), partial);
+        disc = !launched_disc_.empty() ? launched_disc_ : (entry != nullptr ? std::string(entry->disc_id) : std::string());
+        apply_settings(disc, partial);
+    }
+    for (const auto &[mod, option, value] : mod_options) {
+        if (!option.empty()) set_mod_option(disc, mod, option, value); // which checks all three
     }
     fs::remove(controls_file(), ec);
 }
@@ -2738,6 +2891,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     num("renderScale", 0, 8);
     num("shadowQuality", 0, 2);
     num("shadowDarkness", 0, 100);
+    if (partial["frameCap"].is_number()) s["frameCap"] = partial["frameCap"].as_number() < 45 ? 30 : 60;
     if (partial["hudSize"].is_number()) { // the in-game menu's steps: 50, 60, ... 100
         s["hudSize"] = std::clamp(std::round(partial["hudSize"].as_number() / 10.0), 5.0, 10.0) * 10.0;
     }
@@ -2746,7 +2900,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     if (partial["screenLayout"].is_string()) {
         const std::string layout = partial["screenLayout"].as_string();
-        for (const char *known : {"stacked", "top-corner", "top", "bottom-corner", "side"}) {
+        for (const char *known : {"stacked", "top-corner", "top", "bottom-corner", "side", "hidden"}) {
             if (layout == known) s["screenLayout"] = layout;
         }
     }
@@ -2755,6 +2909,9 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     for (const char *key : {"analogCameraTurnSpeed", "analogCameraTiltSpeed"}) { // 50, 60, ... 200
         if (partial[key].is_number()) s[key] = std::clamp(std::round(partial[key].as_number() / 10.0), 5.0, 20.0) * 10.0;
+    }
+    if (partial["analogAimSpeed"].is_number()) { // 20, 30, ... 200
+        s["analogAimSpeed"] = std::clamp(std::round(partial["analogAimSpeed"].as_number() / 10.0), 2.0, 20.0) * 10.0;
     }
     if (partial["mouseCameraSpeed"].is_number()) { // 25, 50, ... 300
         s["mouseCameraSpeed"] = std::clamp(std::round(partial["mouseCameraSpeed"].as_number() / 25.0), 1.0, 12.0) * 25.0;
@@ -2776,7 +2933,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -2822,6 +2979,13 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     if (partial["shareFriendLocation"].is_bool()) launcher_settings["shareFriendLocation"] = partial["shareFriendLocation"];
     if (partial["checkUpdates"].is_bool()) launcher_settings["checkUpdates"] = partial["checkUpdates"];
     if (partial["discordPresence"].is_bool()) launcher_settings["discordPresence"] = partial["discordPresence"];
+    if (partial["graphicsCard"].is_string()) {
+        const std::string choice = partial["graphicsCard"].as_string(), before = launcher_settings["graphicsCard"].as_string();
+        if (std::ranges::find(graphics::kChoices, choice) != std::end(graphics::kChoices)) {
+            if (choice == "auto") graphics::take_back(programs_dir(), before);
+            launcher_settings["graphicsCard"] = choice;
+        }
+    }
     if (partial["adhocServer"].is_string() && valid_server(partial["adhocServer"].as_string())) launcher_settings["adhocServer"] = partial["adhocServer"];
     if (partial["adhocRoom"].is_string()) { // "" or a valid code; anything else is ignored
         const std::string text = partial["adhocRoom"].as_string(), code = room_code(text);
@@ -3103,6 +3267,14 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
     // The runtime reads the files it needs from the cartridge in place (no installation step).
     if (progress.report) progress.report("checking", 0);
     const auto [verification, included] = check_cartridge(image, *entry);
+    std::string icon;
+    if (image) {
+        try {
+            icon = ctr_icon_png(*image);
+        } catch (const std::exception &) {
+        }
+    }
+    image.reset();
     std::string update = included ? "included" : ""; // update_state()
     if (progress.report) progress.report("checking", 1);
     // Now, with the progress in sight; if it cannot be, Play tries again and says why.
@@ -3135,6 +3307,7 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
         g["isoPath"] = platform::to_utf8(fs::weakly_canonical(stored, ec));
         g["verification"] = verification;
         g["checked"] = check_stamp(stored);
+        if (!icon.empty()) g["iconUrl"] = icon;
         if (!update.empty()) g["update"] = update;
         result.game = describe(g);
         games.insert(games.begin(), g);
@@ -3424,28 +3597,31 @@ bool Launcher::set_executable(const fs::path &path) {
     return false;
 }
 
-namespace {
-// Only Freedom Unite's programs extract a wiki so far (and say so when their release is not mapped: exit code 3).
-bool has_wiki(const CatalogEntry &e) { return std::string_view(e.game) == "mhfu"; }
-} // namespace
+// The games whose programs extract a wiki (and say so when their release is not mapped: exit code 3).
+int Launcher::wiki_schema(const std::string &game_id) {
+    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 10}, {"mhf2", 1}, {"mhf1", 2}, {"mhdos", 2},
+                                                                       {"mh4u", 1}, {"mh3u", 2}, {"mhp3", 2}};
+    for (const auto &[game, schema] : kWikiSchemas) {
+        if (game == game_id) return schema;
+    }
+    return 0;
+}
 
 fs::path Launcher::wiki_file(const std::string &game_id) {
     std::lock_guard lock(mutex_);
     const CatalogEntry *entry = nullptr;
-    if (chosen_copy(data_, game_id, &entry) == nullptr || entry == nullptr || !has_wiki(*entry)) return {};
+    if (chosen_copy(data_, game_id, &entry) == nullptr || entry == nullptr || wiki_schema(entry->game) == 0) return {};
     return data_dir_ / "wiki" / (std::string(entry->disc_id) + ".json");
 }
 
-bool Launcher::wiki_current(const fs::path &file) {
+bool Launcher::wiki_current(const fs::path &file, const std::string &game_id) {
+    // Several games share a schema number. Check both fields in the reader's compact JSON header.
+    const int schema = wiki_schema(game_id);
+    if (!schema) return false;
+    const std::string prefix = "{\"schema\":" + std::to_string(schema) + ",\"game\":\"" + game_id + "\"";
     std::ifstream in(file, std::ios::binary);
-    char head[32] = {};
-    in.read(head, sizeof head - 1);
-    const std::string_view text(head, static_cast<std::size_t>(in.gcount()));
-    const std::string_view key = "{\"schema\":";
-    if (!text.starts_with(key)) return false;
-    int schema = 0;
-    for (std::size_t i = key.size(); i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i) schema = schema * 10 + (text[i] - '0');
-    return schema == kWikiSchema;
+    std::string head(prefix.size(), '\0');
+    return in.read(head.data(), static_cast<std::streamsize>(head.size())) && head == prefix;
 }
 
 Launcher::WikiPlan Launcher::plan_wiki(const std::string &game_id) {
@@ -3460,13 +3636,13 @@ Launcher::WikiPlan Launcher::plan_wiki(const std::string &game_id) {
     plan.file = file;
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
-    plan.launch.log = file.parent_path() / "extract.log";
+    plan.launch.log = fs::path(file).replace_extension(".log"); // one per copy: a game read after it keeps this one's
     plan.launch.args.push_back("--extract-wiki");
     plan.launch.args.push_back(platform::to_utf8(file));
     return plan;
 }
 
-// The program, the copy and its executable, as plan_launch() finds them; no options.
+// The program, the copy and (not for a 3DS game) its executable, as plan_launch() finds them; no options.
 Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
     std::lock_guard lock(mutex_);
     LaunchPlan plan;
@@ -3487,6 +3663,11 @@ Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
     const fs::path iso = platform::from_utf8((*game)["isoPath"].as_string());
     if (!fs::is_regular_file(iso, ec)) {
         plan.error = "Your copy is no longer where it was (" + platform::to_utf8(iso) + "). Add it again from the Library.";
+        return plan;
+    }
+    if (is_3ds(*entry)) {
+        // The cartridge has its own executable, decrypted, and the recompiled code is not needed to read it.
+        plan.args = {platform::to_utf8(iso)};
         return plan;
     }
     const fs::path exe = find_executable(*entry);
@@ -3680,7 +3861,8 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     if (s["analogCamera"].as_bool()) plan.args.push_back("--analog-camera");
     // The speeds even with the camera off: the in-game menu can turn it on while playing.
     for (const auto &[key, flag] : {std::pair{"analogCameraTurnSpeed", "--analog-camera-turn-speed"},
-                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"}}) {
+                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"},
+                                    std::pair{"analogAimSpeed", "--analog-aim-speed"}}) {
         if (s[key].is_number() && s[key].as_number() != 100) {
             plan.args.push_back(flag);
             plan.args.push_back(num(key));
@@ -3832,12 +4014,20 @@ void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     // The camera's settings even without the PSP controls it needs: the in-game menu can turn them on while playing.
     if (s["analogCamera"].as_bool()) plan.args.push_back("--analog-camera");
     for (const auto &[key, flag] : {std::pair{"analogCameraTurnSpeed", "--analog-camera-turn-speed"},
-                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"}}) {
+                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"},
+                                    std::pair{"analogAimSpeed", "--analog-aim-speed"}}) {
         if (s[key].is_number() && s[key].as_number() != 100) {
             plan.args.push_back(flag);
             plan.args.push_back(num(key));
         }
     }
+#if !defined(__ANDROID__) // a drag on the screen is the right stick there
+    if (s["mouseCamera"].as_bool()) plan.args.push_back("--mouse-camera");
+    if (s["mouseCameraSpeed"].is_number() && s["mouseCameraSpeed"].as_number() != 100) {
+        plan.args.push_back("--mouse-camera-speed");
+        plan.args.push_back(num("mouseCameraSpeed"));
+    }
+#endif
     plan.args.push_back("--keymap");
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
@@ -3879,12 +4069,18 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("--widescreen");
         plan.args.push_back("16:9");
     }
+    if (s["hudSize"].is_number() && s["hudSize"].as_number() < 100) {
+        plan.args.push_back("--hud-size");
+        plan.args.push_back(num("hudSize"));
+    }
     if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
     if (s["renderScale"].is_number() && s["renderScale"].as_number() >= 1) {
         plan.args.push_back("--render");
         plan.args.push_back(num("renderScale"));
     }
     if (s["integerScale"].as_bool()) plan.args.push_back("--integer-scale");
+    if (std::string_view(entry.game) == "mh3u" && s["removeMh3uDefenseBonus"].as_bool())
+        plan.args.push_back("--mh3u-no-defense-bonus");
     if (s["controlsHintSeen"].as_bool()) plan.args.push_back("--controls-hint-seen");
     if (s["screenFilter"].is_string() && s["screenFilter"].as_string() == "sharp") {
         plan.args.push_back("--screen-filter");
@@ -3893,6 +4089,16 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     if (s["volume"].is_number() && s["volume"].as_number() < 100) {
         plan.args.push_back("--volume");
         plan.args.push_back(num("volume"));
+    }
+    if (s["analogCamera"].as_bool()) plan.args.push_back("--analog-camera");
+    for (const auto &[key, flag] : {std::pair{"analogCameraTurnSpeed", "--analog-camera-turn-speed"},
+                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"},
+                                    std::pair{"analogAimSpeed", "--analog-aim-speed"},
+                                    std::pair{"mouseCameraSpeed", "--mouse-camera-speed"}}) {
+        if (s[key].is_number() && s[key].as_number() != 100) {
+            plan.args.push_back(flag);
+            plan.args.push_back(num(key));
+        }
     }
     // The same bindings as a PSP game's, by position (the runtime maps east to A, south to B, north to X, west to Y).
     plan.args.push_back("--keymap");
@@ -3903,7 +4109,11 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("--actions");
         plan.args.push_back(actions);
     }
-    // The game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    // Never above the game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
+    if (s["frameCap"].is_number() && s["frameCap"].as_number() == 30) {
+        plan.args.push_back("--fps");
+        plan.args.push_back("30");
+    }
     plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
     plan.args.push_back(platform::to_utf8(controls_file()));
     std::error_code ec;

@@ -8,7 +8,7 @@
 //             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--smithy-browse [--smithy-layout]]
 //             [--analog-camera [--analog-camera-turn-speed 50-200] [--analog-camera-tilt-speed 50-200]]
-//             [--mouse-camera [--mouse-camera-speed 25-300]]
+//             [--analog-aim-speed 20-200] [--mouse-camera [--mouse-camera-speed 25-300]]
 //             [--gathering-indicators] [--auto-gathering-tools] [--hold-to-gather]
 //             [--horn-songs [--horn-songs-place next-to-sheet|top-middle|under-names|bottom-left|custom:X,Y]]
 //             [--projected-shadows [--no-whole-map-shadows] [--shadow-quality 0-2] [--shadow-darkness 0-100]]
@@ -23,6 +23,7 @@
 
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
+#include "../../shared/hall_chat.hpp"
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
 #include "data_bin.hpp"
@@ -62,6 +63,7 @@
 #if defined(MHF_HAS_FRONTEND)
 #include "horn_songs.hpp"
 #include "action_state.hpp"
+#include "../../shared/hunter_state.hpp"
 #include "achievement_notices.hpp"
 #include "loadouts.hpp"
 #include "weapon_tree.hpp"
@@ -365,32 +367,8 @@ constexpr std::uint32_t kPeerCount = 0xEE3, kPeerEntries = 0x57C, kPeerEntrySize
 constexpr std::uint32_t kLobbySlotMacs = 0x50;       // lobby object: the MAC of each player slot, 8 bytes apart
 constexpr std::uint8_t kMessageEquipment = 'E', kMessageVersion = 1;
 constexpr std::size_t kEquipmentMessageSize = 8 + kEquipmentEntries * kEquipmentEntrySize;
-// The hunter's name, for the ad hoc server when the player gave no nickname ("" when none is loaded or it is not mapped):
-// GameSys + 0x4A0, 8 UTF-16 characters.
-std::string hunter_name(Runtime &rt) {
-    std::string name;
-    if constexpr (static_cast<bool>(region::mh_game_sys_ptr)) {
-        auto &m = rt.memory();
-        const std::uint32_t at = m.load32(*region::mh_game_sys_ptr) + 0x4A0;
-        if (!m.contains(at, 16)) return name;
-        for (std::uint32_t i = 0; i < 8; ++i) {
-            const std::uint32_t c = m.load16(at + i * 2);
-            if (c == 0) break;
-            if (c < 0x20 || (c >= 0xD800 && c < 0xE000)) return {}; // not a name
-            if (c < 0x80) {
-                name.push_back(static_cast<char>(c));
-            } else if (c < 0x800) {
-                name.push_back(static_cast<char>(0xC0 | (c >> 6)));
-                name.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-            } else {
-                name.push_back(static_cast<char>(0xE0 | (c >> 12)));
-                name.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
-                name.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-            }
-        }
-    }
-    return name;
-}
+// The hunter's name, for the ad hoc server when the player gave no nickname ("" when none is loaded or it is not mapped).
+std::string hunter_name(Runtime &rt) { return mhf::shared::hunter_name(rt, region::mh_game_sys_ptr.value_or(0), 0x4A0); }
 
 constexpr bool kHallAppearanceMapped = region::mh_game_sys_ptr && region::mh_peer_table_ptr &&
                                        region::mh_lobby_player_queue_ptr && region::mh_lobby_player_leave &&
@@ -916,11 +894,12 @@ constexpr std::uint32_t kCameraButtons = 0x84;      // u16 in the camera: the bu
 constexpr std::uint32_t kTiltLevel = 0x14;          // u8 in the tilt state: 0 (from above) to 4 (from below)
 constexpr std::uint32_t kGameSysCameraSetting = 0x6ADE1; // u8 in GameSys: the camera setting, not 0 reverses the tilt
 
-// While the hunter aims a bowgun or a bow, the camera does not take the whole pad (a0 is 0 in the camera's hook) and the
-// hunter's aim state is 5 (as it starts) or 10: the mouse then moves the aim (measured 2026-11-11, EU).
+// While the hunter aims a bowgun or a bow, the camera does not take the whole pad (a0 is 0 in the camera's hook): the mouse
+// and the stick then move the aim (measured 2026-11-11 and 2026-12-30, EU). A menu takes the pad from the camera too, so a
+// bow counts only while none is open.
 constexpr std::uint32_t kGameSysPlayerSlot = 0x28;    // u8 in GameSys: the player slot this machine plays
 constexpr std::uint32_t kPlayerManagerPlayers = 0x0C; // Player*[6] in the PlayerManager, by player slot
-constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x1F4, .yaw_copy = 0x320, .state = 0x11B0, .height = 0x67E, .aiming = {5, 10}};
+constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x1F4, .yaw_copy = 0x320, .scope = 0x564, .height = 0x67E};
 
 // The Player of the hunter on this machine, 0 when there is none (horn_songs.cpp local_player).
 std::uint32_t local_player(const psprecomp::GuestMemory &memory) {
@@ -930,7 +909,7 @@ std::uint32_t local_player(const psprecomp::GuestMemory &memory) {
         const std::uint32_t slot = memory.load8(sys + kGameSysPlayerSlot);
         if (slot >= 6) return 0;
         const std::uint32_t player = memory.load32(manager + kPlayerManagerPlayers + slot * 4);
-        return memory.contains(player, kPlayerAim.state + 1) ? player : 0;
+        return memory.contains(player, kPlayerAim.height + 1) ? player : 0;
     } else {
         (void)memory;
         return 0;
@@ -1029,7 +1008,13 @@ void keep_camera_aspect(Runtime &rt, float aspect) {
 // The camera has copied this frame's buttons from the pad (into s0, its button copy): a0 is 1 when it took them all.
 void on_camera_buttons_copied(Runtime &rt, Context &ctx) {
     const std::uint32_t copy = ctx.gpr[kRegS0] + kCameraButtons;
-    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, ctx.gpr[kRegA0] == 1u, true, local_player(rt.memory()), &kPlayerAim);
+#if defined(MHF_HAS_FRONTEND)
+    const mhf::host::ActionState state = mhf::mhfu::action_state(rt);
+    const bool bow = state.now == mhf::host::when::kDrawn && state.weapon == mhf::shared::kBowClass;
+#else
+    const bool bow = false;
+#endif
+    mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, ctx.gpr[kRegA0] == 1u, true, local_player(rt.memory()), &kPlayerAim, bow);
 }
 
 // Before the camera tests the turn buttons (its button copy is in a1 as well).
@@ -1680,10 +1665,7 @@ int main(int argc, char **argv) {
             // The sharpness gauge (sharpness_gauge.hpp), read with them; the in-game menu turns it on and off.
             g_sharpness_gauge = sharpness_gauge;
             if (g_damage.mapped()) {
-                for (auto &option : g_damage.options()) {
-                    option.opengl_only = true; // shown over the quest HUD, which only the OpenGL renderer finds
-                    frontend.add_enhancement("Hunting", std::move(option));
-                }
+                for (auto &option : g_damage.options()) frontend.add_enhancement("Hunting", std::move(option));
             }
             extra = [&frontend, rt = &runtime, songs = mhf::mhfu::HornSongs{}, read_at = std::uint64_t{0},
                      previous = std::move(extra)]() mutable {
@@ -1707,7 +1689,7 @@ int main(int argc, char **argv) {
                     [&load_gathering_icons](int v) {
                         if (v != 0) load_gathering_icons();
                         g_gathering.indicators = g_gathering.automatic_tools = v != 0;
-                    }, {}, true}); // its signs are shown over the quest HUD, which only the OpenGL renderer finds
+                    }});
             }
             if (region::mh_gathering_probe && region::mh_gathering_interact && region::mh_pad_pressed) {
                 mhf::shared::offer_hold_to_gather(frontend, g_gathering.hold_to_gather);
@@ -1756,11 +1738,7 @@ int main(int argc, char **argv) {
                                           [](int v) { mhf::mhfu::set_key_quests(v != 0); }});
             }
             if (!options.adhoc_server.empty()) {
-                frontend.offer_hall_chat(hall_chat);
-                frontend.add_enhancement("Village and hall", {"hallChat", "Hall chat",
-                                          "Write to the hunters of your online hall with the T key, or from the Online tab. Their messages show in the corner.",
-                                          false, hall_chat ? 1 : 0, 0, 1, 1, "",
-                                          [&frontend](int v) { frontend.offer_hall_chat(v != 0); }});
+                mhf::shared::offer_hall_chat(frontend, hall_chat);
             }
             mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
             mhf::shared::add_camera_options(frontend);

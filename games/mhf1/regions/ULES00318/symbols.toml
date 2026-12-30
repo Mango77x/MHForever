@@ -37,8 +37,63 @@ mh_intro_title_scene       = 0x098D81B8 # u32 in demo_task's data: the title scr
 mh_intro_sound_sets        = 0x09A5BC58 # demo_sub.ovl: (Sub*) -> done; loads the next set of sound effects, one a call
 mh_intro_sound_banks       = 0x09A5BD30 # demo_sub.ovl: (Sub*) -> done; loads the next sound bank, one a call
 mh_intro_sub               = 0x09A5DCA0 # u32 in demo_sub's data: the Sub* both functions take
+# The game wiki's tables (games/mhf1/wiki, docs/29-wiki-mhf1.md; found 2026-12-30 through the code that reads them, by
+# matching Freedom 2's code or by their structure).
+mh_wiki_items                = 0x0890C24C # 20 bytes per item id
+mh_wiki_blade_weapons        = 0x088FEF84 # 20 bytes per blademaster weapon id
+mh_wiki_gun_weapons          = 0x089011D0 # 20 bytes per gunner weapon id
+mh_wiki_armor                = 0x08901950 # 28 bytes per piece: head, chest, arms, waist, legs, back to back
+mh_wiki_weapon_model_classes = 0x0890AE5C # u8 per weapon model id: its class
+mh_wiki_attack_multipliers   = 0x088F2B10 # u32[7] per weapon class, percent
+mh_wiki_sharpness_bars       = 0x0890B4B8 # u32[7]: per weapon class, 12 bytes per bar
+mh_wiki_armor_recipes        = 0x088F33EC # 24 bytes per recipe, up to a kind 0xFF
+mh_wiki_weapon_recipes       = 0x088FB234 # the same for weapons
+mh_wiki_weapon_upgrades      = 0x088FC65C # 24 bytes per blademaster weapon: 3 materials, 6 next weapons
+mh_wiki_skill_activations    = 0x0891E7B0 # 16 bytes per skill tree, up to a tree 0xFFFF
+mh_wiki_combo_list           = 0x0890FFAC # the Combo List's pairs
+mh_wiki_combo_index          = 0x0890FA70 # (count, first) per item id
+mh_wiki_combo_records        = 0x0890F690 # 8 bytes per combination
+mh_wiki_combo_amounts        = 0x089101BC # u32[7]: per quantity class, the least and its chances
+mh_wiki_combo_rates          = 0x089101E0 # u8[5]: percent per rate class
+mh_wiki_sprites              = 0x088F1974 # 12 bytes per menu sprite
+mh_wiki_item_icon_colors     = 0x088F2A9C # u8[4] per item icon colour
+mh_wiki_weapon_class_sprites = 0x088F1218 # u8 per weapon class: its icon's sprite
+mh_wiki_rarity_colors        = 0x088F1250 # u8 per rarity byte: its colour in mh_wiki_rarity_palette
+mh_wiki_rarity_palette       = 0x088F1228 # u8[4] per rarity colour
+mh_wiki_monster_notes        = 0x088F2C80 # 8 bytes per monster note
+mh_wiki_lobby_file           = 72 # lobby_task.ovl
+mh_wiki_lobby_address        = 0x098D5D00
+mh_wiki_quest_file           = 77 # game_sub.ovl
+mh_wiki_quest_address        = 0x09A5B980
+mh_wiki_shop_store           = 0x099378D0 # u32[5] in lobby_task: the general store per stage of progress
+mh_wiki_shop_store_87        = 0x099378E8 # the list the general store has in area 87
+mh_wiki_shop_books           = 0x09937420 # u32[5]: the shop that sells the Books of Combos
+mh_wiki_shop_peddler         = 0x09936FD8 # u32[5]: the peddler's lists (1 to 4 are drawn)
+mh_wiki_carve_columns        = 0x09AD01F8 # u32[6] in game_sub: per quest column, a pointer per monster to its carves
+mh_wiki_draw_lists           = 0x09ACE6B0 # u32[672]: the lists the carves and gathering points draw from
+mh_wiki_map_areas            = 0x09AD0A70 # (count, pointer to u8 areas) per map
+mh_wiki_farm_mining_1        = 0x09ACA2E8 # the farm's mining per stage: three lists of 50 bytes
+mh_wiki_farm_mining_2        = 0x09ACA380
+mh_wiki_farm_mining_3        = 0x09ACA418
+mh_wiki_farm_bugs_1          = 0x09ACA4B0 # its insects per stage, 6 bytes per record
+mh_wiki_farm_bugs_2          = 0x09ACA4E8
+mh_wiki_farm_bugs_3          = 0x09ACA550
+mh_wiki_farm_fishing         = 0x09ACA5C8 # its fishing: u16 item, u16 percent, up to an item 0
+mh_wiki_farm_field           = 0x09ACA600 # its fields, whatever is planted
+mh_wiki_farm_seed_red        = 0x09ACA630 # a field planted with a Red Seed
+mh_wiki_farm_seed_green      = 0x09ACA650 # Green Seed
+mh_wiki_text_first           = 3 # DATA.BIN: the menu text in English, then French, German, Italian, Spanish
+mh_wiki_icons                = 4959 # the item and weapon icons
+mh_wiki_quest_data_first     = 4703 # a file per quest
+mh_wiki_quest_data_last      = 4949
+mh_wiki_quest_files_first    = 4950 # the lists of quests
+mh_wiki_quest_files_last     = 4958
 
 [patches]
+# Widescreen (games/shared/widescreen.hpp; found 2026-12-28, the same code and places as in Freedom 2): right before the
+# camera's shape, 480:272 in v0, is stored at camera + 8.
+mh_camera_aspect_made  = "executable 0x088161E8 call" # a camera is made (s0 is the camera)
+mh_camera_aspect_reset = "executable 0x088162FC call" # a camera is set up again, as when a zone loads (a0 is the camera)
 # Hold to gather: the game has just read the pad.
 mh_pad_updated = "executable 0x08871358 call"
 # Call patches registered by --analog-camera (found 2026-12-24 by matching Freedom Unite's code): the camera's d-pad code,

@@ -11,6 +11,17 @@
 namespace mhf::overlay {
 namespace {
 
+// A slider's number: 25 with two decimals is "0.25".
+std::string number_text(int value, int decimals) {
+    std::string digits = std::to_string(value < 0 ? -static_cast<long long>(value) : value);
+    const auto after = static_cast<std::size_t>(std::max(decimals, 0));
+    if (after > 0) {
+        if (digits.size() <= after) digits.insert(0, after + 1 - digits.size(), '0');
+        digits.insert(digits.size() - after, ".");
+    }
+    return (value < 0 ? "-" : "") + digits;
+}
+
 constexpr float kUnit = 0.375f; // logical units in a pixel of the launcher's page, 1280 across
 constexpr Color kSand{1.0f, 0.925f, 0.824f};  // --line and the tints: rgba(255, 236, 210, a)
 constexpr Color kInk2{0.851f, 0.812f, 0.761f}; // --ink-2
@@ -277,7 +288,8 @@ struct Page {
             break;
         case Row::Control::Switch: control_w = 56.0f, control_h = 32.0f; break;
         case Row::Control::Slider:
-            number_w = std::max({56.0f, wide(std::to_string(row.max) + row.unit, 14, Face::bold) + 14.0f});
+            number_w = std::max({56.0f, wide(number_text(row.max, row.decimals) + row.unit, 14, Face::bold) + 14.0f,
+                                 wide(number_text(row.min, row.decimals) + row.unit, 14, Face::bold) + 14.0f});
             control_w = std::max(160.0f, std::min(420.0f, room - 220.0f)), control_h = 24.0f;
             break;
         case Row::Control::None: break;
@@ -331,7 +343,7 @@ struct Page {
             box(cx, cy + 9, thumb - cx + 11.0f, 6, 3, kAccent, a);
             box(thumb, cy + 1, 22, 22, 11, kAccent, a);
             box(thumb + 4, cy + 5, 14, 14, 7, kText, a);
-            const std::string number = std::to_string(row.value) + row.unit;
+            const std::string number = number_text(row.value, row.decimals) + row.unit;
             text(cx + control_w - wide(number, 14, Face::bold), cy + (24.0f - line_height(14)) * 0.5f, number, 14, Face::bold, kText, a);
             if (row.enabled) {
                 spot(cx, cy, bar, 24, 12, row.id, 0, true);

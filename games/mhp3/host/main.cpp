@@ -9,7 +9,8 @@
 //             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge] [--fast-supply-box]
-//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
+//             [--extract-wiki <file>]
+//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE] [--hall-chat]
 
 #include "mhf/psp/abi.hpp"
 #include "mhf/psp/achievements.hpp"
@@ -31,8 +32,11 @@
 
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
+#include "../../shared/hall_chat.hpp"
 #include "enhancements.hpp"
+#include "../wiki/wiki.hpp"
 #if defined(MHF_HAS_FRONTEND)
+#include "texture_images.hpp"
 #include "achievement_notices.hpp"
 #include "action_state.hpp"
 #include "psp_frontend.hpp"
@@ -84,6 +88,8 @@ mhf::shared::FastTransitions g_fast_transitions{{.frame_started = region::mh_fra
                                                  .fade_fields = 0x18,
                                                  .fade_held = 4}};
 mhf::shared::FastSupplyBox g_fast_supply_box{.cooldown = region::mh_player_supply_wait.value_or(0)};
+// The hunter's name, for the ad hoc server when the player gave no nickname.
+std::string hunter_name(Runtime &rt) { return mhf::shared::hunter_name(rt, region::mh_game_sys.value_or(0), 0x85C); }
 void on_supply_box_update(Runtime &rt, Context &) {
     if (const auto player = mhf::mhp3::local_player(rt.memory(), g_fast_supply_box.cooldown + 1)) g_fast_supply_box.update(rt, *player);
 }
@@ -204,7 +210,7 @@ constexpr std::uint32_t kGameSysCameraSetting = 0x5FBDD; // s8 in GameSys: the c
 // While the hunter aims a bow or a bowgun, the camera does not take the whole pad: the mouse then moves the aim. The height
 // is after the weapon, which is later in the HD Ver.'s Player: it is given from the supply box's wait.
 constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x188, .yaw_copy = 0x74,
-                                            .height = region::mh_player_supply_wait.value_or(0) + (0xC12 - 0x516)};
+                                            .height = region::mh_player_supply_wait.value_or(0) + (0xC12 - 0x516), .raise = 8.0f};
 
 // The game moves a hunter's aim (their Player is in s1), once per frame while they aim.
 std::uint32_t g_aiming_player = 0;
@@ -351,11 +357,78 @@ std::string window_title(const std::filesystem::path &disc_image) {
     return title.empty() ? std::string("MHForever") : "MHForever - " + title;
 }
 
+// --extract-wiki: the game wiki's data from the player's own copy (games/mhp3/wiki, docs/27-wiki-mhp3.md), for the launcher.
+// Runs before anything else starts and exits: no window, no game. 3 when this release's tables are not mapped.
+int extract_wiki(const std::filesystem::path &iso, const std::string &exe, const std::filesystem::path &out) {
+    mhf::mhp3::wiki::Layout layout;
+    bool mapped = true;
+    for (const auto &[to, value] : std::initializer_list<std::pair<std::uint32_t *, std::optional<std::uint32_t>>>{
+             {&layout.items, region::mh_wiki_items},
+             {&layout.armor, region::mh_wiki_armor},
+             {&layout.ranged_weapons, region::mh_wiki_ranged_weapons},
+             {&layout.blade_weapons, region::mh_wiki_blade_weapons},
+             {&layout.descriptions, region::mh_wiki_descriptions},
+             {&layout.weapon_upgrades, region::mh_wiki_weapon_upgrades},
+             {&layout.weapon_recipes, region::mh_wiki_weapon_recipes},
+             {&layout.armor_recipes, region::mh_wiki_armor_recipes},
+             {&layout.decoration_recipes, region::mh_wiki_decoration_recipes},
+             {&layout.decorations, region::mh_wiki_decorations},
+             {&layout.skill_activations, region::mh_wiki_skill_activations},
+             {&layout.sharpness_bars, region::mh_wiki_sharpness_bars},
+             {&layout.combo_list, region::mh_wiki_combo_list},
+             {&layout.combo_index, region::mh_wiki_combo_index},
+             {&layout.combo_records, region::mh_wiki_combo_records},
+             {&layout.combo_rates, region::mh_wiki_combo_rates},
+             {&layout.combo_most, region::mh_wiki_combo_most},
+             {&layout.combo_least, region::mh_wiki_combo_least},
+             {&layout.item_icon_sprites, region::mh_wiki_item_icon_sprites},
+             {&layout.weapon_icon_sprites, region::mh_wiki_weapon_icon_sprites},
+             {&layout.sprites, region::mh_wiki_sprites},
+             {&layout.rarity_colors, region::mh_wiki_rarity_colors},
+             {&layout.color_palettes, region::mh_wiki_color_palettes},
+             {&layout.quest_moduli, region::mh_wiki_quest_moduli},
+             {&layout.quest_multipliers, region::mh_wiki_quest_multipliers},
+             {&layout.quest_salt, region::mh_wiki_quest_salt},
+             {&layout.lobby.file, region::mh_wiki_lobby_file},
+             {&layout.lobby.address, region::mh_wiki_lobby_address},
+             {&layout.quest.file, region::mh_wiki_quest_file},
+             {&layout.quest.address, region::mh_wiki_quest_address},
+             {&layout.shop_village, region::mh_wiki_shop_village},
+             {&layout.shop_guild, region::mh_wiki_shop_guild},
+             {&layout.reward_first, region::mh_wiki_reward_first},
+             {&layout.reward_lists, region::mh_wiki_reward_lists},
+             {&layout.carve_columns, region::mh_wiki_carve_columns},
+             {&layout.monster_carves, region::mh_wiki_monster_carves},
+             {&layout.shiny_drops, region::mh_wiki_shiny_drops},
+             {&layout.text, region::mh_wiki_text},
+             {&layout.icons, region::mh_wiki_icons},
+             {&layout.quest_data_first, region::mh_wiki_quest_data_first},
+             {&layout.quest_data_last, region::mh_wiki_quest_data_last},
+             {&layout.quest_files_first, region::mh_wiki_quest_files_first},
+             {&layout.quest_files_last, region::mh_wiki_quest_files_last},
+         }) {
+        mapped = mapped && value.has_value();
+        *to = value.value_or(0);
+    }
+    if (!mapped) {
+        std::fprintf(stderr, "[mhp3] --extract-wiki: the wiki is not mapped for this release\n");
+        return 3;
+    }
+    decltype(mhf::mhp3::wiki::Input::encode_png) encode_png;
+#if defined(MHF_HAS_FRONTEND)
+    encode_png = [](std::uint32_t width, std::uint32_t height, std::span<const std::uint32_t> rgba) {
+        return mhf::psp::textures::encode_png(width, height, rgba.data());
+    };
+#endif
+    return mhf::mhp3::wiki::extract_file(iso, exe, out, layout, disc_product_code(iso), encode_png);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     mhf::psp::RuntimeOptions options;
     std::string exe;
+    std::filesystem::path wiki_out; // --extract-wiki: write the wiki's data there and exit
     std::filesystem::path dump_folder;
     unsigned dump_every = 30;
     double dump_from = 0.0;
@@ -376,12 +449,14 @@ int main(int argc, char **argv) {
     int anisotropy = 16;
     std::string friends_file, friend_actions_file; // --friends-file, --friend-actions-file: friends in the Online tab
     std::string adhoc_nick;                        // --adhoc-nick: the name other players see online (default: --name)
+    bool hall_chat = false;                        // --hall-chat: the players of a hall write to each other (T key)
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--iso" && i + 1 < argc) options.disc_image = argv[++i];
         else if (a == "--exe" && i + 1 < argc) exe = argv[++i];
         else if (a == "--mods" && i + 1 < argc) options.mods = argv[++i]; // the list of files the player's mods replace
         else if (a == "--memstick" && i + 1 < argc) options.memstick_root = argv[++i];
+        else if (a == "--extract-wiki" && i + 1 < argc) wiki_out = argv[++i];
         else if (a == "--trace") options.trace_imports = true;
         else if (a == "--quiet-overlays") g_log_overlays = false;
         else if (a == "--dump-frames" && i + 1 < argc) dump_folder = argv[++i];
@@ -416,6 +491,7 @@ int main(int argc, char **argv) {
         else if (a == "--skip-intro") g_skip_intro.on = true; // enhancements, off by default
         else if (a == "--fast-transitions") g_fast_transitions.on = true;
         else if (a == "--fast-supply-box") g_fast_supply_box.on = true;
+        else if (a == "--hall-chat") hall_chat = true;
         else if (a == "--hold-to-gather") g_hold_to_gather.on = true;
         else if (a == "--sharpness-gauge") g_sharpness_gauge = true;
         else if (a == "--hud-size" && i + 1 < argc) hud_size = std::clamp(std::stoi(argv[++i]), 50, 100); // enhancement
@@ -468,6 +544,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "error: --iso and --exe are required\n");
         return 2;
     }
+    if (!wiki_out.empty()) return extract_wiki(options.disc_image, exe, wiki_out);
     options.interactive_dialogs = window && !auto_dialogs; // in a window the player answers the system dialogs
     if (options.adhoc_server.empty()) {
         if (const char *server = std::getenv("MHF_ADHOC_SERVER")) options.adhoc_server = server;
@@ -491,6 +568,8 @@ int main(int argc, char **argv) {
         runtime.load_elf(exe);
         const auto programs = mhf::psp::generated::mhp3_programs();
         for (std::size_t i = 1; i < programs.size(); ++i) runtime.add_overlay(*programs[i]);
+        // Nobody chose a nickname: the others see the hunter's name, in the chat and in the hall's list.
+        if (hall_chat && options.adhoc_nickname == mhf::psp::RuntimeOptions{}.osk_default_text) runtime.set_adhoc_name_source(&hunter_name);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         runtime.register_hook("mh_draw_wait", &on_draw_wait);
         runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // widescreen (region map call patches)
@@ -504,7 +583,7 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
         runtime.register_hook("mh_camera_turn_amount_right", &on_camera_turn_amount_chosen);
         runtime.register_hook("mh_camera_low_views", &on_camera_low_views);
-        runtime.register_hook("mh_player_aims", &on_player_aims); // --mouse-camera
+        runtime.register_hook("mh_player_aims", &on_player_aims); // the stick's and the mouse's aim
 
         runtime.register_hook("mh_intro_next_screen", &on_intro_next_screen); // --skip-intro
         runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen);
@@ -569,10 +648,7 @@ int main(int argc, char **argv) {
                                     filter_mode, target_fps, keyboard, controller)) {
             if (region::mh_damage_ready.value_or(0)) {
                 mhf::mhp3::damage::register_hooks<g_damage>(runtime);
-                for (auto &option : g_damage.options()) {
-                    option.opengl_only = true;
-                    frontend.add_enhancement("Hunting", std::move(option));
-                }
+                for (auto &option : g_damage.options()) frontend.add_enhancement("Hunting", std::move(option));
             } else {
                 g_damage.enabled = false;
             }
@@ -592,6 +668,7 @@ int main(int argc, char **argv) {
             if (mhf::mhp3::sharpness_mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
             if (region::mh_player_supply_wait) mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
+            if (!options.adhoc_server.empty()) mhf::shared::offer_hall_chat(frontend, hall_chat);
             // Widescreen: the shape the frontend works out from the window reaches the game's camera at every poll.
             extra = [rt = &runtime, fe = &frontend, previous = std::move(extra)]() {
                 keep_camera_aspect(*rt, fe->game_aspect());

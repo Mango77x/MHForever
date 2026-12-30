@@ -17,8 +17,9 @@ enum class ScreenLayout {
     TopOnly,    // only the top screen
     BottomMain, // the touch screen fills the window, the top screen in its top left corner
     SideBySide, // the top screen on the left, the touch screen on its right
+    Hidden,     // only the top screen, always: no panels of a quest and no touch screen for its menus (for mods that need none)
 };
-inline constexpr int kScreenLayouts = 5;
+inline constexpr int kScreenLayouts = 6;
 
 // A rectangle as fractions of the window, from its top left corner.
 struct ScreenRect {
@@ -54,7 +55,7 @@ inline constexpr float kViewShare = 0.18f;
 
 // The layouts' names for the command line and the settings, and back.
 inline const char* layout_name(ScreenLayout layout) {
-    static const std::array<const char*, kScreenLayouts> names = {"stacked", "top-corner", "top", "bottom-corner", "side"};
+    static const std::array<const char*, kScreenLayouts> names = {"stacked", "top-corner", "top", "bottom-corner", "side", "hidden"};
     return names[static_cast<std::size_t>(layout)];
 }
 inline bool parse_layout(const std::string& name, ScreenLayout& out) {
@@ -149,6 +150,7 @@ inline ScreenPlacement place_screens(ScreenLayout layout, int width, int height,
         p.bottom = in_corner(p.top, 320.0f, 240.0f);
         break;
     case ScreenLayout::TopOnly:
+    case ScreenLayout::Hidden:
         p.top = fit(top_w, 240.0f);
         break;
     case ScreenLayout::BottomMain:

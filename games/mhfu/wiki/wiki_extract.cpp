@@ -11,48 +11,30 @@
 namespace mhf::mhfu::wiki {
 namespace {
 
-// Table sizes and text indices: the game's own layout, the same in every release that has the table (the addresses
-// are the region map's).
-constexpr std::uint32_t kItemCount = 1261, kItemSize = 24;
-constexpr std::uint32_t kBladeCount = 1150, kBladeSize = 24, kGunCount = 354, kGunSize = 28;
-constexpr std::array<std::uint32_t, 5> kArmorCounts{436, 420, 411, 409, 420};
-constexpr std::uint32_t kArmorSize = 40;
+// What Freedom Unite and Freedom 2 lay out the same way; the rest is in Format (the addresses are the region map's).
+constexpr std::uint32_t kItemSize = 24, kBladeSize = 24;
 constexpr std::array<const char *, 5> kArmorSlots{"head", "chest", "arms", "waist", "legs"};
 constexpr std::array<char, 5> kArmorPrefix{'h', 'c', 'r', 'w', 'l'};
-constexpr std::uint32_t kDecorationCount = 170, kDecorationSize = 16;
-constexpr std::uint32_t kRecipeSize = 26, kDecorationRecipeCount = 192, kUpgradeSize = 28;
+constexpr std::uint32_t kDecorationSize = 16;
 struct RecipeTable {
     std::uint8_t type;
-    std::uint32_t count;
     const char *kind;
 };
 // In the order of Layout::create_recipes. The type byte each record carries checks the layout.
-constexpr std::array<RecipeTable, 7> kRecipeTables{{{1, 436, "head"},
-                                                    {2, 435, "chest"},
-                                                    {3, 426, "arms"},
-                                                    {4, 424, "waist"},
-                                                    {0, 434, "legs"},
-                                                    {5, 511, "blade"},
-                                                    {6, 305, "gun"}}};
-constexpr std::uint32_t kComboCount = 172, kComboRecordSize = 10;
-constexpr std::uint32_t kMonsterCount = 90;
+constexpr std::array<RecipeTable, 7> kRecipeTables{
+    {{1, "head"}, {2, "chest"}, {3, "arms"}, {4, "waist"}, {0, "legs"}, {5, "blade"}, {6, "gun"}}};
 
 // The menu text's tables.
 constexpr std::size_t kTextMisc = 0, kTextItems = 1, kTextItemDescriptions = 2, kTextBlades = 3,
                       kTextBladeDescriptions = 4, kTextGuns = 5, kTextGunDescriptions = 6;
 constexpr std::array<std::size_t, 5> kTextArmor{7, 9, 11, 13, 15}, kTextArmorDescriptions{8, 10, 12, 14, 16};
-constexpr std::size_t kMiscMonsterNames = 103, kMiscSkillTrees = 806, kMiscSkills = 906;
-constexpr std::size_t kMiscMonsterFullNames = 193, kMonsterFullNameCount = 86;
 // Ids that are not monsters: the Veggie Elder, the cat cart, a rock, an unnamed one and Treshi. The Western menu texts
 // leave them unnamed (so they are dummies there); the Japanese one, and FUComplete's translation of it, names them.
 constexpr std::array<std::size_t, 5> kNotMonsters{10, 18, 29, 32, 74};
-// The gallery's notes: "[Name: Class]" (in the Japanese text, the same in full-width brackets and colon) then the text;
-// the monsters' notes are among them (with the movies' and the maps').
-constexpr std::size_t kMiscGalleryNotes = 682, kGalleryNoteCount = 61;
 // The monster icons: image 2 of the item icon file, 36-pixel cells, 7 a row (cell 36 is a question mark). The game's
 // table from a monster to its cell was not found; this one was made by comparing each cell with the monster icons of a
 // community wiki (MHFU: Monsters, Monster Hunter Wiki), each pair checked by eye. Cells 38 (a hunter) and 46 (probably
-// Fatalis) had no match; the subspecies have no cell.
+// Fatalis) had no match; the subspecies have no cell. Freedom 2 has the first seven rows, the same.
 constexpr std::uint32_t kMonsterIconImage = 2, kMonsterIconSize = 36, kMonsterIconColumns = 7, kMonsterIconRows = 8;
 constexpr std::uint32_t kUnknownMonsterIcon = 36;
 constexpr std::array<std::pair<std::uint8_t, std::uint8_t>, 56> kMonsterIcons{{
@@ -62,8 +44,6 @@ constexpr std::array<std::pair<std::uint8_t, std::uint8_t>, 56> kMonsterIcons{{
     {53, 26}, {54, 30}, {55, 53}, {56, 25}, {58, 51}, {59, 31}, {60, 30}, {61, 39}, {62, 40}, {64, 32}, {65, 33},
     {67, 29}, {69, 47}, {70, 48}, {72, 51}, {75, 35}, {77, 45}, {78, 22}, {79, 52}, {81, 54}, {82, 50}, {83, 49},
     {89, 26}}};
-constexpr std::size_t kSkillTreeCount = 100, kSkillCount = 218;
-constexpr std::size_t kMiscWeaponClasses = 349, kMiscElements = 468, kMiscStatus = 473;
 
 constexpr std::array<const char *, 6> kElements{"", "fire", "water", "thunder", "dragon", "ice"};
 constexpr std::array<const char *, 4> kStatus{"", "poison", "paralysis", "sleep"};
@@ -161,7 +141,7 @@ private:
 
 class Extractor {
 public:
-    Extractor(const Input &input, const Layout &layout) : in_(input), layout_(layout) {
+    Extractor(const Input &input, const Layout &layout) : in_(input), layout_(layout), f_(layout.format) {
         if (layout.texts.empty()) throw std::runtime_error("no menu text is mapped for this release");
         for (const auto &t : layout.texts) {
             const auto file = in_.file(t.file);
@@ -175,7 +155,7 @@ public:
     Result run() {
         Json j;
         j.begin_object();
-        j.value("schema", kSchemaVersion).value("game", "mhfu").value("disc", in_.disc_id);
+        j.value("schema", f_.schema).value("game", f_.game).value("disc", in_.disc_id);
         j.begin_array("languages");
         for (const auto &t : texts_) j.value({}, t.language);
         j.end_array();
@@ -194,23 +174,22 @@ public:
                                                    [](const auto &a) { return a.has_value(); }))
             load_recipes();
         if (layout_.blade_weapons && layout_.gun_weapons && layout_.weapon_model_classes && layout_.attack_multipliers &&
-            layout_.sharpness_bars && layout_.blade_descriptions && layout_.gun_descriptions)
-        {
+            layout_.sharpness_bars) {
             count("weapons", weapons(j));
             count("weapon icons", weapon_icons_);
         }
-        if (layout_.armor && layout_.armor_descriptions) count("armor", armor(j));
+        if (layout_.armor) count("armor", armor(j));
         count("skill trees", skills(j));
         if (layout_.decorations && layout_.items) count("decorations", decorations(j));
         if (layout_.combo_list && layout_.combo_index && layout_.combo_records && layout_.combo_rates)
             count("combinations", combos(j));
         if (layout_.lobby_overlay && !layout_.shops.empty()) count("shops", shops(j));
-        if (layout_.farm_overlay && (!layout_.farm_mining.empty() || !layout_.farm_bugs.empty() || layout_.farm_fishing ||
+        if (layout_.farm_overlay && (!layout_.farm_mining.empty() || !layout_.farm_mining_spots.empty() || !layout_.farm_bugs.empty() || layout_.farm_fishing ||
                                      layout_.farm_field || layout_.farm_trenya))
             count("farm tables", farm(j));
         count("monsters", monsters(j));
         if (layout_.quest_files_first && layout_.quest_files_last) count("quests", quests(j));
-        if (layout_.quest_data_first && layout_.quest_data_last && layout_.quest_key) {
+        if (layout_.quest_data_first && layout_.quest_data_last && (layout_.quest_key || !f_.quest_magic.empty())) {
             count("gathering", gathering(j));
             count("quest rewards", quest_rewards(j));
             count("quest monsters", quest_monsters(j));
@@ -227,6 +206,7 @@ private:
     };
     const Input &in_;
     const Layout &layout_;
+    const Format &f_;
     std::vector<Text> texts_;
     struct Material {
         std::uint16_t item, quantity;
@@ -266,9 +246,9 @@ private:
         for (const auto &m : list) j.begin_object().value("item", m.item).value("quantity", m.quantity).end_object();
         j.end_array();
     }
-    static std::vector<Material> read_materials(std::span<const std::uint8_t> r, std::size_t offset) {
+    static std::vector<Material> read_materials(std::span<const std::uint8_t> r, std::size_t offset, std::size_t count = 4) {
         std::vector<Material> out;
-        for (std::size_t k = 0; k < 4; ++k) {
+        for (std::size_t k = 0; k < count; ++k) {
             const auto item = le16(r, offset + 4 * k);
             if (item) out.push_back({item, le16(r, offset + 4 * k + 2)});
         }
@@ -321,7 +301,7 @@ private:
     // without them).
     static constexpr std::uint32_t kSheetColumns = 16, kIconSprites = 56;
     std::vector<std::optional<std::uint32_t>> item_icons(std::span<const std::uint8_t> table, std::string &sheet) {
-        std::vector<std::optional<std::uint32_t>> out(kItemCount);
+        std::vector<std::optional<std::uint32_t>> out(f_.items);
         if (!layout_.item_icon_file || !layout_.item_icon_colors || !in_.encode_png) return out;
         const auto file = in_.file(*layout_.item_icon_file);
         const auto atlas = decode_icon_atlas(file);
@@ -344,7 +324,7 @@ private:
         const auto colours = bytes(*layout_.item_icon_colors, kColours * 4);
         std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint32_t> squares; // (icon, colour) -> square
         std::vector<std::vector<std::uint32_t>> pixels;
-        for (std::uint32_t i = 1; i < kItemCount; ++i) {
+        for (std::uint32_t i = 1; i < f_.items; ++i) {
             const std::uint8_t icon = table[i * kItemSize + 5], colour = table[i * kItemSize + 6];
             if (colour >= kColours) continue;
             const auto [at, added] = squares.try_emplace({icon, colour}, static_cast<std::uint32_t>(pixels.size()));
@@ -358,7 +338,7 @@ private:
             }
             out[i] = at->second;
         }
-        if (pixels.empty()) return std::vector<std::optional<std::uint32_t>>(kItemCount);
+        if (pixels.empty()) return std::vector<std::optional<std::uint32_t>>(f_.items);
         const auto count = static_cast<std::uint32_t>(pixels.size());
         const std::uint32_t width = kSheetColumns * kIconSize, height = (count + kSheetColumns - 1) / kSheetColumns * kIconSize;
         std::vector<std::uint32_t> rgba(std::size_t{width} * height, 0u);
@@ -368,7 +348,7 @@ private:
                 std::copy_n(pixels[k].begin() + y * kIconSize, kIconSize, rgba.begin() + (y0 + y) * width + x0);
         }
         const auto png = in_.encode_png(width, height, rgba);
-        if (png.empty()) return std::vector<std::optional<std::uint32_t>>(kItemCount);
+        if (png.empty()) return std::vector<std::optional<std::uint32_t>>(f_.items);
         sheet = "data:image/png;base64," + base64(png);
         icons_ = count;
         return out;
@@ -397,7 +377,7 @@ private:
                 for (std::uint32_t a = le32(pointers, 4 * s);; a += 2) {
                     const auto item = le16(overlay_bytes(o, a, 2), 0);
                     if (item == 0xFFFF) break;
-                    if (item == 0 || item >= kItemCount) throw std::runtime_error("a shop list does not look as expected");
+                    if (item == 0 || item >= f_.items) throw std::runtime_error("a shop list does not look as expected");
                     j.value({}, item);
                 }
                 j.end_array();
@@ -411,7 +391,8 @@ private:
     // The Pokke Farm: per spot, each stage's items (those with a chance in any column of the farm's levels).
     std::size_t farm(Json &j) {
         const auto &o = *layout_.farm_overlay;
-        const auto spot = [&](const char *key, const std::vector<std::uint32_t> &tables, std::uint32_t size) {
+        const auto spot = [&](const char *key, const std::vector<std::uint32_t> &tables, std::uint32_t size, std::uint32_t weight,
+                              std::uint32_t weights) {
             j.begin_array(key);
             for (const auto table : tables) {
                 std::vector<std::uint16_t> found;
@@ -419,8 +400,9 @@ private:
                     const auto r = overlay_bytes(o, a, size);
                     const auto item = le16(r, 0);
                     if (item == 0) break;
-                    if (item >= kItemCount || found.size() > 200) throw std::runtime_error("a farm table does not look as expected");
-                    if (std::any_of(r.begin() + 3, r.end(), [](std::uint8_t w) { return w != 0; }) &&
+                    if (item >= f_.items || found.size() > 200) throw std::runtime_error("a farm table does not look as expected");
+                    const auto chances = r.subspan(weight, weights);
+                    if (std::any_of(chances.begin(), chances.end(), [](std::uint8_t w) { return w != 0; }) &&
                         std::find(found.begin(), found.end(), item) == found.end())
                         found.push_back(item);
                 }
@@ -437,7 +419,7 @@ private:
                 const auto r = overlay_bytes(o, a, 4);
                 const auto item = le16(r, 0);
                 if (item == 0) break;
-                if (item >= kItemCount || a - table > 4 * 200) throw std::runtime_error("a farm table does not look as expected");
+                if (item >= f_.items || a - table > 4 * 200) throw std::runtime_error("a farm table does not look as expected");
                 if (r[weight] != 0 && std::find(found.begin(), found.end(), item) == found.end()) found.push_back(item);
             }
             return found;
@@ -449,15 +431,27 @@ private:
         };
         std::size_t n = layout_.farm_mining.size() + layout_.farm_bugs.size();
         j.begin_object("farm");
-        if (!layout_.farm_mining.empty()) spot("mining", layout_.farm_mining, 6);
-        if (!layout_.farm_bugs.empty()) spot("bugs", layout_.farm_bugs, 10);
+        if (!layout_.farm_mining_spots.empty()) {
+            j.begin_array("mining");
+            for (const auto &stage : layout_.farm_mining_spots) {
+                std::vector<std::uint16_t> found;
+                for (const auto table : stage)
+                    for (const auto item : list(table, 2))
+                        if (std::find(found.begin(), found.end(), item) == found.end()) found.push_back(item);
+                write({}, found);
+                n += stage.size();
+            }
+            j.end_array();
+        }
+        if (!layout_.farm_mining.empty()) spot("mining", layout_.farm_mining, 6, 3, 3);
+        if (!layout_.farm_bugs.empty()) spot("bugs", layout_.farm_bugs, f_.bug_record_size, f_.bug_weight, f_.bug_weights);
         if (layout_.farm_fishing) write("fishing", list(*layout_.farm_fishing, 2)), ++n;
         if (layout_.farm_field || !layout_.farm_seeds.empty()) {
             j.begin_object("fields");
             if (layout_.farm_field) write("any", list(*layout_.farm_field, 2)), ++n;
             j.begin_array("seeds");
             for (const auto &seed : layout_.farm_seeds) {
-                if (seed.item == 0 || seed.item >= kItemCount) throw std::runtime_error("a farm seed does not look as expected");
+                if (seed.item == 0 || seed.item >= f_.items) throw std::runtime_error("a farm seed does not look as expected");
                 j.begin_object().value("seed", seed.item);
                 write("items", list(seed.table, 2));
                 j.end_object();
@@ -467,21 +461,21 @@ private:
         }
         if (layout_.farm_trenya) {
             // Per destination, per kind of trip: the items of its four tiers.
-            const auto pointers = overlay_bytes(o, *layout_.farm_trenya, kTrenyaDestinations * kTrenyaTiers * 4);
+            const auto pointers = overlay_bytes(o, *layout_.farm_trenya, f_.trenya_destinations * f_.trenya_tiers * 4);
             j.begin_array("trenya");
-            for (std::uint32_t d = 0; d < kTrenyaDestinations; ++d) {
+            for (std::uint32_t d = 0; d < f_.trenya_destinations; ++d) {
                 j.begin_array();
-                for (std::uint32_t trip = 0; trip < kTrenyaTrips; ++trip) {
+                for (const auto first : f_.trenya_trips) {
                     std::vector<std::uint16_t> found;
-                    for (std::uint32_t tier = 4 * trip; tier < 4 * trip + 4; ++tier)
-                        for (const auto item : list(le32(pointers, 4 * (d * kTrenyaTiers + tier)), 3))
+                    for (std::uint32_t tier = first; tier < first + 4 && tier < f_.trenya_tiers; ++tier)
+                        for (const auto item : list(le32(pointers, 4 * (d * f_.trenya_tiers + tier)), 3))
                             if (std::find(found.begin(), found.end(), item) == found.end()) found.push_back(item);
                     write({}, found);
                 }
                 j.end_array();
             }
             j.end_array();
-            n += kTrenyaDestinations * kTrenyaTiers;
+            n += f_.trenya_destinations * f_.trenya_tiers;
         }
         j.end_object();
         return n;
@@ -492,14 +486,21 @@ private:
     // 0x24, a table of offsets to lists of u16 weight, u16 item up to a weight 0xFFFF.
     std::size_t gathering(Json &j) {
         std::array<std::uint8_t, kQuestKeySize> key{};
-        if (!in_.read(*layout_.quest_key, key)) throw std::runtime_error("the quest key is outside the executable");
+        const bool encrypted = layout_.quest_key.has_value();
+        if (encrypted && !in_.read(*layout_.quest_key, key)) throw std::runtime_error("the quest key is outside the executable");
         std::map<std::pair<std::uint8_t, int>, std::vector<std::uint16_t>> found;
         for (auto file = *layout_.quest_data_first; file <= *layout_.quest_data_last; ++file) {
-            const auto q = decrypt_quest(in_.file(file), key);
-            if (!q) throw std::runtime_error("quest data file " + std::to_string(file) + " does not decrypt");
-            const std::span<const std::uint8_t> d(*q);
+            auto q = in_.file(file);
+            if (encrypted) {
+                auto plain = decrypt_quest(q, key);
+                if (!plain) throw std::runtime_error("quest data file " + std::to_string(file) + " does not decrypt");
+                q = std::move(*plain);
+            } else if (q.size() < f_.quest_magic.size() || !std::equal(f_.quest_magic.begin(), f_.quest_magic.end(), q.begin())) {
+                throw std::runtime_error("quest data file " + std::to_string(file) + " is not the expected one");
+            }
+            const std::span<const std::uint8_t> d(q);
             if (d.size() < 0x28) throw std::runtime_error("quest data file " + std::to_string(file) + " is too short");
-            const auto h = le32(d, 0);
+            const auto h = le32(d, f_.quest_header);
             if (h > d.size() || d.size() - h < 0x30) throw std::runtime_error("a quest header is outside its file");
             const auto id = le16(d, h + 0x18);
             read_rewards(d, id);
@@ -515,7 +516,7 @@ private:
                     if (a + 4 > d.size() || a - list > 4 * 64) throw std::runtime_error("a gathering list does not look as expected");
                     const auto weight = le16(d, a), item = le16(d, a + 2);
                     if (weight == 0xFFFF) break;
-                    if (item >= kItemCount) throw std::runtime_error("a gathering list does not look as expected");
+                    if (item >= f_.items) throw std::runtime_error("a gathering list does not look as expected");
                     if (weight != 0 && item != 0 && std::find(items.begin(), items.end(), item) == items.end())
                         items.push_back(item);
                 }
@@ -549,8 +550,8 @@ private:
     };
     std::vector<QuestRewards> quest_rewards_;
     void read_rewards(std::span<const std::uint8_t> d, std::uint16_t id) {
-        if (d.size() < 0x45) throw std::runtime_error("a quest block is too short");
-        QuestRewards q{id, d[0x44], {}};
+        if (d.size() <= f_.quest_column) throw std::runtime_error("a quest block is too short");
+        QuestRewards q{id, d[f_.quest_column], {}};
         const auto table = le32(d, 0xC);
         for (std::uint32_t a = table;; a += 8) {
             if (a > d.size() || d.size() - a < 8 || a - table > 8 * 32) throw std::runtime_error("a quest's rewards do not look as expected");
@@ -564,19 +565,19 @@ private:
                 if (le16(d, r) == 0xFFFF) break;
                 if (d.size() - r < 6) throw std::runtime_error("a quest's rewards do not look as expected");
                 const auto percent = le16(d, r), item = le16(d, r + 2), quantity = le16(d, r + 4);
-                if (percent > 100 || item >= kItemCount) throw std::runtime_error("a quest's rewards do not look as expected");
+                if (percent > 100 || item >= f_.items) throw std::runtime_error("a quest's rewards do not look as expected");
                 if (percent != 0 && item != 0) records.push_back({item, percent, quantity});
             }
             if (!records.empty()) q.lists.emplace_back(kind == 1, std::move(records));
         }
         if (!q.lists.empty()) quest_rewards_.push_back(std::move(q));
     }
-    // A quest's large monsters: at the block's offset 0x14, 16-byte waves (u32 flag, 0 when the list ends, u32, u32,
+    // A quest's large monsters: at the block's offset Format::quest_monsters, 16-byte waves (u32 flag, 0 when the list ends, u32, u32,
     // u32 offset) each to 0x3C-byte records up to a u16 0xFFFF, a monster id in the low half of the first u32.
     std::vector<std::pair<std::uint16_t, std::vector<std::uint16_t>>> quest_monsters_;
     void read_monsters(std::span<const std::uint8_t> d, std::uint16_t id) {
         std::vector<std::uint16_t> found;
-        const auto waves = le32(d, 0x14);
+        const auto waves = le32(d, f_.quest_monsters);
         for (std::uint32_t w = waves;; w += 16) {
             if (w > d.size() || d.size() - w < 16 || w - waves > 16 * 16) throw std::runtime_error("a quest's monsters do not look as expected");
             if (le32(d, w) == 0) break;
@@ -585,7 +586,7 @@ private:
                 if (r > d.size() || d.size() - r < 2 || r - list > 0x3C * 32) throw std::runtime_error("a quest's monsters do not look as expected");
                 const auto monster = le16(d, r);
                 if (monster == 0xFFFF) break;
-                if (monster >= kMonsterCount) throw std::runtime_error("a quest's monsters do not look as expected");
+                if (monster >= f_.monsters) throw std::runtime_error("a quest's monsters do not look as expected");
                 if (std::find(found.begin(), found.end(), monster) == found.end()) found.push_back(monster);
             }
         }
@@ -631,7 +632,7 @@ private:
                 if (le16(overlay_bytes(o, a, 2), 0) == 0xFFFF) break;
                 const auto r = overlay_bytes(o, a, size);
                 const auto percent = le16(r, 0), item = le16(r, 2);
-                if (percent > 100 || item >= kItemCount) throw std::runtime_error("a drop list does not look as expected");
+                if (percent > 100 || item >= f_.items) throw std::runtime_error("a drop list does not look as expected");
                 if (percent != 0 && item != 0)
                     out.push_back({item, percent, static_cast<std::uint16_t>(size == 6 ? le16(r, 4) : 0)});
             }
@@ -651,14 +652,15 @@ private:
             j.end_array();
         };
         // The capture and break rewards, by monster.
-        std::map<std::uint32_t, std::vector<std::pair<std::uint8_t, std::array<std::uint16_t, kRewardColumns>>>> rewards;
+        std::map<std::uint32_t, std::vector<std::pair<std::uint8_t, std::vector<std::uint16_t>>>> rewards;
         if (layout_.reward_descriptors && layout_.reward_lists) {
-            for (std::uint32_t a = *layout_.reward_descriptors;; a += kRewardDescriptorSize) {
-                if (a - *layout_.reward_descriptors > kRewardDescriptorSize * 1024) throw std::runtime_error("the drop rewards do not end");
+            const std::uint32_t descriptor_size = 2 + 2 * f_.reward_columns;
+            for (std::uint32_t a = *layout_.reward_descriptors;; a += descriptor_size) {
+                if (a - *layout_.reward_descriptors > descriptor_size * 1024) throw std::runtime_error("the drop rewards do not end");
                 if (overlay_bytes(o, a, 1)[0] == 0xFF) break;
-                const auto r = overlay_bytes(o, a, kRewardDescriptorSize);
-                std::array<std::uint16_t, kRewardColumns> lists{};
-                for (std::uint32_t c = 0; c < kRewardColumns; ++c) lists[c] = le16(r, 2 + 2 * c);
+                const auto r = overlay_bytes(o, a, descriptor_size);
+                std::vector<std::uint16_t> lists(f_.reward_columns);
+                for (std::uint32_t c = 0; c < f_.reward_columns; ++c) lists[c] = le16(r, 2 + 2 * c);
                 rewards[r[0]].emplace_back(r[1], lists);
             }
         }
@@ -674,13 +676,13 @@ private:
         }
         std::size_t n = 0;
         j.begin_array("monsterDrops");
-        for (std::uint32_t m = 1; m <= kDropMonsters; ++m) {
-            const auto row = overlay_bytes(o, *layout_.drop_rows + (m - 1) * kDropRowSize, kDropRowSize);
+        for (std::uint32_t m = 1; m <= f_.drop_monsters; ++m) {
+            const auto row = overlay_bytes(o, *layout_.drop_rows + (m - 1) * f_.drop_row_size, f_.drop_row_size);
             std::array<std::vector<std::vector<std::array<std::uint16_t, 3>>>, 3> carves;
             bool any = false;
             for (std::uint32_t g = 0; g < 3; ++g)
-                for (std::uint32_t c = 0; c < kCarveColumns; ++c) {
-                    carves[g].push_back(list(*layout_.carve_lists, layout_.carve_list_count, le16(row, 2 * (g * kCarveColumns + c)), 4));
+                for (std::uint32_t c = 0; c < f_.carve_columns; ++c) {
+                    carves[g].push_back(list(*layout_.carve_lists, layout_.carve_list_count, le16(row, 2 * (g * f_.carve_columns + c)), 4));
                     any = any || !carves[g].back().empty();
                 }
             const auto found = rewards.find(m);
@@ -714,11 +716,11 @@ private:
 
     std::size_t items(Json &j) {
         std::size_t n = 0;
-        const auto table = bytes(*layout_.items, kItemCount * kItemSize);
+        const auto table = bytes(*layout_.items, f_.items * kItemSize);
         std::string sheet;
         const auto icons = item_icons(table, sheet);
         j.begin_array("items");
-        for (std::uint32_t i = 1; i < kItemCount; ++i) {
+        for (std::uint32_t i = 1; i < f_.items; ++i) {
             const std::span r(table.data() + i * kItemSize, kItemSize);
             if (r[5] == 0x2B) { // a decoration: its index in the decoration table
                 const auto deco = le16(r, 0x16);
@@ -744,19 +746,19 @@ private:
     }
 
     void load_recipes() {
-        const auto up = bytes(*layout_.weapon_upgrades, (kBladeCount + kGunCount) * kUpgradeSize);
-        for (std::uint32_t i = 0; i < kBladeCount + kGunCount; ++i) {
-            const std::span r(up.data() + i * kUpgradeSize, kUpgradeSize);
-            Upgrade u{read_materials(r, 0), {}};
-            for (std::size_t k = 8; k < 14; ++k)
-                if (const auto next = le16(r, 2 * k)) u.next.push_back(next);
+        const auto up = bytes(*layout_.weapon_upgrades, (f_.blades + f_.guns) * f_.upgrade_size);
+        for (std::uint32_t i = 0; i < f_.blades + f_.guns; ++i) {
+            const std::span r(up.data() + i * f_.upgrade_size, f_.upgrade_size);
+            Upgrade u{read_materials(r, 0, f_.upgrade_materials), {}};
+            for (std::size_t k = 0; k < 6; ++k)
+                if (const auto next = le16(r, 4 * f_.upgrade_materials + 2 * k)) u.next.push_back(next);
             upgrades_.push_back(std::move(u));
         }
         for (std::size_t n = 0; n < kRecipeTables.size(); ++n) {
             const auto &t = kRecipeTables[n];
-            const auto table = bytes(*layout_.create_recipes[n], t.count * kRecipeSize);
-            for (std::uint32_t k = 0; k < t.count; ++k) {
-                const std::span r(table.data() + k * kRecipeSize, kRecipeSize);
+            const auto table = bytes(*layout_.create_recipes[n], f_.recipes[n] * f_.recipe_size);
+            for (std::uint32_t k = 0; k < f_.recipes[n]; ++k) {
+                const std::span r(table.data() + k * f_.recipe_size, f_.recipe_size);
                 if (r[2] != t.type) throw std::runtime_error("the smithy recipes are not laid out as expected");
                 create_[{t.kind, le16(r, 4)}].push_back(read_materials(r, 6));
             }
@@ -769,17 +771,25 @@ private:
         j.end_array();
     }
 
+    // The index of the description of each piece of a table of `count`: its own without an index table.
+    std::vector<std::uint16_t> description_ids(std::optional<std::uint32_t> table, std::uint32_t count) const {
+        std::vector<std::uint16_t> out(count);
+        const auto ids = table ? bytes(*table, count * 2) : std::vector<std::uint8_t>{};
+        for (std::uint32_t i = 0; i < count; ++i) out[i] = table ? le16(ids, 2 * i) : static_cast<std::uint16_t>(i);
+        return out;
+    }
+
     std::size_t weapons(Json &j) {
         std::size_t n = 0;
         const auto mult = bytes(*layout_.attack_multipliers, 44);
-        const auto blade = bytes(*layout_.blade_weapons, kBladeCount * kBladeSize);
-        const auto gun = bytes(*layout_.gun_weapons, kGunCount * kGunSize);
-        const auto blade_desc = bytes(*layout_.blade_descriptions, kBladeCount * 2);
-        const auto gun_desc = bytes(*layout_.gun_descriptions, kGunCount * 2);
+        const auto blade = bytes(*layout_.blade_weapons, f_.blades * kBladeSize);
+        const auto gun = bytes(*layout_.gun_weapons, f_.guns * f_.gun_size);
+        const auto blade_desc = description_ids(layout_.blade_descriptions, f_.blades);
+        const auto gun_desc = description_ids(layout_.gun_descriptions, f_.guns);
         // Upgrade parents: the weapons whose list of next weapons holds this one.
-        std::vector<std::vector<std::uint16_t>> parents(kBladeCount + kGunCount);
+        std::vector<std::vector<std::uint16_t>> parents(f_.blades + f_.guns);
         for (std::uint32_t i = 0; i < upgrades_.size(); ++i) {
-            const std::uint32_t base = i < kBladeCount ? 0 : kBladeCount;
+            const std::uint32_t base = i < f_.blades ? 0 : f_.blades;
             for (const auto next : upgrades_[i].next)
                 if (base + next < parents.size()) parents[base + next].push_back(static_cast<std::uint16_t>(i - base));
         }
@@ -787,8 +797,8 @@ private:
         j.begin_array("weapons");
         for (int kind = 0; kind < 2; ++kind) {
             const bool is_blade = kind == 0;
-            const auto count = is_blade ? kBladeCount : kGunCount;
-            const auto size = is_blade ? kBladeSize : kGunSize;
+            const auto count = is_blade ? f_.blades : f_.guns;
+            const auto size = is_blade ? kBladeSize : f_.gun_size;
             for (std::uint32_t i = 1; i < count; ++i) {
                 const std::span r((is_blade ? blade : gun).data() + i * size, size);
                 const auto raw = le16(r, is_blade ? 0x0A : 0x08);
@@ -798,26 +808,26 @@ private:
                 if (cls >= 11) throw std::runtime_error("a weapon class is out of range");
                 j.begin_object().value("uid", std::string(1, is_blade ? 'b' : 'g') + std::to_string(i)).value("id", i);
                 j.value("kind", is_blade ? "blade" : "gun").value("class", cls);
-                names(j, "className", kTextMisc, kMiscWeaponClasses + cls);
+                names(j, "className", kTextMisc, f_.text_weapon_classes + cls);
                 names(j, "name", is_blade ? kTextBlades : kTextGuns, i);
                 names(j, "description", is_blade ? kTextBladeDescriptions : kTextGunDescriptions,
-                      le16(is_blade ? blade_desc : gun_desc, 2 * i));
+                      (is_blade ? blade_desc : gun_desc)[i]);
                 j.value("rarity", r[2] + 1).value("price", le32(r, 4)).value("rawAttack", raw);
                 if (!sheet.empty() && r[2] < kRarities) j.value("iconSprite", cls * kRarities + r[2]);
                 j.value("attack", static_cast<long long>(raw) * le32(mult, 4 * cls) / 100);
                 if (is_blade) {
                     j.value("defense", r[0x0C]).value("affinity", signed8(r[0x0D])).value("slots", r[0x12]);
-                    element(j, "element", r[0x0E], r[0x0F], kElements.size(), kMiscElements);
-                    element(j, "status", r[0x10], r[0x11], kStatus.size(), kMiscStatus);
+                    element(j, "element", r[0x0E], r[0x0F], kElements.size(), f_.text_elements);
+                    element(j, "status", r[0x10], r[0x11], kStatus.size(), f_.text_status);
                     if (cls == 8) j.value("hornNotes", r[0x13]);
                     sharpness(j, cls, r[8], r[9]);
                 } else {
                     j.value("defense", r[0x0A]).value("affinity", signed8(r[0x0D])).value("slots", r[0x0C]);
-                    if (cls == 10) element(j, "element", r[0x11], r[0x12], kElements.size(), kMiscElements);
+                    if (cls == 10) element(j, "element", r[f_.gun_element], r[f_.gun_element + 1], kElements.size(), f_.text_elements);
                     else j.null("element");
                     j.null("status");
                 }
-                const auto u = (is_blade ? 0 : kBladeCount) + i;
+                const auto u = (is_blade ? 0 : f_.blades) + i;
                 if (u < upgrades_.size()) {
                     j.begin_array("upgradeFrom");
                     for (const auto p : parents[u]) j.value({}, p);
@@ -862,9 +872,9 @@ private:
     // Sharpness +1 (50 more, at most 450).
     void sharpness(Json &j, std::uint8_t cls, std::uint8_t bar, std::uint8_t level) const {
         const auto pointer = le32(bytes(*layout_.sharpness_bars + 4u * cls, 4), 0);
-        const auto raw = bytes(pointer + 14u * bar, 14);
-        std::array<int, 7> ends{};
-        for (std::size_t k = 0; k < 7; ++k) ends[k] = static_cast<std::int16_t>(le16(raw, 2 * k));
+        const auto raw = bytes(pointer + 2u * f_.sharpness_colours * bar, 2 * f_.sharpness_colours);
+        std::vector<int> ends(f_.sharpness_colours);
+        for (std::size_t k = 0; k < ends.size(); ++k) ends[k] = static_cast<std::int16_t>(le16(raw, 2 * k));
         const int most = 150 + 50 * level;
         const auto cut = [&](std::string_view key, int limit) {
             j.begin_array(key);
@@ -884,31 +894,33 @@ private:
 
     std::size_t armor(Json &j) {
         std::size_t n = 0;
-        std::uint32_t address = *layout_.armor, descriptions = *layout_.armor_descriptions;
+        std::uint32_t address = *layout_.armor;
+        auto descriptions = layout_.armor_descriptions;
         j.begin_array("armor");
-        for (std::size_t s = 0; s < kArmorCounts.size(); ++s) {
-            const auto count = kArmorCounts[s];
-            const auto table = bytes(address, count * kArmorSize);
-            const auto desc = bytes(descriptions, count * 2);
-            address += count * kArmorSize;
-            descriptions += (count * 2 + 3) & ~3u;
+        for (std::size_t s = 0; s < f_.armor.size(); ++s) {
+            const auto count = f_.armor[s];
+            const auto table = bytes(address, count * f_.armor_size);
+            const auto desc = description_ids(descriptions, count);
+            address += count * f_.armor_size;
+            if (descriptions) *descriptions += (count * 2 + 3) & ~3u;
             for (std::uint32_t i = 1; i < count; ++i) {
                 if (dummy(kTextArmor[s], i)) continue;
-                const std::span r(table.data() + i * kArmorSize, kArmorSize);
-                const auto f = r[4];
+                const std::span r(table.data() + i * f_.armor_size, f_.armor_size);
+                const auto f = r[f_.armor_flags];
+                const auto stats = r.subspan(f_.armor_price); // price, defense, resistances, slots
                 j.begin_object().value("uid", std::string(1, kArmorPrefix[s]) + std::to_string(i)).value("id", i);
                 j.value("slot", kArmorSlots[s]);
                 names(j, "name", kTextArmor[s], i);
-                names(j, "description", kTextArmorDescriptions[s], le16(desc, 2 * i));
+                names(j, "description", kTextArmorDescriptions[s], desc[i]);
                 j.value("male", (f & 1) != 0).value("female", (f & 2) != 0);
                 j.value("blademaster", (f & 4) != 0).value("gunner", (f & 8) != 0);
-                j.value("rarity", r[5] + 1).value("price", le32(r, 8)).value("defense", r[12]).value("slots", r[18]);
+                j.value("rarity", r[f_.armor_flags + 1] + 1).value("price", le32(stats, 0)).value("defense", stats[4]).value("slots", stats[10]);
                 j.begin_object("resistances");
-                for (std::size_t k = 0; k < kResistances.size(); ++k) j.value(kResistances[k], signed8(r[13 + k]));
+                for (std::size_t k = 0; k < kResistances.size(); ++k) j.value(kResistances[k], signed8(stats[5 + k]));
                 j.end_object().begin_array("skills");
                 for (std::size_t k = 0; k < 5; ++k)
-                    if (r[30 + 2 * k])
-                        j.begin_object().value("tree", r[30 + 2 * k]).value("points", signed8(r[31 + 2 * k])).end_object();
+                    if (const auto at = f_.armor_skills + 2 * k; r[at])
+                        j.begin_object().value("tree", r[at]).value("points", signed8(r[at + 1])).end_object();
                 j.end_array();
                 recipes(j, kArmorSlots[s], static_cast<std::uint16_t>(i));
                 j.end_object();
@@ -920,62 +932,73 @@ private:
     }
 
     // The skills a tree's total activates: a 7-byte record per tree (the tree, then the skill at -20, -15, -10, +10,
-    // +15 and +20 points or more; 0 none), up to a tree 0xFF (read by 0x088D8984 when the equipment changes).
-    static constexpr std::array<int, 6> kActivationPoints{-20, -15, -10, 10, 15, 20};
-    std::map<std::uint8_t, std::array<std::uint8_t, 6>> activations() const {
-        std::map<std::uint8_t, std::array<std::uint8_t, 6>> out;
+    // +15 and +20 points or more; 0 none), up to a tree 0xFF (read by 0x088D8984 when the equipment changes). Freedom 2's
+    // 16-byte records have their own points, which are not the same for every tree.
+    struct Activation {
+        int points = 0;
+        std::uint8_t skill = 0;
+    };
+    std::map<std::uint8_t, std::array<Activation, 6>> activations() const {
+        static constexpr std::array<int, 6> kPoints{-20, -15, -10, 10, 15, 20};
+        std::map<std::uint8_t, std::array<Activation, 6>> out;
         if (!layout_.skill_activations) return out;
         constexpr std::uint32_t kMax = 128;
-        const auto table = bytes(*layout_.skill_activations, kMax * 7);
-        for (std::uint32_t k = 0; k < kMax && table[k * 7] != 0xFF; ++k)
-            std::copy_n(table.begin() + k * 7 + 1, 6, out[table[k * 7]].begin());
+        for (std::uint32_t k = 0; k < kMax; ++k) {
+            const auto at = *layout_.skill_activations + k * f_.activation_size;
+            const auto tree = bytes(at, 1)[0];
+            if (tree == 0xFF) break;
+            const auto r = bytes(at, f_.activation_size);
+            auto &skills = out[tree];
+            for (std::size_t s = 0; s < skills.size(); ++s)
+                skills[s] = f_.activation_size == 7 ? Activation{kPoints[s], r[1 + s]} : Activation{signed8(r[2 + 2 * s]), r[3 + 2 * s]};
+        }
         return out;
     }
 
     std::size_t skills(Json &j) const {
         const auto active = activations();
         j.begin_array("skillTrees");
-        for (std::size_t i = 0; i < kSkillTreeCount; ++i) {
+        for (std::size_t i = 0; i < f_.skill_trees; ++i) {
             j.begin_object().value("id", static_cast<unsigned>(i));
-            names(j, "name", kTextMisc, kMiscSkillTrees + i);
+            names(j, "name", kTextMisc, f_.text_skill_trees + i);
             // From the most points to the fewest, each skill once, at the threshold it starts at.
             if (const auto it = active.find(static_cast<std::uint8_t>(i)); it != active.end()) {
                 const auto &s = it->second;
                 j.begin_array("skills");
                 for (std::size_t k = 5; k >= 3; --k) // +20, +15, +10
-                    if (s[k] && (k == 3 || s[k] != s[k - 1]))
-                        j.begin_object().value("points", kActivationPoints[k]).value("skill", s[k]).end_object();
+                    if (s[k].skill && (k == 3 || s[k].skill != s[k - 1].skill))
+                        j.begin_object().value("points", s[k].points).value("skill", s[k].skill).end_object();
                 for (std::size_t k = 2; k <= 2; --k) // -10, -15, -20 (k wraps around after 0)
-                    if (s[k] && (k == 2 || s[k] != s[k + 1]))
-                        j.begin_object().value("points", kActivationPoints[k]).value("skill", s[k]).end_object();
+                    if (s[k].skill && (k == 2 || s[k].skill != s[k + 1].skill))
+                        j.begin_object().value("points", s[k].points).value("skill", s[k].skill).end_object();
                 j.end_array();
             }
             j.end_object();
         }
         j.end_array().begin_array("skills");
-        for (std::size_t i = 0; i < kSkillCount; ++i) {
+        for (std::size_t i = 0; i < f_.skills; ++i) {
             j.begin_object().value("id", static_cast<unsigned>(i));
-            names(j, "name", kTextMisc, kMiscSkills + i);
+            names(j, "name", kTextMisc, f_.text_skills + i);
             j.end_object();
         }
         j.end_array();
-        return kSkillTreeCount;
+        return f_.skill_trees;
     }
 
     std::size_t decorations(Json &j) const {
         std::size_t n = 0;
-        const auto table = bytes(*layout_.decorations, kDecorationCount * kDecorationSize);
+        const auto table = bytes(*layout_.decorations, f_.decorations * kDecorationSize);
         std::map<std::uint16_t, std::vector<Material>> made; // item -> materials
         if (layout_.decoration_recipes) {
-            const auto recipes = bytes(*layout_.decoration_recipes, kDecorationRecipeCount * kRecipeSize);
-            for (std::uint32_t k = 0; k < kDecorationRecipeCount; ++k) {
-                const std::span r(recipes.data() + k * kRecipeSize, kRecipeSize);
+            const auto recipes = bytes(*layout_.decoration_recipes, f_.decoration_recipes * f_.recipe_size);
+            for (std::uint32_t k = 0; k < f_.decoration_recipes; ++k) {
+                const std::span r(recipes.data() + k * f_.recipe_size, f_.recipe_size);
                 const auto item = le16(r, 6);
-                if (item && item < kItemCount) made[item] = read_materials(r, 8);
+                if (item && item < f_.items) made[item] = read_materials(r, 8);
             }
         }
         j.begin_array("decorations");
-        for (std::uint32_t k = 1; k < kDecorationCount && k < deco_items_.size(); ++k) {
+        for (std::uint32_t k = 1; k < f_.decorations && k < deco_items_.size(); ++k) {
             if (!deco_items_[k]) continue;
             const std::span r(table.data() + k * kDecorationSize, kDecorationSize);
             j.begin_object().value("item", deco_items_[k]).value("slots", r[0]).begin_array("skills");
@@ -992,19 +1015,19 @@ private:
     }
 
     std::size_t combos(Json &j) const {
-        const auto list = bytes(*layout_.combo_list, kComboCount * 4);
-        const auto index = bytes(*layout_.combo_index, kItemCount * 2);
+        const auto list = bytes(*layout_.combo_list, f_.combos * 4);
+        const auto index = bytes(*layout_.combo_index, f_.items * 2);
         const auto rates = bytes(*layout_.combo_rates, 7);
         j.begin_array("combinations");
-        for (std::uint32_t k = 0; k < kComboCount; ++k) {
+        for (std::uint32_t k = 0; k < f_.combos; ++k) {
             const auto a = le16(list, 4 * k), b = le16(list, 4 * k + 2);
             const auto low = std::min(a, b), high = std::max(a, b);
             j.begin_object().value("number", k + 1).value("a", a).value("b", b);
-            if (low < kItemCount) {
+            if (low < f_.items) {
                 const std::uint32_t found = index[2u * low], first = index[2u * low + 1];
-                const auto records = bytes(*layout_.combo_records + first * kComboRecordSize, found * kComboRecordSize);
+                const auto records = bytes(*layout_.combo_records + first * f_.combo_record_size, found * f_.combo_record_size);
                 for (std::uint32_t r = 0; r < found; ++r) {
-                    const std::span rec(records.data() + r * kComboRecordSize, kComboRecordSize);
+                    const std::span rec(records.data() + r * f_.combo_record_size, f_.combo_record_size);
                     if (le16(rec, 0) != high) continue;
                     j.value("result", le16(rec, 2));
                     if (rec[4] < rates.size()) j.value("rate", rates[rec[4]]);
@@ -1015,7 +1038,7 @@ private:
             j.end_object();
         }
         j.end_array();
-        return kComboCount;
+        return f_.combos;
     }
 
     // The menu text lists the monsters twice. The first list (by id) gives a subspecies its species' name; the second
@@ -1028,17 +1051,17 @@ private:
             const auto at = name.find_last_of(" .");
             return at == std::string_view::npos ? name : name.substr(at + 1);
         };
-        std::vector<std::optional<std::size_t>> out(kMonsterCount);
+        std::vector<std::optional<std::size_t>> out(f_.monsters);
         std::size_t k = 1;
-        for (std::size_t i = 1; i < kMonsterCount; ++i) {
-            if (dummy(kTextMisc, kMiscMonsterNames + i)) continue;
-            while (k < kMonsterFullNameCount && dummy(kTextMisc, kMiscMonsterFullNames + k)) ++k;
-            if (k == kMonsterFullNameCount) break;
-            const std::string_view full = text(0, kTextMisc, kMiscMonsterFullNames + k);
-            const std::string_view base = text(0, kTextMisc, kMiscMonsterNames + i);
+        for (std::size_t i = 1; i < f_.monsters; ++i) {
+            if (dummy(kTextMisc, f_.text_monsters + i)) continue;
+            while (k < f_.monsters_full && dummy(kTextMisc, f_.text_monsters_full + k)) ++k;
+            if (k == f_.monsters_full) break;
+            const std::string_view full = text(0, kTextMisc, f_.text_monsters_full + k);
+            const std::string_view base = text(0, kTextMisc, f_.text_monsters + i);
             if (last_word(full) == last_word(base) || full.starts_with(base)) out[i] = k++;
         }
-        if (k != kMonsterFullNameCount) return std::vector<std::optional<std::size_t>>(kMonsterCount);
+        if (k != f_.monsters_full) return std::vector<std::optional<std::size_t>>(f_.monsters);
         return out;
     }
 
@@ -1077,39 +1100,41 @@ private:
     std::size_t monsters(Json &j) const {
         std::size_t n = 0;
         const auto full = monster_full_names();
-        const auto name_index = [&](std::size_t i) { return full[i] ? kMiscMonsterFullNames + *full[i] : kMiscMonsterNames + i; };
+        const auto name_index = [&](std::size_t i) { return full[i] ? f_.text_monsters_full + *full[i] : f_.text_monsters + i; };
         // The icon atlas as a PNG (the wiki goes on without it when it cannot be read).
-        bool icons = false;
+        std::uint32_t icons = 0; // cells
         if (layout_.item_icon_file && in_.encode_png) {
             const auto atlas = decode_icon_atlas(in_.file(*layout_.item_icon_file), kMonsterIconImage);
-            constexpr std::uint32_t width = kMonsterIconColumns * kMonsterIconSize, height = kMonsterIconRows * kMonsterIconSize;
-            if (atlas && atlas->width >= width && atlas->height >= height) {
+            constexpr std::uint32_t width = kMonsterIconColumns * kMonsterIconSize;
+            const std::uint32_t rows = atlas ? std::min(kMonsterIconRows, atlas->height / kMonsterIconSize) : 0, height = rows * kMonsterIconSize;
+            if (atlas && atlas->width >= width && rows > kUnknownMonsterIcon / kMonsterIconColumns) {
                 std::vector<std::uint32_t> rgba(std::size_t{width} * height);
                 for (std::uint32_t y = 0; y < height; ++y)
                     std::copy_n(atlas->rgba.begin() + std::size_t{y} * atlas->width, width, rgba.begin() + std::size_t{y} * width);
                 const auto png = in_.encode_png(width, height, rgba);
                 if (!png.empty()) {
                     j.begin_object("monsterIcons").value("size", kMonsterIconSize).value("columns", kMonsterIconColumns);
+                    if (rows != kMonsterIconRows) j.value("count", rows * kMonsterIconColumns); // the page takes 8 rows without it
                     j.value("unknown", kUnknownMonsterIcon).value("sheet", "data:image/png;base64," + base64(png)).end_object();
-                    icons = true;
+                    icons = rows * kMonsterIconColumns;
                 }
             }
         }
         j.begin_array("monsters");
-        for (std::size_t i = 0; i < kMonsterCount; ++i) {
-            if (dummy(kTextMisc, kMiscMonsterNames + i)) continue;
+        for (std::size_t i = 0; i < f_.monsters; ++i) {
+            if (dummy(kTextMisc, f_.text_monsters + i)) continue;
             if (std::find(kNotMonsters.begin(), kNotMonsters.end(), i) != kNotMonsters.end()) continue;
             j.begin_object().value("id", static_cast<unsigned>(i));
             names(j, "name", kTextMisc, name_index(i));
             for (const auto &[monster, cell] : kMonsterIcons)
-                if (icons && monster == i) j.value("icon", cell);
+                if (cell < icons && monster == i) j.value("icon", cell);
             // The notes whose header names this monster (with a class: the others are movies and maps), on the
             // reference language; each language's note at the same place.
             const auto name = clean_text(text(0, kTextMisc, name_index(i)));
             std::vector<std::size_t> notes;
-            for (std::size_t k = 0; k < kGalleryNoteCount; ++k) {
-                const auto note = gallery_note(clean_text(text(0, kTextMisc, kMiscGalleryNotes + k)));
-                if (note && !note->kind.empty() && note->name == name) notes.push_back(kMiscGalleryNotes + k);
+            for (std::size_t k = 0; k < f_.notes; ++k) {
+                const auto note = gallery_note(clean_text(text(0, kTextMisc, f_.text_notes + k)));
+                if (note && !note->kind.empty() && note->name == name) notes.push_back(f_.text_notes + k);
             }
             if (!notes.empty()) {
                 j.begin_object("kind");
@@ -1135,8 +1160,8 @@ private:
 
     // A map's name in the menu text.
     std::optional<std::size_t> map_text(std::uint8_t map) const {
-        if (map >= 1 && map <= 23) return 754u + map;
-        if (map >= 26 && map <= 31) return 752u + map;
+        for (const auto &m : f_.maps)
+            if (map >= m.first && map <= m.last) return m.text + (map - m.first);
         return std::nullopt;
     }
     static std::string c_string(std::span<const std::uint8_t> d, std::uint32_t o) {
@@ -1227,7 +1252,7 @@ Result extract(const Input &input, const Layout &layout) {
 
 std::optional<IconAtlas> decode_icon_atlas(std::span<const std::uint8_t> b, std::uint32_t index) {
     // ".TMH0.14", the image count, then each image: its size (header included), 32 bytes of header with the format at
-    // +24 (5: 8-bit indexed) and the size at +28 (width | height << 16), the pixels (swizzled), then the palette: 16
+    // +24 (5: 8-bit indexed, 4: 4-bit) and the size at +28 (width | height << 16), the pixels (swizzled), then the palette: 16
     // bytes of header (its size, ?, its format 3: RGBA8888, its count) and the colours.
     static constexpr std::string_view kMagic = ".TMH0.14";
     if (b.size() < 48 || !std::equal(kMagic.begin(), kMagic.end(), b.begin()) || le32(b, 8) <= index) return std::nullopt;
@@ -1239,18 +1264,22 @@ std::optional<IconAtlas> decode_icon_atlas(std::span<const std::uint8_t> b, std:
     }
     const std::uint32_t size = le32(b, image), dimensions = le32(b, image + 28);
     const std::uint32_t width = dimensions & 0xFFFF, height = dimensions >> 16;
-    if (le32(b, image + 24) != 5 || width == 0 || height == 0 || width % 16 != 0 || height % 8 != 0 || width > 1024 ||
-        height > 1024)
+    const std::uint32_t format = le32(b, image + 24), per_byte = format == 4 ? 2 : 1, colours = format == 4 ? 16 : 256;
+    if ((format != 4 && format != 5) || width == 0 || height == 0 || width % (16 * per_byte) != 0 || height % 8 != 0 ||
+        width > 1024 || height > 1024)
         return std::nullopt;
-    const std::size_t pixels = image + 32, palette = pixels + std::size_t{width} * height;
-    if (size > b.size() - image || palette + 16 + 1024 > image + size) return std::nullopt;
-    if (le32(b, palette + 8) != 3 || le32(b, palette + 12) != 256) return std::nullopt;
+    const std::size_t pixels = image + 32, palette = pixels + std::size_t{width} * height / per_byte;
+    if (size > b.size() - image || palette + 16 + 4 * colours > image + size) return std::nullopt;
+    if (le32(b, palette + 8) != 3 || le32(b, palette + 12) != colours) return std::nullopt;
     IconAtlas atlas{width, height, std::vector<std::uint32_t>(std::size_t{width} * height)};
     for (std::uint32_t v = 0; v < height; ++v) {
         for (std::uint32_t u = 0; u < width; ++u) {
-            // 8-bit swizzle: blocks of 16 bytes by 8 rows, row by row.
-            const std::size_t s = std::size_t{v / 8} * width * 8 + (u / 16) * 128 + (v % 8) * 16 + u % 16;
-            atlas.rgba[std::size_t{v} * width + u] = le32(b, palette + 16 + 4u * b[pixels + s]);
+            // Swizzled: blocks of 16 bytes by 8 rows, row by row; two 4-bit pixels a byte, the low one first.
+            const std::uint32_t x = u / per_byte;
+            const std::size_t s = std::size_t{v / 8} * (width / per_byte) * 8 + (x / 16) * 128 + (v % 8) * 16 + x % 16;
+            const std::uint32_t byte = b[pixels + s];
+            const std::uint32_t index = per_byte == 1 ? byte : u % 2 ? byte >> 4 : byte & 15;
+            atlas.rgba[std::size_t{v} * width + u] = le32(b, palette + 16 + 4u * index);
         }
     }
     return atlas;

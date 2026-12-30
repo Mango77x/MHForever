@@ -118,7 +118,7 @@ also offers 60 to 180 fps (any multiple of 30): the game still runs at 30 and th
 are drawn in between, and heavy scenes may not hold the highest rates.
 Game settings has many more options, most of them off until you turn them on: widescreen, projected shadows,
 another text font, the analog and mouse cameras and, in Freedom Unite, hold to gather, a sharpness gauge...
-Freedom Unite also has a wiki of its items, weapons, armor, monsters and quests, read from your own copy.
+Freedom Unite, Portable 3rd (HD Ver.), 3 Ultimate (Europe) and 4 Ultimate also have a wiki of their items, weapons, armor, monsters and quests, read from your own copy.
 Online play (every PSP game): in the launcher, Settings > Online, pick a server.
 They are the PSP ad hoc servers PPSSPP uses, so you meet other MHForever players and PPSSPP players in the game's own
 Gathering Hall and hunt together. Offline is the default: then nothing is contacted. The server

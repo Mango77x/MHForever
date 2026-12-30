@@ -148,6 +148,11 @@ public:
         bool opengl_only = false;         // only the OpenGL renderer draws it: shown as unavailable with Vulkan's
         std::string section{};            // the part of the menu's Enhancements it is in, as in the launcher: "Hunting"
         std::string unit = "%";           // after a slider's number
+        int decimals = 0;                 // how many of that number's digits go after its point
+        // An option of a mod (docs/23-mods.md): it has the Mods tab, and only what the player changes there is saved, as
+        // "mod-option.<name>=<value><tab><mod>".
+        std::string mod{}, mod_option{};
+        bool touched = false;
     };
     void add_game_option(GameOption option);
     void add_enhancement(std::string section, GameOption option);
@@ -156,7 +161,7 @@ public:
     void offer_hall_chat(bool on);
     // The hunting horn's songs (overlay/song_panel.hpp), from the `extra` poll: shown at their place while the game draws
     // its quest HUD and no menu, system dialog or notice is up; std::nullopt (no horn, not in a quest) hides them. Only
-    // the OpenGL renderer finds the quest HUD, so the software renderer never shows them.
+    // the GPU renderers find the quest HUD, so the software renderer never shows them.
     void set_song_panel(std::optional<overlay::SongPanel> panel);
     // A short game-provided action prompt; hidden with the quest HUD and while menus are open.
     void set_game_hint(std::string hint, std::vector<overlay::HintSprite> sprites = {});

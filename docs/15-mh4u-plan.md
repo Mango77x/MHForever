@@ -194,6 +194,8 @@ walking on the sandship's deck:
 - **Screens**: `mhf_3ds_play --layout` (`screen_layout.hpp`) shows them stacked, side by side, one filling the window
   with the other in a corner (F10 picks the corner), or the top screen alone; F9 changes layout while playing, and the
   mouse touches the bottom screen wherever it is. Every feature of the touch screen stays reachable in one window.
+  *Hidden* shows the top screen alone at all times, without a quest's panels or menus and with F9 and F10 off, for mods such as
+  Heavenfall that move everything to it.
   Integer scaling (`--integer-scale`, launcher and in-game menu) puts each screen at a whole multiple of its size on
   whole window pixels, and draws at the main screen's multiple on the display. At 1080p the top screen is then 1600 x 960 and
   shown pixel for pixel. Without it, the picture is drawn at 5 times and fitted at 4.5, which softens it.
@@ -278,11 +280,26 @@ read in its own executable ("How the game's objects are found", below). Two ways
   through their virtual `getProjMatrix` and stretches the top screen; the layouts (HUD, menus, dialogs) are drawn
   narrower by the same factor in the copy of their vertex shader's uniforms (`Pica::set_vertex_patch`), so they keep
   their proportions, centred. Not done: moving the HUD's sides to the edges.
+  The in-game menu turns it on and off (`Widescreen::set`, between two runs of the title); the launcher keeps the choice.
+- **HUD scale** (2026-12-28; 3 Ultimate too): `--hud-size 50..100`, in the launcher and the in-game menu. In a quest each
+  piece of the HUD is shrunk toward its corner of the top screen, its shaded vertices moved before it is drawn
+  (`Pica::set_layout_mover`, `games/mh4u/hud_size.hpp`). A name over someone's head keeps its size and place: 4 Ultimate
+  draws those with another projection, 3 Ultimate at another depth (its HUD is at z/w -0.906, the bars with w 170). The
+  quest menu and the supply box stand where the HUD does, so while one is open (`QuestHud::Show::Whole`) all keeps its size.
 - **Screen filters** (`193fc97`): `--filters-off bloom,dof,motion_blur,radial_blur,haze`.
 - **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps
   its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). A quest starts and plays at 120 too (2026-12-17).
-- **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera as the C-stick does. Not tried with a
-  real mouse yet.
+- **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera.
+- **Analog camera and aim** (2026-12-30, `games/mh4u/analog_camera.hpp`): the C-stick is all or nothing for the game, so with
+  `--analog-camera` the runtime moves the camera and the aim itself, before the title runs, by how far the stick is pushed and
+  for as long as the title has run since the last time, and hands the game a centred stick. The mouse always does the same, with
+  the setting or without it. `--analog-camera-turn-speed`, `--analog-camera-tilt-speed` (50-200%), `--analog-aim-speed`
+  (20-200%) and `--mouse-camera-speed` (25-300%) scale them; at 100% a full push is as fast as the game's own. The game's
+  options for inverted axes still count. The camera (`[0x0105729C]`) has a mode at +0xE30: 1 the camera is free, 2 quick aim (a
+  bow while it is drawn back too), 4 through the scope; in any other (the village's fixed cameras, the target camera, a
+  cutscene) the stick and the mouse reach the game as before. Its turn is at +0xE8C and its tilt at +0xE88, each with a
+  smoothed copy that is moved with it so that the picture answers at once; the hunter's aim is at +0xA350 (turn) and +0xA37C
+  (height). Measured on the European release with update 1.1: the camera, a heavy bowgun's quick aim and scope, and a bow.
 - **Fast forward and pause** (`e05609f`): Tab held, P. Not tried with real keys yet.
 - **Texture packs in Azahar's format** (`7232579`, `266c4bc`, `d55d135`): `--textures <folder>`, or
   `<data>/textures/<title id>` (for MH4U, either region's id). A texture is found by Azahar's name for it, CityHash64

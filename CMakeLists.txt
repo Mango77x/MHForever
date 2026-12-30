@@ -1,10 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(MHForever VERSION 0.24.1 LANGUAGES C CXX)
+project(MHForever VERSION 0.26.0 LANGUAGES C CXX)
 
-# Windows executables carry the MHForever icon (a resource file, compiled by the platform resource compiler).
+# Windows executables carry the MHForever icon (a resource file, compiled by the platform resource compiler) and a manifest
+# that makes the paths they are given UTF-8.
 if(WIN32)
     enable_language(RC)
-    set(MHF_WINDOWS_ICON_RC ${CMAKE_SOURCE_DIR}/assets/branding/MHForever.rc)
+    set(MHF_WINDOWS_MANIFEST ${CMAKE_SOURCE_DIR}/assets/branding/MHForever.manifest)
+    set(MHF_WINDOWS_RESOURCES ${CMAKE_SOURCE_DIR}/assets/branding/MHForever.rc ${MHF_WINDOWS_MANIFEST})
 endif()
 
 # Release programs must run on a clean Windows install: link the C/C++ runtime statically (no VC++ redistributable).

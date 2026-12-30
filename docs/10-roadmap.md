@@ -49,8 +49,9 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
 - [ ] Vulkan backend (experimental and opt-in, OpenGL stays the default; issue #216). Done: `--renderer vulkan` with the fallback to OpenGL,
       device and swapchain through SDL3, lavapipe tests; the GE's core drawing (targets, textures and CLUT, blending,
       depth, alpha test, fog, scissor, block transfers, render to texture, read back) with the dialogs and the menu
-      over it (2026-12-11); the frame pacing measurement, SMAA and the in-game menu's blurred background (2026-12-25).
-      Next: widescreen and HUD sizing, texture packs, frame interpolation, shadows (`05` §6).
+      over it (2026-12-11); the frame pacing measurement, SMAA and the in-game menu's blurred background (2026-12-25);
+      widescreen and the HUD size, and what is shown over the quest HUD (2026-12-29). Next: texture packs, frame
+      interpolation, shadows (`05` §6).
 - [x] Developer build of the game: `games/mhfu/tools/prepare.py` + `-DMHF_MHFU_GENERATED=...` → `mhfu` executable that
       reads the ISO directly (2026-10-16).
 - [x] `sceLibFont` over a free font (Liberation Sans + stb_truetype); menu and dialog text render (2026-10-16).
@@ -95,7 +96,7 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
   the game's own screen at every start.
 - [ ] Launcher: signed updates.
 - [x] Windows zip with `scripts/package_release.py`; v0.1.0 published (2026-10-19), and a release every few days since
-      (v0.24.1 on 2026-12-27). What each one brought is in the GitHub Releases' notes.
+      (v0.26.0 on 2026-12-29). What each one brought is in the GitHub Releases' notes.
 - [x] Linux release (2026-10-22): portable `MHForever-<version>-linux-x64.tar.gz` from
       `scripts/package_release.py --platform linux` (programs, fonts, licenses, `dist/PLAYER_README_LINUX.txt`), embedded
       application icon, and a `cmake --install` layout with the desktop entry and the icon. CI builds and packages the layout
@@ -162,8 +163,12 @@ in Freedom, Freedom 2 and Portable 3rd as well (0.23.0; `06-mhfu-module.md` §9)
 Portable 3rd and the HD Ver. also share Freedom Unite's optional damage display (`20-mhp3-module.md` §10).
 Done too: the game being played on the player's Discord profile (0.23.0; `07-launcher-ux.md`).
 Done too: mods in the PSP games, those that replace files and those that change the game's code (0.24.0; `23-mods.md`), and
-both in the 3DS games (0.24.1).
+both in the 3DS games (0.24.1) and in Dos (0.24.2), which has HD texture packs too.
 Done too: the in-between pictures drawn by a thread of their own, for steady high frame rates (0.24.0; `05-runtime-hle.md`).
+Done too: 3 Ultimate on the 3DS, European and North American copies (0.25.0; `24-mh3u.md`), and the choice of the graphics card on
+Windows (0.25.0; `07-launcher-ux.md`).
+Done too: in the 3DS games, a HUD scale, widescreen while playing, the touch screen hidden and 30 fps as a choice; widescreen in
+every Freedom and Freedom DX; and options for a PSP game's code mods, in the launcher and the in-game menu (0.26.0; `23-mods.md`).
 Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portable 3rd (0.19.0) and Dos (0.20.0), with
 RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
 Done too: "Return from Quest" in the Start menu, to the rewards without the wait once a solo quest is done
@@ -200,7 +205,9 @@ Android's screen (0.21.0; `07-launcher-ux.md` §5).
 Done too: a game wiki in the launcher (items, weapons and their trees, armor sets and skills, decorations,
 combinations, shops, the Pokke Farm, monsters, drops and quests), read by the game program from the player's own copy,
 nothing shipped (`--extract-wiki`; `17-wiki.md`). Every Freedom Unite release: Europe, North America, Japan and
-FUComplete.
+FUComplete. 4 Ultimate too, European and North American, and the Japanese 4G (0.26.0; `25-wiki-mh4u.md`).
+The European 3 Ultimate (`26-wiki-mh3u.md`) and the HD Ver. of Portable 3rd (`27-wiki-mhp3.md`) have one as well,
+and so do the European Freedom 2 (`28-wiki-mhf2.md`) and Freedom (`29-wiki-mhf1.md`), and Dos (`30-wiki-mhdos.md`).
 Widescreen (2026-11-11) and the mouse camera are done too. Pending: per-controller profiles, per-controller icons, vsync, and in-between
 pictures made on a thread of their own:
 the GE runs the game's display lists (about 10 ms per frame in heavy scenes) on the same thread, which caps 180 fps at
@@ -217,8 +224,8 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       its milestones are in `15-mh4u-plan.md`. Playable since 0.14.0, offline: the European 1.0 (0.14.0), the North
       American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), the 1.1 update of the first two (0.18.0), and
       Android (0.22.0). Pending: hunting together.
-- [ ] 3 Ultimate (3DS, `games/mh3u`, `24-mh3u.md`): the European and North American releases on 4 Ultimate's runtime,
-      with widescreen, high resolution, the hunt's panels and the right stick, offline. Then the Wii U release.
+- [x] 3 Ultimate (3DS, `games/mh3u`, `24-mh3u.md`): the European and North American releases on 4 Ultimate's runtime,
+      with widescreen, high resolution, the hunt's panels and the right stick, offline (0.25.0). Pending: the Wii U release.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
 - [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux (0.20.0) and Android, and the
       original Japanese one (0.24.1), on PS2Recomp's runtime with our own window, menu and renderer, with widescreen and

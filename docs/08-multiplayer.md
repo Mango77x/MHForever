@@ -80,7 +80,7 @@ uses its ad hoc libraries.
 - Hall names are the game's: `MHP2Q0` or `MHP2A0` and two digits (`MHP2Q000`–`MHP2Q023`), the same in the European and
   North American executables; the Japanese release uses `集会所` and two digits (`14-rooms-and-friends.md` §1).
 - The game must never pause while online: a paused game stops answering and the others drop it from the quest. The
-  Escape menu does not pause the game (since 0.6.0), as a PSP had no pause either.
+  Escape menu pauses the game only while the game's ad hoc network is down (`Runtime::adhoc_in_use`).
 
 ### 1.4 What Freedom does on the network [measured 2026-11-24, all three releases]
 
@@ -201,7 +201,7 @@ showing anyone's IP address to friends. Details: `14-rooms-and-friends.md` §4.
   when that cuts nobody off (`14-rooms-and-friends.md` §3.4). A notice says when friends come into the player's room.
 
 ### 4.4b The hall's chat
-`--hall-chat` (launcher setting `hallChat`, the in-game menu's "Hall chat", off by default; Freedom Unite) uses the ad hoc
+`--hall-chat` (launcher setting `hallChat`, the in-game menu's "Hall chat", off by default; every PSP game) uses the ad hoc
 servers' own chat message (opcode 7 of the control protocol, which PPSSPP's chat uses too): the server passes it to
 everyone else in the group, so to the whole hall, and to nobody outside it or its private room.
 The game takes no part in it.
@@ -217,7 +217,11 @@ The game takes no part in it.
   why ("Chat is disabled").
 - **Limits:** 63 bytes of UTF-8 (an accented letter takes two). What comes from the network is cut to that, and loses
   control characters, broken sequences and direction marks before it is drawn (`clean_chat_text`).
-- **Names** are the nicknames sent at login. When the player chose none, the hunter's name is sent instead.
+- **Names** are the nicknames sent at login. When the player chose none, the hunter's name is sent instead, read from the
+  game's memory (`games/shared/hall_chat.cpp`): 8 UTF-16 characters at a place of each game, from its main structure:
+  Freedom `0x2A4`, Freedom 2 `0x478`, Freedom Unite `0x4A0`, Portable 3rd and its HD Ver. `0x85C`. Checked on Freedom and
+  Freedom 2 (EU) and on both Portable 3rd programs; the other releases use the same place, not checked.
+- Portable 3rd and its HD Ver. count as one game for the servers, so their players meet in the hall and in the chat.
 - The horn's songs and the gathering hint give way while a message shows, as for any notice.
 - Code: `platforms/psp/frontend/hall_chat.cpp` (no network, no window; `psp_hall_chat`), `Runtime::send_adhoc_chat`.
 
@@ -293,6 +297,7 @@ datagrams were sent and read; `=2` also dumps the start of every datagram. `BUIL
 | 2026-12-17 | Freedom 2: EU and NA in a private room on a local server: the same quest steps | works at 30 fps |
 | 2026-12-17 | Windows with Linux (WSL), in a private room on a local server: Portable 3rd in the hall, Freedom 2 (EU with NA) in the hall and in a quest | works at 30 fps |
 | 2026-12-18 | hall chat: two copies on a local server, both ways, accents, with the menu open | works; not tried in a quest, with PPSSPP or on a public server |
+| 2026-12-30 | hall chat in Freedom (EU), Freedom 2 (EU) and Portable 3rd (English patch, one copy of each version): two copies on a local server, both ways | works; not tried in a quest, with PPSSPP or on a public server |
 
 ## 7. Open work
 

@@ -54,17 +54,41 @@ add_executable(mhf_3ds_run runtime/run_main.cpp)
 target_link_libraries(mhf_3ds_run PRIVATE mhf_3ds_runtime)
 mhf_target_warnings(mhf_3ds_run)
 
+# The games' wikis (docs/17-wiki.md), read from the player's cartridge by `mhf_3ds_play --extract-wiki`.
+add_library(mhf_mh4u_wiki STATIC
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/source.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/texture.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/initialiser.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/items.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/equipment.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/quests.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/wiki.cpp
+)
+target_include_directories(mhf_mh4u_wiki PUBLIC ${PROJECT_SOURCE_DIR}/games)
+mhf_target_warnings(mhf_mh4u_wiki)
+
+add_library(mhf_mh3u_wiki STATIC
+    ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/source.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/icons.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/items.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/equipment.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/quests.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/wiki.cpp
+)
+target_link_libraries(mhf_mh3u_wiki PUBLIC mhf_mh4u_wiki)
+mhf_target_warnings(mhf_mh3u_wiki)
+
 # Developer tool: the same in a window, with both screens and a controller, the keyboard and the mouse.
 if(MHF_WITH_SDL)
-    mhf_add_game_program(mhf_3ds_play runtime/play_main.cpp runtime/play_menu.cpp gpu/pica_gl.cpp gpu/shader_builder.cpp gpu/texture_pack.cpp)
+    mhf_add_game_program(mhf_3ds_play runtime/play_main.cpp runtime/play_menu.cpp runtime/wiki_extract.cpp gpu/pica_gl.cpp gpu/shader_builder.cpp gpu/texture_pack.cpp)
     target_include_directories(mhf_3ds_play PRIVATE gpu ${PROJECT_SOURCE_DIR}/games ${PROJECT_SOURCE_DIR}/games/mh4u)
-    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_game_menu mhf_xxhash mhf_cityhash mhf_stb_image)
+    target_link_libraries(mhf_3ds_play PRIVATE mhf_3ds_runtime mhf_mh3u_wiki mhf_mh4u_wiki mhf_game_menu mhf_xxhash mhf_cityhash mhf_stb_image)
     mhf_target_warnings(mhf_3ds_play)
     if(ANDROID)
         target_link_libraries(mhf_3ds_play PRIVATE EGL GLESv3) # the thread that compiles shaders has a context of its own
     endif()
     if(WIN32)
-        target_sources(mhf_3ds_play PRIVATE ${MHF_WINDOWS_ICON_RC})
+        target_sources(mhf_3ds_play PRIVATE ${MHF_WINDOWS_RESOURCES})
     endif()
     # The in-game menu's fonts (play_menu.hpp) in fonts/ beside it, as the PSP games have them.
     add_custom_command(TARGET mhf_3ds_play POST_BUILD
@@ -89,11 +113,39 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_code_patch)
     add_test(NAME ctr_code_patch COMMAND test_code_patch)
 
+    # Both cartridge readers use synthetic files laid out as the games' own.
+    foreach(game mh3u mh4u)
+        foreach(test wiki wiki_items wiki_equipment wiki_quests)
+            add_executable(test_${game}_${test} ${PROJECT_SOURCE_DIR}/games/${game}/tests/test_${test}.cpp)
+            target_include_directories(test_${game}_${test} PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/games/${game}/wiki)
+            target_link_libraries(test_${game}_${test} PRIVATE mhf_${game}_wiki)
+            mhf_target_warnings(test_${game}_${test})
+            add_test(NAME ${game}_${test} COMMAND test_${game}_${test})
+        endforeach()
+    endforeach()
+    add_executable(test_mh3u_wiki_icons ${PROJECT_SOURCE_DIR}/games/mh3u/tests/test_wiki_icons.cpp)
+    target_include_directories(test_mh3u_wiki_icons PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mh3u_wiki_icons PRIVATE mhf_mh3u_wiki)
+    mhf_target_warnings(test_mh3u_wiki_icons)
+    add_test(NAME mh3u_wiki_icons COMMAND test_mh3u_wiki_icons)
+
     add_executable(test_ctr_runtime tests/test_ctr_runtime.cpp)
-    target_include_directories(test_ctr_runtime PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_include_directories(test_ctr_runtime PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/games)
     target_link_libraries(test_ctr_runtime PRIVATE mhf_3ds_runtime)
     mhf_target_warnings(test_ctr_runtime)
     add_test(NAME ctr_runtime COMMAND test_ctr_runtime)
+
+    # The quest HUD at a smaller size, in 4 Ultimate and 3 Ultimate.
+    add_executable(test_mh4u_hud_size ${PROJECT_SOURCE_DIR}/games/mh4u/tests/test_hud_size.cpp)
+    target_include_directories(test_mh4u_hud_size PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mh4u_hud_size PRIVATE mhf_3ds_runtime)
+    mhf_target_warnings(test_mh4u_hud_size)
+    add_test(NAME mh4u_hud_size COMMAND test_mh4u_hud_size)
+    add_executable(test_mh4u_analog_camera ${PROJECT_SOURCE_DIR}/games/mh4u/tests/test_analog_camera.cpp)
+    target_include_directories(test_mh4u_analog_camera PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mh4u_analog_camera PRIVATE mhf_3ds_runtime)
+    mhf_target_warnings(test_mh4u_analog_camera)
+    add_test(NAME mh4u_analog_camera COMMAND test_mh4u_analog_camera)
 
     add_executable(test_ctr_pica tests/test_ctr_pica.cpp)
     target_include_directories(test_ctr_pica PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)

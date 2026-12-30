@@ -5,6 +5,8 @@
 #include "ctr_image.hpp"
 #include "guest_memory.hpp"
 #include "interpreter.hpp"
+#include "mh3u/time_steps.hpp"
+#include "mh3u/base_defense.hpp"
 #include "process.hpp"
 #include "screen_layout.hpp"
 #include "work_thread.hpp"
@@ -207,7 +209,7 @@ void test_layouts() {
                 MHF_CHECK(p.bottom.x0 >= -0.001f && p.bottom.x1 <= 1.001f && p.bottom.y0 >= -0.001f && p.bottom.y1 <= 1.001f);
             }
             MHF_CHECK(p.top.shown);
-            MHF_CHECK(p.bottom.shown == (layout != ScreenLayout::TopOnly));
+            MHF_CHECK(p.bottom.shown == (layout != ScreenLayout::TopOnly && layout != ScreenLayout::Hidden));
             ScreenLayout back{};
             MHF_CHECK(parse_layout(layout_name(layout), back) && back == layout);
         }
@@ -417,10 +419,193 @@ void check_interpreter() {
     MHF_CHECK(many.c.r[1] == 2 * 2 + 4 * 3 && many.c.r[15] == kCode + 0x100);
 }
 
+// 3 Ultimate's steps by time (games/mh3u/time_steps.hpp): what is written into its executable, run.
+void check_time_steps() {
+    using Steps = mhf::mh3u::TimeSteps;
+    constexpr std::uint32_t kStart = 0x00100000, kSize = 0x00a00000, kHeap = 0x08000000, kMain = kHeap + 0x100, kStep = kHeap + 0x400,
+                            kStack = kHeap + 0xf00, kReturn = 0xe12fff1e;
+    const auto link = [](std::uint32_t from, std::uint32_t to) { return 0xeb000000u | (((to - from - 8) >> 2) & 0xffffffu); };
+    Bytes code(kSize, 0);
+    const auto word = [&](std::uint32_t address, std::uint32_t value) { put32(code, address - kStart, value); };
+    MHF_CHECK(!Steps::apply(code)); // another executable
+    for (const auto& move : Steps::kMoves) word(move.at, link(move.at, move.to)), word(move.to, kReturn);
+    for (const std::uint32_t at : Steps::kStamina) word(at, Steps::kMoveR1One);
+    word(Steps::kCamera, Steps::kCameraTurn ^ 1u);
+    const Bytes before = code;
+    MHF_CHECK(!Steps::apply(code) && code == before); // one place changed by a mod: all stay
+    word(Steps::kCamera, Steps::kCameraTurn);
+    MHF_CHECK(Steps::apply(code));
+    // The executable edits coexist: changing defense preserves every TimeSteps hook and its spare code.
+    for (const auto at : mhf::mh3u::BaseDefense::kSites) word(at, mhf::mh3u::BaseDefense::kOriginal);
+    Bytes combined = code;
+    for (const auto at : mhf::mh3u::BaseDefense::kSites) put32(combined, at - kStart, mhf::mh3u::BaseDefense::kReplacement);
+    MHF_CHECK(mhf::mh3u::BaseDefense::apply(code, mhf::mh3u::kEurope, mhf::mh3u::kCartridge.text_size, true));
+    MHF_CHECK(code == combined);
+
+    mhf::ctr::GuestMemory memory;
+    memory.map(kStart, kSize, true, "code");
+    memory.map(mhf::mh3u::kCartridge.main & ~0xfffu, 0x1000, true, "data");
+    memory.map(kHeap, 0x1000, true, "heap");
+    for (std::uint32_t at = 0; at < kSize; at += 4) {
+        std::uint32_t value = 0;
+        std::memcpy(&value, &code[at], 4);
+        if (value != 0) memory.write32(kStart + at, value);
+    }
+    const auto number = [&](std::uint32_t address, float value) {
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &value, 4);
+        memory.write32(address, bits);
+    };
+    const auto number_at = [&](std::uint32_t address) {
+        const std::uint32_t bits = memory.read32(address);
+        float value = 0;
+        std::memcpy(&value, &bits, 4);
+        return value;
+    };
+    memory.write32(mhf::mh3u::kCartridge.main, kMain);
+    mhf::ctr::Interpreter interpreter{memory};
+    std::uint32_t vfp[32] = {}, fpscr = 0;
+    Context c{};
+    const auto call = [&](std::uint32_t at) { // from a call to what follows it
+        c.vfp = vfp, c.fpscr = &fpscr;
+        c.r[4] = 44, c.r[13] = kStack, c.r[15] = at, c.z = 1;
+        for (int i = 0; i < 100 && c.r[15] != at + 4; ++i) {
+            if (interpreter.step(c) != mhf::ctr::Interpreter::Result::Ok) return false; // not of the console's processor
+        }
+        return c.r[15] == at + 4 && c.r[4] == 44 && c.r[13] == kStack && c.z == 1;
+    };
+    const auto put_float = [&](int reg, float value) { std::memcpy(&vfp[reg], &value, 4); };
+    for (const float time : {2.0f, 1.0f, 0.5f}) { // 30, 60 and 120 pictures a second
+        number(kMain + 0x5c, time);
+        for (const auto& move : Steps::kMoves) {
+            for (std::uint32_t axis = 0; axis < 3; ++axis) number(kStep + 4 * axis, 8.0f * static_cast<float>(axis + 1));
+            c.r[0] = kStep;
+            MHF_CHECK(call(move.at));
+            MHF_CHECK(number_at(kStep) == 4 * time && number_at(kStep + 4) == 8 * time && number_at(kStep + 8) == 12 * time);
+        }
+        put_float(1, 0.5f), put_float(3, 512.0f);
+        c.r[0] = 7;
+        MHF_CHECK(call(Steps::kCamera));
+        float turn = 0;
+        std::memcpy(&turn, &vfp[0], 4);
+        MHF_CHECK(turn == 128 * time && c.r[0] == 7);
+    }
+    for (const std::uint32_t at : Steps::kStamina) MHF_CHECK(memory.read32(at) == Steps::kMoveR1Zero);
+}
+
+// Synthetic instructions only: run the UI's two additions and the effective-defense recomputation.
+void check_base_defense() {
+    constexpr std::uint32_t base = 0x00100000, text_size = 0x009ff5d0;
+    constexpr std::uint32_t sites[] = {0x008ec7b8, 0x008ecb30, 0x008f2fc0};
+    Bytes original(0x00a00000, 0);
+    for (const auto at : sites) put32(original, at - base, 0xe2800032); // add r0, r0, #50
+    Bytes enabled = original;
+    (void)mhf::mh3u::BaseDefense::apply(enabled, mhf::mh3u::kEurope, text_size, true);
+    Bytes expected = original;
+    for (const auto at : sites) put32(expected, at - base, 0xe2800001);
+    MHF_CHECK(enabled == expected); // nothing else, including mods at unrelated sites, changes
+    Bytes disabled = original;
+    MHF_CHECK(!mhf::mh3u::BaseDefense::apply(disabled, mhf::mh3u::kEurope, text_size, false));
+    MHF_CHECK(disabled == original);
+
+    mhf::ctr::GuestMemory memory;
+    mhf::ctr::Interpreter interpreter{memory};
+    for (const Bytes* executable : {&enabled, &disabled}) {
+        const std::uint32_t expected_base = executable == &enabled ? 1u : 50u;
+        for (const auto at : sites) {
+            if (!memory.region_at(at).has_value()) memory.map(at & ~0xfffu, 0x1000, true, "defense probe");
+            std::uint32_t word = 0;
+            std::memcpy(&word, &(*executable)[at - base], 4);
+            memory.write32(at, word);
+            for (const std::uint32_t equipment : {0u, 20u}) {
+                Context c{};
+                c.r[0] = equipment;
+                c.r[1] = 123;
+                c.r[15] = at;
+                c.n = c.z = c.c = c.v = true;
+                MHF_CHECK(interpreter.step(c) == mhf::ctr::Interpreter::Result::Ok);
+                MHF_CHECK(c.r[0] == equipment + expected_base);
+                MHF_CHECK(c.r[1] == 123 && c.r[15] == at + 4 && c.n && c.z && c.c && c.v);
+            }
+        }
+        // Original recompiled functions become stale at all three sites, so runtime uses the edited instructions.
+        using namespace mhf::ctr::recomp;
+        const Bytes add50{0x32, 0x00, 0x80, 0xe2};
+        const Entry entries[] = {{sites[0], boot_commit}, {sites[1], boot_commit}, {sites[2], boot_commit}};
+        const Piece pieces[] = {{sites[0], sites[0] + 4, fnv1a(add50)}, {sites[1], sites[1] + 4, fnv1a(add50)},
+                                {sites[2], sites[2] + 4, fnv1a(add50)}};
+        const Origin functions[] = {{0, 1, sites[0]}, {1, 1, sites[1]}, {2, 1, sites[2]}};
+        const Run runs[] = {{0, 1}, {1, 2}, {2, 3}};
+        const std::uint32_t owners[] = {0, 1, 2};
+        std::uint8_t stale[3] = {};
+        std::uint32_t starts[3] = {};
+        const Origins origins{3, 3, pieces, functions, runs, owners, stale, starts};
+        mhf::ctr::CodeLibrary library{{5, 0, 3, entries, 0, nullptr, &origins}};
+        MHF_CHECK(library.has_origins());
+        // ABI-compatible libraries can omit origins even at the current generation. They still run unchanged
+        // titles, but check() cannot invalidate the compiled +50 functions when the opt-in edits their bytes.
+        mhf::ctr::CodeLibrary legacy{{5, 5, 3, entries, 0, nullptr, nullptr}};
+        MHF_CHECK(!legacy.has_origins());
+        MHF_CHECK(legacy.check(memory) == 0);
+        for (const auto at : sites) MHF_CHECK(legacy.lookup(at) == boot_commit);
+        const bool changed = executable == &enabled;
+        MHF_CHECK(library.check(memory) == (changed ? 3u : 0u));
+        for (const auto at : sites) MHF_CHECK((library.lookup(at) == nullptr) == changed);
+    }
+}
+
+void check_base_defense_guards() {
+    using Defense = mhf::mh3u::BaseDefense;
+    constexpr std::uint32_t base = 0x00100000, text_size = 0x009ff5d0;
+    constexpr std::uint32_t sites[] = {0x008ec7b8, 0x008ecb30, 0x008f2fc0};
+    Bytes original(0x00a00000, 0);
+    for (const auto at : sites) put32(original, at - base, 0xe2800032);
+    original[0x1234] = 77; // an unrelated code mod survives
+    const auto rejected = [&](Bytes code, std::uint64_t id, std::uint32_t size) {
+        const Bytes before = code;
+        bool diagnosed = false;
+        try {
+            (void)Defense::apply(code, id, size, true);
+        } catch (const std::runtime_error& e) {
+            diagnosed = std::string(e.what()).find("--mh3u-no-defense-bonus") != std::string::npos;
+        }
+        MHF_CHECK(diagnosed);
+        MHF_CHECK(code == before);
+        return diagnosed && code == before;
+    };
+    // Stop on a missing guard so a RED implementation cannot write past a short synthetic image.
+    if (!rejected(original, 0, text_size)) return;
+    MHF_CHECK(rejected(original, mhf::mh3u::kNorthAmerica, text_size + 4));
+    MHF_CHECK(rejected(original, mhf::mh3u::kEurope | 0x0000000e00000000ull, text_size)); // update id, not proven
+    MHF_CHECK(rejected(original, mhf::mh3u::kEurope, text_size + 4));
+    for (const auto at : sites) {
+        Bytes mismatched = original;
+        put32(mismatched, at - base, 0xe2800002);
+        MHF_CHECK(rejected(mismatched, mhf::mh3u::kEurope, text_size));
+        mismatched = original;
+        put32(mismatched, at - base, 0xe2800001); // already changed is not silently accepted
+        MHF_CHECK(rejected(mismatched, mhf::mh3u::kEurope, text_size));
+    }
+    for (const std::size_t length : {std::size_t{0}, std::size_t{text_size - 1}, std::size_t{sites[2] - base + 3}}) {
+        Bytes short_code(original.begin(), original.begin() + length);
+        MHF_CHECK(rejected(short_code, mhf::mh3u::kEurope, text_size));
+        MHF_CHECK(!Defense::apply(short_code, 0, 0, false)); // off never validates or touches even unsupported images
+    }
+    Bytes enabled = original;
+    MHF_CHECK(Defense::apply(enabled, mhf::mh3u::kEurope, text_size, true));
+    Bytes american = original;
+    MHF_CHECK(Defense::apply(american, mhf::mh3u::kNorthAmerica, text_size, true));
+    for (const auto at : sites) put32(original, at - base, 0xe2800001);
+    MHF_CHECK(enabled == original && american == original);
+}
+
 } // namespace
 
 int main() {
+    check_base_defense_guards();
+    check_base_defense();
     check_interpreter();
+    check_time_steps();
     test_memory();
     test_layouts();
     test_whole_layouts();

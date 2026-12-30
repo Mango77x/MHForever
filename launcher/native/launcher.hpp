@@ -105,6 +105,8 @@ public:
     // Settings belong to a copy of a game (Home's "Game settings": video, audio, controls), except `copyImage`, which is the
     // launcher's own. set_settings() changes the copy chosen in the Library; state()["settings"] shows the same copy's values.
     void set_settings(const Json &partial);
+    // The card the player chose for the games (graphics_cards.hpp): "auto", "high" or "low".
+    [[nodiscard]] std::string graphics_choice();
     // The player's own cover (Library card) or banner (Home), cropped in the launcher; empty clears it.
     void set_game_art(const std::string &disc_id, const std::string &kind, const std::string &data_url);
     // The same picture as a data URL for the web UI, read from the data folder on demand.
@@ -201,10 +203,11 @@ public:
     WikiPlan plan_wiki(const std::string &game_id);
     // The wiki of the chosen copy of `game_id` (empty when there is none).
     std::filesystem::path wiki_file(const std::string &game_id);
-    // The layout of the file this launcher reads (games/mhfu/wiki/wiki_extract.hpp, kSchemaVersion).
-    static constexpr int kWikiSchema = 10;
-    // True when `file` exists and has the layout this launcher reads.
-    static bool wiki_current(const std::filesystem::path &file);
+    // The layout of a game's file that this launcher reads, 0 for a game without a wiki. Each game counts its own: the
+    // kSchemaVersion of its reader (games/mhfu/wiki/wiki_extract.hpp, games/mh3u/wiki/wiki.hpp, games/mh4u/wiki/wiki.hpp).
+    static int wiki_schema(const std::string &game_id);
+    // True when `file` exists and has the layout this launcher reads for `game_id`.
+    static bool wiki_current(const std::filesystem::path &file, const std::string &game_id);
     // Counts a session of that copy (Home's Activity), and in the total of every game.
     void record_session(const std::string &disc_id, std::int64_t seconds);
 
@@ -272,6 +275,9 @@ public:
     ModImport import_mods(const std::string &disc_id, const std::filesystem::path &from); // an archive or a folder
     // `choice`: what an equipment mod replaces (mods::Choice::key); without one it stays off.
     void set_mod(const std::string &disc_id, const std::string &mod, bool on, const std::optional<std::string> &choice = std::nullopt);
+    // An option of a mod's, by its name: the value as the page shows it ("1", "0.25"). Without a name, every one goes back
+    // to the author's. False: no such option, or not a value it takes.
+    bool set_mod_option(const std::string &disc_id, const std::string &mod, const std::string &option, const std::string &value);
     void move_mod(const std::string &disc_id, const std::string &mod, int by);
     void remove_mod(const std::string &disc_id, const std::string &mod);
     // What the page asks for one mod: its picture (a data: address) and what it can replace.
@@ -321,7 +327,7 @@ public:
     Json ra_game(const std::string &disc_id);
 
 private:
-    LaunchPlan plan_launch_files(const std::string &game_id); // plan_wiki(): the program, the copy, its executable
+    LaunchPlan plan_launch_files(const std::string &game_id); // plan_wiki(): the program and what it reads
     void load();
     void save();
     AddResult add_3ds_game(const std::filesystem::path &file, const Progress &progress);
@@ -351,6 +357,7 @@ private:
         bool on = false;
         std::string choice;
         std::map<std::uint32_t, std::filesystem::path> files; // when it is on
+        std::vector<mhfu::ModOption> options;                 // with the player's values
     };
     std::vector<ModUse> mods_in_order(const CatalogEntry &entry);
     Json mods_state(const CatalogEntry &entry);

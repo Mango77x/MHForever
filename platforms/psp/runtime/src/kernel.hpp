@@ -11,6 +11,7 @@
 
 #include "mhf/psp/runtime.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -28,6 +29,7 @@ namespace mhf::psp {
 class Kernel {
 public:
     static constexpr std::uint64_t kNoDeadline = ~0ull;
+    static constexpr std::uint32_t kVolatileStart = 0x08400000u, kVolatileSize = 0x00400000u;
 
     enum class ThreadState { Ready, Running, Waiting, Suspended, Dormant, Dead };
     enum class WaitType { None, Delay, Sleep, Semaphore, EventFlag, Mutex, LwMutex, ThreadEnd, Vblank, Generic };
@@ -112,8 +114,9 @@ public:
 
     // Time since boot in microseconds (host monotonic clock).
     [[nodiscard]] std::uint64_t now_us() const;
-    // Moves the start of the clock forward: `us` microseconds of real time never happened for the program.
-    void skip_time(std::uint64_t us) { boot_ += std::chrono::microseconds(us); }
+    // Holds the clock where it is, and lets it go on from there: the time in between never happened for the program. Only
+    // the game's thread holds it; any thread may read it.
+    void hold_time(bool hold);
 
     [[nodiscard]] SysMem &sysmem() noexcept { return sysmem_; }
     [[nodiscard]] int next_uid() noexcept { return next_uid_++; }
@@ -229,7 +232,11 @@ private:
     SysMem sysmem_;
     int next_uid_{0x1000};
     std::uint32_t module_gp_{};
+    [[nodiscard]] std::uint64_t host_us() const; // since the program started, held time included
     std::chrono::steady_clock::time_point boot_;
+    std::atomic<std::uint64_t> held_us_{};           // real time the clock was held for, all told
+    std::atomic<std::uint64_t> held_at_{kNotHeld};   // what the clock says while it is held
+    static constexpr std::uint64_t kNotHeld = ~0ull;
     std::map<int, std::unique_ptr<Thread>> threads_;
     std::unique_ptr<Fiber> scheduler_fiber_;
     Thread *current_{};

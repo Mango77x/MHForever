@@ -93,12 +93,14 @@ export interface Settings {
   anisotropy?: number; // texture packs: anisotropic filtering, 1 (off), 2, 4, 8 or 16
   widescreen?: boolean; // the 3D fills a window wider than the PSP's screen, 2D keeps its shape
   fps: number; // 30..180, a multiple of 30
-  screenLayout?: string; // 3DS: where the two screens go ('top-corner', 'top', 'stacked', 'side', 'bottom-corner')
+  screenLayout?: string; // 3DS: where the two screens go ('top-corner', 'top', 'stacked', 'side', 'bottom-corner', 'hidden')
   cornerSize?: number; // 3DS: the small screen and the quest panels, in percent, 50..150 in steps of 10
   renderScale?: number; // 3DS: what is drawn, times the console's size, 1..8; 0 as large as the display needs
   integerScale?: boolean; // 3DS: the screens at whole multiples of the console's size
   screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
   controlsHintSeen?: boolean; // 4U: the kick and target camera notice was shown once
+  removeMh3uDefenseBonus?: boolean; // 3 Ultimate: innate defense 50 -> 1; opt-in per copy
+  frameCap?: number; // 3DS: at most this many pictures a second, 30 or 60
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting
@@ -119,11 +121,12 @@ export interface Settings {
   sharpnessGauge?: boolean; // how much of the sharpness colour is left, shown on the blade
   smithyBrowse?: boolean; // the smithy's lists scroll with the R (materials) or Info panel open
   smithyLayout?: boolean; // and with Info open, Info on the left, the list and its materials on the right
-  analogCamera?: boolean; // the right stick turns and tilts the camera by how far it is pushed
+  analogCamera?: boolean; // the right stick moves the camera and the aim by how far it is pushed
   analogCameraTurnSpeed?: number; // and how fast, in percent of a full push: 50..200 in steps of 10
   analogCameraTiltSpeed?: number;
+  analogAimSpeed?: number; // of the aim: 20..200 in steps of 10
   pspControls?: boolean; // Dos: attacks on Triangle and Circle, the camera on the right stick
-  mouseCamera?: boolean; // with the analog camera: the mouse turns and tilts it too
+  mouseCamera?: boolean; // the mouse moves them too, with or without the analog camera
   mouseCameraSpeed?: number; // its sensitivity in percent: 25..300 in steps of 25
   gatheringAssistance?: boolean; // nearby indicators and automatic gathering tools
   holdToGather?: boolean; // holding the button keeps gathering until the spot is used up
@@ -176,6 +179,7 @@ export interface Settings {
   // The private room's code ("K7QF29XM"), '' for the public halls (docs/14-rooms-and-friends.md section 3).
   adhocRoom: string;
   checkUpdates: boolean; // ask GitHub for a newer release when the launcher starts
+  graphicsCard?: 'auto' | 'high' | 'low'; // on a PC with more than one, which the games get
   discordPresence?: boolean; // the game being played shows on the player's Discord profile
   friendRelays: string[]; // the public Nostr relays friends meet through (wss:// addresses)
   // This copy's texture pack (Game settings > Texture pack): its folder ('' or missing: none), whether the game gets
@@ -229,6 +233,7 @@ export interface GameAction {
 export interface State {
   version: string;
   platform: string;
+  graphicsCards?: string[]; // the PC's, the faster first (Windows)
   pseudonym: string;
   nostrKey: string; // the secret key of the player's friends identity (hex), derived from the identity seed
   friends: FriendEntry[];
@@ -265,6 +270,23 @@ export interface ModItem {
   choice: string; // the key of that, or ''
   replaces: string; // and its name
   conflicts: string[]; // the mods above it that replace the same files
+  options: ModOption[]; // what the player can change in its code
+}
+
+export interface ModOption {
+  name: string;
+  label: string;
+  detail: string;
+  type: 'switch' | 'number' | 'choice';
+  value: string; // '1', '0.25', or the place in choices
+  changed: boolean; // from the author's
+  shownWith: string; // the switch that must be on for it to show, or ''
+  min?: string;
+  max?: string;
+  step?: string;
+  decimals?: number;
+  unit?: string;
+  choices: string[];
 }
 
 export interface ModDetails {
@@ -308,7 +330,7 @@ export type LauncherEvent =
   | { type: 'verified'; game: Game }
   | { type: 'verifyFailed'; message: string }
   | { type: 'launch'; phase: 'checking' | 'starting' | 'running' }
-  | { type: 'exited'; code: number; seconds: number }
+  | { type: 'exited'; code: number; seconds: number; slowCard?: string; fastCard?: string } // slowCard: it drew with that one although the PC has fastCard
   | { type: 'launchFailed'; message: string }
   | { type: 'state'; state: State }
   | { type: 'gameFriend'; action: 'invite' | 'dismiss'; key: string } // the player's choice in the game's Online tab
@@ -324,9 +346,10 @@ export type LauncherEvent =
   | { type: 'artFetchDone'; covers: number; banners: number; skipped: number; autoFetch: boolean; error?: string; errorCode?: string };
 
 // The game wiki (docs/17-wiki.md): read from the player's copy by the game program, laid out as
-// games/mhfu/wiki/wiki_extract.cpp writes it. Texts are per language ({en: ..., fr: ...}).
+// each game's reader writes it (games/<id>/wiki). Texts are per language ({en: ..., fr: ...}). A section
+// or a number a game's reader does not know is left out: the page then does not show it.
 export type WikiText = Record<string, string>;
-export type WikiElement = { type: string; value: number; name: WikiText };
+export type WikiElement = { type: string; value: number; name: WikiText; awaken?: boolean }; // awaken: only with that skill
 export type WikiMaterial = { item: number; quantity: number };
 export type WikiSkillPoints = { tree: number; points: number };
 export interface WikiData {
@@ -336,33 +359,38 @@ export interface WikiData {
   languages: string[];
   // icon, iconColor: the game's; iconSprite: the item's square in itemIcons.sheet (none when the icons could not be read).
   // type: 1 an item used in the field, 2 ammunition, 4 a coating, 0 the others.
-  items?: { id: number; name: WikiText; description: WikiText; rarity: number; maxCarry: number; type?: number; icon: number; iconColor: number; buy: number; sell: number; iconSprite?: number }[];
+  items?: { id: number; name: WikiText; description?: WikiText; rarity?: number; maxCarry?: number; type?: number; icon?: number; iconColor?: number; buy?: number; sell?: number; iconSprite?: number }[];
   // The item icons as the game draws them: `count` squares of `size` pixels, `columns` a row, in one PNG (a data: URL).
   itemIcons?: { size: number; columns: number; count: number; sheet: string };
-  // upgradeFrom, upgradeInto: weapon ids of the same kind (blade or gun), possibly of another class. iconSprite: the
-  // weapon's square in weaponIcons.sheet (its class's icon in its rarity's colour).
+  // id is unique per kind. upgradeFrom, upgradeInto: weapon ids of the same kind, possibly of another class. iconSprite: the
+  // weapon's square in weaponIcons.sheet (its class's icon in its rarity's colour). rawAttack and
+  // sharpness (each colour's hits, from red to purple, without and with Sharpness +1) are not shown yet. 4 Ultimate also
+  // has a gunlance's shelling and a switch axe's or a charge blade's phial.
   weapons?: {
-    uid: string; id: number; kind: 'blade' | 'gun'; class: number; className: WikiText; name: WikiText; description?: WikiText; rarity: number;
-    attack: number; affinity: number; defense?: number; slots: number; price: number; element: WikiElement | null; status: WikiElement | null;
+    uid: string; id: number; kind: 'blade' | 'gun' | string; class: number; className?: WikiText; name: WikiText; description?: WikiText; rarity: number;
+    attack?: number; rawAttack?: number; affinity?: number; defense?: number; slots?: number; price?: number; element?: WikiElement | null; status?: WikiElement | null;
     upgradeFrom?: number[]; upgradeInto?: number[]; upgradeMaterials?: WikiMaterial[]; create?: WikiMaterial[][]; iconSprite?: number;
+    sharpness?: { max: number; bar: number[]; barPlus1?: number[] }; shelling?: { type: WikiText; level: number }; phial?: WikiText;
   }[];
   // The game's colour of each rarity ('#rrggbb', by rarity - 1), and the weapon icons in them: a row per class, a column
   // per rarity.
   rarityColors?: string[];
   weaponIcons?: { size: number; columns: number; count: number; sheet: string };
-  // A piece's skills: points per skill tree. create: its recipes (lists of materials).
+  // A piece's skills: points per skill tree. create: its recipes (lists of materials). set: its armor set, in a game that
+  // numbers them (the page puts the others' together itself).
   armor?: {
-    uid: string; id: number; slot: string; name: WikiText; description?: WikiText; male: boolean; female: boolean;
-    blademaster: boolean; gunner: boolean; rarity: number; defense: number; slots: number; price: number;
-    resistances: Record<string, number>; skills: WikiSkillPoints[]; create?: WikiMaterial[][];
+    uid: string; id: number; slot: string; set?: number; name: WikiText; description?: WikiText; male: boolean; female: boolean;
+    blademaster: boolean; gunner: boolean; rarity: number; defense?: number; slots?: number; price?: number;
+    resistances?: Record<string, number>; skills: WikiSkillPoints[]; create?: WikiMaterial[][];
   }[];
   // Schema 10: the skills a tree's total gives, from the most points to the fewest (+20 to -20).
-  skillTrees?: { id: number; name: WikiText; skills?: { points: number; skill: number }[] }[];
-  skills?: { id: number; name: WikiText }[];
-  decorations?: { item: number; slots: number; skills: WikiSkillPoints[]; materials?: WikiMaterial[] }[];
-  combinations?: { number: number; a: number; b: number; result?: number; rate?: number }[];
+  skillTrees?: { id: number; name: WikiText; description?: WikiText; skills?: { points: number; skill: number }[] }[];
+  skills?: { id: number; name: WikiText; description?: WikiText }[];
+  decorations?: { item: number; slots?: number; skills: WikiSkillPoints[]; materials?: WikiMaterial[]; create?: WikiMaterial[][] }[]; // create: every recipe, when there are several
+  combinations?: { number: number; a: number; b: number; result?: number; rate?: number; min?: number; max?: number }[]; // min, max: how many it makes, when not 1
+  tripleCombinations?: { number: number; a: number; b: number; c: number; result?: number; rate?: number; min?: number; max?: number }[]; // Dos: three items
   // Schema 4. Each shop's stock per stage of the player's progress (Granny's: one of five a day), item ids.
-  shops?: { id: 'village' | 'guild' | 'granny' | 'pokke_points' | string; stock: number[][] }[];
+  shops?: { id: 'village' | 'guild' | 'granny' | 'pokke_points' | string; stock: number[][]; special?: number[] }[]; // special: sold apart from the stages
   // The Pokke Farm: the Mining Point and the Insect Thicket per stage of progress, the fishing pier, the fields (any
   // harvest, then per planted seed) and Trenya's boat (per destination, per kind of trip).
   farm?: {
@@ -372,35 +400,39 @@ export interface WikiData {
     fields?: { any?: number[]; seeds: { seed: number; items: number[] }[] };
     trenya?: number[][][];
   };
-  // Monster drops: per monster, lists per quest column (null: none). Carves are [item, percent]; capture and part
+  // Monster drops: per monster, lists per quest column (null: none). Carves are [item, percent], with the quantity in some games; capture and part
   // break rewards [item, percent, quantity]. A column is 0 the first Guild quests, 1 low rank, 2 high rank,
-  // 3 treasure, 4 training, 5 G rank (carves have a 7th, for some quests).
+  // 3 treasure, 4 training, 5 G rank (carves have a 7th, for some quests) in Freedom Unite; another game names its own in
+  // dropColumns ('low', 'high', 'g'...).
+  dropColumns?: string[];
   monsterDrops?: {
     monster: number;
     carve?: (number[][] | null)[];
     tail?: (number[][] | null)[];
     shiny?: (number[][] | null)[];
-    rewards?: { capture?: boolean; part?: number; lists: (number[][] | null)[] }[];
+    frenzy?: (number[][] | null)[]; // when frenzied or apex, [item, percent, quantity]
+    rewards?: { capture?: boolean; part?: number; name?: WikiText; lists: (number[][] | null)[] }[];
   }[];
   // A capture's and a part break's reward slots: each its chance out of 32, the draws stop at the first miss.
   captureDraws?: number[];
   breakDraws?: number[];
-  // Each quest's rewards ([item, percent, quantity]) and column.
-  questRewards?: { id: number; column: number; lists: { additional: boolean; items: number[][] }[] }[];
+  // Each quest's rewards ([item, percent, quantity]) and column. repel: when its monster is repelled; subquest: the sub-quest's.
+  questRewards?: { id: number; column?: number; lists: { additional: boolean; repel?: boolean; subquest?: boolean; condition?: 'part' | 'damage' | string; items: number[][] }[] }[];
   // Gathering in quests: per map and rank, what its gathering points can give.
-  gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g'; items: number[] }[];
+  gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g' | 'arena' | string; items: number[] }[];
   // A monster's class and the game's notes on it (the gallery's), when it has some.
-  // The monster icons (36-pixel cells, `columns` a row; `unknown` is the question mark) and each monster's cell.
-  monsterIcons?: { size: number; columns: number; unknown: number; sheet: string };
+  // The monster icons (`size`-pixel cells, `columns` a row, 8 rows without a `count`; `unknown` is the question mark) and each monster's cell.
+  monsterIcons?: { size: number; columns: number; count?: number; unknown?: number; sheet: string };
   monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number }[];
   // A quest's text per language: its name, goal, failure conditions, description, main monsters (two lines) and client.
+  // group: where it is taken, in a game whose quest numbers do not tell (wikiGames.ts).
   quests?: {
-    id: number; file: number; level: number; fee: number; reward: number; minutes: number; map: number; mapName?: WikiText;
+    id: number; file?: number; group?: string; level: number; fee?: number; reward?: number; minutes?: number; map?: number; mapName?: WikiText;
     target?: { kind: 'monster' | 'item'; id: number; count: number };
-    text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string }>;
+    text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string; subGoal?: string }>;
   }[];
-  // Each quest's large monsters.
-  questMonsters?: { id: number; monsters: number[] }[];
+  // Each quest's large monsters. intruders: those that may come besides, [monster, percent].
+  questMonsters?: { id: number; monsters: number[]; intruders?: number[][] }[];
 }
 export type WikiReply =
   | { status: 'ready'; wiki: WikiData }
@@ -445,7 +477,8 @@ type Native = {
   mhf_texturePack(mode: 'review' | 'use' | 'copy' | 'cancel' | 'on' | 'off' | 'none'): Promise<{ picked?: boolean; copying?: boolean; review?: PackReview; error?: string; state: State }>;
   // Mods of the chosen copy: 'file' and 'folder' ask for one and add the mods in it, 'on', 'off', 'up', 'down' and 'remove'
   // change the mod `id`, 'choose' says what it replaces (a key of its choices) and turns it on, 'details' only reads.
-  mhf_mods(action: 'file' | 'folder' | 'on' | 'off' | 'up' | 'down' | 'remove' | 'choose' | 'details', id?: string, value?: string): Promise<{ added?: number; error?: string; details?: ModDetails; state?: State }>;
+  // 'option' sets its option `value` to `to`, and 'defaults' puts all of them back.
+  mhf_mods(action: 'file' | 'folder' | 'on' | 'off' | 'up' | 'down' | 'remove' | 'choose' | 'details' | 'option' | 'defaults', id?: string, value?: string, to?: string): Promise<{ added?: number; error?: string; details?: ModDetails; state?: State }>;
   // Text font: 'choose' asks for a font file and uses it for the chosen copy, 'default' goes back to the default font.
   mhf_textFont(mode: 'choose' | 'default'): Promise<{ picked?: boolean; error?: string; state: State }>;
   // Freedom DX: asks for the FDXDAT folder of the player's download and copies it into the copy's saves.
@@ -522,15 +555,16 @@ function simulated(): Native {
   ] as const).map(([id, tab, group, label, when, weapon, simple, command, base, preset]): GameAction => (
     { id, tab, group, label, when, weapon, simple: simple ? simple.split('+') : [], command, base, preset }));
   const state: State = {
-    version: '0.24.1-dev',
+    version: '0.26.0-dev',
     platform: new URLSearchParams(location.search).get('platform') ?? 'browser', // ?platform=android shows the page as the phone has it
+    graphicsCards: new URLSearchParams(location.search).has('cards') ? ['NVIDIA GeForce RTX 4070', 'AMD Radeon(TM) Graphics'] : undefined, // ?cards: a PC with two
     pseudonym: 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
-      smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
+      scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
+      smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, analogAimSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],
@@ -661,7 +695,7 @@ function simulated(): Native {
           stats.secondsPlayed += 3725;
           stats.lastPlayed = Math.floor(Date.now() / 1000);
         }
-        emit({ type: 'exited', code: 0, seconds: 3725 });
+        emit({ type: 'exited', code: 0, seconds: 3725, ...(state.graphicsCards && state.settings.graphicsCard !== 'low' ? { slowCard: state.graphicsCards[1], fastCard: state.graphicsCards[0] } : {}) });
         emit({ type: 'state', state: copy() });
       }, 6000);
       return { started: true };
@@ -717,16 +751,23 @@ function simulated(): Native {
       }
       return { picked: mode === 'choose', state: copy() };
     },
-    async mhf_mods(action, id, value) {
+    async mhf_mods(action, id, value, to) {
       const choices = ['Defender', 'Iron Sword', 'Buster Sword', 'Jawblade', 'Giant Jawblade', 'Bone Blade', 'Red Wing', 'Rathalos Firesword'].map((name, i) => ({ name, key: String(1465 + i) }));
       const mods = state.mods ??= { supported: true, on: 0, items: [] };
       const items = mods.items ??= [];
       if (action === 'details') return { details: { picture: raBadge(items.findIndex((m) => m.id === id) * 90 + 20, true), choices: choices } };
       const mod = items.find((m) => m.id === id);
       const at = items.findIndex((m) => m.id === id);
-      const blank = { description: '', problem: '', note: '', on: false, picture: true, chooses: false, choice: '', replaces: '', conflicts: [] };
+      const blank = { description: '', problem: '', note: '', on: false, picture: true, chooses: false, choice: '', replaces: '', conflicts: [], options: [] as ModOption[] };
       if (action === 'file') items.unshift({ ...blank, id: `sword${items.length}`, name: 'Crystal great sword', author: 'Someone', kind: 'Great Sword', chooses: true });
-      if (action === 'folder') items.unshift({ ...blank, id: `files${items.length}`, name: 'Clear sky village', author: 'Someone', kind: 'Files', on: true });
+      if (action === 'folder') items.unshift({ ...blank, id: `files${items.length}`, name: 'Turn with the camera', author: 'Someone', kind: 'Code', on: true, options: [
+        { name: 'enabled', label: 'Turn with the camera', detail: '', type: 'switch', value: '1', changed: false, shownWith: '', choices: [] },
+        { name: 'speed', label: 'Turn speed', detail: 'How fast the hunter turns.', type: 'number', value: '0.25', changed: false, shownWith: 'enabled', min: '0.05', max: '0.8', step: '0.05', decimals: 2, unit: '', choices: [] },
+        { name: 'side', label: 'Side of the screen', detail: '', type: 'choice', value: '0', changed: false, shownWith: '', choices: ['Left', 'Right'] },
+      ] });
+      const option = mod?.options.find((o) => o.name === value);
+      if (option && action === 'option') { option.value = to ?? option.value; option.changed = true; }
+      if (action === 'defaults') mod?.options.forEach((o) => { o.value = { enabled: '1', speed: '0.25', side: '0' }[o.name] ?? o.value; o.changed = false; });
       if (mod && (action === 'on' || action === 'off')) mod.on = action === 'on';
       if (mod && action === 'choose') { mod.on = true; mod.choice = value ?? ''; mod.replaces = choices.find((c) => c.key === value)?.name ?? ''; }
       if (mod && action === 'remove') items.splice(at, 1);

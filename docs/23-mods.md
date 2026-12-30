@@ -12,7 +12,8 @@ Sections 1 to 4 are the PSP games'; section 9 is the 3DS games' and section 10 t
 | Files of the game (models, textures, sounds, text) | Works |
 | Weapons and armor the player chooses the place of | Works in Freedom Unite and Portable 3rd |
 | Code (`Type="Code"`, `Type="Patch"`) | Works in Portable 3rd, its HD Ver. and the Japanese Portable 2nd G, the releases it is written for. In the others a mod with files and code uses only its files |
-| A mod's own settings (`settings.lua`) | Not read: they are a program for the PSP. The mod works as its author left it |
+| Options (`[Settings]` in `mod.ini`) | Works for mods that change the code: in the launcher, next to each mod, and in the in-game menu. See *Options* in section 4 |
+| Settings as a program for the PSP (`settings.lua`) | Not read. The mod works as its author left it |
 | Custom weapon animations | Ignored. The weapon works without them |
 | PSP plugins (`.prx`) | Not supported |
 
@@ -28,7 +29,7 @@ of the copy's release.
 - **Archives**: `.zip` and `.rar` are read (`launcher/native/archive.hpp`; `.rar` with dmc_unrar). A `.7z`, one with a password
   or one in several parts has to be extracted first, then *Add a folder*.
 - An archive or folder may hold several mods. Each becomes a folder in `<data>/mods/<DISC_ID>/`. One of the same name is
-  replaced and keeps its place, its switch and its choice.
+  replaced and keeps its place, its switch, its choice and its options.
 - Paths that leave the mod's folder are refused, and so is an archive with a damaged file.
 
 ### File numbers
@@ -81,6 +82,72 @@ A mod that reads a second analog stick, as emulators give one to the game, gets 
 
 A mod that keeps data in its loader's folder (`ms0:/P3RDML`, `ms0:/P3RDHDML`) finds it next to the game's saves.
 
+What we give the game (a mod's code and options, and our own tables) goes to memory of the system's part, below
+`0x08400000`. The 4 MB above it are the ones a game can borrow with `sceKernelVolatileMemLock`, and are kept for that.
+
+### Options
+
+A mod that changes the code can let the player choose values, without the player touching its files. The idea and the marker
+are Rhubarb's. The options are in `mod.ini`, and show in the launcher (Game settings → Mods → *Options*) and in the
+in-game menu (*Mods*):
+
+```ini
+[Settings]
+Items="enabled;speed;side"
+
+[Setting enabled]
+Type="Switch"
+Label="Turn with the camera"
+Default="1"
+
+[Setting speed]
+Type="Number"
+Label="Turn speed"
+Detail="How fast the hunter turns."
+Format="F32"
+Min="0.05"
+Max="0.8"
+Step="0.05"
+Default="0.25"
+ShownWith="enabled"
+
+[Setting side]
+Type="Choice"
+Options="Left;Right"
+```
+
+| Key | Meaning |
+|---|---|
+| `Items` | The options, in the order the mod reads them: up to 32, of letters, digits, `_` and `-` |
+| `Type` | `Switch` (0 or 1), `Number`, or `Choice` (the place in `Options`, from 0) |
+| `Label`, `Detail` | What the player reads: 40 and 160 letters. Without a label, the option's name |
+| `Default` | The author's value; without it `Min`, or 0 |
+| `Min`, `Max`, `Step` | Of a `Number`. `Step` is 1 without it |
+| `Format` | Of a `Number`: `S32` (a whole number, also without the key) or `F32` (a float, with up to 4 decimals) |
+| `Unit` | Shown after a `Number` |
+| `Options` | Of a `Choice`: 2 to 16 |
+| `ShownWith` | A `Switch` before this one: this one shows only while it is on |
+| `Live` | `0`: the mod reads it only at the start, so a change while playing waits for the next one |
+
+The mod's code finds the values through a marker in one of its own blocks (types 1 and 3), on a multiple of 4 bytes from the
+block's start:
+
+```asm
+.ascii "MHFOPT01"
+.word 0   ; becomes the address of the first value; still 0 when the options cannot be used
+.word 0   ; becomes how many values there are
+```
+
+Each value is 4 bytes, in the order of `Items`. The word before the first one goes up by one at each change, so a mod can do
+its work only when it has to. A change in the in-game menu is written at once, while the game's own code is not running.
+
+A mistake in an option, or code without the marker, leaves out that mod's options and the launcher says why. The mod still
+works, with its author's values, which its code should have for a marker that is still 0.
+
+`platforms/psp/tools/mod_options.hpp` reads all of this. The launcher keeps only what the player changed, and gives the game
+program the options with their values, in the list, before the mod's files: `options=<mod>` with its name, a line `option=` for
+each, and `options=` after the files. What changes in the game comes back as `mod-option.<name>=<value>` with the mod's name.
+
 ## 5. Order and conflicts
 
 The list's order decides: when two mods replace the same file, the higher one is used and the launcher names it in the other.
@@ -96,10 +163,12 @@ not start achievements. Home says that they are paused. They come back when ever
     MHForever-cli --mods add <file or folder>
     MHForever-cli --mods on|off|up|down|remove <mod>
     MHForever-cli --mods replace <mod> <name>                  what an equipment mod replaces
+    MHForever-cli --mods set <mod> <option> <value>            one of its options (`--mods` lists them)
+    MHForever-cli --mods defaults <mod>                        its author's values again
 
 ## 8. Tests
 
-`psp_modded_archive` (the archive with replaced files), `psp_code_mods` (changes to code), `ctr_image` (the 3DS games' files,
+`psp_modded_archive` (the archive with replaced files), `psp_code_mods` (changes to code, and options), `ctr_image` (the 3DS games' files,
 executables and patches), `ctr_runtime` (the interpreter, over random instructions), `ps2_modded_disc` (a disc with replaced files), `ps2_pnach` (patches), `ps2_changed_code` (what runs from memory), `launcher_mods` (reading and importing)
 and the launcher's own test (order, settings, launch and achievements) use made-up files.
 

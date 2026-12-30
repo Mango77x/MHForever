@@ -1,6 +1,7 @@
 #include "cli.hpp"
 
 #include "discord_presence.hpp"
+#include "graphics_cards.hpp"
 #include "launcher.hpp"
 #include "platform.hpp"
 #include "steamgriddb.hpp"
@@ -25,19 +26,19 @@ namespace {
 #endif
 
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
-constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine",
+constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine", "removeMh3uDefenseBonus",
                                          "fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
                                          "smithyBrowse", "smithyLayout", "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork",
                                          "discordPresence"};
 constexpr const char *kNumberSettings[] = {"damageStyle", "damageSize", "damageDuration", "damageSpread",
-                                           "scale", "fps", "hudSize", "musicVolume", "sfxVolume",
-                                           "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCameraSpeed", "anisotropy",
+                                           "scale", "fps", "frameCap", "hudSize", "musicVolume", "sfxVolume",
+                                           "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed", "mouseCameraSpeed", "anisotropy",
                                            "shadowQuality", "shadowDarkness", "renderScale", "weaponTree", "volume"};
 
 bool is_launcher_only_setting(const std::string &name) {
     return name == "useCustomArt" || name == "showGameIcon" || name == "autoFetchArtwork" || name == "steamGridDbApiKey" ||
-           name == "discordPresence";
+           name == "discordPresence" || name == "graphicsCard";
 }
 
 void usage() {
@@ -49,6 +50,7 @@ void usage() {
                  "        fullscreen, smoothTextures, smaa, fpsCounter, packMipmaps, trueWeaponValues, fastSupplyBox, fastTransitions, questReturn, keyQuests, loadouts, hallChat, hallChangeEquipment, hallFelyneMeal, sharpnessGauge,\n"
                  "        smithyBrowse, smithyLayout, holdToGather, projectedShadows, wholeMapShadows, widescreen, useCustomArt,\n"
                  "        showGameIcon, autoFetchArtwork, discordPresence: true or false\n"
+                 "        graphicsCard auto, high or low: on Windows with two, which the games get\n"
                  "        Freedom Unite and Portable 3rd: damageNumbers and damageOnlyMine true or false, damageStyle 1 (Classic, default) or 0 (Modern),\n"
                  "        damageSize 30-300, damageDuration 400-2000, damageSpread 0-200\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
@@ -58,6 +60,9 @@ void usage() {
                  "        weaponTree 0 (off), 1 (the weapons discovered) or 2 (every weapon),\n"
                  "        Dos: pspControls true or false, volume 0-100 (4 Ultimate's too)\n"
                  "        renderScale 1-8, or 0 to match the display (4 Ultimate; scale is its window's size)\n"
+                 "        frameCap 30 or 60 (3 Ultimate, 4 Ultimate)\n"
+                 "        removeMh3uDefenseBonus: true or false (off by default; 3 Ultimate)\n"
+                 "        Innate defense 50 to 1 (49 fewer); armor, skills and item modifiers unchanged. Restart the game.\n"
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"
                  "  --mods [add <file or folder> | on|off|up|down|remove <mod> | replace <mod> <name>] [--disc <id>]\n"
                  "  --texture-pack <folder> | on | off [--disc <id>]\n"
@@ -234,6 +239,12 @@ int set(const std::vector<std::string> &args) {
                 return 2;
             }
             partial[name] = *clean;
+        } else if (name == "graphicsCard") {
+            if (std::find(std::begin(graphics::kChoices), std::end(graphics::kChoices), value) == std::end(graphics::kChoices)) {
+                std::fprintf(stderr, "error: %s is auto, high or low\n", name.c_str());
+                return 2;
+            }
+            partial[name] = value;
         } else if (name == "textureFilter") {
             if (value == "auto" || value == "linear" || value == "nearest") {
                 partial[name] = value;
@@ -388,7 +399,8 @@ int texture_pack(const std::vector<std::string> &args) {
     return 0;
 }
 
-// `--mods [add <file or folder> | on <mod> | off <mod> | remove <mod> | up <mod> | down <mod> | replace <mod> <name>]
+// `--mods [add <file or folder> | on <mod> | off <mod> | remove <mod> | up <mod> | down <mod> | replace <mod> <name> |
+// set <mod> <option> <value> | defaults <mod>]
 // [--disc <disc id>]`: the copy's mods, as Game settings > Mods; on its own it lists them. `replace` says what an
 // equipment mod replaces, by the name the launcher shows.
 int mods(const std::vector<std::string> &args) {
@@ -400,11 +412,11 @@ int mods(const std::vector<std::string> &args) {
         else words.push_back(args[i]);
     }
     const std::string action = words.empty() ? "" : words[0];
-    const std::size_t wanted = action.empty() ? 0 : action == "replace" ? 3 : 2;
+    const std::size_t wanted = action.empty() ? 0 : action == "set" ? 4 : action == "replace" ? 3 : 2;
     const bool known = action.empty() || action == "add" || action == "on" || action == "off" || action == "remove" ||
-                       action == "up" || action == "down" || action == "replace";
+                       action == "up" || action == "down" || action == "replace" || action == "set" || action == "defaults";
     if (!known || words.size() != wanted) {
-        std::fprintf(stderr, "usage: MHForever-cli --mods [add <file or folder> | on|off|up|down|remove <mod> | replace <mod> <name>] "
+        std::fprintf(stderr, "usage: MHForever-cli --mods [add <file or folder> | on|off|up|down|remove|defaults <mod> | replace <mod> <name> | set <mod> <option> <value>] "
                              "[--disc <disc id>]\n");
         return 2;
     }
@@ -428,6 +440,12 @@ int mods(const std::vector<std::string> &args) {
             return 1;
         }
         launcher.set_mod(chosen, words[1], true, key);
+    } else if (action == "set" || action == "defaults") {
+        const bool one = action == "set";
+        if ((one && words[2].empty()) || !launcher.set_mod_option(chosen, words[1], one ? words[2] : "", one ? words[3] : "")) {
+            std::fprintf(stderr, "error: %s has no such option, or it does not take that value\n", words[1].c_str());
+            return 1;
+        }
     } else if (action == "on" || action == "off") {
         launcher.set_mod(chosen, words[1], action == "on");
     } else if (action == "up" || action == "down") {
@@ -443,6 +461,9 @@ int mods(const std::vector<std::string> &args) {
             if (!m[line].as_string().empty()) std::printf("    %s\n", m[line].as_string().c_str());
         }
         for (const auto &c : m["conflicts"].as_array()) std::printf("    %s wins over it\n", c.as_string().c_str());
+        for (const auto &o : m["options"].as_array()) {
+            std::printf("    %s = %s (%s)\n", o["name"].as_string().c_str(), o["value"].as_string().c_str(), o["label"].as_string().c_str());
+        }
     }
     return 0;
 }
@@ -467,6 +488,7 @@ int play(const std::vector<std::string> &args) {
         return 1;
     }
     std::string error;
+    graphics::apply(plan.program, launcher.graphics_choice());
     auto process = platform::Process::start(plan.program, plan.args, plan.cwd, plan.log, error, plan.env);
     if (!process) {
         std::fprintf(stderr, "error: %s\n", error.c_str());

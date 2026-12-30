@@ -32,8 +32,8 @@ struct OverlayImage {
     std::vector<std::uint32_t> pixels;
     int width = 0, height = 0;
     bool visible = false;
-    // The image is the in-game menu: the game runs on behind it, blurred, and the backend draws it at least as often as the
-    // display refreshes, also when the game shows nothing new.
+    // The image is the in-game menu: the game is behind it, blurred, and the backend draws it at least as often as the
+    // display refreshes, also when the game shows nothing new (it is paused, except online).
     bool continuous = false;
     // The shape it covers: 0 the PSP's 480:272, centred in the window; wider, the stretched widescreen picture (the
     // hunting horn's songs, which sit by the quest HUD).
@@ -91,7 +91,7 @@ struct LiveSettings {
     // HUD size in percent (100: as the game draws it): in quests, the HUD shrinks into the corners it sits in.
     std::atomic<int> hud_size{100};
     // Widescreen (enhancement, off by default): the game's 3D is drawn at the window's shape and the picture stretched
-    // to it, 2D kept in shape (gl_backend.cpp, size_hud). wide_aspect is that shape (width over height), worked out by
+    // to it, 2D kept in shape (hud_layout.hpp). wide_aspect is that shape (width over height), worked out by
     // the frontend at every poll: 0 while off, with the software renderer or in a window no wider than 480:272.
     std::atomic<bool> widescreen{false};
     std::atomic<float> wide_aspect{0.0f};

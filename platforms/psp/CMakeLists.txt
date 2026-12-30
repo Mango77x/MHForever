@@ -5,6 +5,7 @@ add_library(mhf_psp_tools STATIC
     tools/code_mod.cpp
     tools/data_bin.cpp
     tools/iso9660.cpp
+    tools/mod_options.cpp
     tools/modded_archive.cpp
     tools/param_sfo.cpp
 )
@@ -31,6 +32,12 @@ add_subdirectory(runtime)
 add_library(mhf_psp_interpolation STATIC frontend/frame_matching.cpp)
 target_include_directories(mhf_psp_interpolation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
 mhf_target_warnings(mhf_psp_interpolation)
+
+# HUD size and widescreen for the game's 2D (frontend/hud_layout.*), shared by the GPU renderers: pure, so the tests use
+# it without SDL.
+add_library(mhf_hud_layout STATIC frontend/hud_layout.cpp)
+target_include_directories(mhf_hud_layout PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+mhf_target_warnings(mhf_hud_layout)
 
 # Texture packs in PPSSPP's format (frontend/texture_pack.*: the ini, keys and lookups; frontend/texture_images.*: the
 # images and their loader; core/host/texture_use.*: which images each area needs). The launcher reviews packs with the first; neither needs SDL.
@@ -65,7 +72,7 @@ if(MHF_WITH_SDL)
                                PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gpu)
     # mhf_overlay is public: psp_frontend.hpp takes the horn's song panel (overlay/song_panel.hpp).
     target_link_libraries(mhf_psp_frontend PUBLIC mhf_psp_runtime mhf_overlay PRIVATE mhf_core_host mhf_action_menu mhf_stb_truetype mhf_psp_interpolation
-                                                                    mhf_texture_pack mhf_texture_images mhf_smaa_shaders)
+                                                                    mhf_texture_pack mhf_texture_images mhf_smaa_shaders mhf_hud_layout)
     target_compile_definitions(mhf_psp_frontend PUBLIC MHF_HAS_FRONTEND=1)
     if(_mhf_frontend_vk)
         target_link_libraries(mhf_psp_frontend PUBLIC mhf_vulkan_headers)
@@ -237,6 +244,12 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_gl_shaders)
     add_test(NAME psp_gl_shaders COMMAND test_gl_shaders)
 
+    add_executable(test_hud_layout tests/test_hud_layout.cpp)
+    target_include_directories(test_hud_layout PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_hud_layout PRIVATE mhf_hud_layout)
+    mhf_target_warnings(test_hud_layout)
+    add_test(NAME psp_hud_layout COMMAND test_hud_layout)
+
     if(MHF_WITH_SDL)
         add_executable(test_frame_pacing_gl tests/test_frame_pacing_gl.cpp)
         target_include_directories(test_frame_pacing_gl PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
@@ -290,9 +303,15 @@ if(MHF_BUILD_TESTS)
             target_link_libraries(test_post_vk PRIVATE mhf_psp_frontend mhf_core_host)
             mhf_target_warnings(test_post_vk)
             add_test(NAME psp_post_vk COMMAND test_post_vk)
-            set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vulkan)
+            # Widescreen and the HUD size: the 2D placed as the OpenGL renderer places it, the picture at the window's shape.
+            add_executable(test_widescreen_vk tests/test_widescreen_vk.cpp)
+            target_include_directories(test_widescreen_vk PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
+            target_link_libraries(test_widescreen_vk PRIVATE mhf_psp_frontend mhf_core_host)
+            mhf_target_warnings(test_widescreen_vk)
+            add_test(NAME psp_widescreen_vk COMMAND test_widescreen_vk)
+            set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk psp_widescreen_vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vulkan)
             if(NOT WIN32)
-                set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk PROPERTIES
+                set_tests_properties(psp_vk_present psp_frame_pacing_vk psp_post_vk psp_widescreen_vk PROPERTIES
                     ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0")
             endif()
             # The internal resolution changed while playing, also without memory for it, and a copy past a target's edge.
@@ -369,6 +388,13 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_network_probe)
     add_test(NAME psp_network_probe COMMAND test_network_probe)
 
+    add_executable(test_host_pause tests/test_host_pause.cpp)
+    target_include_directories(test_host_pause PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
+    target_link_libraries(test_host_pause PRIVATE mhf_psp_runtime mhf_core)
+    mhf_target_warnings(test_host_pause)
+    add_test(NAME psp_host_pause COMMAND test_host_pause)
+    set_tests_properties(psp_host_pause PROPERTIES TIMEOUT 15)
+
     add_executable(test_network_timeouts tests/test_network_timeouts.cpp)
     target_include_directories(test_network_timeouts PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
     target_link_libraries(test_network_timeouts PRIVATE mhf_psp_runtime mhf_core)
@@ -397,6 +423,12 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_hle_savedata PRIVATE mhf_psp_runtime mhf_save_crypto mhf_core)
     mhf_target_warnings(test_hle_savedata)
     add_test(NAME psp_hle_savedata COMMAND test_hle_savedata)
+
+    add_executable(test_name_keyboard tests/test_name_keyboard.cpp)
+    target_include_directories(test_name_keyboard PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_name_keyboard PRIVATE mhf_psp_runtime mhf_core)
+    mhf_target_warnings(test_name_keyboard)
+    add_test(NAME psp_name_keyboard COMMAND test_name_keyboard)
 
     add_executable(test_audio_mix tests/test_audio_mix.cpp)
     target_include_directories(test_audio_mix PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)

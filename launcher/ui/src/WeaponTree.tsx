@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { WikiData, WikiText } from './bridge';
+import { weaponClassName } from './wikiGames';
 
 // One weapon class's upgrade trees on an open canvas: a column per upgrade step, the weapon a tree starts from on the
 // left, each weapon joined to the ones it upgrades into. A line goes on to the right as long as it can; a weapon that
@@ -76,7 +77,7 @@ function layout(all: Weapon[], cls: number) {
 // A square of an icon sheet the extraction drew, at `scale` times its size.
 export function SheetIcon({ icons, sprite, scale = 1, style }: { icons?: Sheet; sprite?: number; scale?: number; style?: CSSProperties }) {
   if (!icons || sprite === undefined || sprite < 0 || sprite >= icons.count) return null;
-  const s = icons.size * scale;
+  const s = Math.round(icons.size * scale); // whole pixels: a part of one shows the next icon's edge
   const x = (sprite % icons.columns) * s, y = Math.floor(sprite / icons.columns) * s;
   const rows = Math.ceil(icons.count / icons.columns);
   return (
@@ -196,7 +197,7 @@ export function WeaponTree({ wiki, cls, lang, query, selected, onSelect, aside }
                   key={n.key}
                   onClick={() => onSelect(n.w)}
                   aria-pressed={on}
-                  title={ghost ? `${t(n.w.name)} (${t(n.w.className)})` : t(n.w.name)}
+                  title={ghost ? `${t(n.w.name)} (${weaponClassName(wiki, n.w, lang)})` : t(n.w.name)}
                   style={{
                     position: 'absolute', left: p.x, top: p.y, width: NODE_W, height: NODE_H, display: 'flex', alignItems: 'center', gap: 8,
                     padding: '0 10px 0 5px', borderRadius: 9, font: 'inherit', fontSize: 13, color: 'var(--ink)', textAlign: 'left', cursor: 'pointer',
@@ -211,7 +212,7 @@ export function WeaponTree({ wiki, cls, lang, query, selected, onSelect, aside }
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontStyle: ghost ? 'italic' : undefined }}>
                     {t(n.w.name)}
                   </span>
-                  {ghost && <span className="muted" style={{ fontSize: 11, flex: 'none' }}>{t(n.w.className)}{n.ghost === 'into' ? ' →' : ''}</span>}
+                  {ghost && <span className="muted" style={{ fontSize: 11, flex: 'none' }}>{weaponClassName(wiki, n.w, lang)}{n.ghost === 'into' ? ' →' : ''}</span>}
                 </button>
               );
             })}

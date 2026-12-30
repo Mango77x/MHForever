@@ -53,6 +53,7 @@ struct HostOptions {
     int width = 480;   // emulated screen size
     int height = 272;
     int scale = 2;     // initial window scale
+    float display_share = 0; // above 0, the window never opens larger than this share of the display's free area
     bool hidden = false; // no visible window (tests, servers)
     int audio_rate = 44100;
     bool opengl = false; // window for an OpenGL 3.3 core context (the caller draws); no 2D renderer until needed

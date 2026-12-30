@@ -12,6 +12,16 @@
 #include <cstdlib>
 #include <vector>
 
+#if defined(_WIN32)
+// On a PC with integrated graphics and a graphics card, the drivers of NVIDIA and AMD look for these in the program and give
+// it the card. Without them it may get the integrated graphics, and a choice made in Windows' settings is lost when the
+// program's folder changes, as with a new release. Here because every game's program has this file.
+extern "C" {
+__declspec(dllexport) extern const unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) extern const int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 namespace mhf::host {
 
 struct SdlHost::Impl {
@@ -125,6 +135,16 @@ bool SdlHost::create_window(const HostOptions &options) {
         if (std::sscanf(size, "%dx%d", &w, &h) == 2 && w >= 160 && h >= 90 && w <= 16384 && h <= 16384) {
             width = w;
             height = h;
+        }
+    }
+    // Larger than the display, it would open over all of it, as if it were in fullscreen.
+    SDL_Rect area{};
+    if (options.display_share > 0 && SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &area) && area.w > 0 && area.h > 0) {
+        const float fits = std::min(options.display_share * static_cast<float>(area.w) / static_cast<float>(width),
+                                    options.display_share * static_cast<float>(area.h) / static_cast<float>(height));
+        if (fits < 1.0f) {
+            width = static_cast<int>(static_cast<float>(width) * fits);
+            height = static_cast<int>(static_cast<float>(height) * fits);
         }
     }
     impl_->window = SDL_CreateWindow(options.title, width, height, flags);

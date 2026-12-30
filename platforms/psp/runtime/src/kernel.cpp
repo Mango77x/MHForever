@@ -72,13 +72,32 @@ Kernel::Kernel(Runtime &runtime)
     : runtime_(runtime), sysmem_(SysMem::kKernelPartitionStart + runtime.options().ram_size),
       boot_(std::chrono::steady_clock::now()) {
     sysmem_.set_next_uid(&next_uid_);
+    // The 4 MB a game borrows with sceKernelVolatileMemLock: theirs from the start, so that nothing of ours
+    // (Runtime::allocate_kernel_block) is ever there.
+    (void)sysmem_.reserve(1, "volatile", kVolatileStart, kVolatileSize);
 }
 
 Kernel::~Kernel() = default;
 
-std::uint64_t Kernel::now_us() const {
+std::uint64_t Kernel::host_us() const {
     return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - boot_).count());
+}
+
+std::uint64_t Kernel::now_us() const {
+    const std::uint64_t held_at = held_at_.load(std::memory_order_acquire);
+    return held_at != kNotHeld ? held_at : host_us() - held_us_.load(std::memory_order_relaxed);
+}
+
+void Kernel::hold_time(bool hold) {
+    const std::uint64_t held_at = held_at_.load(std::memory_order_relaxed);
+    if (hold == (held_at != kNotHeld)) return;
+    if (hold) {
+        held_at_.store(now_us(), std::memory_order_release);
+    } else {
+        held_us_.store(host_us() - held_at, std::memory_order_relaxed);
+        held_at_.store(kNotHeld, std::memory_order_release);
+    }
 }
 
 Kernel::Thread *Kernel::thread(int uid) {

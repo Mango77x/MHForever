@@ -12,6 +12,7 @@
 #include "host/padmap.hpp"
 #include "host/sdl_host.hpp"
 #include "overlay/menu.hpp"
+#include "mod_options.hpp"
 #if defined(MHF_HAS_VULKAN)
 #include "vk_backend.hpp"
 #endif
@@ -54,7 +55,7 @@ struct MenuPad {
 
 // Where the hunting horn's songs go (overlay/song_panel.hpp): the point (x, y) of the 480x272 canvas that the card's
 // point (ax, ay) sits on (0 left or top, 1 right or bottom). The places stay out of the HUD's way at its size
-// (gl_backend.cpp, size_hud, where its parts were measured at full size: the health and stamina bars down to y 26, the
+// (hud_layout.cpp, where its parts were measured at full size: the health and stamina bars down to y 26, the
 // clock and the sharpness down to y 41, up to four name plates from y 54, the minimap's square from x 316, the item bar
 // from y 196). Next to the sheet is under the bars, its top left corner right of the horn's note sheet (which ends at x
 // 247): a longer language makes the card grow to the right, never over the sheet.
@@ -142,6 +143,7 @@ struct Frontend::Impl {
     // The Online tab (docs/14-rooms-and-friends.md section 3.4): the private room, read from the runtime when the menu
     // opens. `last_room` brings a code back when the player returns to private halls.
     bool online{}, room_known{};
+    bool net_up{}; // online, and the game's ad hoc network was up when the menu opened: it is not paused
     std::string room, last_room, room_note, server;
     // Whose room is whose, as far as this session knows: the codes the player made are theirs on any server (nobody
     // else has them); a friend's room is theirs only on the server it was joined on (room_key), as elsewhere the same
@@ -242,7 +244,8 @@ struct Frontend::Impl {
     std::optional<overlay::SongSpot> song_spot; // where the player wants them (std::nullopt: the songs are off)
     bool songs_offered{}; // offer_songs: the in-game menu turns them on and off
     bool songs_on{true};  // and they are on
-    std::vector<Frontend::GameOption> game_options; // add_game_option: the game's options
+    std::vector<Frontend::GameOption> game_options; // add_game_option: the game's options, and the mods' (add_mod_options)
+    bool mod_options_added = false;
     std::function<bool()> mouse_look;               // set_mouse_look
     host::ActionPlayer actions;                     // set_actions
     host::ActionMenu action_menu;                   // and their rows in the Controls tab
@@ -1123,6 +1126,8 @@ enum MenuId {
 constexpr const char *kNotYetWithVulkan = "Not yet with the Vulkan renderer (experimental).";
 constexpr int kGameOptionBase = 3000; // the game's options: kGameOptionBase + an index into Impl::game_options
 constexpr int kFoldBase = 3900;       // the titles that fold the enhancements away, by section
+constexpr int kModFoldBase = 3950;    // and those of the mods, by mod
+constexpr std::size_t kMostGameOptions = 900;
 constexpr int kFriendBase = 4000; // the Online tab's friend rows: kFriendBase + an index into Impl::friends
 
 // The ad hoc servers the Online section offers: the launcher's list (launcher/ui/src/servers.ts, keep the two alike).
@@ -1378,8 +1383,7 @@ overlay::MenuTab menu_online(const Frontend::Impl &impl) {
     return tab;
 }
 
-// Whether a game option's row shows: while its switch is on, and that switch's own (the mouse's sensitivity needs the mouse
-// camera, which needs the analog camera).
+// Whether a game option's row shows: while its switch is on, and that switch's own.
 bool option_shown(const Frontend::Impl &impl, const Frontend::GameOption &option) {
     for (std::string above = option.shown_with; !above.empty();) {
         const auto with = std::ranges::find(impl.game_options, above, &Frontend::GameOption::setting);
@@ -1407,12 +1411,13 @@ overlay::MenuItem option_row(const Frontend::Impl &impl, std::size_t index) {
         row.max = o.max;
         row.step = o.step;
         row.unit = o.unit;
+        row.decimals = o.decimals;
     }
     return row;
 }
 
 // The camera's options are on the Controls page, as in the launcher.
-constexpr std::string_view kCameraOptions[] = {"analogCamera", "analogCameraTurnSpeed", "analogCameraTiltSpeed", "mouseCamera", "mouseCameraSpeed"};
+constexpr std::string_view kCameraOptions[] = {"analogCamera", "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed", "mouseCamera", "mouseCameraSpeed"};
 bool camera_option(const Frontend::GameOption &option) { return std::ranges::find(kCameraOptions, option.setting) != std::end(kCameraOptions); }
 
 std::vector<host::ActionMenu::Camera> camera_options(const Frontend::Impl &impl) {
@@ -1428,12 +1433,9 @@ std::vector<host::ActionMenu::Camera> camera_options(const Frontend::Impl &impl)
 void add_song_rows(const Frontend::Impl &impl, std::vector<overlay::MenuItem> &rows) {
     using Kind = overlay::MenuItem::Kind;
     if (!impl.song_spot) return;
-    // Only the OpenGL renderer finds the quest HUD, which the songs are shown over (set_song_panel).
-    const bool shown = !(impl.gpu_state == 1 && impl.vulkan);
     if (impl.songs_offered) { // the songs can be shown: the player turns them on and off here
         overlay::MenuItem on = menu_item(Kind::Toggle, kSongsOn, "Show hunting horn songs", impl.songs_on ? 1 : 0);
-        on.detail = shown ? "Displays the hunting horn's songs, the song being played and active effects during quests." : kNotYetWithVulkan;
-        on.enabled = shown;
+        on.detail = "Displays the hunting horn's songs, the song being played and active effects during quests.";
         rows.push_back(on);
     }
     if (!impl.songs_on) return;
@@ -1442,12 +1444,11 @@ void add_song_rows(const Frontend::Impl &impl, std::vector<overlay::MenuItem> &r
     overlay::MenuItem place = menu_item(Kind::Choice, kSongPlace, "Hunting horn songs position", own ? -1 : static_cast<int>(impl.song_spot->place));
     for (const std::string_view label : overlay::kSongPlaceLabels) place.options.emplace_back(label);
     place.detail = own ? "Custom position." : "Position of the song list.";
-    place.enabled = shown;
     rows.push_back(place);
     overlay::MenuItem move = menu_item(Kind::Button, kSongMove, "Move the songs anywhere");
     move.text = "Move";
     move.detail = impl.songs_seen ? "Drag with the mouse, or use the arrow keys or the D-pad." : "Available after a quest with a hunting horn.";
-    move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1 && shown;
+    move.enabled = impl.songs_seen.has_value() && impl.gpu_state == 1;
     rows.push_back(move);
 }
 
@@ -1458,7 +1459,7 @@ std::vector<overlay::MenuItem> enhancement_rows(const Frontend::Impl &impl) {
     std::vector<overlay::MenuItem> rows;
     std::vector<std::string_view> sections;
     for (const Frontend::GameOption &o : impl.game_options) {
-        if (!camera_option(o) && std::ranges::find(sections, o.section) == sections.end()) sections.push_back(o.section);
+        if (!camera_option(o) && o.mod.empty() && std::ranges::find(sections, o.section) == sections.end()) sections.push_back(o.section);
     }
     constexpr std::string_view kSongsSection = "Hunting";
     if (impl.song_spot && std::ranges::find(sections, kSongsSection) == sections.end()) sections.push_back(kSongsSection);
@@ -1470,7 +1471,7 @@ std::vector<overlay::MenuItem> enhancement_rows(const Frontend::Impl &impl) {
         int on = 0, of = 0;
         for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
             const Frontend::GameOption &o = impl.game_options[i];
-            if (camera_option(o) || o.section != sections[n]) continue;
+            if (camera_option(o) || !o.mod.empty() || o.section != sections[n]) continue;
             if (o.shown_with.empty()) {
                 ++of;
                 on += o.value != 0 ? 1 : 0;
@@ -1487,6 +1488,59 @@ std::vector<overlay::MenuItem> enhancement_rows(const Frontend::Impl &impl) {
         if (!sections[n].empty()) rows[title].detail = on == 0 ? "All off" : std::to_string(on) + " of " + std::to_string(of) + " on";
     }
     return rows;
+}
+
+// The options of the mods that are on, under each one's name, which folds them away when there are more.
+std::vector<overlay::MenuItem> mod_rows(const Frontend::Impl &impl) {
+    std::vector<overlay::MenuItem> rows;
+    std::set<std::string_view> mods;
+    for (const Frontend::GameOption &o : impl.game_options) {
+        if (!o.mod.empty()) mods.insert(o.mod);
+    }
+    std::string_view mod;
+    int n = 0;
+    for (std::size_t i = 0; i < impl.game_options.size(); ++i) {
+        const Frontend::GameOption &o = impl.game_options[i];
+        if (o.mod.empty()) continue;
+        if (o.mod != mod) {
+            mod = o.mod;
+            rows.push_back(menu_item(overlay::MenuItem::Kind::Heading, mods.size() > 1 ? kModFoldBase + std::min(n++, 49) : 0, o.section));
+        }
+        if (option_shown(impl, o)) rows.push_back(option_row(impl, i));
+    }
+    return rows;
+}
+
+// The mods' options, which the runtime knows once the game runs.
+void add_mod_options(Frontend::Impl &impl, Runtime &rt) {
+    if (std::exchange(impl.mod_options_added, true)) return;
+    const auto &mods = rt.mod_options();
+    for (std::size_t m = 0; m < mods.size(); ++m) {
+        const std::string prefix = "mod/" + mods[m].mod + "/";
+        for (std::size_t i = 0; i < mods[m].options.size(); ++i) {
+            if (impl.game_options.size() >= kMostGameOptions) return;
+            const mhf::mhfu::ModOption &of = mods[m].options[i];
+            Frontend::GameOption o;
+            o.setting = prefix + of.name;
+            o.label = of.label;
+            o.detail = of.detail;
+            if (!of.live) o.detail += (o.detail.empty() ? "" : " ") + std::string("Changes the next time the game starts.");
+            o.slider = of.type == mhf::mhfu::ModOption::Type::Number;
+            o.value = of.value;
+            o.min = of.min;
+            o.max = of.max;
+            o.step = of.step;
+            o.unit = of.unit;
+            o.decimals = of.decimals;
+            if (!of.shown_with.empty()) o.shown_with = prefix + of.shown_with;
+            for (std::size_t c = 0; c < of.choices.size(); ++c) o.choices.push_back({static_cast<int>(c), of.choices[c]});
+            o.section = mods[m].name;
+            o.mod = mods[m].mod;
+            o.mod_option = of.name;
+            o.changed = [&rt, m, i](int value) { rt.set_mod_option(m, i, value); };
+            impl.game_options.push_back(std::move(o));
+        }
+    }
 }
 
 // A section as the launcher's game settings show it.
@@ -1507,7 +1561,8 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
 #else
     constexpr const char *kAlsoResumes = "Esc also resumes.";
 #endif
-    resume.detail = impl.online ? "The game keeps running while this menu is open." : kAlsoResumes;
+    resume.detail = impl.online && impl.net_up ? "You are online: the game keeps running while this menu is open."
+                                              : std::string("The game is paused. ") + kAlsoResumes;
     overlay::MenuItem quit = menu_item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
@@ -1630,8 +1685,8 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     }
     if (impl.gpu_state == 1 && impl.vulkan) {
         // What only the OpenGL renderer does so far is shown as unavailable, never drawn wrong (issue #216).
-        static constexpr int kOpenGlOnly[] = {kFps, kWidescreen, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
-                                              kShadowWholeMap, kShadowQuality, kShadowStrength, kHudSize};
+        static constexpr int kOpenGlOnly[] = {kFps, kTexturePack, kPackMipmaps, kAnisotropy, kShadow,
+                                              kShadowWholeMap, kShadowQuality, kShadowStrength};
         for (auto *rows : {&video, &pack}) {
             for (overlay::MenuItem &item : *rows) {
                 if (std::find(std::begin(kOpenGlOnly), std::end(kOpenGlOnly), item.id) == std::end(kOpenGlOnly)) continue;
@@ -1657,6 +1712,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     // The launcher's sections, in its order.
     v.tabs = {settings_tab("Game", v.subtitle, game), settings_tab("Video", v.subtitle, video)};
     if (const auto rows = enhancement_rows(impl); !rows.empty()) v.tabs.push_back(settings_tab("Enhancements", v.subtitle, rows));
+    if (const auto rows = mod_rows(impl); !rows.empty()) v.tabs.push_back(settings_tab("Mods", v.subtitle, rows));
     if (!pack.empty()) v.tabs.push_back(settings_tab("Texture pack", v.subtitle, pack));
     v.tabs.push_back(controls);
     v.tabs.push_back(settings_tab("Audio", v.subtitle, audio));
@@ -1706,6 +1762,13 @@ void save_controls(const Frontend::Impl &impl) {
             out << "option.shadowDarkness=" << static_cast<int>(impl.live.shadow_strength * 100.0f + 0.5f) << "\n";
         }
         for (const Frontend::GameOption &o : impl.game_options) {
+            if (!o.mod.empty()) { // only what changed here: the launcher may have others by now
+                if (!o.touched) continue;
+                mhf::mhfu::ModOption as;
+                as.decimals = o.decimals;
+                out << "mod-option." << o.mod_option << "=" << mhf::mhfu::value_text(as, o.value) << "\t" << o.mod << "\n";
+                continue;
+            }
             out << "option." << o.setting << "=";
             if (o.slider || !o.choices.empty()) out << o.value << "\n";
             else out << (o.value != 0 ? "true" : "false") << "\n";
@@ -1956,8 +2019,8 @@ void start_frame_pacing(Frontend::Impl &impl) {
         if (!impl.live.texture_pack_folder.empty()) label += impl.live.texture_pack ? ", pack on" : ", pack off";
         label += filter;
         label += impl.live.smaa ? ", SMAA on" : ", SMAA off";
-        label += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
     }
+    label += impl.live.widescreen ? ", widescreen on" : ", widescreen off";
     impl.live.frame_pacing.start(FramePacingCapture::Clock::now());
 }
 
@@ -2109,6 +2172,7 @@ bool menu_handle(Frontend::Impl &impl, Runtime &rt, const overlay::Menu::Event &
             o.value = !o.choices.empty() ? o.choice_value(e.value)
                       : o.slider         ? std::clamp(e.value, o.min, o.max)
                                          : (e.value != 0 ? 1 : 0);
+            o.touched = true;
             if (o.changed) o.changed(o.value);
             save_controls(impl); // the launcher keeps it for the next time
             refresh_menu(impl); // the page shows the new value, and the rows shown with this one come and go
@@ -2271,10 +2335,10 @@ void menu_pad_keys(MenuPad &state, const host::GamepadState &g, std::uint64_t no
     state.next = g.right_shoulder;
 }
 
-// The in-game menu does not pause the game: it runs behind the menu, without input, so that the other players of an
-// ad hoc session keep hearing from this one (a paused PSP drops out of the quest), and the clock never jumps. `open_menu`
-// puts it up, `step_menu` runs on every poll of the emulation thread until the player goes back to the game or quits,
-// and `close_menu` takes it down. The menu is drawn as an overlay over the running game.
+// The in-game menu pauses the game, except online: there it runs on behind the menu, without input, so that the other
+// players of an ad hoc session keep hearing from this one (a paused PSP drops out of the quest). `open_menu` puts it up,
+// `step_menu` runs on every poll of the emulation thread, or from `pause_behind_menu`, until the player goes back to the
+// game or quits, and `close_menu` takes it down. The menu is drawn as an overlay over the game.
 void open_menu(Frontend::Impl &impl, Runtime &rt) {
     if (!impl.capture_settings.empty()) {
         impl.capture_copy_note.clear();
@@ -2291,6 +2355,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.menu_confirming_quit = false;
     impl.action_menu.open(impl.actions.look());
     impl.online = !rt.options().adhoc_server.empty();
+    impl.net_up = impl.online && rt.adhoc_in_use();
     impl.server = rt.adhoc_server();
     impl.code_keyboard = false;
     impl.code_typing = false;
@@ -2307,6 +2372,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     if (impl.online) look_at_hall(impl, rt);
     if (!impl.menu_layouter) impl.menu_layouter = std::make_unique<overlay::MenuRenderer>(impl.font_directory);
     impl.menu.measure_with(impl.menu_layouter.get());
+    add_mod_options(impl, rt);
     impl.menu.set(menu_main(impl));
     impl.menu_open = true;
     {
@@ -2755,6 +2821,68 @@ host::ActionOutput play_actions(Frontend::Impl &impl, Runtime &rt) {
     return out;
 }
 
+// Widescreen: the shape the game draws its 3D at, the window's (from the PSP's 480:272 up to 32:9). Only the
+// GPU renderers stretch the picture; a window narrower than 480:272 keeps the game as it is.
+void follow_window(Frontend::Impl &impl) {
+    float aspect = 0.0f;
+    int pixel_w = 0, pixel_h = 0;
+    impl.host.window_pixel_size(pixel_w, pixel_h);
+#if defined(MHF_HAS_VULKAN)
+    impl.vk_window_pixels.store(static_cast<std::uint64_t>(static_cast<std::uint32_t>(pixel_w)) << 32u |
+                                     static_cast<std::uint32_t>(pixel_h),
+                                 std::memory_order_relaxed);
+#endif
+    if (impl.live.widescreen.load(std::memory_order_relaxed) && impl.gpu_state == 1 && pixel_w > 0 && pixel_h > 0) {
+        const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);
+        if (window > 480.0f / 272.0f * 1.01f) aspect = std::min(window, 32.0f / 9.0f);
+    }
+    impl.live.wide_aspect.store(aspect, std::memory_order_relaxed);
+}
+
+// The software path's picture, with what lies over it.
+void show_software(Frontend::Impl &impl, Runtime &rt) {
+    copy_frame(rt, impl.frame);
+    if (impl.menu_open) {
+        blend_over(impl.frame, impl.soft_menu);
+    } else if (impl.dialog_visible) {
+        std::lock_guard lock(impl.soft_mutex);
+        blend_over(impl.frame, impl.soft_overlay);
+    }
+#if defined(MHF_HAS_VULKAN)
+    if (impl.vk_presenter) {
+        if (!impl.vk_presenter->show(impl.frame.data(), 480, 272, 480) && !impl.vk_failed_logged) {
+            impl.vk_failed_logged = true;
+            std::fprintf(stderr, "[frontend] the Vulkan device was lost: nothing more is shown\n");
+        }
+    } else
+#endif
+    impl.host.present(impl.frame.data(), 480, 272, 480);
+}
+
+// The in-game menu pauses the game unless its ad hoc network is up: the other players of a hall or a quest have to keep
+// hearing from this one, or it drops out.
+bool menu_pauses(const Frontend::Impl &impl, Runtime &rt) { return impl.menu_open && (!impl.online || !rt.adhoc_in_use()); }
+
+// Keeps the game's thread, and the PSP's clock with it, until the player goes back to the game or quits. The menu works
+// as over the running game, on the last picture.
+void pause_behind_menu(Frontend::Impl &impl, Runtime &rt) {
+    rt.hold_time(true);
+    while (menu_pauses(impl, rt)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(impl.gpu_state == 2 ? 16 : 4));
+        if (!impl.host.poll()) {
+            rt.exit_program_from_host(0);
+            break;
+        }
+        follow_window(impl);
+        (void)play_actions(impl, rt); // what is pressed here is not a fresh press for the game later
+        step_menu(impl, rt);
+        rt.run_pause_hook();
+        if (impl.gpu_state == 2) show_software(impl, rt);
+    }
+    rt.hold_time(false);
+    impl.audio_primed = false; // the device ran dry
+}
+
 } // namespace
 
 void Frontend::attach(Runtime &rt, std::function<void()> extra) {
@@ -2806,25 +2934,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 runtime->exit_program_from_host(0);
                 return;
             }
-            // Widescreen: the shape the game draws its 3D at, the window's (from the PSP's 480:272 up to 32:9). Only the
-            // GPU renderer stretches the picture; a window narrower than 480:272 keeps the game as it is.
-            {
-                float aspect = 0.0f;
-                int pixel_w = 0, pixel_h = 0;
-                impl->host.window_pixel_size(pixel_w, pixel_h);
-#if defined(MHF_HAS_VULKAN)
-                impl->vk_window_pixels.store(static_cast<std::uint64_t>(static_cast<std::uint32_t>(pixel_w)) << 32u |
-                                                 static_cast<std::uint32_t>(pixel_h),
-                                             std::memory_order_relaxed);
-#endif
-                // The Vulkan renderer (issue #216) does not stretch it yet.
-                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && !impl->vulkan && pixel_w > 0 &&
-                    pixel_h > 0) {
-                    const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);
-                    if (window > 480.0f / 272.0f * 1.01f) aspect = std::min(window, 32.0f / 9.0f);
-                }
-                impl->live.wide_aspect.store(aspect, std::memory_order_relaxed);
-            }
+            follow_window(*impl);
             const host::ActionOutput acted = play_actions(*impl, *runtime);
             const host::GamepadState pad = impl->host.input();
             if (!pad.east) impl->game_hint_input_latched = false;
@@ -2842,30 +2952,33 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
             impl->host.mouse_motion(idle.mouse_x, idle.mouse_y);
             impl->chat_came = receive_chat(*impl, *runtime);
             if (impl->menu_open) {
-                set_controller_state(*runtime, idle); // the menu has the input, the game runs on without it
+                set_controller_state(*runtime, idle); // the menu has the input
                 step_menu(*impl, *runtime);
+                if (menu_pauses(*impl, *runtime)) pause_behind_menu(*impl, *runtime);
                 if (!impl->menu_open && impl->song_placing_requested) start_song_placing(*impl);
             } else if (impl->song_placing) {
                 set_controller_state(*runtime, idle); // moving the songs has the input, as the menu does
                 step_song_placing(*impl);
                 show_songs(*impl, *runtime);
             } else {
-                ControllerState state = map_input(pad);
+                host::GamepadState held = pad;
+                if (acted.right_x != 0.0f) held.right_x = acted.right_x;
+                if (acted.right_y != 0.0f) held.right_y = acted.right_y;
+                ControllerState state = map_input(held);
                 state.buttons |= acted.buttons;
                 state.dpad_buttons |= acted.buttons & (buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight);
                 if (acted.stick_x != 0) state.lx = acted.stick_x < 0 ? 1 : 255;
                 if (acted.stick_y != 0) state.ly = acted.stick_y < 0 ? 1 : 255;
-                if (acted.right_x != 0.0f) state.right_stick_x = acted.right_x;
-                if (acted.right_y != 0.0f) state.right_stick_y = acted.right_y;
                 if (impl->chat_requested) open_chat(*impl, *runtime, kTouchKeyboard || impl->menu_pad_used);
                 impl->chat_requested = false;
                 if (impl->chat.writing()) { // writing has the input, the game runs on without it
                     step_chat(*impl, *runtime, state);
                     if (!impl->chat.writing()) impl->chat_held = ~0u;
                     state = idle;
+                } else {
+                    impl->chat_held &= state.buttons;
+                    state.buttons &= ~impl->chat_held;
                 }
-                impl->chat_held &= state.buttons;
-                state.buttons &= ~impl->chat_held;
                 // A held Circle that closed the menu belongs to the menu until released.
                 if (impl->game_hint_input_latched) state.buttons &= ~buttons::kCircle;
                 impl->host.mouse_motion(state.mouse_x, state.mouse_y);
@@ -2887,22 +3000,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
             const std::uint64_t vblank = now / kVblankPeriodUs;
             if (vblank != impl->last_vblank && impl->gpu_state == 2) {
                 impl->last_vblank = vblank;
-                copy_frame(*runtime, impl->frame);
-                if (impl->menu_open) {
-                    blend_over(impl->frame, impl->soft_menu);
-                } else if (impl->dialog_visible) {
-                    std::lock_guard lock(impl->soft_mutex);
-                    blend_over(impl->frame, impl->soft_overlay);
-                }
-#if defined(MHF_HAS_VULKAN)
-                if (impl->vk_presenter) {
-                    if (!impl->vk_presenter->show(impl->frame.data(), 480, 272, 480) && !impl->vk_failed_logged) {
-                        impl->vk_failed_logged = true;
-                        std::fprintf(stderr, "[frontend] the Vulkan device was lost: nothing more is shown\n");
-                    }
-                } else
-#endif
-                impl->host.present(impl->frame.data(), 480, 272, 480);
+                show_software(*impl, *runtime);
             }
             // Audio: hand the device the output for the real time elapsed since the last poll.
             const std::uint64_t elapsed = now - impl->last_audio_us;

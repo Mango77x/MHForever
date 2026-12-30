@@ -174,16 +174,17 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   or Info panel open), and under it, once that is on, **Smithy: improved layout** (`smithyLayout`, `--smithy-layout`,
   off by default: with Info open, Info on the left, the list with the materials on the right), and **Analog camera**
   (`analogCamera`, `--analog-camera`, off by default: the right stick turns the camera as fast as it is pushed and tilts
-  it smoothly from the game's lowest view to its highest; while it is on, **Analog camera turn speed** and **tilt speed**
+  it smoothly from the game's lowest view to its highest, and moves the aim of a bow or a bowgun in the same way; while it is on, **Analog camera turn speed** and **tilt speed**
   (`analogCameraTurnSpeed`, `analogCameraTiltSpeed`, 50% to 200% in steps of 10, passed as `--analog-camera-turn-speed`
-  and `--analog-camera-tilt-speed` when not 100%) set how fast a full push goes, and **Mouse camera** (`mouseCamera`,
-  `--mouse-camera`, off by default: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
+  and `--analog-camera-tilt-speed` when not 100%) set how fast a full push goes, and **Analog aim speed** (`analogAimSpeed`,
+  20% to 200% in steps of 10, `--analog-aim-speed` when not 100%) how fast it moves the aim), and **Mouse camera** (`mouseCamera`,
+  `--mouse-camera`, off by default and independent of the analog camera: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
   hidden while the game has the input; the in-game menu, a system dialog or another window lets it go) with **Mouse
-  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras, and aiming with the mouse, are in every PSP game), **Sharpness gauge**
+  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras, and aiming with them, are in every PSP game and in Dos. A 3DS game has the analog camera with its speeds and, on a computer, the mouse sensitivity; it needs no Mouse camera setting, as its mouse turns the camera while the right button is held), **Sharpness gauge**
   (`sharpnessGauge`, `--sharpness-gauge`), **Gathering assistance** (`gatheringAssistance`, `--gathering-indicators` and
   `--auto-gathering-tools`) and **Hold to gather** (`holdToGather`, `--hold-to-gather`), all three off by default and
   described in `06-mhfu-module.md` §9. Freedom, Freedom 2 and Portable 3rd show the section with Hold to gather, Sharpness
-  gauge, Skip intro, Fast transitions and Fast supply box. The game's options live there, Video keeps the picture's.
+  gauge, Hall chat, Skip intro, Fast transitions and Fast supply box. The game's options live there, Video keeps the picture's.
 - **Updates (2026-10-29)**: when the launcher starts (Settings > About > Check for updates, on by default) it asks GitHub for
   the latest release; when it is newer, Home offers "Update now". The launcher downloads the archive for its system with the
   system's `curl` (a connection that breaks or stalls is made again and goes on from where it stopped, also after "Retry
@@ -197,6 +198,15 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   The migration is marked complete once, so later personal backups are not removed.
   `MHForever --update` does the same without the window; `MHF_UPDATE_URL` points the check at another release description
   (tests use a `file://` or `http://127.0.0.1` one). Saves and settings live outside the program folder, so they are never touched.
+- **Graphics card (2026-12-28, `graphicsCard`: `auto`, `high` or `low`)**: on Windows OpenGL draws with the card the system
+  gives the program, and on a PC with integrated graphics and a card of its own that was sometimes the first: a player had
+  30 fps instead of 120. The games now ask the drivers of NVIDIA and AMD for the card (two exported names in
+  `core/host/sdl_host.cpp`). Game settings > Video has the choice on a PC with more than one card, the same for every game.
+  High performance and Power saving are written at every start to Windows' own setting for that program
+  (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, by full path, so a release in another folder gets it too);
+  Automatic writes nothing, and takes back what the launcher wrote. The names come from DXGI, the faster first
+  (`launcher/native/graphics_cards.cpp`). When a game ends, the launcher looks in `game.log` for the card it drew with and
+  says so if it was not the faster one. `MHF_GRAPHICS_CARDS="one|other"` stands for the cards, to try it on a PC with one.
 - **Show my game on Discord (2026-12-25, `discordPresence`, on by default)**: while a game runs, the player's Discord
   profile says "Playing MHForever" with the game, its edition when it has a name of its own (FUComplete, Freedom DX, HD
   Ver.), its picture and the time played (`launcher/native/discord_presence.cpp`). The launcher does it, not the games: it
@@ -243,8 +253,9 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 ## 3c. The in-game menu (decided 2026-10-22)
 
 **Escape** (or the controller's guide button) opens a menu drawn *inside the game window*, across the whole screen,
-without pausing the game (since 0.6, decided 2026-10-27: a paused game drops out of an ad hoc quest, and a PSP had no
-pause either). The game runs on behind it, blurred and darkened, filling the window (cropped, never stretched). Since
+over the paused game. The PSP games run on behind it while their ad hoc network is up, because a paused game drops out of
+an online quest (from 0.6 to 0.26 they never paused; players asked for it in solo quests). The game is seen behind the
+menu, blurred and darkened, filling the window (cropped, never stretched). Since
 2026-10-29 the menu is made for the mouse first (the owner found the keyboard-first one hard to use): the sections sit in
 a sidebar on the left with "Back to the game" at its foot, the selected section's rows fill a panel on the right with a ×
 in its corner, and every option is on screen (chips for the resolution and the frame rate, switches, sliders with their
@@ -282,7 +293,7 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   Faster start), **Texture pack** when one is in use, **Controls**, **Audio** (music, sound effects), and **Online** when a server
   is set. Enhancements changes, while playing, the ones whose hooks read a switch every
   time (`Frontend::add_enhancement`): true weapon values (not for FUComplete, which has its own), fast supply box, the
-  sharpness gauge, gathering assistance, hold to gather, the analog camera with its turn and tilt speeds and the mouse camera with its sensitivity, and the hunting horn songs on or off. The controls file
+  sharpness gauge, gathering assistance, hold to gather, the analog camera with its turn, tilt and aim speeds and the mouse camera with its sensitivity, and the hunting horn songs on or off. The controls file
   carries them back to the launcher (`option.<setting>=`, `horn-songs=`, and `hud-size=` for the Video section's HUD
   scale), which keeps only those settings. The smithy options, the language and FUComplete's own options stay in the
   launcher: the smithy's instruction patches are fixed when the game starts, and the others apply before it does.
@@ -302,8 +313,9 @@ OpenGL renderer draws it with the picture; it is hidden while the in-game menu i
   field, note; the navigation, and the mouse targets of `MenuLayout`) and `MenuRenderer`. The system dialogs
   (`DialogOverlay`) draw with the same `Painter`. The look follows the launcher: rounded panels and cards, one amber accent.
 - The frontend (`platforms/psp/frontend`) owns what the menu does: while the menu is up the game gets no
-  input (no button stays pressed) but keeps running, the clock and the sound included, and changes apply at once. A dialog open in the game takes
-  Escape first (it cancels the dialog).
+  input (no button stays pressed) and waits, with its clock and its sound (`pause_behind_menu`, `Runtime::hold_time`), so
+  a setting that changes the picture shows when it goes on. Online (`Runtime::adhoc_in_use`) it keeps running and changes
+  apply at once. A dialog open in the game takes Escape first (it cancels the dialog).
 - The GL backend, while the menu is up, draws the game's pictures as they come, and the last one again whenever the
   display refreshes with nothing new: it shrinks each picture to a small target, blurs it (three Gaussian passes, wider each time), and draws it over the whole window darkened, with the
   menu image (letterboxed to 16:9) on top. The Vulkan renderer does the same (`05-runtime-hle.md` §6). Changes from the menu reach the drawing thread through `LiveSettings`: the
@@ -360,7 +372,7 @@ the saved preferences on the next launch, including the style and sliders when t
   - START, SELECT → Menu/View.
   - **Right stick → D-pad** (FU's "claw" camera) with configurable deadzone and repeat. Level 1 is implemented; level 2 (analog camera) is the Analog camera setting.
 - Keyboard: every button of the pad answers to a physical key, and the player changes them in the launcher
-  (**Game settings → Controls → Edit controls → Buttons**), not by editing a file; with the analog camera, **Mouse camera** lets the mouse turn the
+  (**Game settings → Controls → Edit controls → Buttons**), not by editing a file; **Mouse camera** lets the mouse turn the
   camera and aim.
   - A binding is a UI Events code (`KeyK`, `ArrowLeft`, `Space`...): it names the key's position, not the character
     printed on it, so WASD stays where a player expects it on AZERTY or QWERTZ.

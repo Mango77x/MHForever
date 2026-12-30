@@ -36,6 +36,8 @@ public:
     ~CodeLibrary();
 
     [[nodiscard]] const Tables& tables() const noexcept { return tables_; }
+    // Whether check() has the metadata needed to invalidate functions whose executable bytes changed.
+    [[nodiscard]] bool has_origins() const noexcept { return tables_.origins != nullptr; }
     [[nodiscard]] std::uint32_t function_count() const noexcept { return tables_.origins ? tables_.origins->count : 0; }
 
     // The code for an address (bit 0 set for Thumb), or null; entries of stale functions are skipped.

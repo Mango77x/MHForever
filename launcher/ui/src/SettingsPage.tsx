@@ -36,6 +36,13 @@ type Props = {
   onLocateExecutable: () => void;
 };
 
+const graphicsChoices = [{ id: 'auto', label: 'Automatic' }, { id: 'high', label: 'High performance' }, { id: 'low', label: 'Power saving' }] as const;
+function graphicsCardHelp(choice: Settings['graphicsCard'], cards: string[]): string {
+  if (choice === 'high') return `${cards[0]}, in every game.`;
+  if (choice === 'low') return `${cards[cards.length - 1]}, in every game. Saves battery on a laptop.`;
+  return 'The faster one, unless Windows has its own setting for the game.';
+}
+
 function Toggle({ on, onToggle, label }: { on: boolean; onToggle: () => void; label: string }) {
   return <button className={'tog' + (on ? ' on' : '')} onClick={onToggle} role="switch" aria-checked={on} aria-label={label} />;
 }
@@ -744,12 +751,13 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
   );
 }
 
-// The analog camera's speeds, under its switch.
+// The right stick's speeds, under the analog camera's switch.
 function CameraSpeeds({ s, onChange }: { s: Settings; onChange: (s: Partial<Settings>) => void }) {
   return (
     <>
       <NumericSlider id="camera-turn-speed" label="Analog camera turn speed" help="Turn speed at full stick deflection. 100% matches the D-pad." min={50} max={200} step={10} value={s.analogCameraTurnSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTurnSpeed: v })} />
       <NumericSlider id="camera-tilt-speed" label="Analog camera tilt speed" help="Tilt speed at full stick deflection." min={50} max={200} step={10} value={s.analogCameraTiltSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTiltSpeed: v })} />
+      <NumericSlider id="analog-aim-speed" label="Analog aim speed" help="Aiming speed at full stick deflection. 100% matches the D-pad." min={20} max={200} step={10} value={s.analogAimSpeed ?? 100} onCommit={(v) => onChange({ analogAimSpeed: v })} />
     </>
   );
 }
@@ -757,12 +765,10 @@ function CameraSpeeds({ s, onChange }: { s: Settings; onChange: (s: Partial<Sett
 // The saved value is independent of a style's position in the menu.
 const damageStyles = [{ name: 'Classic', value: 1 }, { name: 'Modern', value: 0 }] as const;
 
-const isPsp = (game: { platform?: string }) => game.platform !== '3ds' && game.platform !== 'ps2';
-
 // The games whose right stick can turn the camera in proportion.
 function hasAnalogCamera(state: State): boolean {
   const game = selectedGame(state) ?? state.games[0];
-  return !game || isPsp(game) || (game.platform === 'ps2' && !!state.settings.pspControls);
+  return !game || game.platform !== 'ps2' || !!state.settings.pspControls;
 }
 
 // The controls of the chosen copy, a page of their own: the simple buttons and, for a game with a list of them, its actions.
@@ -770,7 +776,7 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
   const is3ds = game?.platform === '3ds', isPs2 = game?.platform === 'ps2', android = state.platform === 'android';
-  const mouse = !game || isPsp(game);
+  const stick = hasAnalogCamera(state), mouse = !((is3ds || isPs2) && android);
   return (
     <ControlsPage state={state} onChange={onChange} onBack={onBack}
       buttons={<>
@@ -784,19 +790,19 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
           <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
         </div>}
       </>}
-      camera={hasAnalogCamera(state) && <>
-        <div className="srow">
-          <div className="slabel"><b>Analog camera</b><span>The right stick turns and tilts the camera in proportion to how far it is pushed.</span></div>
+      camera={(stick || mouse) && <>
+        {stick && <div className="srow">
+          <div className="slabel"><b>Analog camera</b><span>The right stick moves the camera and the aim of ranged weapons in proportion to how far it is pushed.</span></div>
           <Toggle on={s.analogCamera ?? false} onToggle={() => onChange({ analogCamera: !(s.analogCamera ?? false) })} label="Analog camera" />
-        </div>
-        {s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
-        {s.analogCamera && mouse && <div className="srow">
+        </div>}
+        {stick && s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
+        {mouse && !is3ds && <div className="srow"> {/* a 3DS game's mouse turns the camera while the right button is held */}
           <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android
             ? 'Drag on the right side of the screen to turn the camera and to aim ranged weapons.'
             : 'The mouse controls the camera and the aim of ranged weapons. Press Esc to release the mouse.'}</span></div>
           <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
         </div>}
-        {s.analogCamera && mouse && s.mouseCamera && (
+        {mouse && (is3ds || s.mouseCamera) && (
           <NumericSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
         )}
       </>} />
@@ -813,14 +819,14 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const game = selectedGame(state) ?? state.games[0];
   const fucomplete = game?.discId === 'ULJM05500-FUC'; // FUComplete's own options apply
   const damageStyleIndex = Math.max(0, damageStyles.findIndex((style) => style.value === s.damageStyle));
-  // Freedom Unite's own enhancements (widescreen, the Enhancements section); Freedom 2 has its widescreen. Frame
+  // Freedom Unite's own enhancements (the Enhancements section). Frame
   // interpolation and the HUD scale are the frontend's and work for every PSP game.
   const enhanced = !game || game.id === 'mhfu';
   const damage = game?.id === 'mhfu' || game?.id === 'mhp3';
   const shared = enhanced || game.id === 'mhf1' || game.id === 'mhf2' || game.id === 'mhp3'; // the enhancements these have in common with it
-  const widescreen = enhanced || game.id === 'mhf2' || game.id === 'mhp3'; // these have Freedom Unite's widescreen (its camera hooks)
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
+  const mh3u = is3ds && game?.id === 'mh3u';
   const isPs2 = game?.platform === 'ps2'; // on the PS2 runtime, which has its own list too
   const isPsp = !is3ds && !isPs2;
   const [updating, setUpdating] = useState(false); // the game's update is being checked and its code prepared
@@ -829,24 +835,25 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const count = (...on: (boolean | undefined)[]) => { const n = on.filter(Boolean).length; return n ? `${n} of ${on.length} on` : 'All off'; };
   const videoSummary = [
     is3ds ? (s.renderScale ? `${s.renderScale}× resolution` : 'Resolution of the window') : (isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1],
-    !is3ds && `${s.fps} fps`,
-    (widescreen || is3ds || isPs2) && s.widescreen && 'Widescreen',
+    `${is3ds ? s.frameCap ?? 60 : s.fps} fps`,
+    s.widescreen && 'Widescreen',
   ].filter(Boolean).join(' · ');
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
   const hunting = [s.sharpnessGauge, s.holdToGather, ...(damage ? [s.damageNumbers] : []), ...(enhanced ? [s.gatheringAssistance, s.hornSongs] : [])];
-  const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : [];
+  const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : shared ? [s.hallChat] : [];
   const smithy = enhanced ? [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues] : [];
   const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
   const huntingSummary = count(...hunting), villageSummary = count(...village), startSummary = count(...start);
   const smithySummary = s.weaponTree ? `Weapon tree: ${weaponTrees[s.weaponTree].toLowerCase()}` : count(...smithy);
   const freedomDx = !!game?.discId.includes('-FDX');
   const enhancements = [
-    ...(enhanced ? ['game.hunting', 'game.village', 'game.smithy', 'game.start'] : shared ? ['game.hunting', 'game.start'] : []),
+    ...(enhanced ? ['game.hunting', 'game.village', 'game.smithy', 'game.start'] : shared ? ['game.hunting', 'game.village', 'game.start'] : []),
+    ...(mh3u ? ['game.hunting'] : []),
     ...(freedomDx ? ['game.fdx'] : []),
     ...(fucomplete ? ['game.fuc'] : []),
   ];
-  const enhancementsSummary = count(...hunting, ...village, ...smithy, ...start);
+  const enhancementsSummary = mh3u ? count(s.removeMh3uDefenseBonus) : count(...hunting, ...village, ...smithy, ...start);
   return (
     <section className="settings">
       <motion.div className="page-title" {...rise(0)}>
@@ -921,18 +928,37 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
+        {is3ds && <div className="srow">
+          <div className="slabel"><b>Frame rate</b><span>{(s.frameCap ?? 60) === 30 ? 'At most 30 fps, close to the 3DS.' : 'Up to 60 fps.'}</span></div>
+          <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': 2 } as CSSProperties}>
+            <span className="pill" style={{ transform: `translateX(${(s.frameCap ?? 60) === 30 ? 0 : 100}%)` }} />
+            {[30, 60].map((n) => (
+              <button key={n} className={(s.frameCap ?? 60) === n ? 'on' : ''} role="radio" aria-checked={(s.frameCap ?? 60) === n} onClick={() => onChange({ frameCap: n })}>{n}</button>
+            ))}
+          </div>
+        </div>}
         {enhanced && <div className="srow">
           <div className="slabel"><b>FPS counter</b><span>Shows the frames per second in the top right corner of the game.</span></div>
           <Toggle on={s.fpsCounter ?? false} onToggle={() => onChange({ fpsCounter: !(s.fpsCounter ?? false) })} label="FPS counter" />
+        </div>}
+        {(state.graphicsCards?.length ?? 0) > 1 && <div className="srow">
+          <div className="slabel"><b>Graphics card</b><span>{graphicsCardHelp(s.graphicsCard, state.graphicsCards!)}</span></div>
+          <div className="seg wide" role="radiogroup" aria-label="Graphics card" style={{ '--n': graphicsChoices.length } as CSSProperties}>
+            <span className="pill" style={{ transform: `translateX(${Math.max(0, graphicsChoices.findIndex((c) => c.id === (s.graphicsCard ?? 'auto'))) * 100}%)` }} />
+            {graphicsChoices.map((c) => (
+              <button key={c.id} className={(s.graphicsCard ?? 'auto') === c.id ? 'on' : ''} role="radio" aria-checked={(s.graphicsCard ?? 'auto') === c.id}
+                onClick={() => onChange({ graphicsCard: c.id })}>{c.label}</button>
+            ))}
+          </div>
         </div>}
         {state.platform !== 'android' && <div className="srow">
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
         </div>}
-        {(widescreen || is3ds || isPs2) && <div className="srow">
+        <div className="srow">
           <div className="slabel"><b>Widescreen</b><span>{is3ds ? 'Widens the top screen to 16:9.' : isPs2 ? 'The original game is 4:3. Turn it on for 16:9 or wider screens.' : 'Fills wide windows and screens with a wider view.'}</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />
-        </div>}
+        </div>
         {!is3ds && (() => {
           const filter = s.textureFilter ?? (s.smoothTextures ? 'linear' : 'auto');
           const help = filter === 'linear'
@@ -971,7 +997,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             {s.textFontName && <button className="ghost mid" onClick={() => api.mhf_textFont('default').then((r) => onState(r.state))}>Default</button>}
           </div>
         </div>}
-        {isPsp && <div className="srow">
+        {(isPsp || is3ds) && <div className="srow">
           <div className="slabel">
             <b>HUD scale</b>
             <span>{(s.hudSize ?? 100) === 100 ? 'Original size.' : `Quest HUD at ${s.hudSize}% of its original size.`}</span>
@@ -985,6 +1011,12 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         </div>}
       </Section>
       {enhancements.length > 0 && <Section id="game.enhancements" title="Enhancements" summary={enhancementsSummary} holds={enhancements} delay={0.065}>
+        {mh3u && <Subsection id="game.hunting" title="Hunting" summary={count(s.removeMh3uDefenseBonus)}>
+          <div className="srow">
+            <div className="slabel"><b>Reduce innate defense to 1</b><span>Changes innate defense from 50 to 1 (49 fewer). Armor, skills and item modifiers are unchanged. Restart the game to apply changes.</span></div>
+            <Toggle on={s.removeMh3uDefenseBonus ?? false} onToggle={() => onChange({ removeMh3uDefenseBonus: !(s.removeMh3uDefenseBonus ?? false) })} label="Reduce innate defense to 1" />
+          </div>
+        </Subsection>}
         {shared && <Subsection id="game.hunting" title="Hunting" summary={huntingSummary}>
           {damage && <>
             <div className="srow">
@@ -1039,31 +1071,31 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           )}
         </Subsection>}
-        {enhanced && <Subsection id="game.village" title="Village and hall" summary={villageSummary}>
-          <div className="srow">
+        {shared && <Subsection id="game.village" title="Village and hall" summary={villageSummary}>
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Item and equipment sets</b><span>SELECT in an item box's menu: item sets that fill the pouch from the Item Box, and names and five pages for the game's equipment sets.</span></div>
             <Toggle on={s.loadouts ?? false} onToggle={() => onChange({ loadouts: !(s.loadouts ?? false) })} label="Item and equipment sets" />
-          </div>
-          <div className="srow">
+          </div>}
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Return from Quest</b><span>Once a solo quest is done, the last entry of the Start menu goes to the rewards without the wait.</span></div>
             <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
-          </div>
-          <div className="srow">
+          </div>}
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
             <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
-          </div>
+          </div>}
           <div className="srow">
             <div className="slabel"><b>Hall chat</b><span>In an online Gathering Hall, the T key writes a message to everyone there; theirs show in the top right corner. Those who do not have it on do not see yours.</span></div>
             <Toggle on={s.hallChat ?? false} onToggle={() => onChange({ hallChat: !(s.hallChat ?? false) })} label="Hall chat" />
           </div>
-          <div className="srow">
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
             <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
-          </div>
-          <div className="srow">
+          </div>}
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>
             <Toggle on={s.hallFelyneMeal ?? false} onToggle={() => onChange({ hallFelyneMeal: !(s.hallFelyneMeal ?? false) })} label="Felyne meal in the hall" />
-          </div>
+          </div>}
         </Subsection>}
         {enhanced && <Subsection id="game.smithy" title="Smithy" summary={smithySummary}>
           <div className="srow">

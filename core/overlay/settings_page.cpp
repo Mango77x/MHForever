@@ -30,6 +30,7 @@ std::shared_ptr<const ControlsPage> settings_page(std::string title, std::string
             row.max = item.max;
             row.step = item.step;
             row.unit = item.unit;
+            row.decimals = item.decimals;
             break;
         case MenuItem::Kind::Button:
             row.control = Row::Control::Button;

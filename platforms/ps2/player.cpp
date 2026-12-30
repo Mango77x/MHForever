@@ -711,6 +711,14 @@ int run(Arguments& a, const Game& game) {
         c.held |= static_cast<std::uint16_t>(acted.buttons);
         if (acted.stick_x != 0) c.lx = static_cast<float>(acted.stick_x);
         if (acted.stick_y != 0) c.ly = static_cast<float>(acted.stick_y);
+#if !defined(__ANDROID__)
+        if (game.wants_mouse) {
+            host.set_relative_mouse(!menu.is_open() && game.wants_mouse());
+            double mouse_x = 0, mouse_y = 0;
+            host.mouse_motion(mouse_x, mouse_y);
+            game.mouse_moved(mouse_x, mouse_y);
+        }
+#endif
         if (game.hunter_buttons) game.hunter_buttons(static_cast<std::uint16_t>(acted.buttons >> 16));
         runtime->padBackend().set(c.held, axis(c.lx), axis(c.ly), axis(c.rx), axis(c.ry));
 

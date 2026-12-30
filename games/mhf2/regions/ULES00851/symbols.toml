@@ -21,7 +21,7 @@ mh_player_manager       = 0x0991ED04 # PlayerManager*: the Player* of each playe
 mh_cockpit              = 0x08957AFC # Cockpit*: the quest HUD and its menus
 mh_farm_control         = 0x099C07D0 # u32 in lobby_task's data: the village's control state
 mh_blademaster_weapons  = 0x08924078 # 24 bytes per blademaster weapon id: model id u16 at +0x00
-mh_gun_weapons          = 0x089278D0 # 28 bytes per gunner weapon id: model id u16 at +0x00
+mh_gun_weapons          = 0x089278D0 # 24 bytes per gunner weapon id: model id u16 at +0x00
 mh_weapon_model_classes = 0x0893534C # u8 per weapon model id: its weapon class
 # What the enhancements shared with Freedom Unite read (games/shared; found 2026-12-25 by matching Freedom Unite's code).
 mh_sharpness_bars          = 0x08935D5C # u32[11]: a pointer per weapon class to its sharpness bars, 6 colours each
@@ -38,6 +38,73 @@ mh_intro_title_scene       = 0x09927D28 # u32 in demo_task's data: the title scr
 mh_intro_sound_sets        = 0x09A81D58 # demo_sub.ovl: (Sub*) -> done; loads the next set of sound effects, one a call
 mh_intro_sound_banks       = 0x09A81E30 # demo_sub.ovl: (Sub*) -> done; loads the next sound bank, one a call
 mh_intro_sub               = 0x09A84120 # u32 in demo_sub's data: the Sub* both functions take
+# The game wiki's tables (games/mhf2/wiki, docs/28-wiki-mhf2.md; found 2026-12-30: matched with Freedom Unite's code, or by
+# their structure, then checked against Freedom Unite's records of the same names).
+mh_wiki_items                = 0x0893700C # 24 bytes per item id
+mh_wiki_blade_weapons        = 0x08924078 # 24 bytes per blademaster weapon id (= mh_blademaster_weapons)
+mh_wiki_gun_weapons          = 0x089278D0 # 24 bytes per gunner weapon id (= mh_gun_weapons)
+mh_wiki_weapon_model_classes = 0x0893534C # = mh_weapon_model_classes
+mh_wiki_attack_multipliers   = 0x08912D04 # u32[11] per weapon class, percent
+mh_wiki_sharpness_bars       = 0x08935D5C # = mh_sharpness_bars
+mh_wiki_armor                = 0x089288D8 # head, chest, arms, waist and legs tables, 32 bytes per piece
+mh_wiki_decorations          = 0x08934B98 # 16 bytes per decoration index
+mh_wiki_skill_activations    = 0x08948A48 # 16 bytes per skill tree: tree, u8, six (s8 points, u8 skill), up to a tree 0xFF
+mh_wiki_recipes_head         = 0x0891382E # the smithy's create tables, 24 bytes per recipe
+mh_wiki_recipes_chest        = 0x089155E6
+mh_wiki_recipes_arms         = 0x0891736E
+mh_wiki_recipes_waist        = 0x08919066
+mh_wiki_recipes_legs         = 0x0891AD2E
+mh_wiki_recipes_blade        = 0x0891CACE
+mh_wiki_recipes_gun          = 0x0891DDD6
+mh_wiki_decoration_recipes   = 0x0891EC44 # 24 bytes per recipe
+mh_wiki_weapon_upgrades      = 0x0891F7B8 # 24 bytes per weapon (blademaster, then gunner)
+mh_wiki_combo_list           = 0x0893D67C # the Combo List's pairs
+mh_wiki_combo_index          = 0x0893CEFC # (count, first) per item id
+mh_wiki_combo_records        = 0x0893CA0C # 8 bytes per combination
+mh_wiki_combo_rates          = 0x0893D938 # u8[7]: percent per rate class
+mh_wiki_item_icon_colors     = 0x08912BAC # u8[4] per item icon colour
+mh_wiki_sprites              = 0x089116C4 # 12 bytes per menu sprite
+mh_wiki_weapon_class_sprites = 0x08912F98 # u16 per weapon class: its icon's sprite
+mh_wiki_item_icon_sprites    = 0x08912C1C # u16 per item icon (0-55): its sprite
+mh_wiki_rarity_colors        = 0x08913014 # u8 per rarity byte: its colour in mh_wiki_rarity_palette (read by 0x0882F600)
+mh_wiki_rarity_palette       = 0x08912FE4 # u8[4] per rarity colour
+mh_wiki_lobby_overlay_file   = 60 # lobby_task.ovl
+mh_wiki_lobby_overlay_address = 0x09925800
+mh_wiki_farm_overlay_file    = 65 # game_sub.ovl
+mh_wiki_farm_overlay_address = 0x09A81B00
+mh_wiki_shop_village         = 0x099AA3A8 # u32[5] in lobby_task: the village store's stock per stage
+mh_wiki_shop_granny          = 0x099AA3C8 # u32[5]: Granny's stock, one of five a day
+mh_wiki_shop_guild           = 0x099AA3E8 # u32[7]: the guild store's stock per stage
+mh_wiki_shop_pokke_points    = 0x099AA408 # u32[5]: the Pokke Points shop's stock per stage
+mh_wiki_farm_mining_1        = 0x09B0E920 # in game_sub: the Mining Point per stage, a table of 72 bytes per spot (item, weight, quantity)
+mh_wiki_farm_mining_2        = 0x09B0E9F8 # 88 bytes per spot
+mh_wiki_farm_mining_3        = 0x09B0EB00 # 92 bytes per spot
+mh_wiki_farm_bugs_1          = 0x09B0EC18 # the Insect Thicket per stage, 6 bytes per record (item, 3 weights, quantity)
+mh_wiki_farm_bugs_2          = 0x09B0EC98
+mh_wiki_farm_bugs_3          = 0x09B0ED50
+mh_wiki_farm_fishing         = 0x09B0EE28 # the fishing pier: u16 item, u8 weight, u8 quantity, up to item 0
+mh_wiki_farm_field           = 0x09B0EE70 # the fields, whatever is planted
+mh_wiki_farm_seed_red        = 0x09B0EEC8 # a field planted with a Red Seed
+mh_wiki_farm_seed_green      = 0x09B0EEF8 # Green Seed
+mh_wiki_farm_trenya          = 0x09B0FC88 # Trenya's boat: u32[6 destinations][11 tiers], u16 item, u8 quantity, u8 weight
+mh_wiki_drop_rows            = 0x09B137C0 # in game_sub: 40 bytes per monster id from 1, u16[5] body, tail, shiny drop
+mh_wiki_carve_lists          = 0x09B12DA8 # u32 pointers to records of u16 percent, u16 item
+mh_wiki_carve_list_count     = 645
+mh_wiki_reward_lists         = 0x09B16408 # u32 pointers to records of u16 percent, u16 item, u16 quantity
+mh_wiki_reward_list_count    = 605
+mh_wiki_reward_descriptors   = 0x09B16D80 # 12 bytes: u8 monster, u8 kind (0x80 capture, else a part's bit), u16[5] lists (read by 0x08867250)
+mh_wiki_capture_draws        = 0x0893E3FC # u8 per capture reward slot, its chance out of 32
+mh_wiki_break_draws          = 0x0893E3BC # the same for a part break
+mh_wiki_text_en              = 3 # DATA.BIN: the menu text in English
+mh_wiki_text_fr              = 4
+mh_wiki_text_de              = 5
+mh_wiki_text_it              = 6
+mh_wiki_text_es              = 7
+mh_wiki_quest_files_first    = 9649 # DATA.BIN: the quest files
+mh_wiki_quest_files_last     = 9658
+mh_wiki_quest_data_first     = 9339 # DATA.BIN: each quest's data, not encrypted
+mh_wiki_quest_data_last      = 9648
+mh_wiki_item_icon_file       = 9659 # DATA.BIN: TMH, the item, weapon and monster icons
 
 [patches]
 # Hold to gather: the game has just read the pad.

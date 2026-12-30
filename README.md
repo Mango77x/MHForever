@@ -64,17 +64,19 @@ If you enjoy the project and would like to support its continued development, yo
 - **HD texture packs** made for PPSSPP (such as KHD) and, for Dos, for PCSX2, one per copy of the game. None is included.
 - **Mods** in every game: a `.zip`, a `.rar` or a folder that replaces files of the game, and in
   Portable 3rd, the Japanese Portable 2nd G, Dos, 4 Ultimate and 4G mods that change its code. Each has a switch and a place in
-  the order. None is included.
-- **Analog, mouse and touch cameras** in every PSP game, optional; the mouse aims bows and bowguns too.
-- **Projected shadows**, **HUD scale** down to 50%, and optional extras in every PSP game: hold to gather, a sharpness
-  gauge, a fast supply box, fast transitions and skipping the intro. Freedom Unite has more: gathering indicators, the
-  hunting horn's songs, true weapon values, item and equipment sets, a weapon tree in the smithy, chat in the online hall.
-- **Dos** with the PSP games' controls and an analog camera, both optional.
+  the order, and a PSP game's mod can have options of its own. None is included.
+- **Analog, mouse and touch cameras** in every game, optional; the stick and the mouse aim bows and bowguns too.
+- **HUD scale** down to 50% in the PSP and 3DS games. **Projected shadows** and optional extras in every PSP game:
+  hold to gather, a sharpness gauge, a fast supply box, fast transitions and skipping the intro. Freedom Unite has
+  more: gathering indicators, the hunting horn's songs, true weapon values, item and equipment sets, a weapon tree in
+  the smithy.
+- **Dos** with the PSP games' controls, optional.
 - **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.
-- **Game wiki** (Freedom Unite): items, weapons, armor, monsters, drops and quests, read from your own copy.
+- **Game wiki** (Freedom Unite, Freedom and Freedom 2 Europe, Dos, Portable 3rd HD Ver., 3 Ultimate Europe, 4 Ultimate, 4G): items, weapons, armor, monsters, drops and quests, read from your own copy.
 - **Online play** in every PSP game (Freedom, Freedom 2, Freedom Unite and Portable 3rd) on the PSP ad hoc servers PPSSPP
-  uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code and friends added by code.
+  uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code, friends added by code, and a
+  chat in the hall (optional, on servers that allow it).
 - **Discord** shows the game you are playing on your profile (Windows and Linux; it can be turned off).
 - **Controllers** work out of the box (tested with a PS5 DualSense); keyboard and mouse too. Buttons can be changed in the
   launcher or the in-game menu (Esc).
@@ -132,6 +134,9 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Android](docs/19-android.md) | [Portable 3rd module](docs/20-mhp3-module.md) |
 | [RetroAchievements](docs/21-retroachievements.md) | [Dos (PlayStation 2)](docs/22-mhdos.md) |
 | [Mods](docs/23-mods.md) | [3 Ultimate module](docs/24-mh3u.md) |
+| [Game wiki: 4 Ultimate data](docs/25-wiki-mh4u.md) | [Game wiki: 3 Ultimate data](docs/26-wiki-mh3u.md) |
+| [Game wiki: Portable 3rd data](docs/27-wiki-mhp3.md) | [Game wiki: Freedom 2 data](docs/28-wiki-mhf2.md) |
+| [Game wiki: Freedom data](docs/29-wiki-mhf1.md) | [Game wiki: Dos data](docs/30-wiki-mhdos.md) |
 
 ## Special thanks
 

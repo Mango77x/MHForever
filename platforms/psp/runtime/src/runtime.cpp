@@ -179,6 +179,15 @@ std::optional<std::uint32_t> Runtime::allocate_user_block(const std::string &nam
     return block->address;
 }
 
+const std::vector<mhf::mhfu::ModOptions> &Runtime::mod_options() const noexcept {
+    static const std::vector<mhf::mhfu::ModOptions> none;
+    return code_mods_ ? code_mods_->options() : none;
+}
+
+void Runtime::set_mod_option(std::size_t mod, std::size_t option, int value) {
+    if (code_mods_) code_mods_->set_option(mod, option, value);
+}
+
 std::uint32_t Runtime::user_free() const { return kernel_->sysmem().max_free(2); }
 
 std::optional<std::uint32_t> Runtime::allocate_kernel_block(const std::string &name, std::uint32_t size) {
@@ -364,7 +373,7 @@ void Runtime::kernel_idle_poll(std::function<bool()> poll) { kernel_->idle_poll 
 void Runtime::run_vblank_handlers() { kernel_->run_vblank_handlers(); }
 bool Runtime::wake_vblank_waiters() { return kernel_->wake_vblank_waiters(); }
 std::uint64_t Runtime::now_us() const { return kernel_->now_us(); }
-void Runtime::skip_time(std::uint64_t us) { kernel_->skip_time(us); }
+void Runtime::hold_time(bool hold) { kernel_->hold_time(hold); }
 void Runtime::exit_program_from_host(int code) { kernel_->request_exit(code); }
 
 void Runtime::log_unimplemented(const ImportEntry &import) {

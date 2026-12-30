@@ -90,6 +90,7 @@ namespace
     struct Step
     {
         uint64_t tick = 0; // the vblank it was shown at
+        double pushed = 0.0; // when the game had drawn it
         bool drawable = false, blend = false;
         std::vector<Run> runs;
         std::vector<BlendVertex> vertices; // until the window's thread puts them in the buffer
@@ -602,6 +603,8 @@ void main()
         std::atomic<int> m_windowHeight{0};
         std::atomic<float> m_refresh{0.0f};
         double m_statSince = 0.0;
+        double m_statBehind = 0.0, m_statMatching = 0.0, m_statLateness = 0.0, m_statGap = 0.0; // the matching thread's
+        uint32_t m_statSteps = 0u;
         uint32_t m_statMade = 0, m_statLate = 0;
         bool m_wasLate = false;
         uint64_t m_shownSerial = 0, m_shownFront = 0;

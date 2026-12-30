@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, onEvent, type Game, type WikiData, type WikiMaterial, type WikiReply, type WikiText } from './bridge';
 import { RarityLegend, SheetIcon, WeaponTree, type Weapon } from './WeaponTree';
+import { carry, columnName, columnOrder, dropLines, levelName, monsterName, gameOf, questGroup, questGroups, rankName, shopFacts, shownColumns, stages, weaponClassName, wikiGames, zenny, type DropLists, type Quest } from './wikiGames';
 
 // The game wiki (docs/17-wiki.md): the categories as tables, the weapons as upgrade trees, and a page per item that
-// every item name links to.
+// every item name links to. What differs from game to game is in wikiGames.ts; a section or a number a game's file does not
+// have is not shown.
 
 type Category = 'items' | 'weapons' | 'armor' | 'monsters' | 'quests' | 'combinations' | 'skillTrees';
 const categories: { id: Category; label: string }[] = [
@@ -24,39 +26,7 @@ type OpenQuest = (id: number) => void;
 // A page shown over the category: an item's, a monster's or a quest's.
 type Page = { kind: 'item' | 'monster' | 'quest' | 'armorSet' | 'armor'; id: number };
 
-// The item families, as the launcher sorts them: by the item's type (used in the field, ammunition, coating), else by
-// its icon (the game draws each family with one icon: bones, ores, scales...).
-const itemGroups: { id: string; label: string }[] = [
-  { id: 'all', label: 'All' }, { id: 'consumables', label: 'Consumables' }, { id: 'ammo', label: 'Ammo & coatings' },
-  { id: 'monster', label: 'Monster materials' }, { id: 'ores', label: 'Ores' }, { id: 'plants', label: 'Plants & mushrooms' },
-  { id: 'bugs', label: 'Bugs' }, { id: 'fish', label: 'Fish' }, { id: 'decorations', label: 'Decorations' },
-  { id: 'spheres', label: 'Armor spheres' }, { id: 'coins', label: 'Coins & tickets' }, { id: 'books', label: 'Books & guides' },
-  { id: 'other', label: 'Other' },
-];
-const iconGroups: Record<number, string> = {
-  1: 'monster', 9: 'monster', 10: 'monster', 14: 'monster', 23: 'monster', 24: 'monster', 31: 'monster', 32: 'monster',
-  52: 'monster', 54: 'monster', 27: 'ores', 12: 'plants', 15: 'plants', 18: 'plants', 28: 'plants', 20: 'bugs', 5: 'fish',
-  43: 'decorations', 55: 'spheres', 34: 'coins', 37: 'coins', 36: 'books', 51: 'ammo',
-};
-function itemGroup(i: { type?: number; icon: number }): string {
-  if (i.type === 1) return 'consumables';
-  if (i.type === 2 || i.type === 4) return 'ammo';
-  return iconGroups[i.icon] ?? 'other';
-}
-
-// The quest groups, by the quest's number: the Village Elder's (10000s), Nekoht's (11000s), the Guild's (low rank
-// below 2000, high rank 2000s, G rank 3000s), the treasure quests (4000s) and the Training School's (20000s).
-const questGroups: { id: string; label: string }[] = [
-  { id: 'village', label: 'Village Elder' }, { id: 'nekoht', label: 'Nekoht' }, { id: 'guildLow', label: 'Guild · Low Rank' },
-  { id: 'guildHigh', label: 'Guild · High Rank' }, { id: 'guildG', label: 'Guild · G Rank' }, { id: 'treasure', label: 'Treasure' },
-  { id: 'training', label: 'Training' },
-];
-function questGroup(id: number): string {
-  return id >= 20000 ? 'training' : id >= 11000 ? 'nekoht' : id >= 10000 ? 'village' : id >= 4000 ? 'treasure'
-    : id >= 3000 ? 'guildG' : id >= 2000 ? 'guildHigh' : 'guildLow';
-}
 // Each quest once (the game lists some twice).
-type Quest = NonNullable<WikiData['quests']>[number];
 function uniqueQuests(wiki: WikiData): Quest[] {
   const seen = new Set<number>();
   return (wiki.quests ?? []).filter((q) => !seen.has(q.id) && !!seen.add(q.id));
@@ -64,10 +34,10 @@ function uniqueQuests(wiki: WikiData): Quest[] {
 type Filter = { weaponClass?: number; itemGroup?: string; questGroup?: string; questLevel?: number; armorKind?: string; armorRarity?: number };
 
 // The weapon classes the copy has, in the game's order, with their names.
-function weaponClasses(wiki: WikiData): { id: number; name: WikiText; count: number }[] {
-  const found = new Map<number, { id: number; name: WikiText; count: number }>();
+function weaponClasses(wiki: WikiData): { id: number; weapon: Weapon; count: number }[] {
+  const found = new Map<number, { id: number; weapon: Weapon; count: number }>();
   for (const w of wiki.weapons ?? []) {
-    const c = found.get(w.class) ?? { id: w.class, name: w.className, count: 0 };
+    const c = found.get(w.class) ?? { id: w.class, weapon: w, count: 0 };
     c.count += 1;
     found.set(w.class, c);
   }
@@ -81,11 +51,11 @@ function ItemIcon({ icons, sprite }: { icons?: Icons; sprite?: number }) {
 }
 
 // A monster's icon: its own, else its species' (a subspecies' English name ends with the species' name: "Pink
-// Rathian"), else the question mark.
+// Rathian"; in Freedom it is the same name), else the question mark.
 function iconSpecies(wiki: WikiData, id: number) {
   const m = wiki.monsters?.find((x) => x.id === id);
   if (!m || m.icon !== undefined) return undefined;
-  return (wiki.monsters ?? []).filter((x) => x.icon !== undefined && x.name.en && (m.name.en ?? '').endsWith(` ${x.name.en}`))
+  return (wiki.monsters ?? []).filter((x) => x.icon !== undefined && x.name.en && (m.name.en === x.name.en || (m.name.en ?? '').endsWith(` ${x.name.en}`)))
     .sort((a, b) => b.name.en.length - a.name.en.length)[0];
 }
 function monsterCell(wiki: WikiData, id: number): number | undefined {
@@ -96,7 +66,7 @@ function monsterCell(wiki: WikiData, id: number): number | undefined {
 function MonsterIcon({ wiki, id, scale = 1 }: { wiki: WikiData; id: number; scale?: number }) {
   const icons = wiki.monsterIcons;
   if (!icons) return null;
-  return <SheetIcon icons={{ ...icons, count: icons.columns * 8 }} sprite={monsterCell(wiki, id)} scale={scale} style={{ borderRadius: 6 }} />;
+  return <SheetIcon icons={{ ...icons, count: icons.count ?? icons.columns * 8 }} sprite={monsterCell(wiki, id)} scale={scale} style={{ borderRadius: 6 }} />;
 }
 
 // A name with its icon in front.
@@ -122,9 +92,18 @@ function rows(wiki: WikiData, category: Category, lang: string, open: OpenItem =
   const item = (id: number | undefined) => (id === undefined ? undefined : wiki.items?.find((i) => i.id === id));
   const itemName = (id: number | undefined) => (id === undefined ? '' : t(item(id)?.name) || `#${id}`);
   const named = (id: number) => <ItemLink wiki={wiki} id={id} lang={lang} onOpen={open} />;
+  // The columns of which the file has something.
+  const known = <T,>(list: T[], columns: [string, (x: T) => ReactNode][]) => columns.filter(([, get]) => list.some((x) => get(x) !== undefined));
   switch (category) {
-    case 'items':
-      return { head: ['Item', 'Rarity', 'Carry', 'Buy', 'Sell'], rows: (wiki.items ?? []).filter((i) => !filter.itemGroup || filter.itemGroup === 'all' || itemGroup(i) === filter.itemGroup).map((i) => ({ key: `i${i.id}`, name: t(i.name), icon: i.iconSprite, item: i.id, cells: [i.rarity, i.maxCarry, i.buy, i.sell] })) };
+    case 'items': {
+      const families = gameOf(wiki).items;
+      const columns = known(wiki.items ?? [], [['Rarity', (i) => i.rarity], ['Carry', (i) => carry(wiki, i)], ['Buy', (i) => i.buy], ['Sell', (i) => i.sell]]);
+      return {
+        head: ['Item', ...columns.map(([name]) => name)],
+        rows: (wiki.items ?? []).filter((i) => !families || !filter.itemGroup || filter.itemGroup === 'all' || families.of(i) === filter.itemGroup)
+          .map((i) => ({ key: `i${i.id}`, name: t(i.name), icon: i.iconSprite, item: i.id, cells: columns.map(([, get]) => get(i)) })),
+      };
+    }
     case 'weapons':
       // Shown as trees (WeaponTree); the rows only count them.
       return { head: [], rows: (wiki.weapons ?? []).filter((w) => weaponClass === undefined || w.class === weaponClass).map((w) => ({ key: w.uid, name: t(w.name), cells: [] })) };
@@ -135,47 +114,52 @@ function rows(wiki: WikiData, category: Category, lang: string, open: OpenItem =
           .filter((s) => (!filter.armorKind || filter.armorKind === 'all' || s.kind === filter.armorKind) && (!filter.armorRarity || s.rarity === filter.armorRarity))
           .map((s) => {
             const pieces = s.pieces.map((n) => wiki.armor![n]);
-            const skills = [...skillTotals(pieces).entries()].flatMap(([tree, p]) => { const k = activeSkill(wiki, tree, p); return k === undefined ? [] : [skillName(wiki, k, lang)]; });
+            const skills = [...skillTotals(pieces, gameOf(wiki).torso?.tree).entries()].flatMap(([tree, p]) => { const k = activeSkill(wiki, tree, p); return k === undefined ? [] : [skillName(wiki, k, lang)]; });
             return { key: `set${s.index}`, name: setName(wiki, s, lang), search: [setName(wiki, s, lang), ...pieces.map((a) => t(a.name))].join(' '), armorSet: s.index,
-              cells: [s.kind, s.rarity, pieces.length, pieces.reduce((n, a) => n + a.defense, 0), skills.join(', ') || '—'] };
+              cells: [s.kind, s.rarity, pieces.length, pieces.reduce((n, a) => n + (a.defense ?? 0), 0), skills.join(', ') || '—'] };
           }),
       };
     case 'monsters':
-      return { head: ['Monster'], rows: (wiki.monsters ?? []).map((m) => ({ key: `m${m.id}`, name: t(m.name), monster: m.id, cells: [] })) };
+      return { head: ['Monster'], rows: (wiki.monsters ?? []).map((m) => ({ key: `m${m.id}`, name: monsterName(wiki, m.id, lang), monster: m.id, cells: [] })) };
     case 'quests':
       return {
         head: ['Quest', 'Level', 'Goal', 'Map'],
         rows: uniqueQuests(wiki)
-          .filter((q) => (!filter.questGroup || questGroup(q.id) === filter.questGroup) && (!filter.questLevel || q.level === filter.questLevel))
+          .filter((q) => (!filter.questGroup || questGroup(wiki, q) === filter.questGroup) && (!filter.questLevel || q.level === filter.questLevel))
           .sort((a, b) => a.level - b.level || a.id - b.id)
           .map((q) => ({ key: `q${q.id}`, name: q.text[lang]?.name ?? q.text.en?.name ?? `#${q.id}`, quest: q.id,
-            cells: [`Lv ${q.level}`, joinLines((q.text[lang] ?? q.text.en)?.goal, lang), t(q.mapName)] })),
+            cells: [levelName(wiki, questGroup(wiki, q), q.level, 'Lv'), joinLines((q.text[lang] ?? q.text.en)?.goal, lang), t(q.mapName)] })),
       };
     case 'combinations':
-      return { head: ['Result', 'Combine', 'Rate'], rows: (wiki.combinations ?? []).map((c) => ({ key: `c${c.number}`, name: itemName(c.result), icon: item(c.result)?.iconSprite, item: c.result, cells: [<span key="ab" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{named(c.a)}+{named(c.b)}</span>, c.rate === undefined ? '' : `${c.rate}%`] })) };
-    case 'skillTrees':
-      return { head: ['Skill tree', 'Skills'], rows: (wiki.skillTrees ?? []).slice(1).map((s) => ({ key: `s${s.id}`, name: t(s.name), cells: [<TreeSkills key="s" wiki={wiki} lang={lang} tree={s.id} />] })) };
+      return { head: ['Result', 'Combine', 'Rate'], rows: combinations(wiki).map((c) => ({ key: c.key, name: itemName(c.result), icon: item(c.result)?.iconSprite, item: c.result, cells: [<span key="ab" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{named(c.a)}+{named(c.b)}{c.c !== undefined && <>+{named(c.c)}</>}</span>, `${c.rate === undefined ? '' : `${c.rate}%`}${makes(c)}`] })) };
+    case 'skillTrees': {
+      const about = (wiki.skillTrees ?? []).some((s) => s.description);
+      return {
+        head: ['Skill tree', 'Skills', ...(about ? ['About'] : [])],
+        rows: (wiki.skillTrees ?? []).filter((s) => s.id !== 0).map((s) => ({ key: `s${s.id}`, name: t(s.name),
+          cells: [<TreeSkills key="s" wiki={wiki} lang={lang} tree={s.id} />, ...(about ? [joinLines(t(s.description), lang)] : [])] })),
+      };
+    }
   }
 }
 
-// The games the wiki can read, by the launcher's game id. A copy of the chosen game is read: the one selected in the
-// Library when it is of that game, else the first one.
-const wikiGames: { id: string; title: string }[] = [
-  { id: 'mhfu', title: 'Monster Hunter Freedom Unite' },
-];
-
+// The page opens on the game of the copy selected in the Library when it has a wiki, else on the first one the player has a
+// copy of. The copy read is the selected one when it is of the chosen game, else the first one of it.
 export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?: string }) {
-  const [wikiGame, setWikiGame] = useState(wikiGames[0].id);
+  const [wikiGame, setWikiGame] = useState(() => {
+    const owned = wikiGames.filter((w) => games.some((g) => g.supported && g.id === w.id));
+    return (owned.find((w) => games.some((g) => g.id === w.id && g.discId === selectedDisc)) ?? owned[0] ?? wikiGames[0]).id;
+  });
   const copies = games.filter((g) => g.supported && g.id === wikiGame);
   const game = copies.find((g) => g.discId === selectedDisc) ?? copies[0];
   const wikiTitle = wikiGames.find((g) => g.id === wikiGame)?.title ?? wikiGame;
   const [reply, setReply] = useState<WikiReply | null>(null);
-  const [category, setCategory] = useState<Category>('items');
+  const [chosen, setCategory] = useState<Category>('items');
   const [query, setQuery] = useState('');
   const [lang, setLang] = useState('en');
   const [weaponClass, setWeaponClass] = useState(0);
   const [itemGroupId, setItemGroupId] = useState('all');
-  const [questGroupId, setQuestGroupId] = useState('village');
+  const [questGroupChosen, setQuestGroupId] = useState('');
   const [questLevel, setQuestLevel] = useState(0); // 0: every level
   const [armorKind, setArmorKind] = useState('all');
   const [armorRarity, setArmorRarity] = useState(0); // 0: every rarity
@@ -194,6 +178,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
   useEffect(() => {
     if (!gameId) return;
     let live = true;
+    setReply(null); // another game's
     const load = () => api.mhf_getWiki(gameId).then((r) => { if (live) setReply(r); });
     load();
     const off = onEvent((e) => {
@@ -202,7 +187,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
       else setReply({ status: e.status, message: e.message ?? '' });
     });
     return () => { live = false; off(); };
-  }, [gameId]);
+  }, [gameId, game?.discId]); // and its copy: 4 Ultimate and 4G are the same game here, with different texts
 
   const wiki = reply?.status === 'ready' ? reply.wiki : null;
   useEffect(() => {
@@ -212,11 +197,17 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
   useEffect(() => {
     if (classes.length && !classes.some((c) => c.id === weaponClass)) setWeaponClass(classes[0].id);
   }, [classes, weaponClass]);
+  // The categories the file has something in, with how much; another game may have others.
+  const present = useMemo(() => (wiki ? categories.map((c) => ({ ...c, count: rows(wiki, c.id, 'en').rows.length })).filter((c) => c.count > 0) : []), [wiki]);
+  const category = present.some((c) => c.id === chosen) ? chosen : present[0]?.id ?? chosen;
+  const families = wiki ? gameOf(wiki).items : undefined;
+  const groups = useMemo(() => (wiki ? questGroups(wiki) : []), [wiki]);
+  const questGroupId = groups.some((g) => g.id === questGroupChosen) ? questGroupChosen : groups[0]?.id ?? '';
   const trees = category === 'weapons';
   const table = useMemo(() => (wiki && !trees ? rows(wiki, category, lang, openItem, { itemGroup: itemGroupId, questGroup: questGroupId, questLevel, armorKind, armorRarity }) : null),
     [wiki, category, lang, trees, itemGroupId, questGroupId, questLevel, armorKind, armorRarity]);
   // The levels the chosen quest group has.
-  const questLevels = useMemo(() => (wiki ? [...new Set(uniqueQuests(wiki).filter((q) => questGroup(q.id) === questGroupId).map((q) => q.level))].sort((a, b) => a - b) : []), [wiki, questGroupId]);
+  const questLevels = useMemo(() => (wiki ? [...new Set(uniqueQuests(wiki).filter((q) => questGroup(wiki, q) === questGroupId).map((q) => q.level))].sort((a, b) => a - b) : []), [wiki, questGroupId]);
   const shown = useMemo(() => {
     if (!table) return [];
     const q = query.trim().toLowerCase();
@@ -236,7 +227,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
       <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span className="muted">Game</span>
         <select className="glass" style={{ height: 38, padding: '0 10px', color: 'inherit', font: 'inherit' }} value={wikiGame}
-          onChange={(e) => { setWikiGame(e.target.value); setPages([]); setSelected(undefined); setQuery(''); }} aria-label="Game">
+          onChange={(e) => { setWikiGame(e.target.value); setPages([]); setSelected(undefined); setQuery(''); setItemGroupId('all'); setQuestLevel(0); setArmorKind('all'); setArmorRarity(0); }} aria-label="Game">
           {wikiGames.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
         </select>
       </label>
@@ -257,9 +248,9 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
       ) : (
         <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            {categories.map((c) => (
+            {present.map((c) => (
               <button key={c.id} className={'chip' + (category === c.id ? ' on' : '')} onClick={() => { setCategory(c.id); setPages([]); }} aria-pressed={category === c.id}>
-                {c.label} · {rows(reply.wiki, c.id, lang).rows.length}
+                {c.label} · {c.count}
               </button>
             ))}
           </div>
@@ -267,16 +258,16 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Weapon type">
               {classes.map((c) => (
                 <button key={c.id} role="tab" className={'chip' + (weaponClass === c.id ? ' on' : '')} onClick={() => { setWeaponClass(c.id); setSelected(undefined); setPages([]); }} aria-selected={weaponClass === c.id}>
-                  {c.name[lang] ?? c.name.en} · {c.count}
+                  {weaponClassName(reply.wiki, c.weapon, lang)} · {c.count}
                 </button>
               ))}
             </div>
           )}
-          {category === 'items' && (
+          {category === 'items' && families && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Item family">
-              {itemGroups.map((g) => (
+              {families.groups.map((g) => (
                 <button key={g.id} role="tab" className={'chip' + (itemGroupId === g.id ? ' on' : '')} onClick={() => { setItemGroupId(g.id); setPages([]); }} aria-selected={itemGroupId === g.id}>
-                  {g.label} · {g.id === 'all' ? reply.wiki.items?.length ?? 0 : (reply.wiki.items ?? []).filter((i) => itemGroup(i) === g.id).length}
+                  {g.label} · {g.id === 'all' ? reply.wiki.items?.length ?? 0 : (reply.wiki.items ?? []).filter((i) => families.of(i) === g.id).length}
                 </button>
               ))}
             </div>
@@ -296,18 +287,18 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
           )}
           {category === 'quests' && (
             <>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Quest group">
-                {questGroups.map((g) => (
+              {groups.length > 1 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Quest group">
+                {groups.map((g) => (
                   <button key={g.id} role="tab" className={'chip' + (questGroupId === g.id ? ' on' : '')} onClick={() => { setQuestGroupId(g.id); setQuestLevel(0); setPages([]); }} aria-selected={questGroupId === g.id}>
-                    {g.label} · {uniqueQuests(reply.wiki).filter((q) => questGroup(q.id) === g.id).length}
+                    {g.label} · {uniqueQuests(reply.wiki).filter((q) => questGroup(reply.wiki, q) === g.id).length}
                   </button>
                 ))}
-              </div>
+              </div>}
               {questLevels.length > 1 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Quest level">
                   {[0, ...questLevels].map((l) => (
                     <button key={l} role="tab" className={'chip' + (questLevel === l ? ' on' : '')} onClick={() => { setQuestLevel(l); setPages([]); }} aria-selected={questLevel === l}>
-                      {l === 0 ? 'All levels' : `Level ${l}`}
+                      {l === 0 ? 'All levels' : wiki && levelName(wiki, questGroupId, l, 'Level')}
                     </button>
                   ))}
                 </div>
@@ -369,6 +360,10 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
   );
 }
 
+// Of a page's facts, those the file gives.
+const facts = (list: [string, ReactNode][]) => list.filter(([, value]) => value !== undefined);
+const slotsText = (slots: number | undefined) => (slots === undefined ? undefined : slots ? '◯'.repeat(slots) : '—');
+
 // The selected weapon: its numbers, where it comes from and goes, and what it takes.
 function WeaponDetails({ wiki, lang, uid, onGo, onItem }: { wiki: WikiData; lang: string; uid?: string; onGo: (w: Weapon) => void; onItem: OpenItem }) {
   const t = (text: WikiText | undefined) => (text ? text[lang] ?? text.en ?? '' : '');
@@ -381,16 +376,22 @@ function WeaponDetails({ wiki, lang, uid, onGo, onItem }: { wiki: WikiData; lang
   const link = (x: Weapon) => (
     <button key={x.uid} onClick={() => onGo(x)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 0, padding: '2px 0', color: 'inherit', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
       <SheetIcon icons={wiki.weaponIcons} sprite={x.iconSprite} />
-      <span>{t(x.name)}{x.class !== w.class && <span className="muted"> ({t(x.className)})</span>}</span>
+      <span>{t(x.name)}{x.class !== w.class && <span className="muted"> ({weaponClassName(wiki, x, lang)})</span>}</span>
     </button>
   );
   const item = (m: WikiMaterial, n: number) => <div key={n}><ItemLink wiki={wiki} id={m.item} lang={lang} onOpen={onItem}> ×{m.quantity}</ItemLink></div>;
-  const element = [w.element, w.status].filter((e) => e).map((e) => `${t(e!.name)} ${e!.value}`).join(', ');
-  const stats: [string, ReactNode][] = [
-    ['Rarity', <span style={{ color: colour }}>{w.rarity}</span>], ['Attack', w.attack], ['Element', element || '—'],
-    ['Affinity', `${w.affinity}%`], ['Slots', w.slots ? '◯'.repeat(w.slots) : '—'], ...(w.defense ? [['Defense', `+${w.defense}`] as [string, ReactNode]] : []),
-    ['Price', `${w.price}z`],
-  ];
+  // One that only the Awaken skill gives is in parentheses, as in the game.
+  const elements = [w.element, w.status].flatMap((e) => (e ? [e] : []));
+  const element = elements.length > 0 && elements.map((e, n) => (
+    <Fragment key={n}>{n > 0 && ', '}{e.awaken ? <span className="muted" title="Needs the Awaken skill">({t(e.name)} {e.value})</span> : `${t(e.name)} ${e.value}`}</Fragment>
+  ));
+  const stats = facts([
+    ['Rarity', <span style={{ color: colour }}>{w.rarity}</span>], ['Attack', w.attack],
+    ['Element', w.element === undefined && w.status === undefined ? undefined : element || '—'],
+    ['Affinity', w.affinity === undefined ? undefined : `${w.affinity}%`], ['Slots', slotsText(w.slots)], ['Defense', w.defense ? `+${w.defense}` : undefined],
+    ['Price', w.price === undefined ? undefined : zenny(w.price)],
+    ['Shelling', w.shelling && `${t(w.shelling.type).replace(/^\((.*)\)$/, '$1')} Lv ${w.shelling.level}`], ['Phial', w.phial && t(w.phial)],
+  ]);
   const from = (w.upgradeFrom ?? []).map(get).filter((x): x is Weapon => !!x);
   const into = (w.upgradeInto ?? []).map(get).filter((x): x is Weapon => !!x);
   const heading: CSSProperties = { margin: '14px 0 6px', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' };
@@ -400,7 +401,7 @@ function WeaponDetails({ wiki, lang, uid, onGo, onItem }: { wiki: WikiData; lang
         <SheetIcon icons={wiki.weaponIcons} sprite={w.iconSprite} scale={2} />
         <div>
           <div style={{ fontSize: 16, fontWeight: 600, color: colour }}>{t(w.name)}</div>
-          <div className="muted">{t(w.className)}</div>
+          <div className="muted">{weaponClassName(wiki, w, lang)}</div>
         </div>
       </div>
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 14px', margin: '14px 0 0' }}>
@@ -415,47 +416,8 @@ function WeaponDetails({ wiki, lang, uid, onGo, onItem }: { wiki: WikiData; lang
   );
 }
 
-// The shops, as the launcher names them (the game's text has no names for its shopkeepers).
-const shopNames: Record<string, string> = {
-  village: 'Pokke Village store',
-  guild: 'Guild store',
-  granny: 'Granny',
-  pokke_points: 'Pokke Points shop',
-};
-
-// "1", "2–4", "1, 3, 5": the stages (counted from 1) in a short form.
-function stages(list: number[]): string {
-  const parts: string[] = [];
-  for (let k = 0; k < list.length; ) {
-    let end = k;
-    while (end + 1 < list.length && list[end + 1] === list[end] + 1) end += 1;
-    parts.push(end === k ? `${list[k] + 1}` : end === k + 1 ? `${list[k] + 1}, ${list[end] + 1}` : `${list[k] + 1}–${list[end] + 1}`);
-    k = end + 1;
-  }
-  return parts.join(', ');
-}
 const having = (lists: number[][] | undefined, id: number) => (lists ?? []).flatMap((l, n) => (l.includes(id) ? [n] : []));
 
-// Trenya's destinations, in the game's order (named by the launcher).
-const trenyaPlaces = ['Snowy Mountains', 'Jungle', 'Desert', 'Swamp', 'Forest and Hills', 'Volcano', 'Great Forest'];
-const rankNames: Record<string, string> = { low: 'Low Rank', high: 'High Rank', g: 'G Rank' };
-// A night map gathers like its day map: shown as one place.
-const dayMap: Record<number, number> = { 16: 2, 17: 3, 18: 4, 19: 5, 20: 6, 21: 11, 31: 30 };
-// The game's map names are abbreviated ("Frst&Hills(Day)"): the main maps get the launcher's names.
-const placeNames: Record<number, string> = {
-  2: 'Forest and Hills', 3: 'Desert', 4: 'Swamp', 5: 'Volcano', 6: 'Jungle', 11: 'Snowy Mountains',
-  26: 'Old Jungle', 27: 'Old Desert', 28: 'Old Swamp', 29: 'Old Volcano', 30: 'Great Forest',
-};
-
-// A quest's column (byte 0x44 of the quest): which of a monster's drop lists it uses.
-const columnNames: Record<number, string> = { 0: 'First Guild quests', 1: 'Low Rank', 2: 'High Rank', 3: 'Treasure', 4: 'Training', 5: 'G Rank' };
-type Lists = (number[][] | null)[] | undefined;
-// The columns shown for a monster: low, high and G rank, and the first Guild quests' own when they differ from low rank.
-function shownColumns(lists: Lists): number[] {
-  if (!lists) return [];
-  const own = JSON.stringify(lists[0] ?? null) !== JSON.stringify(lists[1] ?? null);
-  return [...(own ? [0] : []), 1, 2, 5].filter((c) => lists[c]);
-}
 // "2 rewards, a 3rd at 69%": a capture's or a break's reward slots, each its chance out of 32.
 function drawsText(draws?: number[]): string {
   if (!draws) return '';
@@ -464,35 +426,50 @@ function drawsText(draws?: number[]): string {
   const ord = (k: number) => `${k}${k === 1 ? 'st' : k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'}`;
   return `${n} reward${n === 1 ? '' : 's'}` + (n < draws.length && draws[n] > 0 ? `, a ${ord(n + 1)} at ${Math.round((draws[n] * 100) / 32)}%` : '');
 }
+// The combinations of two items, then those of three.
+type Combination = NonNullable<WikiData['combinations']>[number] & { key: string; c?: number };
+const combinations = (wiki: WikiData): Combination[] => [
+  ...(wiki.combinations ?? []).map((c) => ({ ...c, key: `c${c.number}` })),
+  ...(wiki.tripleCombinations ?? []).map((c) => ({ ...c, key: `t${c.number}` })),
+];
+// How many a combination makes, when it is not one.
+const makes = (c: { min?: number; max?: number }) => (c.max === undefined ? '' : ` · makes ${c.min !== undefined && c.min !== c.max ? `${c.min}–${c.max}` : c.max}`);
+// Which of a quest's reward lists it is; '' the main ones.
+const rewardKind = (l: { additional: boolean; repel?: boolean; subquest?: boolean; condition?: string }) => (l.condition === 'part' ? 'part broken'
+  : l.condition === 'damage' ? 'by damage dealt' : l.subquest ? 'sub-quest' : l.repel ? 'when repelled' : l.additional ? 'additional' : '');
+const rewardTitles: Record<string, string> = { '': 'Rewards', 'part broken': 'For a broken part', 'by damage dealt': 'For the damage dealt', additional: 'Additional rewards', 'sub-quest': 'Sub-quest rewards', 'when repelled': 'When repelled' };
 const percent = (r: number[]) => `${r[1]}%${r[2] !== undefined && r[2] > 1 ? ` ×${r[2]}` : ''}`;
 // A monster's drop sources, in the order shown: its carves, then its capture and part breaks.
 function dropSources(wiki: WikiData, d: NonNullable<WikiData['monsterDrops']>[number]) {
-  const out: { key: string; name: string; lists: Lists; note?: string }[] = [];
+  const out: { key: string; name: string; lists: DropLists; note?: string; part?: WikiText }[] = [];
   if (d.carve) out.push({ key: 'carve', name: 'Carve', lists: d.carve });
   if (d.tail) out.push({ key: 'tail', name: 'Tail carve', lists: d.tail });
   if (d.shiny) out.push({ key: 'shiny', name: 'Shiny drop', lists: d.shiny });
+  if (d.frenzy) out.push({ key: 'frenzy', name: 'Frenzied or apex', lists: d.frenzy });
   const parts = (d.rewards ?? []).filter((r) => !r.capture).sort((a, b) => (a.part ?? 0) - (b.part ?? 0));
   for (const r of d.rewards ?? []) if (r.capture) out.push({ key: 'capture', name: 'Capture', lists: r.lists, note: drawsText(wiki.captureDraws) });
-  parts.forEach((r, n) => out.push({ key: `part${r.part}`, name: parts.length > 1 ? `Part break ${n + 1}` : 'Part break', lists: r.lists, note: drawsText(wiki.breakDraws) }));
+  parts.forEach((r, n) => out.push({ key: `part${r.part}`, name: parts.length > 1 ? `Part break ${n + 1}` : 'Part break', lists: r.lists, note: drawsText(wiki.breakDraws), part: r.name }));
   return out;
 }
 
+const sourceName = (s: { name: string; part?: WikiText }, lang: string) => { const part = s.part && (s.part[lang] ?? s.part.en); return part || s.name; };
+
 // A monster's drop table: an item per row, a rank per column, the chance per draw (and the quantity).
-function DropTable({ wiki, lang, lists, onOpen }: { wiki: WikiData; lang: string; lists: Lists; onOpen: OpenItem }) {
-  const columns = shownColumns(lists);
+function DropTable({ wiki, lang, lists, onOpen }: { wiki: WikiData; lang: string; lists: DropLists; onOpen: OpenItem }) {
+  const columns = shownColumns(wiki, lists);
   const items: number[] = [];
   for (const c of columns) for (const r of lists?.[c] ?? []) if (!items.includes(r[0])) items.push(r[0]);
   const cell: CSSProperties = { padding: '4px 10px', textAlign: 'right', whiteSpace: 'nowrap' };
   return (
     <table style={{ borderCollapse: 'collapse', fontSize: 14 }}>
-      <thead><tr><th />{columns.map((c) => <th key={c} className="muted" style={{ ...cell, fontWeight: 500 }}>{columnNames[c]}</th>)}</tr></thead>
+      <thead><tr><th />{columns.map((c) => <th key={c} className="muted" style={{ ...cell, fontWeight: 500 }}>{columnName(wiki, c)}</th>)}</tr></thead>
       <tbody>
         {items.map((item) => (
           <tr key={item}>
             <td style={{ padding: '4px 10px 4px 0' }}><ItemLink wiki={wiki} id={item} lang={lang} onOpen={onOpen} /></td>
             {columns.map((c) => {
-              const r = lists?.[c]?.find((x) => x[0] === item);
-              return <td key={c} style={cell} className={r ? undefined : 'muted'}>{r ? percent(r) : '—'}</td>;
+              const r = dropLines(wiki, lists?.[c], item);
+              return <td key={c} style={cell} className={r.length ? undefined : 'muted'}>{r.length ? r.map(percent).join(', ') : '—'}</td>;
             })}
           </tr>
         ))}
@@ -509,12 +486,13 @@ function MonsterPage({ wiki, lang, id, onOpen, onQuest, onBack, backLabel }: { w
   const heading: CSSProperties = { margin: '18px 0 8px', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' };
   const sources = d ? dropSources(wiki, d) : [];
   // The quests it is in (a quest's rank is its rewards' column), by rank then stars.
-  const order = [0, 1, 2, 5, 3, 4];
-  const quests = (wiki.questMonsters ?? []).filter((q) => q.monsters.includes(id)).flatMap((qm) => {
+  const quests = (wiki.questMonsters ?? []).flatMap((qm) => {
+    const main = qm.monsters.includes(id), chance = qm.intruders?.find((x) => x[0] === id)?.[1];
+    if (!main && chance === undefined) return [];
     const q = wiki.quests?.find((x) => x.id === qm.id);
     const column = wiki.questRewards?.find((x) => x.id === qm.id)?.column;
-    return q ? [{ id: q.id, name: (q.text[lang] ?? q.text.en)?.name ?? `#${q.id}`, level: q.level, map: t(q.mapName), column, others: qm.monsters.filter((x) => x !== id) }] : [];
-  }).sort((a, b) => (order.indexOf(a.column ?? 9) - order.indexOf(b.column ?? 9)) || a.level - b.level || a.id - b.id);
+    return q ? [{ id: q.id, name: (q.text[lang] ?? q.text.en)?.name ?? `#${q.id}`, level: q.level, levelText: levelName(wiki, questGroup(wiki, q), q.level, 'Lv'), map: t(q.mapName), column, others: qm.monsters.filter((x) => x !== id), chance: main ? undefined : chance }] : [];
+  }).sort((a, b) => (columnOrder(wiki, a.column) - columnOrder(wiki, b.column)) || a.level - b.level || a.id - b.id);
   const cell: CSSProperties = { padding: '3px 14px 3px 0', verticalAlign: 'top' };
   return (
     <div className="glass" style={{ padding: 20, fontSize: 14 }}>
@@ -522,37 +500,37 @@ function MonsterPage({ wiki, lang, id, onOpen, onQuest, onBack, backLabel }: { w
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 16 }}>
         <MonsterIcon wiki={wiki} id={id} scale={2} />
         <div>
-          <div style={{ fontSize: 20, fontWeight: 600 }}>{t(m?.name) || `Monster #${id}`}</div>
+          <div style={{ fontSize: 20, fontWeight: 600 }}>{monsterName(wiki, id, lang)}</div>
           {m?.kind && <div className="muted" style={{ marginTop: 2 }}>{t(m.kind)}</div>}
           {wiki.monsterIcons && iconSpecies(wiki, id) && <div className="muted" style={{ marginTop: 2, fontSize: 12 }}>The game has no icon of its own for it: {t(iconSpecies(wiki, id)!.name)}'s icon.</div>}
         </div>
       </div>
       {m?.notes?.map((n, k) => <p key={k} style={{ maxWidth: 640, lineHeight: 1.5, margin: '12px 0 0' }}>{t(n)}</p>)}
-      <div className="muted" style={heading}>Quests</div>
+      {wiki.questMonsters && <div className="muted" style={heading}>Quests</div>}
       {quests.length ? (
         <table style={{ borderCollapse: 'collapse', fontSize: 14 }}>
           <tbody>
             {quests.map((q) => (
               <tr key={q.id}>
-                <td style={cell}><button type="button" style={linkStyle} onClick={() => onQuest(q.id)}>{q.name}</button>{q.others.length > 0 && <span className="muted"> · with {q.others.map((o) => t(wiki.monsters?.find((x) => x.id === o)?.name) || `#${o}`).join(', ')}</span>}</td>
-                <td className="muted" style={{ ...cell, whiteSpace: 'nowrap' }}>{q.column === undefined ? '' : columnNames[q.column] ?? ''}</td>
-                <td className="muted" style={{ ...cell, whiteSpace: 'nowrap' }}>Lv {q.level}</td>
+                <td style={cell}><button type="button" style={linkStyle} onClick={() => onQuest(q.id)}>{q.name}</button>{q.others.length > 0 && <span className="muted"> · with {q.others.map((o) => monsterName(wiki, o, lang)).join(', ')}</span>}{q.chance !== undefined && <span className="muted"> · may appear, {q.chance}%</span>}</td>
+                <td className="muted" style={{ ...cell, whiteSpace: 'nowrap' }}>{columnName(wiki, q.column)}</td>
+                <td className="muted" style={{ ...cell, whiteSpace: 'nowrap' }}>{q.levelText}</td>
                 <td className="muted" style={{ ...cell, paddingRight: 0, whiteSpace: 'nowrap' }}>{q.map}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      ) : <p className="muted">In no quest.</p>}
+      ) : wiki.questMonsters && <p className="muted">In no quest.</p>}
       {sources.length ? sources.map((s) => (
         <div key={s.key}>
-          <div className="muted" style={heading}>{s.name}{s.note && <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}> · {s.note}</span>}</div>
+          <div className="muted" style={heading}>{sourceName(s, lang)}{s.note && <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}> · {s.note}</span>}</div>
           <DropTable wiki={wiki} lang={lang} lists={s.lists} onOpen={onOpen} />
         </div>
-      )) : <p className="muted">No carves or rewards for this monster.</p>}
+      )) : wiki.monsterDrops && <p className="muted">No carves or rewards for this monster.</p>}
       {sources.length > 0 && (
         <p className="muted" style={{ fontSize: 12, marginTop: 16, maxWidth: 640 }}>
           Each percentage is the chance per draw: a carve draws once, a capture or a part break draws once per reward.
-          {sources.some((s) => s.key.startsWith('part')) && ' The game does not name the parts.'}
+          {sources.some((s) => s.key.startsWith('part') && !s.part) && (sources.some((s) => s.part) ? ' The game\u2019s text names only some of the parts.' : ' The game does not name the parts.')}
         </p>
       )}
     </div>
@@ -570,12 +548,13 @@ function QuestPage({ wiki, lang, id, onOpen, onMonster, onBack, backLabel }: { w
   const heading: CSSProperties = { margin: '18px 0 8px', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' };
   const rewards = wiki.questRewards?.find((x) => x.id === id);
   const large = wiki.questMonsters?.find((x) => x.id === id)?.monsters ?? [];
-  const group = questGroups.find((g) => g.id === questGroup(id))?.label ?? '';
-  const facts: [string, ReactNode][] = [
-    ['Group', `${group} · Level ${q.level}`], ['Map', t(q.mapName) || '—'], ['Time', `${q.minutes} min`],
-    ['Fee', `${q.fee}z`], ['Reward', `${q.reward}z`],
-    ...(rewards ? [['Rewards for', columnNames[rewards.column] ?? `Column ${rewards.column}`] as [string, ReactNode]] : []),
-  ];
+  const intruders = wiki.questMonsters?.find((x) => x.id === id)?.intruders ?? [];
+  const group = questGroups(wiki).find((g) => g.id === questGroup(wiki, q))?.label ?? '';
+  const numbers = facts([
+    ['Group', `${group} · ${levelName(wiki, questGroup(wiki, q), q.level, 'Level')}`], ['Map', t(q.mapName) || '—'], ['Time', q.minutes === undefined ? undefined : `${q.minutes} min`],
+    ['Fee', q.fee === undefined ? undefined : zenny(q.fee)], ['Reward', q.reward === undefined ? undefined : zenny(q.reward)],
+    ['Rewards for', rewards?.column === undefined ? undefined : columnName(wiki, rewards.column) || `Column ${rewards.column}`],
+  ]);
   return (
     <div className="glass" style={{ padding: 20, fontSize: 14 }}>
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
@@ -584,24 +563,38 @@ function QuestPage({ wiki, lang, id, onOpen, onMonster, onBack, backLabel }: { w
       {text.description && <p style={{ maxWidth: 640, lineHeight: 1.5, margin: '12px 0 0' }}>{joinLines(text.description, lang)}</p>}
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 18px', margin: '16px 0 0' }}>
         <dt className="muted">Goal</dt><dd style={{ margin: 0 }}>{joinLines(text.goal, lang)}</dd>
+        {text.subGoal && <><dt className="muted">Sub-quest</dt><dd style={{ margin: 0 }}>{joinLines(text.subGoal, lang)}</dd></>}
         {text.failure && <><dt className="muted">Failure</dt><dd style={{ margin: 0 }}>{lines(text.failure).join(' · ')}</dd></>}
-        {facts.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
+        {numbers.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
       </dl>
-      <div className="muted" style={heading}>Main monsters</div>
-      {lines(text.monsters).length ? lines(text.monsters).map((l, n) => <div key={n}>{l}</div>) : <div className="muted">None.</div>}
+      {(text.monsters !== undefined || large.length > 0) && <div className="muted" style={heading}>Main monsters</div>}
+      {text.monsters !== undefined && (lines(text.monsters).length ? lines(text.monsters).map((l, n) => <div key={n}>{l}</div>) : <div className="muted">None.</div>)}
       {large.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 10 }}>
           {large.map((m) => (
             <span key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
               <MonsterIcon wiki={wiki} id={m} scale={0.75} />
-              <button type="button" style={linkStyle} onClick={() => onMonster(m)}>{t(wiki.monsters?.find((x) => x.id === m)?.name) || `Monster #${m}`}</button>
+              <button type="button" style={linkStyle} onClick={() => onMonster(m)}>{monsterName(wiki, m, lang)}</button>
             </span>
           ))}
         </div>
       )}
+      {intruders.length > 0 && (
+        <>
+          <div className="muted" style={heading}>May also appear</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
+            {intruders.map(([m, chance], n) => (
+              <span key={n} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <MonsterIcon wiki={wiki} id={m} scale={0.75} />
+                <span><button type="button" style={linkStyle} onClick={() => onMonster(m)}>{monsterName(wiki, m, lang)}</button> <span className="muted">{chance}%</span></span>
+              </span>
+            ))}
+          </div>
+        </>
+      )}
       {(rewards?.lists ?? []).map((l, n) => (
         <div key={n}>
-          <div className="muted" style={heading}>{l.additional ? 'Additional rewards' : 'Rewards'}</div>
+          <div className="muted" style={heading}>{rewardTitles[rewardKind(l)]}</div>
           <table style={{ borderCollapse: 'collapse', fontSize: 14 }}>
             <tbody>
               {[...l.items].sort((a, b) => b[1] - a[1]).map((r, k) => (
@@ -616,7 +609,7 @@ function QuestPage({ wiki, lang, id, onOpen, onMonster, onBack, backLabel }: { w
         </div>
       ))}
       {rewards && rewards.lists.length > 0 && <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>The chance per reward the quest draws.</p>}
-      {!rewards && <p className="muted" style={{ marginTop: 16 }}>No reward list for this quest.</p>}
+      {wiki.questRewards && !rewards && <p className="muted" style={{ marginTop: 16 }}>No reward list for this quest.</p>}
     </div>
   );
 }
@@ -624,7 +617,8 @@ function QuestPage({ wiki, lang, id, onOpen, onMonster, onBack, backLabel }: { w
 // An item's page: its icon, description and numbers, who sells it and where it is found, what it combines into.
 // Armor sets. The game has none: it lists each piece on its own. The launcher puts together the pieces of one rarity
 // with the same resistances (a set's pieces share them), then, when that leaves several pieces for one part, the pieces
-// whose names start alike, the n-th piece of each part (by number) making the n-th set.
+// whose names start alike, the n-th piece of each part (by number) making the n-th set. A game that numbers its sets
+// (a piece's `set`) needs none of it.
 type Armor = NonNullable<WikiData['armor']>[number];
 type ArmorSet = { index: number; pieces: number[]; rarity: number; kind: 'Blademaster' | 'Gunner' | 'Both' };
 const armorSlots = ['head', 'chest', 'arms', 'waist', 'legs'];
@@ -638,7 +632,7 @@ function armorSets(wiki: WikiData): ArmorSet[] {
   const reference = (a: Armor) => a.name.en ?? Object.values(a.name)[0] ?? '';
   const groups = new Map<string, number[]>();
   armor.forEach((a, n) => {
-    const key = [a.rarity, ...resistanceNames.map(([k]) => a.resistances?.[k] ?? 0)].join(',');
+    const key = a.set !== undefined ? `set ${a.set}` : [a.rarity, ...resistanceNames.map(([k]) => a.resistances?.[k] ?? 0)].join(',');
     groups.set(key, [...(groups.get(key) ?? []), n]);
   });
   const sets: number[][] = [];
@@ -648,6 +642,7 @@ function armorSets(wiki: WikiData): ArmorSet[] {
     for (let k = 0; k < count; ++k) sets.push(bySlot.flatMap((l) => (k < l.length ? [l[k]] : [])));
   };
   for (const list of groups.values()) {
+    if (armor[list[0]].set !== undefined) { split(list); continue; }
     const counts = armorSlots.map((s) => list.filter((n) => armor[n].slot === s).length).filter((c) => c);
     if (counts.every((c) => c === counts[0])) { split(list); continue; }
     const byName = new Map<string, number[]>();
@@ -662,7 +657,7 @@ function armorSets(wiki: WikiData): ArmorSet[] {
   const out = sets.map((pieces) => {
     const p = pieces.map((n) => armor[n]);
     const kind: ArmorSet['kind'] = p.some((a) => a.blademaster && !a.gunner) ? 'Blademaster' : p.some((a) => a.gunner && !a.blademaster) ? 'Gunner' : 'Both';
-    return { index: 0, pieces, rarity: Math.max(...p.map((a) => a.rarity)), kind };
+    return { index: 0, pieces, rarity: Math.max(...p.map((a) => a.rarity ?? 0)), kind };
   }).sort((a, b) => a.rarity - b.rarity || Math.min(...a.pieces) - Math.min(...b.pieces));
   out.forEach((s, n) => { s.index = n; });
   setCache.set(wiki, out);
@@ -700,14 +695,14 @@ function setName(wiki: WikiData, set: ArmorSet, lang: string): string {
   const words = names[0].split(/\s+/).filter((w) => w && names.filter((x) => has(x, w)).length >= Math.ceil(names.length * 0.6));
   return words.length ? words.join(' ') : names[0];
 }
-// A tree's points from pieces; a piece with Torso Inc (tree 1) counts the chest's points once more.
-function skillTotals(pieces: Armor[]): Map<number, number> {
+// A tree's points from pieces; a piece with Torso Inc (gameOf().torso) counts the chest's points once more.
+function skillTotals(pieces: Armor[], torso: number | undefined): Map<number, number> {
   const totals = new Map<number, number>();
   const add = (tree: number, points: number) => totals.set(tree, (totals.get(tree) ?? 0) + points);
   const chest = pieces.find((a) => a.slot === 'chest');
   for (const a of pieces) {
-    for (const s of a.skills) if (s.tree !== 1) add(s.tree, s.points);
-    if (chest && a !== chest && a.skills.some((s) => s.tree === 1)) for (const s of chest.skills) if (s.tree !== 1) add(s.tree, s.points);
+    for (const s of a.skills) if (s.tree !== torso) add(s.tree, s.points);
+    if (chest && a !== chest && a.skills.some((s) => s.tree === torso)) for (const s of chest.skills) if (s.tree !== torso) add(s.tree, s.points);
   }
   return totals;
 }
@@ -736,21 +731,25 @@ function ArmorSetPage({ wiki, lang, index, onOpen, onPiece, onBack, backLabel }:
   if (!set) return <div className="glass muted" style={{ padding: 20 }}>This set is not in this copy. <button className="ghost mid" onClick={onBack}>{backLabel}</button></div>;
   const t = (text: WikiText | undefined) => (text ? text[lang] ?? text.en ?? '' : '');
   const pieces = set.pieces.map((n) => wiki.armor![n]);
-  const totals = skillTotals(pieces);
+  const torso = gameOf(wiki).torso;
+  const totals = skillTotals(pieces, torso?.tree);
   const trees = [...totals.entries()].filter(([tree, p]) => tree && p).sort((a, b) => b[1] - a[1]);
   const active = trees.flatMap(([tree, p]) => { const s = activeSkill(wiki, tree, p); return s === undefined ? [] : [{ tree, points: p, skill: s }]; });
-  const torso = pieces.some((a) => a.skills.some((s) => s.tree === 1));
+  const skillAbout = (id: number) => { const text = joinLines(t(wiki.skills?.find((s) => s.id === id)?.description), lang); return text && ` · ${text}`; };
+  const doubled = torso && pieces.some((a) => a.skills.some((s) => s.tree === torso.tree));
   const materials = new Map<number, number>();
   for (const a of pieces) for (const m of a.create?.[0] ?? []) materials.set(m.item, (materials.get(m.item) ?? 0) + m.quantity);
-  const sum = (f: (a: Armor) => number) => pieces.reduce((n, a) => n + f(a), 0);
+  // Nothing when no piece has it.
+  const sum = (f: (a: Armor) => number | undefined) => (pieces.some((a) => f(a) !== undefined) ? pieces.reduce((n, a) => n + (f(a) ?? 0), 0) : undefined);
   const colour = wiki.rarityColors?.[set.rarity - 1];
   const genders = pieces.every((a) => a.male && !a.female) ? 'Male only' : pieces.every((a) => a.female && !a.male) ? 'Female only' : 'Both';
-  const facts: [string, ReactNode][] = [
+  const numbers = facts([
     ['Class', set.kind === 'Both' ? 'Blademaster and Gunner' : set.kind], ['Gender', genders], ['Rarity', <span style={{ color: colour }}>{set.rarity}</span>],
     ['Pieces', `${pieces.length} of 5`], ['Defense', sum((a) => a.defense)],
-    ...resistanceNames.map(([k, label]) => [`${label} res.`, signed(sum((a) => a.resistances?.[k] ?? 0))] as [string, ReactNode]),
-    ['Slots', pieces.map((a) => a.slots).join(' / ')], ['Price', `${sum((a) => a.price)}z`],
-  ];
+    ...resistanceNames.map(([k, label]) => { const n = sum((a) => a.resistances?.[k]); return [`${label} res.`, n === undefined ? undefined : signed(n)] as [string, ReactNode]; }),
+    ['Slots', pieces.some((a) => a.slots !== undefined) ? pieces.map((a) => a.slots ?? 0).join(' / ') : undefined],
+    ['Price', sum((a) => a.price) === undefined ? undefined : zenny(sum((a) => a.price))],
+  ]);
   return (
     <div className="glass" style={{ padding: 20, fontSize: 14 }}>
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
@@ -764,20 +763,20 @@ function ArmorSetPage({ wiki, lang, index, onOpen, onPiece, onBack, backLabel }:
             <tr key={a.uid}>
               <td className="muted" style={cell}>{slotNames[a.slot] ?? a.slot}</td>
               <td style={cell}><button type="button" style={linkStyle} onClick={() => onPiece(n)}>{t(a.name)}</button></td>
-              <td style={cell}>{a.defense}</td>
-              <td style={cell}>{a.slots ? '◯'.repeat(a.slots) : '—'}</td>
+              <td style={cell}>{a.defense ?? '—'}</td>
+              <td style={cell}>{slotsText(a.slots) ?? '—'}</td>
               <td style={cell}>{a.skills.map((s) => `${treeName(wiki, s.tree, lang)} ${signed(s.points)}`).join(', ') || '—'}</td>
-              <td style={{ ...cell, whiteSpace: 'nowrap' }}>{a.price}z</td>
+              <td style={{ ...cell, whiteSpace: 'nowrap' }}>{zenny(a.price) || '—'}</td>
             </tr>
           ); })}
         </tbody>
       </table>
       <div className="muted" style={heading}>When all is worn</div>
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 18px', margin: 0 }}>
-        {facts.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
+        {numbers.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
       </dl>
       <div className="muted" style={heading}>Skills</div>
-      {active.length ? active.map((s) => <div key={s.tree} style={{ fontWeight: 600 }}>{skillName(wiki, s.skill, lang)} <span className="muted" style={{ fontWeight: 400 }}>({treeName(wiki, s.tree, lang)} {signed(s.points)})</span></div>)
+      {active.length ? active.map((s) => <div key={s.tree} style={{ fontWeight: 600 }}>{skillName(wiki, s.skill, lang)} <span className="muted" style={{ fontWeight: 400 }}>({treeName(wiki, s.tree, lang)} {signed(s.points)}){skillAbout(s.skill)}</span></div>)
         : <div className="muted">The set alone activates no skill.</div>}
       <div className="muted" style={heading}>Skill points</div>
       <table style={{ borderCollapse: 'collapse' }}>
@@ -791,7 +790,7 @@ function ArmorSetPage({ wiki, lang, index, onOpen, onPiece, onBack, backLabel }:
           ))}
         </tbody>
       </table>
-      {torso && <p className="muted" style={{ fontSize: 12 }}>Torso Inc: that piece counts the chest's skill points once more (included above).</p>}
+      {doubled && <p className="muted" style={{ fontSize: 12 }}>{torso.name}: that piece counts the chest's skill points once more (included above).</p>}
       {materials.size > 0 && (
         <>
           <div className="muted" style={heading}>Materials for the whole set</div>
@@ -811,12 +810,12 @@ function ArmorPage({ wiki, lang, index, onOpen, onSet, onBack, backLabel }: { wi
   const colour = wiki.rarityColors?.[a.rarity - 1];
   const who = a.blademaster && a.gunner ? 'Blademaster and Gunner' : a.blademaster ? 'Blademaster' : 'Gunner';
   const gender = a.male && a.female ? 'Both' : a.male ? 'Male' : 'Female';
-  const facts: [string, ReactNode][] = [
+  const numbers = facts([
     ['Part', slotNames[a.slot] ?? a.slot], ['Class', who], ['Gender', gender], ['Rarity', <span style={{ color: colour }}>{a.rarity}</span>],
-    ['Defense', a.defense], ['Slots', a.slots ? '◯'.repeat(a.slots) : '—'],
-    ...resistanceNames.map(([k, label]) => [`${label} res.`, signed(a.resistances?.[k] ?? 0)] as [string, ReactNode]),
-    ['Price', `${a.price}z`],
-  ];
+    ['Defense', a.defense], ['Slots', slotsText(a.slots)],
+    ...resistanceNames.map(([k, label]) => { const n = a.resistances?.[k]; return [`${label} res.`, n === undefined ? undefined : signed(n)] as [string, ReactNode]; }),
+    ['Price', a.price === undefined ? undefined : zenny(a.price)],
+  ]);
   return (
     <div className="glass" style={{ padding: 20, fontSize: 14 }}>
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
@@ -824,7 +823,7 @@ function ArmorPage({ wiki, lang, index, onOpen, onSet, onBack, backLabel }: { wi
       {set && <div style={{ marginTop: 4 }}><span className="muted">Set: </span><button type="button" style={linkStyle} onClick={() => onSet(set.index)}>{setName(wiki, set, lang)}</button></div>}
       {t(a.description) && <p style={{ margin: '12px 0 0', maxWidth: 640 }}>{joinLines(t(a.description), lang)}</p>}
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 18px', margin: '16px 0 0' }}>
-        {facts.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
+        {numbers.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
       </dl>
       <div className="muted" style={heading}>Skill points</div>
       {a.skills.length ? (
@@ -834,7 +833,7 @@ function ArmorPage({ wiki, lang, index, onOpen, onSet, onBack, backLabel }: { wi
               <tr key={s.tree}>
                 <td style={cell}>{treeName(wiki, s.tree, lang)}</td>
                 <td style={{ ...cell, textAlign: 'right' }}>{signed(s.points)}</td>
-                <td className="muted" style={cell}>{s.tree === 1 ? 'Counts the chest\u2019s skill points once more' : <TreeSkills wiki={wiki} lang={lang} tree={s.tree} />}</td>
+                <td className="muted" style={cell}>{s.tree === gameOf(wiki).torso?.tree ? 'Counts the chest\u2019s skill points once more' : <TreeSkills wiki={wiki} lang={lang} tree={s.tree} />}</td>
               </tr>
             ))}
           </tbody>
@@ -857,7 +856,7 @@ function DecorationInfo({ wiki, lang, item, onOpen }: { wiki: WikiData; lang: st
   return (
     <>
       <div className="muted" style={heading}>Decoration</div>
-      <div style={{ marginBottom: 6 }}><span className="muted">Slots needed </span>{'◯'.repeat(d.slots)}</div>
+      <div style={{ marginBottom: 6 }}><span className="muted">Slots needed </span>{slotsText(d.slots) ?? '—'}</div>
       <table style={{ borderCollapse: 'collapse' }}>
         <tbody>
           {d.skills.map((s) => (
@@ -869,12 +868,12 @@ function DecorationInfo({ wiki, lang, item, onOpen }: { wiki: WikiData; lang: st
           ))}
         </tbody>
       </table>
-      {d.materials && d.materials.length > 0 && (
-        <>
-          <div className="muted" style={heading}>Make it</div>
-          {d.materials.map((m, k) => <div key={k}><ItemLink wiki={wiki} id={m.item} lang={lang} onOpen={onOpen}> ×{m.quantity}</ItemLink></div>)}
-        </>
-      )}
+      {(d.create ?? (d.materials?.length ? [d.materials] : [])).map((list, n, all) => (
+        <Fragment key={n}>
+          <div className="muted" style={heading}>{all.length > 1 ? `Make it (${n + 1})` : 'Make it'}</div>
+          {list.map((m, k) => <div key={k}><ItemLink wiki={wiki} id={m.item} lang={lang} onOpen={onOpen}> ×{m.quantity}</ItemLink></div>)}
+        </Fragment>
+      ))}
     </>
   );
 }
@@ -888,61 +887,52 @@ function ItemPage({ wiki, lang, id, onOpen, onMonster, onQuest, onBack, backLabe
   if (!i) return <div className="glass muted" style={{ padding: 20 }}>Item #{id} is not in this copy. <button className="ghost mid" onClick={onBack}>{backLabel}</button></div>;
   const sold = (wiki.shops ?? []).flatMap((shop) => {
     const at = having(shop.stock, id);
-    if (!at.length) return [];
-    const name = shopNames[shop.id] ?? shop.id;
-    // The Pokke Points shop is read as asking the item's price in points (not confirmed); Granny sells at half price on
-    // her 4th and 5th stocks.
-    const half = shop.id === 'granny' ? at.filter((n) => n >= 3) : [];
-    const price = shop.id === 'pokke_points' ? `${i.buy} Pokke Points (probably)`
-      : half.length === at.length ? `${Math.floor(i.buy / 2)}z (half price)`
-      : half.length ? `${i.buy}z, ${Math.floor(i.buy / 2)}z on stock ${stages(half)}` : `${i.buy}z`;
-    const when = shop.id === 'granny'
-      ? at.length === shop.stock.length ? 'Every day' : `On some days: stock ${stages(at)} of ${shop.stock.length} (one a day)`
-      : at[0] === 0 ? 'From the start' : `From stage ${at[0] + 1} of ${shop.stock.length} (it grows as you progress)`;
-    return [{ key: shop.id, name, price, when }];
+    if (!at.length && !shop.special?.includes(id)) return [];
+    return [{ key: shop.id, ...shopFacts(wiki, shop.id, i, at, shop.stock.length) }];
   });
   const levels = (at: number[], of: number) => `${at.length === 1 ? 'Level' : 'Levels'} ${stages(at)} of ${of}`;
   const found: { key: string; name: ReactNode; what: ReactNode; note?: string }[] = [];
   // Monsters: per drop source, the ranks that give it.
   for (const d of wiki.monsterDrops ?? []) {
-    const name = t(wiki.monsters?.find((x) => x.id === d.monster)?.name) || `Monster #${d.monster}`;
+    const name = monsterName(wiki, d.monster, lang);
     for (const s of dropSources(wiki, d)) {
-      const at = shownColumns(s.lists).flatMap((c) => {
-        const r = s.lists?.[c]?.find((x) => x[0] === id);
-        return r ? [`${columnNames[c]} ${percent(r)}`] : [];
+      const at = shownColumns(wiki, s.lists).flatMap((c) => {
+        const r = dropLines(wiki, s.lists?.[c], id);
+        return r.length ? [`${columnName(wiki, c)} ${r.map(percent).join(', ')}`] : [];
       });
       if (at.length)
         found.push({
           key: `d${d.monster}${s.key}`,
-          name: <span><button type="button" style={linkStyle} onClick={() => onMonster(d.monster)} title={`Open ${name}`}>{name}</button> · {s.name}</span>,
+          name: <span><button type="button" style={linkStyle} onClick={() => onMonster(d.monster)} title={`Open ${name}`}>{name}</button> · {sourceName(s, lang)}</span>,
           what: at.join(' · '),
         });
     }
   }
   // Quests: per place (day and night together), its ranks.
+  const game = gameOf(wiki);
   const places = new Map<string, Set<string>>();
   for (const g of wiki.gathering ?? []) {
     if (!g.items.includes(id)) continue;
-    const map = dayMap[g.map] ?? g.map;
+    const map = game.dayMap?.[g.map] ?? g.map;
     const named = (wiki.gathering ?? []).find((x) => x.map === map)?.mapName ?? g.mapName;
-    const name = placeNames[map] ?? (t(named).replace(/\s*\((Day|Night|Nght)\)$/, '') || `Map ${map}`);
+    const name = game.places?.[map] ?? (t(named).replace(/\s*\((Day|Night|Nght)\)$/, '') || `Map ${map}`);
     places.set(name, (places.get(name) ?? new Set<string>()).add(g.rank));
   }
   for (const [name, ranks] of places)
-    found.push({ key: `q${name}`, name, what: ['low', 'high', 'g'].filter((r) => ranks.has(r)).map((r) => rankNames[r]).join(' · '), note: 'Gathering points in quests' });
-  const farm = wiki.farm;
+    found.push({ key: `q${name}`, name, what: [...new Set(['low', 'high', 'g', ...ranks])].filter((r) => ranks.has(r)).map(rankName).join(' · '), note: 'Gathering points in quests' });
+  const farm = wiki.farm, at = game.farm;
   const note = 'The level follows your progress in the game';
   const mining = having(farm?.mining, id), bugs = having(farm?.bugs, id);
-  if (mining.length) found.push({ key: 'mining', name: 'Pokke Farm · Mining Point', what: levels(mining, farm?.mining?.length ?? 0), note });
-  if (bugs.length) found.push({ key: 'bugs', name: 'Pokke Farm · Insect Thicket', what: levels(bugs, farm?.bugs?.length ?? 0), note });
-  if (farm?.fishing?.includes(id)) found.push({ key: 'fishing', name: 'Pokke Farm · Fishing Pier', what: 'Any catch' });
-  if (farm?.fields?.any?.includes(id)) found.push({ key: 'field', name: 'Pokke Farm · Fields', what: 'Any harvest' });
+  if (at && mining.length) found.push({ key: 'mining', name: `${at.name} · ${at.mining}`, what: levels(mining, farm?.mining?.length ?? 0), note });
+  if (at && bugs.length) found.push({ key: 'bugs', name: `${at.name} · ${at.bugs}`, what: levels(bugs, farm?.bugs?.length ?? 0), note });
+  if (at && farm?.fishing?.includes(id)) found.push({ key: 'fishing', name: `${at.name} · ${at.fishing}`, what: 'Any catch' });
+  if (at && farm?.fields?.any?.includes(id)) found.push({ key: 'field', name: `${at.name} · ${at.fields}`, what: 'Any harvest' });
   for (const s of farm?.fields?.seeds ?? [])
-    if (s.items.includes(id))
-      found.push({ key: `seed${s.seed}`, name: 'Pokke Farm · Fields', what: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>Planted with <ItemLink wiki={wiki} id={s.seed} lang={lang} onOpen={onOpen} /></span> });
+    if (at && s.items.includes(id))
+      found.push({ key: `seed${s.seed}`, name: `${at.name} · ${at.fields}`, what: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>Planted with <ItemLink wiki={wiki} id={s.seed} lang={lang} onOpen={onOpen} /></span> });
   (farm?.trenya ?? []).forEach((trips, n) => {
-    const at = having(trips, id);
-    if (at.length) found.push({ key: `trenya${n}`, name: `Trenya's Boat · ${trenyaPlaces[n] ?? `Destination ${n + 1}`}`, what: `${at.length === 1 ? 'Trip kind' : 'Trip kinds'} ${stages(at)} of ${trips.length}` });
+    const kinds = having(trips, id);
+    if (at && kinds.length) found.push({ key: `trenya${n}`, name: `${at.boat} · ${at.boatPlaces[n] ?? `Destination ${n + 1}`}`, what: `${kinds.length === 1 ? 'Trip kind' : 'Trip kinds'} ${stages(kinds)} of ${trips.length}` });
   });
   // Quest rewards: per quest list holding the item, its chance; the likeliest first.
   const questName = (qid: number) => {
@@ -950,20 +940,22 @@ function ItemPage({ wiki, lang, id, onOpen, onMonster, onQuest, onBack, backLabe
     return (q && (q.text[lang]?.name ?? q.text.en?.name)) || `Quest #${qid}`;
   };
   const rewards = (wiki.questRewards ?? []).flatMap((q) => q.lists.flatMap((l) => {
-    const record = l.items.find((x) => x[0] === id);
-    return record ? [{ id: q.id, name: questName(q.id), rank: columnNames[q.column] ?? '', additional: l.additional, record }] : [];
+    return dropLines(wiki, l.items, id).map((record) => ({ id: q.id, name: questName(q.id), rank: columnName(wiki, q.column), kind: rewardKind(l), record }));
   })).sort((a, b) => b.record[1] - a.record[1]);
-  const combos = wiki.combinations ?? [];
+  const combos = combinations(wiki);
   const madeBy = combos.filter((c) => c.result === id);
-  const usedIn = combos.filter((c) => c.result !== undefined && (c.a === id || c.b === id));
-  const combo = (c: NonNullable<WikiData['combinations']>[number], showResult: boolean) => (
-    <div key={c.number} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '3px 0' }}>
+  const usedIn = combos.filter((c) => c.result !== undefined && (c.a === id || c.b === id || c.c === id));
+  const combo = (c: Combination, showResult: boolean) => (
+    <div key={c.key} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '3px 0' }}>
       <ItemLink wiki={wiki} id={c.a} lang={lang} onOpen={onOpen} /> + <ItemLink wiki={wiki} id={c.b} lang={lang} onOpen={onOpen} />
+      {c.c !== undefined && <>+ <ItemLink wiki={wiki} id={c.c} lang={lang} onOpen={onOpen} /></>}
       {showResult && c.result !== undefined && <>→ <ItemLink wiki={wiki} id={c.result} lang={lang} onOpen={onOpen} /></>}
-      {c.rate !== undefined && <span className="muted">{c.rate}%</span>}
+      {c.rate !== undefined && <span className="muted">{c.rate}%{makes(c)}</span>}
     </div>
   );
-  const stats: [string, ReactNode][] = [['Rarity', i.rarity], ['Carry', i.maxCarry], ['Buy', i.buy ? `${i.buy}z` : '—'], ['Sell', i.sell ? `${i.sell}z` : '—']];
+  const price = (n: number | undefined) => (n === undefined ? undefined : n ? zenny(n) : '—');
+  const stats = facts([['Rarity', i.rarity], ['Carry', carry(wiki, i)], ['Buy', price(i.buy)], ['Sell', price(i.sell)]]);
+  const searched = wiki.monsterDrops || wiki.gathering || farm;
   return (
     <div className="glass" style={{ padding: 20, fontSize: 14 }}>
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
@@ -978,18 +970,18 @@ function ItemPage({ wiki, lang, id, onOpen, onMonster, onQuest, onBack, backLabe
       </div>
       {t(i.description) && <p style={{ margin: '16px 0 0', maxWidth: 640 }}>{joinLines(t(i.description), lang)}</p>}
       <DecorationInfo wiki={wiki} lang={lang} item={id} onOpen={onOpen} />
-      <div className="muted" style={heading}>Sold by</div>
+      {wiki.shops && <div className="muted" style={heading}>Sold by</div>}
       {sold.length ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 8 }}>
-          {sold.map((s) => <div key={s.key} style={box}><b>{s.name}</b><span>{s.price}</span><span className="muted">{s.when}</span></div>)}
+          {sold.map((s) => <div key={s.key} style={box}><b>{s.name}</b><span>{s.price}</span>{s.when && <span className="muted">{s.when}</span>}</div>)}
         </div>
-      ) : <div className="muted">No shop sells it.</div>}
-      <div className="muted" style={heading}>Where to find it</div>
+      ) : wiki.shops && <div className="muted">No shop sells it.</div>}
+      {searched && <div className="muted" style={heading}>Where to find it</div>}
       {found.length ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 8 }}>
           {found.map((f) => <div key={f.key} style={box}><b>{f.name}</b><span>{f.what}</span>{f.note && <span className="muted">{f.note}</span>}</div>)}
         </div>
-      ) : <div className="muted">Not carved, gathered or found at the Pokke Farm.</div>}
+      ) : searched && <div className="muted">{at ? `Not carved, gathered or found at the ${at.name}.` : wiki.gathering ? 'Not carved or gathered.' : 'No monster gives it.'}</div>}
       {rewards.length > 0 && (
         <>
           <div className="muted" style={heading}>Quest rewards</div>
@@ -997,7 +989,7 @@ function ItemPage({ wiki, lang, id, onOpen, onMonster, onQuest, onBack, backLabe
             <tbody>
               {(allRewards ? rewards : rewards.slice(0, 10)).map((r, n) => (
                 <tr key={n}>
-                  <td style={{ padding: '3px 14px 3px 0' }}><button type="button" style={linkStyle} onClick={() => onQuest(r.id)}>{r.name}</button>{r.additional && <span className="muted"> (additional)</span>}</td>
+                  <td style={{ padding: '3px 14px 3px 0' }}><button type="button" style={linkStyle} onClick={() => onQuest(r.id)}>{r.name}</button>{r.kind && <span className="muted"> ({r.kind})</span>}</td>
                   <td className="muted" style={{ padding: '3px 14px 3px 0' }}>{r.rank}</td>
                   <td style={{ padding: '3px 0', textAlign: 'right', whiteSpace: 'nowrap' }}>{percent(r.record)}</td>
                 </tr>

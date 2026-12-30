@@ -97,9 +97,22 @@ it does. In some of the hunter's moves the game keeps Left and Right from the ca
 turn it either. Freedom DX rewrites a word of the camera's function (its field of view option), so there it runs in the
 interpreter, which runs call patches too; the curve takes the field of view the game sets.
 
-The mouse aims through a bowgun's scope as in Freedom Unite (since 2026-12-26; Freedom has no bows): the hunter's facing is at
+The mouse and the analog stick aim through a bowgun's scope as in Freedom Unite (since 2026-12-26; Freedom has no bows): the hunter's facing is at
 +0x224 in the Player (copy at +0x350), the aim's height at +0x66C and its state, not 0 while the scope is up, at +0x544.
 Measured on EU with a light bowgun.
+
+### Widescreen
+
+`--widescreen` (Game settings > Video, and the in-game menu while playing), as in Freedom Unite (`06-mhfu-module.md` §9). The
+camera keeps its aspect at +8 and the copy its projection was built with at +16. Two functions store 480:272 there, at the
+same two addresses in every release and every Freedom DX: 0x088161E8 (camera in s0) and 0x088162FC (camera in a0). The call
+patches `mh_camera_aspect_made` and `mh_camera_aspect_reset` put the window's shape in v0 right before each store, and
+`games/shared/widescreen.hpp` keeps it when the window changes. Measured on EU and its Freedom DX, in the village and a
+quest at 21:9, and in the village at 32:9: nobody goes missing at the sides. The house has nothing built past about 21:9,
+so black shows there at 32:9.
+
+Freedom DX draws the quest HUD's clock two pixels higher than the releases do, which the renderer has to know to find the
+HUD (`hud_is_clock`): it goes to the window's edges and takes the HUD size there too.
 
 ## 3.4 The enhancements shared with Freedom Unite
 

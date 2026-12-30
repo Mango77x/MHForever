@@ -362,9 +362,10 @@ void ActionMenu::add_camera(Page &page, const Simple &simple) const {
         std::string label, detail;
     };
     const Words words[] = {
-        {"analogCamera", "Analog camera", "The right stick turns and tilts the camera in proportion to how far it is pushed."},
+        {"analogCamera", "Analog camera", "The right stick moves the camera and the aim of ranged weapons in proportion to how far it is pushed."},
         {"analogCameraTurnSpeed", "Analog camera turn speed", "Turn speed at full stick deflection. 100% matches the D-pad."},
         {"analogCameraTiltSpeed", "Analog camera tilt speed", "Tilt speed at full stick deflection."},
+        {"analogAimSpeed", "Analog aim speed", "Aiming speed at full stick deflection. 100% matches the D-pad."},
         {"mouseCamera", kAndroid ? "Touch camera" : "Mouse camera",
          kAndroid ? "Drag on the right side of the screen to turn the camera and to aim ranged weapons."
                   : "The mouse controls the camera and the aim of ranged weapons. Press Esc to release the mouse."},
@@ -570,7 +571,7 @@ void ActionMenu::handle(const overlay::Menu::Event &e, const std::vector<Camera>
     case kOriginal: replace_all({}, "Only the simple buttons are in use.", camera); return;
     case kKeyboard:
         replace_all(keyboard_layout(), "Keyboard and mouse layout in use. The mouse turns the camera.", camera);
-        camera_ = CameraChoice{true, true};
+        camera_ = CameraChoice{undo_camera_.analog, true}; // the controller's stays as it is
         return;
     case kCopyTo: {
         std::vector<int> to;

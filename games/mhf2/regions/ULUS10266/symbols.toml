@@ -19,7 +19,7 @@ mh_player_manager       = 0x0991DA04 # PlayerManager*: the Player* of each playe
 mh_cockpit              = 0x0895689C # Cockpit*: the quest HUD and its menus
 mh_farm_control         = 0x099BF4D0 # u32 in lobby_task's data: the village's control state
 mh_blademaster_weapons  = 0x08922E24 # 24 bytes per blademaster weapon id: model id u16 at +0x00
-mh_gun_weapons          = 0x0892667C # 28 bytes per gunner weapon id: model id u16 at +0x00
+mh_gun_weapons          = 0x0892667C # 24 bytes per gunner weapon id: model id u16 at +0x00
 mh_weapon_model_classes = 0x089340F8 # u8 per weapon model id: its weapon class
 # What the enhancements shared with Freedom Unite read (games/shared; found 2026-12-25 by matching Freedom Unite's code).
 mh_sharpness_bars          = 0x08934B08 # u32[11]: a pointer per weapon class to its sharpness bars, 6 colours each
