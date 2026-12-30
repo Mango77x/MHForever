@@ -1672,7 +1672,21 @@ private:
     std::vector<interpolation::Matrix> v2_view_t_; // per deforming draw: eye space to clip space at the moment
     float v2_t_ = 1.0f;
     void prepare_v2_draw(std::uint32_t n);
-    [[nodiscard]] bool same_points(const V2Draw &d, std::size_t count) const;
+    // How far a skinned draw's points moved in the model between the two flips, and the box they fill now.
+    struct PointsMoved {
+        bool known = false;
+        float lo[3]{1e30f, 1e30f, 1e30f}, hi[3]{-1e30f, -1e30f, -1e30f};
+        float moved = 0.0f; // the largest move, squared
+        void add(const PointsMoved &other) noexcept;
+        [[nodiscard]] bool same_model() const noexcept;
+    };
+    [[nodiscard]] PointsMoved points_moved(const V2Draw &d, std::size_t count) const;
+    // The shown flip's draws of a mesh drawn more than once: which of them are the same model as their partner.
+    std::vector<PointsMoved> v2_moved_;
+    std::vector<std::uint8_t> v2_same_model_;
+    std::vector<std::uint32_t> v2_body_[2]; // per draw of either flip, the animal it is a piece of
+    void find_same_models();
+    [[nodiscard]] bool deforms(V2Draw &out, std::uint32_t n) const;
     void turn_about(V2Draw &out, const interpolation::DrawSummary &now, const interpolation::DrawSummary &then,
                     std::size_t count) const;
     void place_v2(std::size_t batch, const TapeEntry &entry, std::size_t from, std::size_t to, std::vector<GpuVertex> &out) const;
@@ -6563,7 +6577,7 @@ void GlBackend::prepare_v2(const std::vector<TapeEntry> &now, const std::vector<
     v2_prepared_ = true;
     const std::vector<interpolation::DrawSummary> &newer = summaries_before_;
     // Each draw's triangles in both flips, in drawing order (a draw's triangles follow one another across batches).
-    // Only the skinned draws' triangles are read (same_points, place_v2); the rest stay empty.
+    // Only the skinned draws' triangles are read (points_moved, place_v2); the rest stay empty.
     const auto triangles_of = [](const std::vector<TapeEntry> &batches) {
         std::size_t count = 0;
         for (const TapeEntry &e : batches) count += e.setup.through ? 0u : e.raw.size();
@@ -6675,21 +6689,17 @@ void GlBackend::prepare_v2(const std::vector<TapeEntry> &now, const std::vector<
     for (const std::uint32_t n : v2_needed_) {
         if (v2_object_[n] != 0 && v2_objects_[v2_object_[n]]++ == 0) ++v2_motion_count_[v2_motion_key_[n]];
     }
+    find_same_models();
     crew_.run(v2_needed_.size(), 64, [&](std::size_t first, std::size_t last) {
         for (std::size_t k = first; k < last; ++k) prepare_v2_draw(v2_needed_[k]);
     });
 }
 
-// Whether a skinned draw of a mesh drawn more than once and its partner are the same model, point for point: no point
-// moves more than half the piece's size in one flip. Freedom draws a herd or a crowd from one mesh; a piece paired with the same piece of
-// another animal or villager would blend each point from one to the other (long thin triangles across the picture).
-// Such a draw is then not blended point by point: it moves as a whole.
-bool GlBackend::same_points(const V2Draw &d, std::size_t count) const {
-    if (d.old_first + count > v2_old_tris_.size() || d.new_first + count > v2_new_tris_.size()) return false;
-    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
-    float moved = 0.0f; // the largest move, squared
+GlBackend::PointsMoved GlBackend::points_moved(const V2Draw &d, std::size_t count) const {
+    PointsMoved out;
+    if (d.old_first + count > v2_old_tris_.size() || d.new_first + count > v2_new_tris_.size()) return out;
     for (std::size_t k = 0; k < count; ++k) {
-        if (v2_new_tris_[d.new_first + k] == nullptr || v2_old_tris_[d.old_first + k] == nullptr) return false;
+        if (v2_new_tris_[d.new_first + k] == nullptr || v2_old_tris_[d.old_first + k] == nullptr) return PointsMoved{};
         const RawTriangle &now = *v2_new_tris_[d.new_first + k], &then = *v2_old_tris_[d.old_first + k];
         for (int i = 0; i < 3; ++i) {
             const float *a = now.v[i].world, *b = then.v[i].world;
@@ -6697,16 +6707,117 @@ bool GlBackend::same_points(const V2Draw &d, std::size_t count) const {
             for (int row = 0; row < 3; ++row) {
                 const float now_at = d.back[row] * a[0] + d.back[4 + row] * a[1] + d.back[8 + row] * a[2] + d.back[12 + row];
                 const float then_at = d.back_old[row] * b[0] + d.back_old[4 + row] * b[1] + d.back_old[8 + row] * b[2] + d.back_old[12 + row];
-                lo[row] = std::min(lo[row], now_at);
-                hi[row] = std::max(hi[row], now_at);
+                out.lo[row] = std::min(out.lo[row], now_at);
+                out.hi[row] = std::max(out.hi[row], now_at);
                 dist += (now_at - then_at) * (now_at - then_at);
             }
-            moved = std::max(moved, dist);
+            out.moved = std::max(out.moved, dist);
         }
     }
-    float size = 0.0f; // the model's size, squared (the diagonal of its box)
+    out.known = true;
+    return out;
+}
+
+void GlBackend::PointsMoved::add(const PointsMoved &other) noexcept {
+    for (int row = 0; row < 3; ++row) {
+        lo[row] = std::min(lo[row], other.lo[row]);
+        hi[row] = std::max(hi[row], other.hi[row]);
+    }
+    moved = std::max(moved, other.moved);
+    known = true;
+}
+
+// The same model, point for point: no point moves more than half the model's size (the diagonal of its box) in one flip.
+bool GlBackend::PointsMoved::same_model() const noexcept {
+    float size = 0.0f; // squared
     for (int row = 0; row < 3; ++row) size += (hi[row] - lo[row]) * (hi[row] - lo[row]);
-    return moved <= std::max(0.25f * size, 1.0f);
+    return known && moved <= std::max(0.25f * size, 1.0f);
+}
+
+// Whether a skinned draw and its partner can be blended point by point: both drew as many triangles.
+bool GlBackend::deforms(V2Draw &out, std::uint32_t n) const {
+    const std::int32_t o = n < v2_older_of_.size() ? v2_older_of_[n] : -1;
+    if (o < 0 || static_cast<std::size_t>(o) >= v2_older_.size()) return false;
+    const auto oi = static_cast<std::size_t>(o);
+    const interpolation::DrawSummary &d = summaries_before_[n], &from = v2_older_[oi];
+    if (!d.skinned || v2_new_count_[n] == 0 || v2_new_count_[n] != v2_old_count_[oi]) return false;
+    interpolation::Matrix eye_inverse{}, older_inverse{};
+    if (!interpolation::affine_inverse(interpolation::multiply(d.view, d.world), eye_inverse) ||
+        !interpolation::affine_inverse(interpolation::multiply(from.view, from.world), older_inverse))
+        return false;
+    out.old_first = v2_old_first_[oi];
+    out.new_first = v2_new_first_[n];
+    out.back = interpolation::multiply(eye_inverse, d.view);
+    out.back_old = interpolation::multiply(older_inverse, from.view);
+    return true;
+}
+
+// Freedom draws a herd or a crowd from one mesh; a piece paired with the same piece of another animal or villager would
+// blend each point from one to the other (long thin triangles across the picture). So the instances of one mesh are
+// checked point for point (PointsMoved::same_model). The check is made on the whole animal, not on each draw: Freedom
+// Unite draws a Popo as some 520 strips of a few triangles, and a strip of a head that shakes moves by more than half
+// its own size in one flip. Checked alone it was left out while the strips around it were blended, and the animal came
+// apart in every in-between picture. An animal is a run of skinned draws with one world matrix and no mesh twice; the
+// pieces that came from the same animal as most of it are judged together, and a piece paired with another animal's is
+// judged alone, by its own size.
+void GlBackend::find_same_models() {
+    const std::vector<interpolation::DrawSummary> *flips[2] = {&summaries_before_, &v2_older_};
+    v2_same_model_.assign(summaries_before_.size(), 0);
+    v2_moved_.assign(summaries_before_.size(), PointsMoved{});
+    const auto shared = [&](const interpolation::DrawSummary &d) {
+        return v2_key_draws_[0].count(d.key_hash) > 1u || v2_key_draws_[1].count(d.key_hash) > 1u;
+    };
+    crew_.run(v2_needed_.size(), 64, [&](std::size_t first, std::size_t last) {
+        for (std::size_t k = first; k < last; ++k) {
+            const std::uint32_t n = v2_needed_[k];
+            V2Draw at;
+            if (shared(summaries_before_[n]) && deforms(at, n)) v2_moved_[n] = points_moved(at, v2_new_count_[n]);
+        }
+    });
+    if (std::none_of(v2_moved_.begin(), v2_moved_.end(), [](const PointsMoved &m) { return m.known; })) return;
+    for (std::size_t f = 0; f < 2; ++f) {
+        const std::vector<interpolation::DrawSummary> &draws = *flips[f];
+        v2_body_[f].assign(draws.size(), 0);
+        std::unordered_map<std::uint64_t, std::uint32_t> last_body; // of each mesh
+        const interpolation::DrawSummary *before = nullptr;
+        std::uint32_t body = 0;
+        for (std::size_t i = 0; i < draws.size(); ++i) {
+            const interpolation::DrawSummary &d = draws[i];
+            if (!d.eligible || !d.skinned) {
+                before = nullptr;
+                continue;
+            }
+            const auto seen = last_body.find(d.key_hash);
+            if (before == nullptr || before->world != d.world || before->view != d.view ||
+                (seen != last_body.end() && seen->second == body))
+                ++body;
+            last_body[d.key_hash] = body;
+            v2_body_[f][i] = body;
+            before = &d;
+        }
+    }
+    struct Animal {
+        PointsMoved moved;
+        std::uint32_t pieces = 0;
+    };
+    std::unordered_map<std::uint64_t, Animal> animals; // by the animal now and the one before
+    std::unordered_map<std::uint32_t, std::uint32_t> most; // for each animal now, the most pieces that came from one animal
+    const auto animal_of = [&](std::size_t n) {
+        return (std::uint64_t{v2_body_[0][n]} << 32u) | v2_body_[1][static_cast<std::size_t>(v2_older_of_[n])];
+    };
+    for (std::size_t n = 0; n < v2_moved_.size(); ++n) {
+        if (!v2_moved_[n].known) continue;
+        Animal &animal = animals[animal_of(n)];
+        animal.moved.add(v2_moved_[n]);
+        std::uint32_t &pieces = most[v2_body_[0][n]];
+        pieces = std::max(pieces, ++animal.pieces);
+    }
+    for (std::size_t n = 0; n < v2_moved_.size(); ++n) {
+        if (!v2_moved_[n].known) continue;
+        const Animal &animal = animals[animal_of(n)];
+        const bool whole = animal.pieces == most[v2_body_[0][n]];
+        v2_same_model_[n] = (whole ? animal.moved : v2_moved_[n]).same_model() ? 1 : 0;
+    }
 }
 
 // An animated model whose own transform turned more than a quarter turn in one flip. Freedom Unite turns a hunter who
@@ -6777,9 +6888,9 @@ void GlBackend::prepare_v2_draw(std::uint32_t n) {
                 out.new_first = v2_new_first_[n];
                 out.back_old = interpolation::multiply(older_inverse, from.view);
                 // A mesh drawn once in both flips has its partner for certain (the hunter's pieces); instances of one
-                // mesh (a herd) are checked point for point.
+                // mesh (a herd) are checked, animal by animal (find_same_models).
                 if (v2_key_draws_[0].count(d.key_hash) > 1u || v2_key_draws_[1].count(d.key_hash) > 1u)
-                    out.deform = same_points(out, v2_new_count_[n]);
+                    out.deform = v2_same_model_[n] != 0;
             }
             if (out.older_eye == eye) {
                 // Fixed in eye space (interpolation::blend_eye keeps it): at most the projection changes.
