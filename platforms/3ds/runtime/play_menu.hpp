@@ -5,6 +5,7 @@
 // set for the screens while playing, and goes back to the launcher. The keyboard, a controller and the mouse all drive it.
 
 #include "host/game_menu.hpp"
+#include "mh4u/analog_camera.hpp"
 #include "screen_layout.hpp"
 
 #include <string>
@@ -28,6 +29,7 @@ struct PlaySettings {
     bool widescreen = false;    // the top screen wider than the 3DS's
     int fps = 60;               // pictures a second at most, 30 or 60, where can_widen
     int volume = 100;      // percent of the game's own loudness, 0..100
+    mh4u::CameraSettings camera; // the right stick and the mouse, where can_widen
 };
 
 class PlayMenu : public host::GameMenu {
@@ -41,6 +43,8 @@ public:
 
 private:
     [[nodiscard]] std::vector<overlay::MenuTab> sections() const override;
+    [[nodiscard]] std::vector<host::ActionMenu::Camera> camera() const override;
+    void set_camera(host::ActionMenu::CameraChoice choice) override;
     void changed(int id, int value) override;
     [[nodiscard]] bool reserved_key(const std::string& name) const override;
 

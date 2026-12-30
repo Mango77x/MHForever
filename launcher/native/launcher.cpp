@@ -4087,6 +4087,16 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("--volume");
         plan.args.push_back(num("volume"));
     }
+    if (s["analogCamera"].as_bool()) plan.args.push_back("--analog-camera");
+    for (const auto &[key, flag] : {std::pair{"analogCameraTurnSpeed", "--analog-camera-turn-speed"},
+                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"},
+                                    std::pair{"analogAimSpeed", "--analog-aim-speed"},
+                                    std::pair{"mouseCameraSpeed", "--mouse-camera-speed"}}) {
+        if (s[key].is_number() && s[key].as_number() != 100) {
+            plan.args.push_back(flag);
+            plan.args.push_back(num(key));
+        }
+    }
     // The same bindings as a PSP game's, by position (the runtime maps east to A, south to B, north to X, west to Y).
     plan.args.push_back("--keymap");
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
