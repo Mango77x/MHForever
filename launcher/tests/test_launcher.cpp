@@ -2329,6 +2329,77 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Removing 3 Ultimate's innate defense is opt-in, saved per copy, and never forwarded to another title.
+    {
+        const fs::path base = dir / "mh3u_defense", data = base / "data";
+        fs::create_directories(data);
+        const auto cartridge = [&](const char *name, std::uint64_t title_id) {
+            std::string header(0x200, '\0');
+            header.replace(0x100, 4, "NCSD");
+            for (int i = 0; i < 8; ++i) header[static_cast<std::size_t>(0x108 + i)] = static_cast<char>((title_id >> (8 * i)) & 0xFF);
+            std::ofstream(base / name, std::ios::binary) << header;
+            return base / name;
+        };
+#if defined(_WIN32)
+        const std::string program = "mhf_3ds_play.exe", suffix = ".dll";
+#else
+        const std::string program = "mhf_3ds_play", suffix = ".so";
+#endif
+        std::ofstream(base / program) << "3ds runtime";
+        Launcher l(base, data);
+        CHECK(l.state()["settings"]["removeMh3uDefenseBonus"].is_bool());
+        CHECK(!l.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        const auto add = [&](const char *name, std::uint64_t title, const char *disc, const char *library) {
+            CHECK(l.add_game(cartridge(name, title), {}).game.has_value());
+            CHECK(l.select_game(disc));
+            const fs::path code = base / (std::string(library) + suffix);
+            std::ofstream(code) << "code";
+            CHECK(l.set_executable(code));
+        };
+        add("mh3u_eu.cci", 0x00040000000B1D00ull, "CTR-P-AMHP", "00040000000b1d00");
+        add("mh3u_us.cci", 0x00040000000AE400ull, "CTR-P-AMHE", "00040000000ae400");
+        add("mh4u.cci", 0x0004000000126100ull, "CTR-P-BFGP", "0004000000126100");
+        const auto opted_in = [&](Launcher &launcher, const char *game) {
+            const auto plan = launcher.plan_launch(game);
+            CHECK(plan.error.empty());
+            return std::count(plan.args.begin(), plan.args.end(), "--mh3u-no-defense-bonus");
+        };
+        CHECK(l.select_game("CTR-P-AMHP"));
+        CHECK(!opted_in(l, "mh3u"));
+        Json enable;
+        enable["removeMh3uDefenseBonus"] = true;
+        l.set_settings(enable);
+        CHECK(l.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        CHECK(opted_in(l, "mh3u") == 1);
+        CHECK(l.select_game("CTR-P-AMHE"));
+        CHECK(!l.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        CHECK(!opted_in(l, "mh3u"));
+        l.set_settings(enable); // North America is unverified, even with a persisted true value.
+        CHECK(!opted_in(l, "mh3u"));
+        CHECK(l.select_game("CTR-P-BFGP"));
+        l.set_settings(enable); // Even a saved true value must not affect 4 Ultimate.
+        CHECK(!opted_in(l, "mh4u"));
+        Launcher again(base, data);
+        CHECK(again.select_game("CTR-P-AMHP"));
+        CHECK(again.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        CHECK(opted_in(again, "mh3u") == 1);
+        Json invalid;
+        invalid["removeMh3uDefenseBonus"] = "true";
+        again.set_settings(invalid);
+        CHECK(again.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        Json disable;
+        disable["removeMh3uDefenseBonus"] = false;
+        again.set_settings(disable);
+        CHECK(!opted_in(again, "mh3u"));
+        Launcher disabled(base, data);
+        CHECK(disabled.select_game("CTR-P-AMHP"));
+        CHECK(!disabled.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        CHECK(!opted_in(disabled, "mh3u"));
+        CHECK(disabled.select_game("CTR-P-AMHE"));
+        CHECK(disabled.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        CHECK(!opted_in(disabled, "mh3u"));
+    }
+
     // A 3DS cartridge (synthetic: only the NCSD header): told by its title id, used in place, and started with the 3DS
     // runtime, the title's recompiled code and its own saves folder.
     {

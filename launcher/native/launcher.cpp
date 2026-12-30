@@ -588,6 +588,7 @@ Json default_settings() {
     s["fpsCounter"] = false; // Freedom Unite: frames shown per second, in the top right corner
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
     s["frameCap"] = 60; // 3DS: pictures a second at most, 30 or 60 (they have no in-between pictures, as "fps" has)
+    s["removeMh3uDefenseBonus"] = false; // opt in per copy to remove 3 Ultimate's innate defense bonus
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
     s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
     s["cornerSize"] = 100; // 3DS: the small screen and the quest HUD's panels, in percent, 50..150 in steps of 10
@@ -2919,7 +2920,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -4057,6 +4058,8 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back(num("renderScale"));
     }
     if (s["integerScale"].as_bool()) plan.args.push_back("--integer-scale");
+    if (std::string_view(entry.game) == "mh3u" && std::string_view(entry.disc_id) == "CTR-P-AMHP" && s["removeMh3uDefenseBonus"].as_bool())
+        plan.args.push_back("--mh3u-no-defense-bonus");
     if (s["controlsHintSeen"].as_bool()) plan.args.push_back("--controls-hint-seen");
     if (s["screenFilter"].is_string() && s["screenFilter"].as_string() == "sharp") {
         plan.args.push_back("--screen-filter");

@@ -26,7 +26,7 @@ namespace {
 #endif
 
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
-constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine",
+constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine", "removeMh3uDefenseBonus",
                                          "fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
                                          "smithyBrowse", "smithyLayout", "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork",
@@ -61,6 +61,8 @@ void usage() {
                  "        Dos: pspControls true or false, volume 0-100 (4 Ultimate's too)\n"
                  "        renderScale 1-8, or 0 to match the display (4 Ultimate; scale is its window's size)\n"
                  "        frameCap 30 or 60 (3 Ultimate, 4 Ultimate)\n"
+                 "        removeMh3uDefenseBonus: true or false (off by default; 3 Ultimate Europe only, CTR-P-AMHP)\n"
+                 "        Innate defense 50 to 1 (49 fewer); armor, skills and item modifiers unchanged. Restart the game.\n"
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"
                  "  --mods [add <file or folder> | on|off|up|down|remove <mod> | replace <mod> <name>] [--disc <id>]\n"
                  "  --texture-pack <folder> | on | off [--disc <id>]\n"
