@@ -66,6 +66,7 @@
 #include "mh3u/quest_hud.hpp"
 #include "mh3u/time_steps.hpp"
 #include "mh3u/base_defense.hpp"
+#include "mh4u/circle_pad_pro.hpp"
 #include "hud_size.hpp"
 #include "widescreen.hpp"
 #include "wiki_extract.hpp"
@@ -639,6 +640,7 @@ int main(int argc, char** argv) {
                 if (set_cap) frame_rate.apply(process.memory(), *engine_at);
             }
             if (is_mh3u) mhf::mh3u::CirclePadPro{}.apply(process.memory());
+            if (is_mh4u) mhf::mh4u::CirclePadPro{}.apply(process.memory(), *mh4u_at);
             if (quest_hud_on) {
                 const auto before = quest;
                 quest = is_mh3u ? quest_hud_3u.update(process.memory()) : quest_hud.update(process.memory());
