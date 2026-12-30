@@ -49,6 +49,6 @@ foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition
         target_compile_options(${program} PRIVATE -w)
     endif()
     if(WIN32)
-        target_sources(${program} PRIVATE ${MHF_WINDOWS_ICON_RC})
+        target_sources(${program} PRIVATE ${MHF_WINDOWS_RESOURCES})
     endif()
 endforeach()
