@@ -79,7 +79,8 @@ export function useFriends(state: State | null, playing: boolean, say: (text: st
     api.mhf_setFriends(friends, blocked).then((s) => onStateRef.current(s));
   }, []);
 
-  const key = state?.nostrKey ?? '';
+  const preview = new URLSearchParams(location.search).has('demo') || location.pathname.endsWith('/BaseCamp.html');
+  const key = preview ? '' : state?.nostrKey ?? '';
   useEffect(() => {
     if (!key) return;
     const n = new FriendsNetwork(key, [], {

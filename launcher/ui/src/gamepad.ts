@@ -1,8 +1,9 @@
 // Gamepad and arrow-key navigation: the whole launcher can be used without a mouse (docs/07-launcher-ux.md §1).
 //
-// D-pad / left stick (or arrow keys) move the focus spatially between controls, A activates, B goes back, Y opens the focused card's menu. Range inputs
-// take left/right as value changes. Navigation is confined to the topmost open layer (an element with
-// `data-nav-scope`), so menus, drawers and dialogs trap the focus like a console UI.
+// D-pad / left stick (or arrow keys) move focus spatially between controls, A activates, B goes back,
+// Y opens the focused card's menu, and LB/RB cycle primary Guild navigation tabs.
+// Navigation is confined to the topmost open layer (`data-nav-scope`).
+
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -35,7 +36,6 @@ export function move(dir: Dir) {
     return;
   }
   if (current instanceof HTMLInputElement && current.type === 'range' && (dir === 'left' || dir === 'right')) {
-    // Use each camera setting's own increment. Volume sliders omit step and move by five.
     const step = Number(current.step || 5);
     const next = Math.min(Number(current.max), Math.max(Number(current.min), Number(current.value) + (dir === 'right' ? step : -step)));
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -65,7 +65,6 @@ export function move(dir: Dir) {
   if (best) focusEl(best);
 }
 
-// A menu open over the page: B and Escape close it and nothing else.
 let closeMenu: (() => void) | null = null;
 export function setOpenMenu(close: (() => void) | null) { closeMenu = close; }
 
@@ -74,13 +73,20 @@ export function back() {
   window.dispatchEvent(new CustomEvent('mhf-back'));
 }
 
-function activate() {
-  const el = document.activeElement as HTMLElement | null;
-  if (el && el !== document.body && scopeRoot().contains(el)) el.click();
-  else move('down');
+function cycleTab(delta: -1 | 1) {
+  if (document.querySelector('[data-nav-scope]')) return;
+  window.dispatchEvent(new CustomEvent('mhf-tab-cycle', { detail: delta }));
 }
 
-// Y: what a right click on the focused element does.
+function activate() {
+  const el = document.activeElement as HTMLElement | null;
+  if (el && el !== document.body && scopeRoot().contains(el)) {
+    el.click();
+  } else {
+    move('down');
+  }
+}
+
 function openMenu() {
   const el = document.activeElement as HTMLElement | null;
   if (!el || el === document.body || !scopeRoot().contains(el)) return;
@@ -92,19 +98,14 @@ let started = false;
 let paused = false;
 let padUsedCallback: ((used: boolean) => void) | null = null;
 
-// The crop dialog uses this to show the pad hints only after the controller is actually used.
 export function markPadUsed(used: boolean) {
   padUsedCallback?.(used);
 }
 
-// While the player is recording a key in Settings, neither the keyboard nor a pad may move the focus around.
 export function setNavigationPaused(value: boolean) {
   paused = value;
 }
 
-// A pad is read whatever window the player is in, unlike the keyboard: while they play, it must only reach the game. So
-// the launcher leaves the pad alone from when a game opens until it closes or the player comes back to this window, and
-// while they are in any other window. Told by events: document.hasFocus() can say yes with another window in front.
 let away = false;
 
 export function setGameOpen(value: boolean) {
@@ -114,8 +115,6 @@ export function setGameOpen(value: boolean) {
 export function startNavigation(onPadUsed: (used: boolean) => void) {
   if (started) return;
   started = true;
-  // The browser does not count a pad as a keyboard: once the player has touched or clicked, :focus-visible stays off and
-  // what the pad chose would not show. styles.css shows it by this.
   const report = onPadUsed;
   onPadUsed = (used) => {
     document.documentElement.toggleAttribute('data-pad', used);
@@ -139,10 +138,7 @@ export function startNavigation(onPadUsed: (used: boolean) => void) {
   window.addEventListener('blur', () => { away = true; });
   for (const here of ['focus', 'pointerdown', 'keydown']) window.addEventListener(here, () => { away = false; }, true);
 
-  // Edge-triggered buttons with key repeat for directions (first repeat after 380 ms, then every 110 ms).
   const held = new Map<string, number>();
-  // A button pressed while the pad is not the launcher's (or while a key is recorded) does nothing here until let go: the
-  // press that quits the game must not choose something in the launcher that comes back.
   let ours = false;
   let last = 0;
   const press = (key: string, pressed: boolean, now: number, action: () => void, repeat: boolean) => {
@@ -153,7 +149,7 @@ export function startNavigation(onPadUsed: (used: boolean) => void) {
     if (repeat && now - since > 380) { held.set(key, now - 380 + 110); action(); }
   };
   const loop = (now: number) => {
-    ours = !paused && !away && now - last < 250; // a hidden window gets no frames: the first one only looks
+    ours = !paused && !away && now - last < 250;
     last = now;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const pad of pads) {
@@ -167,6 +163,8 @@ export function startNavigation(onPadUsed: (used: boolean) => void) {
       press(pad.index + 'a', b(0), now, activate, false);
       press(pad.index + 'b', b(1), now, back, false);
       press(pad.index + 'y', b(3), now, openMenu, false);
+      press(pad.index + 'lb', b(4), now, () => cycleTab(-1), false);
+      press(pad.index + 'rb', b(5), now, () => cycleTab(1), false);
     }
     requestAnimationFrame(loop);
   };

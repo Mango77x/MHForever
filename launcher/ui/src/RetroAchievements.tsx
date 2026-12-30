@@ -3,6 +3,7 @@
 // token and never gives it to this page.
 import { useEffect, useState } from 'react';
 import { api, onEvent, type Game, type RaAchievement, type RaGame, type State } from './bridge';
+import { GuildDivider, SharpnessGauge } from './GuildArt';
 
 const grouped = (n: number) => Math.round(n).toLocaleString('en-US');
 
@@ -126,7 +127,8 @@ export function AchievementsCard({ state, game, onSettings }: { state: State; ga
   );
   return (
     <div className="glass lift card ra-card" style={{ gap: 14 }}>
-      <span className="eyebrow ra-eyebrow"><RaLogo size={13} />Achievements</span>
+      <span className="eyebrow ra-eyebrow"><RaLogo size={13} />Guild Awards</span>
+      <GuildDivider />
       {!signedIn ? (
         <>
           <span className="muted" style={{ fontSize: 13 }}>Sign in to RetroAchievements to unlock achievements while you play (casual mode).</span>
@@ -150,7 +152,7 @@ export function AchievementsCard({ state, game, onSettings }: { state: State; ga
               <span className="muted" style={{ fontSize: 13 }}>of {grouped(data.pointsTotal ?? 0)} points</span>
             </div>
           </div>
-          <div className="ra-progress" aria-hidden="true"><span style={{ width: `${data.total ? (100 * (data.unlocked ?? 0)) / data.total : 0}%` }} /></div>
+          <SharpnessGauge compact percent={data.total ? (100 * (data.unlocked ?? 0)) / data.total : 0} />
           {badges(all ? core : core.slice(0, 12))}
           {sets.slice(1).map((set, i) => (
             <div className="ra-subset" key={set.title + i}>

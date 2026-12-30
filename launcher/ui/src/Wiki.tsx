@@ -1,3 +1,4 @@
+import {beastEmblemFor} from './guildAssets';
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, onEvent, type Game, type WikiData, type WikiMaterial, type WikiReply, type WikiText } from './bridge';
 import { RarityLegend, SheetIcon, WeaponTree, type Weapon } from './WeaponTree';
@@ -145,7 +146,22 @@ function rows(wiki: WikiData, category: Category, lang: string, open: OpenItem =
 
 // The page opens on the game of the copy selected in the Library when it has a wiki, else on the first one the player has a
 // copy of. The copy read is the selected one when it is of the chosen game, else the first one of it.
-export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?: string }) {
+function FieldLog({id,title}:{id:string;title:string}){
+  const key='mhf-field-log-'+id;
+  const [text,setText]=useState(()=>{try{return localStorage.getItem(key)||''}catch{return ''}});
+  const [status,setStatus]=useState('Only on this device');
+  return <article className="fieldLog">
+    <header><img src={beastEmblemFor(id)} alt=""/><div><small>Field journal</small><h3>{title.replace(/^Monster Hunter /,'')}</h3></div></header>
+    <label htmlFor="huntLog">My hunting notes</label>
+    <textarea id="huntLog" value={text} placeholder="Jot down a gathering spot, a weapon to forge or your next quest…" onChange={e=>{
+      const v=e.target.value;setText(v);
+      try{localStorage.setItem(key,v);setStatus('Saved on this device')}catch{setStatus('Unable to save. Copy your notes before leaving.')}
+    }}/>
+    <small role="status">{status}</small>
+  </article>;
+}
+
+export function WikiPage({ games, selectedDisc,onLibrary }: { onLibrary:()=>void;games: Game[]; selectedDisc?: string }) {
   const [wikiGame, setWikiGame] = useState(() => {
     const owned = wikiGames.filter((w) => games.some((g) => g.supported && g.id === w.id));
     return (owned.find((w) => games.some((g) => g.id === w.id && g.discId === selectedDisc)) ?? owned[0] ?? wikiGames[0]).id;
@@ -218,11 +234,13 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
     setSelected(w.uid);
   };
 
+  const [showLog,setShowLog]=useState(false);
+  const ready=game && reply?.status==='ready';
   const picker = (
     <div className="page-title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
       <div>
-        <h2>Wiki</h2>
-        <p>{game ? `Read from your own copy of the game (${game.discId}). Nothing is downloaded.` : 'Read from your own copy of the game. Nothing is downloaded.'}</p>
+        <h2>Hunter’s Notes</h2>
+        <p>{game ? `Game reference · ${game.discId}` : 'Game reference'}</p>
       </div>
       <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span className="muted">Game</span>
@@ -233,19 +251,24 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
       </label>
     </div>
   );
-  if (!game) return <section style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>{picker}<div className="empty"><b>No copy of {wikiTitle} yet</b><span>Add your copy in the Library: its wiki is read from it.</span></div></section>;
   return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <section className="archive">
       {picker}
-      {!reply || reply.status === 'building' ? (
-        <div className="empty"><b>Reading the wiki from your copy…</b><span>This takes a few seconds, once.</span></div>
-      ) : reply.status !== 'ready' ? (
-        <div className="empty">
-          <b>{reply.status === 'unavailable' ? 'No wiki for this copy yet' : 'The wiki could not be read'}</b>
-          <span>{reply.message}</span>
-          {reply.status === 'failed' && <button className="ghost mid" onClick={() => api.mhf_rebuildWiki(gameId).then(setReply)}>Try again</button>}
-        </div>
-      ) : (
+      {ready && <button className="logToggle" aria-expanded={showLog} onClick={()=>setShowLog(!showLog)}>{showLog?"Close field journal":"Open field journal"}</button>}<div className="notesPair" hidden={!!ready && !showLog}>
+        <FieldLog key={wikiGame} id={wikiGame} title={wikiTitle}/>
+        <section className="referenceSlip">
+          <h3>Game wiki</h3>
+          {!game ? <><p>Add a copy of {wikiTitle} to read its game data.</p><button onClick={onLibrary}>Open Library ›</button></>
+          : !reply||reply.status==='building'?<p>Reading entries from your copy…</p>
+          : reply.status!=='ready'?<>
+            <p>{reply.message || 'No entries available for this copy.'}</p>
+            {reply.status==='failed' && <button onClick={()=>api.mhf_rebuildWiki(gameId).then(setReply)}>Try again</button>}
+            <dl><dt>Edition</dt><dd>{game.region}</dd><dt>Disc ID</dt><dd>{game.discId}</dd></dl>
+            <button onClick={onLibrary}>Game Library ›</button>
+          </>:<p>Browse the entries below or search by name.</p>}
+        </section>
+      </div>
+      {game && reply?.status==='ready' && (
         <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             {present.map((c) => (

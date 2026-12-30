@@ -554,27 +554,36 @@ function simulated(): Native {
     ['gunlance.wyvern_fire', 'weapon', 'Gunlance', 'Wyvern\'s Fire', 2, 9, 'right_shoulder+north+east', '', '', 'KeyX'],
   ] as const).map(([id, tab, group, label, when, weapon, simple, command, base, preset]): GameAction => (
     { id, tab, group, label, when, weapon, simple: simple ? simple.split('+') : [], command, base, preset }));
+  const demo = new URLSearchParams(location.search).has('demo') || location.pathname.endsWith('/BaseCamp.html');
+  const demoGames: Game[] = demo ? [
+    { id: 'mhfu', title: 'Freedom Unite', region: 'Europe', market: 'EU', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\MHFU_EU.iso', verification: 'verified', supported: true, platform: 'psp', achievements: true, stats: { secondsPlayed: 148200, sessions: 42, lastPlayed: Math.floor(Date.now() / 1000) - 7200 } },
+    { id: 'mhp3', title: 'Portable 3rd', region: 'English patch', market: 'JP', discId: 'ULJM05800', version: '1.00', isoPath: 'C:\\Games\\MHP3rd_EN.iso', verification: 'verified', supported: true, platform: 'psp', achievements: true, stats: { secondsPlayed: 84600, sessions: 23, lastPlayed: Math.floor(Date.now() / 1000) - 86400 * 2 } },
+    { id: 'mh4u', title: '4 Ultimate', region: 'Europe', market: 'EU', discId: 'CTR-P-BFGP', version: '1.1', isoPath: 'C:\\Games\\MH4U.cci', verification: 'verified', supported: true, platform: '3ds', update: 'added', updateVersion: '1.1', stats: { secondsPlayed: 52200, sessions: 14, lastPlayed: Math.floor(Date.now() / 1000) - 86400 * 5 } },
+    { id: 'mhf2', title: 'Freedom 2', region: 'North America', market: 'US', discId: 'ULUS10266', version: '1.00', isoPath: 'C:\\Games\\MHF2_US.iso', verification: 'verified', supported: true, platform: 'psp', stats: { secondsPlayed: 21600, sessions: 7, lastPlayed: Math.floor(Date.now() / 1000) - 86400 * 12 } },
+    { id: 'mhdos', title: 'Dos', region: 'English patch', market: 'JP', discId: 'SLPM-66280-EN', savesId: 'SLPM-66280', version: '1.04', isoPath: 'C:\\Games\\MHDos_EN.iso', verification: 'verified', supported: true, platform: 'ps2', stats: { secondsPlayed: 14400, sessions: 5, lastPlayed: null } },
+    { id: 'mhf1', title: 'Freedom', region: 'Europe', market: 'EU', discId: 'ULES00318', version: '1.00', isoPath: 'C:\\Games\\MHF1_EU.iso', verification: 'verified', supported: true, platform: 'psp', achievements: true, stats: { secondsPlayed: 10800, sessions: 4, lastPlayed: null } },
+  ] : [];
   const state: State = {
     version: '0.26.1-dev',
     platform: new URLSearchParams(location.search).get('platform') ?? 'browser', // ?platform=android shows the page as the phone has it
     graphicsCards: new URLSearchParams(location.search).has('cards') ? ['NVIDIA GeForce RTX 4070', 'AMD Radeon(TM) Graphics'] : undefined, // ?cards: a PC with two
-    pseudonym: 'Hunter',
+    pseudonym: demo ? 'SapphireStar' : 'Hunter',
     nostrKey: Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
+      scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: demo ? 60 : 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, analogAimSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
-      keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,
+      keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: demo ? 'socom.cc' : '', adhocRoom: demo ? 'K7QF29XM' : '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],
     },
     keyDefaults: defaultKeys,
     padDefaults: defaultPad,
     actions,
-    games: [],
-    selectedDisc: '',
-    stats: { secondsPlayed: 0, sessions: 0, lastPlayed: null },
+    games: demoGames,
+    selectedDisc: demo ? 'ULES01213' : '',
+    stats: demo ? { secondsPlayed: 331800, sessions: 95, lastPlayed: Math.floor(Date.now() / 1000) - 7200 } : { secondsPlayed: 0, sessions: 0, lastPlayed: null },
     executable: { path: '', found: true },
     savesFolder: 'C:\\Users\\Hunter\\Documents\\MHForever\\saves',
     savesFolderCustom: false,

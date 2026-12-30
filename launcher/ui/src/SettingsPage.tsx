@@ -1,3 +1,4 @@
+import {GuildMark as ThemeCrest} from './BoxArt';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { motion } from 'motion/react';
 import { api, regionTag, selectedGame, type Game, type SaveImportResult, type SaveScan, type Settings, type State } from './bridge';
@@ -15,8 +16,9 @@ import { groupTitles3ds, keyGroups, keyLabel, labels3ds, labelsPs2, reservedKeys
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 import { rise } from './rise';
 import { ControlsPage } from './ControlsPage';
-import { OpenAll, openSection as unfold, Section, Subsection } from './Section';
+import { OpenAll, Section, Subsection } from './Section';
 import { RaLogo, RetroAchievementsSection } from './RetroAchievements';
+import { GUILD_THEMES, setGuildTheme, useGuildTheme } from './theme';
 
 // The languages every regional disc of the game offers. '' leaves the choice to the game's own language screen, which is
 // what the original shows at every start; picking one makes the game boot in that language and answer its screen
@@ -486,6 +488,11 @@ export interface ArtFetchStatus {
   error?: string;
 }
 
+function BenchPanel({active,id,title,children,headingRef}:React.ComponentProps<typeof Section>&{active:string}){
+  if(active!=='all' && id!=='app.'+active)return null;
+  return <section className="benchPanel"><h3 ref={headingRef} tabIndex={-1}>{title}</h3>{children}</section>;
+}
+
 export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch, onFetchArt, say, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
   openSection: '' | 'online' | 'achievements'; // the section to open at
   artFetch: ArtFetchStatus;
@@ -521,14 +528,16 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
     onChange({ steamGridDbApiKey: '' });
     say('SteamGridDB API key cleared');
   };
+  const [panel,setPanel]=useState<string>(openSection||'appearance');
+  useEffect(()=>{if(openSection)setPanel(openSection)},[openSection]);
   const onlineHeading = useRef<HTMLHeadingElement>(null);
   const achievementsHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (openSection) unfold(`app.${openSection}`);
+    if(panel!==openSection)return;
     const heading = openSection === 'online' ? onlineHeading.current : openSection === 'achievements' ? achievementsHeading.current : null;
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: 'start' });
-  }, [openSection]);
+  }, [openSection,panel]);
   const [crop, setCrop] = useState<{ game: Game; kind: ArtKind } | null>(null);
   const [cropInitial, setCropInitial] = useState<string | undefined>(undefined);
   const cropTrigger = useRef<HTMLButtonElement | null>(null);
@@ -545,6 +554,9 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
     setCropInitial(initial);
     setCrop({ game, kind });
   };
+  const themeId = useGuildTheme();
+
+  const activeTheme = GUILD_THEMES.find((t) => t.id === themeId) ?? GUILD_THEMES[0];
   const [name, setName] = useState(state.pseudonym);
   useEffect(() => setName(state.pseudonym), [state.pseudonym]);
   const commitName = () => {
@@ -553,14 +565,53 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
     else setName(state.pseudonym);
   };
   return (
-    <section className="settings">
-      <motion.div className="page-title" {...rise(0)}>
-        <h2>Settings</h2>
-        <p>These apply to MHForever and to all your games. Each game has its own video, audio and controls under Game settings.</p>
-        <OpenAll />
-      </motion.div>
+    <section className="bench">
+      <nav aria-label="Workshop categories">
+        <h2>Workshop</h2>
+        {[
+          ['appearance','Appearance',activeTheme.name],['profile','Profile',state.pseudonym],
+          ['achievements','RetroAchievements',state.retroAchievements?.signedIn ? state.retroAchievements.user : 'Not signed in'],
+          ['online','Online',s.adhocServer||'Off'],['storage','Storage','Games and saves'],
+          ['artwork','Game artwork','Covers and banners'],['about','About',state.version]
+        ].map(([id,label,subtitle],i)=><button key={id} aria-current={panel===id?'page':undefined} onClick={()=>setPanel(id)}><i>0{i+1}</i><span>{label}<small>{subtitle}</small></span></button>)}
+        <button className="allPanels" onClick={()=>setPanel(panel==='all'?'appearance':'all')}>{panel==='all'?'Single category':'Show all settings'}</button>
+      </nav>
+      <div className="benchWork">
+      <BenchPanel active={panel} id="app.appearance" title="Appearance" summary={activeTheme.name} delay={0.04}>
+        <div className="srow" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <div className="slabel">
+            <b>Launcher theme</b>
+            <span className="prose">Choose a theme for this device.</span>
+          </div>
+          <div className="theme-picker" role="radiogroup" aria-label="Launcher theme">
+            {GUILD_THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={themeId === t.id}
 
-      <Section id="app.profile" title="Profile" delay={0.18}>
+                className={'theme-card' + (themeId === t.id ? ' active' : '')}
+                onClick={() => {
+                  setGuildTheme(t.id);
+                  say(`Theme: ${t.name}`);
+                }}
+              >
+                <div className="clothSample" aria-hidden="true" style={{backgroundColor:t.swatches[0],color:t.swatches[2]}}><i style={{backgroundColor:t.swatches[1]}}><ThemeCrest/></i></div><div className="theme-card-head">
+                  <b>{t.name}</b>
+                  <span className="theme-swatches" aria-hidden="true">
+                    {t.swatches.map((hex) => <i key={hex} style={{ background: hex }} />)}
+                  </span>
+                </div>
+                <small>{t.era}</small>
+
+              </button>
+            ))}
+          </div>
+        </div>
+      </BenchPanel>
+
+      <BenchPanel active={panel} id="app.profile" title="Profile" delay={0.18}>
         <div className="srow">
           <label htmlFor="pseudonym" className="slabel"><b>Name</b><span>Shown to friends and entered when the game asks for a name.</span></label>
           <input
@@ -585,11 +636,11 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
           <div className="slabel"><b>Show my game on Discord</b><span>Your Discord profile shows which game you are playing and for how long.</span></div>
           <Toggle on={s.discordPresence ?? true} onToggle={() => onChange({ discordPresence: !(s.discordPresence ?? true) })} label="Show my game on Discord" />
         </div>}
-      </Section>
-      <Section id="app.achievements" title={<span className="ra-heading"><RaLogo size={17} />RetroAchievements</span>} summary={state.retroAchievements?.signedIn ? state.retroAchievements.displayName || state.retroAchievements.user : 'Not signed in'} headingRef={achievementsHeading} delay={0.19}>
+      </BenchPanel>
+      <BenchPanel active={panel} id="app.achievements" title={<span className="ra-heading"><RaLogo size={17} />RetroAchievements</span>} summary={state.retroAchievements?.signedIn ? state.retroAchievements.displayName || state.retroAchievements.user : 'Not signed in'} headingRef={achievementsHeading} delay={0.19}>
         <RetroAchievementsSection state={state} />
-      </Section>
-      <Section id="app.online" title="Online" summary={s.adhocServer || 'Off'} headingRef={onlineHeading} delay={0.2}>
+      </BenchPanel>
+      <BenchPanel active={panel} id="app.online" title="Online" summary={s.adhocServer || 'Off'} headingRef={onlineHeading} delay={0.2}>
         <OnlineSettings server={s.adhocServer ?? ''} onChange={(adhocServer) => onChange({ adhocServer })} />
         <div className="srow">
           <div className="slabel"><b>Share my server and room with friends</b>
@@ -598,9 +649,9 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
           <Toggle label="Share my server and room with friends" on={s.shareFriendLocation ?? true}
             onToggle={() => onChange({ shareFriendLocation: !(s.shareFriendLocation ?? true) })} />
         </div>
-      </Section>
+      </BenchPanel>
 
-      <Section id="app.storage" title="Storage" delay={0.1}>
+      <BenchPanel active={panel} id="app.storage" title="Storage" delay={0.1}>
         {!android && <div className="srow">
           <div className="slabel"><b>Keep a copy of my disc image</b><span>Stores a copy of the disc image in MHForever's folder when a game is added. Requires about 1 GB.</span></div>
           <Toggle on={s.copyImage} onToggle={() => onChange({ copyImage: !s.copyImage })} label="Keep a copy of my disc image" />
@@ -621,8 +672,8 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
             {state.savesFolderCustom && <button className="ghost mid" onClick={() => onSavesFolder(true)}>Use default</button>}
           </div>}
         </div>
-      </Section>
-      <Section id="app.artwork" title="Game artwork" delay={0.25}>
+      </BenchPanel>
+      <BenchPanel active={panel} id="app.artwork" title="Game artwork" delay={0.25}>
         <div className="srow">
           <div className="slabel">
             <b>Use my artwork</b>
@@ -731,8 +782,8 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
             onClosed={focusCropTrigger}
           />
         )}
-      </Section>
-      <Section id="app.about" title="About" summary={`MHForever ${state.version}`} delay={0.3}>
+      </BenchPanel>
+      <BenchPanel active={panel} id="app.about" title="About" summary={`MHForever ${state.version}`} delay={0.3}>
         <div className="srow">
           <div className="slabel">
             <b>MHForever {state.version}</b>
@@ -746,7 +797,9 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
           </div>
           <Toggle on={s.checkUpdates ?? true} onToggle={() => onChange({ checkUpdates: !(s.checkUpdates ?? true) })} label="Check for updates" />
         </div>
-      </Section>
+      </BenchPanel>
+      <p className="benchTip">For video and controls, choose Manage in the Game Library.</p>
+      </div>
     </section>
   );
 }

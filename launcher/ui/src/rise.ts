@@ -1,17 +1,14 @@
-// How a page's sections come in, `delay` seconds after it opens.
-// Android's web view paints every blurred section again at each frame, and a blur of 0 left on it at each frame of a
-// scroll too: there they only fade in.
-const android = (window as { __mhfPlatform?: string }).__mhfPlatform === 'android';
+// Crisp, Capcom-snappy section entrance (100-160ms) without costly CSS blur repaints on WebKitGTK / Android.
+const android = typeof window !== 'undefined' && (window as { __mhfPlatform?: string }).__mhfPlatform === 'android';
 
 export const rise = (delay: number) => (android
-  ? { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.2 } }
+  ? { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.1 } }
   : {
-      initial: { opacity: 0, y: 18, filter: 'blur(6px)' },
-      animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
-      transition: { duration: 0.6, delay, ease: [0.22, 1, 0.36, 1] as const },
+      initial: { opacity: 0, y: 6 },
+      animate: { opacity: 1, y: 0 },
+      transition: { duration: 0.16, delay: Math.min(delay * 0.35, 0.08), ease: [0.22, 1, 0.36, 1] as const },
     });
 
-// How a page leaves for another.
 export const leave = android
-  ? { opacity: 0, transition: { duration: 0.08 } }
-  : { opacity: 0, y: -10, filter: 'blur(4px)', transition: { duration: 0.18 } };
+  ? { opacity: 0, transition: { duration: 0.06 } }
+  : { opacity: 0, y: -4, transition: { duration: 0.08 } };

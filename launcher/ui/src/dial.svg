@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-350 -350 700 700">
+<defs>
+<g id="fan" stroke="#cea866" fill="none" stroke-linejoin="miter">
+<path stroke-width="3" d="M-71-268L-40-251-53-272-24-266 0-309 24-266 53-272 40-251 71-268 33-221 47-249 20-241 0-265-20-241-47-249-33-221Z"/>
+<path fill="#cea866" d="M0-335l14 28-14-11-14 11zM0-293l10 21-10-6-10 6zM0-251l20 27-20 17-20-17zM-31-294l10 15-15-3zM31-294l-10 15 15-3z"/>
+<path stroke-width="5" d="M-35-213l35 30 35-30m-70 21L0-161l35-31M-50-238l-4 26-15-28M50-238l4 26 15-28"/>
+</g></defs>
+<g fill="none" stroke="#cea866">
+<circle r="283" stroke-width="1.8"/><circle r="298" stroke-width="4"/><circle r="291" stroke-dasharray="2 6" stroke-width="6"/><circle r="219" stroke-width="2"/><circle r="207" stroke-width="4" stroke-dasharray="12 6 2 6"/><circle r="316" stroke-width="1"/>
+</g>
+<use href="#fan" transform="rotate(0)"/>
+<use href="#fan" transform="rotate(30)"/>
+<use href="#fan" transform="rotate(60)"/>
+<use href="#fan" transform="rotate(90)"/>
+<use href="#fan" transform="rotate(120)"/>
+<use href="#fan" transform="rotate(150)"/>
+<use href="#fan" transform="rotate(180)"/>
+<use href="#fan" transform="rotate(210)"/>
+<use href="#fan" transform="rotate(240)"/>
+<use href="#fan" transform="rotate(270)"/>
+<use href="#fan" transform="rotate(300)"/>
+<use href="#fan" transform="rotate(330)"/>
+</svg>
