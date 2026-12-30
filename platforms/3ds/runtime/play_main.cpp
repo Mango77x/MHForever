@@ -58,6 +58,7 @@
 #include "title_mods.hpp"
 #include "quest_hud.hpp"
 #include "mh3u/addresses.hpp"
+#include "mh3u/camera_layout.hpp"
 #include "mh3u/circle_pad_pro.hpp"
 #include "mh3u/quest_hud.hpp"
 #include "mh3u/time_steps.hpp"
@@ -276,6 +277,7 @@ int main(int argc, char** argv) {
     bool keep_stereo = std::getenv("MHF_STEREO") != nullptr && std::string(std::getenv("MHF_STEREO")) == "1";
     bool no_quest_hud = std::getenv("MHF_QUEST_HUD") != nullptr && std::string(std::getenv("MHF_QUEST_HUD")) == "0";
     bool hint_seen = false; // --controls-hint-seen: the kick notice was shown in an earlier session
+    mhf::mh4u::CameraSettings camera_settings;
     double mouse_full = std::getenv("MHF_MOUSE_CAMERA") != nullptr ? std::max(1.0, std::atof(std::getenv("MHF_MOUSE_CAMERA"))) : 12.0;
     std::string window_dump; // the window as shown at the end of a run with --frames, for developers
     for (int i = 1; i < argc; ++i) {
@@ -356,6 +358,16 @@ int main(int argc, char** argv) {
             hint_seen = true;
         } else if (arg == "--mouse-camera" && i + 1 < argc) {
             mouse_full = std::max(1.0, std::atof(argv[++i]));
+        } else if (arg == "--analog-camera") {
+            camera_settings.analog = true;
+        } else if (arg == "--analog-camera-turn-speed" && i + 1 < argc) {
+            camera_settings.turn_speed = std::clamp(std::atoi(argv[++i]), 50, 200);
+        } else if (arg == "--analog-camera-tilt-speed" && i + 1 < argc) {
+            camera_settings.tilt_speed = std::clamp(std::atoi(argv[++i]), 50, 200);
+        } else if (arg == "--analog-aim-speed" && i + 1 < argc) {
+            camera_settings.aim_speed = std::clamp(std::atoi(argv[++i]), 20, 200);
+        } else if (arg == "--mouse-camera-speed" && i + 1 < argc) {
+            camera_settings.mouse_speed = std::clamp(std::atoi(argv[++i]), 25, 300);
         } else if (arg == "--fps" && i + 1 < argc) {
             fps = std::clamp(std::atoi(argv[++i]), 0, 240);
         } else if (arg == "--widescreen" && i + 1 < argc) {
@@ -586,6 +598,12 @@ int main(int argc, char** argv) {
         const bool quest_hud_trace = std::getenv("MHF_QUEST_HUD_TRACE") != nullptr;
         mhf::mh4u::QuestHud quest_hud(is_mh4u ? *mh4u_at : mhf::mh4u::kEurope10);
         mhf::mh3u::QuestHud quest_hud_3u;
+        // The camera and the aim under the right stick and the mouse: what the mouse has moved and the title has not seen
+        // yet, the title's time at the last step, and what that step took.
+        mhf::mh4u::AnalogCamera analog_camera(is_mh3u ? mhf::mh3u::kCameraLayout : mhf::mh4u::camera_layout(is_mh4u ? *mh4u_at : mhf::mh4u::kEurope10));
+        std::pair<double, double> camera_mouse{};
+        std::uint64_t camera_ticks = 0;
+        mhf::mh4u::AnalogCamera::Taken camera_taken;
         // MH4U's dither pattern and its second eye's picture, off unless --dither or --stereo.
         mhf::mh4u::RenderSettings render_settings;
         render_settings.dither = keep_dither;
@@ -744,6 +762,7 @@ int main(int argc, char** argv) {
         mhf::ctr::PlaySettings menu_settings;
         bool menu_changed_screens = false; // the menu changed the screens: they go to --controls-file at the end
         bool menu_changed_volume = false;  // and the volume
+        bool menu_changed_camera = false;  // and the camera
         bool guide_held = false;
         bool writing = false;       // the title asked for text (Process::keyboard)
         bool write_held = false;
@@ -777,6 +796,8 @@ int main(int argc, char** argv) {
         bool hint_shown_now = false; // shown in this session: the controls file says so, and the launcher never asks again
         std::uint64_t hint_until = 0; // the frame the notice goes, 0 none shown
         bool mouse_looking = false;
+        double mouse_moved_x = 0; // since the last turn of the loop, while it turns the camera
+        double mouse_moved_y = 0;
         double mouse_last_x = 0;
         double mouse_last_y = 0;
         bool quit = false;
@@ -903,6 +924,10 @@ int main(int argc, char** argv) {
                     }
                     menu_changed_screens = true;
                 }
+                if (!(menu_settings.camera == before.camera)) {
+                    camera_settings = menu_settings.camera;
+                    menu_changed_camera = true;
+                }
                 if (menu.take_action_change()) action_player.bind(host, menu.actions().map());
 #if defined(__ANDROID__)
                 if (menu.take_touch_edit()) android_touch_edit = true;
@@ -926,6 +951,7 @@ int main(int argc, char** argv) {
                     menu_settings.render = render;
                     menu_settings.sharp = sharp;
                     menu_settings.can_widen = engine_known;
+                    menu_settings.camera = camera_settings;
                     menu_settings.hud_size = hud_size;
                     menu_settings.widescreen = top_aspect != mhf::ctr::kTopAspect;
                     menu_settings.fps = frame_rate.cap == 30.0f ? 30 : 60;
@@ -952,6 +978,7 @@ int main(int argc, char** argv) {
             }
             process.input.circle_x = pad.left_x;
             process.input.circle_y = -pad.left_y;
+            mouse_moved_x = mouse_moved_y = 0;
             process.input.c_stick_x = pad.right_x;
             process.input.c_stick_y = -pad.right_y;
             if (engine_known && !hidden && !menu.is_open()) {
@@ -968,12 +995,10 @@ int main(int argc, char** argv) {
                     double mx = 0;
                     double my = 0;
                     host.mouse_motion(mx, my);
-                    const float sx = static_cast<float>(std::clamp((mx - mouse_last_x) / mouse_full, -1.0, 1.0));
-                    const float sy = static_cast<float>(std::clamp(-(my - mouse_last_y) / mouse_full, -1.0, 1.0));
+                    mouse_moved_x = mx - mouse_last_x;
+                    mouse_moved_y = my - mouse_last_y;
                     mouse_last_x = mx;
                     mouse_last_y = my;
-                    if (std::fabs(sx) > std::fabs(process.input.c_stick_x)) process.input.c_stick_x = sx;
-                    if (std::fabs(sy) > std::fabs(process.input.c_stick_y)) process.input.c_stick_y = sy;
                 }
             }
             // F9 moves to the next layout of the screens. With the touch screen hidden, F9 and F10 do nothing, and F9 never
@@ -1106,6 +1131,31 @@ int main(int argc, char** argv) {
             process.input.buttons |= acted.buttons & 0xFFF;
             if (acted.stick_x != 0) process.input.circle_x = static_cast<float>(acted.stick_x);
             if (acted.stick_y != 0) process.input.circle_y = static_cast<float>(-acted.stick_y);
+            if (acted.right_x != 0.0f) process.input.c_stick_x = acted.right_x;
+            if (acted.right_y != 0.0f) process.input.c_stick_y = -acted.right_y;
+            // The camera and the aim, by the right stick and the mouse (mh4u/analog_camera.hpp), for as long as the title has
+            // run since the last time. Where the camera is not theirs, the mouse is the stick.
+            if (engine_known && !menu.is_open()) {
+                auto& input = process.input;
+                camera_mouse.first += mouse_moved_x;
+                camera_mouse.second += mouse_moved_y;
+                if (const std::uint64_t now = process.ticks(); now != camera_ticks) {
+                    const double sixtieths = static_cast<double>(now - camera_ticks) * 60.0 / static_cast<double>(mhf::ctr::kTicksPerSecond);
+                    camera_ticks = now;
+                    camera_taken = analog_camera.step(process.memory(), camera_settings,
+                                                      {input.c_stick_x, input.c_stick_y, static_cast<float>(camera_mouse.first), static_cast<float>(camera_mouse.second)},
+                                                      static_cast<float>(std::min(sixtieths, 4.0)));
+                    camera_mouse = {};
+                }
+                if (camera_taken.stick) input.c_stick_x = input.c_stick_y = 0;
+                if (!camera_taken.mouse) {
+                    const double full = mouse_full * 100.0 / camera_settings.mouse_speed;
+                    const float sx = static_cast<float>(std::clamp(mouse_moved_x / full, -1.0, 1.0));
+                    const float sy = static_cast<float>(std::clamp(-mouse_moved_y / full, -1.0, 1.0));
+                    if (std::fabs(sx) > std::fabs(input.c_stick_x)) input.c_stick_x = sx;
+                    if (std::fabs(sy) > std::fabs(input.c_stick_y)) input.c_stick_y = sy;
+                }
+            }
             if (frames != 0 && frame_number >= frames) {
                 break;
             }
@@ -1304,10 +1354,17 @@ int main(int argc, char** argv) {
             }
         }
         // What the in-game menu changed, for the launcher to keep (it reads the file when the game ends).
-        if ((menu_changed_screens || menu_changed_volume || menu.bindings_changed() || menu.actions().changed() || hint_shown_now) && !controls_file.empty()) {
+        if ((menu_changed_screens || menu_changed_volume || menu_changed_camera || menu.bindings_changed() || menu.actions().changed() || hint_shown_now) && !controls_file.empty()) {
             std::ofstream out(controls_file, std::ios::binary | std::ios::trunc);
             if (hint_shown_now) out << "option.controlsHintSeen=true\n";
             if (menu_changed_volume) out << "volume=" << volume << "\n";
+            if (menu_changed_camera) {
+                out << "option.analogCamera=" << (camera_settings.analog ? "true" : "false") << "\n";
+                out << "option.analogCameraTurnSpeed=" << camera_settings.turn_speed << "\n";
+                out << "option.analogCameraTiltSpeed=" << camera_settings.tilt_speed << "\n";
+                out << "option.analogAimSpeed=" << camera_settings.aim_speed << "\n";
+                out << "option.mouseCameraSpeed=" << camera_settings.mouse_speed << "\n";
+            }
             if (menu_changed_screens) {
                 out << "option.screenLayout=" << mhf::ctr::layout_name(layout) << "\n";
                 out << "option.cornerSize=" << corner_size << "\n";

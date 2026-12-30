@@ -65,12 +65,12 @@ If you enjoy the project and would like to support its continued development, yo
 - **Mods** in every game: a `.zip`, a `.rar` or a folder that replaces files of the game, and in
   Portable 3rd, the Japanese Portable 2nd G, Dos, 4 Ultimate and 4G mods that change its code. Each has a switch and a place in
   the order, and a PSP game's mod can have options of its own. None is included.
-- **Analog, mouse and touch cameras** in every PSP game, optional; the mouse aims bows and bowguns too.
+- **Analog, mouse and touch cameras** in every game, optional; the stick and the mouse aim bows and bowguns too.
 - **HUD scale** down to 50% in the PSP and 3DS games. **Projected shadows** and optional extras in every PSP game:
   hold to gather, a sharpness gauge, a fast supply box, fast transitions and skipping the intro. Freedom Unite has
   more: gathering indicators, the hunting horn's songs, true weapon values, item and equipment sets, a weapon tree in
   the smithy.
-- **Dos** with the PSP games' controls and an analog camera, both optional.
+- **Dos** with the PSP games' controls, optional.
 - **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.
 - **Game wiki** (Freedom Unite, Freedom and Freedom 2 Europe, Dos, Portable 3rd HD Ver., 3 Ultimate Europe, 4 Ultimate, 4G): items, weapons, armor, monsters, drops and quests, read from your own copy.

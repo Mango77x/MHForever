@@ -119,7 +119,7 @@ export function keyboardLayout(actions: GameAction[], map: ActionMap): Partial<S
     const kept = parse(map[action.id] ?? '').filter((b) => deviceOf(b) !== 'keys');
     if (kept.length > 0) next[action.id] = [next[action.id], format(kept)].filter(Boolean).join('|');
   }
-  return { actions: next, analogCamera: true, mouseCamera: true };
+  return { actions: next, mouseCamera: true };
 }
 
 // One weapon's bindings for another: by the part they play (the main attack, the guard), as each has its own moves.

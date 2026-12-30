@@ -12,8 +12,9 @@
 // L2 held                           the item bar: Square and Circle choose there, and a gunner's Triangle and Cross
 //
 // With "--analog-camera" as well, the right stick turns the camera as fast as it is pushed and tilts it smoothly
-// between the game's highest and lowest views, inside the game's own D-pad camera code. The option and its two speeds
-// ("--analog-camera-turn-speed", "--analog-camera-tilt-speed", in percent) are the ones Freedom Unite has.
+// between the game's highest and lowest views, inside the game's own D-pad camera code; while the hunter aims a bow or a
+// bowgun it moves the aim in the same way. With "--mouse-camera" the mouse does both, whatever the other two say. The
+// options and their speeds, in percent, are the ones Freedom Unite has.
 #include "controls.hpp"
 
 #include "hooks.hpp"
@@ -45,6 +46,8 @@ namespace
     // This frame's copies of the first pad, which the hunter's input is made from.
     constexpr uint32_t kButtons = 0x6AE0A0, kSticks = 0x6AE098, kAimAngle = 0x6AE092, kAimPush = 0x6AE08A;
     constexpr uint32_t kPadPressed = 0x6AE0B4;
+    // What they are made from: the first pad's own report (its right stick's x and y, u8), and the game's angle and push.
+    constexpr uint32_t kReportStick = 0x24BDC4, kPadAngle = 0x6AE0C2, kPadPush = 0x6AE0C6;
     constexpr uint32_t kHunters = 0x5F89D0, kHunterSize = 0x970, kWeapon = 0x2, kGunner = 0x3, kWeaponDrawn = 0x12;
 
     constexpr uint32_t kReadPads = 0x36CD10;   // makes the copies above, once a frame
@@ -69,7 +72,7 @@ namespace
         {Up, Click, Down, None},     // Gunlance: thrust, shell, rising slash
         {Down, Up, Click, None},     // Bow: draw the string (hold), melee, coating
     };
-    enum : uint8_t { GreatSword = 0, SwordAndShield = 4, DualBlades = 6, Gunlance = 9 };
+    enum : uint8_t { GreatSword = 0, SwordAndShield = 4, DualBlades = 6, Gunlance = 9, Bow = 10 };
 
     // What the hunter is doing: a group, a number in it and three steps the game counts from 0.
     constexpr uint32_t kActionGroup = 0x14, kAction = 0x15, kActionSteps = 0x5;
@@ -129,6 +132,11 @@ namespace
     using mhf::mhdos::Hook;
     using mhf::mhdos::read32;
     std::array<float, 2> g_stick{}; // the right stick for the camera, this frame
+    // The mouse's motion this frame, as pushes of a stick (right and up): kMousePerPush pointer units are a full one, and a
+    // fling counts as kMouseMost at the most. As in the PSP games.
+    constexpr float kMousePerPush = 24.0f, kMouseMost = 8.0f;
+    std::array<float, 2> g_mouse{};
+    double g_mouseX = 0, g_mouseY = 0; // where its added-up motion stood at the last read
     uint16_t g_dpad = 0;            // or the D-pad it stands for, without the analog camera
     float g_tilt = 0.0f, g_pitch = 0.0f, g_turnRest = 0.0f;
     bool g_tilted = false;
@@ -138,27 +146,56 @@ namespace
     void writeFloat(uint8_t *rdram, uint32_t a, float v) { std::memcpy(rdram + a, &v, 4); }
     bool inRam(uint32_t a, uint32_t size) { return a >= 0x100000u && a < 0x2000000u - size; }
 
-    // How far the right stick is pushed past the dead zone along x (right) and y (up), -1 to 1.
-    std::array<float, 2> rightStick(const uint8_t *rdram, uint32_t camera)
+    // How far the right stick is pushed past the dead zone along x (right) and y (up), -1 to 1, from a copy of the pad.
+    std::array<float, 2> rightStick(const uint8_t *rdram, uint32_t angleAt, uint32_t pushAt)
     {
-        const float push = read16(rdram, camera + kCopyPush) / 127.0f;
-        const float angle = read16(rdram, camera + kCopyAngle) * (6.2831853f / 65536.0f);
+        const float push = read16(rdram, pushAt) / 127.0f;
+        const float angle = read16(rdram, angleAt) * (6.2831853f / 65536.0f);
         const auto axis = [](float v)
         { return std::copysign(std::clamp((std::abs(v) - kDeadZone) / (1.0f - kDeadZone), 0.0f, 1.0f), v); };
         return {axis(push * std::cos(angle)), axis(push * std::sin(angle))};
     }
 
-    // Before the camera takes its buttons: the stick is the D-pad or, for the analog camera, a mark.
+    bool stickIsAnalog() { return control_settings.psp_controls && control_settings.analog_camera; }
+
+    // The game takes a push of less than about 40% for none. The analog camera and the aim want the light ones too, so the
+    // pad gets back what its report says, before the game hands it to the camera and the hunter.
+    void restoreLightPush(uint8_t *rdram)
+    {
+        if (!stickIsAnalog() || read16(rdram, kPadPush) != 0)
+            return;
+        const float x = rdram[kReportStick] - 128.0f, y = 128.0f - rdram[kReportStick + 1];
+        const float push = std::hypot(x, y);
+        if (push < kDeadZone * 127.0f || push > 80.0f) // more is not a light push: no controller there
+            return;
+        write16(rdram, kPadAngle, static_cast<uint16_t>(static_cast<int>(std::atan2(y, x) * (65536.0f / 6.2831853f))));
+        write16(rdram, kPadPush, static_cast<uint16_t>(push));
+    }
+
+    void readMouse()
+    {
+        const double x = control_settings.mouse_x, y = control_settings.mouse_y;
+        const float speed = control_settings.mouse ? control_settings.mouse_speed / 100.0f / kMousePerPush : 0.0f;
+        const auto push = [speed](double motion) { return std::clamp(static_cast<float>(motion) * speed, -kMouseMost, kMouseMost); };
+        g_mouse = {push(x - g_mouseX), push(g_mouseY - y)};
+        g_mouseX = x;
+        g_mouseY = y;
+    }
+
+    // Before the camera takes its buttons: the stick is the D-pad or, for the analog camera and the mouse, a mark.
     void stickToCamera(uint8_t *rdram, uint32_t camera)
     {
-        g_stick = rightStick(rdram, camera);
+        g_stick = control_settings.psp_controls ? rightStick(rdram, camera + kCopyAngle, camera + kCopyPush) : std::array<float, 2>{};
         const uint16_t held = read16(rdram, camera + kCopyHeld);
-        if (control_settings.analog_camera)
+        const bool analog = stickIsAnalog(), moved = g_mouse[0] != 0.0f || g_mouse[1] != 0.0f;
+        if (moved || (analog && (g_stick[0] != 0.0f || g_stick[1] != 0.0f)))
         {
-            if (g_stick[0] != 0.0f || g_stick[1] != 0.0f)
-                write16(rdram, camera + kCopyHeld, held | kStickMark);
+            write16(rdram, camera + kCopyHeld, held | kStickMark);
+            g_dpad = 0;
             return;
         }
+        if (analog)
+            return;
         const auto [x, y] = g_stick;
         uint16_t dpad = 0;
         if (std::max(std::abs(x), std::abs(y)) > 0.4f) // the stronger direction, and the other when it is a diagonal
@@ -176,7 +213,9 @@ namespace
     {
         g_tilt = 0.0f;
         const uint16_t held = read16(rdram, camera + kCameraHeld);
-        auto [x, y] = g_stick;
+        const float stick = stickIsAnalog() ? 1.0f / 100.0f : 0.0f;
+        float x = g_stick[0] * control_settings.turn_speed * stick + g_mouse[0];
+        float y = g_stick[1] * control_settings.tilt_speed * stick + g_mouse[1];
         if ((held & kStickMark) != kStickMark || (x == 0.0f && y == 0.0f))
             return;
         const uint8_t setting = rdram[kCameraSetting]; // the game's camera setting: 1 reverses the tilt, 2 both
@@ -185,10 +224,10 @@ namespace
         // The mark stays while turning: it keeps the game from following the hunter, as the D-pad does.
         if (x == 0.0f)
             write16(rdram, camera + kCameraHeld, static_cast<uint16_t>(held & ~kStickMark));
-        const float turn = -x * kTurnPerFrame * control_settings.turn_speed / 100.0f + g_turnRest;
+        const float turn = -x * kTurnPerFrame + g_turnRest;
         g_turnRest = x != 0.0f ? turn - std::trunc(turn) : 0.0f;
         write16(rdram, camera + kTargetTurn, static_cast<uint16_t>(read16(rdram, camera + kTargetTurn) + static_cast<int>(turn)));
-        g_tilt = y * kTiltPerFrame * control_settings.tilt_speed / 100.0f;
+        g_tilt = y * kTiltPerFrame;
     }
 
     // A view: where the eye is around what it looks at.
@@ -252,6 +291,51 @@ namespace
         writeFloat(rdram, camera + kLookAtY, readFloat(rdram, hunter + kHunterY) + lookAt);
     }
 
+    // The hunter's aim, a scope's or a bow's. The D-pad turns it (and the hunter) by 576 a frame and raises it by 5, from
+    // -100 to 100; the same numbers as in the PSP games, in the hunter of this one.
+    constexpr uint32_t kYaw = 0xE, kYawCopy = 0xA4, kAimHeight = 0x821; // u16, u16, s8
+    constexpr uint32_t kAiming = 0x6AF; // counts down to 0 from 10, where each frame of aiming puts it
+    constexpr float kAimTurn = 576.0f, kAimRaise = 5.0f;
+    constexpr int kAimHighest = 100;
+    float g_aimTurnRest = 0.0f, g_aimRaiseRest = 0.0f; // the part of a move too small for this frame
+
+    // Moves the aim by a push along x (right) and y (up), 1 as a frame of the D-pad.
+    void moveAim(uint8_t *rdram, uint32_t hunter, float x, float y)
+    {
+        const float turn = -x * kAimTurn + g_aimTurnRest, raise = y * kAimRaise + g_aimRaiseRest;
+        const long wholeTurn = x == 0.0f ? 0 : std::lround(turn), wholeRaise = y == 0.0f ? 0 : std::lround(raise);
+        g_aimTurnRest = x == 0.0f ? 0.0f : turn - static_cast<float>(wholeTurn);
+        g_aimRaiseRest = y == 0.0f ? 0.0f : raise - static_cast<float>(wholeRaise);
+        if (wholeTurn != 0)
+        {
+            const uint16_t yaw = static_cast<uint16_t>(read16(rdram, hunter + kYaw) + wholeTurn);
+            write16(rdram, hunter + kYaw, yaw);
+            write16(rdram, hunter + kYawCopy, yaw);
+        }
+        if (wholeRaise != 0)
+        {
+            const int height = static_cast<int8_t>(rdram[hunter + kAimHeight]) + static_cast<int>(wholeRaise);
+            rdram[hunter + kAimHeight] = static_cast<uint8_t>(std::clamp(height, -kAimHighest, kAimHighest));
+        }
+    }
+
+    // While the hunter aims, the mouse and the analog stick move the aim. True when the stick does, which is then not the
+    // D-pad as well. A bow aims for as long as R1 is held with it out, and kAiming is not for it.
+    bool aimWithStick(uint8_t *rdram, uint32_t hunter, bool r1)
+    {
+        const bool bow = r1 && rdram[hunter + kWeapon] == Bow && rdram[hunter + kWeaponDrawn] != 0;
+        if (rdram[hunter + kAiming] == 0 && !bow)
+        {
+            g_aimTurnRest = g_aimRaiseRest = 0.0f;
+            return false;
+        }
+        const bool analog = stickIsAnalog();
+        auto [x, y] = analog ? rightStick(rdram, kAimAngle, kAimPush) : std::array<float, 2>{};
+        const float speed = control_settings.aim_speed / 100.0f; // of the push squared: a light one makes a fine correction
+        moveAim(rdram, hunter, x * std::abs(x) * speed + g_mouse[0], y * std::abs(y) * speed + g_mouse[1]);
+        return analog;
+    }
+
     bool g_newFrame = false;
     // The advanced controls' own chat and map buttons: L1 and L2 among the hunter's, which has no use for them.
     uint16_t g_actionHeld = 0, g_actionPressed = 0;
@@ -296,7 +380,7 @@ namespace
         return Down;
     }
 
-    void translate(uint8_t *rdram, uint32_t hunter)
+    void translate(uint8_t *rdram, uint32_t hunter, bool stickAims)
     {
         const uint16_t pad = read16(rdram, kButtons), sticks = read16(rdram, kSticks);
         const uint8_t weapon = rdram[hunter + kWeapon];
@@ -309,10 +393,13 @@ namespace
 
         uint16_t out = pad & ~(Triangle | Select | R3 | L3);
         // Where the hunter aims with the D-pad, the right stick does too.
-        if (sticks & AimUp) out |= PadUp;
-        if (sticks & AimDown) out |= PadDown;
-        if (sticks & AimLeft) out |= PadLeft;
-        if (sticks & AimRight) out |= PadRight;
+        if (!stickAims)
+        {
+            if (sticks & AimUp) out |= PadUp;
+            if (sticks & AimDown) out |= PadDown;
+            if (sticks & AimLeft) out |= PadLeft;
+            if (sticks & AimRight) out |= PadRight;
+        }
 
         const bool guard = (pad & R1) != 0;
         const uint16_t attack = g_attack.next(pad & ~bar & (drawn ? Triangle | Circle : Triangle), !drawn);
@@ -399,6 +486,8 @@ namespace
         const uint16_t held = control_settings.hunter_buttons;
         g_actionPressed = held & ~g_actionHeld;
         g_actionHeld = held;
+        readMouse();
+        restoreLightPush(rdram);
         Hook<kReadPads>::original(rdram, ctx, runtime);
     }
 
@@ -407,8 +496,10 @@ namespace
         if (g_newFrame && getRegU32(ctx, 4) == 0u) // the first hunter is the one at this console
         {
             g_newFrame = false;
+            const bool r1 = (read16(rdram, kButtons) & R1) != 0 || (g_actionHeld & PSPadBackend::R1) != 0;
+            const bool stickAims = aimWithStick(rdram, kHunters, r1);
             if (control_settings.psp_controls)
-                translate(rdram, kHunters);
+                translate(rdram, kHunters, stickAims);
             if (g_actionHeld != 0)
                 press(rdram, g_actionHeld);
         }
@@ -456,21 +547,21 @@ namespace
     void cameraInput(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t camera = getRegU32(ctx, 4);
-        if (control_settings.psp_controls && getRegU32(ctx, 5) == camera + kFollow) // its start; a call the game goes on with later has other registers
+        if ((control_settings.psp_controls || control_settings.mouse) && getRegU32(ctx, 5) == camera + kFollow) // its start; a call the game goes on with later has other registers
             stickToCamera(rdram, camera);
         Hook<kCameraInput>::original(rdram, ctx, runtime);
     }
 
     void cameraFloor(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        if (control_settings.psp_controls && control_settings.analog_camera && getRegU32(ctx, 31) == kCameraFloorCaller)
+        if ((stickIsAnalog() || control_settings.mouse) && getRegU32(ctx, 31) == kCameraFloorCaller)
             turnCamera(rdram, getRegU32(ctx, 4));
         Hook<kCameraFloor>::original(rdram, ctx, runtime);
     }
 
     void cameraRotate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        if (control_settings.psp_controls && control_settings.analog_camera && getRegU32(ctx, 31) == kCameraRotateCaller)
+        if ((stickIsAnalog() || control_settings.mouse) && getRegU32(ctx, 31) == kCameraRotateCaller)
             tiltCamera(rdram, getRegU32(ctx, 19), getRegU32(ctx, 18), getRegU32(ctx, 29));
         Hook<kCameraRotate>::original(rdram, ctx, runtime);
     }

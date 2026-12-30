@@ -27,6 +27,8 @@ struct HunterLayout {
     bool wide_model{true};                       // the model id is a u16 (else a u8)
 };
 
+inline constexpr int kBowClass = 10; // a bow, in Freedom 2 and Freedom Unite; Freedom has none
+
 [[nodiscard]] host::ActionState hunter_state(psp::Runtime &rt, const HunterLayout &at);
 
 } // namespace mhf::shared

@@ -210,7 +210,7 @@ constexpr std::uint32_t kGameSysCameraSetting = 0x5FBDD; // s8 in GameSys: the c
 // While the hunter aims a bow or a bowgun, the camera does not take the whole pad: the mouse then moves the aim. The height
 // is after the weapon, which is later in the HD Ver.'s Player: it is given from the supply box's wait.
 constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x188, .yaw_copy = 0x74,
-                                            .height = region::mh_player_supply_wait.value_or(0) + (0xC12 - 0x516)};
+                                            .height = region::mh_player_supply_wait.value_or(0) + (0xC12 - 0x516), .raise = 8.0f};
 
 // The game moves a hunter's aim (their Player is in s1), once per frame while they aim.
 std::uint32_t g_aiming_player = 0;
@@ -583,7 +583,7 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
         runtime.register_hook("mh_camera_turn_amount_right", &on_camera_turn_amount_chosen);
         runtime.register_hook("mh_camera_low_views", &on_camera_low_views);
-        runtime.register_hook("mh_player_aims", &on_player_aims); // --mouse-camera
+        runtime.register_hook("mh_player_aims", &on_player_aims); // the stick's and the mouse's aim
 
         runtime.register_hook("mh_intro_next_screen", &on_intro_next_screen); // --skip-intro
         runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen);

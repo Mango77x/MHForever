@@ -139,7 +139,8 @@ constexpr mhf::shared::HunterLayout kHunterLayout{.game_sys = region::mh_game_sy
                                                   .gun_weapons = region::mh_gun_weapons.value_or(0),
                                                   .model_classes = region::mh_weapon_model_classes.value_or(0),
                                                   .weapon_classes = 11,
-                                                  .cockpit_menu = kCockpitMenu};
+                                                  .cockpit_menu = kCockpitMenu,
+                                                  .gun_bytes = 24};
 #endif
 
 // The game's wait for its draw-done flag (region map mh_draw_wait): a loop that reads the flag until an interrupt (a
@@ -215,15 +216,21 @@ constexpr std::uint32_t kCameraButtons = 0x84;     // u16 in the camera: the but
 constexpr std::uint32_t kTiltLevel = 0x14;         // u8 in the tilt state: 0 (from above) to 4 (from below)
 constexpr std::uint32_t kGameSysCameraSetting = 0x14320; // s8 in GameSys: the camera setting, not 0 reverses the tilt
 
-// While the hunter aims a bowgun or a bow, the camera does not take the whole pad and the hunter's aim state is not 0
-// (each step of the aim sets it to 5 or 10 and it counts down): the mouse then moves the aim.
-constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x1F4, .yaw_copy = 0x320, .state = 0x560, .height = 0x65D};
+// While the hunter aims a bowgun or a bow, the camera does not take the whole pad: the mouse and the stick then move the
+// aim. Each step through a scope sets its byte to 5 or 10, and it counts down.
+constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x1F4, .yaw_copy = 0x320, .scope = 0x560, .height = 0x65D};
 
 // The camera has copied this frame's buttons from the pad (into s0, its button copy): a0 is 1 when it took them all.
 void on_camera_buttons_copied(Runtime &rt, Context &ctx) {
     const std::uint32_t copy = ctx.gpr[kRegS0] + kCameraButtons;
+#if defined(MHF_HAS_FRONTEND)
+    const mhf::host::ActionState state = mhf::shared::hunter_state(rt, kHunterLayout);
+    const bool bow = state.now == mhf::host::when::kDrawn && state.weapon == mhf::shared::kBowClass;
+#else
+    const bool bow = false;
+#endif
     mhf::shared::camera_buttons_copied(rt, {copy, copy + 2}, ctx.gpr[kRegA0] == 1u, true,
-                                       g_hold_to_gather.player(rt.memory(), kPlayerAim.height + 1).value_or(0), &kPlayerAim);
+                                       g_hold_to_gather.player(rt.memory(), kPlayerAim.height + 1).value_or(0), &kPlayerAim, bow);
 }
 
 // Before the camera tests the turn buttons (its button copy is in a1 as well).

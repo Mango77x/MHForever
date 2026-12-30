@@ -38,8 +38,8 @@ constexpr float kMousePixelsPerPush = 24.0f;
 constexpr float kMouseMostPush = 8.0f;
 
 // Aiming does not move the camera: the d-pad turns the hunter's aim (the camera follows it) by 576 a frame and raises
-// or lowers it by 5 a frame, from -100 to 100 (measured 2026-11-11 in Freedom Unite, EU). The mouse turns and raises the
-// aim itself, a frame's motion of kMousePixelsPerPush counting as a frame of the d-pad.
+// or lowers it by 5 a frame, from -100 to 100 (measured 2026-11-11 in Freedom Unite, EU). The mouse and the right stick turn
+// and raise the aim itself: a frame's motion of kMousePixelsPerPush, or a full push, counts as a frame of the d-pad.
 constexpr float kAimTurnPerPush = 576.0f, kAimRaisePerPush = 5.0f;
 constexpr int kAimHeightMost = 100;
 
@@ -101,36 +101,42 @@ CameraView tilt_curve_view(const TiltCurve &curve, float pitch) {
     return view;
 }
 
-void mouse_aim(psp::Runtime &rt, std::uint32_t player, const AimLayout &aim, float dx, float dy) {
+// The stick's push for the aim along an axis, -1 to 1. Squared, so that a light push makes a fine correction.
+float aim_push(float axis) {
+    const float push = stick_push(axis);
+    return std::copysign(push * push, axis);
+}
+
+// Moves the aim by a push along each axis (right and down positive, 1 as a frame of the d-pad). False when the hunter is
+// not aiming.
+bool move_aim(psp::Runtime &rt, std::uint32_t player, const AimLayout &aim, bool bow, float x, float y) {
     auto &memory = rt.memory();
     bool aiming = player != 0u && memory.contains(player + aim.height);
-    if (aiming && aim.state != 0u) {
-        const std::uint32_t state = memory.load8(player + aim.state);
-        aiming = state != 0u && (aim.aiming[0] == 0u || std::ranges::find(aim.aiming, state) != aim.aiming.end());
-    }
+    if (aiming && aim.scope != 0u)
+        aiming = memory.load8(player + aim.scope) != 0u || (bow && (psp::controller_state(rt).buttons & buttons::kRTrigger) != 0u);
     if (!aiming) {
         g_aim_turn_rest = g_aim_raise_rest = 0.0f;
-        return;
+        return false;
     }
-    const float speed = camera_settings.mouse_speed.load() / kMousePixelsPerPush;
     // Left turns the aim up the angle, as the d-pad's Left; a turn and a raise too small for a whole step carry over.
-    const float turn = std::clamp(-dx * speed, -kMouseMostPush, kMouseMostPush) * kAimTurnPerPush + g_aim_turn_rest;
+    const float turn = -x * kAimTurnPerPush + g_aim_turn_rest;
     // Keep a stationary axis still: rounding its carried half-step again would reverse the last step.
-    const long whole_turn = dx == 0.0f ? 0L : std::lround(turn);
+    const long whole_turn = x == 0.0f ? 0L : std::lround(turn);
     g_aim_turn_rest = turn - static_cast<float>(whole_turn);
     if (whole_turn != 0) {
         const auto yaw = static_cast<std::uint16_t>(memory.load16(player + aim.yaw) + static_cast<std::uint16_t>(whole_turn));
         memory.store16(player + aim.yaw, yaw);
         memory.store16(player + aim.yaw_copy, yaw);
     }
-    const float raise = std::clamp(-dy * speed, -kMouseMostPush, kMouseMostPush) * kAimRaisePerPush + g_aim_raise_rest;
-    const long whole_raise = dy == 0.0f ? 0L : std::lround(raise);
+    const float raise = -y * kAimRaisePerPush + g_aim_raise_rest;
+    const long whole_raise = y == 0.0f ? 0L : std::lround(raise);
     g_aim_raise_rest = raise - static_cast<float>(whole_raise);
     if (whole_raise != 0) {
         const int height = std::clamp(static_cast<int>(static_cast<std::int8_t>(memory.load8(player + aim.height))) +
                                           static_cast<int>(whole_raise), -kAimHeightMost, kAimHeightMost);
         memory.store8(player + aim.height, static_cast<std::uint8_t>(static_cast<std::int8_t>(height)));
     }
+    return true;
 }
 
 } // namespace
@@ -143,7 +149,8 @@ bool camera_option(int argc, char **argv, int &i) {
     if (a == "--analog-camera") camera_settings.analog = true; // enhancement, off by default
     else if (a == "--analog-camera-turn-speed") percent(camera_settings.turn_speed, 50, 200);
     else if (a == "--analog-camera-tilt-speed") percent(camera_settings.tilt_speed, 50, 200);
-    else if (a == "--mouse-camera") camera_settings.mouse = true; // enhancement, off by default; works with --analog-camera
+    else if (a == "--analog-aim-speed") percent(camera_settings.aim_speed, 20, 200);
+    else if (a == "--mouse-camera") camera_settings.mouse = true; // enhancement, off by default
     else if (a == "--mouse-camera-speed") percent(camera_settings.mouse_speed, 25, 300);
     else return false;
     return true;
@@ -153,7 +160,7 @@ bool camera_option(int argc, char **argv, int &i) {
 void add_camera_options(psp::Frontend &frontend) {
     const auto percent = [](const std::atomic<float> &v) { return static_cast<int>(std::lround(v.load() * 100.0f)); };
     frontend.add_game_option({"analogCamera", "Analog camera",
-                              "The right stick turns and tilts the camera in proportion to how far it is pushed.",
+                              "The right stick moves the camera and the aim of ranged weapons in proportion to how far it is pushed.",
                               false, camera_settings.analog ? 1 : 0, 0, 1, 1, "",
                               [](int v) { camera_settings.analog = v != 0; }});
     frontend.add_game_option({"analogCameraTurnSpeed", "Camera turn speed", "100% matches the D-pad.", true,
@@ -163,6 +170,9 @@ void add_camera_options(psp::Frontend &frontend) {
                               "Tilt speed at full stick deflection.",
                               true, percent(camera_settings.tilt_speed), 50, 200, 10, "analogCamera",
                               [](int v) { camera_settings.tilt_speed = static_cast<float>(v) / 100.0f; }});
+    frontend.add_game_option({"analogAimSpeed", "Aim speed", "Aiming speed at full stick deflection. 100% matches the D-pad.",
+                              true, percent(camera_settings.aim_speed), 20, 200, 10, "analogCamera",
+                              [](int v) { camera_settings.aim_speed = static_cast<float>(v) / 100.0f; }});
 #if defined(__ANDROID__) // a finger's drag arrives as the mouse's motion (platforms/android/touch_pad.cpp)
     constexpr const char *kDragCamera = "Touch camera", *kDragSpeed = "Touch sensitivity";
     constexpr const char *kDragDetail = "Dragging on the right side controls the camera and the aim of ranged weapons.";
@@ -174,20 +184,20 @@ void add_camera_options(psp::Frontend &frontend) {
     constexpr const char *kDragSpeedDetail = "Camera sensitivity to mouse movement.";
 #endif
     frontend.add_game_option({"mouseCamera", kDragCamera, kDragDetail, false,
-                              camera_settings.mouse ? 1 : 0, 0, 1, 1, "analogCamera",
+                              camera_settings.mouse ? 1 : 0, 0, 1, 1, "",
                               [](int v) { camera_settings.mouse = v != 0; }});
     frontend.add_game_option({"mouseCameraSpeed", kDragSpeed, kDragSpeedDetail,
                               true, percent(camera_settings.mouse_speed), 25, 300, 25, "mouseCamera",
                               [](int v) { camera_settings.mouse_speed = static_cast<float>(v) / 100.0f; }});
-    // The mouse is held in the window while it moves the camera: both switches on.
-    frontend.set_mouse_look([] { return camera_settings.analog.load() && camera_settings.mouse.load(); });
+    // The mouse is held in the window while it moves the camera.
+    frontend.set_mouse_look([] { return camera_settings.mouse.load(); });
 }
 #endif
 
 void camera_buttons_copied(psp::Runtime &rt, std::initializer_list<std::uint32_t> copies, bool whole, bool turns,
-                           std::uint32_t player, const AimLayout *aim) {
+                           std::uint32_t player, const AimLayout *aim, bool bow) {
     const bool analog = camera_settings.analog.load(), with_mouse = camera_settings.mouse.load();
-    g_camera_has_pad = analog && whole; // off: the stick is the d-pad, as on the PSP
+    g_camera_has_pad = (analog || with_mouse) && whole;
     g_camera_turns = g_camera_has_pad && turns;
     // The mouse's motion since the last frame. It is read every frame, so motion while a menu or a scene had the pad is
     // dropped rather than turning the camera all at once afterwards.
@@ -200,10 +210,21 @@ void camera_buttons_copied(psp::Runtime &rt, std::initializer_list<std::uint32_t
     g_mouse_dx = mouse && turns ? static_cast<float>(dx) : 0.0f;
     g_mouse_dy = mouse ? static_cast<float>(dy) : 0.0f;
     if (g_mouse_dx == 0.0f && !mouse) g_turn_rest = 0.0f;
-    // The camera does not have the pad: the hunter may be aiming, and then the mouse moves the aim.
-    if (analog && with_mouse && !whole && aim != nullptr) mouse_aim(rt, player, *aim, static_cast<float>(dx), static_cast<float>(dy));
-    if (!g_camera_has_pad) return;
-    // The right stick presses the d-pad as well (bowgun aiming reads it), but the camera takes only the d-pad's own
+    // The camera does not have the pad: the hunter may be aiming, and then the mouse and the stick move the aim. The stick
+    // is not the d-pad for the game meanwhile, which would move the aim as well, at full speed.
+    bool stick_aims = false;
+    if ((analog || with_mouse) && !whole && aim != nullptr) {
+        const float speed = with_mouse ? camera_settings.mouse_speed.load() / kMousePixelsPerPush : 0.0f;
+        const float stick = analog ? camera_settings.aim_speed.load() : 0.0f;
+        const auto push = [&](double motion, float axis, float full) {
+            return std::clamp(static_cast<float>(motion) * speed, -kMouseMostPush, kMouseMostPush) + aim_push(axis) * stick * full;
+        };
+        stick_aims = move_aim(rt, player, *aim, bow, push(dx, pad.right_stick_x, 1.0f),
+                              push(dy, pad.right_stick_y, aim->raise / kAimRaisePerPush)) && analog;
+    }
+    psp::set_stick_presses_dpad(rt, !stick_aims);
+    if (!g_camera_has_pad || !analog) return; // without the analog camera the stick is the d-pad, as on the PSP
+    // The right stick presses the d-pad as well (menus read it), but the camera takes only the d-pad's own
     // presses: a quick push would step its tilt level.
     constexpr std::uint32_t kDpad = buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight;
     const std::uint32_t from_stick = kDpad & ~pad.dpad_buttons;
@@ -214,7 +235,7 @@ void camera_buttons_copied(psp::Runtime &rt, std::initializer_list<std::uint32_t
 
 std::optional<std::uint32_t> camera_turn_buttons(psp::Runtime &rt, std::uint32_t at) {
     float x = psp::controller_state(rt).right_stick_x;
-    g_turn_push = g_camera_turns ? stick_push(x) * camera_settings.turn_speed.load() : 0.0f;
+    g_turn_push = g_camera_turns && camera_settings.analog.load() ? stick_push(x) * camera_settings.turn_speed.load() : 0.0f;
     if (g_turn_push == 0.0f && g_mouse_dx != 0.0f) {
         x = g_mouse_dx;
         g_turn_push = std::min(std::abs(g_mouse_dx) / kMousePixelsPerPush * camera_settings.mouse_speed.load(), kMouseMostPush);
@@ -256,7 +277,8 @@ TiltViews table_views(std::uint32_t table) {
 
 // The d-pad still steps the level, and the camera goes to that level's own view until the stick tilts again.
 bool camera_tilt(psp::Runtime &rt, std::uint32_t camera, std::uint32_t level_at, const TiltViews &views, bool reversed) {
-    if (!camera_settings.analog.load()) { // off (the in-game menu): the game's own views; on again, the tilt starts afresh
+    const bool analog = camera_settings.analog.load();
+    if (!analog && !camera_settings.mouse.load()) { // off (the in-game menu): the game's own views; on again, the tilt starts afresh
         g_tilt_known = false;
         return false;
     }
@@ -297,7 +319,7 @@ bool camera_tilt(psp::Runtime &rt, std::uint32_t camera, std::uint32_t level_at,
         g_tilt_pitch = levels[static_cast<std::size_t>(level)].pitch();
     }
     float y = psp::controller_state(rt).right_stick_y;
-    float push = g_camera_has_pad ? stick_push(y) * camera_settings.tilt_speed.load() : 0.0f;
+    float push = g_camera_has_pad && analog ? stick_push(y) * camera_settings.tilt_speed.load() : 0.0f;
     if (push == 0.0f && g_mouse_dy != 0.0f) { // the mouse, when the stick is not tilting: up looks up, as the stick
         y = g_mouse_dy;
         push = std::min(std::abs(g_mouse_dy) / kMousePixelsPerPush * camera_settings.mouse_speed.load(), kMouseMostPush);

@@ -10,7 +10,8 @@ namespace {
 
 using Kind = overlay::MenuItem::Kind;
 
-enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution, kWidescreen, kHudSize, kFrameRate };
+enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kIntegerScale, kScreenFilter, kResolution, kWidescreen, kHudSize, kFrameRate,
+          kAnalog, kTurnSpeed, kTiltSpeed, kAimSpeed, kMouseSpeed };
 
 // The screens' layouts in the order the launcher shows them (launcher/ui/src/format.ts, screenLayouts).
 constexpr std::array<std::pair<ScreenLayout, const char*>, 6> kLayouts = {{
@@ -40,6 +41,31 @@ PlayMenu::Outcome PlayMenu::step(host::SdlHost& host, const std::vector<host::Ke
     settings = settings_;
     return outcome;
 }
+
+// The camera's rows of the Controls tab, under the launcher's names for them; ActionMenu has the words.
+std::vector<host::ActionMenu::Camera> PlayMenu::camera() const {
+    if (!settings_.can_widen) return {};
+    const mh4u::CameraSettings& c = settings_.camera;
+    std::vector<host::ActionMenu::Camera> rows{{"analogCamera", item(Kind::Toggle, kAnalog, "Analog camera", c.analog ? 1 : 0)}};
+    const auto speed = [&](const char* setting, int id, int value, int min, int max, int step) {
+        overlay::MenuItem row = item(Kind::Slider, id, setting, value);
+        row.min = min;
+        row.max = max;
+        row.step = step;
+        rows.push_back({setting, std::move(row)});
+    };
+    if (c.analog) {
+        speed("analogCameraTurnSpeed", kTurnSpeed, c.turn_speed, 50, 200, 10);
+        speed("analogCameraTiltSpeed", kTiltSpeed, c.tilt_speed, 50, 200, 10);
+        speed("analogAimSpeed", kAimSpeed, c.aim_speed, 20, 200, 10);
+    }
+#if !defined(__ANDROID__) // a drag on the screen is the right stick there
+    speed("mouseCameraSpeed", kMouseSpeed, c.mouse_speed, 25, 300, 25);
+#endif
+    return rows;
+}
+
+void PlayMenu::set_camera(host::ActionMenu::CameraChoice choice) { settings_.camera.analog = choice.analog; }
 
 std::vector<overlay::MenuTab> PlayMenu::sections() const {
     overlay::MenuItem screens = item(Kind::Choice, kScreens, "Screens");
@@ -108,6 +134,11 @@ void PlayMenu::changed(int id, int value) {
     case kIntegerScale: settings_.integer_scale = value != 0; break;
     case kResolution: settings_.render = std::clamp(value, 0, kMaxRender); break;
     case kScreenFilter: settings_.sharp = value == 1; break;
+    case kAnalog: settings_.camera.analog = value != 0; break;
+    case kTurnSpeed: settings_.camera.turn_speed = std::clamp(value, 50, 200); break;
+    case kTiltSpeed: settings_.camera.tilt_speed = std::clamp(value, 50, 200); break;
+    case kAimSpeed: settings_.camera.aim_speed = std::clamp(value, 20, 200); break;
+    case kMouseSpeed: settings_.camera.mouse_speed = std::clamp(value, 25, 300); break;
     default: break;
     }
 }

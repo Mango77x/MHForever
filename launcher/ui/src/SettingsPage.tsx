@@ -751,12 +751,13 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
   );
 }
 
-// The analog camera's speeds, under its switch.
+// The right stick's speeds, under the analog camera's switch.
 function CameraSpeeds({ s, onChange }: { s: Settings; onChange: (s: Partial<Settings>) => void }) {
   return (
     <>
       <NumericSlider id="camera-turn-speed" label="Analog camera turn speed" help="Turn speed at full stick deflection. 100% matches the D-pad." min={50} max={200} step={10} value={s.analogCameraTurnSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTurnSpeed: v })} />
       <NumericSlider id="camera-tilt-speed" label="Analog camera tilt speed" help="Tilt speed at full stick deflection." min={50} max={200} step={10} value={s.analogCameraTiltSpeed ?? 100} onCommit={(v) => onChange({ analogCameraTiltSpeed: v })} />
+      <NumericSlider id="analog-aim-speed" label="Analog aim speed" help="Aiming speed at full stick deflection. 100% matches the D-pad." min={20} max={200} step={10} value={s.analogAimSpeed ?? 100} onCommit={(v) => onChange({ analogAimSpeed: v })} />
     </>
   );
 }
@@ -764,12 +765,10 @@ function CameraSpeeds({ s, onChange }: { s: Settings; onChange: (s: Partial<Sett
 // The saved value is independent of a style's position in the menu.
 const damageStyles = [{ name: 'Classic', value: 1 }, { name: 'Modern', value: 0 }] as const;
 
-const isPsp = (game: { platform?: string }) => game.platform !== '3ds' && game.platform !== 'ps2';
-
 // The games whose right stick can turn the camera in proportion.
 function hasAnalogCamera(state: State): boolean {
   const game = selectedGame(state) ?? state.games[0];
-  return !game || isPsp(game) || (game.platform === 'ps2' && !!state.settings.pspControls);
+  return !game || game.platform !== 'ps2' || !!state.settings.pspControls;
 }
 
 // The controls of the chosen copy, a page of their own: the simple buttons and, for a game with a list of them, its actions.
@@ -777,7 +776,7 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
   const is3ds = game?.platform === '3ds', isPs2 = game?.platform === 'ps2', android = state.platform === 'android';
-  const mouse = !game || isPsp(game);
+  const stick = hasAnalogCamera(state), mouse = !((is3ds || isPs2) && android);
   return (
     <ControlsPage state={state} onChange={onChange} onBack={onBack}
       buttons={<>
@@ -791,19 +790,19 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
           <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
         </div>}
       </>}
-      camera={hasAnalogCamera(state) && <>
-        <div className="srow">
-          <div className="slabel"><b>Analog camera</b><span>The right stick turns and tilts the camera in proportion to how far it is pushed.</span></div>
+      camera={(stick || mouse) && <>
+        {stick && <div className="srow">
+          <div className="slabel"><b>Analog camera</b><span>The right stick moves the camera and the aim of ranged weapons in proportion to how far it is pushed.</span></div>
           <Toggle on={s.analogCamera ?? false} onToggle={() => onChange({ analogCamera: !(s.analogCamera ?? false) })} label="Analog camera" />
-        </div>
-        {s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
-        {s.analogCamera && mouse && <div className="srow">
+        </div>}
+        {stick && s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
+        {mouse && !is3ds && <div className="srow"> {/* a 3DS game's mouse turns the camera while the right button is held */}
           <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android
             ? 'Drag on the right side of the screen to turn the camera and to aim ranged weapons.'
             : 'The mouse controls the camera and the aim of ranged weapons. Press Esc to release the mouse.'}</span></div>
           <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
         </div>}
-        {s.analogCamera && mouse && s.mouseCamera && (
+        {mouse && (is3ds || s.mouseCamera) && (
           <NumericSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
         )}
       </>} />

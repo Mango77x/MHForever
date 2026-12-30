@@ -23,6 +23,7 @@ namespace {
 struct VideoState {
     DisplayState display;
     ControllerState controller;
+    bool stick_presses_dpad{true}; // set_stick_presses_dpad
     std::uint32_t sampling_cycle{};
     std::uint32_t sampling_mode{};
     int display_mode{};
@@ -43,6 +44,7 @@ void display_release(Runtime &rt) { g_video.erase(&rt); }
 const DisplayState &display_state(Runtime &rt) { return video(rt).display; }
 void set_controller_state(Runtime &rt, const ControllerState &state) { video(rt).controller = state; }
 const ControllerState &controller_state(Runtime &rt) { return video(rt).controller; }
+void set_stick_presses_dpad(Runtime &rt, bool on) { video(rt).stick_presses_dpad = on; }
 
 namespace hle {
 namespace {
@@ -142,11 +144,12 @@ void DisplayGetFramePerSec(Runtime &, Context &ctx) {
 void DisplayZero(Runtime &, Context &ctx) { ret(ctx, 0); }
 void DisplayIsForeground(Runtime &, Context &ctx) { ret(ctx, 1); }
 
-// The buttons the game sees. With a second stick of its own (RuntimeOptions::second_stick) the host's right stick does
-// not press the d-pad too.
+// The buttons the game sees. With a second stick of its own (RuntimeOptions::second_stick), or while a host hook reads the
+// host's right stick itself, that stick does not press the d-pad too.
 std::uint32_t pad_buttons(Runtime &rt) {
-    const auto &c = video(rt).controller;
-    if (!rt.options().second_stick) return c.buttons;
+    const VideoState &state = video(rt);
+    const auto &c = state.controller;
+    if (!rt.options().second_stick && state.stick_presses_dpad) return c.buttons;
     return (c.buttons & ~(buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight)) | c.dpad_buttons;
 }
 
@@ -169,8 +172,10 @@ void write_samples(Runtime &rt, std::uint32_t address, int count, bool negative)
         mem.store8(at + 9, c.ly);
         for (std::uint32_t r = 10; r < 16; ++r) mem.store8(at + r, 0);
         if (rt.options().second_stick || rt.code_mods() != nullptr) {
-            mem.store8(at + 10, stick_byte(c.right_stick_x));
-            mem.store8(at + 11, stick_byte(c.right_stick_y));
+            // The game's own second stick would move again what a host hook moves with it.
+            const bool taken = rt.options().second_stick && !video(rt).stick_presses_dpad;
+            mem.store8(at + 10, stick_byte(taken ? 0.0f : c.right_stick_x));
+            mem.store8(at + 11, stick_byte(taken ? 0.0f : c.right_stick_y));
         }
     }
 }

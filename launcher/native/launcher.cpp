@@ -620,11 +620,12 @@ Json default_settings() {
     s["analogCamera"] = true; // and a drag on it turns the camera
     s["mouseCamera"] = true;
 #else
-    s["analogCamera"] = false; // the right stick turns and tilts the camera by how far it is pushed
-    s["mouseCamera"] = false;     // with the analog camera: the mouse turns and tilts it too
+    s["analogCamera"] = false; // the right stick moves the camera and the aim by how far it is pushed
+    s["mouseCamera"] = false;     // the mouse moves them too, with or without the analog camera
 #endif
     s["analogCameraTurnSpeed"] = 100; // and how fast, in percent of a full push: 50..200 in steps of 10
     s["analogCameraTiltSpeed"] = 100;
+    s["analogAimSpeed"] = 100; // and how fast it moves the aim: 20..200 in steps of 10
     s["mouseCameraSpeed"] = 100;  // its sensitivity in percent: 25..300 in steps of 25
     s["gatheringAssistance"] = false; // nearby indicators and automatic pickaxe/bug-net selection
     s["holdToGather"] = false; // holding Circle keeps gathering until the spot is used up
@@ -1907,12 +1908,21 @@ void Launcher::load() {
         changed = true;
     };
     migrate_weapon_tree(settings);
+    // The mouse camera used to work only with the analog camera on. Settings from before the aim speed, which came with
+    // that change, keep what they did: with the analog camera off, so is the mouse's.
+    const auto migrate_mouse_camera = [&changed](Json &s) {
+        s["analogAimSpeed"] = 100;
+        if (s["analogCamera"].is_bool() && !s["analogCamera"].as_bool()) s["mouseCamera"] = false;
+        changed = true;
+    };
+    if (data_["settings"].is_object() && !data_["settings"].has("analogAimSpeed")) migrate_mouse_camera(settings);
     data_["settings"] = settings;
     if (data_["settings"].object().erase("useGameImage") != 0) changed = true; // the old automatic-picture switch
     if (!data_["gameSettings"].is_object()) data_["gameSettings"] = Json(Json::Object{});
     for (auto &[disc, gs] : data_["gameSettings"].object()) {
         (void)disc;
         if (gs.is_object() && gs.has("weaponTree")) migrate_weapon_tree(gs);
+        if (gs.is_object() && !gs.has("analogAimSpeed")) migrate_mouse_camera(gs);
         if (gs.is_object() && !gs.has("textureFilter") && gs["smoothTextures"].is_bool()) {
             gs["textureFilter"] = gs["smoothTextures"].as_bool() ? "linear" : "auto";
             changed = true;
@@ -2527,7 +2537,7 @@ void Launcher::import_game_controls() {
                 static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
                                                                     "damageSize", "damageDuration", "damageSpread",
                                                                     "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
-                                                                    "analogCameraTurnSpeed", "analogCameraTiltSpeed",
+                                                                    "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
                                                                     "shadowDarkness", "widescreen", "screenLayout", "cornerSize", "frameCap",
@@ -2898,6 +2908,9 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     }
     for (const char *key : {"analogCameraTurnSpeed", "analogCameraTiltSpeed"}) { // 50, 60, ... 200
         if (partial[key].is_number()) s[key] = std::clamp(std::round(partial[key].as_number() / 10.0), 5.0, 20.0) * 10.0;
+    }
+    if (partial["analogAimSpeed"].is_number()) { // 20, 30, ... 200
+        s["analogAimSpeed"] = std::clamp(std::round(partial["analogAimSpeed"].as_number() / 10.0), 2.0, 20.0) * 10.0;
     }
     if (partial["mouseCameraSpeed"].is_number()) { // 25, 50, ... 300
         s["mouseCameraSpeed"] = std::clamp(std::round(partial["mouseCameraSpeed"].as_number() / 25.0), 1.0, 12.0) * 25.0;
@@ -3847,7 +3860,8 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     if (s["analogCamera"].as_bool()) plan.args.push_back("--analog-camera");
     // The speeds even with the camera off: the in-game menu can turn it on while playing.
     for (const auto &[key, flag] : {std::pair{"analogCameraTurnSpeed", "--analog-camera-turn-speed"},
-                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"}}) {
+                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"},
+                                    std::pair{"analogAimSpeed", "--analog-aim-speed"}}) {
         if (s[key].is_number() && s[key].as_number() != 100) {
             plan.args.push_back(flag);
             plan.args.push_back(num(key));
@@ -3999,12 +4013,20 @@ void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     // The camera's settings even without the PSP controls it needs: the in-game menu can turn them on while playing.
     if (s["analogCamera"].as_bool()) plan.args.push_back("--analog-camera");
     for (const auto &[key, flag] : {std::pair{"analogCameraTurnSpeed", "--analog-camera-turn-speed"},
-                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"}}) {
+                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"},
+                                    std::pair{"analogAimSpeed", "--analog-aim-speed"}}) {
         if (s[key].is_number() && s[key].as_number() != 100) {
             plan.args.push_back(flag);
             plan.args.push_back(num(key));
         }
     }
+#if !defined(__ANDROID__) // a drag on the screen is the right stick there
+    if (s["mouseCamera"].as_bool()) plan.args.push_back("--mouse-camera");
+    if (s["mouseCameraSpeed"].is_number() && s["mouseCameraSpeed"].as_number() != 100) {
+        plan.args.push_back("--mouse-camera-speed");
+        plan.args.push_back(num("mouseCameraSpeed"));
+    }
+#endif
     plan.args.push_back("--keymap");
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
@@ -4064,6 +4086,16 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     if (s["volume"].is_number() && s["volume"].as_number() < 100) {
         plan.args.push_back("--volume");
         plan.args.push_back(num("volume"));
+    }
+    if (s["analogCamera"].as_bool()) plan.args.push_back("--analog-camera");
+    for (const auto &[key, flag] : {std::pair{"analogCameraTurnSpeed", "--analog-camera-turn-speed"},
+                                    std::pair{"analogCameraTiltSpeed", "--analog-camera-tilt-speed"},
+                                    std::pair{"analogAimSpeed", "--analog-aim-speed"},
+                                    std::pair{"mouseCameraSpeed", "--mouse-camera-speed"}}) {
+        if (s[key].is_number() && s[key].as_number() != 100) {
+            plan.args.push_back(flag);
+            plan.args.push_back(num(key));
+        }
     }
     // The same bindings as a PSP game's, by position (the runtime maps east to A, south to B, north to X, west to Y).
     plan.args.push_back("--keymap");

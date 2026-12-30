@@ -97,7 +97,7 @@ it does. In some of the hunter's moves the game keeps Left and Right from the ca
 turn it either. Freedom DX rewrites a word of the camera's function (its field of view option), so there it runs in the
 interpreter, which runs call patches too; the curve takes the field of view the game sets.
 
-The mouse aims through a bowgun's scope as in Freedom Unite (since 2026-12-26; Freedom has no bows): the hunter's facing is at
+The mouse and the analog stick aim through a bowgun's scope as in Freedom Unite (since 2026-12-26; Freedom has no bows): the hunter's facing is at
 +0x224 in the Player (copy at +0x350), the aim's height at +0x66C and its state, not 0 while the scope is up, at +0x544.
 Measured on EU with a light bowgun.
 

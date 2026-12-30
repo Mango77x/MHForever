@@ -187,8 +187,8 @@ constexpr std::uint32_t kGameSysCameraSetting = 0x492F; // s8 in GameSys: the ca
 constexpr std::uint32_t kPlayerFlags = 0x4A0, kPlayerFlagKeepsTurn = 0x100; // u32 in the Player
 
 // While the hunter aims through a bowgun's scope, the camera does not take the whole pad and the hunter's aim state is
-// not 0 (each step of the aim sets it to 5 or 10 and it counts down): the mouse then moves the aim.
-constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x224, .yaw_copy = 0x350, .state = 0x544, .height = 0x66C};
+// not 0 (each step of the aim sets it to 5 or 10 and it counts down): the mouse and the stick then move the aim.
+constexpr mhf::shared::AimLayout kPlayerAim{.yaw = 0x224, .yaw_copy = 0x350, .scope = 0x544, .height = 0x66C};
 
 // The camera takes this frame's whole pad; its last step comes right after (the next hook), whether it does or not.
 bool g_camera_takes_pad = false;
