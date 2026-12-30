@@ -254,7 +254,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
 
 **Escape** (or the controller's guide button) opens a menu drawn *inside the game window*, across the whole screen,
 over the paused game. The PSP games run on behind it while their ad hoc network is up, because a paused game drops out of
-an online quest (from 0.6 to 0.26 they never paused; players asked for it in solo quests). The game is seen behind the
+an online quest (from 0.6 to 0.26.0 they never paused; players asked for it in solo quests). The game is seen behind the
 menu, blurred and darkened, filling the window (cropped, never stretched). Since
 2026-10-29 the menu is made for the mouse first (the owner found the keyboard-first one hard to use): the sections sit in
 a sidebar on the left with "Back to the game" at its foot, the selected section's rows fill a panel on the right with a ×
