@@ -1,8 +1,11 @@
 // The rest of coreinit and the small libraries: heaps, text output, settings, and what a game asks at its start.
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <string>
+#include <vector>
 
 #include "guest.hpp"
 
@@ -250,9 +253,20 @@ WIIU_FUNCTION(OSGetSystemInfo) {
 WIIU_RETURNS(bspGetHardwareVersion, 0x25100028)
 WIIU_FUNCTION(MCP_Open) { c->r[3] = 0x10; }
 WIIU_RETURNS(MCP_Close, 0)
+// The console comes from where the game was sold: 1 Japan, 2 America, 4 Europe. A disc's regions are in its meta.xml.
+static uint32_t console_region() {
+    static const uint32_t region = [] {
+        const std::vector<uint8_t> file = read_archive_file("/meta/meta.xml");
+        const std::string text(file.begin(), file.end());
+        const size_t at = text.find("<region "), value = at == std::string::npos ? at : text.find('>', at);
+        const unsigned long sold = value == std::string::npos ? 0 : std::strtoul(text.c_str() + value + 1, nullptr, 16);
+        return sold & 4 ? 4u : sold & 2 ? 2u : sold & 1 ? 1u : 4u;
+    }();
+    return region;
+}
 WIIU_FUNCTION(MCP_GetSysProdSettings) {
     std::memset(P(c->r[4]), 0, 0x46);
-    s8(c->r[4], 4), s8(c->r[4] + 4, 4);  // Europe
+    s8(c->r[4], console_region()), s8(c->r[4] + 4, console_region());
     c->r[3] = 0;
 }
 WIIU_RETURNS(UCOpen, 0x20)
@@ -261,7 +275,8 @@ WIIU_FUNCTION(UCReadSysConfig) {
     for (uint32_t i = 0; i < c->r[4]; ++i) {
         const uint32_t e = c->r[5] + 0x54 * i, type = l32(e + 0x44), data = l32(e + 0x50);
         const std::string name = text_at(e);
-        const uint32_t value = name == "cafe.language" ? 1 : name == "cafe.cntry_reg" ? 110 : 0;
+        const uint32_t country = console_region() == 4 ? 110 : console_region() == 2 ? 49 : 1;  // the United Kingdom, the United States, Japan
+        const uint32_t value = name == "cafe.language" ? 1 : name == "cafe.cntry_reg" ? country : 0;
         s32(e + 0x48, 0);
         if (data && type == 1) s8(data, value);
         else if (data && type == 2) s16(data, value);
