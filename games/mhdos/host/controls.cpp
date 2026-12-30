@@ -46,6 +46,8 @@ namespace
     // This frame's copies of the first pad, which the hunter's input is made from.
     constexpr uint32_t kButtons = 0x6AE0A0, kSticks = 0x6AE098, kAimAngle = 0x6AE092, kAimPush = 0x6AE08A;
     constexpr uint32_t kPadPressed = 0x6AE0B4;
+    // What they are made from: the first pad's own report (its right stick's x and y, u8), and the game's angle and push.
+    constexpr uint32_t kReportStick = 0x24BDC4, kPadAngle = 0x6AE0C2, kPadPush = 0x6AE0C6;
     constexpr uint32_t kHunters = 0x5F89D0, kHunterSize = 0x970, kWeapon = 0x2, kGunner = 0x3, kWeaponDrawn = 0x12;
 
     constexpr uint32_t kReadPads = 0x36CD10;   // makes the copies above, once a frame
@@ -155,6 +157,20 @@ namespace
     }
 
     bool stickIsAnalog() { return control_settings.psp_controls && control_settings.analog_camera; }
+
+    // The game takes a push of less than about 40% for none. The analog camera and the aim want the light ones too, so the
+    // pad gets back what its report says, before the game hands it to the camera and the hunter.
+    void restoreLightPush(uint8_t *rdram)
+    {
+        if (!stickIsAnalog() || read16(rdram, kPadPush) != 0)
+            return;
+        const float x = rdram[kReportStick] - 128.0f, y = 128.0f - rdram[kReportStick + 1];
+        const float push = std::hypot(x, y);
+        if (push < kDeadZone * 127.0f || push > 80.0f) // more is not a light push: no controller there
+            return;
+        write16(rdram, kPadAngle, static_cast<uint16_t>(static_cast<int>(std::atan2(y, x) * (65536.0f / 6.2831853f))));
+        write16(rdram, kPadPush, static_cast<uint16_t>(push));
+    }
 
     void readMouse()
     {
@@ -471,6 +487,7 @@ namespace
         g_actionPressed = held & ~g_actionHeld;
         g_actionHeld = held;
         readMouse();
+        restoreLightPush(rdram);
         Hook<kReadPads>::original(rdram, ctx, runtime);
     }
 

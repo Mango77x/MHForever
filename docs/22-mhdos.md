@@ -69,6 +69,9 @@ D-pad turns the hunter (u16 at +0xE, copy at +0xA4) by 576 a frame and raises th
 byte at +0x6AF is not 0 meanwhile for a bowgun. A bow (class 10) aims for as long as R1 is held with it out, and that byte is
 not for it. Measured with a light bowgun and a bow.
 
+The game takes a push of the stick of less than about 40% for none. With the analog camera on, the pad's angle and push
+(0x6AE0C2, 0x6AE0C6) get the light ones back from the pad's own report (0x24BDC4) before the game hands them out.
+
 ### Frame rate
 
 The game draws 30 pictures a second and its logic depends on it, so the ones above 30 are made in between, as in the PSP
