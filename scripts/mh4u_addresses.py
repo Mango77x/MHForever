@@ -32,7 +32,7 @@ FILTERS = [("bloom", "uBloomFilter"), ("dof", "uDOFFilter"), ("bokeh", "uBokehFi
            ("radial_blur", "uRadialBlurFilter"), ("haze", "uHazeFilter")]
 CAMERAS = ["uMhCamera", "uFreeCamera", "uMotionCamera"]
 SINGLETONS = [("main", "sMhMain"), ("game_control", "sGameControl"), ("camera", "sMhCamera"), ("render", "sLtRender"),
-              ("pad", "sMhPad"), ("player", "sPlayer")]
+              ("pad", "sMhPad"), ("player", "sPlayer"), ("save", "sUserData")]
 
 GET_REGISTRATION = 5  # places in a table of virtual functions
 FILTER_RENDER = 12

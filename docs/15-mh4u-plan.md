@@ -290,6 +290,13 @@ read in its own executable ("How the game's objects are found", below). Two ways
 - **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps
   its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). A quest starts and plays at 120 too (2026-12-17).
 - **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera.
+- **The right stick after a quest** (2026-12-30, `games/mh4u/circle_pad_pro.hpp`): the game keeps the Circle Pad Pro in two
+  places, the answer given at the title (sUserData +0x54: 0 not asked, 1 no, 2 yes) and an option of each hunter
+  (sGameControl +0x7D), off for a new one. The title connects it by the first, and the way back to the village connects or
+  disconnects it by the second, so a hunter with the option off lost the stick after the first quest until the title
+  connected it again. The runtime always has the stick, so both stay at yes and the question does not come up, as in
+  3 Ultimate. The option waits until sMhPad's +0x308 says it is connected: with the option on and nothing connected, the
+  game reports a lost connection and turns the option off.
 - **Analog camera and aim** (2026-12-30, `games/mh4u/analog_camera.hpp`): the C-stick is all or nothing for the game, so with
   `--analog-camera` the runtime moves the camera and the aim itself, before the title runs, by how far the stick is pushed and
   for as long as the title has run since the last time, and hands the game a centred stick. The mouse always does the same, with
