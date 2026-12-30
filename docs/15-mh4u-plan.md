@@ -289,8 +289,17 @@ read in its own executable ("How the game's objects are found", below). Two ways
 - **Screen filters** (`193fc97`): `--filters-off bloom,dof,motion_blur,radial_blur,haze`.
 - **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps
   its speed (frame 7200 at 120 Hz shows what frame 3600 shows at 60). A quest starts and plays at 120 too (2026-12-17).
-- **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera as the C-stick does. Not tried with a
-  real mouse yet.
+- **Mouse camera** (`dd6372a`): right button held, the mouse turns the camera.
+- **Analog camera and aim** (2026-12-30, `games/mh4u/analog_camera.hpp`): the C-stick is all or nothing for the game, so with
+  `--analog-camera` the runtime moves the camera and the aim itself, before the title runs, by how far the stick is pushed and
+  for as long as the title has run since the last time, and hands the game a centred stick. The mouse always does the same, with
+  the setting or without it. `--analog-camera-turn-speed`, `--analog-camera-tilt-speed` (50-200%), `--analog-aim-speed`
+  (20-200%) and `--mouse-camera-speed` (25-300%) scale them; at 100% a full push is as fast as the game's own. The game's
+  options for inverted axes still count. The camera (`[0x0105729C]`) has a mode at +0xE30: 1 the camera is free, 2 quick aim (a
+  bow while it is drawn back too), 4 through the scope; in any other (the village's fixed cameras, the target camera, a
+  cutscene) the stick and the mouse reach the game as before. Its turn is at +0xE8C and its tilt at +0xE88, each with a
+  smoothed copy that is moved with it so that the picture answers at once; the hunter's aim is at +0xA350 (turn) and +0xA37C
+  (height). Measured on the European release with update 1.1: the camera, a heavy bowgun's quick aim and scope, and a bow.
 - **Fast forward and pause** (`e05609f`): Tab held, P. Not tried with real keys yet.
 - **Texture packs in Azahar's format** (`7232579`, `266c4bc`, `d55d135`): `--textures <folder>`, or
   `<data>/textures/<title id>` (for MH4U, either region's id). A texture is found by Azahar's name for it, CityHash64

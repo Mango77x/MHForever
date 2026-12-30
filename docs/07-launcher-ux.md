@@ -180,7 +180,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   20% to 200% in steps of 10, `--analog-aim-speed` when not 100%) how fast it moves the aim), and **Mouse camera** (`mouseCamera`,
   `--mouse-camera`, off by default and independent of the analog camera: the mouse turns and tilts the camera, and aims a bow or a bowgun, held in the game window with its pointer
   hidden while the game has the input; the in-game menu, a system dialog or another window lets it go) with **Mouse
-  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras, and aiming with them, are in every PSP game and in Dos, and a 3DS game has its own), **Sharpness gauge**
+  sensitivity** (`mouseCameraSpeed`, 25% to 300% in steps of 25, `--mouse-camera-speed` when not 100%); both cameras, and aiming with them, are in every PSP game and in Dos. A 3DS game has the analog camera with its speeds and, on a computer, the mouse sensitivity; it needs no Mouse camera setting, as its mouse turns the camera while the right button is held), **Sharpness gauge**
   (`sharpnessGauge`, `--sharpness-gauge`), **Gathering assistance** (`gatheringAssistance`, `--gathering-indicators` and
   `--auto-gathering-tools`) and **Hold to gather** (`holdToGather`, `--hold-to-gather`), all three off by default and
   described in `06-mhfu-module.md` §9. Freedom, Freedom 2 and Portable 3rd show the section with Hold to gather, Sharpness

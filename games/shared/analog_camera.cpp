@@ -216,10 +216,11 @@ void camera_buttons_copied(psp::Runtime &rt, std::initializer_list<std::uint32_t
     if ((analog || with_mouse) && !whole && aim != nullptr) {
         const float speed = with_mouse ? camera_settings.mouse_speed.load() / kMousePixelsPerPush : 0.0f;
         const float stick = analog ? camera_settings.aim_speed.load() : 0.0f;
-        const auto push = [&](double motion, float axis) {
-            return std::clamp(static_cast<float>(motion) * speed, -kMouseMostPush, kMouseMostPush) + aim_push(axis) * stick;
+        const auto push = [&](double motion, float axis, float full) {
+            return std::clamp(static_cast<float>(motion) * speed, -kMouseMostPush, kMouseMostPush) + aim_push(axis) * stick * full;
         };
-        stick_aims = move_aim(rt, player, *aim, bow, push(dx, pad.right_stick_x), push(dy, pad.right_stick_y)) && analog;
+        stick_aims = move_aim(rt, player, *aim, bow, push(dx, pad.right_stick_x, 1.0f),
+                              push(dy, pad.right_stick_y, aim->raise / kAimRaisePerPush)) && analog;
     }
     psp::set_stick_presses_dpad(rt, !stick_aims);
     if (!g_camera_has_pad || !analog) return; // without the analog camera the stick is the d-pad, as on the PSP

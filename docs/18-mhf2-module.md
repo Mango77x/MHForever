@@ -57,8 +57,10 @@ monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compi
   hunter's house. The launcher offers the setting for Freedom 2 copies.
 - HUD scale (`05-runtime-hle.md`) and the advanced controls (`07-launcher-ux.md` §5) work as in the other PSP games.
 - The analog and mouse cameras (`games/shared/analog_camera.cpp`): the camera's d-pad code is Freedom Unite's, with the same
-  registers, so the same four call patches work (`06-mhfu-module.md` §9). The mouse aims bows and bowguns (since 2026-12-26): the aim's
-  height is at +0x65D in the Player and its state, not 0 while aiming, at +0x560.
+  registers, so the same four call patches work (`06-mhfu-module.md` §9). The mouse aims bows and bowguns (since 2026-12-26)
+  and so does the analog stick (2026-12-30): the aim's height is at +0x65D in the Player, and the scope's byte, not 0 while
+  aiming, at +0x560. A bow has no scope: it aims while it is drawn and R is held. The records of a gunner's weapons are 24
+  bytes long.
 - Skip intro, Fast transitions, Hold to gather and the Sharpness gauge (since 2026-12-25; `--skip-intro`,
   `--fast-transitions`, `--hold-to-gather`, `--sharpness-gauge`) and the Fast supply box (since 2026-12-26,
   `--fast-supply-box`; the cooldown is at +0x55A in the Player): Freedom Unite's own code, in `games/shared`, with this

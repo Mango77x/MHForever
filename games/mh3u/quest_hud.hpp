@@ -13,8 +13,8 @@
 //   - uIDPanelModule has six panels (cIDPanelBody) at +0x460, 0x90 bytes each: +0x51 the kind of each, +0x58 and +0x5c
 //     where it stands on the touch screen. The kinds are 4 Ultimate's: 6 is the map, two slots high, and 13 the target
 //     camera. The module's +0x2b0 is the panel opened to the whole screen, 0xffff none.
-//   - sPlayer+0x20 is the player's hunter (uPlayer): +0xdb8 is set while the weapon is out, in the middle of a roll too
-//     (+0x147c is as well, but never for a bowgun), and +0x233b is the kind of weapon.
+//   - sPlayer+0x20 is the player's hunter (uPlayer): +0xdb8 is set while the weapon is out, in the middle of a roll too,
+//     and +0x233b is the kind of weapon.
 //   - the top right corner of the touch screen, in the bar over the panels, is the kick.
 //   - sGame+0x271 is set while both screens show the loading picture. A hunt has its panels some 70 frames before that
 //     ends, so what is under them until then is a piece of the picture.

@@ -51,6 +51,7 @@ struct AimLayout {
     std::uint32_t scope{};    // u8: not 0 while the hunter looks through a bowgun's scope. 0 here: the game's own aiming code
                               // is hooked, and `player` is given only while they aim
     std::uint32_t height{};   // s8: the aim's height, -100 (down) to 100 (up)
+    float raise{5.0f};        // how much a frame of the d-pad adds to the height, for a full push of the stick
 };
 
 // The camera has copied this frame's buttons from the pad (held and pressed, u16 at each of `copies`). `whole`: it took
