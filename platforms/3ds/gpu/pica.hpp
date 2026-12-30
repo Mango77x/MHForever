@@ -151,6 +151,21 @@ public:
         void write(std::uint32_t& index_register, std::uint32_t value);
     };
 
+    // The gas unit, for what MT Framework makes with it: the mask of its depth of field. A plane drawn in the density
+    // mode adds up, for each pixel of an RGBA8 buffer, a density (kept in the red) and that density times the distance to
+    // what the depth buffer holds (24 bits, in the green, blue and alpha); a second plane, in the shading mode, reads it
+    // back through the fog's table into the alpha channel. Gas with colors of its own is not drawn.
+    struct Gas {
+        bool accumulates{}; // this draw adds density
+        bool masks{};       // this draw writes the alpha channel from the density
+        bool skipped{};     // gas with colors
+        bool by_distance{}; // the density times the distance, not the density alone
+        float scale{};      // from a density to a place in the table
+        float slope{};      // of the distance
+        std::uint32_t function{}; // when the distance counts: 0 never, 1 always, 2 behind what is drawn, 3 in front of it
+        static Gas read(const std::array<std::uint32_t, 0x300>& regs);
+    };
+
     // The procedural texture, texture 3 (pica_proctex.cpp): its tables, and the registers of a draw.
     struct ProcTex {
         std::array<std::array<std::array<float, 2>, 128>, 3> maps{}; // noise, color map, alpha map: a value and a step
