@@ -204,7 +204,7 @@ public:
     // The wiki of the chosen copy of `game_id` (empty when there is none).
     std::filesystem::path wiki_file(const std::string &game_id);
     // The layout of a game's file that this launcher reads, 0 for a game without a wiki. Each game counts its own: the
-    // kSchemaVersion of its reader (games/mhfu/wiki/wiki_extract.hpp, games/mh4u/wiki/wiki.hpp).
+    // kSchemaVersion of its reader (games/mhfu/wiki/wiki_extract.hpp, games/mh3u/wiki/wiki.hpp, games/mh4u/wiki/wiki.hpp).
     static int wiki_schema(const std::string &game_id);
     // True when `file` exists and has the layout this launcher reads for `game_id`.
     static bool wiki_current(const std::filesystem::path &file, const std::string &game_id);

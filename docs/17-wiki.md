@@ -4,8 +4,8 @@ The launcher's Wiki page shows the game's own data: items, weapons, armor, skill
 monsters and quests, in every language the disc has. Nothing comes with MHForever or is downloaded (CONTRIBUTING.md):
 the data is read from the player's own copy, on their machine.
 
-Two games have one: Freedom Unite, described here with what is common to all, and 4 Ultimate (`25-wiki-mh4u.md`: where its
-data is in the cartridge).
+This page covers Freedom Unite and the shared format. For the others see [4 Ultimate](25-wiki-mh4u.md),
+[3 Ultimate](26-wiki-mh3u.md) and [Portable 3rd](27-wiki-mhp3.md).
 
 ## How it gets there
 
@@ -265,11 +265,11 @@ numbered in 4 Ultimate ("Rajang", "Rajang (2)"): the game's text does not tell t
 2. Its line in `Launcher::wiki_schema`, and in the test that compares the numbers.
 3. Its entry in `wikiGames.ts`; `id` and `title` are enough to start.
 
-Not yet: Freedom, Freedom 2, Portable 3rd, Dos and 3 Ultimate, whose tables nobody has mapped.
+Not yet: Freedom, Freedom 2 and Dos.
 
 ## Later
 
 - The Mushroom Tree, the bee hives, the Pokke Points prices from the game itself, the number of carves per monster,
   the names of the breakable parts, the game's table from a monster to its icon.
 - An in-game overlay reading the same file.
-- The other games (below).
+- Other games and the remaining releases of 3 Ultimate and Portable 3rd.
