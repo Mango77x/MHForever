@@ -143,6 +143,7 @@ struct Frontend::Impl {
     // The Online tab (docs/14-rooms-and-friends.md section 3.4): the private room, read from the runtime when the menu
     // opens. `last_room` brings a code back when the player returns to private halls.
     bool online{}, room_known{};
+    bool net_up{}; // online, and the game's ad hoc network was up when the menu opened: it is not paused
     std::string room, last_room, room_note, server;
     // Whose room is whose, as far as this session knows: the codes the player made are theirs on any server (nobody
     // else has them); a friend's room is theirs only on the server it was joined on (room_key), as elsewhere the same
@@ -1561,7 +1562,8 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
 #else
     constexpr const char *kAlsoResumes = "Esc also resumes.";
 #endif
-    resume.detail = impl.online ? "The game keeps running while this menu is open." : kAlsoResumes;
+    resume.detail = impl.online && impl.net_up ? "You are online: the game keeps running while this menu is open."
+                                              : std::string("The game is paused. ") + kAlsoResumes;
     overlay::MenuItem quit = menu_item(Kind::Button, kQuit, "Quit the game");
     quit.detail = "Return to the launcher. Unsaved progress will be lost.";
     quit.danger = true;
@@ -2334,10 +2336,10 @@ void menu_pad_keys(MenuPad &state, const host::GamepadState &g, std::uint64_t no
     state.next = g.right_shoulder;
 }
 
-// The in-game menu does not pause the game: it runs behind the menu, without input, so that the other players of an
-// ad hoc session keep hearing from this one (a paused PSP drops out of the quest), and the clock never jumps. `open_menu`
-// puts it up, `step_menu` runs on every poll of the emulation thread until the player goes back to the game or quits,
-// and `close_menu` takes it down. The menu is drawn as an overlay over the running game.
+// The in-game menu pauses the game, except online: there it runs on behind the menu, without input, so that the other
+// players of an ad hoc session keep hearing from this one (a paused PSP drops out of the quest). `open_menu` puts it up,
+// `step_menu` runs on every poll of the emulation thread, or from `pause_behind_menu`, until the player goes back to the
+// game or quits, and `close_menu` takes it down. The menu is drawn as an overlay over the game.
 void open_menu(Frontend::Impl &impl, Runtime &rt) {
     if (!impl.capture_settings.empty()) {
         impl.capture_copy_note.clear();
@@ -2354,6 +2356,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.menu_confirming_quit = false;
     impl.action_menu.open(impl.actions.look());
     impl.online = !rt.options().adhoc_server.empty();
+    impl.net_up = impl.online && rt.adhoc_in_use();
     impl.server = rt.adhoc_server();
     impl.code_keyboard = false;
     impl.code_typing = false;
@@ -2819,6 +2822,68 @@ host::ActionOutput play_actions(Frontend::Impl &impl, Runtime &rt) {
     return out;
 }
 
+// Widescreen: the shape the game draws its 3D at, the window's (from the PSP's 480:272 up to 32:9). Only the
+// GPU renderers stretch the picture; a window narrower than 480:272 keeps the game as it is.
+void follow_window(Frontend::Impl &impl) {
+    float aspect = 0.0f;
+    int pixel_w = 0, pixel_h = 0;
+    impl.host.window_pixel_size(pixel_w, pixel_h);
+#if defined(MHF_HAS_VULKAN)
+    impl.vk_window_pixels.store(static_cast<std::uint64_t>(static_cast<std::uint32_t>(pixel_w)) << 32u |
+                                     static_cast<std::uint32_t>(pixel_h),
+                                 std::memory_order_relaxed);
+#endif
+    if (impl.live.widescreen.load(std::memory_order_relaxed) && impl.gpu_state == 1 && pixel_w > 0 && pixel_h > 0) {
+        const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);
+        if (window > 480.0f / 272.0f * 1.01f) aspect = std::min(window, 32.0f / 9.0f);
+    }
+    impl.live.wide_aspect.store(aspect, std::memory_order_relaxed);
+}
+
+// The software path's picture, with what lies over it.
+void show_software(Frontend::Impl &impl, Runtime &rt) {
+    copy_frame(rt, impl.frame);
+    if (impl.menu_open) {
+        blend_over(impl.frame, impl.soft_menu);
+    } else if (impl.dialog_visible) {
+        std::lock_guard lock(impl.soft_mutex);
+        blend_over(impl.frame, impl.soft_overlay);
+    }
+#if defined(MHF_HAS_VULKAN)
+    if (impl.vk_presenter) {
+        if (!impl.vk_presenter->show(impl.frame.data(), 480, 272, 480) && !impl.vk_failed_logged) {
+            impl.vk_failed_logged = true;
+            std::fprintf(stderr, "[frontend] the Vulkan device was lost: nothing more is shown\n");
+        }
+    } else
+#endif
+    impl.host.present(impl.frame.data(), 480, 272, 480);
+}
+
+// The in-game menu pauses the game unless its ad hoc network is up: the other players of a hall or a quest have to keep
+// hearing from this one, or it drops out.
+bool menu_pauses(const Frontend::Impl &impl, Runtime &rt) { return impl.menu_open && (!impl.online || !rt.adhoc_in_use()); }
+
+// Keeps the game's thread, and the PSP's clock with it, until the player goes back to the game or quits. The menu works
+// as over the running game, on the last picture.
+void pause_behind_menu(Frontend::Impl &impl, Runtime &rt) {
+    rt.hold_time(true);
+    while (menu_pauses(impl, rt)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(impl.gpu_state == 2 ? 16 : 4));
+        if (!impl.host.poll()) {
+            rt.exit_program_from_host(0);
+            break;
+        }
+        follow_window(impl);
+        (void)play_actions(impl, rt); // what is pressed here is not a fresh press for the game later
+        step_menu(impl, rt);
+        rt.run_pause_hook();
+        if (impl.gpu_state == 2) show_software(impl, rt);
+    }
+    rt.hold_time(false);
+    impl.audio_primed = false; // the device ran dry
+}
+
 } // namespace
 
 void Frontend::attach(Runtime &rt, std::function<void()> extra) {
@@ -2870,23 +2935,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 runtime->exit_program_from_host(0);
                 return;
             }
-            // Widescreen: the shape the game draws its 3D at, the window's (from the PSP's 480:272 up to 32:9). Only the
-            // GPU renderers stretch the picture; a window narrower than 480:272 keeps the game as it is.
-            {
-                float aspect = 0.0f;
-                int pixel_w = 0, pixel_h = 0;
-                impl->host.window_pixel_size(pixel_w, pixel_h);
-#if defined(MHF_HAS_VULKAN)
-                impl->vk_window_pixels.store(static_cast<std::uint64_t>(static_cast<std::uint32_t>(pixel_w)) << 32u |
-                                                 static_cast<std::uint32_t>(pixel_h),
-                                             std::memory_order_relaxed);
-#endif
-                if (impl->live.widescreen.load(std::memory_order_relaxed) && impl->gpu_state == 1 && pixel_w > 0 && pixel_h > 0) {
-                    const float window = static_cast<float>(pixel_w) / static_cast<float>(pixel_h);
-                    if (window > 480.0f / 272.0f * 1.01f) aspect = std::min(window, 32.0f / 9.0f);
-                }
-                impl->live.wide_aspect.store(aspect, std::memory_order_relaxed);
-            }
+            follow_window(*impl);
             const host::ActionOutput acted = play_actions(*impl, *runtime);
             const host::GamepadState pad = impl->host.input();
             if (!pad.east) impl->game_hint_input_latched = false;
@@ -2904,8 +2953,9 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
             impl->host.mouse_motion(idle.mouse_x, idle.mouse_y);
             impl->chat_came = receive_chat(*impl, *runtime);
             if (impl->menu_open) {
-                set_controller_state(*runtime, idle); // the menu has the input, the game runs on without it
+                set_controller_state(*runtime, idle); // the menu has the input
                 step_menu(*impl, *runtime);
+                if (menu_pauses(*impl, *runtime)) pause_behind_menu(*impl, *runtime);
                 if (!impl->menu_open && impl->song_placing_requested) start_song_placing(*impl);
             } else if (impl->song_placing) {
                 set_controller_state(*runtime, idle); // moving the songs has the input, as the menu does
@@ -2950,22 +3000,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
             const std::uint64_t vblank = now / kVblankPeriodUs;
             if (vblank != impl->last_vblank && impl->gpu_state == 2) {
                 impl->last_vblank = vblank;
-                copy_frame(*runtime, impl->frame);
-                if (impl->menu_open) {
-                    blend_over(impl->frame, impl->soft_menu);
-                } else if (impl->dialog_visible) {
-                    std::lock_guard lock(impl->soft_mutex);
-                    blend_over(impl->frame, impl->soft_overlay);
-                }
-#if defined(MHF_HAS_VULKAN)
-                if (impl->vk_presenter) {
-                    if (!impl->vk_presenter->show(impl->frame.data(), 480, 272, 480) && !impl->vk_failed_logged) {
-                        impl->vk_failed_logged = true;
-                        std::fprintf(stderr, "[frontend] the Vulkan device was lost: nothing more is shown\n");
-                    }
-                } else
-#endif
-                impl->host.present(impl->frame.data(), 480, 272, 480);
+                show_software(*impl, *runtime);
             }
             // Audio: hand the device the output for the real time elapsed since the last poll.
             const std::uint64_t elapsed = now - impl->last_audio_us;

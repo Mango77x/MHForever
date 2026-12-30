@@ -91,6 +91,7 @@ std::unique_ptr<achievements::Session> start_achievements(Runtime &rt, const std
     o.log = [](std::string_view line) { std::fprintf(stderr, "[achievements] %.*s\n", static_cast<int>(line.size()), line.data()); };
     auto session = std::make_unique<achievements::Session>(std::move(o));
     rt.set_frame_hook([s = session.get()] { s->do_frame(); });
+    rt.set_pause_hook([s = session.get()] { s->idle(); });
     return session;
 }
 
