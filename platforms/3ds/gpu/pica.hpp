@@ -77,8 +77,8 @@ public:
         void copy_for_run(const ShaderUnit& from);
         void upload_float(std::uint32_t word);
         void configure(std::uint32_t offset, std::uint32_t value); // a write to the unit's block of registers
-        // Runs the program over `input`, leaving the output registers in `output`. A geometry shader also fills
-        // `emitter` with the triangles it emits.
+        // Runs the program over `input`, leaving the output registers in `output`. A geometry shader also adds the
+        // triangles it emits to `emitter`, and goes on with the registers its last run left there and in `output`.
         void run(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter = nullptr) const;
         // Four vertices at once, each lane of the vectors one vertex: the same results as four run() calls, or false
         // (and nothing to use) when the vertices would take different branches, or the processor cannot.
@@ -88,12 +88,22 @@ public:
         void run_scalar(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const;
     };
 
-    // What a geometry shader emits: up to three vertices at a time, a triangle when setemit says the next one ends it.
+    // The geometry unit: what it emits, up to three vertices at a time and a triangle when setemit says the next one
+    // ends it, and the registers it keeps from one run to the next. Programs count on them: the first run of a group of
+    // particles only leaves the camera in the temporaries, for the runs that draw the particles.
     struct Emitter {
+        std::array<Vec4, 16> temporaries = filled({0, 0, 0, 1});
         std::array<std::array<Vec4, 16>, 3> slots{};
         std::uint32_t slot{};
         bool completes{};
         std::vector<std::array<std::array<Vec4, 16>, 3>> triangles;
+
+    private:
+        static std::array<Vec4, 16> filled(const Vec4& value) {
+            std::array<Vec4, 16> out;
+            out.fill(value);
+            return out;
+        }
     };
 
     struct Vertex {
@@ -329,6 +339,8 @@ private:
     std::array<std::uint32_t, 0x300> regs_{};
     ShaderUnit vs_;
     ShaderUnit gs_;
+    Emitter geometry_unit_;                   // the geometry unit's registers, which last from draw to draw
+    std::array<Vec4, 16> geometry_outputs_{};
     Backend* backend_{};
     VertexPatch vertex_patch_{};
     float layout_width_{};
