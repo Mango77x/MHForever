@@ -36,6 +36,9 @@ void test_release(const mh4u::Addresses& at) {
     // A hunter's option waits for the connection, and nothing beside it changes.
     MHF_CHECK(option() == 0);
     memory.write8(kPad + CirclePadPro::kConnected, 1);
+    stick.apply(memory, at); // turned off a moment ago: still connected, no longer wanted
+    MHF_CHECK(option() == 0);
+    memory.write32(kPad + CirclePadPro::kWanted, CirclePadPro::kWantedBit);
     stick.apply(memory, at);
     MHF_CHECK(memory.read32(kControl + 0x7c) == 0x00000100);
 }

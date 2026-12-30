@@ -23,7 +23,9 @@ struct CirclePadPro {
             // the option waits for the connection. It stays off for a player who turns it off in the game's options.
             const std::uint32_t pad = memory.read32(at.pad);
             const std::uint32_t control = memory.read32(at.game_control);
-            if (pad != 0 && control != 0 && memory.read8(pad + kConnected) != 0 && memory.read8(control + kOption) == 0) {
+            if (pad == 0 || control == 0) return;
+            const bool connected = (memory.read32(pad + kWanted) & kWantedBit) != 0 && memory.read8(pad + kConnected) != 0;
+            if (connected && memory.read8(control + kOption) == 0) {
                 memory.write8(control + kOption, 1);
             }
         } catch (const ctr::GuestFault&) {
@@ -32,6 +34,8 @@ struct CirclePadPro {
 
     static constexpr std::uint32_t kAnswer = 0x54;
     static constexpr std::uint32_t kYes = 2;
+    static constexpr std::uint32_t kWanted = 0x300;
+    static constexpr std::uint32_t kWantedBit = 8; // the game wants it connected
     static constexpr std::uint32_t kConnected = 0x308;
     static constexpr std::uint32_t kOption = 0x64 + 0x19; // u8: the options' entry 0x19
 };
