@@ -44,6 +44,9 @@ endif()
 target_link_libraries(mhf_psp_runtime PUBLIC psprecomp_core mhf_psp_tools
     PRIVATE mhf_core mhf_stb_truetype mhf_save_crypto mhf_aemu_postoffice mhf_prx)
 mhf_target_warnings(mhf_psp_runtime)
+# fiber.cpp sets _XOPEN_SOURCE before its first header (Darwin's ucontext_t is only complete with it): the standard
+# headers precompiled for the rest of the library would come first and leave the contexts too small.
+set_source_files_properties(src/fiber.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # The movies: FFmpeg's H.264 decoder (cmake/ffmpeg.cmake).
 mhf_use_ffmpeg(mhf_psp_runtime)
 if(WIN32)
