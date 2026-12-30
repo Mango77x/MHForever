@@ -99,6 +99,7 @@ export interface Settings {
   integerScale?: boolean; // 3DS: the screens at whole multiples of the console's size
   screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
   controlsHintSeen?: boolean; // 4U: the kick and target camera notice was shown once
+  removeMh3uDefenseBonus?: boolean; // verified MH3U Europe only: innate defense 50 -> 1; opt-in per copy
   frameCap?: number; // 3DS: at most this many pictures a second, 30 or 60
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
@@ -562,7 +563,7 @@ function simulated(): Native {
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
+      scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, analogAimSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,

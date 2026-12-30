@@ -681,6 +681,34 @@ int main() {
         CHECK(out.find("autoFetchArtwork") != std::string::npos);
         CHECK(out.find("secret_test_key_12345") == std::string::npos);
 
+        // The defense option uses the real CLI boolean parser and persists independently per copy.
+        // Launcher-core tests separately ensure only verified MH3U Europe forwards the flag.
+        CHECK(run_cli({"--help"}, out) == 0);
+        CHECK(out.find("removeMh3uDefenseBonus: true or false") != std::string::npos);
+        CHECK(out.find("Europe only, CTR-P-AMHP") != std::string::npos);
+        CHECK(out.find("50 to 1 (49 fewer)") != std::string::npos);
+        CHECK(run_cli({"--set", "removeMh3uDefenseBonus=true", "--disc", "ULES01213"}, out) == 0);
+        {
+            Launcher persisted(root, data);
+            CHECK(persisted.select_game("ULES01213"));
+            CHECK(persisted.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+            CHECK(persisted.select_game("ULES00318"));
+            CHECK(!persisted.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        }
+        CHECK(run_cli({"--set", "removeMh3uDefenseBonus=invalid", "--disc", "ULES01213"}, out) == 2);
+        CHECK(out.find("removeMh3uDefenseBonus is true or false") != std::string::npos);
+        {
+            Launcher persisted(root, data);
+            CHECK(persisted.select_game("ULES01213"));
+            CHECK(persisted.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        }
+        CHECK(run_cli({"--set", "removeMh3uDefenseBonus=false", "--disc", "ULES01213"}, out) == 0);
+        {
+            Launcher persisted(root, data);
+            CHECK(persisted.select_game("ULES01213"));
+            CHECK(!persisted.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
+        }
+
         // --fetch-artwork <discId> fetches only that copy and must NOT mutate selectedDisc.
         CHECK(run_cli({"--fetch-artwork", "ULES00318"}, out) == 0);
         CHECK(fs::is_regular_file(data / "art" / "ULES00318-cover.png"));

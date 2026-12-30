@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node tests/mh3u-defense.test.mjs && node --test ../tests/mh3u-defense-source.test.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
