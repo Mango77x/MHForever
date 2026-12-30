@@ -47,12 +47,11 @@ try {
         state, onChange: noop, onChangeCopy: noop, onRemoveCopy: noop, onLocateExecutable: noop,
         onState: noop, say: noop, onBack: noop, onControls: noop,
       }));
-      const verified = id === 'mh3u' && discId === 'CTR-P-AMHP';
-      assert.equal(html.includes(label), verified, `${id} ${discId}: verified Europe-only setting visibility (${enabled})`);
+      const verified = id === 'mh3u';
+      assert.equal(html.includes(label), verified, `${id} ${discId}: setting shown for 3 Ultimate alone (${enabled})`);
       if (verified) {
         assert.match(html, /50 to 1 \(49 fewer\)/);
         assert.match(html, /Armor, skills and item modifiers are unchanged/);
-        assert.match(html, /Europe only/);
         assert.match(html, /Restart the game/);
         assert.match(html, new RegExp(`aria-label="${label}"[^>]*aria-checked="${enabled}"|aria-checked="${enabled}"[^>]*aria-label="${label}"`));
       }

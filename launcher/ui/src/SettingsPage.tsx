@@ -826,7 +826,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const shared = enhanced || game.id === 'mhf1' || game.id === 'mhf2' || game.id === 'mhp3'; // the enhancements these have in common with it
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
-  const mh3u = is3ds && game?.id === 'mh3u' && game.discId === 'CTR-P-AMHP'; // only the verified Europe program
+  const mh3u = is3ds && game?.id === 'mh3u';
   const isPs2 = game?.platform === 'ps2'; // on the PS2 runtime, which has its own list too
   const isPsp = !is3ds && !isPs2;
   const [updating, setUpdating] = useState(false); // the game's update is being checked and its code prepared
@@ -1013,7 +1013,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
       {enhancements.length > 0 && <Section id="game.enhancements" title="Enhancements" summary={enhancementsSummary} holds={enhancements} delay={0.065}>
         {mh3u && <Subsection id="game.hunting" title="Hunting" summary={count(s.removeMh3uDefenseBonus)}>
           <div className="srow">
-            <div className="slabel"><b>Reduce innate defense to 1</b><span>Changes innate defense from 50 to 1 (49 fewer). Armor, skills and item modifiers are unchanged. Verified for Monster Hunter 3 Ultimate Europe only. Off by default. Restart the game to apply changes.</span></div>
+            <div className="slabel"><b>Reduce innate defense to 1</b><span>Changes innate defense from 50 to 1 (49 fewer). Armor, skills and item modifiers are unchanged. Restart the game to apply changes.</span></div>
             <Toggle on={s.removeMh3uDefenseBonus ?? false} onToggle={() => onChange({ removeMh3uDefenseBonus: !(s.removeMh3uDefenseBonus ?? false) })} label="Reduce innate defense to 1" />
           </div>
         </Subsection>}

@@ -42,7 +42,7 @@
 // right stick clicks on a controller); a notice says so the first time a run shows the quest's panels, unless
 // --controls-hint-seen says the player saw it before (the launcher passes it once the controls file said so).
 //
-// --mh3u-no-defense-bonus sets MH3U's base defense to 1 instead of 50 (verified EU executable only); equipment and
+// --mh3u-no-defense-bonus sets MH3U's base defense to 1 instead of 50 (both cartridges); equipment and
 // modifiers are retained. Unsupported versions and conflicting code mods fail instead of silently ignoring the request.
 //
 // --textures <folder> takes a texture pack in Azahar's format (texture_pack.hpp; by default <data>/textures/<title id>
@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
     bool keep_dither = std::getenv("MHF_DITHER") != nullptr && std::string(std::getenv("MHF_DITHER")) == "1";
     bool keep_stereo = std::getenv("MHF_STEREO") != nullptr && std::string(std::getenv("MHF_STEREO")) == "1";
     bool no_quest_hud = std::getenv("MHF_QUEST_HUD") != nullptr && std::string(std::getenv("MHF_QUEST_HUD")) == "0";
-    bool mh3u_no_defense_bonus = false; // opt-in: the verified EU executable's base defense is 1 instead of 50
+    bool mh3u_no_defense_bonus = false; // opt-in: the base defense is 1 instead of 50
     bool hint_seen = false; // --controls-hint-seen: the kick notice was shown in an earlier session
     mhf::mh4u::CameraSettings camera_settings;
     double mouse_full = std::getenv("MHF_MOUSE_CAMERA") != nullptr ? std::max(1.0, std::atof(std::getenv("MHF_MOUSE_CAMERA"))) : 12.0;
@@ -438,7 +438,7 @@ int main(int argc, char** argv) {
             auto executable = active.code();
             if (mhf::mh3u::BaseDefense::apply(executable, active.program_id(), active.exheader().text.size, true)) {
                 active.use_executable(std::move(executable), {});
-                std::printf("MH3U EU: base defense 50 -> 1 (equipment and modifiers unchanged)\n");
+                std::printf("MH3U: base defense 50 -> 1 (equipment and modifiers unchanged)\n");
             }
         }
         mhf::ctr::Process process{image, code, data_path, update ? &*update : nullptr};

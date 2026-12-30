@@ -99,7 +99,7 @@ export interface Settings {
   integerScale?: boolean; // 3DS: the screens at whole multiples of the console's size
   screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
   controlsHintSeen?: boolean; // 4U: the kick and target camera notice was shown once
-  removeMh3uDefenseBonus?: boolean; // verified MH3U Europe only: innate defense 50 -> 1; opt-in per copy
+  removeMh3uDefenseBonus?: boolean; // 3 Ultimate: innate defense 50 -> 1; opt-in per copy
   frameCap?: number; // 3DS: at most this many pictures a second, 30 or 60
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers

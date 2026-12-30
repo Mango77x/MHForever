@@ -11,7 +11,7 @@
 namespace mhf::mh3u {
 
 // The two displayed totals and the effective-defense recomputation add the same base to equipment.
-// This changes only the scalar immediate, before Process loads the executable and CodeLibrary checks it.
+// Both cartridges, Europe's and North America's, have it at the same places. This changes only the scalar immediate, before Process loads the executable and CodeLibrary checks it.
 class BaseDefense {
 public:
     static constexpr std::uint32_t kBase = 0x00100000;
@@ -23,8 +23,8 @@ public:
     // validate every site before writing any, so conflicting code mods cannot leave a partial change.
     static bool apply(std::vector<std::uint8_t>& code, std::uint64_t program_id, std::uint32_t text_size, bool enabled) {
         if (!enabled) return false;
-        if (program_id != kEurope || text_size != kCartridge.text_size) {
-            throw std::runtime_error("--mh3u-no-defense-bonus: only the verified MH3U EU executable (text size 0x9ff5d0) is supported");
+        if (addresses_for(program_id, text_size) == nullptr) {
+            throw std::runtime_error("--mh3u-no-defense-bonus: only the executables of the MH3U cartridges, Europe's and North America's (text size 0x9ff5d0), are supported");
         }
         if (code.size() < text_size) throw std::runtime_error("--mh3u-no-defense-bonus: executable is truncated");
         for (const auto at : kSites) {
@@ -35,7 +35,7 @@ public:
             }
             std::memcpy(&word, &code[offset], 4);
             if (word != kOriginal) {
-                throw std::runtime_error("--mh3u-no-defense-bonus: defense instructions differ from the verified EU executable (unsupported version or conflicting code mod)");
+                throw std::runtime_error("--mh3u-no-defense-bonus: defense instructions differ from the cartridge's (unsupported version or conflicting code mod)");
             }
         }
         for (const auto at : kSites) std::memcpy(&code[at - kBase], &kReplacement, 4);

@@ -2413,8 +2413,8 @@ int main(int argc, char **argv) {
         CHECK(l.select_game("CTR-P-AMHE"));
         CHECK(!l.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
         CHECK(!opted_in(l, "mh3u"));
-        l.set_settings(enable); // North America is unverified, even with a persisted true value.
-        CHECK(!opted_in(l, "mh3u"));
+        l.set_settings(enable); // North America's copy has it too, with a setting of its own.
+        CHECK(opted_in(l, "mh3u") == 1);
         CHECK(l.select_game("CTR-P-BFGP"));
         l.set_settings(enable); // Even a saved true value must not affect 4 Ultimate.
         CHECK(!opted_in(l, "mh4u"));
@@ -2436,7 +2436,7 @@ int main(int argc, char **argv) {
         CHECK(!opted_in(disabled, "mh3u"));
         CHECK(disabled.select_game("CTR-P-AMHE"));
         CHECK(disabled.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
-        CHECK(!opted_in(disabled, "mh3u"));
+        CHECK(opted_in(disabled, "mh3u") == 1);
     }
 
     // A 3DS cartridge (synthetic: only the NCSD header): told by its title id, used in place, and started with the 3DS

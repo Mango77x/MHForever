@@ -682,10 +682,10 @@ int main() {
         CHECK(out.find("secret_test_key_12345") == std::string::npos);
 
         // The defense option uses the real CLI boolean parser and persists independently per copy.
-        // Launcher-core tests separately ensure only verified MH3U Europe forwards the flag.
+        // Launcher-core tests separately ensure only 3 Ultimate forwards the flag.
         CHECK(run_cli({"--help"}, out) == 0);
         CHECK(out.find("removeMh3uDefenseBonus: true or false") != std::string::npos);
-        CHECK(out.find("Europe only, CTR-P-AMHP") != std::string::npos);
+        CHECK(out.find("off by default; 3 Ultimate)") != std::string::npos);
         CHECK(out.find("50 to 1 (49 fewer)") != std::string::npos);
         CHECK(run_cli({"--set", "removeMh3uDefenseBonus=true", "--disc", "ULES01213"}, out) == 0);
         {

@@ -61,7 +61,7 @@ void usage() {
                  "        Dos: pspControls true or false, volume 0-100 (4 Ultimate's too)\n"
                  "        renderScale 1-8, or 0 to match the display (4 Ultimate; scale is its window's size)\n"
                  "        frameCap 30 or 60 (3 Ultimate, 4 Ultimate)\n"
-                 "        removeMh3uDefenseBonus: true or false (off by default; 3 Ultimate Europe only, CTR-P-AMHP)\n"
+                 "        removeMh3uDefenseBonus: true or false (off by default; 3 Ultimate)\n"
                  "        Innate defense 50 to 1 (49 fewer); armor, skills and item modifiers unchanged. Restart the game.\n"
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"
                  "  --mods [add <file or folder> | on|off|up|down|remove <mod> | replace <mod> <name>] [--disc <id>]\n"

@@ -4079,7 +4079,7 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back(num("renderScale"));
     }
     if (s["integerScale"].as_bool()) plan.args.push_back("--integer-scale");
-    if (std::string_view(entry.game) == "mh3u" && std::string_view(entry.disc_id) == "CTR-P-AMHP" && s["removeMh3uDefenseBonus"].as_bool())
+    if (std::string_view(entry.game) == "mh3u" && s["removeMh3uDefenseBonus"].as_bool())
         plan.args.push_back("--mh3u-no-defense-bonus");
     if (s["controlsHintSeen"].as_bool()) plan.args.push_back("--controls-hint-seen");
     if (s["screenFilter"].is_string() && s["screenFilter"].as_string() == "sharp") {

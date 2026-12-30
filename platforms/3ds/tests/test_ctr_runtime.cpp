@@ -574,8 +574,8 @@ void check_base_defense_guards() {
         return diagnosed && code == before;
     };
     // Stop on a missing guard so a RED implementation cannot write past a short synthetic image.
-    if (!rejected(original, mhf::mh3u::kNorthAmerica, text_size)) return;
-    MHF_CHECK(rejected(original, 0, text_size));
+    if (!rejected(original, 0, text_size)) return;
+    MHF_CHECK(rejected(original, mhf::mh3u::kNorthAmerica, text_size + 4));
     MHF_CHECK(rejected(original, mhf::mh3u::kEurope | 0x0000000e00000000ull, text_size)); // update id, not proven
     MHF_CHECK(rejected(original, mhf::mh3u::kEurope, text_size + 4));
     for (const auto at : sites) {
@@ -593,8 +593,10 @@ void check_base_defense_guards() {
     }
     Bytes enabled = original;
     MHF_CHECK(Defense::apply(enabled, mhf::mh3u::kEurope, text_size, true));
+    Bytes american = original;
+    MHF_CHECK(Defense::apply(american, mhf::mh3u::kNorthAmerica, text_size, true));
     for (const auto at : sites) put32(original, at - base, 0xe2800001);
-    MHF_CHECK(enabled == original);
+    MHF_CHECK(enabled == original && american == original);
 }
 
 } // namespace

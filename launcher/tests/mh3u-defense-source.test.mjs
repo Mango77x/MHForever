@@ -7,13 +7,12 @@ import { test } from 'node:test';
 const native = readFileSync(new URL('../native/launcher.cpp', import.meta.url), 'utf8');
 const cli = readFileSync(new URL('../native/cli.cpp', import.meta.url), 'utf8');
 
-test('native launch forwarding requires the verified Europe copy', () => {
+test('native launch forwarding requires a 3 Ultimate copy', () => {
   const condition = native.match(/if \(([^\n]+)\)\s*\n\s*plan\.args\.push_back\("--mh3u-no-defense-bonus"\)/)?.[1];
   assert.ok(condition, 'defense CLI forwarding condition exists');
   assert.match(condition, /std::string_view\(entry\.game\) == "mh3u"/);
-  assert.match(condition, /std::string_view\(entry\.disc_id\) == "CTR-P-AMHP"/);
   assert.match(condition, /s\["removeMh3uDefenseBonus"\]\.as_bool\(\)/);
-  assert.ok(!condition.includes('||'), 'no alternate unsupported region');
+  assert.ok(!condition.includes('||'), 'no other game');
 });
 
 test('CLI accepts the defense setting as a per-copy boolean', () => {
@@ -23,10 +22,9 @@ test('CLI accepts the defense setting as a per-copy boolean', () => {
   assert.ok(!launcherOnly?.includes('removeMh3uDefenseBonus'), 'defense setting remains per-copy');
 });
 
-test('CLI help documents verified support and the numerical effect', () => {
+test('CLI help documents the numerical effect', () => {
   const usage = cli.match(/void usage\(\) \{([\s\S]*?)\n\}/)?.[1];
   assert.match(usage, /removeMh3uDefenseBonus: true or false/);
-  assert.match(usage, /Europe.*CTR-P-AMHP/);
   assert.match(usage, /50 to 1.*49 fewer/);
   assert.match(usage, /[Rr]estart/);
 });
