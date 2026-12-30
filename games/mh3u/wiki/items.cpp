@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "wiki.hpp"
 
 #include <algorithm>
@@ -32,6 +33,10 @@ Items items(Json &json, Source &source) {
     };
     Items used{};
     const auto records = source.code(0xb92a78, 20 * kItemCount);
+    const auto texture = icon_texture(source, "/arc/ID/ID_lb_eng.arc", "GUI\\Texture\\common\\td_icon_ID");
+    const auto colours = texture ? item_colours(source) : std::vector<Colour>{};
+    Sheet sheet{kIconSize, 16, {}};
+    std::map<std::pair<unsigned, unsigned>, unsigned> squares; // (icon, colour)
     json.begin_array("items");
     for (unsigned id = 2; id < kItemCount; ++id) {
         unsigned message = id;
@@ -47,9 +52,22 @@ Items items(Json &json, Source &source) {
         const int type = r[0] == 1 ? 2 : r[0] == 4 ? 4 : (r[2] & 8) ? 1 : 0;
         json.begin_object().value("id", id).text("name", name).text("description", description)
             .value("rarity", r[1] + 1).value("maxCarry", r[3]).value("type", type)
-            .value("icon", r[4]).value("iconColor", r[5]).value("buy", le32(r, 12)).value("sell", le32(r, 16)).end_object();
+            .value("icon", r[4]).value("iconColor", r[5]).value("buy", le32(r, 12)).value("sell", le32(r, 16));
+        if (texture && r[5] < colours.size()) {
+            auto square = squares.find({r[4], r[5]});
+            if (square == squares.end())
+                if (auto image = icon(*texture, r[4], colours[r[5]])) {
+                    square = squares.emplace(std::pair<unsigned, unsigned>{r[4], r[5]}, static_cast<unsigned>(sheet.squares.size())).first;
+                    sheet.squares.push_back(std::move(*image));
+                }
+            if (square != squares.end()) json.value("iconSprite", square->second);
+        }
+        json.end_object();
     }
     json.end_array();
+    if (const auto url = sheet.url(source); !url.empty())
+        json.begin_object("itemIcons").value("size", sheet.size).value("columns", sheet.columns).value("count", static_cast<unsigned>(sheet.squares.size()))
+            .value("sheet", std::string_view(url)).end_object();
     return used;
 }
 

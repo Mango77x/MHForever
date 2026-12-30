@@ -87,10 +87,17 @@ item. The body's index is the monster's number and the tail's is 68 more. A u16 
 Every material, reward and gathered item exists. Every reward, carve and gathering list read adds up to 100%. Every quest
 of the lists has its data. Icons and colours were looked at against their items.
 
+## Monster icons
+
+Image 3 of the icons' container (352 by 352, 4 bits a pixel, 64 palettes): 42 pixels each, eight to a row, in the order of the
+monsters' ids, with one for the four Bnahabra. Each has its own palette, but from the 24th on it is the one before its number,
+and the question mark (the 61st) is two before. The code that draws them was not found: the order and the palettes were told by
+the pictures. Slagtoth (35) has none of its own.
+
 ## Not there yet
 
 - The PSP release (ULJM05800).
-- Monster icons and notes, horn notes, bowgun ammunition, coatings, Felyne equipment, the farm.
+- Monster notes, horn notes, bowgun ammunition, coatings, Felyne equipment, the farm.
 - The shop of the points and the peddler: what they ask is not mapped.
 - The names of the breakable parts. For eight monsters the last reward slot is given under a condition that is not known; it
   is left out, as are the carves that are neither the body nor the tail, and the quest rewards of other kinds.

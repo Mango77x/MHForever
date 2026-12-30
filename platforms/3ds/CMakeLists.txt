@@ -58,6 +58,7 @@ mhf_target_warnings(mhf_3ds_run)
 add_library(mhf_mh4u_wiki STATIC
     ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/source.cpp
     ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/texture.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/initialiser.cpp
     ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/items.cpp
     ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/equipment.cpp
     ${PROJECT_SOURCE_DIR}/games/mh4u/wiki/quests.cpp
@@ -68,6 +69,7 @@ mhf_target_warnings(mhf_mh4u_wiki)
 
 add_library(mhf_mh3u_wiki STATIC
     ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/source.cpp
+    ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/icons.cpp
     ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/items.cpp
     ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/equipment.cpp
     ${PROJECT_SOURCE_DIR}/games/mh3u/wiki/quests.cpp
@@ -121,6 +123,11 @@ if(MHF_BUILD_TESTS)
             add_test(NAME ${game}_${test} COMMAND test_${game}_${test})
         endforeach()
     endforeach()
+    add_executable(test_mh3u_wiki_icons ${PROJECT_SOURCE_DIR}/games/mh3u/tests/test_wiki_icons.cpp)
+    target_include_directories(test_mh3u_wiki_icons PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mh3u_wiki_icons PRIVATE mhf_mh3u_wiki)
+    mhf_target_warnings(test_mh3u_wiki_icons)
+    add_test(NAME mh3u_wiki_icons COMMAND test_mh3u_wiki_icons)
 
     add_executable(test_ctr_runtime tests/test_ctr_runtime.cpp)
     target_include_directories(test_ctr_runtime PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/games)

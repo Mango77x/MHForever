@@ -15,7 +15,7 @@
 namespace mhf::mhp3::wiki {
 
 // Bumped whenever the file's layout changes: the launcher extracts again when the file it has is older.
-inline constexpr int kSchemaVersion = 1;
+inline constexpr int kSchemaVersion = 2; // 2: the monsters' icons
 
 struct Layout {
     // Executable tables (guest addresses).
@@ -81,12 +81,12 @@ Result extract(const Input &input, const Layout &layout);
 int extract_file(const std::filesystem::path &iso, const std::filesystem::path &executable, const std::filesystem::path &out,
                  const Layout &layout, const std::string &disc_id, decltype(Input::encode_png) encode_png);
 
-// The icon image (exposed for tests): image 0 of a TMH container, 4 bits a pixel with several palettes of 16 colours.
+// An icon image (exposed for tests): image `number` of a TMH container, 4 bits a pixel with several palettes of 16 colours.
 struct IconImage {
     std::uint32_t width = 0, height = 0;
     std::vector<std::uint8_t> pixels;     // unswizzled palette indices
     std::vector<std::uint32_t> palettes;  // 16 colours each, bytes R, G, B, A
 };
-IconImage decode_icons(std::span<const std::uint8_t> tmh); // empty when it is something else
+IconImage decode_icons(std::span<const std::uint8_t> tmh, std::uint32_t number = 0); // empty when it is something else
 
 } // namespace mhf::mhp3::wiki

@@ -7,7 +7,7 @@
 namespace mhf::mh3u::wiki {
 
 using mh4u::wiki::Result;
-inline constexpr int kSchemaVersion = 1;
+inline constexpr int kSchemaVersion = 2; // 2: the icons
 
 void write_items(Json &json, Source &source);
 void write_equipment(Json &json, Source &source);
