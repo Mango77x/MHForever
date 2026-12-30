@@ -85,6 +85,7 @@ uniform sampler2D u_texture1;
 uniform sampler2D u_texture2;
 uniform sampler2D u_tables;  // rows of (value, step), each table's contents once
 uniform sampler2D u_proctex; // the procedural colors, and their steps in the row above
+uniform sampler2D u_zbuffer; // the depth buffer, for a draw that adds up gas
 uniform sampler2DShadow u_shadow; // unit 0's shadow map, compared with the light's distance as it is read
 
 struct Light {
@@ -102,7 +103,7 @@ layout(std140) uniform Fragment {
     ivec4 update_alpha;
     vec4 buffer_color;
     ivec4 test;              // alpha test on, its function, its reference, lit
-    ivec4 modes;             // fog, fog flip, gas, procedural coordinate set or -1
+    ivec4 modes;             // fog, fog flip, gas (Pica::Gas: 1 not drawn, 2 adds density, 3 writes the mask), procedural coordinate set or -1
     ivec4 texturing;         // units on (| 8: drawn over a shadow map), unit 2 on set 1, unit 0's type (1 projected, 2 shadow map, 6 orthographic one), w buffer
     vec4 fog_color;
     vec4 depth;              // scale, offset
@@ -117,6 +118,8 @@ layout(std140) uniform Fragment {
     ivec4 table_rows[7];     // where each table is: 0-23 lighting, 24 fog, 25-27 procedural noise, color and alpha maps
     vec4 shadow_map;         // a shadow map's lookup: bias, a map is there, the border's depth and intensity
     vec4 lod_bias;           // the three units', which only OpenGL ES's samplers do not add themselves
+    vec4 gas;                // the scale to the table, the distance's slope and its function, 1 when the mask goes by the distance
+    ivec4 gas_depth;         // the depth test a draw that adds up gas makes itself: on, its function
 };
 #ifdef MHF_ES
 #define UNIT(sampler, uv, unit) texture(sampler, uv, lod_bias[unit])
@@ -478,7 +481,7 @@ vec4 shadow_lookup(vec2 uv, float w) {
 }
 
 void main() {
-    if (modes.z != 0) discard; // gas shading leaves the buffer as it was
+    if (modes.z == 1) discard; // gas with colors leaves the buffer as it was
     g_primary = clamp(v_color, 0.0, 1.0);
     vec2 uv[3] = vec2[3](v_uv01.xy, v_uv01.zw, v_uv2q.xy);
 
@@ -531,6 +534,24 @@ void main() {
         float entry = clamp(floor(place), 0.0, 127.0);
         float factor = clamp(table(24, int(entry), place - entry), 0.0, 1.0);
         result.rgb = floor(factor * result.rgb + (1.0 - factor) * fog_color.rgb);
+    }
+    // Gas (Pica::Gas). The density goes in the red, and times its distance to what is drawn in 24 bits of the others:
+    // one layer of it, which is all the titles make, as bytes that carry over cannot be added up by blending.
+    if (modes.z == 2) {
+        float drawn = texelFetch(u_zbuffer, ivec2(gl_FragCoord.xy), 0).r;
+        if (gas_depth.x != 0 && !compare(gas_depth.y, int(fragment_depth * 16777215.0), int(drawn * 16777215.0))) discard;
+        float behind = drawn - fragment_depth;
+        bool counts = gas.z == 1.0 || (gas.z == 2.0 && behind < 0.0) || (gas.z == 3.0 && behind > 0.0);
+        int total = counts ? int(min(abs(behind) * gas.y, 1.0) * (result.r / 255.0) * 16777215.0) : 0;
+        result.gba = vec3(float(total >> 16), float((total >> 8) & 255), float(total & 255));
+    }
+    if (modes.z == 3) {
+        ivec2 size = textureSize(u_texture0, 0);
+        vec4 sum = texelFetch(u_texture0, clamp(ivec2(uv0 * vec2(size)), ivec2(0), size - 1), 0);
+        float density = gas.w != 0.0 ? dot(sum.gba, vec3(65536.0, 256.0, 1.0)) * (255.0 / 16777215.0) : sum.r;
+        float place = density * gas.x * 128.0;
+        float entry = clamp(floor(place), 0.0, 127.0);
+        result.a = floor(clamp(table(24, int(entry), min(place - entry, 1.0)), 0.0, 1.0) * 255.0);
     }
     o_color = result / 255.0;
     // Drawn over a shadow map: the depth it holds is the color's red, green and blue, as the hardware reads it. Only

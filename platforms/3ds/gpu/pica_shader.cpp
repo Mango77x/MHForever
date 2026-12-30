@@ -82,6 +82,17 @@ struct Block {
     bool is_loop;
 };
 
+// The temporaries a program starts with: a vertex's are fresh every time, and the geometry unit's are the ones its last
+// run left, outputs too.
+std::array<Vec4, 16>& first_registers(Pica::Emitter* emitter, std::array<Vec4, 16>& own, std::array<Vec4, 16>& output) {
+    if (emitter != nullptr) {
+        return emitter->temporaries;
+    }
+    own.fill({0, 0, 0, 1});
+    output.fill({0, 0, 0, 0});
+    return own;
+}
+
 // The shader's multiply gives zero, not NaN, for zero times infinity.
 float multiply(float a, float b) {
     const float product = a * b;
@@ -270,9 +281,8 @@ namespace {
 // run_scalar, with each instruction's four lanes at once; the sums of the dot products keep the scalar order, so the
 // results are the same to the bit.
 void run_vector(const Pica::ShaderUnit& unit, const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Pica::Emitter* emitter) {
-    alignas(16) std::array<Vec4, 16> temp;
-    temp.fill({0, 0, 0, 1});
-    output.fill({0, 0, 0, 0});
+    std::array<Vec4, 16> own;
+    std::array<Vec4, 16>& temp = first_registers(emitter, own, output);
     std::array<std::int32_t, 3> address{};
     bool condition[2] = {false, false};
     Block blocks[16];
@@ -853,9 +863,8 @@ void Pica::ShaderUnit::run(const std::array<Vec4, 16>& input, std::array<Vec4, 1
 }
 
 void Pica::ShaderUnit::run_scalar(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const {
-    std::array<Vec4, 16> temp;
-    temp.fill({0, 0, 0, 1});
-    output.fill({0, 0, 0, 0});
+    std::array<Vec4, 16> own;
+    std::array<Vec4, 16>& temp = first_registers(emitter, own, output);
     std::array<std::int32_t, 3> address{};
     bool condition[2] = {false, false};
     Block blocks[16];

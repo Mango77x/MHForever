@@ -673,7 +673,7 @@ struct Pica::DrawState {
     bool lit;
     Pica::Lighting lighting;
     const Pica::LightTables* light_tables;
-    bool gas;
+    Gas gas;
     bool fog;
     bool fog_flip;
     std::array<float, 3> fog_color;
@@ -735,7 +735,7 @@ bool Pica::prepare(DrawState& s) {
     s.stencil_compare = static_cast<std::uint8_t>(test >> 24);
     s.stencil_writes = writable;
     s.depth = nullptr;
-    if (s.depth_test || s.depth_writes || s.stencil) {
+    if (s.depth_test || s.depth_writes || s.stencil || Gas::read(regs_).accumulates) {
         s.depth = memory_.span(to_virtual_((regs_[kDepthAddress] & 0x0FFFFFFF) << 3), static_cast<std::size_t>(pixels) * s.depth_bytes);
         if (s.depth == nullptr) {
             s.depth_test = s.depth_writes = s.stencil = false;
@@ -833,7 +833,7 @@ bool Pica::prepare(DrawState& s) {
     }
     s.lit = reads_lighting && s.lighting.read(regs_);
     s.light_tables = &light_tables_;
-    s.gas = (update & 7) == 7;
+    s.gas = Gas::read(regs_);
     s.fog = (update & 7) == 5;
     s.fog_flip = (update >> 16 & 1) != 0;
     s.fog_color = {static_cast<float>(regs_[kFogColor] & 0xFF), static_cast<float>(regs_[kFogColor] >> 8 & 0xFF), static_cast<float>(regs_[kFogColor] >> 16 & 0xFF)};
@@ -1307,10 +1307,32 @@ static std::uint64_t fill(const Screen& a0, const Screen& b0, const Screen& c0, 
             if (s.alpha_test && !compare(s.alpha_function, out.a, s.alpha_reference)) {
                 continue;
             }
-            // Gas shading is not written: its fragments leave the buffer as it was, which is what Citra does too. The title uses
-            // it to put a depth of field mask in the alpha channel, and its absence keeps the picture sharp.
-            if (s.gas) {
+            if (s.gas.skipped) {
                 continue;
+            }
+            if (s.gas.accumulates) {
+                if (s.color_format != 0) {
+                    continue;
+                }
+                const float density = static_cast<float>(out.r) / 255.0f;
+                const float behind = (static_cast<float>(stored_depth) - static_cast<float>(depth_value)) / static_cast<float>(depth_max);
+                const bool counts = s.gas.function == 1 || (s.gas.function == 2 && behind < 0) || (s.gas.function == 3 && behind > 0);
+                std::uint8_t* at = s.color + static_cast<std::size_t>(index) * bpp;
+                const Texel sum = color_read(at, s.color_format);
+                const float distance = counts ? std::min(std::fabs(behind) * s.gas.slope, 1.0f) * density : 0.0f;
+                const std::uint32_t total = std::min<std::uint32_t>((sum.g << 16 | sum.b << 8 | sum.a) + static_cast<std::uint32_t>(distance * 16777215.0f), 0xFFFFFF);
+                color_write(at, s.color_format, {static_cast<std::uint8_t>(std::min(sum.r + out.r, 255)), static_cast<std::uint8_t>(total >> 16),
+                                                 static_cast<std::uint8_t>(total >> 8), static_cast<std::uint8_t>(total)});
+                ++written;
+                continue;
+            }
+            if (s.gas.masks) {
+                const Vec4& sum = samples[0];
+                const float density = s.gas.by_distance ? (sum[1] * 65536.0f + sum[2] * 256.0f + sum[3]) * (255.0f / 16777215.0f) : sum[0];
+                const float place = density * s.gas.scale * 128;
+                const float entry = std::clamp(std::floor(place), 0.0f, 127.0f);
+                const auto& e = s.fog_table->entries[static_cast<std::size_t>(entry)];
+                out.a = static_cast<std::uint8_t>(std::clamp(e[0] + e[1] * std::min(place - entry, 1.0f), 0.0f, 1.0f) * 255);
             }
             if (s.fog) {
                 const float place = (s.fog_flip ? 1 - depth : depth) * 128;

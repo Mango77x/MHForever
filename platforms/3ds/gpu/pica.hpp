@@ -77,8 +77,8 @@ public:
         void copy_for_run(const ShaderUnit& from);
         void upload_float(std::uint32_t word);
         void configure(std::uint32_t offset, std::uint32_t value); // a write to the unit's block of registers
-        // Runs the program over `input`, leaving the output registers in `output`. A geometry shader also fills
-        // `emitter` with the triangles it emits.
+        // Runs the program over `input`, leaving the output registers in `output`. A geometry shader also adds the
+        // triangles it emits to `emitter`, and goes on with the registers its last run left there and in `output`.
         void run(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter = nullptr) const;
         // Four vertices at once, each lane of the vectors one vertex: the same results as four run() calls, or false
         // (and nothing to use) when the vertices would take different branches, or the processor cannot.
@@ -88,12 +88,22 @@ public:
         void run_scalar(const std::array<Vec4, 16>& input, std::array<Vec4, 16>& output, Emitter* emitter) const;
     };
 
-    // What a geometry shader emits: up to three vertices at a time, a triangle when setemit says the next one ends it.
+    // The geometry unit: what it emits, up to three vertices at a time and a triangle when setemit says the next one
+    // ends it, and the registers it keeps from one run to the next. Programs count on them: the first run of a group of
+    // particles only leaves the camera in the temporaries, for the runs that draw the particles.
     struct Emitter {
+        std::array<Vec4, 16> temporaries = filled({0, 0, 0, 1});
         std::array<std::array<Vec4, 16>, 3> slots{};
         std::uint32_t slot{};
         bool completes{};
         std::vector<std::array<std::array<Vec4, 16>, 3>> triangles;
+
+    private:
+        static std::array<Vec4, 16> filled(const Vec4& value) {
+            std::array<Vec4, 16> out;
+            out.fill(value);
+            return out;
+        }
     };
 
     struct Vertex {
@@ -149,6 +159,21 @@ public:
         std::array<std::array<float, 2>, 128> entries{};
         bool dirty{true};
         void write(std::uint32_t& index_register, std::uint32_t value);
+    };
+
+    // The gas unit, for what MT Framework makes with it: the mask of its depth of field. A plane drawn in the density
+    // mode adds up, for each pixel of an RGBA8 buffer, a density (kept in the red) and that density times the distance to
+    // what the depth buffer holds (24 bits, in the green, blue and alpha); a second plane, in the shading mode, reads it
+    // back through the fog's table into the alpha channel. Gas with colors of its own is not drawn.
+    struct Gas {
+        bool accumulates{}; // this draw adds density
+        bool masks{};       // this draw writes the alpha channel from the density
+        bool skipped{};     // gas with colors
+        bool by_distance{}; // the density times the distance, not the density alone
+        float scale{};      // from a density to a place in the table
+        float slope{};      // of the distance
+        std::uint32_t function{}; // when the distance counts: 0 never, 1 always, 2 behind what is drawn, 3 in front of it
+        static Gas read(const std::array<std::uint32_t, 0x300>& regs);
     };
 
     // The procedural texture, texture 3 (pica_proctex.cpp): its tables, and the registers of a draw.
@@ -314,6 +339,8 @@ private:
     std::array<std::uint32_t, 0x300> regs_{};
     ShaderUnit vs_;
     ShaderUnit gs_;
+    Emitter geometry_unit_;                   // the geometry unit's registers, which last from draw to draw
+    std::array<Vec4, 16> geometry_outputs_{};
     Backend* backend_{};
     VertexPatch vertex_patch_{};
     float layout_width_{};

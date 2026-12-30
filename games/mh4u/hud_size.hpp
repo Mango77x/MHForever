@@ -29,6 +29,18 @@ public:
         pica.set_layout_mover(on ? &may_be_hud : nullptr, on ? &shrink : nullptr);
     }
 
+    // The corner a piece goes to, by the box it takes on the 3DS's top screen (400 x 240 pixels).
+    enum class Corner { None, TopLeft, TopRight, BottomRight };
+    static Corner corner(float left, float right, float top, float bottom) {
+        // The health and stamina bars, alone along the top edge: with 150 of each they reach the other side of the screen.
+        const bool bars = left >= 36 && bottom <= 16;
+        if (bars || (right <= 300 && bottom <= 112 &&
+                     ((left <= 48 && top <= 40) || (bottom <= 50 && right <= 290) || right <= 130)))
+            return Corner::TopLeft;
+        if (left < 250 || right > 410) return Corner::None;
+        return bottom <= 165 ? Corner::TopRight : top >= 180 ? Corner::BottomRight : Corner::None;
+    }
+
 private:
     using Floats = std::array<ctr::Pica::Vec4, 96>;
     static bool is(float value, float wanted) { return std::fabs(std::fabs(value) - wanted) < 1e-6f; }
@@ -55,16 +67,9 @@ private:
             top = std::min(top, y);
             bottom = std::max(bottom, y);
         }
-        float across = narrowed_, down = 1.0f; // the corner it goes to
-        const bool top_left = right <= 300 && bottom <= 112 &&
-                              ((left <= 48 && top <= 40) || (bottom <= 50 && right <= 290) || right <= 130);
-        const bool top_right = left >= 250 && right <= 410 && bottom <= 165;
-        const bool bottom_right = left >= 250 && right <= 410 && top >= 180;
-        if (!top_left) {
-            if (!top_right && !bottom_right) return;
-            across = -narrowed_;
-            if (bottom_right) down = -1.0f;
-        }
+        const Corner to = corner(left, right, top, bottom);
+        if (to == Corner::None) return;
+        const float across = to == Corner::TopLeft ? narrowed_ : -narrowed_, down = to == Corner::BottomRight ? -1.0f : 1.0f;
         for (std::size_t i = 0; i < count; ++i) {
             auto& at = vertices[i].clip;
             at[0] = down * at[3] + (at[0] - down * at[3]) * size_;
