@@ -139,8 +139,6 @@ button { -webkit-tap-highlight-color: transparent; }
   overflow: hidden;
   background: var(--ground);
 }
-
-/* Default Classic Guild: Real MHFU Charred Timber & Tribal Mandala! */
 .guild-backdrop {
   position: absolute;
   inset: 0;
@@ -149,15 +147,11 @@ button { -webkit-tap-highlight-color: transparent; }
     radial-gradient(ellipse 84% 84% at 52% 50%, rgba(26, 17, 11, 0.34) 0%, rgba(12, 8, 5, 0.84) 100%),
     url('./timber.svg') center center / cover no-repeat;
 }
-
-/* Wilds Journal Theme: Real Pencil-Sketched Naturalist Parchment Backdrop! */
 [data-mh-theme='forbidden-lands'] .guild-backdrop {
   background:
     radial-gradient(ellipse 86% 84% at 50% 50%, rgba(226, 206, 168, 0.14) 0%, rgba(44, 30, 18, 0.64) 100%),
     url('./paper.svg') center center / cover no-repeat;
 }
-
-/* Portable 3rd Theme: Authentic Woven Navy-Indigo Japanese Textile! */
 [data-mh-theme='kamura-ink'] .guild-backdrop {
   background-color: #1a2a42;
   background-image:
@@ -165,8 +159,6 @@ button { -webkit-tap-highlight-color: transparent; }
     repeating-linear-gradient(-45deg, rgba(255, 245, 224, 0.05) 0 1px, transparent 1px 12px),
     radial-gradient(ellipse at 50% 45%, #273e5e 0%, #121d2e 100%);
 }
-
-/* New World Theme: Deep Astera Expedition Slate + Brass Map Grid */
 [data-mh-theme='new-world'] .guild-backdrop {
   background:
     radial-gradient(65% 55% at 78% 12%, rgba(201, 164, 92, 0.09), transparent 65%),
@@ -175,7 +167,7 @@ button { -webkit-tap-highlight-color: transparent; }
     #0e1316;
 }
 
-/* ------------------------------------------------------------------ Capcom Mahogany / Timber Top Breadcrumb Bar */
+/* Launcher header */
 
 .mh-topbar {
   position: relative;
@@ -208,49 +200,12 @@ button { -webkit-tap-highlight-color: transparent; }
   cursor: pointer;
   color: #fbf3e3;
 }
-.mh-brand-gem {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  background: rgba(24, 12, 5, 0.72);
-  border: 1px solid rgba(238, 217, 152, 0.52);
-  flex: none;
-}
 .mh-brand-word {
   font-family: var(--guild);
   font-size: 19px;
   letter-spacing: 0.11em;
   color: #fbf3e3;
   line-height: 1;
-}
-.mh-bc-chev {
-  color: #c79f61;
-  font-size: 14px;
-  line-height: 1;
-}
-.mh-bc-dim {
-  font-family: var(--display);
-  font-size: 13px;
-  color: #c4b29c;
-  white-space: nowrap;
-}
-.mh-bc-page {
-  font-family: var(--display);
-  font-size: 14px;
-  font-weight: 800;
-  color: #f8eed9;
-  white-space: nowrap;
-}
-.mh-ver-tag {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 7px;
-  background: rgba(18, 10, 5, 0.6);
-  border: 1px solid rgba(192, 159, 140, 0.42);
-  color: #e6cb90;
-  margin-left: 2px;
 }
 
 .mh-bc-right {
@@ -308,8 +263,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .mh-guild-card-btn .profile-name span { font-size: 9.5px; color: #b7c8ba; }
 .mh-guild-card-btn .chev { color: #d6b67a; transition: transform 180ms var(--ease); }
 .mh-guild-card-btn.open .chev { transform: rotate(180deg); }
-
-/* Repeating diamond-tooth woven trim (monsterhunter.com parts_line_header) */
 .mh-woven-trim {
   height: 7px;
   width: 100%;
@@ -320,7 +273,7 @@ button { -webkit-tap-highlight-color: transparent; }
   background-repeat: repeat-x;
 }
 
-/* ------------------------------------------------------------------ Body Layout & MH Wilds Vertical Leather Icon Rail */
+/* Main navigation */
 
 .mh-body {
   position: relative;
@@ -350,8 +303,6 @@ button { -webkit-tap-highlight-color: transparent; }
   gap: 10px;
   align-items: center;
 }
-
-/* Authentic MH Wilds Square Stamped Parchment/Leather Icon Tab (Image 2!) */
 .wilds-tab {
   position: relative;
   width: 54px;
@@ -378,8 +329,6 @@ button { -webkit-tap-highlight-color: transparent; }
   transform: translateY(-1px);
 }
 .wilds-tab:active { transform: translateY(1px); }
-
-/* Muted Hunter-Green Active Tab with Brass Double Rim (exact Image 2 detail!) */
 .wilds-tab.on {
   background: linear-gradient(180deg, #698c73 0%, #4b6a53 100%);
   border-color: #e6cc80;
@@ -419,40 +368,6 @@ button { -webkit-tap-highlight-color: transparent; }
   color: #fff6ec;
 }
 
-.wilds-rail-tools {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: center;
-  padding-top: 10px;
-  border-top: 1px solid rgba(192, 162, 118, 0.28);
-}
-.wilds-tool {
-  width: 54px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid rgba(186, 152, 98, 0.45);
-  background: rgba(18, 13, 9, 0.78);
-  color: #cfc0a8;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  cursor: pointer;
-  font-family: var(--mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  transition: border-color 120ms, color 120ms, background 120ms;
-}
-.wilds-tool:hover,
-.wilds-tool.on {
-  border-color: var(--brass-light);
-  color: var(--brass-light);
-  background: rgba(36, 26, 18, 0.92);
-}
-
 /* ------------------------------------------------------------------ Main Scroll Viewport */
 
 .main {
@@ -475,377 +390,12 @@ button { -webkit-tap-highlight-color: transparent; }
   flex: 1 0 auto;
 }
 
-/* ------------------------------------------------------------------ HOME: Asymmetric 2-Zone Capcom Command Screen */
-
-.home-command-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.48fr) minmax(320px, 0.96fr);
-  gap: 20px;
-  align-items: start;
-  min-height: 0;
-}
-@media (max-width: 1040px) {
-  .home-command-layout { grid-template-columns: 1fr; }
-}
-
-.home-left-col {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
-/* Framed Painted Outpost Command Vista */
-.quest-vista {
-  position: relative;
-  min-height: clamp(410px, 56vh, 520px);
-  overflow: hidden;
-  border: 2px solid #8a6d43;
-  box-shadow:
-    inset 0 0 0 3px rgba(15, 10, 7, 0.72),
-    0 16px 40px rgba(0, 0, 0, 0.62);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding: clamp(22px, 2.8vw, 36px);
-  background: #140e0a;
-}
-.quest-vista-bg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center center;
-}
-.quest-vista-scrim {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(90deg, rgba(14, 10, 7, 0.90) 0%, rgba(16, 11, 8, 0.72) 40%, rgba(16, 11, 8, 0.14) 72%, rgba(14, 10, 7, 0.25) 100%),
-    linear-gradient(180deg, rgba(12, 8, 5, 0.35) 0%, transparent 25%, rgba(12, 8, 5, 0.84) 100%);
-}
-
-/* Authentic MHFU Top-Left Wooden Scroll Header Tag (Image 4!) */
-.vista-scroll-tag {
-  position: absolute;
-  top: 18px;
-  left: 24px;
-  z-index: 4;
-  padding: 6px 20px 6px 16px;
-  background: linear-gradient(180deg, #5c462d 0%, #3a2a19 100%);
-  border-top: 1.5px solid #a68857;
-  border-bottom: 1.5px solid #a68857;
-  border-right: 1.5px solid #8a6d43;
-  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.58);
-}
-.vista-scroll-tag::before {
-  content: '';
-  position: absolute;
-  left: -9px;
-  top: -4px;
-  bottom: -4px;
-  width: 9px;
-  background: linear-gradient(90deg, #695032 0%, #ba9864 52%, #4a351d 100%);
-  border: 1px solid #22160b;
-}
-.vista-scroll-tag span {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: #f3d280;
-}
-
-/* Stamped Hand-Inked Woodblock Beast Emblem Floating Top-Right of Vista */
-.vista-crest-seal {
-  position: absolute;
-  top: 18px;
-  right: 20px;
-  z-index: 4;
-  width: 114px;
-  height: 114px;
-  padding: 8px;
-  background: radial-gradient(circle, rgba(242, 231, 207, 0.92) 0%, rgba(226, 208, 170, 0.88) 100%);
-  border: 2px solid #8a6d43;
-  box-shadow: inset 0 0 14px rgba(84, 58, 30, 0.28), 0 10px 26px rgba(0, 0, 0, 0.62);
-  display: grid;
-  place-items: center;
-}
-.vista-crest-seal img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  filter: drop-shadow(0 2px 3px rgba(38, 22, 10, 0.25));
-}
-
-.quest-vista-body {
-  position: relative;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  max-width: 560px;
-}
-.vista-meta-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.vista-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  background: rgba(16, 11, 8, 0.78);
-  border: 1px solid rgba(207, 172, 114, 0.45);
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  color: #e7d9c2;
-}
-.vista-badge.ok { border-color: rgba(116, 209, 134, 0.55); color: #a7ebb4; }
-.vista-badge.warn { border-color: rgba(229, 178, 70, 0.65); color: #f4cc72; }
-
-.quest-vista-body h1 {
-  margin: 0;
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: clamp(28px, 3.3vw, 44px);
-  line-height: 1.08;
-  color: #fbf3e3;
-  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.88), 0 1px 0 rgba(48, 24, 8, 0.9);
-}
-.vista-lead,
-.vista-notice-copy {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: #dfd0ba;
-  max-width: 490px;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
-}
-.vista-spec-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: #d9be8d;
-}
-.vista-spec-line i { font-style: normal; color: #8c6e42; font-size: 9px; }
-
-/* Authentic MHFU Riveted Dark Forest-Green Command Stack (Image 4!) */
-.fu-cmd-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin-top: 6px;
-  width: min(410px, 100%);
-}
-.fu-cmd {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 48px;
-  padding: 0 20px;
-  background: linear-gradient(180deg, #25362b 0%, #19241d 100%);
-  border: 1.5px solid #6c7a70;
-  box-shadow:
-    inset 0 0 0 1px rgba(10, 16, 12, 0.85),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 6px 16px rgba(0, 0, 0, 0.55);
-  color: #f4ece0;
-  cursor: pointer;
-  text-align: left;
-  transition: transform 110ms var(--ease), border-color 120ms, background 120ms, box-shadow 140ms;
-}
-.fu-cmd:hover:not(:disabled) {
-  border-color: #e4bc5a;
-  background: linear-gradient(180deg, #304738 0%, #1f2f25 100%);
-  transform: translateY(-1px);
-}
-.fu-cmd:active:not(:disabled) { transform: translateY(1px); }
-.fu-cmd.primary {
-  height: 52px;
-  border-color: #d9aa43;
-  background: linear-gradient(180deg, #31493a 0%, #1f3126 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(242, 206, 120, 0.36),
-    0 0 18px rgba(217, 170, 67, 0.28),
-    0 8px 20px rgba(0, 0, 0, 0.62);
-}
-.fu-cmd.primary:hover:not(:disabled) {
-  border-color: #f5d47e;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 232, 165, 0.5),
-    0 0 24px rgba(217, 170, 67, 0.42),
-    0 10px 24px rgba(0, 0, 0, 0.7);
-}
-.fu-cmd .rivet {
-  position: absolute;
-  width: 5px;
-  height: 5px;
-  background: radial-gradient(circle at 35% 35%, #d6dcd8, #5c6860);
-  border: 1px solid #101612;
-}
-.fu-cmd.primary .rivet { background: radial-gradient(circle at 35% 35%, #fae2a3, #9e7322); }
-.fu-cmd .r-tl { top: 4px; left: 4px; }
-.fu-cmd .r-tr { top: 4px; right: 4px; }
-.fu-cmd .r-bl { bottom: 4px; left: 4px; }
-.fu-cmd .r-br { bottom: 4px; right: 4px; }
-.fu-cmd-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--display);
-  font-size: 16.5px;
-  font-weight: 700;
-  color: #faf3e4;
-  white-space: nowrap;
-}
-.fu-cmd.primary .fu-cmd-main { font-size: 17.5px; color: #fff8e8; }
-.fu-cmd-meta {
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: #b4c2b8;
-  white-space: nowrap;
-}
-.fu-cmd.primary .fu-cmd-meta { color: #f0cf8b; }
-
-/* Authentic MHFU Stitched Rope-Chain Hunter's Record Ledger Bar (Image 4 bottom box!) */
-.rope-record-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16px 22px;
-  padding: 13px 22px;
-  background: rgba(16, 11, 8, 0.88);
-  border: 1.5px solid #8a7456;
-  outline: 1.5px dashed rgba(201, 180, 144, 0.44);
-  outline-offset: -5px;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
-}
-.rope-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.rope-stat span {
-  font-family: var(--mono);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: #b29d7e;
-}
-.rope-stat b {
-  font-family: var(--display);
-  font-size: 17px;
-  font-weight: 700;
-  color: #f3e6ce;
-  font-variant-numeric: tabular-nums;
-}
-.rope-sep {
-  width: 1px;
-  height: 28px;
-  background: rgba(192, 162, 118, 0.28);
-}
-
-/* ==========================================================================
-   RIGHT TORN-PARCHMENT MH WILDS QUEST INFO & GATHERING HALL FOLIO (Image 2!)
-   ========================================================================== */
-.wilds-folio {
-  position: relative;
-  background:
-    radial-gradient(ellipse at 50% 40%, rgba(252, 246, 232, 0.84) 0%, rgba(226, 208, 170, 0.88) 100%),
-    url('./paper.svg') center center / cover no-repeat;
-  border: 2px solid #755b3c;
-  clip-path: polygon(
-    2px 0%, 100% 0%, 100% 99.1%,
-    92% 100%, 82% 99.3%, 70% 100%, 56% 99.2%, 40% 100%, 24% 99.3%, 10% 100%, 2px 99.2%,
-    0% 90%, 3px 80%, 0% 70%, 3px 59%, 1px 47%, 3px 35%, 0% 23%, 3px 12%
-  );
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58), inset 0 0 28px rgba(102, 74, 38, 0.2);
-  color: #251a11;
-  padding: 14px 18px 22px 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
-
-.folio-sage-head {
-  background: linear-gradient(180deg, #698b72 0%, #4e6e56 100%);
-  border: 1px solid #344a3a;
-  padding: 7px 13px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: #f8f5ec;
-}
-.folio-sage-title {
-  font-family: var(--guild);
-  font-size: 16.5px;
-  letter-spacing: 0.08em;
-}
-.folio-sage-status {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #e4f2e5;
-}
-
-.folio-ribbon-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(92, 66, 38, 0.32);
-}
-.folio-crimson {
-  background: linear-gradient(180deg, #9d3832 0%, #762520 100%);
-  color: #fbf3e6;
-  font-family: var(--display);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 4px 16px 4px 10px;
-  clip-path: polygon(0 0, 100% 0, 91% 50%, 100% 100%, 0 100%);
-}
-.folio-relay-tag {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 700;
-  color: #543e2a;
-}
-
-.folio-body {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
+/* Room codes and invitations */
 .folio-copy {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
   color: #3f2d1f;
-}
-.folio-hint {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: #5e4732;
-  padding-top: 6px;
-  border-top: 1px dotted rgba(84, 58, 34, 0.38);
 }
 
 /* MHFU Riveted Dark-Green Room Code Plate Inside Parchment Folio */
@@ -886,32 +436,6 @@ button { -webkit-tap-highlight-color: transparent; }
   cursor: pointer;
 }
 .frp-toggle:hover { background: rgba(240, 207, 139, 0.28); }
-
-/* Wilds Raw-Gold Highlight Strip (Image 2's yellow highlight bar!) */
-.folio-gold-note {
-  background: linear-gradient(90deg, rgba(212, 184, 58, 0.52) 0%, rgba(212, 184, 58, 0.18) 100%);
-  border-left: 3px solid #967712;
-  padding: 7px 11px;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: #2c200d;
-}
-
-.folio-ledger {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.fl-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px 9px;
-  background: rgba(126, 98, 66, 0.12);
-  font-size: 12px;
-}
-.fl-row span { color: #5c4632; font-weight: 600; }
-.fl-row strong { font-family: var(--mono); font-size: 11.5px; color: #24170e; }
 
 .folio-input {
   height: 38px;
@@ -972,70 +496,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .folio-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-.folio-foot-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 4px;
-}
-.folio-link {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: #6b3413;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.folio-link:hover { color: #9c2d27; }
-
-/* Harmonize RetroAchievementsCard cleanly inside the warm parchment folio */
-.folio-ra-section {
-  margin-top: 4px;
-  padding-top: 12px;
-  border-top: 1px dotted rgba(84, 58, 34, 0.48);
-}
-.folio-ra-section .glass.card {
-  background: rgba(112, 86, 56, 0.09);
-  border: 1px solid rgba(92, 66, 38, 0.3);
-  box-shadow: none;
-  padding: 12px 14px;
-  color: #251a11;
-}
-.folio-ra-section .eyebrow { color: #4e2208; }
-.folio-ra-section .muted { color: #5b4532; }
-.folio-ra-section .stat { color: #24170e; font-size: 20px; }
-.folio-ra-section .sharpness-meta { color: #4b3826; }
-.folio-ra-section .ghost.mid {
-  height: 32px;
-  background: #f8f1e1;
-  border-color: #6b5235;
-  color: #2b1d12;
-  font-size: 12px;
-}
-.folio-ra-section .ghost.mid:hover { background: #fffaf0; color: #4e2208; }
-.folio-ra-section .ra-subset-name { color: #4e2208; }
-
-/* ==========================================================================
-   LIBRARY: Authentic MH Wilds Naturalist Field Journal Sheet (Image 2!)
-   ========================================================================== */
-.journal-sheet {
-  position: relative;
-  padding: 22px 26px 28px;
-  background:
-    radial-gradient(ellipse at 45% 45%, rgba(252, 246, 232, 0.62) 0%, rgba(212, 190, 150, 0.72) 100%),
-    url('./paper.svg') center center / cover no-repeat;
-  border: 2px solid #7a5e3c;
-  box-shadow:
-    inset 0 0 36px rgba(92, 64, 30, 0.22),
-    0 18px 46px rgba(0, 0, 0, 0.56);
-  color: #251a11;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
+/* Library */
 
 .journal-header {
   display: flex;
@@ -1045,18 +506,6 @@ button { -webkit-tap-highlight-color: transparent; }
   flex-wrap: wrap;
   padding-bottom: 12px;
   border-bottom: 1px solid rgba(86, 60, 34, 0.34);
-}
-.journal-ribbon {
-  display: inline-block;
-  margin-left: -26px;
-  margin-bottom: 8px;
-  padding: 5px 26px 5px 26px;
-  background: linear-gradient(180deg, #98322c 0%, #6d1f1b 100%);
-  color: #fbf2e1;
-  font-family: var(--guild);
-  font-size: 15px;
-  letter-spacing: 0.08em;
-  clip-path: polygon(0 0, 100% 0, 93% 50%, 100% 100%, 0 100%);
 }
 .journal-header h2 {
   margin: 0;
@@ -1071,24 +520,6 @@ button { -webkit-tap-highlight-color: transparent; }
   font-size: 13px;
   color: #543e2b;
 }
-.journal-counts {
-  display: flex;
-  gap: 8px;
-}
-.journal-pill {
-  padding: 5px 11px;
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  background: var(--wilds-crimson);
-  color: #fbf4e6;
-  border: 1px solid #4e1714;
-}
-.journal-pill.sage {
-  background: var(--wilds-sage);
-  border-color: #2f4635;
-}
 
 .stamp-grid {
   display: grid;
@@ -1096,8 +527,6 @@ button { -webkit-tap-highlight-color: transparent; }
   gap: 16px;
 }
 .stampbox { position: relative; display: grid; min-width: 0; }
-
-/* Authentic Wilds Quest Stamp Plaque (ZERO generic dark-SaaS cards!) */
 .wilds-stamp {
   position: relative;
   min-height: 248px;
@@ -1130,48 +559,10 @@ button { -webkit-tap-highlight-color: transparent; }
     inset 0 0 20px rgba(214, 187, 74, 0.22),
     0 8px 18px rgba(42, 26, 12, 0.28);
 }
-.wilds-stamp.has-cover {
-  color: #fbf3e3;
-}
-.stamp-cover {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: 0;
-}
-.stamp-cover-shade {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: linear-gradient(180deg, rgba(16, 11, 8, 0.52) 0%, rgba(16, 11, 8, 0.14) 45%, rgba(14, 9, 6, 0.92) 100%);
-}
-.stamp-top,
 .stamp-art,
 .stamp-foot {
   position: relative;
   z-index: 2;
-}
-.stamp-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.stamp-sys {
-  font-family: var(--mono);
-  font-size: 9.5px;
-  font-weight: 700;
-  padding: 2px 6px;
-  background: rgba(54, 38, 24, 0.14);
-  border: 1px solid rgba(54, 38, 24, 0.3);
-  color: #3d2a1b;
-}
-.wilds-stamp.has-cover .stamp-sys {
-  background: rgba(16, 11, 8, 0.78);
-  border-color: rgba(230, 198, 128, 0.45);
-  color: #eed998;
 }
 .stamp-status {
   font-family: var(--mono);
@@ -1196,14 +587,6 @@ button { -webkit-tap-highlight-color: transparent; }
   padding: 10px 0;
   position: relative;
 }
-.stamp-emblem {
-  width: 122px;
-  height: 122px;
-  object-fit: contain;
-  filter: drop-shadow(0 3px 5px rgba(42, 24, 10, 0.24));
-  transition: transform 160ms var(--ease);
-}
-.wilds-stamp:hover .stamp-emblem { transform: scale(1.05); }
 .stamp-disc-icon {
   position: absolute;
   left: 0;
@@ -1221,7 +604,6 @@ button { -webkit-tap-highlight-color: transparent; }
   flex-direction: column;
   gap: 4px;
 }
-.wilds-stamp.has-cover .stamp-foot { border-top-color: rgba(238, 208, 138, 0.32); }
 .stamp-foot b {
   font-family: var(--display);
   font-size: 15.5px;
@@ -1229,7 +611,6 @@ button { -webkit-tap-highlight-color: transparent; }
   color: #22160d;
   line-height: 1.2;
 }
-.wilds-stamp.has-cover .stamp-foot b { color: #fbf3e3; }
 .stamp-sub {
   display: flex;
   align-items: center;
@@ -1239,71 +620,6 @@ button { -webkit-tap-highlight-color: transparent; }
   font-size: 10px;
   color: #5c4632;
 }
-.wilds-stamp.has-cover .stamp-sub { color: #d9c8ae; }
-
-.add-stamp {
-  min-height: 248px;
-  padding: 22px 18px;
-  background: rgba(245, 236, 214, 0.56);
-  border: 2px dashed #7a5e3c;
-  color: #3d2a1b;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  text-align: center;
-  cursor: pointer;
-  transition: background 120ms, border-color 120ms, transform 130ms var(--ease);
-}
-.add-stamp:hover {
-  background: rgba(252, 245, 228, 0.88);
-  border-color: #4e2208;
-  transform: translateY(-2px);
-}
-.add-stamp-plus {
-  width: 46px;
-  height: 46px;
-  border: 1.5px solid #6b5235;
-  background: #f8f0dc;
-  color: #4e2208;
-  display: grid;
-  place-items: center;
-}
-.add-stamp b {
-  font-family: var(--display);
-  font-size: 15.5px;
-  font-weight: 800;
-  color: #2b1d12;
-}
-.add-stamp span {
-  font-size: 12px;
-  color: #5b4532;
-  line-height: 1.45;
-  max-width: 190px;
-}
-
-.card-more {
-  position: absolute;
-  top: 40px;
-  right: 10px;
-  z-index: 5;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  border: 1px solid #6b5235;
-  background: rgba(248, 240, 222, 0.92);
-  color: #3b2615;
-  font-size: 16px;
-  line-height: 1;
-  opacity: 0;
-  transition: opacity 140ms, background 140ms, border-color 140ms;
-}
-.stampbox:hover .card-more, .card-more:focus-visible, [data-pad] .card-more:focus { opacity: 1; }
-.card-more:hover { background: #4e2208; color: #fbf3e3; border-color: #4e2208; }
-@media (hover: none) { .card-more { opacity: 1; } }
 
 /* ------------------------------------------------------------------ Shared Guild Ornaments, Buttons, Modals & Workshop */
 
@@ -1328,7 +644,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .sharpness-gauge.compact { width: 100%; }
 .sharpness-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45)); }
 .sharpness-meta { display: flex; justify-content: space-between; gap: 12px; font-family: var(--mono); font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.rank-stars { display: inline-flex; align-items: center; gap: 2px; }
 .wax-seal { filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.6)); }
 .guild-spinner { position: relative; display: grid; place-items: center; }
 .guild-spinner svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -1580,13 +895,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .theme-card small { font-family: var(--mono); font-size: 10.5px; color: var(--mute); }
 .theme-card p { margin: 2px 0 0; font-size: 12px; color: var(--ink-2); line-height: 1.4; }
 
-.sfx-audition { display: flex; flex-wrap: wrap; gap: 8px; }
-.sfx-pad {
-  height: 32px; padding: 0 11px; border: 1px solid var(--line); background: var(--input-bg); color: var(--ink-2);
-  font-family: var(--mono); font-size: 11px; font-weight: 600; cursor: pointer;
-}
-.sfx-pad:hover { border-color: var(--brass-light); color: var(--brass-light); background: var(--surface-2); }
-
 .keycap {
   display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 92px; padding: 8px 12px;
   border: 1px solid var(--line); background: var(--input-bg); color: var(--ink); cursor: pointer; text-align: left;
@@ -1750,10 +1058,9 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 
 @media (max-width: 720px) {
-  .mh-bc-dim, .mh-ver-tag, .mh-guild-card-btn .profile-name, .mh-hall-pill span:not(.mh-pill-count) { display: none; }
+  .mh-guild-card-btn .profile-name, .mh-hall-pill span:not(.mh-pill-count) { display: none; }
   .wilds-rail { flex: 0 0 64px; padding: 10px 6px; }
-  .wilds-tab, .wilds-tool { width: 48px; }
-  .vista-crest-seal { width: 84px; height: 84px; }
+  .wilds-tab { width: 48px; }
 }
 
 .android .guild-spinner-outer, .android .guild-spinner-inner { animation: none; }

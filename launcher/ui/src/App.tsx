@@ -3,7 +3,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { newerApk } from './androidUpdate';
-import { api, onEvent, selectedGame, type Game, type LauncherEvent, type Settings, type State, type UpdateInfo } from './bridge';
+import { api, isDemo, onEvent, selectedGame, type Game, type LauncherEvent, type Settings, type State, type UpdateInfo } from './bridge';
 import { BookIcon, CheckIcon, ChevronIcon, CopyIcon, FriendsIcon, HomeIcon, LibraryIcon, SlidersIcon } from './icons';
 import { FriendsDrawer, useFriends } from './Friends';
 import { GuildCompassSpinner, GuildCorners, SharpnessGauge, WaxSeal } from './GuildArt';
@@ -78,7 +78,11 @@ function Steps({ items, current }: { items: string[]; current: number }) {
 export default function App() {
   const [state, setState] = useState<State | null>(null);
   const [openSection, setOpenSection] = useState<'' | 'online' | 'achievements'>('');
-  const [screen, setScreen] = useState<Screen>(() => location.pathname.endsWith('/BaseCamp.html') || new URLSearchParams(location.search).has('demo') ? (location.hash === '#hall' ? 'hall' : location.hash === '#library' ? 'library' : location.hash === '#wiki' ? 'wiki' : location.hash === '#settings' ? 'settings' : 'hub') : 'home');
+  const [screen, setScreen] = useState<Screen>(() => {
+    if (!isDemo()) return 'home';
+    const page = location.hash.slice(1);
+    return page === 'hall' || page === 'library' || page === 'wiki' || page === 'settings' ? page : 'hub';
+  });
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -428,7 +432,6 @@ export default function App() {
 
         {/* Body Stage: MH Wilds Left Stamped Square Leather Tabs + Main Viewport */}
         <div className="mh-body">
-
 
           <main aria-label={titles[screen]} ref={mainRef} className="main">
             {update && !updating && screen === 'settings' && (

@@ -4,7 +4,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { api, onEvent, selectedGame, type GameFriend, type State } from './bridge';
+import { api, isDemo, onEvent, selectedGame, type GameFriend, type State } from './bridge';
 import { FriendsNetwork, formatFriendCode, friendCode, friendCodeOf, offlineAfterMs, type Friend, type Invite, type Presence, type Request, type SearchState } from './friendNetwork';
 import { adhocServers } from './servers';
 import { CloseIcon, CopyIcon, FriendsIcon } from './icons';
@@ -79,8 +79,7 @@ export function useFriends(state: State | null, playing: boolean, say: (text: st
     api.mhf_setFriends(friends, blocked).then((s) => onStateRef.current(s));
   }, []);
 
-  const preview = new URLSearchParams(location.search).has('demo') || location.pathname.endsWith('/BaseCamp.html');
-  const key = preview ? '' : state?.nostrKey ?? '';
+  const key = isDemo() ? '' : state?.nostrKey ?? '';
   useEffect(() => {
     if (!key) return;
     const n = new FriendsNetwork(key, [], {

@@ -509,6 +509,10 @@ export const isNative = typeof w.mhf_getState === 'function';
 
 // ------------------------------------------------------------------ simulated backend (browser only)
 
+export function isDemo() {
+  return new URLSearchParams(location.search).has('demo');
+}
+
 function simulated(): Native {
   const emit = (e: LauncherEvent) => setTimeout(() => (window as unknown as { __mhfEvent: (e: LauncherEvent) => void }).__mhfEvent(e), 0);
   const mockArt = new Map<string, string>();
@@ -554,7 +558,7 @@ function simulated(): Native {
     ['gunlance.wyvern_fire', 'weapon', 'Gunlance', 'Wyvern\'s Fire', 2, 9, 'right_shoulder+north+east', '', '', 'KeyX'],
   ] as const).map(([id, tab, group, label, when, weapon, simple, command, base, preset]): GameAction => (
     { id, tab, group, label, when, weapon, simple: simple ? simple.split('+') : [], command, base, preset }));
-  const demo = new URLSearchParams(location.search).has('demo') || location.pathname.endsWith('/BaseCamp.html');
+  const demo = isDemo();
   const demoGames: Game[] = demo ? [
     { id: 'mhfu', title: 'Freedom Unite', region: 'Europe', market: 'EU', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\MHFU_EU.iso', verification: 'verified', supported: true, platform: 'psp', achievements: true, stats: { secondsPlayed: 148200, sessions: 42, lastPlayed: Math.floor(Date.now() / 1000) - 7200 } },
     { id: 'mhp3', title: 'Portable 3rd', region: 'English patch', market: 'JP', discId: 'ULJM05800', version: '1.00', isoPath: 'C:\\Games\\MHP3rd_EN.iso', verification: 'verified', supported: true, platform: 'psp', achievements: true, stats: { secondsPlayed: 84600, sessions: 23, lastPlayed: Math.floor(Date.now() / 1000) - 86400 * 2 } },

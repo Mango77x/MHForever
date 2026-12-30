@@ -36,7 +36,7 @@
 @media(prefers-reduced-motion:reduce){.coverLayer{transition:none}}
 .case img {display:block;max-height:100%;max-width:100%;width:auto;height:auto;object-fit:contain;border-radius:4px 7px 6px 4px;box-shadow:-2px 1px 0 #a79981,-6px 2px #282320,-8px 3px #100f10,-9px 3px #827e70,1px 2px 2px #000,8px 16px 20px #0009}
 .imprint {text-align:center;color:#e8d9b6;text-shadow:0 2px 4px #000}
-.imprint h2,.hallCopy h1 {font:400 clamp(27px,2.6vw,45px) var(--display);letter-spacing:.045em;color:#ffedbf;margin:0 0 6px}
+.imprint h2 {font:400 clamp(27px,2.6vw,45px) var(--display);letter-spacing:.045em;color:#ffedbf;margin:0 0 6px}
 .imprint span {font:500 clamp(13px,1.1vw,18px) var(--copy);white-space:pre}
 .paperStack {position:relative;color:var(--brown);isolation:isolate;filter:drop-shadow(5px 12px 11px #0007)}
 .paperStack:before,.paperStack:after {content:'';position:absolute;inset:0;background:#b8a16e;transform:rotate(1.75deg);z-index:-1;box-shadow:0 0 5px #1b130b}
@@ -70,31 +70,19 @@
 .camp .depart:hover,.camp .depart:focus-visible {filter:brightness(1.25)}
 .camp button:focus-visible {outline:2px solid #ffc85c;outline-offset:2px}
 .camp .leaf button:focus-visible {outline-color:#853426}
-.hallSpread {display:grid;grid-template-columns:44% 56%;gap:3vw;align-items:center;width:min(100%,1120px);margin:auto}
-.hallCopy{text-align:center}
-.hallCopy img{max-height:46vh;max-width:86%;margin-bottom:22px;transform:rotate(-4deg);box-shadow:-4px 3px 1px #161613,0 8px 18px #0007}
-.hallSpread .wilds-folio{max-width:none;width:100%}
-.hallSpread summary{cursor:pointer}
-.camp .journal-sheet {background:url('./fiber.svg'),#ecdbb5;background-blend-mode:multiply}
-.camp .journal-sheet h2,.camp .page-title h2,.camp .folio-sage-title {font-family:var(--display);font-weight:400}
+.camp .page-title h2 {font-family:var(--display);font-weight:400}
 .camp .stamp-art {height:clamp(180px,27vh,320px);flex:none;display:grid;place-items:center}
 .camp .stamp-art .boxFront {max-width:96%;max-height:clamp(174px,26vh,300px);object-fit:contain;box-shadow:-3px 3px 5px #301a0b66}
 .camp .wilds-stamp {height:auto;min-height:0;background:none;box-shadow:none;border-color:transparent;gap:8px}
 .camp .wilds-stamp.selected,.camp .wilds-stamp:hover {background:#ffedbe80;border-color:#9d6221}
-.camp .card-more {opacity:1;top:43px}
 .camp .stamp-grid {grid-template-columns:repeat(auto-fit,minmax(min(228px,100%),1fr))}
-.camp .journal-pill {background:none;border:none;color:#633b21}
-.camp .missingArt{display:grid;place-items:center;padding:8px;overflow:hidden;background:var(--lake);color:#fff1d4;font:400 24px var(--display)}
-.entry .missingArt{font-size:0}
 @media(max-width:1130px){.camp .wilds-tab-icon,.camp .profile-name {display:none}.camp .mh-bc-right{gap:0}.camp .wilds-tab{padding:0 1vw}.register{padding-right:3.5vw;grid-template-columns:41% 59%}.camp .entry{grid-template-columns:1.5em 2.3em 1fr auto 3.1em}.case{height:min(53vh,46vw)}}
-@media(max-width:900px){.camp .mh-topbar-inner{flex-wrap:wrap;gap:0;padding-top:8px}.camp .wilds-rail{order:3;flex-basis:100%;justify-content:center}.camp .wilds-tab{height:40px;padding:0 2vw}.camp .mh-brand-btn .guildMark{width:30px;height:30px}.version{display:none}.camp .entry{grid-template-columns:1.6em 2.4em 1fr auto}.hallSpread{grid-template-columns:37% 63%;gap:1vw}.leaf{padding:22px}.camp .orders button{font-size:15px}.imprint span{white-space:normal}.camp .mh-hall-pill{display:flex}}
-@media(max-width:700px){.register,.hallSpread{display:flex;flex-direction:column;gap:20px;padding:22px 4vw;width:100%}.specimen{display:flex;width:100%;justify-content:center;gap:22px;align-items:center}.case{height:22vh;max-width:40%}.imprint{max-width:50%;text-align:left}.paperStack{width:100%}.wheel{width:52vw;left:25%}.camp .wilds-tab-tag{display:block;font-size:12px}.camp .wilds-tab{padding:0 1.15vw}.camp .wilds-tabs{justify-content:center;width:100%}.camp .entry{min-height:47px;gap:6px}.entry img{height:39px}.entryInfo{gap:6px}.entryInfo .inkLink{font-size:12px;white-space:nowrap}.camp .orders .guildMark,.gear svg,.rubric .guildMark{display:none}.hallCopy img{max-height:23vh}.camp .mh-brand-word{font-size:17px}.camp .mh-hall-pill span{display:inline}.camp .mh-topbar-inner{padding-inline:2vw}.entries{max-height:none}.leaf{padding:17px}.camp .mh-bc-right{display:flex}.camp .orders{gap:2px}.camp .orders button{padding:10px 4px}.camp .entry .gameTitle{font-size:15px}.camp .wilds-rail{overflow:auto}.camp .rubric h1{font-size:24px}}
-
+@media(max-width:900px){.camp .mh-topbar-inner{flex-wrap:wrap;gap:0;padding-top:8px}.camp .wilds-rail{order:3;flex-basis:100%;justify-content:center}.camp .wilds-tab{height:40px;padding:0 2vw}.camp .mh-brand-btn .guildMark{width:30px;height:30px}.version{display:none}.camp .entry{grid-template-columns:1.6em 2.4em 1fr auto}.leaf{padding:22px}.camp .orders button{font-size:15px}.imprint span{white-space:normal}.camp .mh-hall-pill{display:flex}}
+@media(max-width:700px){.register{display:flex;flex-direction:column;gap:20px;padding:22px 4vw;width:100%}.specimen{display:flex;width:100%;justify-content:center;gap:22px;align-items:center}.case{height:22vh;max-width:40%}.imprint{max-width:50%;text-align:left}.paperStack{width:100%}.wheel{width:52vw;left:25%}.camp .wilds-tab-tag{display:block;font-size:12px}.camp .wilds-tab{padding:0 1.15vw}.camp .wilds-tabs{justify-content:center;width:100%}.camp .entry{min-height:47px;gap:6px}.entry img{height:39px}.entryInfo{gap:6px}.entryInfo .inkLink{font-size:12px;white-space:nowrap}.camp .orders .guildMark,.gear svg,.rubric .guildMark{display:none}.camp .mh-brand-word{font-size:17px}.camp .mh-hall-pill span{display:inline}.camp .mh-topbar-inner{padding-inline:2vw}.entries{max-height:none}.leaf{padding:17px}.camp .mh-bc-right{display:flex}.camp .orders{gap:2px}.camp .orders button{padding:10px 4px}.camp .entry .gameTitle{font-size:15px}.camp .wilds-rail{overflow:auto}.camp .rubric h1{font-size:24px}}
 
 .register{overflow:clip}
 .entry:focus-visible:not([aria-pressed=true]){outline-offset:-2px}
 .camp .stamp-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.camp .card-more{bottom:16px;right:11px;top:auto}
 .camp .stamp-foot{padding-right:30px}
 .camp .stamp-sub{font:500 13px var(--copy)}
 .camp .journal-header h2{font-size:clamp(28px,3vw,44px);color:var(--seal)}
@@ -103,7 +91,7 @@
 .camp .stamp-art{grid-template-columns:minmax(0,1fr)}
 .camp .stamp-foot b{font:400 clamp(18px,1.6vw,25px) var(--display)}
 @media(min-width:1450px){.camp .stamp-grid{grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}}
-@media(max-width:760px){.camp .stamp-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.camp .journal-sheet{padding:13px}.camp .wilds-stamp{padding:6px}.camp .stamp-art{height:32vw}.camp .stamp-art .boxFront{max-height:31vw}.camp .journal-header{flex-wrap:wrap}.camp .card-more{width:23px;height:25px;bottom:8px;right:5px}.camp .stamp-foot b{white-space:normal;font-size:15px}.camp .stamp-sub{font-size:11px}}
+@media(max-width:760px){.camp .stamp-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.camp .wilds-stamp{padding:6px}.camp .stamp-art{height:32vw}.camp .stamp-art .boxFront{max-height:31vw}.camp .journal-header{flex-wrap:wrap}.camp .stamp-foot b{white-space:normal;font-size:15px}.camp .stamp-sub{font-size:11px}}
 @media(max-width:700px){
  .register{padding:14px 4vw;gap:15px;justify-content:center}
  .case{height:min(19vh,39vw)}
