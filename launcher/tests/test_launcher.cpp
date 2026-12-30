@@ -2418,6 +2418,8 @@ int main(int argc, char **argv) {
         };
 #if defined(_WIN32)
         const std::string program = "mhf_3ds_play.exe", suffix = ".dll";
+#elif defined(__APPLE__)
+        const std::string program = "mhf_3ds_play", suffix = ".dylib";
 #else
         const std::string program = "mhf_3ds_play", suffix = ".so";
 #endif

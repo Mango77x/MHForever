@@ -518,7 +518,7 @@ std::string apply(const Release &release, const fs::path &work, const fs::path &
         fs::remove(archive, ec);
         return error.empty() ? error : error + " Nothing was changed. The new version can be downloaded from its release page.";
     }
-    return "This MHForever is not inside an application (a development build): it cannot update itself.";
+    // Outside an application (a folder of loose programs): its files are replaced, as on Linux.
 #endif
     if (std::string error = unpack(archive, unpacked, work); !error.empty()) {
         return "The update could not be unpacked. Nothing was changed. " + error;
