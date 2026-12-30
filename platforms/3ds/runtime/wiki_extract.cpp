@@ -1,6 +1,8 @@
 #include "wiki_extract.hpp"
 
 #include "ctr_image.hpp"
+#include "mh3u/addresses.hpp"
+#include "mh3u/wiki/wiki.hpp"
 #include "mh4u/addresses.hpp"
 #include "mh4u/wiki/wiki.hpp"
 
@@ -67,24 +69,26 @@ struct Result {
 std::optional<Result> read_wiki(CtrImage& image) {
     const std::uint32_t text_size = image.exheader().text.size;
     const auto title = image.program_id();
-    if (title == mh4u::kEurope || title == mh4u::kNorthAmerica || title == mh4u::kJapan) {
-        const Bytes code = image.code();
-        mh4u::wiki::Input input;
-        input.code = code;
-        input.file = [&](const std::string& path) {
-            const auto file = image.find(path);
-            if (!file) return Bytes{};
-            if (file->size > kMaxFile) throw std::runtime_error("a file is too large: " + path);
-            return image.read_file(*file, 0, static_cast<std::size_t>(file->size));
-        };
-        input.inflate = inflate;
-        input.encode_png = encode_png;
-        input.disc_id = image.product_code();
-        auto wiki = mh4u::wiki::extract(input, text_size);
+    const bool ultimate4 = title == mh4u::kEurope || title == mh4u::kNorthAmerica || title == mh4u::kJapan;
+    if (title != mh3u::kEurope && !ultimate4) return std::nullopt;
+    const Bytes code = image.code();
+    mh4u::wiki::Input input;
+    input.code = code;
+    input.file = [&](const std::string& path) {
+        const auto file = image.find(path);
+        if (!file) return Bytes{};
+        if (file->size > kMaxFile) throw std::runtime_error("a file is too large: " + path);
+        return image.read_file(*file, 0, static_cast<std::size_t>(file->size));
+    };
+    input.inflate = inflate;
+    input.encode_png = encode_png;
+    input.disc_id = image.product_code();
+    const auto read = [&](auto extract) -> std::optional<Result> {
+        auto wiki = extract(input, text_size);
         if (!wiki) return std::nullopt;
         return Result{std::move(wiki->json), std::move(wiki->summary)};
-    }
-    return std::nullopt;
+    };
+    return title == mh3u::kEurope ? read(mh3u::wiki::extract) : read(mh4u::wiki::extract);
 }
 
 } // namespace
