@@ -1,5 +1,19 @@
 # Monster Hunter Dos module (docs/22-mhdos.md), on the PlayStation 2 platform.
 
+# The wiki's reader (docs/30-wiki-mhdos.md).
+add_library(mhf_mhdos_wiki STATIC wiki/wiki.cpp)
+target_include_directories(mhf_mhdos_wiki PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/wiki)
+target_link_libraries(mhf_mhdos_wiki PUBLIC mhf_psp_tools) # the disc image
+mhf_target_warnings(mhf_mhdos_wiki)
+
+if(MHF_BUILD_TESTS)
+    add_executable(test_mhdos_wiki tests/test_wiki.cpp)
+    target_include_directories(test_mhdos_wiki PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mhdos_wiki PRIVATE mhf_mhdos_wiki)
+    mhf_target_warnings(test_mhdos_wiki)
+    add_test(NAME mhdos_wiki COMMAND test_mhdos_wiki)
+endif()
+
 # The game itself, built from code recompiled on the developer's machine (never committed, CONTRIBUTING.md) with PS2Recomp:
 # one program per copy (cmake/game_editions.cmake).
 mhf_game_editions(mhdos DEFAULT_NAME mhdos-jp KNOWN mhdos/SLPM66280-EN=mhdos-en)
@@ -26,7 +40,7 @@ foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition
 
     mhf_add_game_program(${program} host/main.cpp host/action_state.cpp host/controls.cpp host/online.cpp host/overrides.cpp host/widescreen.cpp)
     set_target_properties(${program} PROPERTIES OUTPUT_NAME ${name})
-    target_link_libraries(${program} PRIVATE ${program}_generated mhf_ps2)
+    target_link_libraries(${program} PRIVATE ${program}_generated mhf_ps2 mhf_mhdos_wiki mhf_texture_images)
     mhf_psp_copy_fonts(${program})
     if(MSVC)
         target_compile_options(${program} PRIVATE /w /bigobj)

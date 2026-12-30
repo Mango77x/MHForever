@@ -104,8 +104,18 @@ Every carve, capture, break and gathering list read totals 100.
 
 ## Not found, or left out
 
-- Item and weapon icons, the rarity colours, and armor prices.
+- Armor prices.
 - Bowgun ammunition, bow shots and coatings, hunting horn notes, a dual blades' second element.
 - Break rewards of monsters that cannot be captured, the names of the parts, alternate drop lists, horn carves.
 - Monsters that may join a quest, and what unlocks a quest.
 - Gathering by rank or by area, and fishing.
+
+## Icons
+
+- Items and weapons: `GUI\Texture\common\td_icon_ID` in `/arc/ID/ID_lb_eng.arc`, 512 by 512, squares of 22 pixels, ten to a row. An
+  item's record gives its icon (+4) and its colour (+5).
+- Item colours: 14 at 0x00CB9964, built at start by the code at 0x00A5197C. Rarity colours: ten at 0x00CB986C, by the code at
+  0x00A501A4. The reader runs those two pieces of straight-line code, as it does for 4 Ultimate.
+- A weapon class's icon: u8 per class index at 0x00B91555.
+- Monsters: `GUI\Texture\common\td_icon_m_ID_eng` in `/arc/ID/ID_com_eng.arc`, cells of 54 pixels, nine to a row (0x0051B380); u16 per
+  monster id at 0x00B91572. Slagtoth has none: the page shows the question mark.

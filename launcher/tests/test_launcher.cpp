@@ -22,6 +22,9 @@
 
 #include "../../games/mh3u/wiki/wiki.hpp"
 #include "../../games/mh4u/wiki/wiki.hpp"
+#include "../../games/mhdos/wiki/wiki.hpp"
+#include "../../games/mhf1/wiki/wiki.hpp"
+#include "../../games/mhf2/wiki/wiki.hpp"
 #include "../../games/mhfu/wiki/wiki_extract.hpp"
 #include "../../games/mhp3/wiki/wiki.hpp"
 
@@ -2375,7 +2378,9 @@ int main(int argc, char **argv) {
             CHECK(Launcher::wiki_schema("mhfu") == mhf::mhfu::wiki::kSchemaVersion && Launcher::wiki_schema("mh4u") == mhf::mh4u::wiki::kSchemaVersion);
             CHECK(Launcher::wiki_schema("mh3u") == mhf::mh3u::wiki::kSchemaVersion);
             CHECK(Launcher::wiki_schema("mhp3") == mhf::mhp3::wiki::kSchemaVersion);
-            CHECK(Launcher::wiki_schema("mhf1") == 0);
+            CHECK(Launcher::wiki_schema("mhf2") == mhf::mhf2::wiki::kSchemaVersion);
+            CHECK(Launcher::wiki_schema("mhf1") == mhf::mhf1::wiki::kSchemaVersion);
+            CHECK(Launcher::wiki_schema("mhdos") == mhf::mhdos::wiki::kSchemaVersion);
             CHECK(Launcher::wiki_schema("") == 0);
             const auto holds = [&](const std::string &text) { std::ofstream(file, std::ios::binary) << text; };
             CHECK(!Launcher::wiki_current(file, "mh4u")); // not there yet
@@ -2396,9 +2401,10 @@ int main(int argc, char **argv) {
             const std::vector<std::string> args = {fs::weakly_canonical(image3).string(), "--extract-wiki", file.string()};
             CHECK(wiki.launch.error.empty() && wiki.launch.program == base / program && wiki.launch.args == args);
             CHECK(wiki.file == file && wiki.launch.log == file.parent_path() / "CTR-P-AMHP.log");
-            std::ofstream(file) << "{\"schema\":1,\"game\":\"mh3u\"}";
+            const auto schema3 = "{\"schema\":" + std::to_string(mhf::mh3u::wiki::kSchemaVersion);
+            std::ofstream(file) << schema3 << ",\"game\":\"mh3u\"}";
             CHECK(Launcher::wiki_current(file, "mh3u") && !Launcher::wiki_current(file, "mh4u"));
-            std::ofstream(file) << "{\"schema\":1,\"game\":\"mh4u\"}";
+            std::ofstream(file) << schema3 << ",\"game\":\"mh4u\"}";
             CHECK(!Launcher::wiki_current(file, "mh3u"));
             std::ofstream(file) << "{\"schema\":0,\"game\":\"mh3u\"}";
             CHECK(!Launcher::wiki_current(file, "mh3u"));

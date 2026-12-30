@@ -174,6 +174,18 @@ struct Game {
         put32(icons, palette + 8, 3), put32(icons, palette + 12, 32);
         icons.resize(palette + 16 + 32 * 4);
         put32(icons, palette + 16 + 31 * 4, 0xFF332211);
+        // Two images the reader does not use, then the monsters': 352 x 352, 64 palettes.
+        put32(icons, 8, 4), put32(icons, 16, static_cast<std::uint32_t>(icons.size() - 16));
+        for (int k = 0; k < 2; ++k) {
+            const auto at = icons.size();
+            icons.resize(at + 32);
+            put32(icons, at, 32);
+        }
+        const auto monsters = icons.size();
+        icons.resize(monsters + 32 + 176 * 352 + 16 + 1024 * 4);
+        put32(icons, monsters, static_cast<std::uint32_t>(icons.size() - monsters)), put32(icons, monsters + 24, 4);
+        put16(icons, monsters + 28, 352), put16(icons, monsters + 30, 352);
+        put32(icons, monsters + 32 + 176 * 352 + 8, 3), put32(icons, monsters + 32 + 176 * 352 + 12, 1024);
         files[4] = icons;
 
         // A quest's text, listed twice.
@@ -257,7 +269,7 @@ int main() {
     Game game;
     const auto json = game.run();
     const auto has = [&](const char *text) { return json.find(text) != std::string::npos; };
-    MHF_CHECK(json.starts_with(R"({"schema":1,"game":"mhp3","disc":"TEST","languages":["en"],)"));
+    MHF_CHECK(json.starts_with(R"({"schema":2,"game":"mhp3","disc":"TEST","languages":["en"],)"));
 
     // Items, their types and icons.
     MHF_CHECK(has(R"("id":2,"name":{"en":"Potion"},"description":{"en":"Text"},"rarity":2,"maxCarry":10,"type":1,"icon":0,"iconColor":0,"buy":66,"sell":7,"iconSprite":0})"));
@@ -281,7 +293,7 @@ int main() {
 
     // Monsters and quests: the quest is listed once, its data is read.
     const auto monsters = json.substr(json.find(R"("monsters":[{)"), json.find(R"("quests":)") - json.find(R"("monsters":[{)"));
-    MHF_CHECK(monsters.starts_with(R"("monsters":[{"id":1,"name":{"en":"Rathian"}},)") && monsters.find(R"({"id":35,)") == std::string::npos && monsters.find(R"({"id":74,)") == std::string::npos);
+    MHF_CHECK(monsters.starts_with(R"("monsters":[{"id":1,"name":{"en":"Rathian"},"icon":0},)") && monsters.find(R"({"id":35,)") == std::string::npos && monsters.find(R"({"id":74,)") == std::string::npos);
     const auto quests = json.substr(json.find(R"("quests":)"));
     MHF_CHECK(quests.starts_with(R"("quests":[{"id":10601,"file":5,"level":6,"fee":100,"reward":900,"minutes":50,"map":12,"mapName":{"en":"Peaks"},"target":{"kind":"monster","id":1,"count":2},"text":{"en":{"name":"Hunt",)"));
     MHF_CHECK(!has(R"("file":6)"));
@@ -292,6 +304,8 @@ int main() {
     // Drops: what is not named, and a slot with a condition of its own, are left out.
     MHF_CHECK(has(R"("monsterDrops":[{"monster":1,"carve":[null,[[2,60,1],[3,40,1]],null],"tail":[null,[[4,100,1]],null],"rewards":[{"capture":true,"lists":[null,[[2,100,2]],null]},{"part":1,"lists":[null,null,[[3,100,2]]]}]},{"monster":2,"rewards":[{"capture":true,"lists":[null,[[2,100,2]],null]}]},{"monster":3,"rewards":[]}])"));
 
+    MHF_CHECK(has(R"("monsterIcons":{"size":42,"columns":8,"count":61,"unknown":60,"sheet":"data:image/png;base64,AQID"})"));
+    MHF_CHECK(decode_icons(game.files[4], 3).width == 352 && decode_icons(game.files[4], 4).pixels.empty());
     // Without a PNG encoder there are no icons; a Japanese text is known by its letters.
     MHF_CHECK(game.run(false).find("Icons") == std::string::npos);
     MHF_CHECK(decode_icons(Data(64)).pixels.empty());

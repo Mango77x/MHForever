@@ -347,14 +347,15 @@ int main() {
         MHF_CHECK(quest_rank(3101) == 2 && !quest_rank(4005) && !quest_rank(20004));
 
         constexpr std::uint32_t kFarm = 0x09C00000;
-        std::vector<std::uint8_t> farm(0x380 + kDropMonsters * kDropRowSize);
+        const Format format;
+        std::vector<std::uint8_t> farm(0x380 + format.drop_monsters * format.drop_row_size);
         put16(farm, 0x00, 300), farm[0x02] = 2, farm[0x03] = 1; // fishing: u16 item, u8 weight, u8 quantity
         put16(farm, 0x04, 301), farm[0x07] = 1;                 // no weight: never caught
         put16(farm, 0x10, 93), farm[0x12] = 1;                  // any field
         put16(farm, 0x20, 205), farm[0x22] = 3;                 // a Red Seed's field
         put16(farm, 0x30, 210), farm[0x32] = 1, farm[0x33] = 5; // Trenya: u16 item, u8 quantity, u8 weight
         put16(farm, 0x38, 211), farm[0x3A] = 1, farm[0x3B] = 5;
-        for (std::uint32_t i = 0; i < kTrenyaDestinations * kTrenyaTiers; ++i) put32(farm, 0x40 + 4 * i, kFarm + 0x30);
+        for (std::uint32_t i = 0; i < format.trenya_destinations * format.trenya_tiers; ++i) put32(farm, 0x40 + 4 * i, kFarm + 0x30);
         put32(farm, 0x40 + 4 * 7, kFarm + 0x38); // destination 0, tier 7: the second kind of trip
         // Monster drops: two carve lists, one reward list, a capture for monster 1, its row (the rest: none).
         put32(farm, 0x300, kFarm + 0x320), put32(farm, 0x304, kFarm + 0x330);
@@ -365,7 +366,7 @@ int main() {
         std::fill(farm.begin() + 0x360, farm.end(), std::uint8_t{0xFF});
         farm[0x360] = 1, farm[0x361] = 0x80, put16(farm, 0x362, 0); // monster 1's capture: column 0 only
         put16(farm, 0x380 + 2 * 1, 0);                              // body carve, column 1
-        put16(farm, 0x380 + 2 * (kCarveColumns + 5), 0x8001);       // tail carve, column 5 (a flag bit)
+        put16(farm, 0x380 + 2 * (format.carve_columns + 5), 0x8001);       // tail carve, column 5 (a flag bit)
         // The reward draws, in the executable.
         const auto draws_at = static_cast<std::uint32_t>(memory.size());
         memory.insert(memory.end(), {32, 32, 22, 0, 32, 0, 0, 0});

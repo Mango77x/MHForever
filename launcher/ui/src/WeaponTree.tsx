@@ -77,7 +77,7 @@ function layout(all: Weapon[], cls: number) {
 // A square of an icon sheet the extraction drew, at `scale` times its size.
 export function SheetIcon({ icons, sprite, scale = 1, style }: { icons?: Sheet; sprite?: number; scale?: number; style?: CSSProperties }) {
   if (!icons || sprite === undefined || sprite < 0 || sprite >= icons.count) return null;
-  const s = icons.size * scale;
+  const s = Math.round(icons.size * scale); // whole pixels: a part of one shows the next icon's edge
   const x = (sprite % icons.columns) * s, y = Math.floor(sprite / icons.columns) * s;
   const rows = Math.ceil(icons.count / icons.columns);
   return (
