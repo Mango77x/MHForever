@@ -25,6 +25,8 @@ struct HunterLayout {
     std::uint32_t stance{0x410}, weapon{0x4E8};  // Player: u8, 8 while the weapon is out; u8 type at +1 and u16 id at +2
     std::uint32_t blade_bytes{24}, gun_bytes{28}; // a weapon's record
     bool wide_model{true};                       // the model id is a u16 (else a u8)
+    // Screens that set none of the game's menu flags. 0: not known for the game or its release, and not looked at.
+    std::uint32_t box_flags{};             // Player: u32, the hunter is at the supply box or another box of a quest (kBoxOpen)
 };
 
 inline constexpr int kBowClass = 10; // a bow, in Freedom 2 and Freedom Unite; Freedom has none

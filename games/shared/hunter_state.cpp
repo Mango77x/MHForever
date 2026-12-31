@@ -9,6 +9,7 @@ constexpr std::uint32_t kPlayerManagerPlayers = 0x0C, kPlayerSlots = 6;
 constexpr std::uint8_t kWeaponDrawn = 0x08;
 constexpr std::uint8_t kBlademasterWeapon = 5; // a gunner's is another type
 constexpr std::uint32_t kWeaponModels = 0x1000;
+constexpr std::uint32_t kBoxOpen = 0x202;    // while either bit is set the game gives the hunter none of the buttons
 
 int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
     const bool blade = m.load8(player + at.weapon + 1) == kBlademasterWeapon;
@@ -19,6 +20,11 @@ int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const Hu
     if (model >= kWeaponModels) return host::kAnyWeapon;
     const int type = m.load8(at.model_classes + model);
     return type < at.weapon_classes ? type : host::kAnyWeapon;
+}
+
+// The boxes of a quest are menus the game's own menu flags say nothing about.
+bool quest_screen_open(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
+    return at.box_flags != 0 && m.contains(player, at.box_flags + 4) && (m.load32(player + at.box_flags) & kBoxOpen) != 0;
 }
 
 } // namespace
@@ -36,6 +42,7 @@ host::ActionState hunter_state(psp::Runtime &rt, const HunterLayout &at) {
     if (m.load8(sys + kGameSysMenu) != 0) return state;
     if (rt.overlay_active("_ovl_game_task")) {
         if (!m.contains(cockpit, at.cockpit_menu + 1) || m.load8(cockpit + at.cockpit_menu) != 0) return state;
+        if (quest_screen_open(m, player, at)) return state;
         state.now = (m.load8(player + at.stance) & kWeaponDrawn) != 0 ? host::when::kDrawn : host::when::kSheathed;
     } else if (rt.overlay_active("_ovl_lobby_task")) {
         const std::uint32_t control = m.load32(at.farm_control);

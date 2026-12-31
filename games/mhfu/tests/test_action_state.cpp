@@ -1,5 +1,5 @@
-// Which keys the advanced controls use (host/action_state.cpp): the hunter's while they can
-// walk, the menu's otherwise. Made-up memory only: no executable, ISO or save data needed.
+// Which keys the advanced controls use (host/action_state.cpp): the menu's on every screen with a cursor, the hunter's
+// while they can walk. Made-up memory only: no executable, ISO or save data needed.
 #include "action_state.hpp"
 #include "check.hpp"
 #include "mhfu_region_data.hpp"
@@ -36,9 +36,16 @@ int main() {
     m.store32(*region::mh_farm_control, kControl);
     m.store32(kManager + 0x0C, kPlayer);
 
-    // A quest: the weapon away, then drawn.
+    // A quest: hunting, then at a box.
     MHF_CHECK(rt.activate_overlay(kGameTask));
     MHF_CHECK(now() == when::kSheathed);
+    for (const std::uint32_t box : {0x2u, 0x200u}) {
+        m.store32(kPlayer + 0x614, box);
+        MHF_CHECK(now() == when::kMenu);
+    }
+    m.store32(kPlayer + 0x614, 0xFFFFFFFFu & ~0x202u); // the other bits say nothing about a box
+    MHF_CHECK(now() == when::kSheathed);
+    m.store32(kPlayer + 0x614, 0u);
     m.store8(kPlayer + 0x410, std::uint8_t{8});
     MHF_CHECK(now() == when::kDrawn);
 
