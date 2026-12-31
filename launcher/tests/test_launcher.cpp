@@ -23,6 +23,7 @@
 #include "../../games/mh3u/wiki/wiki.hpp"
 #include "../../games/mh4u/wiki/wiki.hpp"
 #include "../../games/mhdos/wiki/wiki.hpp"
+#include "host/wishlist.hpp"
 #include "../../games/mhf1/wiki/wiki.hpp"
 #include "../../games/mhf2/wiki/wiki.hpp"
 #include "../../games/mhfu/wiki/wiki_extract.hpp"
@@ -2513,6 +2514,31 @@ int main(int argc, char **argv) {
             CHECK(!Launcher::wiki_current(file, "mh3u"));
             std::ofstream(file) << "{\"schema\":0,\"game\":\"mh3u\"}";
             CHECK(!Launcher::wiki_current(file, "mh3u"));
+
+            // The wishlist: kept with the copy's saves, what it asks for added up for the game, what cannot be read left out.
+            const Json none = three.wishlist("mh3u");
+            CHECK(none["entries"].as_array().empty() && none["owned"].is_null() && !none["synced"].as_bool(true));
+            const auto entries = Json::parse(R"([{"type":"item","id":12,"quantity":3,"name":"Ore"},
+                {"type":"piece","kind":"blade","id":45,"name":"Sword","other":1},
+                {"type":"materials","kind":"blade","id":45,"recipe":"create0","name":"Sword","items":[{"id":12,"quantity":2,"name":"Ore"},{"id":-1,"quantity":2},{"id":7,"quantity":1,"name":"Bone"}]},
+                {"type":"item","id":12,"quantity":0,"name":"Ore"},{"type":"item","id":1.5,"quantity":1},{"type":"piece","id":3},{"type":"materials","kind":"gun","id":1,"items":[]},{"type":"other","id":1},7])");
+            const Json kept = three.set_wishlist("mh3u", *entries);
+            CHECK(kept["error"].is_null() && kept["entries"].as_array().size() == 3 && kept["entries"].as_array()[2]["items"].as_array().size() == 2);
+            CHECK(three.wishlist("mh3u").dump() == kept.dump());
+            fs::path wanted_file;
+            for (const auto &f : fs::recursive_directory_iterator(base)) {
+                if (f.path().filename() == "wanted.txt") wanted_file = f.path();
+            }
+            std::ifstream wanted_in(wanted_file, std::ios::binary);
+            const auto wanted = mhf::host::parse_wanted(std::string((std::istreambuf_iterator<char>(wanted_in)), std::istreambuf_iterator<char>()));
+            CHECK(wanted && wanted->items.size() == 2 && wanted->items[0].id == 12 && wanted->items[0].quantity == 5 && wanted->pieces.size() == 1);
+            mhf::host::Owned owned;
+            owned.items[12] = 4;
+            owned.pieces[{"blade", 45}] = 1;
+            std::ofstream(wanted_file.parent_path() / "owned.txt", std::ios::binary) << mhf::host::format_owned(owned);
+            const Json have = three.wishlist("mh3u")["owned"];
+            CHECK(have["items"]["12"].as_number() == 4 && have["pieces"]["blade:45"].as_number() == 1);
+            CHECK(three.set_wishlist("mhfu", *entries)["error"].is_string()); // no copy of that game
         }
         fs::create_directories(base / "elsewhere");
         std::ofstream(base / "elsewhere" / library) << "code";

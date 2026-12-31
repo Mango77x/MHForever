@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, onEvent, type Game, type WikiData, type WikiMaterial, type WikiReply, type WikiText } from './bridge';
 import { RarityLegend, SheetIcon, WeaponTree, type Weapon } from './WeaponTree';
+import { WishButton, WishButtons, WishlistPage, WishlistProvider, useWishlist } from './Wishlist';
+import { materialsWish, type Wish } from './wishes';
 import { carry, columnName, columnOrder, dropLines, levelName, monsterName, gameOf, questGroup, questGroups, rankName, shopFacts, shownColumns, stages, weaponClassName, wikiGames, zenny, type DropLists, type Quest } from './wikiGames';
 
 // The game wiki (docs/17-wiki.md): the categories as tables, the weapons as upgrade trees, and a page per item that
@@ -23,8 +25,8 @@ type Row = { key: string; name: string; search?: string; icon?: number; item?: n
 type OpenItem = (id: number) => void;
 type OpenMonster = (id: number) => void;
 type OpenQuest = (id: number) => void;
-// A page shown over the category: an item's, a monster's or a quest's.
-type Page = { kind: 'item' | 'monster' | 'quest' | 'armorSet' | 'armor'; id: number };
+// A page shown over the category: an item's, a monster's or a quest's, or the wishlist.
+type Page = { kind: 'wishlist' | 'item' | 'monster' | 'quest' | 'armorSet' | 'armor'; id: number };
 
 // Each quest once (the game lists some twice).
 function uniqueQuests(wiki: WikiData): Quest[] {
@@ -145,6 +147,12 @@ function rows(wiki: WikiData, category: Category, lang: string, open: OpenItem =
 
 // The page opens on the game of the copy selected in the Library when it has a wiki, else on the first one the player has a
 // copy of. The copy read is the selected one when it is of the chosen game, else the first one of it.
+// The wishlist's chip, after the categories.
+function WishlistChip({ on, onOpen }: { on: boolean; onOpen: () => void }) {
+  const { list } = useWishlist();
+  return <button className={'chip' + (on ? ' on' : '')} style={{ marginLeft: 'auto' }} onClick={onOpen} aria-pressed={on}>Wishlist · {list.entries.length}</button>;
+}
+
 export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?: string }) {
   const [wikiGame, setWikiGame] = useState(() => {
     const owned = wikiGames.filter((w) => games.some((g) => g.supported && g.id === w.id));
@@ -218,6 +226,20 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
     setSelected(w.uid);
   };
 
+  // A piece of the wishlist: a weapon in its tree, or a piece of armor's page.
+  const openPiece = (kind: string, id: number) => {
+    const w = wiki?.weapons?.find((x) => x.kind === kind && x.id === id);
+    if (w) {
+      setCategory('weapons');
+      setPages([]);
+      setQuery('');
+      goTo(w);
+      return;
+    }
+    const n = wiki?.armor?.findIndex((a) => a.slot === kind && a.id === id) ?? -1;
+    if (n >= 0) openArmor(n);
+  };
+
   const picker = (
     <div className="page-title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
       <div>
@@ -235,6 +257,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
   );
   if (!game) return <section style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>{picker}<div className="empty"><b>No copy of {wikiTitle} yet</b><span>Add your copy in the Library: its wiki is read from it.</span></div></section>;
   return (
+    <WishlistProvider gameId={gameId} discId={game.discId}>
     <section style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {picker}
       {!reply || reply.status === 'building' ? (
@@ -249,10 +272,11 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
         <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             {present.map((c) => (
-              <button key={c.id} className={'chip' + (category === c.id ? ' on' : '')} onClick={() => { setCategory(c.id); setPages([]); }} aria-pressed={category === c.id}>
+              <button key={c.id} className={'chip' + (category === c.id && page?.kind !== 'wishlist' ? ' on' : '')} onClick={() => { setCategory(c.id); setPages([]); }} aria-pressed={category === c.id && page?.kind !== 'wishlist'}>
                 {c.label} · {c.count}
               </button>
             ))}
+            <WishlistChip on={page?.kind === 'wishlist'} onOpen={() => setPages([{ kind: 'wishlist', id: 0 }])} />
           </div>
           {trees && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Weapon type">
@@ -315,7 +339,9 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
           {page && wiki && (() => {
             const back = () => setPages((h) => h.slice(0, -1));
             const backLabel = pages.length > 1 ? 'Back' : `Back to ${categories.find((c) => c.id === category)?.label ?? 'the list'}`;
-            return page.kind === 'item'
+            return page.kind === 'wishlist'
+              ? <WishlistPage wiki={wiki} lang={lang} onItem={openItem} onPiece={openPiece} />
+              : page.kind === 'item'
               ? <ItemPage key={`i${page.id}`} wiki={wiki} lang={lang} id={page.id} onOpen={openItem} onMonster={openMonster} onQuest={openQuest} onBack={back} backLabel={backLabel} />
               : page.kind === 'armorSet'
                 ? <ArmorSetPage key={`s${page.id}`} wiki={wiki} lang={lang} index={page.id} onOpen={openItem} onPiece={openArmor} onBack={back} backLabel={backLabel} />
@@ -357,6 +383,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
         </>
       )}
     </section>
+    </WishlistProvider>
   );
 }
 
@@ -394,6 +421,7 @@ function WeaponDetails({ wiki, lang, uid, onGo, onItem }: { wiki: WikiData; lang
   ]);
   const from = (w.upgradeFrom ?? []).map(get).filter((x): x is Weapon => !!x);
   const into = (w.upgradeInto ?? []).map(get).filter((x): x is Weapon => !!x);
+  const piece = { kind: w.kind, id: w.id, name: t(w.name) };
   const heading: CSSProperties = { margin: '14px 0 6px', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' };
   return (
     <div className="glass" style={panel}>
@@ -407,6 +435,11 @@ function WeaponDetails({ wiki, lang, uid, onGo, onItem }: { wiki: WikiData; lang
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 14px', margin: '14px 0 0' }}>
         {stats.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
       </dl>
+      <WishButtons>
+        <WishButton wishes={[{ type: 'piece', ...piece }]}>Wishlist</WishButton>
+        {!!w.upgradeMaterials?.length && <WishButton wishes={[materialsWish(wiki, lang, piece, 'upgrade', w.upgradeMaterials)]}>Upgrade materials</WishButton>}
+        {(w.create ?? []).map((list, n, all) => list.length > 0 && <WishButton key={n} wishes={[materialsWish(wiki, lang, piece, `create${n}`, list)]}>{all.length > 1 ? `Materials (${n + 1})` : 'Materials'}</WishButton>)}
+      </WishButtons>
       {w.description && t(w.description) && <p className="muted" style={{ whiteSpace: 'pre-line', margin: '12px 0 0' }}>{t(w.description)}</p>}
       {from.length > 0 && <><div className="muted" style={heading}>Upgrades from</div>{from.map(link)}</>}
       {w.upgradeMaterials && w.upgradeMaterials.length > 0 && <><div className="muted" style={heading}>Upgrade materials</div>{w.upgradeMaterials.map(item)}</>}
@@ -755,6 +788,10 @@ function ArmorSetPage({ wiki, lang, index, onOpen, onPiece, onBack, backLabel }:
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
       <div style={{ fontSize: 20, fontWeight: 600, marginTop: 16, color: colour }}>{setName(wiki, set, lang)}</div>
       <div className="muted" style={{ marginTop: 2 }}>{set.kind === 'Both' ? 'Armor set' : `${set.kind} armor set`}</div>
+      <WishButtons>
+        <WishButton wishes={pieces.map((a): Wish => ({ type: 'piece', kind: a.slot, id: a.id, name: t(a.name) }))}>All pieces to the wishlist</WishButton>
+        <WishButton wishes={pieces.flatMap((a) => (a.create?.[0]?.length ? [materialsWish(wiki, lang, { kind: a.slot, id: a.id, name: t(a.name) }, 'create0', a.create[0])] : []))}>Materials for the whole set</WishButton>
+      </WishButtons>
       <div className="muted" style={heading}>Pieces</div>
       <table style={{ borderCollapse: 'collapse' }}>
         <thead><tr className="muted">{['Part', 'Piece', 'Defense', 'Slots', 'Skills', 'Price'].map((h) => <th key={h} style={{ ...cell, textAlign: 'left', fontWeight: 500 }}>{h}</th>)}</tr></thead>
@@ -806,6 +843,7 @@ function ArmorPage({ wiki, lang, index, onOpen, onSet, onBack, backLabel }: { wi
   const a = wiki.armor?.[index];
   if (!a) return <div className="glass muted" style={{ padding: 20 }}>This piece is not in this copy. <button className="ghost mid" onClick={onBack}>{backLabel}</button></div>;
   const t = (text: WikiText | undefined) => (text ? text[lang] ?? text.en ?? '' : '');
+  const piece = { kind: a.slot, id: a.id, name: t(a.name) };
   const set = armorSets(wiki).find((s) => s.pieces.includes(index));
   const colour = wiki.rarityColors?.[a.rarity - 1];
   const who = a.blademaster && a.gunner ? 'Blademaster and Gunner' : a.blademaster ? 'Blademaster' : 'Gunner';
@@ -821,6 +859,10 @@ function ArmorPage({ wiki, lang, index, onOpen, onSet, onBack, backLabel }: { wi
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
       <div style={{ fontSize: 20, fontWeight: 600, marginTop: 16, color: colour }}>{t(a.name)}</div>
       {set && <div style={{ marginTop: 4 }}><span className="muted">Set: </span><button type="button" style={linkStyle} onClick={() => onSet(set.index)}>{setName(wiki, set, lang)}</button></div>}
+      <WishButtons>
+        <WishButton wishes={[{ type: 'piece', ...piece }]}>Add to wishlist</WishButton>
+        {(a.create ?? []).map((list, n, all) => list.length > 0 && <WishButton key={n} wishes={[materialsWish(wiki, lang, piece, `create${n}`, list)]}>{all.length > 1 ? `Materials (${n + 1})` : 'Materials'}</WishButton>)}
+      </WishButtons>
       {t(a.description) && <p style={{ margin: '12px 0 0', maxWidth: 640 }}>{joinLines(t(a.description), lang)}</p>}
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 18px', margin: '16px 0 0' }}>
         {numbers.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}
@@ -850,6 +892,12 @@ function ArmorPage({ wiki, lang, index, onOpen, onSet, onBack, backLabel }: { wi
 }
 
 // On a decoration's page: its slots and skill points, what the trees give, and its recipe.
+// What a decoration is made of: a list per recipe; none for another item.
+function decorationRecipes(wiki: WikiData, item: number): WikiMaterial[][] {
+  const d = wiki.decorations?.find((x) => x.item === item);
+  return d?.create ?? (d?.materials?.length ? [d.materials] : []);
+}
+
 function DecorationInfo({ wiki, lang, item, onOpen }: { wiki: WikiData; lang: string; item: number; onOpen: OpenItem }) {
   const d = wiki.decorations?.find((x) => x.item === item);
   if (!d) return null;
@@ -868,7 +916,7 @@ function DecorationInfo({ wiki, lang, item, onOpen }: { wiki: WikiData; lang: st
           ))}
         </tbody>
       </table>
-      {(d.create ?? (d.materials?.length ? [d.materials] : [])).map((list, n, all) => (
+      {decorationRecipes(wiki, item).map((list, n, all) => (
         <Fragment key={n}>
           <div className="muted" style={heading}>{all.length > 1 ? `Make it (${n + 1})` : 'Make it'}</div>
           {list.map((m, k) => <div key={k}><ItemLink wiki={wiki} id={m.item} lang={lang} onOpen={onOpen}> ×{m.quantity}</ItemLink></div>)}
@@ -968,6 +1016,10 @@ function ItemPage({ wiki, lang, id, onOpen, onMonster, onQuest, onBack, backLabe
           </dl>
         </div>
       </div>
+      <WishButtons>
+        <WishButton wishes={[{ type: 'item', id, quantity: 1, name: t(i.name) }]}>Add to wishlist</WishButton>
+        {decorationRecipes(wiki, id).map((list, n, all) => <WishButton key={n} wishes={[materialsWish(wiki, lang, { kind: 'item', id, name: t(i.name) }, `create${n}`, list)]}>{all.length > 1 ? `Materials (${n + 1})` : 'Materials'}</WishButton>)}
+      </WishButtons>
       {t(i.description) && <p style={{ margin: '16px 0 0', maxWidth: 640 }}>{joinLines(t(i.description), lang)}</p>}
       <DecorationInfo wiki={wiki} lang={lang} item={id} onOpen={onOpen} />
       {wiki.shops && <div className="muted" style={heading}>Sold by</div>}

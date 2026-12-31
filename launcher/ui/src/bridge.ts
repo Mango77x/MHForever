@@ -4,6 +4,8 @@
 // `window.__mhfEvent(event)`. Opened in a plain browser (`npm run dev`), a simulated backend stands in so the UI can be
 // designed without the native host.
 
+import type { Wish, Wishlist } from './wishes';
+
 // How the copy's own program compares with the one MHForever was made for: the same, another one, or a file that is cut
 // short or damaged. 'unverified' is a copy that could not be looked at yet (its drive is not connected).
 export type Verification = 'verified' | 'different' | 'incomplete' | 'unverified';
@@ -225,7 +227,7 @@ export interface GameAction {
   when: number; // the situations it exists in, as bits
   weapon: number; // the weapon it is for, or -1
   simple: string[]; // the buttons that do it in the game, by the names of `keys` and `pad`
-  command: string; // not a button of the game: something MHForever does ("chat")
+  command: string; // not a button of the game: something MHForever does ("chat", "wishlist")
   base: string; // the action of every weapon it stands in for, or ''
   preset: string; // its keys in the "Keyboard and mouse" layout
 }
@@ -488,6 +490,9 @@ type Native = {
   // The wiki of the chosen copy of a game: 'building' starts reading it from the copy (a 'wiki' event says when it is done).
   mhf_getWiki(gameId: string): Promise<WikiReply>;
   mhf_rebuildWiki(gameId: string): Promise<WikiReply>; // reads it again from the copy
+  // The wishlist of the chosen copy of a game, and what the hunter has as the game last wrote it.
+  mhf_getWishlist(gameId: string): Promise<Wishlist>;
+  mhf_setWishlist(gameId: string, entries: Wish[]): Promise<Wishlist>;
   // RetroAchievements: each sends a state event when done. The password is sent once and never kept.
   mhf_raSignIn(user: string, password: string): Promise<{ ok: boolean; error?: string; refused?: boolean }>;
   mhf_raSignOut(): Promise<State>;
@@ -523,6 +528,7 @@ function simulated(): Native {
     left_shoulder: 'left_shoulder+left_trigger', right_shoulder: 'right_shoulder+right_trigger', start: 'start', select: 'back',
     up: 'dpad_up', down: 'dpad_down', left: 'dpad_left', right: 'dpad_right', stick: 'left',
   };
+  let wishes: Wish[] = [];
   // A few of Freedom Unite's actions (core/host/game_actions.cpp).
   const actions = ([
     ['move.forward', 'hunt', 'Moving', 'Forward', 7, -1, 'stick_up', '', '', 'KeyW'],
@@ -535,6 +541,7 @@ function simulated(): Native {
     ['camera.left', 'camera', 'Buttons', 'Turn left', 7, -1, 'left', '', '', 'ArrowLeft'],
     ['village.talk', 'village', 'Village and hall', 'Talk', 4, -1, 'south', '', '', 'KeyE|Mouse1'],
     ['online.chat', 'village', 'Online', 'Hall chat', 15, -1, '', 'chat', '', 'KeyT'],
+    ['wiki.wishlist', 'items', 'Wiki', 'Show the wishlist', 15, -1, '', 'wishlist', '', 'KeyY'],
     ['menu.confirm', 'menu', 'Menus', 'Confirm', 8, -1, 'south', '', '', 'Space|Mouse1'],
     ['menu.back', 'menu', 'Menus', 'Back', 8, -1, 'east', '', '', 'Backspace|Mouse2'],
     ['hunt.draw', 'weapon', 'All weapons', 'Draw the weapon', 1, -1, 'north', '', '', 'Mouse1'],
@@ -709,6 +716,8 @@ function simulated(): Native {
     async mhf_exportSaves() { return { picked: true, error: '' }; },
     async mhf_getWiki() { return { status: 'unavailable', message: 'The wiki is read from your copy by the desktop launcher.' }; },
     async mhf_rebuildWiki() { return { status: 'unavailable', message: 'The wiki is read from your copy by the desktop launcher.' }; },
+    async mhf_getWishlist() { return { synced: true, entries: wishes, owned: null }; },
+    async mhf_setWishlist(_game, entries) { wishes = entries; return { synced: true, entries, owned: null }; },
     async mhf_probeServer(server) { await new Promise((r) => setTimeout(r, 300 + Math.random() * 700)); return server.includes('nowhere') ? null : 20 + Math.round(Math.random() * 250); },
     async mhf_updateInfo() { return { version: '0.7.0', page: 'https://github.com/Mango77x/MHForever/releases', size: 73_000_000 }; },
     async mhf_installUpdate() {

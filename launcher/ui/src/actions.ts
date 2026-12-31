@@ -60,6 +60,7 @@ const fixed: Record<string, [string, string]> = {
   kick: ['KeyF', 'left_stick'], target: ['KeyT', 'right_stick'],
 };
 export function simpleBinding(action: GameAction, simple: Record<string, string>, device: 'keys' | 'pad'): string[] | null {
+  if (action.command === 'wishlist') return device === 'keys' ? ['KeyY'] : null;
   if (action.command === 'chat') return device === 'keys' ? ['KeyT'] : null;
   if (!action.simple.length) return null;
   const inputs: string[] = [];
