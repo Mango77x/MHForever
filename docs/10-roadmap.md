@@ -208,6 +208,7 @@ nothing shipped (`--extract-wiki`; `17-wiki.md`). Every Freedom Unite release: E
 FUComplete. 4 Ultimate too, European and North American, and the Japanese 4G (0.26.0; `25-wiki-mh4u.md`).
 The European 3 Ultimate (`26-wiki-mh3u.md`) and the HD Ver. of Portable 3rd (`27-wiki-mhp3.md`) have one as well,
 and so do the European Freedom 2 (`28-wiki-mhf2.md`) and Freedom (`29-wiki-mhf1.md`), and Dos (`30-wiki-mhdos.md`).
+A wishlist goes with it, compared in Freedom Unite with what the hunter has (`31-wishlist.md`).
 Widescreen (2026-11-11) and the mouse camera are done too. Pending: per-controller profiles, per-controller icons, vsync, and in-between
 pictures made on a thread of their own:
 the GE runs the game's display lists (about 10 ms per frame in heavy scenes) on the same thread, which caps 180 fps at
@@ -226,7 +227,7 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       Android (0.22.0). Pending: hunting together.
 - [x] 3 Ultimate (3DS, `games/mh3u`, `24-mh3u.md`): the European and North American releases on 4 Ultimate's runtime,
       with widescreen, high resolution, the hunt's panels and the right stick, offline (0.25.0).
-- [ ] 3 Ultimate (Wii U, `games/mh3u_wiiu`, `31-mh3u-wiiu.md`): both releases on a Wii U runtime of our own, playable
+- [ ] 3 Ultimate (Wii U, `games/mh3u_wiiu`, `32-mh3u-wiiu.md`): both releases on a Wii U runtime of our own, playable
       from the launcher on Windows, Linux and Android (tried on the emulator). Pending: a phone, and its release.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
 - [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux (0.20.0) and Android, and the
@@ -241,5 +242,4 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
 
 - Local "download server" for event quests the player already owns (`05` §1, P3).
 - Recording, voice chat.
-- macOS port.
 - Clean, progressive reimplementation of modules (camera, UI, network) to depend less on translated code.

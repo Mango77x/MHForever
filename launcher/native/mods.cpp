@@ -319,7 +319,21 @@ std::optional<std::size_t> marks_of_code(const fs::path &file) {
 }
 } // namespace
 
-Mod read_mod(const fs::path &folder, Numbering numbering) {
+std::optional<bool> made_for(std::string_view version, std::string_view disc_id) {
+    const std::string_view maker = disc_id.substr(0, 4);
+    const std::string_view region = maker == "ULES" ? "EU" : maker == "ULUS" ? "US" : maker == "ULJM" ? "JP" : "";
+    const bool plain = disc_id.find('-') == std::string_view::npos || disc_id == "ULJM05500-FUC"; // the same code there
+    bool named = false;
+    for (const std::string &name : split(version, ';')) {
+        const bool is_region = name == "EU" || name == "US" || name == "JP";
+        const bool is_disc = name.starts_with("UL") && name.size() >= 9;
+        if (name == disc_id || (is_region && plain && name == region)) return true;
+        named = named || is_region || is_disc;
+    }
+    return named ? std::optional(false) : std::nullopt;
+}
+
+Mod read_mod(const fs::path &folder, Numbering numbering, std::string_view disc_id) {
     Mod mod;
     mod.folder = folder;
     mod.id = path_to_utf8(folder.filename());
@@ -380,8 +394,10 @@ Mod read_mod(const fs::path &folder, Numbering numbering) {
             return mod;
         }
     }
-    // Code is written for one release: Portable 3rd's two, which say which, and the Japanese Portable 2nd G.
-    const bool takes_code = hd || numbering == Numbering::portable3 || numbering == Numbering::unite_japan;
+    // Code is written for one release: Portable 3rd's two, which say which, the Japanese Portable 2nd G when it says none,
+    // and any other one the mod names.
+    const bool takes_code = hd || numbering == Numbering::portable3 ||
+                            made_for(ini.get(kInfo, "Version"), disc_id).value_or(numbering == Numbering::unite_japan);
     bool code = false, marked = false, marked_twice = false;
     for (const std::string &section : sections) {
         const std::string part = ini.get(section, "Type");

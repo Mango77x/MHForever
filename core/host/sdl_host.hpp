@@ -27,9 +27,9 @@ struct GamepadState {
 
 // Keyboard input for text and menus (dialogs drawn by the platform), in the order it happened.
 struct KeyEvent {
-    enum class Kind { Text, Enter, Escape, Backspace, Left, Right, Up, Down, PrevTab, NextTab, Chat } kind = Kind::Text;
+    enum class Kind { Text, Enter, Escape, Backspace, Left, Right, Up, Down, PrevTab, NextTab, Chat, Wishlist } kind = Kind::Text;
     std::string text; // Kind::Text: UTF-8
-    // Kind::Chat: the T key (by its place), while no text is typed and the player bound it to no button (its advanced
+    // Kind::Chat and Kind::Wishlist: the T and Y keys (by their place), while no text is typed and the player bound it to no button (its advanced
     // controls are up to the frontend).
 };
 

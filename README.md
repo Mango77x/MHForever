@@ -74,7 +74,8 @@ If you enjoy the project and would like to support its continued development, yo
 - **Dos** with the PSP games' controls, optional.
 - **RetroAchievements** in casual mode for Freedom Unite, Freedom, Portable 3rd and Dos, on the copies RetroAchievements
   lists: sign in from the launcher's Settings; the achievements unlock as you play.
-- **Game wiki** (Freedom Unite, Freedom and Freedom 2 Europe, Dos, Portable 3rd HD Ver., 3 Ultimate Europe, 4 Ultimate, 4G): items, weapons, armor, monsters, drops and quests, read from your own copy.
+- **Game wiki** (Freedom Unite, Freedom and Freedom 2 Europe, Dos, Portable 3rd HD Ver., 3 Ultimate Europe, 4 Ultimate, 4G): items, weapons, armor, monsters, drops and quests, read from your own copy. With a wishlist of items, equipment and materials; in Freedom Unite it
+  follows your pouch and boxes while you play, and Y shows it in the game.
 - **Online play** in every PSP game (Freedom, Freedom 2, Freedom Unite and Portable 3rd) on the PSP ad hoc servers PPSSPP
   uses, with other copies of MHForever and PPSSPP players, plus private rooms with a code, friends added by code, and a
   chat in the hall (optional, on servers that allow it).
@@ -138,7 +139,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Game wiki: 4 Ultimate data](docs/25-wiki-mh4u.md) | [Game wiki: 3 Ultimate data](docs/26-wiki-mh3u.md) |
 | [Game wiki: Portable 3rd data](docs/27-wiki-mhp3.md) | [Game wiki: Freedom 2 data](docs/28-wiki-mhf2.md) |
 | [Game wiki: Freedom data](docs/29-wiki-mhf1.md) | [Game wiki: Dos data](docs/30-wiki-mhdos.md) |
-| [3 Ultimate for Wii U](docs/31-mh3u-wiiu.md) | |
+| [Wishlist](docs/31-wishlist.md) | [3 Ultimate for Wii U](docs/32-mh3u-wiiu.md) |
 
 ## Special thanks
 

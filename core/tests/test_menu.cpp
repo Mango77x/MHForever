@@ -467,6 +467,21 @@ int main() {
         MHF_CHECK((card[420u * 960u + 480u] >> 24u) != 0);
         MHF_CHECK((card[515u * 960u + 30u] >> 24u) != 0);
     }
+    // The wishlist: a card at the left edge, wherever the songs are, as tall as its rows and never past the picture.
+    {
+        SongPanel panel;
+        panel.wishlist = SongPanel::Wishlist{"A hunter with a very long name indeed", {{"A sword", "", false}, {"Blue ore", "3 / 5", false}}, ""};
+        const auto alpha = [](const std::vector<std::uint32_t> &p, std::size_t x, std::size_t y) { return p[y * 960u + x] >> 24u; };
+        std::vector<std::uint32_t> card;
+        MHF_CHECK(renderer.render_song_panel(panel, 10, 262, 0, 1, 960, 544, card));
+        MHF_CHECK(alpha(card, 150, 100) != 0 && alpha(card, 150, 170) == 0 && alpha(card, 500, 100) == 0 && alpha(card, 800, 100) == 0);
+        panel.wishlist->rows.assign(300, {"A very long name that does not fit in the card at all", "120 / 9999", true});
+        MHF_CHECK(renderer.render_song_panel(panel, 10, 262, 0, 1, 960, 544, card));
+        MHF_CHECK(alpha(card, 150, 170) != 0 && alpha(card, 150, 540) == 0);
+        panel.wishlist = SongPanel::Wishlist{"", {}, "Nothing here yet."};
+        MHF_CHECK(renderer.render_song_panel(panel, 10, 262, 0, 1, 960, 544, card));
+        MHF_CHECK(alpha(card, 150, 100) != 0);
+    }
     // Context icons use the reference's upper-centre coordinates and premultiplied opacity.
     {
         SongPanel icons;

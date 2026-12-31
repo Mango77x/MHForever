@@ -64,7 +64,7 @@ by touch — are the base of this one.
   OpenGL ES, and what was done for its speed, is in `15-mh4u-plan.md`, section 8. On the screen: the 3DS's buttons, the
   lower screen by touch wherever the player has it, and Kick and Target as buttons of their own; a drag on the right
   half turns the camera as in the PSP games.
-- **3 Ultimate for Wii U.** `libmhf_wiiu_play.so` on OpenGL ES 3.2, with the game's code as an asset too: `31-mh3u-wiiu.md`,
+- **3 Ultimate for Wii U.** `libmhf_wiiu_play.so` on OpenGL ES 3.2, with the game's code as an asset too: `32-mh3u-wiiu.md`,
   section 5.
 - **Fibers.** Android's libc has no `ucontext`; `fiber.cpp` switches stacks by hand on arm64-v8a (phones) and x86_64
   (the Android emulator on a PC).

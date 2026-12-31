@@ -201,6 +201,28 @@ int main() {
         const Mod only_files = read_mod(root / "f", Numbering::unite_west);
         MHF_CHECK(only_files.problem.empty() && !only_files.note.empty() && only_files.files.size() == 1 && only_files.code_of_file.empty());
 
+        // A mod for a release says which: its code is used there and nowhere else.
+        using mods::made_for;
+        MHF_CHECK(made_for("US", "ULUS10391") == true && made_for("EU", "ULUS10391") == false && !made_for("", "ULUS10391"));
+        MHF_CHECK(!made_for("BOTH", "ULUS10391") && !made_for("1.2", "ULUS10391") && made_for("EU;US", "ULUS10391") == true);
+        MHF_CHECK(made_for("ULES00851", "ULES00851") == true && made_for("ULES00851", "ULES01213") == false);
+        MHF_CHECK(made_for("EU", "ULES00318-FDX") == false && made_for("ULES00318-FDX", "ULES00318-FDX") == true);
+        MHF_CHECK(made_for("JP", "ULJM05500-FUC") == true && !made_for("US", "").value_or(false));
+        write(root / "us/mod.ini", "[MOD INFO]\nName=T\nType=PseudoPack\nVersion=\"US\"\nSubModList=one;two;three\n[one]\nType=Patch\nFiles=x\n"
+                                   "Target=51\n[two]\nType=File\nFiles=x\nTarget=100\n[three]\nType=Code\nFiles=x\n");
+        write(root / "us/x", code_file);
+        const Mod us = read_mod(root / "us", Numbering::unite_west, "ULUS10391");
+        MHF_CHECK(us.problem.empty() && us.note.empty() && us.code.size() == 1 && us.code_of_file.size() == 1 && us.files.size() == 1);
+        MHF_CHECK(us.code_of_file[0].first == 71); // Portable 2nd G's number for the overlay, in the west's
+        for (const auto &[numbering, disc] : {std::pair{Numbering::unite_west, "ULES01213"}, {Numbering::unite_japan, "ULJM05500"}}) {
+            const Mod other = read_mod(root / "us", numbering, disc);
+            MHF_CHECK(other.problem.empty() && !other.note.empty() && other.code.empty() && other.code_of_file.empty() && other.files.size() == 1);
+        }
+        write(root / "f2/mod.ini", "[MOD INFO]\nName=T\nType=Code\nVersion=ULES00851\nFiles=x\n");
+        write(root / "f2/x", code_file);
+        MHF_CHECK(read_mod(root / "f2", Numbering::plain, "ULES00851").code.size() == 1);
+        MHF_CHECK(!read_mod(root / "f2", Numbering::plain, "ULUS10266").problem.empty() && !read_mod(root / "f2", Numbering::plain).problem.empty());
+
         // Files named by their number, some of them changes to code: "144CP" goes over file 144C.
         write(root / "monster/144CP", code_file);
         write(root / "monster/14F3", "x");

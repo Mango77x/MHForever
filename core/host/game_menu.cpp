@@ -332,7 +332,9 @@ GameMenu::Outcome GameMenu::step(SdlHost& host, const std::vector<KeyEvent>& key
         case K::Backspace: keys.push_back(Key::Back); break;
         case K::PrevTab: keys.push_back(Key::PrevTab); break;
         case K::NextTab: keys.push_back(Key::NextTab); break;
-        case K::Text: break;
+        case K::Text:
+        case K::Chat:
+        case K::Wishlist: break;
         }
     }
     if (typed) rebuild();

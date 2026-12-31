@@ -23,6 +23,7 @@
 #include "../../games/mh3u/wiki/wiki.hpp"
 #include "../../games/mh4u/wiki/wiki.hpp"
 #include "../../games/mhdos/wiki/wiki.hpp"
+#include "host/wishlist.hpp"
 #include "../../games/mhf1/wiki/wiki.hpp"
 #include "../../games/mhf2/wiki/wiki.hpp"
 #include "../../games/mhfu/wiki/wiki_extract.hpp"
@@ -1070,6 +1071,38 @@ int main(int argc, char **argv) {
             "browser_download_url":"https://github.com/x.zip"}]})");
         CHECK(no_digest && !up::pick(*no_digest, "windows-x64.zip")); // no checksum, no update
 
+        // macOS: the update replaces the whole application, and the replaced one goes at the next start.
+        {
+            const fs::path apps = dir / "bundle_test";
+            fs::remove_all(apps);
+            const fs::path bundle = apps / "MHForever.app", macos = bundle / "Contents" / "MacOS";
+            fs::create_directories(macos);
+            std::ofstream(macos / "MHForever") << "old launcher";
+            CHECK(up::app_bundle(macos) == bundle);
+            CHECK(up::app_bundle(macos / "") == bundle);
+            CHECK(!up::app_bundle(apps));                                  // a development build: no bundle
+            CHECK(!up::app_bundle(apps / "Other.app" / "Contents" / "MacOS")); // not there
+            fs::create_directories(apps / "build" / "Contents" / "MacOS");
+            CHECK(!up::app_bundle(apps / "build" / "Contents" / "MacOS")); // not an .app
+            CHECK(up::replaced_bundle(bundle) == apps / ".MHForever-old.app");
+
+            const fs::path incoming = apps / ".MHForever-update" / "MHForever.app";
+            fs::create_directories(incoming / "Contents" / "MacOS");
+            std::ofstream(incoming / "Contents" / "MacOS" / "MHForever") << "new launcher";
+            const auto first_line = [](const fs::path &p) { std::ifstream in(p); std::string t; std::getline(in, t); return t; };
+            CHECK(up::replace_bundle(incoming, bundle).empty());
+            CHECK(first_line(macos / "MHForever") == "new launcher");
+            CHECK(first_line(apps / ".MHForever-old.app" / "Contents" / "MacOS" / "MHForever") == "old launcher");
+            CHECK(!fs::exists(incoming));
+            up::remove_old(macos);                     // the new launcher's start
+            CHECK(!fs::exists(apps / ".MHForever-old.app"));
+            CHECK(!fs::exists(apps / ".MHForever-update"));
+            CHECK(first_line(macos / "MHForever") == "new launcher");
+            CHECK(!up::replace_bundle(apps / "missing.app", bundle).empty()); // nothing to put in place
+            CHECK(first_line(macos / "MHForever") == "new launcher");          // left as it was
+            fs::remove_all(apps);
+        }
+
         const fs::path root = dir / "update_test", app = root / "app", unpacked = root / "unpacked";
         fs::remove_all(root);
         fs::create_directories(app / "fonts");
@@ -1292,6 +1325,10 @@ int main(int argc, char **argv) {
         Launcher l(dir, dir);
         auto r = l.add_game(dir / "junk.iso", {});
         CHECK(!r.game && !r.error.empty());
+        // A compressed one, whatever its name says.
+        std::ofstream(dir / "small.iso", std::ios::binary) << "CISO and what follows";
+        const auto packed = l.add_game(dir / "small.iso", {});
+        CHECK(!packed.game && packed.error.find("compressed") != std::string::npos);
     }
 
     // Importing saves made by a PSP or PPSSPP: found by the disc id, other versions only mentioned, nothing of the
@@ -1561,7 +1598,12 @@ int main(int argc, char **argv) {
         std::ofstream(base / "app" / program) << "eu program";
         const auto plan = l.plan_launch("mhfu");
         CHECK(plan.program == base / "app" / program);
-        CHECK(plan.cwd == base / "app" && plan.log == base / "app" / "game.log");
+        CHECK(plan.cwd == base / "app");
+#if defined(__APPLE__)
+        CHECK(plan.log == data / "game.log");
+#else
+        CHECK(plan.log == base / "app" / "game.log");
+#endif
         CHECK(plan.error.find("app folder") == std::string::npos); // what is still missing is the decrypted executable
         CHECK(platform::install_dir_of(base / "app") == base / "app"); // no launcher above: not a release's app folder
         std::ofstream(base / launcher) << "launcher";
@@ -2421,6 +2463,8 @@ int main(int argc, char **argv) {
         };
 #if defined(_WIN32)
         const std::string program = "mhf_3ds_play.exe", suffix = ".dll";
+#elif defined(__APPLE__)
+        const std::string program = "mhf_3ds_play", suffix = ".dylib";
 #else
         const std::string program = "mhf_3ds_play", suffix = ".so";
 #endif
@@ -2564,6 +2608,8 @@ int main(int argc, char **argv) {
         CHECK(l.disc_id_for("mh4u") == "CTR-P-BFGP");
 #if defined(_WIN32)
         const std::string program = "mhf_3ds_play.exe", library = "0004000000126100.dll";
+#elif defined(__APPLE__)
+        const std::string program = "mhf_3ds_play", library = "0004000000126100.dylib";
 #else
         const std::string program = "mhf_3ds_play", library = "0004000000126100.so";
 #endif
@@ -2612,6 +2658,59 @@ int main(int argc, char **argv) {
             CHECK(!Launcher::wiki_current(file, "mh3u"));
             std::ofstream(file) << "{\"schema\":0,\"game\":\"mh3u\"}";
             CHECK(!Launcher::wiki_current(file, "mh3u"));
+
+            // The wishlist: kept with the copy's saves, what it asks for added up for the game, what cannot be read left out.
+            const Json none = three.wishlist("mh3u");
+            CHECK(none["entries"].as_array().empty() && none["owned"].is_null() && !none["synced"].as_bool(true));
+            const auto entries = Json::parse(R"([{"type":"item","id":12,"quantity":3,"name":"Ore"},
+                {"type":"piece","kind":"blade","id":45,"name":"Sword","other":1},
+                {"type":"materials","kind":"blade","id":45,"recipe":"create0","name":"Sword","items":[{"id":12,"quantity":2,"name":"Ore"},{"id":-1,"quantity":2},{"id":7,"quantity":1,"name":"Bone"}]},
+                {"type":"item","id":12,"quantity":0,"name":"Ore"},{"type":"item","id":1.5,"quantity":1},{"type":"piece","id":3},{"type":"materials","kind":"gun","id":1,"items":[]},{"type":"other","id":1},7])");
+            const Json kept = three.set_wishlist("mh3u", "", *entries);
+            CHECK(kept["error"].is_null() && kept["entries"].as_array().size() == 3 && kept["entries"].as_array()[2]["items"].as_array().size() == 2);
+            CHECK(three.wishlist("mh3u").dump() == kept.dump());
+            fs::path wanted_file;
+            for (const auto &f : fs::recursive_directory_iterator(base)) {
+                if (f.path().filename() == "wanted.txt") wanted_file = f.path();
+            }
+            std::ifstream wanted_in(wanted_file, std::ios::binary);
+            const auto wanted = mhf::host::parse_wanted(std::string((std::istreambuf_iterator<char>(wanted_in)), std::istreambuf_iterator<char>()));
+            CHECK(wanted && wanted->items.size() == 2 && wanted->items[0].id == 12 && wanted->items[0].quantity == 5 && wanted->pieces.size() == 1);
+            mhf::host::Owned owned;
+            owned.items[12] = 4;
+            owned.pieces[{"blade", 45}] = 1;
+            std::ofstream(wanted_file.parent_path() / "owned.txt", std::ios::binary) << mhf::host::format_owned(owned);
+            const Json have = three.wishlist("mh3u")["owned"];
+            CHECK(have["items"]["12"].as_number() == 4 && have["pieces"]["blade:45"].as_number() == 1);
+            CHECK(three.set_wishlist("mhfu", "", *entries)["error"].is_string()); // no copy of that game
+
+            // A hunter's own list: apart from the shared one, with that hunter's numbers.
+            const std::string ana = mhf::host::hunter_key("Ana"), bo = mhf::host::hunter_key("Bo");
+            const fs::path lists = wanted_file.parent_path();
+            CHECK(three.wishlist("mh3u", ana)["hunter"].as_string().empty() && three.wishlist("mh3u")["ownedBy"].as_string().empty());
+            const Json made = three.set_wishlist("mh3u", ana, Json(Json::Array{entries->as_array()[1]}));
+            CHECK(made["error"].is_null() && made["hunter"].as_string() == ana && made["entries"].as_array().size() == 1 && made["owned"].is_null());
+            CHECK(made["hunters"].as_array().size() == 1 && made["hunters"].as_array()[0]["name"].as_string() == "Ana" && made["hunters"].as_array()[0]["own"].as_bool(false));
+            CHECK(three.wishlist("mh3u")["entries"].as_array().size() == 3 && fs::is_regular_file(lists / "hunters" / ana / "wanted.txt"));
+            fs::create_directories(lists / "hunters" / bo);
+            fs::create_directories(lists / "hunters" / "not a key");
+            owned.items[12] = 9;
+            std::ofstream(lists / "hunters" / bo / "owned.txt", std::ios::binary) << mhf::host::format_owned(owned);
+            // Bo played last, without a list: the shared one, with Bo's numbers. Then Ana did.
+            Json now = three.wishlist("mh3u", std::nullopt);
+            CHECK(now["hunter"].as_string().empty() && now["ownedBy"].as_string() == "Bo" && now["owned"]["items"]["12"].as_number() == 9);
+            CHECK(now["hunters"].as_array().size() == 2 && !now["hunters"].as_array()[1]["own"].as_bool(true));
+            owned.items[12] = 2;
+            std::ofstream(lists / "hunters" / ana / "owned.txt", std::ios::binary) << mhf::host::format_owned(owned);
+            fs::last_write_time(lists / "hunters" / ana / "owned.txt", fs::last_write_time(lists / "hunters" / bo / "owned.txt") + std::chrono::seconds(5));
+            now = three.wishlist("mh3u", std::nullopt);
+            CHECK(now["hunter"].as_string() == ana && now["ownedBy"].as_string() == "Ana" && now["owned"]["items"]["12"].as_number() == 2);
+            // Deleted: the hunter is still known, and back to the shared list, which cannot be deleted.
+            now = three.set_wishlist("mh3u", ana, nullptr);
+            CHECK(now["error"].is_null() && now["hunter"].as_string().empty() && now["entries"].as_array().size() == 3 && now["hunters"].as_array().size() == 2);
+            CHECK(!fs::exists(lists / "hunters" / ana / "wanted.txt") && fs::exists(lists / "hunters" / ana / "owned.txt"));
+            CHECK(three.set_wishlist("mh3u", "", nullptr)["error"].is_string() && three.wishlist("mh3u")["entries"].as_array().size() == 3);
+            CHECK(three.set_wishlist("mh3u", "../x", *entries)["error"].is_string());
         }
         fs::create_directories(base / "elsewhere");
         std::ofstream(base / "elsewhere" / library) << "code";
@@ -2770,6 +2869,8 @@ int main(int argc, char **argv) {
         const fs::path base = dir / "cartridge", data = base / "data", code = base / "code";
 #if defined(_WIN32)
         const std::string suffix = ".dll";
+#elif defined(__APPLE__)
+        const std::string suffix = ".dylib";
 #else
         const std::string suffix = ".so";
 #endif
@@ -2857,6 +2958,8 @@ int main(int argc, char **argv) {
         };
 #if defined(_WIN32)
         const std::string library = "0004000E00126100.dll";
+#elif defined(__APPLE__)
+        const std::string library = "0004000E00126100.dylib";
 #else
         const std::string library = "0004000E00126100.so";
 #endif

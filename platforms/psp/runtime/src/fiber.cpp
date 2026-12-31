@@ -1,3 +1,10 @@
+#if defined(__APPLE__) && !defined(_XOPEN_SOURCE)
+// Darwin's SDK exposes the POSIX context APIs only with X/Open declarations enabled.
+#define _XOPEN_SOURCE 700
+// X/Open alone hides Darwin's own extensions, MAP_ANONYMOUS among them (the fibers' stacks).
+#define _DARWIN_C_SOURCE
+#endif
+
 #include "fiber.hpp"
 
 #include <cstdint>

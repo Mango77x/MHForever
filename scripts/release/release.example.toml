@@ -15,7 +15,7 @@ cmake_options = ['-DCMAKE_C_COMPILER=C:/PROGRA~1/LLVM/bin/clang-cl.exe', '-DCMAK
 # code of a game's update (0004000E...) goes in the same list, and into the archive as its difference from the game's
 # (mhf_code_patch makes it): without it the launcher does not offer the update.
 code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike/us/0004000000126300.dll']
-# The Wii U games' recompiled code (docs/31-mh3u-wiiu.md), named by their title ids; empty to leave them out.
+# The Wii U games' recompiled code (docs/32-mh3u-wiiu.md), named by their title ids; empty to leave them out.
 code_wiiu = []   # for example ['research/wiiu/eu/0005000010117200.dll', 'research/wiiu/us/0005000010118300.dll']
 
 [linux]

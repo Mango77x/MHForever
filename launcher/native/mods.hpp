@@ -71,8 +71,12 @@ struct Mod {
     std::vector<std::string> replaced;
 };
 
-// Reads a mod's folder.
-[[nodiscard]] Mod read_mod(const std::filesystem::path &folder, Numbering numbering);
+// Whether a mod's `Version` ("US", "EU;US", "ULUS10391") names this release, as opposed to other ones; std::nullopt when it
+// names none. A release with a patch of its own ("ULES00318-FDX") only goes by its whole id.
+[[nodiscard]] std::optional<bool> made_for(std::string_view version, std::string_view disc_id);
+
+// Reads a mod's folder. `disc_id` is the copy's: the code of a PSP mod is written for one release.
+[[nodiscard]] Mod read_mod(const std::filesystem::path &folder, Numbering numbering, std::string_view disc_id = {});
 
 // What a mod of this type of equipment can replace, in the order of the lists.
 [[nodiscard]] std::vector<Choice> choices(Numbering numbering, std::string_view equipment);

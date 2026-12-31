@@ -146,8 +146,9 @@ void Process::gsp_interrupt(std::uint32_t interrupt) {
 
 void Process::vblank() {
     ++frames_;
+    const bool shown = frames_ % show_every_ == 0;
     // The screens take the pictures the title queued in the framebuffer records, and say so by clearing the flag.
-    if (const Object* block = object(gsp_block_); block != nullptr && block->address != 0) {
+    if (const Object* block = object(gsp_block_); shown && block != nullptr && block->address != 0) {
         for (std::uint32_t screen = 0; screen < 2; ++screen) {
             const std::uint32_t record = block->address + kFramebufferInfo + gsp_slot_ * 0x80 + screen * 0x40;
             const std::uint32_t head = memory_.read32(record);
@@ -161,8 +162,10 @@ void Process::vblank() {
             memory_.write32(record, head & 0xFF);
         }
     }
-    gsp_interrupt(kInterruptPdc0);
-    gsp_interrupt(kInterruptPdc1);
+    if (shown) {
+        gsp_interrupt(kInterruptPdc0);
+        gsp_interrupt(kInterruptPdc1);
+    }
     hid_update();
     if (on_frame) {
         on_frame(frames_);

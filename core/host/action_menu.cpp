@@ -159,6 +159,7 @@ std::vector<std::string> ActionMenu::simple_inputs(const ActionInfo &action, con
     constexpr Fixed kFixed[] = {{"l2", "KeyZ", "left_trigger"}, {"r2", "KeyC", "right_trigger"}, {"l3", "KeyF", "left_stick"},
                                 {"r3", "KeyT", "right_stick"}, {"kick", "KeyF", "left_stick"}, {"target", "KeyT", "right_stick"}};
     const bool pad = device == Device::Pad;
+    if (action.command == "wishlist") return pad ? std::vector<std::string>{} : std::vector<std::string>{"KeyY"};
     if (action.command == "chat") return pad ? std::vector<std::string>{} : std::vector<std::string>{"KeyT"};
     if (simple.keys == nullptr || simple.pad == nullptr) return {};
     std::vector<std::string> inputs;

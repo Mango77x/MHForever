@@ -86,6 +86,17 @@ int main() {
         }
         MHF_CHECK(!iso.find("/PSP_GAME/SYSDIR/EBOOT.BIN").has_value());
     }
+    { // a folder that lies past the image's end hides none of the others
+        auto image = build_image();
+        std::uint8_t* root = &image[20 * kSector];
+        std::size_t at = 0;
+        while (root[at] != 0) at += root[at];
+        put_record(root + at, 900, kSector, true, "BROKEN");
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(image.data()),
+                                                     static_cast<std::streamsize>(image.size()));
+        mhf::psp::IsoImage iso{path};
+        MHF_CHECK(iso.find("/PSP_GAME/USRDIR/DATA.BIN").has_value() && iso.find("/BROKEN").has_value());
+    }
     std::filesystem::remove(path);
 
     bool rejected = false;

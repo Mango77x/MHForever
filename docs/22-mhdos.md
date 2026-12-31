@@ -201,7 +201,8 @@ with version 1.03 of the English patch, and Python 3.11 or later.
    ```
    git clone https://github.com/ran-j/PS2Recomp
    git -C PS2Recomp checkout a25c97a4284aab547cbf6f50758238c8cf4ac827
-   cmake -S PS2Recomp/ps2xRecomp -B PS2Recomp/build -DCMAKE_BUILD_TYPE=Release
+   cmake -S PS2Recomp -B PS2Recomp/build -DCMAKE_BUILD_TYPE=Release -DPS2X_BUILD_RUNTIME=OFF \
+     -DPS2X_BUILD_ANALYZER=OFF -DPS2X_BUILD_TEST=OFF -DPS2X_BUILD_STUDIO=OFF
    cmake --build PS2Recomp/build --config Release --target ps2_recomp
    ```
 

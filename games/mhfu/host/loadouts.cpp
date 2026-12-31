@@ -1,6 +1,7 @@
 #include "loadouts.hpp"
 
 #include "game_ui.hpp"
+#include "hunter_box.hpp"
 #include "loadout_logic.hpp"
 
 #include <algorithm>
@@ -20,17 +21,7 @@ namespace region = psp::generated::mhfu_region_data;
 using psp::Context;
 using psp::Runtime;
 
-// GameSys (found 2026-12-18 in the European release; the save's layout is the decompilation's UserData at +0x4A0, the
-// hunter rank at +0x44BC and the hunt counters at +0x44CC checked earlier with PPSSPP's debugger).
-constexpr std::uint32_t kGameSysName = 0x4A0;            // u8[16]: the hunter's name
-constexpr std::uint32_t kGameSysEquipmentBox = 0x548;    // 1000 x 12 bytes
-constexpr std::uint32_t kGameSysItemBox = 0x3428;        // 1000 x {u16 item, s16 count}
-// The pouch is kept twice: the save's copy, and the one the game works with (the item box's menus, quests), which the
-// game copies to the save's at times (0x088D8900, and back at 0x088D893C). The sets read the working one and write both.
-constexpr std::uint32_t kGameSysPouch = 0x43C8;          // 24 x {u16 item, s16 count}: the save's
-constexpr std::uint32_t kGameSysWorkingPouch = 0x6AEA6;  // the same, as the game works with it (mh_inventory_slot)
 constexpr std::uint32_t kGameSysEquipmentSets = 0x47D4;  // 20 x 32 bytes
-constexpr std::uint32_t kEquipmentBoxSlots = 1000, kItemBoxSlots = 1000;
 constexpr std::uint32_t kItemRecord = 24, kItemStackOffset = 3, kItemCount = 1261;
 // The box's top menu (lobby_task's chest object, s2 at mh_box_menu_buttons): +0x34 the hall's Small Item Box.
 // The guide under the box's menu (mh_box_guide_frames: 10 bytes a frame, x, y, width, height, style): the top menu's

@@ -109,6 +109,8 @@ int main(int argc, char **argv) {
                              "The launcher needs the Microsoft Edge WebView2 Runtime, which is part of Windows 11 and "
                              "most Windows 10 installations.\n\nInstall it from "
                              "https://developer.microsoft.com/microsoft-edge/webview2/ and start the launcher again.");
+#elif defined(__APPLE__)
+        platform::show_error("MHForever", "The launcher could not open its WKWebView window.");
 #else
         platform::show_error("MHForever", "The launcher needs WebKitGTK (libwebkit2gtk-4.1).");
 #endif

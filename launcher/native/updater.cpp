@@ -8,12 +8,18 @@
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <sstream>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#if defined(__APPLE__)
+#include <cerrno>
+#include <cstdio>
+#endif
 
 namespace mhf::launcher::update {
 
@@ -110,6 +116,8 @@ std::string run(const fs::path &program, const std::vector<std::string> &args, c
 std::string archive_suffix() {
 #if defined(_WIN32)
     return "windows-x64.zip";
+#elif defined(__APPLE__)
+    return "macos-arm64.zip";
 #else
     return "linux-x64.tar.gz";
 #endif
@@ -252,6 +260,12 @@ std::string install(const fs::path &unpacked, const fs::path &install) {
 }
 
 void remove_old(const fs::path &install) {
+    if (const auto bundle = app_bundle(install)) {
+        std::error_code e;
+        const fs::path replaced = replaced_bundle(*bundle);
+        if (fs::is_directory(fs::symlink_status(replaced, e))) fs::remove_all(replaced, e);
+        fs::remove_all(bundle->parent_path() / ".MHForever-update", e); // an update that stopped half way
+    }
     const fs::path backup = install / kBackupDir;
     const fs::path complete = backup / kComplete;
     std::error_code ec;
@@ -351,6 +365,103 @@ static std::string download_archive(const std::string &url, const fs::path &to, 
     return {};
 }
 
+std::optional<fs::path> app_bundle(const fs::path &install) {
+    const fs::path dir = install.filename().empty() ? install.parent_path() : install; // "…/MacOS/" too
+    const fs::path contents = dir.parent_path(), bundle = contents.parent_path();
+    if (dir.filename() != "MacOS" || contents.filename() != "Contents" || bundle.extension() != ".app") return std::nullopt;
+    std::error_code ec;
+    if (!fs::is_directory(fs::symlink_status(bundle, ec))) return std::nullopt;
+    return bundle;
+}
+
+fs::path replaced_bundle(const fs::path &bundle) {
+    return bundle.parent_path() / ("." + platform::to_utf8(bundle.stem()) + "-old.app");
+}
+
+std::string replace_bundle(const fs::path &incoming, const fs::path &bundle) {
+    std::error_code ec;
+    const fs::path replaced = replaced_bundle(bundle);
+    fs::remove_all(replaced, ec); // an earlier update's, already cleaned at a start normally
+    if (ec) return "Cannot remove " + platform::to_utf8(replaced) + ": " + ec.message();
+#if defined(__APPLE__)
+    // APFS swaps both names at once: no moment without an MHForever.app, even if the launcher stops half way.
+    if (renamex_np(incoming.c_str(), bundle.c_str(), RENAME_SWAP) == 0) {
+        fs::rename(incoming, replaced, ec); // now the old bundle
+        return {};                          // a failed rename only leaves the old bundle under the update's name
+    }
+    if (errno != ENOTSUP && errno != EINVAL && errno != EXDEV) {
+        return std::string("Cannot replace ") + platform::to_utf8(bundle) + ": " + std::strerror(errno);
+    }
+#endif
+    fs::rename(bundle, replaced, ec);
+    if (ec) return "Cannot move " + platform::to_utf8(bundle) + " aside: " + ec.message();
+    fs::rename(incoming, bundle, ec);
+    if (ec) {
+        std::error_code back;
+        fs::rename(replaced, bundle, back);
+        return "Cannot put the new version in place: " + ec.message() +
+               (back ? " The previous version is at " + platform::to_utf8(replaced) + "." : "");
+    }
+    return {};
+}
+
+#if defined(__APPLE__)
+namespace {
+
+// The update as a whole MHForever.app: unpacked beside the running one (same volume, so the swap is one rename), its
+// launcher and signature checked, then swapped in. Nothing is changed unless all of that works.
+std::string apply_bundle(const fs::path &archive, const fs::path &bundle, const fs::path &work) {
+    const auto ditto = tool("ditto");
+    const auto codesign = tool("codesign");
+    if (!ditto || !codesign) return "ditto or codesign was not found on this system.";
+    std::error_code ec;
+    const fs::path staging = bundle.parent_path() / ".MHForever-update";
+    fs::remove_all(staging, ec);
+    fs::create_directories(staging, ec);
+    if (ec) return "Cannot write in " + platform::to_utf8(bundle.parent_path()) + ": " + ec.message() + ".";
+    const auto give_up = [&](std::string error) {
+        std::error_code e;
+        fs::remove_all(staging, e);
+        return error;
+    };
+    // ditto keeps what a bundle needs (permissions, links, extended attributes and so its signature).
+    if (std::string error = run(*ditto, {"-x", "-k", platform::to_utf8(archive), platform::to_utf8(staging)}, work, {});
+        !error.empty()) {
+        return give_up("The update could not be unpacked. " + error);
+    }
+    // MHForever.app at the top of the archive, or inside its one folder (MHForever-<version>/).
+    std::vector<fs::path> apps;
+    const auto look = [&](const fs::path &dir) {
+        for (const auto &entry : fs::directory_iterator(dir, ec)) {
+            if (entry.path().extension() == ".app" && fs::is_directory(entry.symlink_status(ec))) apps.push_back(entry.path());
+        }
+    };
+    look(staging);
+    if (apps.empty()) {
+        std::vector<fs::path> dirs;
+        for (const auto &entry : fs::directory_iterator(staging, ec)) {
+            if (fs::is_directory(entry.symlink_status(ec))) dirs.push_back(entry.path());
+        }
+        if (dirs.size() == 1) look(dirs.front());
+    }
+    if (apps.size() != 1) return give_up("The update archive does not hold one application.");
+    const fs::path incoming = apps.front();
+    if (!fs::is_regular_file(incoming / "Contents" / "MacOS" / "MHForever", ec) ||
+        !fs::is_regular_file(incoming / "Contents" / "Info.plist", ec)) {
+        return give_up("The update archive does not hold MHForever.");
+    }
+    if (std::string error = run(*codesign, {"--verify", "--deep", "--strict", platform::to_utf8(incoming)}, work, {});
+        !error.empty()) {
+        return give_up("The new version's signature is not valid. " + error);
+    }
+    if (std::string error = replace_bundle(incoming, bundle); !error.empty()) return give_up(error);
+    fs::remove_all(staging, ec);
+    return {};
+}
+
+} // namespace
+#endif
+
 std::string unpack(const fs::path &archive, const fs::path &into, const fs::path &work) {
     const auto tar = tool("tar");
     if (!tar) return "tar was not found on this system.";
@@ -401,6 +512,14 @@ std::string apply(const Release &release, const fs::path &work, const fs::path &
         return "The download does not match the release (its SHA-256 differs). Nothing was changed.";
     }
     phase("installing", 1.0);
+#if defined(__APPLE__)
+    if (const auto bundle = app_bundle(install)) {
+        std::string error = apply_bundle(archive, *bundle, work);
+        fs::remove(archive, ec);
+        return error.empty() ? error : error + " Nothing was changed. The new version can be downloaded from its release page.";
+    }
+    // Outside an application (a folder of loose programs): its files are replaced, as on Linux.
+#endif
     if (std::string error = unpack(archive, unpacked, work); !error.empty()) {
         return "The update could not be unpacked. Nothing was changed. " + error;
     }

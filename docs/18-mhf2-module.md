@@ -52,9 +52,8 @@ monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compi
   draw matched between frames with the camera moving, no cuts.
 - Widescreen (`--widescreen`), as in Freedom Unite: the two functions that set up a camera store the PSP's 480:272 at
   camera + 8, built with lui/ori into v0, and the call patches `mh_camera_aspect_made` and `mh_camera_aspect_reset` put
-  the window's shape there instead (`06-mhfu-module.md`). Freedom Unite also remakes the camera's culling planes
-  (`mh_camera_aspect_culling`), whose function Freedom 2 does not have; at 2.4:1 nothing was missing at the edges in the
-  hunter's house. The launcher offers the setting for Freedom 2 copies.
+  the window's shape there instead (`06-mhfu-module.md`). The camera's culling planes (camera + 0xBD0) are moved out as in Freedom
+  (`mh_camera_aspect_culling`, `16-mhf1-module.md`). The launcher offers the setting for Freedom 2 copies.
 - HUD scale (`05-runtime-hle.md`) and the advanced controls (`07-launcher-ux.md` §5) work as in the other PSP games.
 - The analog and mouse cameras (`games/shared/analog_camera.cpp`): the camera's d-pad code is Freedom Unite's, with the same
   registers, so the same four call patches work (`06-mhfu-module.md` §9). The mouse aims bows and bowguns (since 2026-12-26)

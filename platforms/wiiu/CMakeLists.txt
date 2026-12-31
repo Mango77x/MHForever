@@ -6,7 +6,8 @@ target_include_directories(mhf_wiiu_tools SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/t
 target_link_libraries(mhf_wiiu_tools PRIVATE mhf_basisu)
 mhf_target_warnings(mhf_wiiu_tools)
 
-if(MHF_WITH_SDL)
+# Not on macOS: its OpenGL stops at 4.1, and the runtime needs 4.5.
+if(MHF_WITH_SDL AND NOT APPLE)
     mhf_add_game_program(mhf_wiiu_play
         runtime/play_main.cpp
         runtime/threads.cpp

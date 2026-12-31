@@ -24,7 +24,8 @@ the game by the title id in the folder's `meta/meta.xml`, and checks the copy by
 
 - The game's threads take turns on one thread of the PC. Another one shows each picture at the time the game gave it.
   The threads are the PSP runtime's fibers (`fiber.cpp`), on Linux with the hand-written switch.
-- Pictures are drawn with OpenGL 4.5, with the game's shaders translated as they are first used.
+- Pictures are drawn with OpenGL 4.5, with the game's shaders translated as they are first used. macOS stops at
+  OpenGL 4.1, so the runtime is not built there.
 - The window, the bindings and the in-game menu are every console's (`core/host`); `play_host.cpp` joins them to the
   runtime. While the menu is open the console's clock stands still, and with it the game and its sound.
 - The console's keyboard, for the hunter's name, is a card over the game: type, Enter accepts, Esc cancels.

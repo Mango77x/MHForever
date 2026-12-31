@@ -1,11 +1,14 @@
 #include "dialog_overlay.hpp"
 
+#include "mhf/psp/key_pad.hpp"
 #include "overlay/painter.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <string>
+#include <utility>
 
 namespace mhf::psp {
 
@@ -138,48 +141,71 @@ struct DialogOverlay::Impl : overlay::Painter {
         if (!v.hint.empty()) hint(240.0f, y + h + 14.0f, v.hint);
     }
 
+    // A closed outline through `points` (x, y pairs around the middle), as the icons on the keys are drawn.
+    void outline(float cx, float cy, std::initializer_list<std::pair<float, float>> points, Color c) {
+        const auto *last = points.end() - 1;
+        for (const auto &p : points) {
+            stroke(cx + last->first, cy + last->second, cx + p.first, cy + p.second, 1.3f, c, 1.0f);
+            last = &p;
+        }
+    }
+
+    void draw_key(float x, float y, float w, float h, char key, bool selected, DialogView::Shift shift) {
+        using Shift = DialogView::Shift;
+        const bool letter = key > ' ', lit = key == KeyPad::kShift && shift != Shift::Off;
+        if (selected) {
+            rrect(x - 1.2f, y - 1.2f, w + 2.4f, h + 2.4f, 7.2f, kAccent, 0.3f);
+            rrect(x, y, w, h, 6.0f, kAccent, 1.0f);
+        } else {
+            rrect(x, y, w, h, 6.0f, lit || key == KeyPad::kDone ? kAccent : kWhite, lit ? 0.30f : key == KeyPad::kDone ? 0.20f : letter || key == KeyPad::kSpace ? 0.13f : 0.055f);
+            rrect(x, y, w, h, 6.0f, kWhite, 0.07f, 0.5f);
+        }
+        const float cx = x + w * 0.5f, cy = y + h * 0.5f;
+        const Color ink = selected ? kInk : lit ? kAccent : kText;
+        if (key == KeyPad::kShift) {
+            const float up = shift == Shift::Locked ? 1.5f : 0.0f;
+            outline(cx, cy - up, {{0.0f, -6.5f}, {6.5f, 0.0f}, {3.0f, 0.0f}, {3.0f, 5.5f}, {-3.0f, 5.5f}, {-3.0f, 0.0f}, {-6.5f, 0.0f}}, ink);
+            if (shift == Shift::Locked) stroke(cx - 3.0f, cy + 7.5f, cx + 3.0f, cy + 7.5f, 1.5f, ink, 1.0f);
+            return;
+        }
+        if (key == KeyPad::kDelete) {
+            outline(cx, cy, {{-9.0f, 0.0f}, {-3.5f, -5.5f}, {8.0f, -5.5f}, {8.0f, 5.5f}, {-3.5f, 5.5f}}, ink);
+            stroke(cx - 0.3f, cy - 2.3f, cx + 4.3f, cy + 2.3f, 1.3f, ink, 1.0f);
+            stroke(cx - 0.3f, cy + 2.3f, cx + 4.3f, cy - 2.3f, 1.3f, ink, 1.0f);
+            return;
+        }
+        std::string label(1, key);
+        switch (key) {
+        case KeyPad::kSpace: label = "Space"; break;
+        case KeyPad::kDone: label = "Done"; break;
+        case KeyPad::kCancel: label = "Cancel"; break;
+        case KeyPad::kSymbols: label = "?123"; break;
+        case KeyPad::kLetters: label = "ABC"; break;
+        default: break;
+        }
+        const float size = letter ? 14.0f : 10.0f;
+        text(cx - measure(label, size, selected) * 0.5f, cy + size * 0.36f, label, size, ink, 1.0f, selected);
+    }
+
     void draw_keyboard(const DialogView &v) {
-        const float key_w = 28.0f, key_h = 16.0f, gap = 3.5f;
-        const float grid_w = 10.0f * key_w + 9.0f * gap;
-        const float pad = 14.0f, w = grid_w + pad * 2.0f;
+        const float unit = 42.4f, key_h = 29.0f, gap = 4.0f, pad = 11.0f;
+        const float grid_w = KeyPad::kUnits * unit, w = grid_w + pad * 2.0f;
         const float rows = static_cast<float>(v.grid.size());
-        const float h = pad + 19.0f + 26.0f + 9.0f + rows * key_h + (rows - 1.0f) * gap + pad;
-        const float x = (480.0f - w) * 0.5f, y = std::max(3.0f, (272.0f - h - 14.0f) * 0.5f);
+        const float h = pad + 18.0f + 24.0f + 7.0f + rows * (key_h + gap) - gap + pad;
+        const float x = (480.0f - w) * 0.5f, y = std::max(3.0f, (272.0f - h - (v.hint.empty() ? 0.0f : 14.0f)) * 0.5f);
         panel(x, y, w, h, false);
         float cy = y + pad;
         text(x + pad, cy + 11.0f, fit(v.title, 12.5f, grid_w), 12.5f, kText, 1.0f, true);
-        cy += 19.0f;
-        // Text field.
+        cy += 18.0f;
         text_field(x + pad, cy, grid_w, v);
-        cy += 26.0f + 9.0f;
-        // Key grid.
+        cy += 24.0f + 7.0f;
         for (std::size_t r = 0; r < v.grid.size(); ++r) {
-            const std::string &row = v.grid[r];
-            const float n = static_cast<float>(row.size());
-            const float kw = (grid_w - (n - 1.0f) * gap) / n;
-            for (std::size_t c = 0; c < row.size(); ++c) {
-                const float kx = x + pad + static_cast<float>(c) * (kw + gap);
-                const bool sel = static_cast<int>(r) == v.grid_row && static_cast<int>(c) == v.grid_col;
-                targets.push_back({kx - gap * 0.5f, cy - gap * 0.5f, kw + gap, key_h + gap, kDialogKeyRow * static_cast<int>(r) + static_cast<int>(c)});
-                std::string label;
-                switch (row[c]) {
-                case '\x01': label = "Space"; break;
-                case '\x02': label = "Delete"; break;
-                case '\x03': label = "Done"; break;
-                case '\x04': label = "Cancel"; break;
-                default: label = std::string(1, row[c]);
-                }
-                const bool special = row[c] >= '\x01' && row[c] <= '\x04';
-                if (sel) {
-                    rrect(kx - 1.2f, cy - 1.2f, kw + 2.4f, key_h + 2.4f, 6.2f, kAccent, 0.3f);
-                    rrect(kx, cy, kw, key_h, 5.0f, kAccent, 1.0f);
-                } else {
-                    rrect(kx, cy, kw, key_h, 5.0f, kWhite, special && row[c] == '\x03' ? 0.10f : 0.055f);
-                    rrect(kx, cy, kw, key_h, 5.0f, kWhite, 0.07f, 0.5f);
-                }
-                const float size = special ? 8.0f : 9.5f;
-                const float lw = measure(label, size, sel);
-                text(kx + (kw - lw) * 0.5f, cy + key_h * 0.5f + size * 0.36f, label, size, sel ? kInk : kText, 1.0f, sel);
+            for (std::size_t c = 0; c < v.grid[r].size(); ++c) {
+                const KeyPad::Place p = KeyPad::place(v.grid[r], c);
+                const float kx = x + pad + p.left * unit, kw = p.width * unit;
+                // What can be touched has no gaps.
+                targets.push_back({kx, cy - gap * 0.5f, kw, key_h + gap, kDialogKeyRow * static_cast<int>(r) + static_cast<int>(c)});
+                draw_key(kx + gap * 0.5f, cy, kw - gap, key_h, v.grid[r][c], static_cast<int>(r) == v.grid_row && static_cast<int>(c) == v.grid_col, v.shift);
             }
             cy += key_h + gap;
         }

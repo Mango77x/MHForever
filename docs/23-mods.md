@@ -11,7 +11,7 @@ Sections 1 to 4 are the PSP games'; section 9 is the 3DS games' and section 10 t
 |---|---|
 | Files of the game (models, textures, sounds, text) | Works |
 | Weapons and armor the player chooses the place of | Works in Freedom Unite and Portable 3rd |
-| Code (`Type="Code"`, `Type="Patch"`) | Works in Portable 3rd, its HD Ver. and the Japanese Portable 2nd G, the releases it is written for. In the others a mod with files and code uses only its files |
+| Code (`Type="Code"`, `Type="Patch"`) | Works in every PSP game, in the release it is written for: Portable 3rd, its HD Ver. and the Japanese Portable 2nd G, or the one the mod names (section 4). In the others a mod with files and code uses only its files |
 | Options (`[Settings]` in `mod.ini`) | Works for mods that change the code: in the launcher, next to each mod, and in the in-game menu. See *Options* in section 4 |
 | Settings as a program for the PSP (`settings.lua`) | Not read. The mod works as its author left it |
 | Custom weapon animations | Ignored. The weapon works without them |
@@ -77,6 +77,22 @@ The game program is compiled ahead of time, so a changed instruction in memory w
 `platforms/psp/tools/code_mod.hpp` reads the format: patches, the mod's code, hooks to it, and code to run once at the start.
 The list for the game program has a line for each file: `code=<path>` for the executable, `patch <number>=<path>` for the
 overlay in that file of `DATA.BIN`. Mods of a lower `Priority` go first.
+
+### The release it is for
+
+Code has addresses, so it only fits one release. `Version` in `[MOD INFO]` says which: `EU`, `US` or `JP`, or a disc id
+(`ULES00851`), several apart by `;`. Without it, code is used in the Japanese Portable 2nd G only, as the format has it.
+In Portable 3rd `Version` is `HD` or `BOTH`, or missing for the original. Freedom DX and the other patched copies only take
+their whole id (`ULES00318-FDX`). `Target` is still Portable 2nd G's number for the overlay in Freedom Unite (*File numbers*).
+
+```ini
+[MOD INFO]
+Name="My mod"
+Type="Patch"
+Version="US"
+Files="patch.bin"
+Target="51"
+```
 
 A mod that reads a second analog stick, as emulators give one to the game, gets the controller's right stick.
 

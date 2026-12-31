@@ -99,6 +99,7 @@ On Windows, in a window, with both images:
   the pouch by a test build) with its rewards and the save after it; fighting small monsters.
 - 30 fps, the game's own rate, and with interpolation to 180 fps about 175 pictures a second in the village and 174 to
   180 in a quest (Ryzen 5 5500, RTX 4060), still at full speed; widescreen at 21:9 has no cost.
+  The camera's culling planes (camera + 0x10F0, 0x1160 in the HD Ver.) are moved out as in Freedom (`16-mhf1-module.md`).
 
 On Linux (WSL), both images load the save and walk through the village, and the tests pass. On Android (the x86_64
 emulator), the English image is added in the app, loads the save and plays in the village and in a quest at 28 to 30 fps;

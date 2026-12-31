@@ -114,6 +114,10 @@ bool SdlHost::create_window(const HostOptions &options) {
         flags |= SDL_WINDOW_VULKAN; // the renderer makes its own instance and surface (vulkan_window)
     } else {
         flags |= SDL_WINDOW_OPENGL;
+#if defined(__APPLE__)
+        // The drawing thread must be able to release its Cocoa context while the main thread joins it.
+        SDL_SetHint(SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH, "1");
+#endif
 #if defined(MHF_GLES)
         // OpenGL ES (Android): the renderer's shaders are rewritten for it as they are compiled.
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
@@ -303,9 +307,9 @@ bool SdlHost::poll() {
                 toggle_fullscreen();
                 break;
             }
-            if (e.key.scancode == SDL_SCANCODE_T && !e.key.repeat && !impl_->text_input &&
-                (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0 && !is_bound(impl_->bindings, SDL_SCANCODE_T)) {
-                impl_->keys.push_back({KeyEvent::Kind::Chat, {}});
+            if ((e.key.scancode == SDL_SCANCODE_T || e.key.scancode == SDL_SCANCODE_Y) && !e.key.repeat && !impl_->text_input &&
+                (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0 && !is_bound(impl_->bindings, e.key.scancode)) {
+                impl_->keys.push_back({e.key.scancode == SDL_SCANCODE_T ? KeyEvent::Kind::Chat : KeyEvent::Kind::Wishlist, {}});
             }
             switch (e.key.key) {
             case SDLK_RETURN:
