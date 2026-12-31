@@ -1,7 +1,7 @@
 # 3 Ultimate for Wii U (`games/mh3u_wiiu`, `platforms/wiiu`)
 
 Monster Hunter 3 Ultimate for the Wii U (2013), from the player's own decrypted copy in a `.wua` file, on a runtime of
-our own. Status: playable, offline, on Windows, Linux and Android. It has not been released yet.
+our own. Status: playable, offline, on Windows, Linux and Android (0.27.0). Not on macOS, whose OpenGL stops at 4.1.
 
 ## 1. The game
 

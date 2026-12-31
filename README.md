@@ -8,10 +8,10 @@
 [![Website](https://img.shields.io/badge/website-mango77x.github.io%2FMHForever--site-f2a541)](https://mango77x.github.io/MHForever-site/)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/R5H02CETBS)
 
-**Classic Monster Hunter games on PC and Android: unofficial native ports through static recompilation.**
+**Classic Monster Hunter games on PC, Mac and Android: unofficial native ports through static recompilation.**
 
 MHForever turns the PSP versions of *Monster Hunter Freedom Unite*, *Monster Hunter Freedom*, *Monster Hunter Freedom 2*
-and *Monster Hunter Portable 3rd* into native programs for Windows, Linux and Android: no emulator, any
+and *Monster Hunter Portable 3rd* into native programs for Windows, Linux, macOS and Android: no emulator, any
 controller, and a launcher that sets everything up from your own disc image. *Monster Hunter 2* (*Dos*, PlayStation 2)
 and *Monster Hunter 3 Ultimate* and *4 Ultimate* (3DS) play there too. Each game is a module of its own, and more games of the series are
 planned.
@@ -88,6 +88,7 @@ If you enjoy the project and would like to support its continued development, yo
 - **Windows and Linux** (64-bit), Steam Deck included: the Linux archive carries WebKitGTK, so the launcher opens on
   SteamOS with nothing to install. It is tested on SteamOS's own system in CI and players report it working; the
   maintainers have no Deck.
+- **macOS**: every game but the Wii U one, on Macs with Apple silicon (M1 or newer) and macOS 13 or newer.
 - **Android**: every game on 64-bit ARM phones and tablets with Android 8 or newer, with touch
   controls or a controller. It is tested on an emulator, not on a phone yet; reports are welcome.
 
@@ -98,7 +99,8 @@ install apps when Android asks. Then add your own `.iso` (`.cci` for the 3DS gam
 
 1. Download MHForever from the [Releases](../../releases) page and unzip it anywhere (on Linux, see
    [BUILDING.md](BUILDING.md#running-on-linux) for what the launcher needs).
-2. Open `MHForever.exe` (Windows) or `MHForever` (Linux) and add **your own** plain `.iso` of the game (for
+2. Open `MHForever.exe` (Windows), `MHForever` (Linux) or `MHForever.app` (macOS, moved to Applications first; the first
+   time, allow it in System Settings > Privacy & Security > **Open Anyway**) and add **your own** plain `.iso` of the game (for
    the 3DS games, a decrypted `.cci` of your cartridge; for the Wii U one, a decrypted `.wua` of your copy). To play 4 Ultimate with its 1.1 update, add the decrypted
    update (`.cia`) from your own 3DS in Game settings, or a copy that already includes it.
 3. The launcher checks your copy and prepares everything from it on your PC. Press **Play**.
@@ -140,6 +142,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Game wiki: Portable 3rd data](docs/27-wiki-mhp3.md) | [Game wiki: Freedom 2 data](docs/28-wiki-mhf2.md) |
 | [Game wiki: Freedom data](docs/29-wiki-mhf1.md) | [Game wiki: Dos data](docs/30-wiki-mhdos.md) |
 | [Wishlist](docs/31-wishlist.md) | [3 Ultimate for Wii U](docs/32-mh3u-wiiu.md) |
+| [macOS release](docs/33-macos-release.md) | |
 
 ## Special thanks
 

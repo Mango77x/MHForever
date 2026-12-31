@@ -443,6 +443,12 @@ std::optional<UpdateCode> update_code(const CatalogEntry &e, const fs::path &pro
     UpdateCode c;
     c.patch = programs / "code" / (std::string(e.update_title_id) + ".patch");
     c.base = programs / "code" / code_library_name(e, false);
+#if defined(__APPLE__)
+    if (in_app_bundle(programs)) { // what is not a program has its own places in an application
+        c.patch = programs.parent_path() / "Resources" / "code" / c.patch.filename();
+        c.base = programs.parent_path() / "Frameworks" / c.base.filename();
+    }
+#endif
     std::error_code ec;
     ctr::code_patch::Info info;
     if ((!fs::is_regular_file(c.base, ec) && !carried(c.base)) || !ctr::code_patch::read_info(c.patch, info)) return std::nullopt;
@@ -3589,6 +3595,10 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         return add_3ds_game(iso, progress);
     }
     if (is_wiiu_file(iso)) {
+#if defined(__APPLE__)
+        result.error = "The Wii U game needs OpenGL 4.5, which macOS does not have. The 3DS version of 3 Ultimate can be played.";
+        return result;
+#endif
         if (progress.report) progress.report("reading", 0);
         return add_wiiu_game(iso, progress);
     }

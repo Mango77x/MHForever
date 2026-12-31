@@ -25,17 +25,22 @@ if(MSVC)
     string(REPLACE "/Zi" "" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
 endif()
 foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition_programs)
-    file(GLOB sources CONFIGURE_DEPENDS ${folder}/*.cpp)
-    # Objects and not a library: the functions are found through a table, and a linker leaves out what nothing names.
-    add_library(${program}_generated OBJECT ${sources})
-    target_include_directories(${program}_generated PRIVATE ${folder})
-    target_link_libraries(${program}_generated PRIVATE ps2_runtime)
-    target_precompile_headers(${program}_generated PRIVATE <ps2_runtime_macros.h> <ps2_runtime.h> <ps2_syscalls.h> <ps2_stubs.h>)
-    if(MSVC)
-        target_compile_options(${program}_generated PRIVATE /w /bigobj /O2 /Oi /Gy /Gw /GF /GS- /fp:fast
-                               $<$<CXX_COMPILER_ID:Clang>:/clang:-fno-finite-math-only>) # clang-cl would approximate divisions
+    if(EXISTS ${folder}/code.a) # compiled already, on another machine (docs/33-macos-release.md)
+        add_library(${program}_generated INTERFACE)
+        target_link_options(${program}_generated INTERFACE "LINKER:-force_load,${folder}/code.a") # whole, as below
     else()
-        target_compile_options(${program}_generated PRIVATE -w -O2 -g0 -ffast-math -fno-finite-math-only -fno-strict-aliasing)
+        file(GLOB sources CONFIGURE_DEPENDS ${folder}/*.cpp)
+        # Objects and not a library: the functions are found through a table, and a linker leaves out what nothing names.
+        add_library(${program}_generated OBJECT ${sources})
+        target_include_directories(${program}_generated PRIVATE ${folder})
+        target_link_libraries(${program}_generated PRIVATE ps2_runtime)
+        target_precompile_headers(${program}_generated PRIVATE <ps2_runtime_macros.h> <ps2_runtime.h> <ps2_syscalls.h> <ps2_stubs.h>)
+        if(MSVC)
+            target_compile_options(${program}_generated PRIVATE /w /bigobj /O2 /Oi /Gy /Gw /GF /GS- /fp:fast
+                                   $<$<CXX_COMPILER_ID:Clang>:/clang:-fno-finite-math-only>) # clang-cl would approximate divisions
+        else()
+            target_compile_options(${program}_generated PRIVATE -w -O2 -g0 -ffast-math -fno-finite-math-only -fno-strict-aliasing)
+        endif()
     endif()
 
     mhf_add_game_program(${program} host/main.cpp host/action_state.cpp host/controls.cpp host/online.cpp host/overrides.cpp host/widescreen.cpp)
