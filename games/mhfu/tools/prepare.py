@@ -34,29 +34,44 @@ def tool(build, name):
 
 
 def compile_game(command, region, overlays):
-    resolve = runpy.run_path(str(Path(__file__).with_name("poison_map.py")))["resolve"]
-    try:
-        mapped = resolve(region, overlays)
-    except (ValueError, OSError) as error:
-        print(f"warning: poison numbers disabled ({error})", file=sys.stderr)
-    else:
+    tools = Path(__file__).parent
+    poison = runpy.run_path(str(tools / "poison_map.py"))["resolve"]
+    # Optional observations: what they are for, their patches' names, and how the map gets them.
+    wanted = [("poison numbers", "mh_poison_", lambda _: poison(region, overlays))]
+    original = (region / "symbols.toml").read_text(encoding="utf-8")
+    while True:
+        text, placed = original, []
+        for item in wanted:
+            name, _, resolve = item
+            try:
+                text = resolve(text)
+            except (ValueError, OSError) as error:
+                print(f"warning: {name} disabled ({error})", file=sys.stderr)
+            else:
+                placed.append(item)
+        if not placed:
+            break
         # mhf_recomp reads sibling maps to declare symbols optional across
-        # releases. Preserve them when adding the two local observations.
+        # releases. Preserve them when adding the local observations.
         with tempfile.TemporaryDirectory(prefix="mhf-fu-") as tmp:
             for source in region.parent.glob("*/symbols.toml"):
                 dest = Path(tmp) / source.parent.name / "symbols.toml"
                 dest.parent.mkdir()
                 shutil.copyfile(source, dest)
             active = Path(tmp) / region.name / "symbols.toml"
-            active.write_text(mapped, encoding="utf-8")
+            active.write_text(text, encoding="utf-8")
             result = subprocess.run([*command, "--symbols", str(active)], stderr=subprocess.PIPE)
-            sys.stderr.buffer.write(result.stderr)
-            if not result.returncode:
-                print(f"Verified poison observations for {region.name}.")
-                return
-            if b"patch mh_poison_" not in result.stderr:
-                result.check_returncode()
-            print("warning: poison numbers disabled (unreachable observation)", file=sys.stderr)
+        sys.stderr.buffer.write(result.stderr)
+        if not result.returncode:
+            for name, _, _ in placed:
+                print(f"Verified for {region.name}: {name}.")
+            return
+        unreachable = [item for item in placed if b"patch " + item[1].encode() in result.stderr]
+        if not unreachable:
+            result.check_returncode()
+        for name, _, _ in unreachable:
+            print(f"warning: {name} disabled (unreachable observation)", file=sys.stderr)
+        wanted = [item for item in placed if item not in unreachable]
     subprocess.run([*command, "--symbols", str(region / "symbols.toml")], check=True)
 
 
