@@ -19,7 +19,8 @@ host::ActionState action_state(psp::Runtime &rt) {
                                          .weapon_classes = 11,
                                          .cockpit_menu = 0x604,
                                          .box_flags = 0x614,
-                                         .quest_results = region::mh_quest_results.value_or(0)});
+                                         .quest_results = region::mh_quest_results.value_or(0),
+                                         .kitchen = region::mh_kitchen_ptr.value_or(0)});
     } else {
         return {};
     }

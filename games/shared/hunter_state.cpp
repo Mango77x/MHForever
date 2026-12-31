@@ -11,6 +11,7 @@ constexpr std::uint8_t kBlademasterWeapon = 5; // a gunner's is another type
 constexpr std::uint32_t kWeaponModels = 0x1000;
 constexpr std::uint32_t kBoxOpen = 0x202;    // while either bit is set the game gives the hunter none of the buttons
 constexpr std::uint32_t kResultsSteps = 0x24;
+constexpr std::uint32_t kKitchenOrdering = 1;
 
 int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
     const bool blade = m.load8(player + at.weapon + 1) == kBlademasterWeapon;
@@ -57,6 +58,7 @@ host::ActionState hunter_state(psp::Runtime &rt, const HunterLayout &at) {
     } else if (rt.overlay_active("_ovl_lobby_task")) {
         const std::uint32_t control = m.load32(at.farm_control);
         if (!m.contains(control, at.control_busy + 2)) return state;
+        if (object_word(m, at.kitchen, at.kitchen_mode) == kKitchenOrdering) return state; // the village's state stays free
         if (m.load32(control) == 0 && m.load16(control + at.control_busy) == 0) state.now = host::when::kVillage;
     }
     return state;

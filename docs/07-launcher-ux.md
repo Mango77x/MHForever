@@ -407,8 +407,8 @@ the saved preferences on the next launch, including the style and sliders when t
     for Freedom and Freedom 2), and `core/host/action_player.*` does the rest for every console. What comes out is always the pad's buttons, pressed like a player would, so the
     game's rules decide what happens; nothing in the game is changed.
   - Whatever the game's module does not know to be the hunter walking or hunting is a menu. A few screens set none of the
-    game's menu flags and are told apart one by one (`hunter_state.cpp`): in Freedom Unite the boxes of a quest and its results
-    (their address is mapped for the US release only).
+    game's menu flags and are told apart one by one (`hunter_state.cpp`): in Freedom Unite the boxes of a quest, its results
+    (their address is mapped for the US release only) and the Felyne Kitchen's meal menu.
   - They sit on top of the Buttons tab. An input bound to an action that exists at that moment does that and nothing else
     until it is let go; every other input keeps its simple meaning, so with no binding nothing changes. The page shows the
     simple ones dashed.

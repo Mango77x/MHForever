@@ -13,7 +13,7 @@ namespace when = mhf::host::when;
 namespace {
 
 constexpr std::uint32_t kSys = 0x08810000, kManager = 0x08890000, kPlayer = 0x08891000, kCockpit = 0x08894000;
-constexpr std::uint32_t kControl = 0x08895000, kResults = 0x08897000;
+constexpr std::uint32_t kControl = 0x08895000, kKitchen = 0x08896000, kResults = 0x08897000;
 constexpr std::uint32_t kLobbyTask = 70, kGameTask = 71;
 
 } // namespace
@@ -34,6 +34,7 @@ int main() {
     m.store32(*region::mh_player_manager, kManager);
     m.store32(*region::mh_cockpit, kCockpit);
     m.store32(*region::mh_farm_control, kControl);
+    m.store32(*region::mh_kitchen_ptr, kKitchen);
     m.store32(kManager + 0x0C, kPlayer);
 
     // A quest: hunting, then at a box.
@@ -48,6 +49,9 @@ int main() {
     m.store32(kPlayer + 0x614, 0u);
     m.store8(kPlayer + 0x410, std::uint8_t{8});
     MHF_CHECK(now() == when::kDrawn);
+    m.store32(kKitchen + 0x6C, 1u); // the kitchen is not in a quest
+    MHF_CHECK(now() == when::kDrawn);
+    m.store32(kKitchen + 0x6C, 0u);
 
     // Its results, from their first step to their last; a value that is no step is not one.
     if (region::mh_quest_results) {
@@ -63,8 +67,14 @@ int main() {
         MHF_CHECK(now() == when::kDrawn);
     }
 
-    // The village: walking, then in one of its menus.
+    // The village: walking, ordering in the kitchen, and walking again after it.
     MHF_CHECK(rt.activate_overlay(kLobbyTask));
+    MHF_CHECK(now() == when::kVillage);
+    m.store32(kKitchen + 0x6C, 1u);
+    MHF_CHECK(now() == when::kMenu);
+    m.store32(kKitchen + 0x6C, 0u);
+    MHF_CHECK(now() == when::kVillage);
+    m.store32(*region::mh_kitchen_ptr, 0u);
     MHF_CHECK(now() == when::kVillage);
     m.store16(kControl + 0x1A, std::uint16_t{1});
     MHF_CHECK(now() == when::kMenu);
