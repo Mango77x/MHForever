@@ -23,7 +23,8 @@ public:
 
     static constexpr std::uint32_t kSectorSize = 2048;
 
-    // Opens the image and indexes every file. Throws std::runtime_error on malformed images.
+    // Opens the image and indexes every file. Throws std::runtime_error when it is no image or its first folder cannot
+    // be read; the files of a broken folder further in are left out.
     explicit IsoImage(const std::filesystem::path& path);
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }

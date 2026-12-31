@@ -1252,6 +1252,10 @@ int main(int argc, char **argv) {
         Launcher l(dir, dir);
         auto r = l.add_game(dir / "junk.iso", {});
         CHECK(!r.game && !r.error.empty());
+        // A compressed one, whatever its name says.
+        std::ofstream(dir / "small.iso", std::ios::binary) << "CISO and what follows";
+        const auto packed = l.add_game(dir / "small.iso", {});
+        CHECK(!packed.game && packed.error.find("compressed") != std::string::npos);
     }
 
     // Importing saves made by a PSP or PPSSPP: found by the disc id, other versions only mentioned, nothing of the

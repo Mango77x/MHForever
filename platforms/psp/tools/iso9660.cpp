@@ -81,7 +81,11 @@ void IsoImage::walk_directory(std::uint32_t lba, std::uint32_t size, const std::
         entry.is_directory = (rec[25] & 0x02) != 0;
         entries_.push_back(entry);
         if (entry.is_directory) {
-            walk_directory(entry.lba, entry.size, entry.path, depth + 1);
+            try {
+                walk_directory(entry.lba, entry.size, entry.path, depth + 1);
+            } catch (const std::runtime_error&) {
+                // A folder that cannot be read leaves the others: what is missing is found out by who looks for it.
+            }
         }
     }
 }

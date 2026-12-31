@@ -3395,6 +3395,19 @@ std::string Launcher::set_game_update(const std::string &disc_id, const fs::path
     return {};
 }
 
+namespace {
+
+// A disc image some tool has made smaller (CSO, ZSO, DAX, JSO, CHD), often still named .iso.
+bool is_compressed_image(const fs::path &file) {
+    std::array<char, 8> head{};
+    std::ifstream(file, std::ios::binary).read(head.data(), head.size());
+    const std::string_view start(head.data(), head.size());
+    return start.starts_with("CISO") || start.starts_with("ZISO") || start.starts_with("JISO") || start.starts_with(std::string_view("DAX\0", 4)) ||
+           start == "MComprHD";
+}
+
+} // namespace
+
 Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &progress) {
     AddResult result;
     std::error_code ec;
@@ -3429,7 +3442,9 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
             entry = identify(image, disc_id);
         }
     } catch (const std::exception &) {
-        result.error = "This file is not a disc image MHForever knows. Choose the .iso of your own UMD or PS2 disc, or the .cci of your own 3DS cartridge.";
+        result.error = is_compressed_image(iso)
+                           ? "This disc image is compressed. Turn it back into a plain .iso and choose that one."
+                           : "This file is not a disc image MHForever knows. Choose the .iso of your own UMD or PS2 disc, or the .cci of your own 3DS cartridge.";
         return result;
     }
     if (entry == nullptr) {
