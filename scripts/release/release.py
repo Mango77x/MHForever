@@ -4,7 +4,8 @@
   release.py prepare <version>   branch release/<version> from origin/main, the version bumped everywhere it is written,
                                  the merged pull requests since the last release listed (PRS.md) and the notes'
                                  templates, committed as "Bump version to <version>"
-  release.py build               every program for Windows, Linux and Android, the test suite, both archives and the APK
+  release.py build               every program for Windows, Linux and Android, the test suite, both archives and the APK;
+                                 the macOS application, linked and tested on GitHub (docs/33-macos-release.md)
   release.py smoke               the downloads: no path of this PC inside, every program starts, the CLI's version,
                                  4 Ultimate boots hidden, and the update from the latest published release to this one
                                  (through a file:// release); the APK: its version, its games and the key it is signed with
@@ -36,6 +37,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
 import zipfile
 from pathlib import Path
@@ -57,7 +59,7 @@ def fail(text: str) -> None:
 
 
 def run(args: list[str], *, cwd: Path = ROOT, env: dict | None = None, log: Path | None = None, check: bool = True,
-        capture: bool = False, timeout: int | None = None) -> subprocess.CompletedProcess:
+        capture: bool = False, timeout: int | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
     """Runs a program; with `log`, its output goes there (and the end of it to the screen when it fails)."""
     if env is not None and os.name == "nt":
         # Windows looks the program up in this process's PATH, not in the one given to it.
@@ -75,7 +77,7 @@ def run(args: list[str], *, cwd: Path = ROOT, env: dict | None = None, log: Path
             fail(f"{' '.join(map(str, args[:3]))} failed (exit {r.returncode}); log: {log}")
         return r
     r = subprocess.run(args, cwd=cwd, env=env, text=True, encoding="utf-8", errors="replace",
-                       capture_output=capture, timeout=timeout)
+                       capture_output=capture, timeout=timeout, input=stdin)
     if check and r.returncode != 0:
         fail(f"{' '.join(map(str, args[:4]))} failed (exit {r.returncode})" + (f": {r.stderr.strip()}" if capture else ""))
     return r
@@ -222,7 +224,7 @@ NOTES_TEMPLATE = """## New
 - **Windows**: `MHForever-{v}-windows-x64.zip`. Your settings and saves live outside the program folder, so unzipping a
   new version never touches them.
 - **Linux**: `MHForever-{v}-linux-x64.tar.gz`. Built on Ubuntu 24.04 (glibc 2.38 or newer).
-{android}- **Updating from {prev}**: the launcher offers it ("Update now"), checks the download and restarts.
+{android}{macos}- **Updating from {prev}**: the launcher offers it ("Update now"), checks the download and restarts.
 - If something looks wrong, please send your `game.log` on Discord, https://discord.gg/6xrxY2buDf
 
 ## Download
@@ -254,6 +256,10 @@ TITLE_TEMPLATE = """# GitHub release
 # Only in the notes of a release with an APK ([android] in release.toml).
 ANDROID_DOWNLOAD = """- **Android**: `MHForever-{v}-android-arm64.apk`. Android 8 or newer.
 """
+MACOS_DOWNLOAD = """- **macOS**: `MHForever-{v}-macos-arm64.zip`. Apple silicon (M1 or newer), macOS 13 or newer. Unzip it, move MHForever
+  to Applications and open it. The first time macOS stops it, because the application is not registered with Apple: open
+  System Settings > Privacy & Security and press **Open Anyway**.
+"""
 ANDROID_INSTALL = """Android: `MHForever-{v}-android-arm64.apk`. Open it on your phone and allow your browser to install apps when Android
 asks. A new version installs over the one you have and keeps your games and saves.
 
@@ -278,7 +284,8 @@ def cmd_prepare(args) -> None:
     (out / "PRS.md").write_text(merged_since_last_release(), encoding="utf-8")
     apk = bool(config().get("android"))
     android = {"android": ANDROID_DOWNLOAD.format(v=version) if apk else "",
-               "android_install": ANDROID_INSTALL.format(v=version) if apk else ""}
+               "android_install": ANDROID_INSTALL.format(v=version) if apk else "",
+               "macos": MACOS_DOWNLOAD.format(v=version) if config().get("macos") else ""}
     for name, template in (("RELEASE_NOTES.md", NOTES_TEMPLATE), ("RELEASE_TITLE_AND_DISCORD.md", TITLE_TEMPLATE)):
         if not (out / name).exists():
             (out / name).write_text(template.format(v=version, prev=prev, repo=REPO, **android), encoding="utf-8")
@@ -438,7 +445,7 @@ def cmd_build(args) -> None:
     guard_disk(cfg)
     if cfg.get("android"):
         android_key(cfg)  # before the hours of building
-    everything = not (args.windows_only or args.linux_only or args.android_only)
+    everything = not (args.windows_only or args.linux_only or args.android_only or args.macos_only)
     if everything or args.windows_only:
         build_windows(cfg, version, out)
     if everything or args.linux_only:
@@ -451,10 +458,75 @@ def cmd_build(args) -> None:
         src.unlink()
     if everything or args.android_only:
         build_android(cfg, version, out)
+    if cfg.get("macos") and (everything or args.macos_only):
+        build_macos(cfg, version, out)
     # New archives: earlier smoke runs no longer count.
     write_info(version, commit=head, tree=tree, built=datetime.datetime.now().isoformat(timespec="seconds"),
                smoke=None, smoke_windows=None, smoke_linux=None, smoke_android=None)
     say(f"Built {version} from {head[:10]}. Next: `release.py smoke`.")
+
+
+# ---------------------------------------------------------------- macOS
+
+def macos_path(version: str) -> Path:
+    return out_dir(version) / f"MHForever-{version}-macos-arm64.zip"
+
+
+def build_macos(cfg: dict, version: str, out: Path) -> None:
+    """The games' code is compiled here and left in a draft release, which only the maintainers see; the workflow
+    macos.yml links the programs with it on a Mac, tests the application and puts it in the same draft."""
+    m = cfg["macos"]
+    say("== macOS")
+    folder = Path(m["out"])
+    codes = [x for c in listed(m.get("code_3ds")) for x in ("--code-3ds", c)]
+    run([sys.executable, "scripts/release/mac_code.py", "--zig", m["zig"], "--out", str(folder), "--generated",
+         "user_data/generated", *codes], log=out / "logs" / "mac_code.log")
+    guard_disk(cfg)
+    packed = folder / "macos-code.zip"
+    packed.unlink(missing_ok=True)
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for part in ("generated", "code"):
+            for file in sorted((folder / part).rglob("*")):
+                if file.is_file():
+                    z.write(file, file.relative_to(folder).as_posix())
+    say(f"the games' code: {packed.stat().st_size / 1e6:.0f} MB")
+    branch, head = git("branch", "--show-current"), git("rev-parse", "HEAD")
+    run(["git", "push", "-u", "origin", branch])
+    draft = json.loads(gh("api", "-X", "POST", f"repos/{REPO}/releases", "-F", "draft=true", "-f", f"tag_name=macos-build-{version}",
+                          "-f", f"name=macOS build of {version} (not a release)"))
+    try:
+        # curl and not gh: the draft has no tag, and gh reads a whole file into memory.
+        token = gh("auth", "token")
+        url = f"https://uploads.github.com/repos/{REPO}/releases/{draft['id']}/assets?name={packed.name}"
+        run(["curl", "-sSf", "-o", os.devnull, "-K", "-", "-X", "POST", "-H", "Content-Type: application/zip", "-T", str(packed), url],
+            stdin=f'header = "Authorization: Bearer {token}"\n')
+        packed.unlink()
+        started = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=1)
+        gh("workflow", "run", "macos.yml", "--repo", REPO, "--ref", branch, "-f", f"release_id={draft['id']}")
+        found = None
+        while found is None:
+            time.sleep(10)
+            runs = json.loads(gh("run", "list", "--repo", REPO, "--workflow", "macos.yml", "--branch", branch, "--json",
+                                 "databaseId,createdAt,headSha,url"))
+            found = next((r for r in runs if r["headSha"] == head
+                          and datetime.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")) > started), None)
+            if datetime.datetime.now(datetime.timezone.utc) - started > datetime.timedelta(minutes=10) and found is None:
+                fail("GitHub did not start macos.yml")
+        say(found["url"])
+        done = run(["gh", "run", "watch", str(found["databaseId"]), "--repo", REPO, "--exit-status", "--interval", "30"],
+                   log=out / "logs" / "mac_run.log", check=False)
+        if done.returncode != 0:
+            fail(f"the macOS build failed: {found['url']}")
+        assets = json.loads(gh("api", f"repos/{REPO}/releases/{draft['id']}"))["assets"]
+        asset = next(a for a in assets if a["name"] == macos_path(version).name)
+        with macos_path(version).open("wb") as file:
+            subprocess.run(["gh", "api", "-H", "Accept: application/octet-stream", f"repos/{REPO}/releases/assets/{asset['id']}"],
+                           stdout=file, check=True)
+        if asset.get("digest", "").removeprefix("sha256:") != sha256(macos_path(version)):
+            fail("the macOS application did not download whole")
+    finally:
+        gh("api", "-X", "DELETE", f"repos/{REPO}/releases/{draft['id']}")
+    say(f"{macos_path(version).name}: {macos_path(version).stat().st_size / 1e6:.0f} MB, linked and tested on GitHub")
 
 
 # ---------------------------------------------------------------- Android
@@ -807,6 +879,10 @@ def cmd_publish(args) -> None:
         built.append(apk_path(version))
         if not built[-1].is_file():
             fail(f"{built[-1].name} is missing: run `release.py build --android-only` and `release.py smoke --android-only`")
+    if config().get("macos"):
+        built.append(macos_path(version))
+        if not built[-1].is_file():
+            fail(f"{built[-1].name} is missing: run `release.py build --macos-only`")
     # Only the packages: GitHub shows each asset's SHA-256 itself, and the updater reads it from there.
     run(["gh", "release", "create", f"v{version}", "--repo", REPO, "--target", target, "--title", title, "--notes-file",
          str(notes), *map(str, built)])
@@ -852,7 +928,7 @@ def cmd_status(args) -> None:
     info = read_info(version)
     say(f"version {version} on {git('branch', '--show-current')} ({git('rev-parse', '--short', 'HEAD')})")
     for name in (f"MHForever-{version}-windows-x64.zip", f"MHForever-{version}-linux-x64.tar.gz", apk_path(version).name,
-                 "RELEASE_NOTES.md", "RELEASE_TITLE_AND_DISCORD.md", "PRS.md"):
+                 macos_path(version).name, "RELEASE_NOTES.md", "RELEASE_TITLE_AND_DISCORD.md", "PRS.md"):
         say(f"  {'ok' if (out / name).is_file() else '--'} {name}")
     for key in ("built", "smoke", "published"):
         say(f"  {key}: {info.get(key, '-')}")
@@ -872,6 +948,8 @@ def main() -> int:
         p.add_argument("--windows-only", action="store_true")
         p.add_argument("--linux-only", action="store_true")
         p.add_argument("--android-only", action="store_true")
+        if name == "build":
+            p.add_argument("--macos-only", action="store_true")
     sub.add_parser("pr")
     sub.add_parser("publish")
     sub.add_parser("status")

@@ -44,8 +44,14 @@ endfunction()
 # mhf_add_psp_code(<target> <folder> [UNOPTIMIZED <file>...]): the recompiled code of a PSP game, as a library of its own
 # compiled only against the stable ABI headers, so that host-side changes never force its long build.
 # UNOPTIMIZED: files that stop MSVC with an internal error when it optimizes them; other compilers take them as the rest.
+# A folder with code.a in place of the sources has them compiled already (docs/33-macos-release.md).
 function(mhf_add_psp_code target folder)
     cmake_parse_arguments(ARG "" "" "UNOPTIMIZED" ${ARGN})
+    if(EXISTS ${folder}/code.a)
+        add_library(${target} STATIC IMPORTED GLOBAL)
+        set_target_properties(${target} PROPERTIES IMPORTED_LOCATION ${folder}/code.a)
+        return()
+    endif()
     file(GLOB sources CONFIGURE_DEPENDS ${folder}/*.cpp)
     add_library(${target} STATIC ${sources})
     # Not by linking the runtime: its other folders and options would be in every file's command, and a change to them

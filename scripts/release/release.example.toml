@@ -47,6 +47,14 @@ patch_tool = '/home/YOU/mhf/build_release/platforms/3ds/mhf_code_patch'
 # The Wii U games' code for arm64: a folder with <title id>.so.
 code_wiiu = ''
 
+# The macOS application (docs/33-macos-release.md). Leave this section out and the release has none.
+[macos]
+# Zig, whose compiler makes the games' code for Apple silicon here, and a folder for what it makes (about 6 GB).
+zig = 'C:/zig/zig.exe'
+out = 'C:/mhf-mac'
+# The 3DS games' C from 3dsrecomp and their updates', as <title id>=<folder>.
+code_3ds = ['0004000000126100=research/mh4u-spike/eu2']
+
 [smoke]
 # The 4 Ultimate cartridge images the smoke test boots hidden, one path or a list in the order of their title ids
 # (Europe 0004000000126100, then North America 0004000000126300); empty to skip that part.

@@ -58,7 +58,7 @@ The launcher updates itself from a release asset named `MHForever-<version>-maco
 `MHForever.app` (made with `ditto -c -k --keepParent MHForever.app MHForever-<version>-macos-arm64.zip`). It checks the
 archive's SHA-256, unpacks it beside the installed application, refuses it unless `codesign --verify --deep --strict`
 accepts it, swaps the two applications in one step and starts the new one; the replaced one is deleted at the next start.
-Official macOS releases are pending.
+docs/33-macos-release.md explains how the official application is made.
 
 ## Running on Linux
 

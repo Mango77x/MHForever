@@ -1,0 +1,64 @@
+name: macOS release
+
+# The macOS application of a release (docs/33-macos-release.md). A program for macOS can only be linked on a Mac, and the
+# games' code cannot be in the repository: `release.py build` compiles it on the maintainer's PC, leaves it in a draft
+# release, which only the maintainers see, and starts this. The finished application goes to the same draft.
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: The draft release with macos-code.zip
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-release
+  cancel-in-progress: true
+
+jobs:
+  application:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ${{ inputs.release_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The games' code, compiled
+        run: |
+          [[ "$RELEASE" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE" > release.json
+          python3 -c "import json; r = json.load(open('release.json')); assert r['draft']; print(next(a['url'] for a in r['assets'] if a['name'] == 'macos-code.zip'))" > asset
+          gh api -H "Accept: application/octet-stream" "$(cat asset)" > macos-code.zip
+          mkdir "$RUNNER_TEMP/code"
+          ditto -x -k macos-code.zip "$RUNNER_TEMP/code"
+          rm macos-code.zip release.json asset
+          ls "$RUNNER_TEMP/code/generated" "$RUNNER_TEMP/code/code"
+      - name: Ninja
+        run: command -v ninja || brew install ninja
+      - name: Configure
+        run: |
+          cmake --preset macos-arm64 -DMHF_FFMPEG=bundled "-DMHF_GENERATED_DIR=$RUNNER_TEMP/code/generated" \
+            "-DCMAKE_C_FLAGS=-ffile-prefix-map=$GITHUB_WORKSPACE=." "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=$GITHUB_WORKSPACE=." \
+            "-DCMAKE_OBJCXX_FLAGS=-ffile-prefix-map=$GITHUB_WORKSPACE=."
+      - name: Build
+        run: cmake --build build/macos-arm64
+      - name: Test
+        run: ctest --test-dir build/macos-arm64 --output-on-failure
+      - name: Package
+        run: |
+          cmake --install build/macos-arm64 --prefix "$RUNNER_TEMP/app"
+          python3 scripts/release/package_macos.py --app "$RUNNER_TEMP/app/MHForever.app" --code "$RUNNER_TEMP/code/code" \
+            --patch-tool build/macos-arm64/platforms/3ds/mhf_code_patch --out "$RUNNER_TEMP/out"
+      - name: Every program starts
+        run: scripts/release/smoke_macos.sh "$RUNNER_TEMP"/out/MHForever-*-macos-arm64.zip
+      - name: Leave it in the draft
+        run: |
+          file=$(ls "$RUNNER_TEMP"/out/MHForever-*-macos-arm64.zip)
+          curl -sSf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/zip" -T "$file" \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE/assets?name=$(basename "$file")" > /dev/null
+          shasum -a 256 "$file" | cut -d' ' -f1
