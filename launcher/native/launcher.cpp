@@ -1037,7 +1037,7 @@ const Launcher::ModShelf &Launcher::mod_shelf(const CatalogEntry &entry) {
     std::error_code ec;
     if (shelf.numbering != mods::Numbering::none) {
         for (const auto &e : fs::directory_iterator(mods_folder(entry.disc_id), ec)) {
-            if (e.is_directory(ec) && !platform::to_utf8(e.path().filename()).starts_with('.')) shelf.mods.push_back(mods::read_mod(e.path(), shelf.numbering));
+            if (e.is_directory(ec) && !platform::to_utf8(e.path().filename()).starts_with('.')) shelf.mods.push_back(mods::read_mod(e.path(), shelf.numbering, entry.disc_id));
         }
         std::sort(shelf.mods.begin(), shelf.mods.end(), [](const mods::Mod &a, const mods::Mod &b) { return a.name < b.name; });
     }
