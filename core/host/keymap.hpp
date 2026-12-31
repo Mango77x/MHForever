@@ -50,4 +50,7 @@ inline constexpr std::array<std::string_view, 16> kKeyActions = {
 // The name of a key as a player knows it: "K", "↑", "Left Shift", "Not set" for an empty code.
 [[nodiscard]] std::string key_label(std::string_view code);
 
+// Whether an action has this key.
+[[nodiscard]] bool is_used(const KeyBindings &keys, std::string_view code);
+
 } // namespace mhf::host

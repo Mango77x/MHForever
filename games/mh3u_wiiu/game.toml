@@ -1,0 +1,8 @@
+# Game module metadata. See docs/02-architecture.md §6.
+# Not in MHF_GAMES: the launcher lists it (launcher/CMakeLists.txt) and starts the Wii U runtime for it.
+id = "mh3u_wiiu"
+platform = "wiiu"
+display_name = "3 Ultimate (Wii U)"  # descriptive only, never used as the product name
+short_title = "3 Ultimate (Wii U)"   # shown in the launcher library (descriptive compatibility statement)
+regions = ["WUP-P-AHDP", "WUP-P-AHDE"] # Europe and North America
+steamgriddb_id = 36834

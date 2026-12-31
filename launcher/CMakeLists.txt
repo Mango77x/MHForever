@@ -258,7 +258,7 @@ if(ANDROID)
         native/install/prx_decryptor.cpp
     )
     target_include_directories(mhforever PRIVATE native ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(mhforever PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image android log)
+    target_link_libraries(mhforever PRIVATE mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_wiiu_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image android log)
     target_compile_definitions(mhforever PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}" MHF_NO_GTK)
     target_link_options(mhforever PRIVATE -Wl,-z,max-page-size=16384 -Wl,--no-undefined)
     mhf_target_warnings(mhforever)
@@ -296,7 +296,7 @@ add_library(mhf_launcher_core STATIC
     native/install/prx_decryptor.cpp
 )
 target_include_directories(mhf_launcher_core PUBLIC native ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(mhf_launcher_core PUBLIC mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
+target_link_libraries(mhf_launcher_core PUBLIC mhf_core mhf_achievements mhf_psp_tools mhf_3ds_tools mhf_wiiu_tools mhf_prx mhf_texture_pack mhf_mods mhf_stb_image)
 target_compile_definitions(mhf_launcher_core PUBLIC MHF_VERSION_STRING="${PROJECT_VERSION}")
 if(WIN32)
     target_link_libraries(mhf_launcher_core PUBLIC comdlg32 dwmapi bcrypt crypt32 shell32 ole32 ws2_32)
@@ -435,6 +435,20 @@ endif()
 # The macOS application contains its launcher, built game programs and runtime resources.
 if(APPLE)
     install(TARGETS mhf_launcher BUNDLE DESTINATION .)
+endif()
+# The Wii U runtime, the same way, with FFmpeg, which plays its films.
+if(TARGET mhf_wiiu_play)
+    set(_place_wiiu $<TARGET_FILE:mhf_wiiu_play>)
+    if(WIN32 AND MHF_FFMPEG_WINDOWS_DLL_FILES)
+        list(APPEND _place_wiiu ${MHF_FFMPEG_WINDOWS_DLL_FILES})
+    endif()
+    add_custom_target(mhf_place_wiiu
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_place_wiiu} $<TARGET_FILE_DIR:mhf_launcher>
+        COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_FILE_DIR:mhf_wiiu_play>/fonts $<TARGET_FILE_DIR:mhf_launcher>/fonts
+        DEPENDS mhf_wiiu_play
+        COMMENT "Placing the Wii U runtime next to the launcher"
+        VERBATIM)
+    add_dependencies(mhf_launcher mhf_place_wiiu)
 endif()
 
 # ------------------------------------------------------------------ install (Linux)

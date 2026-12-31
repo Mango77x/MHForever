@@ -555,15 +555,15 @@ public class TouchControls extends View {
         pill(c, TouchLayout.L, TouchArt.left());
         pill(c, TouchLayout.R, TouchArt.right());
         if (layout.shown(TouchLayout.L2)) {
-            pill(c, TouchLayout.L2, "L2");
-            pill(c, TouchLayout.R2, "R2");
+            pill(c, TouchLayout.L2, TouchArt.leftTrigger());
+            pill(c, TouchLayout.R2, TouchArt.rightTrigger());
         }
         if (layout.shown(TouchLayout.L3)) {
             pill(c, TouchLayout.L3, TouchArt.leftStick());
             pill(c, TouchLayout.R3, TouchArt.rightStick());
         }
-        pill(c, TouchLayout.SELECT, "SELECT");
-        pill(c, TouchLayout.START, "START");
+        pill(c, TouchLayout.SELECT, TouchArt.select());
+        pill(c, TouchLayout.START, TouchArt.start());
         outline(TouchLayout.MENU);
         x = layout.x(TouchLayout.MENU);
         y = layout.y(TouchLayout.MENU);

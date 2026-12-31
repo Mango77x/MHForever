@@ -76,6 +76,21 @@ export const reservedKeys3ds: Record<string, string> = {
 // A PS2 game: its controller has two buttons on each shoulder, and the triggers are L2 and R2.
 export const labelsPs2: Record<string, string> = { left_shoulder: 'L1', right_shoulder: 'R1' };
 
+// A Wii U game: the GamePad's names, by position as on the 3DS. The keys are the ones its runtime keeps for itself
+// (platforms/wiiu/runtime/play_host.cpp).
+export const labelsWiiu: Record<string, string> = { ...labels3ds, start: '+', select: '−' };
+export const reservedKeysWiiu: Record<string, string> = {
+  ...reservedKeys,
+  F9: 'it changes the screens.',
+  F10: 'it moves the small screen.',
+  Mouse1: 'it touches the GamePad.',
+  Mouse2: 'it turns the camera.',
+};
+
+// By a game's platform.
+export const labelsOf: Record<string, Record<string, string>> = { '3ds': labels3ds, ps2: labelsPs2, wiiu: labelsWiiu };
+export const reservedKeysOf: Record<string, Record<string, string>> = { '3ds': reservedKeys3ds, wiiu: reservedKeysWiiu };
+
 const namedKeys: Record<string, string> = {
   ArrowUp: '↑',
   ArrowDown: '↓',

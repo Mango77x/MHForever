@@ -56,7 +56,10 @@ struct HostOptions {
     float display_share = 0; // above 0, the window never opens larger than this share of the display's free area
     bool hidden = false; // no visible window (tests, servers)
     int audio_rate = 44100;
-    bool opengl = false; // window for an OpenGL 3.3 core context (the caller draws); no 2D renderer until needed
+    bool opengl = false; // window for an OpenGL core context (the caller draws); no 2D renderer until needed
+    int gl_major = 3, gl_minor = 3; // its version; with OpenGL ES (Android) it is 3.`es_minor`
+    int es_minor = 0;
+    bool audio = true; // off: the caller plays its sound itself
     bool vulkan = false; // window for a Vulkan surface (the caller draws, see SdlHost::vulkan_window)
 };
 

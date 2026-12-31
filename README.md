@@ -40,6 +40,7 @@ Bugs: [issues](https://github.com/Mango77x/MHForever/issues)
 | Monster Hunter Portable 3rd HD Ver. | Japan (`NPJB40001`, v1.00), a PSP image (`.iso`), also with the English fan patch | **Playable** |
 | **Monster Hunter 2 (Dos)** (PS2) | Japan (`SLPM-66280`, v1.04), also with the English fan patch | **Playable**, offline |
 | **Monster Hunter 3 Ultimate** (3DS) | Europe (`CTR-P-AMHP`) and North America (`CTR-P-AMHE`), a decrypted cartridge image (`.cci`) | **Playable**, offline |
+| Monster Hunter 3 Ultimate (Wii U) | Europe (`WUP-P-AHDP`) and North America (`WUP-P-AHDE`), a decrypted copy in a `.wua` file | **Playable**, offline |
 | **Monster Hunter 4 Ultimate** (3DS) | Europe (`CTR-P-BFGP`) and North America (`CTR-P-BFGE`), v1.0 or with the official 1.1 update, a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Monster Hunter 4G (3DS) | Japan (`CTR-P-BFGJ`, the Rev 1 cartridge), a decrypted cartridge image (`.cci`) | **Playable**, offline |
 | Other Monster Hunter games | | Planned, see the [roadmap](https://trello.com/b/SXqtYryY/mhforever-roadmap) |
@@ -59,10 +60,10 @@ If you enjoy the project and would like to support its continued development, yo
 ## Features
 
 - **Frame rate**: the games' own 30 fps, or 60 to 180 fps with frame interpolation (heavy scenes may not hold the top rates).
-- **Resolution** up to 10 times the console's, **widescreen** for wide windows and screens, and an optional smoother texture filter.
+- **Resolution** up to 10 times the console's (the Wii U game keeps its own), **widescreen** for wide windows and screens, and an optional smoother texture filter.
 - **HD text** by default, or any `.ttf`/`.otf` font of your own.
 - **HD texture packs** made for PPSSPP (such as KHD) and, for Dos, for PCSX2, one per copy of the game. None is included.
-- **Mods** in every game: a `.zip`, a `.rar` or a folder that replaces files of the game, and in
+- **Mods** in every game but the Wii U one: a `.zip`, a `.rar` or a folder that replaces files of the game, and in
   Portable 3rd, the Japanese Portable 2nd G, Dos, 4 Ultimate and 4G mods that change its code. Each has a switch and a place in
   the order, and a PSP game's mod can have options of its own. None is included.
 - **Analog, mouse and touch cameras** in every game, optional; the stick and the mouse aim bows and bowguns too.
@@ -93,12 +94,12 @@ If you enjoy the project and would like to support its continued development, yo
 ## How to play
 
 On Android, download the `.apk` from the [Releases](../../releases) page on your phone, open it, and allow your browser to
-install apps when Android asks. Then add your own `.iso` (or `.cci`, for the 3DS games) in the app. On a PC:
+install apps when Android asks. Then add your own `.iso` (`.cci` for the 3DS games, `.wua` for the Wii U one) in the app. On a PC:
 
 1. Download MHForever from the [Releases](../../releases) page and unzip it anywhere (on Linux, see
    [BUILDING.md](BUILDING.md#running-on-linux) for what the launcher needs).
 2. Open `MHForever.exe` (Windows) or `MHForever` (Linux) and add **your own** plain `.iso` of the game (for
-   the 3DS games, a decrypted `.cci` of your cartridge). To play 4 Ultimate with its 1.1 update, add the decrypted
+   the 3DS games, a decrypted `.cci` of your cartridge; for the Wii U one, a decrypted `.wua` of your copy). To play 4 Ultimate with its 1.1 update, add the decrypted
    update (`.cia`) from your own 3DS in Game settings, or a copy that already includes it.
 3. The launcher checks your copy and prepares everything from it on your PC. Press **Play**.
 
@@ -138,7 +139,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Game wiki: 4 Ultimate data](docs/25-wiki-mh4u.md) | [Game wiki: 3 Ultimate data](docs/26-wiki-mh3u.md) |
 | [Game wiki: Portable 3rd data](docs/27-wiki-mhp3.md) | [Game wiki: Freedom 2 data](docs/28-wiki-mhf2.md) |
 | [Game wiki: Freedom data](docs/29-wiki-mhf1.md) | [Game wiki: Dos data](docs/30-wiki-mhdos.md) |
-| [Wishlist](docs/31-wishlist.md) | |
+| [Wishlist](docs/31-wishlist.md) | [3 Ultimate for Wii U](docs/32-mh3u-wiiu.md) |
 
 ## Special thanks
 

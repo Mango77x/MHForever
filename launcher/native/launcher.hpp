@@ -41,9 +41,9 @@ struct CatalogEntry {
     const char *edition = "";
     const char *edition_name = "";
     // The console the game was made for (game.toml): "psp" (a disc image, an executable the installer prepares),
-    // "ps2" (a disc image, played as it is) or "3ds"
-    // (a cartridge image the runtime reads in place, and the title's recompiled code as a library). `program_id` is a
-    // 3DS title's id, as hex digits (region.toml), or the program a PSP edition shares with another one (mhp3-jp).
+    // "ps2" (a disc image, played as it is), "3ds"
+    // (a cartridge image the runtime reads in place, and the title's recompiled code as a library) or "wiiu" (the same,
+    // with a .wua). `program_id` is a 3DS or Wii U title's id, as hex digits (region.toml), or the program a PSP edition shares with another one (mhp3-jp).
     const char *platform = "psp";
     const char *program_id = "";
     std::uint32_t steamgriddb_id = 0;          // optional numeric SteamGridDB game id (region.toml override or game.toml)
@@ -341,6 +341,9 @@ private:
     void load();
     void save();
     AddResult add_3ds_game(const std::filesystem::path &file, const Progress &progress);
+    AddResult add_wiiu_game(const std::filesystem::path &file, const Progress &progress);
+    void plan_wiiu_launch(LaunchPlan &plan, const CatalogEntry &entry, const std::filesystem::path &image,
+                          const std::filesystem::path &code, const Json &s);
     void plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const std::filesystem::path &image,
                          const std::filesystem::path &code, const std::filesystem::path &update,
                          const Json &settings); // mutex_ held

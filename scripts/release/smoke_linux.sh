@@ -17,7 +17,7 @@ echo "beside the launcher: $(cd "$X" && ls -A | tr '\n' ' ')"
 [ "$("$X/MHForever-cli" --version)" = "MHForever $V" ] || { echo "FAIL: the archive's CLI is not $V"; exit 1; }
 [ "$("$X/MHForever" --version)" = "MHForever $V" ] || { echo "FAIL: the starter does not reach the CLI"; exit 1; }
 missing=0
-for p in "$A"/mhfu* "$A"/mhf1* "$A"/mhf2* "$A"/mhp3* "$A"/mhdos* "$A"/mhf_3ds_play "$A"/MHForever-window "$A"/code/*.so; do
+for p in "$A"/mhfu* "$A"/mhf1* "$A"/mhf2* "$A"/mhp3* "$A"/mhdos* "$A"/mhf_3ds_play "$A"/mhf_wiiu_play "$A"/MHForever-window "$A"/code/*.so; do
   [ -f "$p" ] || continue
   n=$(ldd "$p" | grep -c 'not found' || true)
   [ "$n" = 0 ] || { echo "FAIL: $(basename "$p") misses $n libraries"; missing=1; }
@@ -28,7 +28,7 @@ echo "MHForever $V; every program finds its libraries"
 # MH4U_IMAGES: the cartridges to boot, separated by |, in the order of the title ids in code/.
 if [ -n "${MH4U_IMAGES:-}" ] && [ -f "$A/mhf_3ds_play" ]; then
   IFS='|' read -r -a images <<< "$MH4U_IMAGES"
-  codes=($(ls "$A"/code/*.so | sort))
+  codes=($(ls "$A"/code/0004*.so | sort))
   [ ${#codes[@]} -ge ${#images[@]} ] || { echo "FAIL: ${#codes[@]} 3DS code libraries for ${#images[@]} cartridges"; exit 1; }
   unset WAYLAND_DISPLAY
   Xvfb :97 -listen tcp -screen 0 1600x1200x24 > "$W/xvfb.log" 2>&1 &
@@ -47,6 +47,24 @@ if [ -n "${MH4U_IMAGES:-}" ] && [ -f "$A/mhf_3ds_play" ]; then
     echo "4 Ultimate $id boots hidden and its in-game menu draws"
   done
   kill $XV 2> /dev/null || true
+fi
+
+# WIIU_IMAGES: the Wii U discs to boot, the same way.
+if [ -n "${WIIU_IMAGES:-}" ] && [ -f "$A/mhf_wiiu_play" ]; then
+  IFS='|' read -r -a images <<< "$WIIU_IMAGES"
+  codes=($(ls "$A"/code/0005*.so | sort))
+  [ ${#codes[@]} -ge ${#images[@]} ] || { echo "FAIL: ${#codes[@]} Wii U code libraries for ${#images[@]} discs"; exit 1; }
+  for i in "${!images[@]}"; do
+    id=$(basename "${codes[$i]}" .so)
+    mkdir -p "$W/wiiu$i"
+    SDL_AUDIO_DRIVER=dummy timeout 900 xvfb-run -a -s "-screen 0 1600x1200x24" "$A/mhf_wiiu_play" "${images[$i]}" --code "${codes[$i]}" \
+      --data "$W/runwiiu$i" --hidden --frames 900 --dump "$W/wiiu$i" --every 300 > "$W/runwiiu$i.log" 2>&1 \
+      || { echo "FAIL: 3 Ultimate for Wii U $id stopped"; tail "$W/runwiiu$i.log"; exit 1; }
+    colours=0
+    for p in "$W/wiiu$i"/*; do c=$(od -An -v -tu1 -w997 -j1024 "$p" | awk '{print $1}' | sort -u | wc -l); [ "$c" -gt "$colours" ] && colours=$c; done
+    [ "$colours" -gt 16 ] || { echo "FAIL: 3 Ultimate for Wii U $id draws nothing"; exit 1; }
+    echo "3 Ultimate for Wii U $id boots hidden and draws"
+  done
 fi
 
 echo "== update $PREV -> $V"

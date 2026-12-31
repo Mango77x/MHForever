@@ -3,7 +3,8 @@ An unofficial Monster Hunter recompilation project
 ===================================================
 
 MHForever lets you play classic Monster Hunter games natively on your PC: Freedom Unite, Freedom,
-Freedom 2 and Portable 3rd (PSP), Dos (PS2), and 4 Ultimate and 4G (3DS).
+Freedom 2 and Portable 3rd (PSP), Dos (PS2), 3 Ultimate (3DS and Wii U), and
+4 Ultimate and 4G (3DS).
 It is NOT affiliated with, endorsed by or sponsored by Capcom, Sony or Nintendo.
 It contains none of the game's assets (no disc image, graphics, audio or text): you need your own copy
 of the game.
@@ -23,15 +24,18 @@ What you need
   Monster Hunter Freedom 2 plays too: the European (ULES00851) and North American (ULUS10266) releases.
   Monster Hunter Portable 3rd plays too: the Japanese release (ULJM05800) and its HD Ver. (NPJB40001, a PSP image in
   .iso), each as it is or with the English fan patch.
-  Monster Hunter 2 (Dos, PlayStation 2) plays too: an .iso of the Japanese disc (SLPM-66280) that you patched with the
-  English fan patch. The original Japanese copy is not supported yet. It needs a processor with AVX2 (Intel from
+  Monster Hunter 2 (Dos, PlayStation 2) plays too: an .iso of the Japanese disc (SLPM-66280), as it is or with the
+  English fan patch. It needs a processor with AVX2 (Intel from
   2013, AMD from 2015) and is offline only.
+  Monster Hunter 3 Ultimate plays too: for the 3DS, a decrypted, untrimmed .cci (or .3ds) image of your own European
+  (CTR-P-AMHP) or North American (CTR-P-AMHE) cartridge; for the Wii U, a decrypted .wua of your own European
+  (WUP-P-AHDP) or North American (WUP-P-AHDE) copy.
   Monster Hunter 4 Ultimate (3DS) plays too: a decrypted, untrimmed .cci (or .3ds) image of your own
   European (CTR-P-BFGP) or North American (CTR-P-BFGE) cartridge. To play it with its official 1.1 update, add
   the decrypted update (.cia) from your own 3DS in Game settings, or add a copy that already includes it.
   Monster Hunter 4G, the Japanese release, plays the same way from its second print (CTR-P-BFGJ, Rev 1), without its
   update.
-  The 3DS games are offline only. Reports are very welcome.
+  The 3DS and Wii U games are offline only. Reports are very welcome.
   CSO/ZSO compressed images are not supported. You can add several: choose which one to play in the Library.
 * A controller is optional. Gamepads work out of the box (tested with a PS5 DualSense).
   Keyboard: arrows = D-pad, WASD = analog stick, K/L/J/I = cross/circle/square/triangle,
@@ -45,7 +49,7 @@ How to play
 -----------
 1. Unzip this folder anywhere you can write to (not "Program Files").
 2. Open MHForever.exe. (Keep the app folder next to it: the games and what they need are in there.)
-3. Add your copy (.iso or .cci). The launcher checks your copy and prepares what it needs from it.
+3. Add your copy (.iso, .cci or .wua). The launcher checks your copy and prepares what it needs from it.
    In Settings you can choose to keep a copy of the image in MHForever's own folder.
 4. Press Play.
 

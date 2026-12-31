@@ -153,7 +153,7 @@ private:
 
 DiscordActivity discord_activity(std::string_view game, std::string_view title, std::string_view edition_name) {
     static constexpr std::pair<std::string_view, const char *> kImages[] = {
-        {"mhf1", "freedom"}, {"mhf2", "freedom_2"}, {"mhfu", "freedom_unite"}, {"mhp3", "portable_3rd"}, {"mhdos", "dos"}, {"mh4u", "4_ultimate"}, {"mh3u", "3_ultimate"},
+        {"mhf1", "freedom"}, {"mhf2", "freedom_2"}, {"mhfu", "freedom_unite"}, {"mhp3", "portable_3rd"}, {"mhdos", "dos"}, {"mh4u", "4_ultimate"}, {"mh3u", "3_ultimate"}, {"mh3u_wiiu", "3_ultimate"},
     };
     DiscordActivity out;
     out.details = "MH: " + std::string(title);

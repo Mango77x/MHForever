@@ -1,5 +1,6 @@
 #include "host/padmap.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace mhf::host {
@@ -95,6 +96,20 @@ std::string format_padmap(const PadBindings &pad) {
         if (const std::string *value = pad_binding(pad, action)) out.append(*value);
     }
     return out;
+}
+
+bool is_used(const PadBindings &pad, std::string_view source) {
+    return std::ranges::any_of(kPadActions, [&](std::string_view action) {
+        const std::string *value = pad_binding(pad, action);
+        return value != nullptr && ("+" + *value + "+").find("+" + std::string(source) + "+") != std::string::npos;
+    });
+}
+
+PadBindings with_own_triggers(PadBindings pad) {
+    const PadBindings shared;
+    if (pad.left_shoulder == shared.left_shoulder) pad.left_shoulder = "left_shoulder";
+    if (pad.right_shoulder == shared.right_shoulder) pad.right_shoulder = "right_shoulder";
+    return pad;
 }
 
 } // namespace mhf::host

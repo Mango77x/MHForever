@@ -193,6 +193,8 @@ and `build-info.json`. The notes, title and Discord text are still written by ha
    launcher, it is self-contained) and the title's recompiled code, the library 3dsrecomp builds (docs/15-mh4u-plan.md,
    M1), which goes to `app/code/`. The script checks the library's name against the catalog. The code is large (about
    350 MB, 115 MB compressed), and every player downloads it with each update.
+   `--runtime-wiiu <mhf_wiiu_play.exe> --code-wiiu <0005000010117200.dll>` add 3 Ultimate for Wii U the same way
+   (`docs/32-mh3u-wiiu.md`).
    `--version` is optional: it defaults to `project(MHForever VERSION ...)` in `CMakeLists.txt`, where the programs
    read the version from, so the archive, the launcher and `mhf --version` always agree. Bump it there (and only there)
    when preparing a release; pass `--version` only for a one-off archive.

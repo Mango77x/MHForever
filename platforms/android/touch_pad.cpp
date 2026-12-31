@@ -23,6 +23,7 @@ extern "C" bool mhf_android_ps2_pad() __attribute__((weak));
 // The game is of the 3DS (platforms/3ds/runtime/play_main.cpp): its buttons are letters, and part of the window is its touch
 // screen. Points are fractions of the window, from its top left.
 extern "C" bool mhf_android_3ds_pad() __attribute__((weak));
+extern "C" bool mhf_android_wiiu_pad() __attribute__((weak)); // the same for the Wii U and its GamePad (platforms/wiiu/runtime/play_host.cpp)
 extern "C" bool mhf_android_touch_screen_at(float x, float y) __attribute__((weak));
 extern "C" void mhf_android_touch_screen(float x, float y, bool down) __attribute__((weak));
 // The menu's "Edit touch controls" was chosen since the last call.
@@ -96,9 +97,10 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_mango77x_mhforever_TouchControl
     (void)pad();
 }
 
-// The console whose buttons the controls have (TouchArt.java): 0 the PSP, 1 the PlayStation 2, 2 the 3DS.
+// The console whose buttons the controls have (TouchArt.java): 0 the PSP, 1 the PlayStation 2, 2 the 3DS, 3 the Wii U.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_mango77x_mhforever_TouchControls_nativeConsole(JNIEnv *, jclass) {
     if (mhf_android_ps2_pad != nullptr && mhf_android_ps2_pad()) return 1;
+    if (mhf_android_wiiu_pad != nullptr && mhf_android_wiiu_pad()) return 3;
     return mhf_android_3ds_pad != nullptr && mhf_android_3ds_pad() ? 2 : 0;
 }
 

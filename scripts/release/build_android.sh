@@ -34,6 +34,7 @@ echo "== stage"
 if [ -n "$CODE_3DS" ]; then # the 3DS games' recompiled code (docs/19-android.md, section 3)
   stage+=(--code "arm64-v8a=$CODE_3DS" --patch-tool "$PATCH_TOOL")
 fi
+[ -z "${CODE_WIIU:-}" ] || stage+=(--code "arm64-v8a=$CODE_WIIU") # and the Wii U games'
 python3 "$TREE/src/platforms/android/stage.py" "${stage[@]}" --ui "$TREE/src/launcher/ui/dist/index.html" --out "$TREE/stage"
 tar cf "$OUT/android-stage.tar" -C "$TREE/stage" .
 echo ANDROID_BUILD_DONE

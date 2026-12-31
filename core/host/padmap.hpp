@@ -55,4 +55,10 @@ inline constexpr std::array<std::string_view, 17> kPadSources = {
 // The name of a binding as a player knows it: "A (Cross)", "LB (L1) + LT (L2)", "Not set" for an empty one.
 [[nodiscard]] std::string pad_label(std::string_view binding);
 
+// Whether a button of the pad takes this source.
+[[nodiscard]] bool is_used(const PadBindings &pad, std::string_view source);
+// For a console with two buttons on each shoulder: in the shared defaults a trigger also stands for its shoulder, and
+// here it is a button of its own.
+[[nodiscard]] PadBindings with_own_triggers(PadBindings pad);
+
 } // namespace mhf::host
