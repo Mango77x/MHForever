@@ -85,6 +85,19 @@ struct SongPanel {
         bool active = false;     // its effect is on the hunter now
         bool operator==(const Song &) const = default;
     };
+    // The wishlist (host/wishlist.hpp), at the left edge, independent of the songs.
+    struct Wish {
+        std::string name, count; // "3 / 5"; empty for a piece of equipment
+        bool done = false;
+        bool operator==(const Wish &) const = default;
+    };
+    struct Wishlist {
+        std::string hunter; // whose list it is; empty for the shared one
+        std::vector<Wish> rows;
+        std::string note; // under them, or in their place
+        bool operator==(const Wishlist &) const = default;
+    };
+    std::optional<Wishlist> wishlist;
     std::vector<HintSprite> hint_sprites;
     std::string hint; // optional game-provided action prompt, independent of the songs
     std::vector<Song> songs;

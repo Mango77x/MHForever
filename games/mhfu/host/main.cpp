@@ -66,6 +66,7 @@
 #include "../../shared/hunter_state.hpp"
 #include "achievement_notices.hpp"
 #include "loadouts.hpp"
+#include "wishlist.hpp"
 #include "weapon_tree.hpp"
 #include "psp_frontend.hpp"
 #include "damage/hud.hpp"
@@ -1098,6 +1099,26 @@ std::string window_title(const std::filesystem::path &disc_image) {
     return "MHForever - " + title;
 }
 
+#if defined(MHF_HAS_FRONTEND)
+// The wishlist as its card shows it.
+mhf::overlay::SongPanel::Wishlist wish_card(const mhf::mhfu::Wishlist &wishes) {
+    mhf::overlay::SongPanel::Wishlist card;
+    card.hunter = wishes.owner();
+    if (wishes.wanted() == mhf::host::Wanted{}) {
+        card.note = "Empty: add items and equipment from the launcher's Wiki.";
+        return card;
+    }
+    if (!wishes.owned()) {
+        card.note = "Load your hunter to see what you have.";
+        return card;
+    }
+    for (const auto &row : mhf::host::wish_rows(wishes.wanted(), *wishes.owned())) {
+        card.rows.push_back({row.name, row.piece ? std::string() : std::to_string(row.have) + " / " + std::to_string(row.need), row.done()});
+    }
+    return card;
+}
+#endif
+
 // --extract-wiki: the game wiki's data from the player's own copy (games/mhfu/wiki, docs/17-wiki.md), written to `out`
 // for the launcher. Runs before anything else starts and exits: no window, no game.
 // The game's menu text in the language its menus use (the PSP's, in the European release): the tables of names the
@@ -1723,6 +1744,18 @@ int main(int argc, char **argv) {
                                           "SELECT in an item box's menu: item sets for the pouch, names and five pages for the equipment sets.",
                                           false, loadouts ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_loadouts(v != 0); }});
+            }
+            if (mhf::mhfu::loadouts_mapped()) {
+                // The wishlist made in the launcher's Wiki: what the hunter has of it, for the launcher and for the card its
+                // key shows. Read only.
+                frontend.offer_wishlist();
+                extra = [fe = &frontend, rt = &runtime, wishes = mhf::mhfu::Wishlist(options.memstick_root / "MHForever" / "wishlist"),
+                         shown = false, previous = std::move(extra)]() mutable {
+                    const bool changed = wishes.refresh(*rt);
+                    if (fe->wishlist_shown() && (changed || !shown)) fe->set_wishlist(wish_card(wishes));
+                    shown = fe->wishlist_shown();
+                    if (previous) previous();
+                };
             }
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
             if (mhf::mhfu::kQuestReturnMapped) {

@@ -301,9 +301,9 @@ bool SdlHost::poll() {
                 toggle_fullscreen();
                 break;
             }
-            if (e.key.scancode == SDL_SCANCODE_T && !e.key.repeat && !impl_->text_input &&
-                (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0 && !is_bound(impl_->bindings, SDL_SCANCODE_T)) {
-                impl_->keys.push_back({KeyEvent::Kind::Chat, {}});
+            if ((e.key.scancode == SDL_SCANCODE_T || e.key.scancode == SDL_SCANCODE_Y) && !e.key.repeat && !impl_->text_input &&
+                (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0 && !is_bound(impl_->bindings, e.key.scancode)) {
+                impl_->keys.push_back({e.key.scancode == SDL_SCANCODE_T ? KeyEvent::Kind::Chat : KeyEvent::Kind::Wishlist, {}});
             }
             switch (e.key.key) {
             case SDLK_RETURN:

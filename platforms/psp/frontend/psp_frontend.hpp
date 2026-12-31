@@ -163,6 +163,11 @@ public:
     // its quest HUD and no menu, system dialog or notice is up; std::nullopt (no horn, not in a quest) hides them. Only
     // the GPU renderers find the quest HUD, so the software renderer never shows them.
     void set_song_panel(std::optional<overlay::SongPanel> panel);
+    // The wishlist (host/wishlist.hpp): its key shows and hides it, over the village and the quests. offer_wishlist() before
+    // attach(); set_wishlist() from the `extra` poll, and wishlist_shown() says when that is worth reading.
+    void offer_wishlist();
+    [[nodiscard]] bool wishlist_shown() const;
+    void set_wishlist(overlay::SongPanel::Wishlist list);
     // A short game-provided action prompt; hidden with the quest HUD and while menus are open.
     void set_game_hint(std::string hint, std::vector<overlay::HintSprite> sprites = {});
     // The sharpness gauge, from the `extra` poll: how much of the current colour is left (0..1). The OpenGL renderer

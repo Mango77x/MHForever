@@ -564,7 +564,15 @@ std::vector<ActionInfo> actions() {
 } // namespace
 
 std::span<const ActionInfo> game_actions(std::string_view game) {
-    if (game == "mhfu" || game == "mhf2") {
+    if (game == "mhfu") { // and its wishlist (docs/31-wishlist.md). Its key while the bindings leave it out: Y
+        static const std::vector<ActionInfo> list = [] {
+            std::vector<ActionInfo> own = with_draws(kFreedom2);
+            own.push_back({.id = "wiki.wishlist", .tab = "items", .group = "Wiki", .label = "Show the wishlist", .when = kQuest | kVillage | kMenu, .preset = "KeyY", .command = "wishlist"});
+            return own;
+        }();
+        return list;
+    }
+    if (game == "mhf2") {
         static const std::vector<ActionInfo> list = with_draws(kFreedom2);
         return list;
     }

@@ -9,6 +9,7 @@ add_library(mhf_core STATIC
     host/keymap.cpp
     host/padmap.cpp
     host/texture_use.cpp
+    host/wishlist.cpp
 )
 target_include_directories(mhf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(mhf_core PRIVATE MHF_VERSION_STRING="${PROJECT_VERSION}")
@@ -105,6 +106,12 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_actions PRIVATE mhf_core)
     mhf_target_warnings(test_actions)
     add_test(NAME host_actions COMMAND test_actions)
+
+    add_executable(test_wishlist tests/test_wishlist.cpp)
+    target_include_directories(test_wishlist PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_wishlist PRIVATE mhf_core)
+    mhf_target_warnings(test_wishlist)
+    add_test(NAME host_wishlist COMMAND test_wishlist)
 
     add_executable(test_link_protocol tests/test_link_protocol.cpp)
     target_include_directories(test_link_protocol PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)

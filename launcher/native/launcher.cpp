@@ -10,6 +10,7 @@
 #include "host/actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
+#include "host/wishlist.hpp"
 #include "install/data_dir.hpp"
 #include "install/installer.hpp"
 #include "install/program_check.hpp"
@@ -3655,6 +3656,189 @@ Launcher::WikiPlan Launcher::plan_wiki(const std::string &game_id) {
     plan.launch.args.push_back("--extract-wiki");
     plan.launch.args.push_back(platform::to_utf8(file));
     return plan;
+}
+
+namespace {
+
+constexpr const char *kWishlistEntries = "wishlist.json"; // beside the two files the game shares (host/wishlist.hpp)
+constexpr std::size_t kMostWishes = 500, kMostWishMaterials = 200;
+
+std::string read_text(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// In one step: whoever reads it never sees half a file.
+bool replace_text(const fs::path &file, const std::string &text) {
+    fs::path temp = file;
+    temp += ".tmp";
+    std::error_code ec;
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        out << text;
+        out.close();
+        if (!out) {
+            fs::remove(temp, ec);
+            return false;
+        }
+    }
+    for (int attempt = 0; attempt < 5; ++attempt) { // Windows refuses while the game has the old one open
+        fs::rename(temp, file, ec);
+        if (!ec) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    fs::remove(temp, ec);
+    return false;
+}
+
+int whole_number(const Json &n, int least, int most) {
+    const double value = n.as_number(-1);
+    return value >= least && value <= most && value == std::floor(value) ? static_cast<int>(value) : -1;
+}
+
+// The entry as it is kept, its items or its piece added to `wanted`; null for one that cannot be read.
+Json clean_wish(const Json &entry, host::Wanted &wanted) {
+    constexpr int kMostId = 0xFFFF, kMostQuantity = 9999;
+    const std::string type = entry["type"].as_string();
+    const int id = whole_number(entry["id"], 0, kMostId);
+    if (id < 0) return {};
+    Json out;
+    out["type"] = type;
+    out["id"] = id;
+    out["name"] = entry["name"].as_string();
+    if (type == "item") {
+        const int quantity = whole_number(entry["quantity"], 1, kMostQuantity);
+        if (id == 0 || quantity < 0) return {};
+        out["quantity"] = quantity;
+        wanted.add_item(id, quantity, entry["name"].as_string());
+        return out;
+    }
+    if ((type != "piece" && type != "materials") || entry["kind"].as_string().empty()) return {};
+    out["kind"] = entry["kind"];
+    if (type == "piece") {
+        wanted.add_piece(entry["kind"].as_string(), id, entry["name"].as_string());
+        return out;
+    }
+    out["recipe"] = entry["recipe"].as_string();
+    Json::Array items;
+    for (const Json &m : entry["items"].as_array()) {
+        const int item = whole_number(m["id"], 1, kMostId), quantity = whole_number(m["quantity"], 1, kMostQuantity);
+        if (item < 0 || quantity < 0) continue;
+        if (items.size() == kMostWishMaterials) break;
+        Json one;
+        one["id"] = item;
+        one["quantity"] = quantity;
+        one["name"] = m["name"].as_string();
+        items.push_back(std::move(one));
+        wanted.add_item(item, quantity, m["name"].as_string());
+    }
+    if (items.empty()) return {};
+    out["items"] = std::move(items);
+    return out;
+}
+
+} // namespace
+
+fs::path Launcher::wishlist_folder(const std::string &game_id, std::string *game) {
+    std::lock_guard lock(mutex_);
+    const CatalogEntry *entry = nullptr;
+    if (chosen_copy(data_, game_id, &entry) == nullptr || entry == nullptr) return {};
+    if (game != nullptr) *game = entry->game;
+    return install::game_saves_dir(saves_dir_, saves_id(entry->disc_id)) / "MHForever" / "wishlist";
+}
+
+Json Launcher::wishlist(const std::string &game_id, const std::optional<std::string> &hunter) {
+    std::string game;
+    const fs::path folder = wishlist_folder(game_id, &game);
+    Json out;
+    out["synced"] = game == "mhfu"; // games/mhfu/host/wishlist.hpp
+    out["hunter"] = "";
+    out["hunters"] = Json::Array{};
+    out["entries"] = Json::Array{};
+    out["owned"] = nullptr;
+    out["ownedBy"] = "";
+    if (folder.empty()) return out;
+
+    struct Hunter {
+        std::string key, name;
+        bool own{};
+    };
+    std::vector<Hunter> hunters;
+    std::string last; // the hunter last played
+    fs::file_time_type last_time{};
+    std::error_code ec;
+    for (fs::directory_iterator it(folder / host::kWishlistHunters, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string key = platform::to_utf8(it->path().filename());
+        const auto name = host::hunter_of_key(key);
+        if (!name) continue;
+        std::error_code none;
+        const bool own = fs::is_regular_file(it->path() / kWishlistEntries, none);
+        const auto time = fs::last_write_time(it->path() / host::kWishlistOwnedFile, none);
+        const bool played = !none;
+        if (played && (last.empty() || time > last_time)) last = key, last_time = time;
+        if (own || played) hunters.push_back({key, *name, own});
+    }
+    std::ranges::sort(hunters, {}, &Hunter::name);
+    const auto find = [&](const std::string &key) { return std::ranges::find(hunters, key, &Hunter::key); };
+    Json::Array known;
+    for (const auto &h : hunters) {
+        Json one;
+        one["key"] = h.key;
+        one["name"] = h.name;
+        one["own"] = h.own;
+        known.push_back(std::move(one));
+    }
+    out["hunters"] = std::move(known);
+
+    std::string shown = hunter.value_or(last);
+    if (const auto at = find(shown); at == hunters.end() || !at->own) shown.clear();
+    out["hunter"] = shown;
+    const fs::path list = shown.empty() ? folder : folder / host::kWishlistHunters / shown;
+    if (const auto kept = Json::parse(read_text(list / kWishlistEntries)); kept && kept->is_array()) out["entries"] = *kept;
+    const std::string &has = shown.empty() ? last : shown;
+    // Before the lists of each hunter, the game wrote one file beside the shared list.
+    const fs::path numbers = has.empty() ? folder : folder / host::kWishlistHunters / has;
+    if (const auto owned = host::parse_owned(read_text(numbers / host::kWishlistOwnedFile))) {
+        Json::Object items, pieces;
+        for (const auto &[id, count] : owned->items) items[std::to_string(id)] = count;
+        for (const auto &[piece, count] : owned->pieces) pieces[piece.first + ":" + std::to_string(piece.second)] = count;
+        Json have;
+        have["items"] = std::move(items);
+        have["pieces"] = std::move(pieces);
+        out["owned"] = std::move(have);
+        if (!has.empty()) out["ownedBy"] = find(has)->name;
+    }
+    return out;
+}
+
+Json Launcher::set_wishlist(const std::string &game_id, const std::string &hunter, const Json &entries) {
+    fs::path folder = wishlist_folder(game_id);
+    const bool known = hunter.empty() || host::hunter_of_key(hunter).has_value();
+    bool done = false;
+    if (!folder.empty() && known) {
+        if (!hunter.empty()) folder = folder / host::kWishlistHunters / hunter;
+        std::error_code ec;
+        if (entries.is_array()) {
+            host::Wanted wanted;
+            Json::Array kept;
+            for (const Json &entry : entries.as_array()) {
+                if (kept.size() == kMostWishes) break;
+                if (Json clean = clean_wish(entry, wanted); !clean.is_null()) kept.push_back(std::move(clean));
+            }
+            fs::create_directories(folder, ec);
+            done = replace_text(folder / kWishlistEntries, Json(std::move(kept)).dump()) &&
+                   replace_text(folder / host::kWishlistWantedFile, host::format_wanted(wanted));
+        } else if (entries.is_null() && !hunter.empty()) {
+            fs::remove(folder / host::kWishlistWantedFile, ec);
+            done = !ec;
+            if (done) fs::remove(folder / kWishlistEntries, ec), done = !ec;
+            std::error_code full; // what the hunter has stays, as the game wrote it
+            fs::remove(folder, full);
+        }
+    }
+    Json out = wishlist(game_id, hunter);
+    if (!done) out["error"] = "The wishlist could not be saved.";
+    return out;
 }
 
 // The program, the copy and (not for a 3DS game) its executable, as plan_launch() finds them; no options.
