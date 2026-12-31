@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-smithy] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--damage-numbers] [--damage-only-mine] [--damage-calculated] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--smithy-browse [--smithy-layout]]
@@ -27,6 +27,7 @@
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
 #include "data_bin.hpp"
+#include "hall_smithy.hpp"
 #include "key_quests.hpp"
 #include "quest_return.hpp"
 #include "wiki_extract.hpp"
@@ -273,16 +274,21 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
 // --fast-supply-box (games/shared/fast_start.hpp). The offset is the same in the three releases.
 mhf::shared::FastSupplyBox g_fast_supply_box{.cooldown = 0x55E};
 
-// --hall-change-equipment. The hall's Small Item Box refuses Change Equipment (mh_hall_box_change_equipment_gate), and
+// --hall-change-equipment, and the smithy of --hall-smithy. The hall's Small Item Box refuses Change Equipment (mh_hall_box_change_equipment_gate), and
 // the swap the home chest runs loads the new pieces into model slot 1, then trades them with the player's (slot 0). In
 // an online hall slot 1 is another hunter, whose model the swap would overwrite (the game crashed). The region map's
 // patches make the swap use slot 4, which the lobby gives no memory: on_lobby_model_memory_set gives it a block of its
 // own, the size of slot 0's, each time lobby_task has set the model memory up (village and hall alike).
 constexpr const char *kHallEquipmentPatches[] = {
-    "mh_hall_box_change_equipment_gate", "mh_equip_swap_unload_slot_a",    "mh_equip_swap_unload_slot_b",
+    "mh_equip_swap_unload_slot_a",    "mh_equip_swap_unload_slot_b",
     "mh_equip_swap_model_slot",          "mh_equip_swap_release_weapon_a", "mh_equip_swap_release_weapon_b",
     "mh_equip_swap_weapon_slot",         "mh_equip_swap_copy_source",      "mh_equip_swap_release_slot",
+    // The piece the smithy and the box show uses the same slot 1.
+    "mh_hall_preview_release_piece",     "mh_hall_preview_load_piece",     "mh_hall_preview_release_weapon",
+    "mh_hall_preview_load_weapon",       "mh_hall_preview_loaded_piece",   "mh_hall_preview_free_close",
+    "mh_hall_preview_free_browse",       "mh_hall_preview_free_box",       "mh_hall_preview_model_piece",
 };
+bool g_hall_box_equipment = false; // --hall-change-equipment itself
 constexpr bool kHallEquipmentMapped = region::mh_obj_manager.has_value();
 // ObjManager's model memory tables, 6 slots of 8 pieces (index slot * 8 + piece).
 constexpr std::uint32_t kObjMapEntries = 0x800A8;         // {u8 load; u32 size}[48], load 1 = fixed memory
@@ -316,7 +322,7 @@ void show_hall_change_equipment(psprecomp::GuestMemory &m) {
 void on_lobby_model_memory_set(Runtime &rt, Context &) {
     if constexpr (kHallEquipmentMapped) {
         psprecomp::GuestMemory &m = rt.memory();
-        show_hall_change_equipment(m);
+        if (g_hall_box_equipment) show_hall_change_equipment(m);
         const std::uint32_t objects = m.load32(*region::mh_obj_manager);
         if (objects == 0 || !m.contains(objects + kObjResourceFiles, 2 * 6 * kModelPieces)) return;
         std::uint32_t total = 0;
@@ -343,6 +349,12 @@ void on_lobby_model_memory_set(Runtime &rt, Context &) {
         }
     }
 }
+
+// Before a read of slot 1's weapon in the tables, whose address is in v0 (+0x80000): slot 4's is 24 entries further.
+constexpr std::uint32_t kStagingEntries = (kStagingSlot - 1) * kModelPieces;
+void on_preview_weapon_state(Runtime &, Context &ctx) { ctx.gpr[2] += kStagingEntries; }
+void on_preview_weapon_file(Runtime &, Context &ctx) { ctx.gpr[2] += kStagingEntries * 2; }
+void on_preview_weapon_model(Runtime &, Context &ctx) { ctx.gpr[2] += kStagingEntries * 4; }
 
 // Before getPlayerFixVram returns v1 + v0 (in the jr's delay slot): a1 is slot * 0x1A800, v1 the lobby's VRAM base + a1.
 void on_player_fix_vram_end(Runtime &, Context &ctx) {
@@ -479,6 +491,11 @@ void on_lobby_peers_update(Runtime &rt, Context &ctx) {
             it = g_appearance_reloads.erase(it);
         }
     }
+}
+
+void on_lobby_update(Runtime &rt, Context &ctx) {
+    on_lobby_peers_update(rt, ctx);
+    mhf::mhfu::hall_smithy_update(rt, ctx);
 }
 
 // The copy's mode (a3) is set in the call's delay slot from its source slot (a2), which mh_equip_swap_copy_source made
@@ -1307,6 +1324,7 @@ int main(int argc, char **argv) {
     // --weapon-tree, --weapon-tree-all: the smithy's Create and Improve Weapon open a weapon tree (weapon_tree.hpp)
     auto weapon_tree = mhf::mhfu::WeaponTreeMode::off;
     bool fast_supply_box = false; // --fast-supply-box: the supply box takes the next button soon after a take-out
+    bool hall_smithy = false;            // --hall-smithy: the hall's Felyne opens the smithy
     bool hall_felyne_meal = false;       // --hall-felyne-meal: Triangle at a hall table opens the Felyne Kitchen's meals
     bool hall_change_equipment = false; // --hall-change-equipment: the hall's Small Item Box offers Change Equipment
     bool smithy_browse = false; // --smithy-browse: the smithy's lists scroll with the R or Info panel open
@@ -1377,6 +1395,7 @@ int main(int argc, char **argv) {
         else if (a == "--weapon-tree-all") weapon_tree = mhf::mhfu::WeaponTreeMode::all;    // the same, with every weapon
         else if (a == "--fast-supply-box") fast_supply_box = true; // enhancement, off by default
         else if (a == "--hall-change-equipment") hall_change_equipment = true; // research, off by default
+        else if (a == "--hall-smithy") hall_smithy = true;                     // enhancement, off by default
         else if (a == "--hall-felyne-meal") hall_felyne_meal = true;           // research, off by default
         else if (a == "--smithy-browse") smithy_browse = true; // enhancement, off by default
         else if (a == "--smithy-layout") smithy_layout = true; // enhancement, off by default; needs --smithy-browse
@@ -1481,16 +1500,29 @@ int main(int argc, char **argv) {
         if (g_fast_transitions.mapped()) runtime.kernel_idle_poll([rt = &runtime] { return g_fast_transitions.hurry(*rt); });
         g_fast_supply_box.on = fast_supply_box;
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
-        if (hall_change_equipment && kHallEquipmentMapped) {
+        if (hall_smithy && !(mhf::mhfu::kHallSmithyMapped && kHallEquipmentMapped)) {
+            std::fprintf(stderr, "[mhfu] --hall-smithy: not mapped for this release, ignored\n");
+            hall_smithy = false;
+        }
+        if (hall_smithy) mhf::mhfu::set_hall_smithy(options.memstick_root / "MHForever" / "hall-smithy", &local_player);
+        // Both put on what was chosen in the hall, and tell the others.
+        if ((hall_change_equipment || hall_smithy) && kHallEquipmentMapped) {
+            g_hall_box_equipment = hall_change_equipment;
+            if (hall_change_equipment) runtime.enable_patch("mh_hall_box_change_equipment_gate");
             for (const char *patch : kHallEquipmentPatches) runtime.enable_patch(patch);
             reserve_staging_block(runtime);
             runtime.register_hook("mh_lobby_model_memory_set", &on_lobby_model_memory_set);
             runtime.register_hook("mh_model_slots_copy", &on_model_slots_copy);
             runtime.register_hook("mh_player_fix_vram_end", &on_player_fix_vram_end);
+            runtime.register_hook("mh_hall_preview_weapon_state", &on_preview_weapon_state);
+            runtime.register_hook("mh_hall_preview_weapon_file", &on_preview_weapon_file);
+            for (const char *hook : {"mh_hall_preview_weapon_model_a", "mh_hall_preview_weapon_model_b", "mh_hall_preview_weapon_model_c"}) {
+                runtime.register_hook(hook, &on_preview_weapon_model);
+            }
             if constexpr (kHallAppearanceMapped) {
                 runtime.set_adhoc_message_handler(&on_adhoc_message);
-                runtime.register_hook("mh_lobby_peers_update", &on_lobby_peers_update);
             }
+            runtime.register_hook("mh_lobby_peers_update", &on_lobby_update);
         } else if (hall_change_equipment) {
             std::fprintf(stderr, "[mhfu] --hall-change-equipment: not mapped for this release, ignored\n");
         }

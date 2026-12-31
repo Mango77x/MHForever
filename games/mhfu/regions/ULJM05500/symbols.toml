@@ -197,6 +197,12 @@ mh_meal_set_eaten = 0x09C16B20 # () GameSys: the hunter has eaten until the next
 mh_meal_eaten = 0x09C16B08 # () whether the hunter has eaten since the last quest
 mh_kitchen_chef_count = 0x09C17220 # () the chefs hired; the menu offers meals for 1 to 5 of them
 mh_text_manager_ptr = 0x09B1D9E8 # lobby_task: the text manager, whose text get (mh_text_get) gives a text id's string
+# --hall-smithy: the hall's Felyne opens the smithy (docs/06-mhfu-module.md section 9).
+mh_hall_smithy_model_free = 0x09A80BD0 # (the smithy's task) frees the model of the piece shown
+mh_hall_smithy_window     = 0x09A76C88 # (the text manager, sound) the talk window's sounds: 3 closes it
+mh_hall_smithy_face       = 0x088DB284 # (Player) its look, as the smithy's own end sets it back
+mh_hall_smithy_focus_ptr  = 0x089C6CB4 # the camera's object: u8 +0x810 is 1 or 2 while it is on who speaks
+mh_hall_smithy_focus_end  = 0x08814148 # (the camera's object, 0) ends that; there must be one
 mh_text_get = 0x09A769C8 # (manager, id) the string of a text id
 mh_guide_colon_text = 0x09AFFB20 # u16 text id of the ":" before each action guide's text
 mh_guide_order_food_text = 0x09AFFF88 # u16 text id of "Order Food" (the kitchen's guide)
@@ -333,6 +339,22 @@ mh_equip_swap_release_weapon_b    = "lobby_task.ovl 0x09A79224 immediate 4"
 mh_equip_swap_weapon_slot         = "lobby_task.ovl 0x09A79258 immediate 4"  # ObjManager::acquirePlayerWeapon(slot)
 mh_equip_swap_copy_source         = "lobby_task.ovl 0x09A792CC immediate 4"  # ObjManager slot copy (to 0, from slot)
 mh_equip_swap_release_slot        = "lobby_task.ovl 0x09A79310 immediate 4"  # PlayerManager::releasePlayer(slot)
+# The piece shown by the smithy and the item box (Select) is loaded into model slot 1 as well: slot 4 here too, for
+# --hall-change-equipment and --hall-smithy.
+mh_hall_preview_release_piece   = "lobby_task.ovl 0x09A79674 immediate 4" # the piece shown before
+mh_hall_preview_load_piece      = "lobby_task.ovl 0x09A796AC immediate 4" # the piece to show
+mh_hall_preview_release_weapon  = "lobby_task.ovl 0x09A797C0 immediate 4" # the same for a weapon
+mh_hall_preview_load_weapon     = "lobby_task.ovl 0x09A79800 immediate 4"
+mh_hall_preview_loaded_piece    = "lobby_task.ovl 0x09A79528 immediate 32" # slot * 8: the piece already loaded
+mh_hall_preview_free_close      = "lobby_task.ovl 0x09A80C54 immediate 4" # the smithy closes
+mh_hall_preview_free_browse     = "lobby_task.ovl 0x09A80CC4 immediate 4" # another piece of the list
+mh_hall_preview_free_box        = "lobby_task.ovl 0x09A5B974 immediate 4" # the item box
+mh_hall_preview_model_piece     = "executable 0x08867B48 immediate 32" # slot * 8: the model made from the piece
+mh_hall_preview_weapon_state    = "lobby_task.ovl 0x09A79770 call" # v0 the object manager + 0x80000: the weapon already loaded
+mh_hall_preview_weapon_file     = "lobby_task.ovl 0x09A79784 call" # the same
+mh_hall_preview_weapon_model_a  = "executable 0x08867D40 call" # the same: the model made from the weapon
+mh_hall_preview_weapon_model_b  = "executable 0x08867DA0 call"
+mh_hall_preview_weapon_model_c  = "executable 0x08867E58 call"
 mh_lobby_model_memory_set   = "lobby_task.ovl 0x09A67A64 call" # ObjManager::setFixMemoryMap has given slots 0-3 memory
 mh_model_slots_copy         = "executable 0x08867050 call"     # ObjManager slot copy entry (a1 to, a2 from, a3 mode)
 mh_player_fix_vram_end      = "executable 0x08866BC4 call"     # ObjManager::getPlayerFixVram(slot, piece) returns v1 + v0 (v1 the VRAM base + a1, a1 = slot * 0x1A800)

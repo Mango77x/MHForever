@@ -28,18 +28,6 @@ static_assert([] {
 std::uint32_t labels = 0;
 std::atomic<bool> enabled{false};
 
-std::uint32_t language(psprecomp::GuestMemory &mem) {
-    if constexpr (region::mh_key_quest_language_sys.has_value() && region::mh_key_quest_language_offset.has_value()) {
-        const auto system = mem.load32(*region::mh_key_quest_language_sys);
-        const auto offset = *region::mh_key_quest_language_offset;
-        if (system && mem.contains(system, offset + 4)) {
-            const auto selected = mem.load32(system + offset);
-            if (selected < kLabels.size()) return selected;
-        }
-    }
-    return region::mh_wiki_text_ja.has_value() ? 0u : 1u; // Japanese disc or English (including FUComplete)
-}
-
 void on_quest_title(psp::Runtime &rt, psp::Context &ctx) {
     if (!enabled) return;
     auto &mem = rt.memory();
@@ -58,7 +46,7 @@ void on_quest_title(psp::Runtime &rt, psp::Context &ctx) {
     draw.set_gpr(6, ctx.gpr[6] + kLabelBelowTitle);
     draw.set_gpr(7, 1); // shadow
     draw.set_gpr(8, GameUi::kYellow);
-    draw.set_gpr(9, labels + language(mem) * kLabelBytes);
+    draw.set_gpr(9, labels + game_language(mem) * kLabelBytes);
     draw.set_gpr(10, 1);
     draw.set_gpr(11, 1);
     const auto size = mem.load16(font + kFontSize);
@@ -68,6 +56,18 @@ void on_quest_title(psp::Runtime &rt, psp::Context &ctx) {
 }
 
 } // namespace
+
+std::uint32_t game_language(psprecomp::GuestMemory &mem) {
+    if constexpr (region::mh_key_quest_language_sys.has_value() && region::mh_key_quest_language_offset.has_value()) {
+        const auto system = mem.load32(*region::mh_key_quest_language_sys);
+        const auto offset = *region::mh_key_quest_language_offset;
+        if (system && mem.contains(system, offset + 4)) {
+            const auto selected = mem.load32(system + offset);
+            if (selected < kLabels.size()) return selected;
+        }
+    }
+    return region::mh_wiki_text_ja.has_value() ? 0u : 1u; // Japanese disc or English (including FUComplete)
+}
 
 void set_key_quests(bool on) { enabled = on; }
 

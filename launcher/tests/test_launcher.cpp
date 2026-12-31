@@ -413,6 +413,11 @@ int main(int argc, char **argv) {
         quest_return["questReturn"] = "no";
         l.set_settings(quest_return);
         CHECK(l.state()["settings"]["questReturn"].as_bool());
+        CHECK(!l.state()["settings"]["hallSmithy"].as_bool(true));
+        Json hall_smithy;
+        hall_smithy["hallSmithy"] = true;
+        l.set_settings(hall_smithy);
+        CHECK(l.state()["settings"]["hallSmithy"].as_bool());
         CHECK(!l.state()["settings"]["keyQuests"].as_bool(true));
         Json key_quests;
         key_quests["keyQuests"] = true;
