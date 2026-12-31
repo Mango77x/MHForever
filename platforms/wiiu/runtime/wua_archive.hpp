@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -15,9 +16,11 @@ public:
         uint64_t offset = 0, size = 0;
         std::string name;
     };
-    explicit WuaArchive(const std::string& path);
+    explicit WuaArchive(const std::filesystem::path& path);
     const File* find(const std::string& path) const;
     const File* find_ending(const std::string& ending) const;
+    // The titles it holds, by the names of their folders ("0005000010117200_v0").
+    std::vector<std::string> titles() const;
     bool is_folder(const std::string& path) const;
     // The names in a folder; a folder in it has no file.
     std::vector<std::pair<std::string, const File*>> list(const std::string& folder) const;

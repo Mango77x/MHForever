@@ -286,20 +286,6 @@ std::unique_ptr<achievements::Session> start_achievements(PS2Runtime& runtime, C
     return std::make_unique<achievements::Session>(std::move(o));
 }
 
-bool binds(const host::PadBindings& pad, std::string_view source) {
-    return std::ranges::any_of(host::kPadActions, [&](std::string_view action) {
-        const std::string* value = host::pad_binding(pad, action);
-        return value != nullptr && ("+" + *value + "+").find("+" + std::string(source) + "+") != std::string::npos;
-    });
-}
-
-bool binds(const host::KeyBindings& keys, std::string_view key) {
-    return std::ranges::any_of(host::kKeyActions, [&](std::string_view action) {
-        const std::string* value = host::key_binding(keys, action);
-        return value != nullptr && *value == key;
-    });
-}
-
 struct Controls {
     std::uint16_t held = 0;
     float lx = 0, ly = 0, rx = 0, ry = 0;
@@ -330,8 +316,8 @@ Controls read_controls(const host::GamepadState& p, const host::KeyBindings& key
     c.rx = p.right_x;
     c.ry = p.right_y;
 
-    const bool l2 = !binds(pad, "left_trigger"), r2 = !binds(pad, "right_trigger");
-    const bool l3 = !binds(pad, "left_stick"), r3 = !binds(pad, "right_stick");
+    const bool l2 = !host::is_used(pad, "left_trigger"), r2 = !host::is_used(pad, "right_trigger");
+    const bool l3 = !host::is_used(pad, "left_stick"), r3 = !host::is_used(pad, "right_stick");
     int count = 0;
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
         for (int i = 0; i < count; ++i) {
@@ -345,7 +331,7 @@ Controls read_controls(const host::GamepadState& p, const host::KeyBindings& key
         SDL_free(ids);
     }
     if (const bool* down = SDL_GetKeyboardState(nullptr)) {
-        const auto key = [&](SDL_Scancode code, std::string_view name) { return down[code] && !binds(keys, name); };
+        const auto key = [&](SDL_Scancode code, std::string_view name) { return down[code] && !host::is_used(keys, name); };
         hold(key(SDL_SCANCODE_Z, "KeyZ"), B::L2);
         hold(key(SDL_SCANCODE_C, "KeyC"), B::R2);
         hold(key(SDL_SCANCODE_F, "KeyF"), B::L3);
@@ -367,7 +353,7 @@ struct Arguments {
     PlaySettings settings;
     TexturePackOptions pack;
     host::KeyBindings keys;
-    host::PadBindings pad = console_pad({});
+    host::PadBindings pad = host::with_own_triggers({});
     std::vector<host::ActionBindings> actions;
     bool hidden = false;
     int seconds = 0;
@@ -411,7 +397,7 @@ bool parse(int argc, char** argv, Arguments& a) {
         else if (arg == "--texture-filter") a.settings.texture_filter = static_cast<int>(std::max<std::ptrdiff_t>(0, std::ranges::find(kFilters, value) - std::begin(kFilters)) % 3);
         else if (arg == "--volume") a.settings.volume = std::clamp(std::atoi(value.c_str()), 0, 100);
         else if (arg == "--keymap") a.keys = host::parse_keymap(value);
-        else if (arg == "--padmap") a.pad = console_pad(host::parse_padmap(value));
+        else if (arg == "--padmap") a.pad = host::with_own_triggers(host::parse_padmap(value));
         else if (arg == "--actions") a.actions = host::parse_action_map(value);
         else if (arg == "--controls-file") a.controls_file = value;
         else if (arg == "--mods") a.mods = value;

@@ -49,8 +49,4 @@ private:
     bool widescreen_;
 };
 
-// The console has two buttons on each shoulder, so the triggers are L2 and R2 unless the player gave them something else:
-// the bindings shared by every game, where a trigger also stands for its shoulder, are taken without it.
-[[nodiscard]] host::PadBindings console_pad(host::PadBindings pad);
-
 } // namespace mhf::ps2

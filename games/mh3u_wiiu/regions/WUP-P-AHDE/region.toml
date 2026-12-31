@@ -1,0 +1,13 @@
+# North America, as the disc holds it. Identification data only (hashes identify a dump; they contain no game content).
+disc_id = "WUP-P-AHDE"
+disc_version = "1.0"
+market = "US"
+program_id = "0005000010118300"
+languages = ["en", "fr", "de", "es", "it"]
+status = "in-development" # playable from the launcher in developer builds
+
+# The executable (code/*.rpx) that the recompiled code is generated from (platforms/wiiu/recomp/rpxrecomp.py), as the
+# .wua holds it. Identification only: never shipped, never committed.
+[dev_executable]
+size = 9509760
+sha1 = "47753e7a0f3ed11374453e91099dfa78dc53d5bc"

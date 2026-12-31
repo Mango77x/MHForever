@@ -112,6 +112,46 @@ void test_graphics_cards(const fs::path &folder) {
 #endif
 }
 
+// A .wua (platforms/wiiu/runtime/wua_archive.cpp) with one game in a folder "game": its meta.xml with this title id and a
+// program; with no title id, an empty archive. Its blocks are stored as they are.
+static fs::path write_wua(const fs::path &path, const std::string &title_id) {
+    const auto number = [](std::uint64_t value, int bytes) {
+        std::string out;
+        while (bytes-- > 0) out += static_cast<char>(value >> (8 * bytes) & 0xFF);
+        return out;
+    };
+    std::string data = "<menu><title_id type=\"hexBinary\" length=\"8\">" + title_id + "</title_id></menu>";
+    const std::size_t meta = data.size();
+    data += "program";
+    const std::size_t program = data.size() - meta;
+    data.resize(65536);
+    std::string names, tree;
+    const auto name = [&](const std::string &text) {
+        const std::uint64_t at = names.size();
+        names += static_cast<char>(text.size()) + text;
+        return at;
+    };
+    const auto folder = [&](std::uint64_t at, std::uint64_t first, std::uint64_t count) { tree += number(at, 4) + number(first, 4) + number(count, 4) + number(0, 4); };
+    const auto file = [&](std::uint64_t at, std::uint64_t offset, std::uint64_t size) { tree += number(at | 0x80000000u, 4) + number(offset, 4) + number(size, 4) + number(0, 4); };
+    folder(0x7FFFFFFF, 1, title_id.empty() ? 0 : 1);
+    folder(name("game"), 2, 2);
+    folder(name("meta"), 4, 1);
+    folder(name("code"), 5, 1);
+    file(name("meta.xml"), 0, meta);
+    file(name("game.rpx"), meta, program);
+    std::string records = number(0, 8);
+    for (int i = 0; i < 16; ++i) records += number(65535, 2);
+    std::string out = data, footer;
+    for (const std::string &section : {records, names, tree}) {
+        footer += number(out.size(), 8) + number(section.size(), 8);
+        out += section;
+    }
+    footer = number(0, 8) + number(data.size(), 8) + footer;
+    footer.resize(140);
+    std::ofstream(path, std::ios::binary) << out << footer << "\x16\x9f\x52\xd6";
+    return path;
+}
+
 int main(int argc, char **argv) {
     // The process test below starts this same program and expects it to return this code.
     if (argc > 2 && std::string(argv[1]) == "--exit-code") {
@@ -2437,6 +2477,65 @@ int main(int argc, char **argv) {
         CHECK(disabled.select_game("CTR-P-AMHE"));
         CHECK(disabled.state()["settings"]["removeMh3uDefenseBonus"].as_bool());
         CHECK(opted_in(disabled, "mh3u") == 1);
+    }
+
+    // A Wii U game (a synthetic .wua): told by the title id of its meta.xml, whatever its folder is called, used in place,
+    // and started with the Wii U runtime, the title's recompiled code and its own saves folder.
+    {
+        const fs::path base = dir / "wiiu", data = base / "data";
+        fs::create_directories(data);
+        Launcher l(base, data);
+        CHECK(l.add_game(write_wua(base / "empty.wua", ""), {}).error.find("no Wii U game") != std::string::npos);
+        CHECK(l.add_game(write_wua(base / "other.wua", "0005000010101D00"), {}).error.find("0005000010101D00") != std::string::npos);
+        {
+            std::ofstream(base / "cut.wua", std::ios::binary) << std::string(200, '\0') << "\x16\x9f\x52\xd6";
+            CHECK(!l.add_game(base / "cut.wua", {}).game);
+        }
+        const auto usa = l.add_game(write_wua(base / "usa.wua", "0005000010118300"), {});
+        CHECK(usa.game && (*usa.game)["discId"].as_string() == "WUP-P-AHDE" && (*usa.game)["supported"].as_bool());
+        const fs::path image = write_wua(base / "europe.wua", "0005000010117200");
+        const auto europe = l.add_game(image, {});
+        CHECK(europe.game && (*europe.game)["discId"].as_string() == "WUP-P-AHDP" && (*europe.game)["supported"].as_bool());
+        CHECK(europe.game && (*europe.game)["platform"].as_string() == "wiiu" && (*europe.game)["verification"].as_string() == "different");
+        CHECK(l.disc_id_for("mh3u_wiiu") == "WUP-P-AHDP");
+        {
+            const Json shown = l.state(); // neither mods nor a list of actions yet
+            CHECK(!shown["mods"]["supported"].as_bool() && shown["actions"].as_array().empty());
+        }
+#if defined(_WIN32)
+        const std::string program = "mhf_wiiu_play.exe", library = "0005000010117200.dll";
+#else
+        const std::string program = "mhf_wiiu_play", library = "0005000010117200.so";
+#endif
+        std::ofstream(base / program) << "wii u runtime";
+        CHECK(l.plan_launch("mh3u_wiiu").error.find(library) != std::string::npos); // no code yet
+        CHECK(l.wiki_file("mh3u_wiiu").empty() && !l.plan_wiki("mh3u_wiiu").launch.error.empty()); // it has no wiki
+        fs::create_directories(base / "code");
+        std::ofstream(base / "code" / library) << "code";
+        Json settings;
+        settings["screenLayout"] = "side";
+        settings["cornerSize"] = 67;    // to the nearest step of 10
+        settings["volume"] = 64.4;
+        settings["mouseCameraSpeed"] = 150;
+        settings["fullscreen"] = true;
+        settings["scale"] = 3; // nor this nor the next are for a Wii U game
+        settings["widescreen"] = true;
+        l.set_settings(settings);
+        const auto plan = l.plan_launch("mh3u_wiiu");
+        CHECK(plan.error.empty() && plan.program == base / program);
+        const std::vector<std::string> expected = {
+            fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "code" / library).string(), "--data", (data / "saves" / "WUP-P-AHDP").string(),
+            "--layout", "side", "--corner-size", "70", "--volume", "64", "--mouse-camera-speed", "150", "--fullscreen", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file", l.controls_file().string()};
+        CHECK(plan.args == expected);
+        if (plan.args != expected) {
+            for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());
+        }
+        CHECK(fs::is_directory(data / "saves" / "WUP-P-AHDP"));
+        // What the game's menu changed comes back through the controls file.
+        std::ofstream(l.controls_file()) << "volume=35\noption.screenLayout=hidden\noption.cornerSize=120\noption.mouseCameraSpeed=75\n";
+        l.import_game_controls();
+        const Json now = l.state()["settings"];
+        CHECK(now["volume"].as_number() == 35 && now["screenLayout"].as_string() == "hidden" && now["cornerSize"].as_number() == 120 && now["mouseCameraSpeed"].as_number() == 75);
     }
 
     // A 3DS cartridge (synthetic: only the NCSD header): told by its title id, used in place, and started with the 3DS

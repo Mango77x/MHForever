@@ -8,8 +8,7 @@
 #include <memory>
 #include <stdexcept>
 
-#include "archive.hpp"
-#include "guest.hpp"
+#include "wua_archive.hpp"
 #include "zstd.h"
 
 namespace mhf::wiiu {
@@ -22,8 +21,8 @@ std::string lower(std::string s) {
 }
 }  // namespace
 
-WuaArchive::WuaArchive(const std::string& path) : file_(utf8_path(path), std::ios::binary) {
-    if (!file_) throw std::runtime_error("cannot open " + path);
+WuaArchive::WuaArchive(const std::filesystem::path& path) : file_(path, std::ios::binary) {
+    if (!file_) throw std::runtime_error("the file cannot be opened");
     file_.seekg(0, std::ios::end);
     const uint64_t size = file_.tellg();
     if (size < 144) throw std::runtime_error("not a .wua file");
@@ -40,7 +39,9 @@ WuaArchive::WuaArchive(const std::string& path) : file_(utf8_path(path), std::io
         if (n & 0x80) n = (n & 0x7f) | names.at(++at) << 7;
         return {reinterpret_cast<const char*>(&names.at(at + 1)), n};
     };
+    size_t left = tree.size() / 16;  // each entry is in one folder: a damaged tree that goes round ends here
     const std::function<void(uint32_t, const std::string&)> walk = [&](uint32_t index, const std::string& parent) {
+        if (left-- == 0) throw std::runtime_error("the .wua file is damaged");
         const uint8_t* e = &tree.at(index * 16);
         const uint32_t kind = be32(e), a = be32(e + 4), b = be32(e + 8), tail = be32(e + 12);
         const std::string path_here = parent + name(kind & 0x7fffffff);
@@ -90,6 +91,13 @@ const WuaArchive::File* WuaArchive::find_ending(const std::string& ending) const
     for (const auto& [path, file] : files_)
         if (path.ends_with(lower(ending))) return &file;
     return nullptr;
+}
+
+std::vector<std::string> WuaArchive::titles() const {
+    std::vector<std::string> out;
+    for (const std::string& folder : folders_)
+        if (!folder.empty() && folder.find('/') == std::string::npos) out.push_back(folder);
+    return out;
 }
 
 bool WuaArchive::is_folder(const std::string& path) const { return folders_.contains(lower(path)); }

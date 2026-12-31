@@ -278,7 +278,7 @@ Row ActionMenu::action_row(std::size_t index, const Simple &simple) const {
 
 void ActionMenu::add_buttons(Page &page, const Simple &simple) const {
     page.actions = false;
-    const bool n3ds = game_ == "mh4u" || game_ == "mh3u", ps2 = game_ == "mhdos";
+    const bool n3ds = game_ == "mh4u" || game_ == "mh3u", ps2 = game_ == "mhdos", wiiu = game_ == "mh3u_wiiu";
     const auto setting = [&](std::string label, std::string detail, Control control = Control::None, int id = 0) -> Row & {
         Row row;
         row.label = std::move(label);
@@ -326,7 +326,7 @@ void ActionMenu::add_buttons(Page &page, const Simple &simple) const {
         Row &row = setting(n3ds && &group == &kGroups.back() ? "Circle Pad" : std::string(group.title), "", Control::Caps);
         for (const Button &b : group.buttons) {
             Page::Cap cap;
-            cap.name = ps2 && !b.ps2.empty() ? b.ps2 : n3ds && !b.n3ds.empty() ? b.n3ds : b.name;
+            cap.name = ps2 && !b.ps2.empty() ? b.ps2 : wiiu && b.id == "start" ? "+" : wiiu && b.id == "select" ? "\xE2\x88\x92" : (n3ds || wiiu) && !b.n3ds.empty() ? b.n3ds : b.name;
             const std::string *value = nullptr;
             if (controller_) {
                 cap.id = simple.pad_base + static_cast<int>(std::ranges::find(kPadActions, b.id) - std::begin(kPadActions));
@@ -352,6 +352,9 @@ void ActionMenu::add_buttons(Page &page, const Simple &simple) const {
     if (ps2) {
         setting("Also", kAndroid ? "L2, R2, L3 and R3 are on the screen. Drag on the right half of the screen for the right stick. On a controller, the triggers and stick clicks."
                                  : "Z and C are L2 and R2, F and T are L3 and R3, and the numeric keypad is the right stick. Esc opens the menu. On a controller, the triggers and stick clicks.");
+    }
+    if (wiiu) {
+        setting("Also", "Z and C are ZL and ZR, F and T click the sticks, and the numeric keypad is the right stick. Esc opens the menu. Left click touches the GamePad; hold the right button to turn the camera. On a controller, the triggers and stick clicks.");
     }
     if (n3ds) setting("Also", "F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.");
 }
@@ -404,7 +407,8 @@ std::string ActionMenu::short_name(const std::string &game) {
 // The camera's options have their tab even in a game without actions for it.
 std::vector<std::string_view> ActionMenu::shown_tabs(const std::vector<Camera> &camera) const {
     std::vector<std::string_view> tabs = tabs_;
-    if (std::ranges::find(camera, "analogCamera", &Camera::setting) != camera.end() && std::ranges::find(tabs, "camera") == tabs.end()) {
+    const auto turns = [](const Camera &c) { return c.setting == "analogCamera" || c.setting == "mouseCameraSpeed"; };
+    if (std::ranges::any_of(camera, turns) && std::ranges::find(tabs, "camera") == tabs.end()) {
         tabs.insert(std::ranges::find_if(tabs, [](std::string_view t) { return t == "village" || t == "menu"; }), "camera");
     }
     return tabs;

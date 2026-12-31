@@ -225,7 +225,9 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
       American 1.0 (0.14.1), the Japanese 4G, Rev 1 (0.15.0), the 1.1 update of the first two (0.18.0), and
       Android (0.22.0). Pending: hunting together.
 - [x] 3 Ultimate (3DS, `games/mh3u`, `24-mh3u.md`): the European and North American releases on 4 Ultimate's runtime,
-      with widescreen, high resolution, the hunt's panels and the right stick, offline (0.25.0). Pending: the Wii U release.
+      with widescreen, high resolution, the hunt's panels and the right stick, offline (0.25.0).
+- [ ] 3 Ultimate (Wii U, `games/mh3u_wiiu`, `31-mh3u-wiiu.md`): both releases on a Wii U runtime of our own, playable
+      from the launcher on Windows. Pending: Linux and Android, and its release.
 - [ ] The shared engine library for Freedom, Freedom 2 and Freedom Unite, and Freedom Unite's enhancements in the other two.
 - [x] Dos (PS2, `games/mhdos`, `22-mhdos.md`): the English-patched copy on Windows and Linux (0.20.0) and Android, and the
       original Japanese one (0.24.1), on PS2Recomp's runtime with our own window, menu and renderer, with widescreen and

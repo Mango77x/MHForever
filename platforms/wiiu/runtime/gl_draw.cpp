@@ -17,11 +17,13 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <stdexcept>
 #include <unordered_map>
 
 #include "graphics.hpp"
 #include "guest.hpp"
+#include "play_host.hpp"
 
 // What Windows' own library has not.
 #define GL_FUNCTIONS(X)                                                                                                                                                             \
@@ -45,7 +47,8 @@
     X(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers) X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers) X(PFNGLDISABLEIPROC, glDisablei) X(PFNGLCOLORMASKIPROC, glColorMaski) X(PFNGLSTENCILFUNCSEPARATEPROC, glStencilFuncSeparate) X(PFNGLSTENCILOPSEPARATEPROC, glStencilOpSeparate)   \
     X(PFNGLSTENCILMASKSEPARATEPROC, glStencilMaskSeparate) X(PFNGLVIEWPORTINDEXEDFPROC, glViewportIndexedf) X(PFNGLDEPTHRANGEFPROC, glDepthRangef)                                   \
     X(PFNGLPRIMITIVERESTARTINDEXPROC, glPrimitiveRestartIndex) X(PFNGLFENCESYNCPROC, glFenceSync) X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync) X(PFNGLDELETESYNCPROC, glDeleteSync)   \
-    X(PFNGLGENERATETEXTUREMIPMAPPROC, glGenerateTextureMipmap) X(PFNGLNAMEDFRAMEBUFFERREADBUFFERPROC, glNamedFramebufferReadBuffer)
+    X(PFNGLGENERATETEXTUREMIPMAPPROC, glGenerateTextureMipmap) X(PFNGLNAMEDFRAMEBUFFERREADBUFFERPROC, glNamedFramebufferReadBuffer)  \
+    X(PFNGLUNIFORM4FPROC, glUniform4f) X(PFNGLUNIFORM1FPROC, glUniform1f) X(PFNGLDELETESHADERPROC, glDeleteShader)
 
 namespace mhf::wiiu {
 namespace {
@@ -500,7 +503,23 @@ public:
     void clear() {  // their textures are about to go
         const std::lock_guard lock(mutex_);
         for (const Picture& p : pictures_) glDeleteSync(p.whole);
-        pictures_.clear();
+        pictures_.clear(), last_ = {};
+    }
+    void overlay(std::vector<uint32_t> pixels, int width, int height, const float place[4], float dim) {
+        const std::lock_guard lock(mutex_);
+        over_.pixels = std::move(pixels), over_.width = width, over_.height = height, over_.dim = dim, over_.changed = true;
+        if (place) std::copy(place, place + 4, over_.place);
+    }
+    void again(int w, int h) {
+        {
+            const std::lock_guard lock(mutex_);
+            again_ = true, width_ = w, height_ = h;
+        }
+        changed_.notify_one();
+    }
+    void write_next(const std::string& file) {  // the window as the next picture leaves it
+        const std::lock_guard lock(mutex_);
+        file_ = file;
     }
 
 private:
@@ -509,12 +528,19 @@ private:
         GLuint from = 0;
         glCreateFramebuffers(1, &from);
         for (std::unique_lock lock(mutex_);;) {
-            changed_.wait(lock, [this] { return stopping_ || !pictures_.empty(); });
+            changed_.wait(lock, [this] { return stopping_ || again_ || !pictures_.empty(); });
             if (stopping_) break;
+            if (std::exchange(again_, false)) {
+                show(last_, from), lock.unlock();
+                SDL_GL_SwapWindow(window);
+                lock.lock();
+                continue;
+            }
             const uint64_t due = pictures_.front().due, now = system_ticks();
             if (now < due) {
                 lock.unlock();
-                SDL_DelayPrecise((due - now) * 1000000000 / kTicksPerSecond);
+                // In short steps: the game's time may stand still, and the menu wants to be shown.
+                SDL_DelayPrecise(std::min<uint64_t>((due - now) * 1000000000 / kTicksPerSecond, 20000000));
                 lock.lock();
                 continue;
             }
@@ -525,28 +551,77 @@ private:
                 continue;
             }
             glClientWaitSync(picture.whole, 0, 100000000), glDeleteSync(picture.whole);
-            compose(picture, 0, width_, height_, from);
+            last_ = picture, show(picture, from);
             lock.unlock();
             SDL_GL_SwapWindow(window);
             lock.lock();
         }
         SDL_GL_MakeCurrent(window, nullptr);
     }
+    // Both screens and what lies over them, in the window and, when asked for, in a file.
+    void show(const Picture& picture, GLuint from) {
+        compose(picture, 0, width_, height_, from), draw_over();
+        if (file_.empty()) return;
+        const int w = width_, h = height_;
+        GLuint whole = 0, into = 0;
+        glCreateTextures(GL_TEXTURE_2D, 1, &whole), glTextureStorage2D(whole, 1, GL_RGBA8, w, h), glCreateFramebuffers(1, &into), glNamedFramebufferTexture(into, GL_COLOR_ATTACHMENT0, whole, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, into), compose(picture, into, w, h, from), draw_over();
+        std::vector<uint8_t> pixels(static_cast<size_t>(w) * static_cast<size_t>(h) * 3);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1), glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        glBindFramebuffer(GL_FRAMEBUFFER, 0), glDeleteFramebuffers(1, &into), glDeleteTextures(1, &whole);
+        std::ofstream out(utf8_path(std::exchange(file_, {})), std::ios::binary);
+        out << "P6\n" << w << " " << h << "\n255\n";
+        for (int y = h; y-- > 0;) out.write(reinterpret_cast<const char*>(pixels.data()) + static_cast<std::ptrdiff_t>(y) * w * 3, w * 3);
+    }
+    void draw_over() {
+        if (!over_.program) {
+            over_.program = glCreateProgram();
+            for (const auto& [kind, text] : {std::pair{GL_VERTEX_SHADER, "#version 450\nlayout(location = 0) uniform vec4 place; out vec2 at;\n"
+                                                                         "void main() { at = vec2(gl_VertexID & 1, gl_VertexID >> 1); vec2 p = mix(place.xy, place.zw, at); gl_Position = vec4(p.x * 2 - 1, 1 - p.y * 2, 0, 1); }"},
+                                             std::pair{GL_FRAGMENT_SHADER, "#version 450\nlayout(binding = 0) uniform sampler2D picture; layout(location = 1) uniform float dim; in vec2 at; out vec4 colour;\n"
+                                                                           "void main() { colour = dim > 0 ? vec4(0, 0, 0, dim) : texture(picture, at); }"}}) {
+                const GLuint shader = glCreateShader(static_cast<GLenum>(kind));
+                glShaderSource(shader, 1, &text, nullptr), glCompileShader(shader), glAttachShader(over_.program, shader), glDeleteShader(shader);
+            }
+            glLinkProgram(over_.program), glCreateVertexArrays(1, &over_.shape);
+        }
+        if (std::exchange(over_.changed, false)) {
+            if (over_.texture) glDeleteTextures(1, &over_.texture), over_.texture = 0;
+            if (!over_.pixels.empty()) {
+                glCreateTextures(GL_TEXTURE_2D, 1, &over_.texture), glTextureStorage2D(over_.texture, 1, GL_RGBA8, over_.width, over_.height);
+                glTextureSubImage2D(over_.texture, 0, 0, 0, over_.width, over_.height, GL_RGBA, GL_UNSIGNED_BYTE, over_.pixels.data());
+                glTextureParameteri(over_.texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTextureParameteri(over_.texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glTextureParameteri(over_.texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            }
+        }
+        if (!over_.texture) return;
+        glViewport(0, 0, width_, height_), glBindVertexArray(over_.shape), glUseProgram(over_.program), glBindTextureUnit(0, over_.texture);
+        glEnable(GL_BLEND), glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        if (over_.dim > 0) glUniform4f(0, 0, 0, 1, 1), glUniform1f(1, over_.dim), glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glUniform4f(0, over_.place[0], over_.place[1], over_.place[2], over_.place[3]), glUniform1f(1, 0), glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glDisable(GL_BLEND);
+    }
+    struct {
+        std::vector<uint32_t> pixels;
+        int width = 0, height = 0;
+        float place[4]{}, dim = 0;
+        bool changed = false;
+        GLuint texture = 0, program = 0, shape = 0;
+    } over_;
+    Picture last_;
+    std::string file_;
     std::thread thread_;
     std::mutex mutex_;
     std::condition_variable changed_;
     std::deque<Picture> pictures_;
     int width_ = 0, height_ = 0;
-    bool stopping_ = false;
+    bool stopping_ = false, again_ = false;
 } presenter;
 }  // namespace
 
-void gl_start(bool hidden) {
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) throw std::runtime_error(SDL_GetError());
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4), SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    window = SDL_CreateWindow("MHForever - Monster Hunter 3 Ultimate", 1280, 720, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0));
-    if (!window || !(context = SDL_GL_CreateContext(window))) throw std::runtime_error(std::string("no OpenGL 4.5: ") + SDL_GetError());
+void gl_start() {
+    window = host_open();
+    if (!(context = SDL_GL_CreateContext(window))) throw std::runtime_error(std::string("no OpenGL 4.5: ") + SDL_GetError());
     // The window is the presenter's; the drawing has one that nobody sees.
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
     SDL_Window* unseen = SDL_CreateWindow("", 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
@@ -818,19 +893,7 @@ void gl_probe(int x, int y) { probe[0] = x, probe[1] = y; }
 void gl_hide(int from, int to) { hidden_from = from, hidden_to = to; }
 void gl_without(uint32_t program) { hidden_program = program; }
 void gl_swap(uint64_t due) {
-    static uint64_t moved = 0;  // the mouse, which goes out of sight when it lies still
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_EVENT_TEXT_INPUT) typed(e.text.text);
-        if (e.type == SDL_EVENT_KEY_DOWN && typing_key(static_cast<int>(e.key.key))) continue;
-        if (e.type == SDL_EVENT_QUIT) return stop(0);
-        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))))
-            SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F9) next_layout();
-        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F10) next_corner();
-        if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) moved = SDL_GetTicks(), SDL_ShowCursor();
-    }
-    if (moved && SDL_GetTicks() > moved + 2500) moved = 0, SDL_HideCursor();
+    if (!host_frame()) return stop(0);
     ++frame_number;
     listed = list_next, list_next = false;
     if (frame_number % 256 == 0) {  // what has not been drawn for a while goes
@@ -875,21 +938,9 @@ void gl_swap(uint64_t due) {
             out << "P6\n" << s.width << " " << s.height << "\n255\n";
             out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
         }
-        {  // and the window with both
-            static GLuint whole = 0, into = 0, from = 0;
-            constexpr int w = 1280, h = 720;
-            if (!whole) glCreateTextures(GL_TEXTURE_2D, 1, &whole), glTextureStorage2D(whole, 1, GL_RGBA8, w, h), glCreateFramebuffers(1, &into), glCreateFramebuffers(1, &from), glNamedFramebufferTexture(into, GL_COLOR_ATTACHMENT0, whole, 0);
-            Picture picture;
-            for (int i = 0; i < 2; ++i) picture.screens[i] = {screens[i].textures[screens[i].at], screens[i].width, screens[i].height};
-            compose(picture, into, w, h, from);
-            std::vector<uint8_t> pixels(w * h * 3);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, into), glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-            char name[64];
-            std::snprintf(name, sizeof name, "/frame%06d_window.ppm", frame_number);
-            std::ofstream out(utf8_path(options.dump + name), std::ios::binary);
-            out << "P6\n" << w << " " << h << "\n255\n";
-            for (int y = h; y-- > 0;) out.write(reinterpret_cast<const char*>(pixels.data()) + y * w * 3, w * 3);
-        }
+        char name[64];
+        std::snprintf(name, sizeof name, "/frame%06d_window.ppm", frame_number);
+        presenter.write_next(options.dump + name);
         std::printf("picture %d: %d draws, %zu programs, %zu textures, %zu vertex buffers, %zu targets (%zu waiting), GL error %x\n", frame_number, draws, programs.size(), decoded.size(), vertex_buffers.size(), targets.size(), waiting.size(), glGetError());
     }
     draws = 0;
@@ -901,5 +952,10 @@ void gl_swap(uint64_t due) {
     SDL_GetWindowSizeInPixels(window, &w, &h);
     presenter.add(picture, w, h);
 }
-void gl_stop() { presenter.stop(); }
+void gl_overlay(std::vector<uint32_t> pixels, int width, int height, const float place[4], float dim) { presenter.overlay(std::move(pixels), width, height, place, dim); }
+void gl_show_again(int w, int h) {
+    static int shots = 0;
+    if (dump_next && !options.dump.empty()) presenter.write_next(options.dump + "/menu" + std::to_string(++shots) + ".ppm");
+    dump_next = false, presenter.again(w, h);
+}
 }  // namespace mhf::wiiu

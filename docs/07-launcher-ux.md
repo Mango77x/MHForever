@@ -101,7 +101,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
     hold them and one SHA-1 of their code, each overlay's header and text one after another. An overlay's data and every other
     file are not compared: the game reads them from the disc, so texts and pictures may differ. On the PS2 the executable is
     the disc's boot file and the overlays are in `DATA.BIN`'s second archive; for a 3DS cartridge its code is compared with
-    the release's and the update's. It takes a second or less. The result is `verification` in `launcher.json`:
+    the release's and the update's, and for a Wii U `.wua` the program (`.rpx`) of the game in it. It takes a second or less. The result is `verification` in `launcher.json`:
     - `verified`;
     - `different`, shown as **Unknown version**: another program, so parts of the game may not work;
     - `incomplete`, shown as **Incomplete image**: the image is cut short or its files cannot be read;

@@ -1,6 +1,9 @@
 // What the game asked the graphics chip for (gx2.cpp), and who draws it (gl_draw.cpp).
 #pragma once
+#include <atomic>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "latte.hpp"
 
@@ -48,8 +51,7 @@ struct GraphicsState {
 Surface read_surface(uint32_t at);
 uint32_t memory_version(uint32_t address, uint32_t size);  // changes when the game says it wrote there
 
-void gl_start(bool hidden);
-void gl_stop();
+void gl_start();
 void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed);
 void gl_clear_colour(const Buffer& b, const float colour[4]);
 void gl_clear_depth(const Buffer& b, float depth, uint32_t stencil, uint32_t what);
@@ -61,6 +63,16 @@ struct Place {
     int x = 0, y = 0, w = 0, h = 0;
 };
 int screen_places(int w, int h, Place places[2]);
-void next_layout();
+enum class Layout { Corner, Stacked, Side, PadFirst, Hidden };
+extern std::atomic<Layout> layout;  // the presenter looks at them from its thread
+extern std::atomic<int> corner_size;  // percent
+const char* layout_name(Layout l);  // the launcher's names, which the 3DS games have too
+bool parse_layout(const std::string& name, Layout& out);
+void next_layout();  // with the GamePad's screen hidden these do nothing: only the settings bring it back
 void next_corner();
+
+// A picture over the window (premultiplied RGBA; `place` in fractions of it, from the top left), with what is under it
+// dimmed; none with no pixels. It goes with the next picture, or at once with gl_show_again, which shows the last one again.
+void gl_overlay(std::vector<uint32_t> pixels, int width, int height, const float place[4], float dim);
+void gl_show_again(int w, int h);
 }  // namespace mhf::wiiu

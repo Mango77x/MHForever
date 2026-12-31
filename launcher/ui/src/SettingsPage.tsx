@@ -9,9 +9,9 @@ import { ModsSection } from './Mods';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
 import { getGameArt } from './gameArtCache';
-import { anisotropyLevels, frameRates, gameName, hudSizes, renderScales3ds, resolutions, resolutionsPs2, screenLayouts, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
+import { anisotropyLevels, frameRates, gameName, hudSizes, renderScales3ds, resolutions, resolutionsPs2, screenLayouts, screenLayoutsWiiu, songPlaces, textureFilters, titleIds, windowScales3ds } from './format';
 import { setNavigationPaused } from './gamepad';
-import { groupTitles3ds, keyGroups, keyLabel, labels3ds, labelsPs2, reservedKeys, reservedKeys3ds, type KeyAction } from './keys';
+import { groupTitles3ds, keyGroups, keyLabel, labelsOf, reservedKeys, reservedKeysOf, type KeyAction } from './keys';
 import { anySourcePressed, assignSource, padGroups, padLabel, pressedSource, stickChoices } from './pad';
 import { rise } from './rise';
 import { ControlsPage } from './ControlsPage';
@@ -205,15 +205,14 @@ function ExportSaves({ gameId }: { gameId: string | undefined }) {
 
 // Keyboard bindings: click a key and press the one you want. Two buttons can never share a key (the other one takes
 // the key this one had), Backspace leaves a button without a key, Esc cancels (docs/07-launcher-ux.md section 5).
-function KeyboardControls({ keys, defaults, onChange, is3ds = false, isPs2 = false }: {
+function KeyboardControls({ keys, defaults, onChange, platform = 'psp' }: {
   keys: Record<string, string>;
   defaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
-  is3ds?: boolean;
-  isPs2?: boolean;
+  platform?: string; // the game's
 }) {
-  const reserved = is3ds ? reservedKeys3ds : reservedKeys;
-  const buttonName = (action: KeyAction) => (is3ds ? labels3ds : isPs2 ? labelsPs2 : {} as Record<string, string>)[action.id] ?? action.label;
+  const is3ds = platform === '3ds', reserved = reservedKeysOf[platform] ?? reservedKeys;
+  const buttonName = (action: KeyAction) => labelsOf[platform]?.[action.id] ?? action.label;
   const [capturing, setCapturing] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const latest = useRef({ keys, onChange });
@@ -328,15 +327,15 @@ function KeyboardControls({ keys, defaults, onChange, is3ds = false, isPs2 = fal
 // Controller bindings: click a button and press the one you want on the controller. Two buttons never share a source (the
 // other one takes the source this one had), Backspace or Delete on the keyboard leaves a button empty, Esc cancels. The
 // controller's own navigation is paused while recording (docs/07-launcher-ux.md section 5).
-function PadControls({ pad, defaults, onChange, is3ds = false, isPs2 = false }: {
+function PadControls({ pad, defaults, onChange, platform = 'psp' }: {
   pad: Record<string, string>;
   defaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
-  is3ds?: boolean;
-  isPs2?: boolean;
+  platform?: string; // the game's
 }) {
+  const is3ds = platform === '3ds';
   const [capturing, setCapturing] = useState<string | null>(null);
-  const buttonName = (action: KeyAction) => (is3ds ? labels3ds : isPs2 ? labelsPs2 : {} as Record<string, string>)[action.id] ?? action.label;
+  const buttonName = (action: KeyAction) => labelsOf[platform]?.[action.id] ?? action.label;
   const [connected, setConnected] = useState(false);
   const latest = useRef({ pad, onChange });
   latest.current = { pad, onChange };
@@ -443,15 +442,15 @@ function PadControls({ pad, defaults, onChange, is3ds = false, isPs2 = false }: 
   );
 }
 
-function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false, isPs2 = false }: {
+function Controls({ keys, pad, keyDefaults, padDefaults, onChange, platform = 'psp' }: {
   keys: Record<string, string>;
   pad: Record<string, string>;
   keyDefaults: Record<string, string>;
   padDefaults: Record<string, string>;
   onChange: (s: Partial<Settings>) => void;
-  is3ds?: boolean;
-  isPs2?: boolean;
+  platform?: string; // the game's
 }) {
+  const is3ds = platform === '3ds';
   const [device, setDevice] = useState<'keyboard' | 'controller'>('keyboard');
   const options = [['keyboard', 'Keyboard'], ['controller', 'Controller']] as const;
   return (
@@ -471,8 +470,8 @@ function Controls({ keys, pad, keyDefaults, padDefaults, onChange, is3ds = false
           : 'Kick: click the left stick. Target camera: click the right stick.'}</span></div>
       </div>}
       {device === 'keyboard'
-        ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />
-        : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />}
+        ? <KeyboardControls keys={keys} defaults={keyDefaults} onChange={onChange} platform={platform} />
+        : <PadControls pad={pad} defaults={padDefaults} onChange={onChange} platform={platform} />}
     </>
   );
 }
@@ -768,19 +767,19 @@ const damageStyles = [{ name: 'Classic', value: 1 }, { name: 'Modern', value: 0 
 // The games whose right stick can turn the camera in proportion.
 function hasAnalogCamera(state: State): boolean {
   const game = selectedGame(state) ?? state.games[0];
-  return !game || game.platform !== 'ps2' || !!state.settings.pspControls;
+  return !game || (game.platform !== 'ps2' && game.platform !== 'wiiu') || !!state.settings.pspControls;
 }
 
 // The controls of the chosen copy, a page of their own: the simple buttons and, for a game with a list of them, its actions.
 export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state' | 'onChange'> & { onBack: () => void }) {
   const s = state.settings;
   const game = selectedGame(state) ?? state.games[0];
-  const is3ds = game?.platform === '3ds', isPs2 = game?.platform === 'ps2', android = state.platform === 'android';
-  const stick = hasAnalogCamera(state), mouse = !((is3ds || isPs2) && android);
+  const is3ds = game?.platform === '3ds', isPs2 = game?.platform === 'ps2', isWiiu = game?.platform === 'wiiu', android = state.platform === 'android';
+  const stick = hasAnalogCamera(state), mouse = !((is3ds || isPs2 || isWiiu) && android);
   return (
     <ControlsPage state={state} onChange={onChange} onBack={onBack}
       buttons={<>
-        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} is3ds={is3ds} isPs2={isPs2} />
+        <Controls keys={s.keys ?? {}} pad={s.pad ?? {}} keyDefaults={state.keyDefaults ?? {}} padDefaults={state.padDefaults ?? {}} onChange={onChange} platform={game?.platform} />
         {isPs2 && <div className="srow">
           <div className="slabel"><b>Also</b><span>{android
             ? 'L2, R2, L3 and R3 are on the screen. Drag on the right half of the screen for the right stick. On a controller, the triggers and stick clicks.'
@@ -789,6 +788,9 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
         {is3ds && !android && <div className="srow">
           <div className="slabel"><b>Also</b><span>F kicks, T works the target camera, P pauses, Esc opens the menu. Left click touches the touch screen; hold the right button to turn the camera.</span></div>
         </div>}
+        {isWiiu && !android && <div className="srow">
+          <div className="slabel"><b>Also</b><span>Z and C are ZL and ZR, F and T click the sticks, and the numeric keypad is the right stick. Esc opens the menu. Left click touches the GamePad; hold the right button to turn the camera. On a controller, the triggers and stick clicks.</span></div>
+        </div>}
       </>}
       camera={(stick || mouse) && <>
         {stick && <div className="srow">
@@ -796,13 +798,13 @@ export function GameControlsPage({ state, onChange, onBack }: Pick<Props, 'state
           <Toggle on={s.analogCamera ?? false} onToggle={() => onChange({ analogCamera: !(s.analogCamera ?? false) })} label="Analog camera" />
         </div>}
         {stick && s.analogCamera && <CameraSpeeds s={s} onChange={onChange} />}
-        {mouse && !is3ds && <div className="srow"> {/* a 3DS game's mouse turns the camera while the right button is held */}
+        {mouse && !is3ds && !isWiiu && <div className="srow"> {/* a 3DS or Wii U game's mouse turns the camera while the right button is held */}
           <div className="slabel"><b>{android ? 'Touch camera' : 'Mouse camera'}</b><span className="prose">{android
             ? 'Drag on the right side of the screen to turn the camera and to aim ranged weapons.'
             : 'The mouse controls the camera and the aim of ranged weapons. Press Esc to release the mouse.'}</span></div>
           <Toggle on={s.mouseCamera ?? false} onToggle={() => onChange({ mouseCamera: !(s.mouseCamera ?? false) })} label={android ? 'Touch camera' : 'Mouse camera'} />
         </div>}
-        {mouse && (is3ds || s.mouseCamera) && (
+        {mouse && (is3ds || isWiiu || s.mouseCamera) && (
           <NumericSlider id="mouse-camera-speed" label={android ? 'Touch sensitivity' : 'Mouse sensitivity'} help={android ? 'Camera sensitivity to touch.' : 'Camera sensitivity to mouse movement.'} min={25} max={300} step={25} value={s.mouseCameraSpeed ?? 100} onCommit={(v) => onChange({ mouseCameraSpeed: v })} />
         )}
       </>} />
@@ -828,12 +830,14 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const is3ds = game?.platform === '3ds';
   const mh3u = is3ds && game?.id === 'mh3u';
   const isPs2 = game?.platform === 'ps2'; // on the PS2 runtime, which has its own list too
-  const isPsp = !is3ds && !isPs2;
+  const isWiiu = game?.platform === 'wiiu'; // and on the Wii U's
+  const isPsp = !is3ds && !isPs2 && !isWiiu;
+  const layouts = isWiiu ? screenLayoutsWiiu : screenLayouts, layout = Math.max(0, layouts.findIndex((l) => l.id === (s.screenLayout ?? 'top-corner')));
   const [updating, setUpdating] = useState(false); // the game's update is being checked and its code prepared
   const android = state.platform === 'android';
   // What a folded section says.
   const count = (...on: (boolean | undefined)[]) => { const n = on.filter(Boolean).length; return n ? `${n} of ${on.length} on` : 'All off'; };
-  const videoSummary = [
+  const videoSummary = isWiiu ? `Screens: ${layouts[layout].label.toLowerCase()}` : [
     is3ds ? (s.renderScale ? `${s.renderScale}× resolution` : 'Resolution of the window') : (isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1],
     `${is3ds ? s.frameCap ?? 60 : s.fps} fps`,
     s.widescreen && 'Widescreen',
@@ -883,18 +887,22 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               ))}
             </div>
           </div>
+        </>}
+        {(is3ds || isWiiu) && <>
           <div className="srow">
-            <div className="slabel"><b>Screens</b><span>Where the touch screen goes.{android ? '' : ' F9 changes it while playing, F10 moves the small screen.'}</span></div>
-            <div className="seg wide" role="radiogroup" aria-label="Screens" style={{ '--n': screenLayouts.length } as CSSProperties}>
-              <span className="pill" style={{ transform: `translateX(${Math.max(0, screenLayouts.findIndex((l) => l.id === (s.screenLayout ?? 'top-corner'))) * 100}%)` }} />
-              {screenLayouts.map((l) => (
-                <button key={l.id} className={(s.screenLayout ?? 'top-corner') === l.id ? 'on' : ''} role="radio" aria-checked={(s.screenLayout ?? 'top-corner') === l.id}
+            <div className="slabel"><b>Screens</b><span>{isWiiu ? "Where the GamePad's screen goes." : 'Where the touch screen goes.'}{android ? '' : ' F9 changes it while playing, F10 moves the small screen.'}</span></div>
+            <div className="seg wide" role="radiogroup" aria-label="Screens" style={{ '--n': layouts.length } as CSSProperties}>
+              <span className="pill" style={{ transform: `translateX(${layout * 100}%)` }} />
+              {layouts.map((l, i) => (
+                <button key={l.id} className={layout === i ? 'on' : ''} role="radio" aria-checked={layout === i}
                   onClick={() => onChange({ screenLayout: l.id })}>{l.label}</button>
               ))}
             </div>
           </div>
-          <NumericSlider id="corner-size" label="Small screen size" help="The small screen and the map and target panels during quests." min={50} max={150} step={10}
+          <NumericSlider id="corner-size" label="Small screen size" help={isWiiu ? 'The screen in the corner.' : 'The small screen and the map and target panels during quests.'} min={50} max={150} step={10}
             value={s.cornerSize ?? 100} onCommit={(v) => onChange({ cornerSize: v })} />
+        </>}
+        {is3ds && <>
           <div className="srow">
             <div className="slabel"><b>Integer scaling</b><span>Shows the screens at whole multiples of the 3DS's size, so fullscreen is pixel for pixel.</span></div>
             <Toggle on={!!s.integerScale} onToggle={() => onChange({ integerScale: !s.integerScale })} label="Integer scaling" />
@@ -910,7 +918,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             </div>
           </div>
         </>}
-        {!is3ds && <div className="srow">
+        {(isPsp || isPs2) && <div className="srow">
           <div className="slabel"><b>Internal resolution</b><span>{(isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1]}{s.scale === 4 ? ' (recommended)' : ''}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Internal resolution" style={{ '--n': resolutions.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${(s.scale - 1) * 100}%)` }} />
@@ -919,7 +927,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
-        {!is3ds && <div className="srow">
+        {(isPsp || isPs2) && <div className="srow">
           <div className="slabel"><b>Frame rate</b><span>{s.fps === 30 ? 'Original frame rate.' : `${s.fps} fps with interpolated frames.`}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': frameRates.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${Math.max(0, frameRates.indexOf(s.fps)) * 100}%)` }} />
@@ -955,11 +963,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
         </div>}
-        <div className="srow">
+        {!isWiiu && <div className="srow">
           <div className="slabel"><b>Widescreen</b><span>{is3ds ? 'Widens the top screen to 16:9.' : isPs2 ? 'The original game is 4:3. Turn it on for 16:9 or wider screens.' : 'Fills wide windows and screens with a wider view.'}</span></div>
           <Toggle on={!!s.widescreen} onToggle={() => onChange({ widescreen: !s.widescreen })} label="Widescreen" />
-        </div>
-        {!is3ds && (() => {
+        </div>}
+        {(isPsp || isPs2) && (() => {
           const filter = s.textureFilter ?? (s.smoothTextures ? 'linear' : 'auto');
           const help = filter === 'linear'
             ? 'Applies bilinear filtering to 3D textures.'
@@ -1271,7 +1279,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         </div>
         {!android && !isPs2 && <div className="srow">
           <div className="slabel">
-            <b>{is3ds ? 'Recompiled code (developer build)' : 'Decrypted executable (developer build)'}</b>
+            <b>{is3ds || isWiiu ? 'Recompiled code (developer build)' : 'Decrypted executable (developer build)'}</b>
             <span>{state.executable.found ? state.executable.path : 'Not found'}</span>
           </div>
           <button className="ghost mid" onClick={onLocateExecutable}>Locate</button>

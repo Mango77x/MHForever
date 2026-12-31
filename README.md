@@ -137,6 +137,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Game wiki: 4 Ultimate data](docs/25-wiki-mh4u.md) | [Game wiki: 3 Ultimate data](docs/26-wiki-mh3u.md) |
 | [Game wiki: Portable 3rd data](docs/27-wiki-mhp3.md) | [Game wiki: Freedom 2 data](docs/28-wiki-mhf2.md) |
 | [Game wiki: Freedom data](docs/29-wiki-mhf1.md) | [Game wiki: Dos data](docs/30-wiki-mhdos.md) |
+| [3 Ultimate for Wii U](docs/31-mh3u-wiiu.md) | |
 
 ## Special thanks
 

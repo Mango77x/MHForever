@@ -6,7 +6,7 @@
 #include <map>
 #include <memory>
 
-#include "archive.hpp"
+#include "wua_archive.hpp"
 #include "guest.hpp"
 
 namespace mhf::wiiu {
@@ -110,7 +110,7 @@ void say(const char* what, const std::string& path, int result) {
 }  // namespace
 
 void mount(const std::string& wua, const std::string& data) {
-    archive = std::make_unique<WuaArchive>(wua);
+    archive = std::make_unique<WuaArchive>(utf8_path(wua));
     data_folder = utf8_path(data);
     const auto* program = archive->find_ending(".rpx");
     if (!program) throw std::runtime_error("no game in the .wua file");

@@ -120,8 +120,8 @@ bool SdlHost::create_window(const HostOptions &options) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 #else
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, options.gl_major);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, options.gl_minor);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 #endif
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
@@ -184,13 +184,15 @@ bool SdlHost::open(const HostOptions &options) {
     if (!create_window(options)) return false;
 
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) std::fprintf(stderr, "[host] no audio: %s\n", SDL_GetError());
-    SDL_AudioSpec spec{SDL_AUDIO_S16, 2, options.audio_rate};
-    impl_->audio_rate = options.audio_rate;
-    impl_->audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-    if (impl_->audio != nullptr) {
-        SDL_ResumeAudioStreamDevice(impl_->audio);
-    } else {
-        std::fprintf(stderr, "[host] no audio output: %s\n", SDL_GetError());
+    if (options.audio) {
+        SDL_AudioSpec spec{SDL_AUDIO_S16, 2, options.audio_rate};
+        impl_->audio_rate = options.audio_rate;
+        impl_->audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        if (impl_->audio != nullptr) {
+            SDL_ResumeAudioStreamDevice(impl_->audio);
+        } else {
+            std::fprintf(stderr, "[host] no audio output: %s\n", SDL_GetError());
+        }
     }
     int count = 0;
     if (SDL_JoystickID *ids = SDL_GetGamepads(&count)) {

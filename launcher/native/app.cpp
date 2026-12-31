@@ -292,7 +292,7 @@ void on_add_game(const char *id, const Json &) {
         return;
     }
     const auto file = platform::open_file(native_window(), "Choose your copy of the game", "Disc and cartridge images",
-                                          {"*.iso", "*.cso", "*.cci", "*.3ds", "*.cxi", "*.cia"});
+                                          {"*.iso", "*.cso", "*.cci", "*.3ds", "*.cxi", "*.cia", "*.wua"});
     r["started"] = file.has_value();
     reply(id, r);
     if (!file) return;

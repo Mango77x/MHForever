@@ -71,7 +71,7 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
             <h1>{gameName(game)}</h1>
             {game.notice && <p className="muted" style={{ margin: 0, maxWidth: 560, lineHeight: 1.55 }}>{game.notice}</p>}
             <div className="row-wrap" role="group" aria-label="Launch settings" style={{ gap: 8 }}>
-              {game.platform !== '3ds' && (
+              {!['3ds', 'wiiu'].includes(game.platform ?? '') && (
                 <>
                   <span className="chip">Internal resolution · {(game.platform === 'ps2' ? resolutionsPs2 : resolutions)[state.settings.scale - 1]}</span>
                   <span className="chip">{state.settings.fps} FPS target</span>
@@ -82,7 +82,7 @@ export function Hero({ state, onPlay, onAddCopy, onLocateExecutable, onSettings 
             {!state.executable.found && (
               <div className="notice">
                 <AlertIcon color="#f2c14e" />
-                <span>{game.platform === '3ds' ? "Developer build: the game's recompiled code was not found." : "Developer build: the game's decrypted executable was not found."}</span>
+                <span>{['3ds', 'wiiu'].includes(game.platform ?? '') ? "Developer build: the game's recompiled code was not found." : "Developer build: the game's decrypted executable was not found."}</span>
               </div>
             )}
             <div className="row-wrap" style={{ marginTop: 6 }}>
@@ -251,7 +251,7 @@ export function Home(props: Props) {
     <>
       <Hero {...props} />
       <motion.div className="cards" {...rise(0.16)}>
-        {['3ds', 'ps2'].includes(selectedGame(state)?.platform ?? '') ? (
+        {['3ds', 'ps2', 'wiiu'].includes(selectedGame(state)?.platform ?? '') ? (
           <div className="glass lift card" style={{ gap: 14 }}>
             <span className="eyebrow">Play with friends</span>
             <span className="muted" style={{ fontSize: 13 }}>Online play is not available for this game yet.</span>

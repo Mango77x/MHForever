@@ -1,5 +1,6 @@
 #include "host/keymap.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <utility>
 
@@ -99,6 +100,13 @@ std::string format_keymap(const KeyBindings &keys) {
         if (const std::string *value = key_binding(keys, action)) out.append(*value);
     }
     return out;
+}
+
+bool is_used(const KeyBindings &keys, std::string_view code) {
+    return std::ranges::any_of(kKeyActions, [&](std::string_view action) {
+        const std::string *value = key_binding(keys, action);
+        return value != nullptr && *value == code;
+    });
 }
 
 } // namespace mhf::host

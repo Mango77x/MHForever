@@ -146,7 +146,7 @@ export function Library({ games, selectedDisc, useCustomArt, showGameIcon, playi
         <motion.button className="addcard" {...rise(0.16)} onClick={onAddCopy} data-nav-default={games.length === 0 ? '' : undefined}>
           <span className="plus"><PlusIcon /></span>
           <b>{games.length === 0 ? 'Add my copy' : 'Add another copy'}</b>
-          <span>Pick your PSP or PS2 ISO, or your 3DS cartridge (.cci, .3ds). It is checked on this system and never uploaded anywhere.</span>
+          <span>Pick your PSP or PS2 ISO, your 3DS cartridge (.cci, .3ds) or your Wii U disc (.wua). It is checked on this system and never uploaded anywhere.</span>
         </motion.button>
       </div>
       {createPortal(

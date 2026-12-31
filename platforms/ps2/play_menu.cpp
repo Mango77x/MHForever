@@ -18,14 +18,7 @@ bool controls_option(const GameOption& o) {
 
 } // namespace
 
-host::PadBindings console_pad(host::PadBindings pad) {
-    const host::PadBindings shared;
-    if (pad.left_shoulder == shared.left_shoulder) pad.left_shoulder = "left_shoulder";
-    if (pad.right_shoulder == shared.right_shoulder) pad.right_shoulder = "right_shoulder";
-    return pad;
-}
-
-host::PadBindings PlayMenu::default_pad() const { return console_pad({}); }
+host::PadBindings PlayMenu::default_pad() const { return host::with_own_triggers({}); }
 
 // The keys with a place of their own (player.cpp).
 bool PlayMenu::reserved_key(const std::string& name) const { return name == "F11"; }

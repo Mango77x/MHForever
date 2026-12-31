@@ -1,5 +1,8 @@
 // mhf_wiiu_play <game.wua> --code <library> [--data <folder>] [--frames N] [--hidden] [--dump <folder> --every N]
+// The player's choices, from the launcher: [--layout top-corner|stacked|side|bottom-corner|hidden] [--corner-size N]
+// [--volume N] [--mouse-camera-speed N] [--fullscreen] [--keymap ...] [--padmap ...] [--controls-file <file>]
 // Runs a Wii U game of the player's: its files from the .wua, its code from the library rpxrecomp.py's output makes.
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -9,6 +12,7 @@
 
 #include "graphics.hpp"
 #include "guest.hpp"
+#include "play_host.hpp"
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -283,6 +287,15 @@ int main(int argc, char** argv) {
             else if (a == "--script") options.script = next();
             else if (a == "--live") options.live = next();
             else if (a == "--hidden") options.hidden = true;
+            else if (a == "--layout") {
+                if (!parse_layout(next(), play.settings.layout)) throw std::runtime_error("--layout takes top-corner, stacked, side, bottom-corner or hidden");
+            } else if (a == "--corner-size") play.settings.corner_size = std::clamp(std::stoi(next()), 50, 150);
+            else if (a == "--volume") play.settings.volume = std::clamp(std::stoi(next()), 0, 100);
+            else if (a == "--mouse-camera-speed") play.settings.mouse_speed = std::clamp(std::stoi(next()), 25, 300);
+            else if (a == "--fullscreen") play.settings.fullscreen = true;
+            else if (a == "--keymap") play.keys = mhf::host::parse_keymap(next());
+            else if (a == "--padmap") play.pad = mhf::host::with_own_triggers(mhf::host::parse_padmap(next()));
+            else if (a == "--controls-file") play.controls_file = next();  // where the menu writes what the player changed
             else if (a == "--trace") options.trace = true;
             else if (a == "--graphics") options.graphics = true;  // says what it draws with and keeps the shaders
             else options.game = a;
@@ -301,8 +314,7 @@ int main(int argc, char** argv) {
         mhf_host = *host;
         std::printf("program loaded: entry %08x, %d functions of the console, memory from %08x\n", entry, import_count, main_memory_start);
         open_window();
-        start_threads(entry, std::max(stack_size, 1u << 20));
-        gl_stop();
+        start_threads(entry, std::max(stack_size, 1u << 20));  // it ends the program
     } catch (const std::exception& e) {
         std::printf("error: %s\n", e.what());
         return 1;

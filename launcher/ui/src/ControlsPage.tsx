@@ -7,7 +7,7 @@ import {
 import { regionTag, selectedGame, type GameAction, type Settings, type State } from './bridge';
 import { gameName } from './format';
 import { setNavigationPaused } from './gamepad';
-import { keyLabel, reservedKeys } from './keys';
+import { keyLabel, labelsWiiu, reservedKeys } from './keys';
 import { sourceLabel, pressedSources } from './pad';
 import { rise } from './rise';
 
@@ -28,6 +28,7 @@ const padButtonsPs2: Record<string, string> = { left_shoulder: 'L1', right_shoul
 const padButtons3ds: Record<string, string> = {
   south: 'B', east: 'A', west: 'Y', north: 'X', stick_up: 'Circle Pad up', stick_down: 'Circle Pad down', stick_left: 'Circle Pad left', stick_right: 'Circle Pad right',
 };
+const padButtonsOf: Record<string, Record<string, string>> = { '3ds': padButtons3ds, ps2: padButtonsPs2, wiiu: labelsWiiu };
 
 const arrows: Record<string, string> = { stick_up: '↑', stick_down: '↓', stick_left: '←', stick_right: '→' };
 function inputLabel(input: string): string {
@@ -124,7 +125,7 @@ export function ControlsPage({ state, onChange, onBack, buttons, camera }: {
   const android = state.platform === 'android';
   const actions = state.actions ?? [];
   const map: ActionMap = s.actions ?? {};
-  const names = { ...padButtons, ...(game?.platform === '3ds' ? padButtons3ds : game?.platform === 'ps2' ? padButtonsPs2 : {}) };
+  const names = { ...padButtons, ...padButtonsOf[game?.platform ?? ''] };
   const [phone, setPhone] = useState<'touch' | 'pad'>('touch'); // Android: what the page is about
   const devices: Device[] = android ? [phone] : ['keys', 'pad'];
   const tabs = ['buttons', ...Object.keys(tabNames).filter((t) => actions.some((a) => a.tab === t) || (t === 'camera' && camera))];

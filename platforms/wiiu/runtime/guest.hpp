@@ -45,7 +45,8 @@ uint32_t call_guest(MhfPpc* c, uint32_t address, std::initializer_list<uint32_t>
 // The console's three cores are one thread of the host: guest threads are fibers that hand over at calls that wait and,
 // through `turn`, when they have run for long.
 constexpr uint64_t kTicksPerSecond = 62156250;
-uint64_t system_ticks();  // since the start
+uint64_t system_ticks();  // since the start, less the time it was held
+void hold_time(bool on);
 uint64_t calendar_ticks();  // since 2000
 void sleep_until(uint64_t ticks);
 // Waits until somebody wakes `object`; false when `deadline` (0: none) came first.
@@ -75,8 +76,12 @@ void open_window();
 void after_frame();  // a new picture was shown
 uint64_t vsync_period();
 void controls_frame();
-void typed(const char* text);  // to the system's keyboard, when the game has it open
-bool typing_key(int key);
+// The console's keyboard: whether the game has it open, with its text so far, and what the player does with it.
+bool keyboard_text(std::string& text);
+void typed(const char* text);
+enum class Typing { Back, Accept, Cancel };
+void typing(Typing what);
+inline int volume = 100;  // percent of the game's own loudness
 void picture_done();
 // Where the time of each picture goes; the slow ones are told in the log.
 enum class Spent { Shaders, Textures, Files, Idle, Count };

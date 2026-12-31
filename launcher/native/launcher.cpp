@@ -23,6 +23,7 @@
 #include "platform.hpp"
 #include "texture_names.hpp"
 #include "texture_pack.hpp"
+#include "wua_archive.hpp"
 
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -166,6 +167,21 @@ std::string disc_png(psp::IsoImage &image, std::string_view path, std::size_t ma
     return png_data_url(image.read_file(*entry, 0, entry->size), max_side);
 }
 
+// A square picture as the launcher's page takes it.
+std::string rgb_png_url(const std::vector<std::uint8_t> &rgb, int side) {
+    std::vector<std::uint8_t> png;
+    const auto write_cb = [](void *ctx, void *data, int size) {
+        if (size <= 0) return;
+        auto *out = static_cast<std::vector<std::uint8_t> *>(ctx);
+        const auto *bytes = static_cast<const std::uint8_t *>(data);
+        out->insert(out->end(), bytes, bytes + size);
+    };
+    if (!stbi_write_png_to_func(write_cb, &png, side, side, 3, rgb.data(), side * 3)) {
+        return {};
+    }
+    return png_data_url(png, 512);
+}
+
 // Decode a 3DS title's 48x48 SMDH large icon (ExeFS "icon", PICA200 8x8 Morton-tiled RGB565) into a PNG data URL.
 std::string ctr_icon_png(ctr::CtrImage &image) {
     constexpr std::size_t kIconOffset = 0x24C0; // SMDH 48x48 large icon
@@ -196,18 +212,7 @@ std::string ctr_icon_png(ctr::CtrImage &image) {
         }
     }
 
-    std::vector<std::uint8_t> png;
-    const auto write_cb = [](void *ctx, void *data, int size) {
-        if (size <= 0) return;
-        auto *out = static_cast<std::vector<std::uint8_t> *>(ctx);
-        const auto *bytes = static_cast<const std::uint8_t *>(data);
-        out->insert(out->end(), bytes, bytes + size);
-    };
-    if (!stbi_write_png_to_func(write_cb, &png, static_cast<int>(kSide), static_cast<int>(kSide), 3, rgb.data(),
-                                static_cast<int>(kSide * 3))) {
-        return {};
-    }
-    return png_data_url(png, 512);
+    return rgb_png_url(rgb, kSide);
 }
 
 struct DiscArt {
@@ -328,8 +333,11 @@ constexpr const char *kLibrarySuffix = ".so";
 
 bool is_3ds(const CatalogEntry &e) { return std::string_view(e.platform) == "3ds"; }
 bool is_ps2(const CatalogEntry &e) { return std::string_view(e.platform) == "ps2"; }
+bool is_wiiu(const CatalogEntry &e) { return std::string_view(e.platform) == "wiiu"; }
+// Whether the game's recompiled code is a library that its console's runtime loads (code_library_name).
+bool has_code_library(const CatalogEntry &e) { return is_3ds(e) || is_wiiu(e); }
 
-// The file name of a 3DS title's recompiled code: its title id, as the code generator names it (0004000000126100.dll).
+// The file name of a 3DS or Wii U title's recompiled code: its title id, as the code generator names it (0004000000126100.dll).
 // The game with its update is other code, named by the update's title id.
 std::string code_library_name(const CatalogEntry &e, bool updated) {
     return std::string(updated ? e.update_title_id : e.program_id) + kLibrarySuffix;
@@ -458,11 +466,13 @@ std::string backup_stamp() {
 
 // One program per region: the recompiled code is the game's own, so it differs between releases. The European one keeps
 // the plain name (mhfu), the others add the market (mhfu-us) or their edition (mhfu-fuc). The 3DS games share one
-// program, the 3DS runtime, which loads each title's code as a library.
+// program, the 3DS runtime, which loads each title's code as a library; the Wii U ones share the Wii U runtime.
 std::string game_program_name(const CatalogEntry &e) {
     std::string name = e.game;
     if (is_3ds(e)) {
         name = "mhf_3ds_play";
+    } else if (is_wiiu(e)) {
+        name = "mhf_wiiu_play";
     } else if (*e.program_id != '\0') {
         name = e.program_id;
     } else if (*e.edition != '\0') {
@@ -2080,9 +2090,9 @@ fs::path Launcher::programs_dir() const {
 
 fs::path Launcher::find_executable(const CatalogEntry &entry, bool updated) {
     std::vector<fs::path> candidates;
-    if (is_3ds(entry)) {
+    if (has_code_library(entry)) {
         // The title's recompiled code: where the player located it, in the release's code/ folder, next to the launcher,
-        // or next to the cartridge.
+        // or next to the copy.
         const std::string name = code_library_name(entry, updated);
         const std::string configured = data_["codeLibraries"][updated ? entry.update_title_id : entry.disc_id].as_string();
         if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
@@ -2498,7 +2508,7 @@ Json Launcher::state() {
     exe["path"] = platform::to_utf8(found);
     // The game's code may still be to prepare (a new release of MHForever): Play does it.
     exe["found"] = !found.empty() || playable == nullptr || (updated && has_update_code(*playable, programs_dir(), data_dir_)) ||
-                   (!updated && is_3ds(*playable) && carried(code_library_name(*playable, false)));
+                   (!updated && has_code_library(*playable) && carried(code_library_name(*playable, false)));
     s["executable"] = exe;
     return s;
 }
@@ -3205,6 +3215,78 @@ std::string check_stamp(const fs::path &file) {
     return std::to_string(kCheckVersion) + " " + std::to_string(size) + " " + std::to_string(static_cast<long long>(time.time_since_epoch().count()));
 }
 
+// Whether the file is a Wii U one: a .wua, which says so in its last four bytes.
+bool is_wiiu_file(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    unsigned char end[4] = {};
+    static constexpr unsigned char kWua[] = {0x16, 0x9f, 0x52, 0xd6};
+    return in.seekg(-4, std::ios::end) && in.read(reinterpret_cast<char *>(end), sizeof end) && std::memcmp(end, kWua, sizeof kWua) == 0;
+}
+
+std::vector<std::uint8_t> read_whole(wiiu::WuaArchive &archive, const wiiu::WuaArchive::File *file, std::uint64_t most) {
+    if (file == nullptr || file->size > most) return {};
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(file->size));
+    archive.read(*file, 0, out.data(), out.size());
+    return out;
+}
+
+// A game in a .wua: the name of its folder and its title id, which its meta.xml says (the folder's name can be anything).
+struct WiiuTitle {
+    std::string folder, id;
+};
+std::vector<WiiuTitle> wiiu_titles(wiiu::WuaArchive &archive) {
+    std::vector<WiiuTitle> out;
+    for (const std::string &folder : archive.titles()) {
+        const auto meta = read_whole(archive, archive.find(folder + "/meta/meta.xml"), 1u << 20);
+        const std::string_view text(reinterpret_cast<const char *>(meta.data()), meta.size());
+        const auto tag = text.find("<title_id");
+        const auto from = tag == std::string_view::npos ? tag : text.find('>', tag);
+        if (from == std::string_view::npos || from + 17 > text.size()) continue;
+        std::string id(text.substr(from + 1, 16));
+        std::transform(id.begin(), id.end(), id.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (id.find_first_not_of("0123456789ABCDEF") == std::string::npos) out.push_back({folder, id});
+    }
+    return out;
+}
+
+// How the program in a .wua compares with the one the recompiled code was made from.
+std::string check_wiiu_title(wiiu::WuaArchive &archive, const std::string &folder, const CatalogEntry &entry) {
+    for (const auto &[name, file] : archive.list(folder + "/code")) {
+        if (file == nullptr || !name.ends_with(".rpx")) continue;
+        if (file->size != entry.dev_executable_size) return install::kCopyDifferent;
+        return is_executable(read_whole(archive, file, 1u << 30), entry.dev_executable_size, entry.dev_executable_sha1) ? install::kCopyVerified
+                                                                                                                       : install::kCopyDifferent;
+    }
+    return install::kCopyIncomplete;
+}
+std::string check_wiiu_copy(const fs::path &file, const CatalogEntry &entry) {
+    try {
+        wiiu::WuaArchive archive(file);
+        for (const WiiuTitle &title : wiiu_titles(archive)) {
+            if (title.id == entry.program_id) return check_wiiu_title(archive, title.folder, entry);
+        }
+    } catch (const std::exception &) {
+        // Damaged.
+    }
+    return install::kCopyIncomplete;
+}
+
+// The game's picture in the console's menu: a TGA of 128x128, 32 bits, from the bottom up.
+std::string wiiu_icon_png(wiiu::WuaArchive &archive, const std::string &folder) {
+    constexpr int kSide = 128;
+    const auto tga = read_whole(archive, archive.find(folder + "/meta/iconTex.tga"), 1u << 20);
+    if (tga.size() < 18 + kSide * kSide * 4 || tga[0] != 0 || tga[2] != 2 || tga[12] != kSide || tga[14] != kSide || tga[16] != 32) return {};
+    std::vector<std::uint8_t> rgb;
+    rgb.reserve(kSide * kSide * 3);
+    for (int y = kSide - 1; y >= 0; --y) {
+        for (int x = 0; x < kSide; ++x) {
+            const std::uint8_t *p = tga.data() + 18 + (y * kSide + x) * 4;
+            rgb.insert(rgb.end(), {p[2], p[1], p[0]});
+        }
+    }
+    return rgb_png_url(rgb, kSide);
+}
+
 std::string game_name(const CatalogEntry &e) { return std::string(e.title) + " (" + region_name(e) + ")"; }
 
 } // namespace
@@ -3316,6 +3398,77 @@ Launcher::AddResult Launcher::add_3ds_game(const fs::path &file, const Progress 
     return result;
 }
 
+Launcher::AddResult Launcher::add_wiiu_game(const fs::path &file, const Progress &progress) {
+    AddResult result;
+    std::error_code ec;
+    const CatalogEntry *entry = nullptr;
+    std::string verification, icon;
+    try {
+        wiiu::WuaArchive archive(file);
+        const auto titles = wiiu_titles(archive);
+        std::string folder;
+        for (const WiiuTitle &title : titles) {
+            for (const auto &e : catalog()) {
+                if (entry == nullptr && is_wiiu(e) && title.id == e.program_id) entry = &e, folder = title.folder;
+            }
+        }
+        if (entry == nullptr) {
+            result.error = titles.empty() ? "This .wua file holds no Wii U game." : "This Wii U game (" + titles.front().id + ") is not one MHForever can run.";
+            return result;
+        }
+        if (progress.report) progress.report("checking", 0);
+        verification = check_wiiu_title(archive, folder, *entry);
+        try {
+            icon = wiiu_icon_png(archive, folder);
+        } catch (const std::exception &) {
+        }
+    } catch (const std::exception &e) {
+        if (entry == nullptr) {
+            result.error = "This Wii U file could not be read: " + std::string(e.what()) + ".";
+            return result;
+        }
+        verification = install::kCopyIncomplete;
+    }
+    // The runtime reads the files it needs from the archive in place (no installation step).
+    if (progress.report) progress.report("checking", 1);
+    (void)prepare_code(*entry, progress);
+    fs::path stored = file;
+    if (is_incoming(file, data_dir_)) {
+        stored = install::game_dir(data_dir_, entry->disc_id) / "disc.wua";
+        fs::create_directories(stored.parent_path(), ec);
+        fs::rename(file, stored, ec);
+        if (ec) {
+            result.error = "Could not keep the copy: " + ec.message() + ".";
+            return result;
+        }
+    }
+    std::lock_guard lock(mutex_);
+    auto &games = data_["games"].array();
+    games.erase(std::remove_if(games.begin(), games.end(), [&](const Json &g) { return g["discId"].as_string() == entry->disc_id; }), games.end());
+    Json g;
+    g["discId"] = entry->disc_id;
+    g["isoPath"] = platform::to_utf8(fs::weakly_canonical(stored, ec));
+    g["verification"] = verification;
+    g["checked"] = check_stamp(stored);
+    if (!icon.empty()) g["iconUrl"] = icon;
+    games.insert(games.begin(), g);
+    save();
+    Json out;
+    out["id"] = entry->game;
+    out["title"] = entry->title;
+    out["region"] = region_name(*entry);
+    out["market"] = entry->market;
+    out["discId"] = entry->disc_id;
+    out["version"] = entry->version;
+    out["isoPath"] = g["isoPath"];
+    out["verification"] = verification;
+    out["notice"] = copy_notice(*entry, verification);
+    out["supported"] = std::string(entry->status) != "planned";
+    out["platform"] = entry->platform;
+    result.game = out;
+    return result;
+}
+
 std::string Launcher::set_game_update(const std::string &disc_id, const fs::path &file) {
     const CatalogEntry *entry = entry_for(disc_id);
     const DropIncoming drop_incoming{file, data_dir_};
@@ -3408,6 +3561,10 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
         if (progress.report) progress.report("reading", 0);
         return add_3ds_game(iso, progress);
     }
+    if (is_wiiu_file(iso)) {
+        if (progress.report) progress.report("reading", 0);
+        return add_wiiu_game(iso, progress);
+    }
     if (progress.report) progress.report("reading", 0);
     std::string disc_id, version;
     const CatalogEntry *entry = nullptr;
@@ -3429,7 +3586,7 @@ Launcher::AddResult Launcher::add_game(const fs::path &iso, const Progress &prog
             entry = identify(image, disc_id);
         }
     } catch (const std::exception &) {
-        result.error = "This file is not a disc image MHForever knows. Choose the .iso of your own UMD or PS2 disc, or the .cci of your own 3DS cartridge.";
+        result.error = "This file is not a disc image MHForever knows. Choose the .iso of your own UMD or PS2 disc, the .cci of your own 3DS cartridge, or the .wua of your own Wii U disc.";
         return result;
     }
     if (entry == nullptr) {
@@ -3520,6 +3677,8 @@ bool Launcher::recheck_copies(const std::atomic<bool> *cancel) {
                 // Damaged: check_cartridge() says so.
             }
             verification = check_cartridge(image, *entry).first;
+        } else if (is_wiiu(*entry)) {
+            verification = check_wiiu_copy(file, *entry);
         } else {
             verification = install::check_disc(file, *entry, decryptor_);
         }
@@ -3556,7 +3715,7 @@ void Launcher::remove_game(const std::string &id) {
         remove_art_files(data_dir_, disc_id, "cover");
         remove_art_files(data_dir_, disc_id, "banner");
 #if defined(__ANDROID__)
-        if (const CatalogEntry *e = entry_for(disc_id); e != nullptr && is_3ds(*e)) { // the app still carries it
+        if (const CatalogEntry *e = entry_for(disc_id); e != nullptr && has_code_library(*e)) { // the app still carries it
             fs::remove(programs_dir() / "code" / code_library_name(*e, false), ec);
             fs::remove_all(updated_code_dir(programs_dir(), data_dir_, disc_id), ec);
         }
@@ -3572,7 +3731,7 @@ bool Launcher::set_executable(const fs::path &path) {
     if (ec) return false;
     // A 3DS title's recompiled code is built here, not prepared from the cartridge: its name says whose it is.
     for (const auto &e : catalog()) {
-        if (!is_3ds(e)) continue;
+        if (!has_code_library(e)) continue;
         std::string name = platform::to_utf8(path.filename());
         std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         for (const bool updated : {false, true}) {
@@ -3699,7 +3858,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         std::lock_guard lock(mutex_);
         const CatalogEntry *entry = nullptr;
         const Json *game = chosen_copy(data_, game_id, &entry);
-        if (game != nullptr && is_3ds(*entry)) {
+        if (game != nullptr && has_code_library(*entry)) {
             cartridge = entry;
             updated = !update_state(*game).empty();
         }
@@ -3734,7 +3893,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     const std::string update = is_3ds(*entry) ? update_state(*game) : std::string();
     const fs::path exe = find_executable(*entry, !update.empty());
     if (exe.empty()) {
-        plan.error = is_3ds(*entry) ? "The game's recompiled code (" + code_library_name(*entry, !update.empty()) + ") was not found. Locate it in Settings."
+        plan.error = has_code_library(*entry) ? "The game's recompiled code (" + code_library_name(*entry, !update.empty()) + ") was not found. Locate it in Settings."
                                     : std::string("The decrypted executable was not found (developer build). Locate it in Settings.");
         return plan;
     }
@@ -3746,6 +3905,10 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
             return plan;
         }
         plan_3ds_launch(plan, *entry, iso, exe, update_path, s);
+        return plan;
+    }
+    if (is_wiiu(*entry)) {
+        plan_wiiu_launch(plan, *entry, iso, exe, s);
         return plan;
     }
     if (is_ps2(*entry)) {
@@ -4115,6 +4278,31 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back("30");
     }
     plan.args.push_back("--controls-file"); // where the in-game menu writes the screens the player chose
+    plan.args.push_back(platform::to_utf8(controls_file()));
+    std::error_code ec;
+    fs::create_directories(data, ec);
+}
+
+// A Wii U game: the runtime with the copy, the title's code and its own folder in the saves.
+void Launcher::plan_wiiu_launch(LaunchPlan &plan, const CatalogEntry &entry, const fs::path &image, const fs::path &code, const Json &s) {
+    launched_disc_ = entry.disc_id;
+    const fs::path data = install::game_saves_dir(saves_dir_, saves_id(entry.disc_id));
+    plan.args = {platform::to_utf8(image), "--code", platform::to_utf8(code), "--data", platform::to_utf8(data),
+                 "--layout", s["screenLayout"].is_string() ? s["screenLayout"].as_string() : "top-corner"};
+    for (const auto &[key, flag] : {std::pair{"cornerSize", "--corner-size"}, std::pair{"volume", "--volume"},
+                                    std::pair{"mouseCameraSpeed", "--mouse-camera-speed"}}) {
+        if (s[key].is_number() && s[key].as_number() != 100) {
+            plan.args.push_back(flag);
+            plan.args.push_back(std::to_string(static_cast<int>(s[key].as_number())));
+        }
+    }
+    if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
+    // By position, as for a 3DS game: east is A, south B, north X, west Y; select and start are - and +.
+    plan.args.push_back("--keymap");
+    plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
+    plan.args.push_back("--padmap");
+    plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    plan.args.push_back("--controls-file"); // where the in-game menu writes what the player changes
     plan.args.push_back(platform::to_utf8(controls_file()));
     std::error_code ec;
     fs::create_directories(data, ec);

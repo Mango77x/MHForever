@@ -1,0 +1,44 @@
+# 3 Ultimate for Wii U (`games/mh3u_wiiu`, `platforms/wiiu`)
+
+Monster Hunter 3 Ultimate for the Wii U (2013), from the player's own decrypted copy in a `.wua` file, on a runtime of
+our own. Status: playable, offline, on Windows. It has not been released yet.
+
+## 1. The game
+
+| | Europe | North America |
+|---|---|---|
+| Copy's name in MHForever | WUP-P-AHDP | WUP-P-AHDE |
+| Title id | `0005000010117200` | `0005000010118300` |
+| Languages | English, French, German, Spanish, Italian | the same |
+
+The program (`code/*.rpx`) is translated to C++ ahead of time (`platforms/wiiu/recomp`) and compiled to one library for
+each copy, `<title id>.dll` or `.so`, which the launcher looks for in `code/`, as it does for the 3DS games.
+
+## 2. The copy
+
+A `.wua` is a compressed archive that can hold several titles, each in a folder that can have any name. MHForever tells
+the game by the title id in the folder's `meta/meta.xml`, and checks the copy by the size and SHA-1 of its program
+(`07-launcher-ux.md`). The archive is read in place (`platforms/wiiu/runtime/wua_archive.cpp`): nothing is unpacked.
+
+## 3. The runtime (`mhf_wiiu_play`)
+
+- The game's threads take turns on one thread of the PC. Another one shows each picture at the time the game gave it.
+- Pictures are drawn with OpenGL 4.5, with the game's shaders translated as they are first used.
+- The window, the bindings and the in-game menu are every console's (`core/host`); `play_host.cpp` joins them to the
+  runtime. While the menu is open the console's clock stands still, and with it the game and its sound.
+- The console's keyboard, for the hunter's name, is a card over the game: type, Enter accepts, Esc cancels.
+
+## 4. The player's options
+
+The launcher's Game settings and the in-game menu have the same ones: where the GamePad's screen goes (`--layout`:
+`top-corner`, `hidden`, `stacked`, `side`, `bottom-corner`) and its size in the corner (`--corner-size`), fullscreen, the
+volume, the speed of the camera with the mouse, and the buttons (`--keymap`, `--padmap`). What the menu changes goes back
+to the launcher through `--controls-file`.
+
+ZL and ZR are the controller's triggers, or Z and C; the sticks' clicks, F and T. The mouse touches the GamePad, and with
+its right button held it is the right stick.
+
+## 5. Not there yet
+
+Linux and Android; online play; mods, texture packs, the wiki, achievements and bindings by action; other internal
+resolutions; the reverb of some places.

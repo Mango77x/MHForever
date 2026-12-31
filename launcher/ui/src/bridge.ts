@@ -30,7 +30,7 @@ export interface Game {
   verification: Verification;
   notice?: string; // what to tell the player when the check found something; empty or absent otherwise
   supported: boolean;
-  platform?: string; // 'psp' or 'ps2' (a disc image), or '3ds' (a cartridge image, started with the 3DS runtime)
+  platform?: string; // 'psp' or 'ps2' (a disc image), '3ds' (a cartridge image) or 'wiiu' (a .wua), each started with its console's runtime
   modsOn?: number; // how many mods are on: they pause its achievements
   achievements?: boolean; // its program signs in to RetroAchievements (which copies have a set is theirs to say)
   stats?: Stats; // this copy's own play time
@@ -666,13 +666,16 @@ function simulated(): Native {
         p += 0.07;
         if (p >= 1) {
           clearInterval(tick);
-          // ?mock=3ds adds a 3DS cartridge instead, and ?mock=ps2 a PS2 disc, for working on what such a copy shows.
+          // ?mock=3ds adds a 3DS cartridge instead, ?mock=ps2 a PS2 disc and ?mock=wiiu a Wii U one, for working on what such a copy shows.
           const mock = new URLSearchParams(location.search).get('mock');
           state.games = mock === 'ps2'
             ? [{ id: 'mhdos', title: 'Dos', region: 'English patch', discId: 'SLPM-66280-EN', savesId: 'SLPM-66280', version: '1.04', isoPath: 'C:\\Games\\dos.iso', verification: 'verified', supported: true, platform: 'ps2', market: 'JP', achievements: true }]
             : mock === '3ds'
             ? [{ id: 'mh4u', title: '4 Ultimate', region: 'Europe', discId: 'CTR-P-BFGP', version: '1.0', isoPath: 'C:\\Games\\mh4u.cci', verification: 'verified', supported: true, platform: '3ds', update: 'none', updateVersion: '1.1' }]
+            : mock === 'wiiu'
+            ? [{ id: 'mh3u_wiiu', title: '3 Ultimate (Wii U)', region: 'Europe', discId: 'WUP-P-AHDP', version: '1.0', isoPath: 'C:\\Games\\mh3u.wua', verification: 'verified', supported: true, platform: 'wiiu' }]
             : [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
+          if (mock === 'wiiu') state.actions = [], state.mods = undefined; // it has none
           emit({ type: 'verified', game: state.games[0] });
           emit({ type: 'state', state: copy() });
         } else {

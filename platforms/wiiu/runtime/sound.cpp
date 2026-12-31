@@ -89,7 +89,8 @@ void one_frame(MhfPpc* c) {
     float out[kFrame * 2]{};
     for (Voice& v : voices)
         if (v.used && v.playing) mix_voice(v, out), write_back(v);
-    for (float& s : out) s = std::clamp(s * device_volume / 32768.0f, -1.0f, 1.0f);
+    const float loud = device_volume * static_cast<float>(volume) / 100 / 32768.0f;
+    for (float& s : out) s = std::clamp(s * loud, -1.0f, 1.0f);
     if (stream && SDL_GetAudioStreamQueued(stream) < kRate / 5 * 8) SDL_PutAudioStreamData(stream, out, sizeof out);
 }
 float level(uint32_t v) { return static_cast<float>(v & 0xffff) / 32768.0f; }

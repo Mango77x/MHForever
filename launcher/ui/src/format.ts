@@ -52,6 +52,14 @@ export const screenLayouts = [
   { id: 'side', label: 'Side by side' },
   { id: 'bottom-corner', label: 'Touch first' },
 ] as const;
+// The same for a Wii U game: the television's picture and the GamePad's (platforms/wiiu/runtime/window.cpp).
+export const screenLayoutsWiiu = [
+  { id: 'top-corner', label: 'Corner' },
+  { id: 'hidden', label: 'Hidden' },
+  { id: 'stacked', label: 'Stacked' },
+  { id: 'side', label: 'Side by side' },
+  { id: 'bottom-corner', label: 'GamePad first' },
+] as const;
 // A 3DS copy's title id, the folder name its texture packs go in.
 export const titleIds: Record<string, string> = { 'CTR-P-BFGP': '0004000000126100', 'CTR-P-BFGE': '0004000000126300' };
 // HUD size in percent, as the in-game menu offers it (platforms/psp/frontend/psp_frontend.cpp, kHudSizes).

@@ -1,4 +1,5 @@
 // Threads, their locks and the clock (coreinit).
+#include <atomic>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -6,6 +7,7 @@
 #include <thread>
 
 #include "guest.hpp"
+#include "play_host.hpp"
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -170,7 +172,16 @@ void write_header(Thread& t) {
 }
 }  // namespace
 
-uint64_t system_ticks() { return host_ticks() + kTicksPerSecond; }
+static std::atomic<uint64_t> held_at = 0, lost = 0;  // the presenter asks for the time from its thread
+uint64_t system_ticks() {
+    if (const uint64_t held = held_at) return held;
+    return host_ticks() + kTicksPerSecond - lost;
+}
+void hold_time(bool on) {
+    if (on) return void(held_at = system_ticks());
+    lost = host_ticks() + kTicksPerSecond - held_at;
+    held_at = 0;
+}
 uint64_t calendar_ticks() {
     static const uint64_t base = [] {
         const auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -208,6 +219,7 @@ void start_threads(uint32_t entry, uint32_t stack_size) {
     s32(t.guest + 0x390, stack + stack_size), s32(t.guest + 0x394, stack);
     current = &t;
     jump(&main_loop, &t);
+    host_close();
     std::fflush(stdout);
     std::_Exit(exit_code);
 }
