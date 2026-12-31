@@ -130,6 +130,9 @@ layout(std140) uniform Fragment {
 // A variant made for one configuration (pica_gl.cpp) puts the block's settings here as constants, under the same names,
 // so that the compiler drops every branch the configuration does not take.
 //VARIANT
+#ifndef ALPHA_REFERENCE
+#define ALPHA_REFERENCE test.z
+#endif
 #ifdef VARIANT
 #define light_flags(i) k_light_flags[i]
 #define light_number(i) k_light_number[i]
@@ -511,7 +514,7 @@ void main() {
     tev_stage(5, next_buffer);
 
     vec4 result = floor(g_previous * 255.0);
-    if (test.x != 0 && !compare(test.y, int(result.a), test.z)) discard;
+    if (test.x != 0 && !compare(test.y, int(result.a), ALPHA_REFERENCE)) discard;
 
     float w = 1.0 / gl_FragCoord.w;
 #ifdef MHF_ES

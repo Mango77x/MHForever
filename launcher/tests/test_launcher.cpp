@@ -7,6 +7,7 @@
 #include "hash.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
+#include "install/data_dir.hpp"
 #include "install/installer.hpp"
 #include "json.hpp"
 #include "launcher.hpp"
@@ -1636,6 +1637,19 @@ int main(int argc, char **argv) {
         std::ofstream(base / us) << "us program";
         const auto with_us = l.plan_launch("mhfu");
         CHECK(with_us.error.find(us) == std::string::npos); // found now; what is still missing is the executable
+
+        // A saves folder nothing can be written in is told before the game opens. (A file in its place refuses it on every system.)
+        const fs::path saves = dir / "refused_saves";
+        fs::remove_all(saves);
+        Launcher writes(base, data, saves);
+        const auto allowed = writes.plan_launch("mhfu");
+        CHECK(allowed.error.find("could not save") == std::string::npos);
+        CHECK(!fs::exists(install::game_saves_dir(saves, "ULUS10391") / ".mhforever-write-test"));
+        fs::remove_all(saves);
+        std::ofstream(saves) << "x";
+        const auto refused = writes.plan_launch("mhfu");
+        CHECK(refused.error.find("could not save") != std::string::npos && refused.error.find("refused_saves") != std::string::npos);
+        fs::remove(saves);
 
         // Two copies in the library: the Library chooses which one Home, Play and the saves use, and it is remembered.
         fs::remove(base / us);

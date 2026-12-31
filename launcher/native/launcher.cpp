@@ -4065,6 +4065,27 @@ std::optional<DiscordActivity> Launcher::playing(const std::string &disc_id, std
     return std::nullopt;
 }
 
+// What stops saves from being written to a folder, empty when nothing does. Known before the game opens, not after hours of play:
+// Windows' controlled folder access, for one, refuses programs it does not know in Documents, where saves go.
+static std::string saves_problem(const fs::path &folder) {
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    const fs::path probe = folder / ".mhforever-write-test";
+    bool written = false;
+    {
+        std::ofstream out(probe, std::ios::binary | std::ios::trunc);
+        written = out && out.put('1') && out.flush();
+    }
+    fs::remove(probe, ec);
+    if (written) return {};
+    std::string text = "The game could not save: MHForever is not allowed to write in " + platform::to_utf8(folder) +
+                       ". Choose another Saves folder in Settings";
+#if defined(_WIN32)
+    text += ", or allow MHForever in Windows Security > Ransomware protection";
+#endif
+    return text + ".";
+}
+
 Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     LaunchPlan plan;
     const CatalogEntry *cartridge = nullptr;
@@ -4110,6 +4131,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
                      "). Add it again from the Library.";
         return plan;
     }
+    if (plan.error = saves_problem(install::game_saves_dir(saves_dir_, saves_id(entry->disc_id))); !plan.error.empty()) return plan;
     const std::string update = is_3ds(*entry) ? update_state(*game) : std::string();
     const fs::path exe = find_executable(*entry, !update.empty());
     if (exe.empty()) {
