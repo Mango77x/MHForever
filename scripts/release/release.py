@@ -460,6 +460,10 @@ def cmd_build(args) -> None:
         build_android(cfg, version, out)
     if cfg.get("macos") and (everything or args.macos_only):
         build_macos(cfg, version, out)
+        write_info(version, macos_tree=tree)
+        if args.macos_only:
+            say(f"Built {macos_path(version).name} from {head[:10]}; GitHub tested it.")
+            return  # the other systems' archives and their smoke tests stay as they are
     # New archives: earlier smoke runs no longer count.
     write_info(version, commit=head, tree=tree, built=datetime.datetime.now().isoformat(timespec="seconds"),
                smoke=None, smoke_windows=None, smoke_linux=None, smoke_android=None)
@@ -883,6 +887,8 @@ def cmd_publish(args) -> None:
         built.append(macos_path(version))
         if not built[-1].is_file():
             fail(f"{built[-1].name} is missing: run `release.py build --macos-only`")
+        if info.get("macos_tree") != info.get("tree"):
+            fail(f"{built[-1].name} comes from another commit: run `release.py build --macos-only`")
     # Only the packages: GitHub shows each asset's SHA-256 itself, and the updater reads it from there.
     run(["gh", "release", "create", f"v{version}", "--repo", REPO, "--target", target, "--title", title, "--notes-file",
          str(notes), *map(str, built)])
