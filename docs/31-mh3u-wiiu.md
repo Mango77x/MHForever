@@ -1,7 +1,7 @@
 # 3 Ultimate for Wii U (`games/mh3u_wiiu`, `platforms/wiiu`)
 
 Monster Hunter 3 Ultimate for the Wii U (2013), from the player's own decrypted copy in a `.wua` file, on a runtime of
-our own. Status: playable, offline, on Windows. It has not been released yet.
+our own. Status: playable, offline, on Windows and Linux. It has not been released yet.
 
 ## 1. The game
 
@@ -23,6 +23,7 @@ the game by the title id in the folder's `meta/meta.xml`, and checks the copy by
 ## 3. The runtime (`mhf_wiiu_play`)
 
 - The game's threads take turns on one thread of the PC. Another one shows each picture at the time the game gave it.
+  The threads are the PSP runtime's fibers (`fiber.cpp`), on Linux with the hand-written switch.
 - Pictures are drawn with OpenGL 4.5, with the game's shaders translated as they are first used.
 - The window, the bindings and the in-game menu are every console's (`core/host`); `play_host.cpp` joins them to the
   runtime. While the menu is open the console's clock stands still, and with it the game and its sound.
@@ -40,5 +41,5 @@ its right button held it is the right stick.
 
 ## 5. Not there yet
 
-Linux and Android; online play; mods, texture packs, the wiki, achievements and bindings by action; other internal
+Android; online play; mods, texture packs, the wiki, achievements and bindings by action; other internal
 resolutions; the reverb of some places.

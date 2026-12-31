@@ -19,7 +19,9 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <signal.h>
 #include <sys/mman.h>
+#include <ucontext.h>
 #endif
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -61,7 +63,8 @@ void traced(MhfPpc* c) {
 }
 template <int... K>
 void fill(std::integer_sequence<int, K...>, MhfFunction* m, MhfFunction* t) {
-    ((m[K] = missing<K>, t[K] = traced<K>), ...);
+    static constexpr MhfFunction all[] = {missing<K>...}, told[] = {traced<K>...};
+    std::copy(std::begin(all), std::end(all), m), std::copy(std::begin(told), std::end(told), t);
 }
 
 void unknown_function(MhfPpc* c) {
@@ -189,7 +192,7 @@ void load_code(const std::string& path) {
 #if defined(_WIN32)
     void* library = LoadLibraryW(std::filesystem::absolute(utf8_path(path)).c_str());
 #else
-    void* library = dlopen(path.c_str(), RTLD_NOW);
+    void* library = dlopen(std::filesystem::absolute(utf8_path(path)).c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
     if (!library) throw std::runtime_error("cannot load " + path);
     host = reinterpret_cast<MhfHost* (*)()>(symbol(library, "mhf_code_host"))();
@@ -199,30 +202,55 @@ void load_code(const std::string& path) {
     for (uint32_t i = 0; i < count; ++i) code_table[(entries[i].address - kCode) / 4] = entries[i].function;
 }
 
-#if defined(_WIN32)
-LONG CALLBACK on_fault(EXCEPTION_POINTERS* e) {
-    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->ExceptionCode != EXCEPTION_STACK_OVERFLOW &&
-        e->ExceptionRecord->ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION)
-        return EXCEPTION_CONTINUE_SEARCH;
+// Says where a fault was, in the game's terms, and ends the program.
+void tell_fault(unsigned kind, uint64_t at, uint64_t instruction, uint64_t module) {
     static bool once = false;
-    if (once) return EXCEPTION_CONTINUE_SEARCH;
-    once = true;
-    const uint64_t at = e->ExceptionRecord->ExceptionInformation[1];
-    std::printf("fault %08lx at %llx (the game's %08x), instruction %llx\n", e->ExceptionRecord->ExceptionCode, static_cast<unsigned long long>(at), static_cast<uint32_t>(at - MHF_GUEST),
-                static_cast<unsigned long long>(e->ContextRecord->Rip));
-    HMODULE module = nullptr;
-    GetModuleHandleExW(6, reinterpret_cast<LPCWSTR>(e->ContextRecord->Rip), &module);
+    if (std::exchange(once, true)) std::_Exit(6);
+    std::printf("fault %08x at %llx (the game's %08x), instruction %llx\n", kind, static_cast<unsigned long long>(at), static_cast<uint32_t>(at - MHF_GUEST),
+                static_cast<unsigned long long>(instruction));
     // The function of the game it was in: the nearest below the instruction.
     uint32_t best = 0;
     uint64_t nearest = 0;
     for (uint32_t i = 0; i < code_table.size(); ++i)
-        if (const auto f = reinterpret_cast<uint64_t>(code_table[i]); f && f <= e->ContextRecord->Rip && f > nearest) nearest = f, best = kCode + 4 * i;
-    std::printf("in module +%llx, near function %08x\n", static_cast<unsigned long long>(e->ContextRecord->Rip - reinterpret_cast<uint64_t>(module)), best);
+        if (const auto f = reinterpret_cast<uint64_t>(code_table[i]); f && f <= instruction && f > nearest) nearest = f, best = kCode + 4 * i;
+    std::printf("in module +%llx, near function %08x\n", static_cast<unsigned long long>(instruction - module), best);
     if (const MhfPpc* c = current_registers())
         for (int i = 0; i < 32; ++i) std::printf("r%-2d %08x%s", i, c->r[i], i % 8 == 7 ? "\n" : "  ");
     print_threads();
     std::fflush(stdout);
     std::_Exit(6);
+}
+#if defined(_WIN32)
+LONG CALLBACK on_fault(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->ExceptionCode != EXCEPTION_STACK_OVERFLOW &&
+        e->ExceptionRecord->ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION)
+        return EXCEPTION_CONTINUE_SEARCH;
+    HMODULE module = nullptr;
+    GetModuleHandleExW(6, reinterpret_cast<LPCWSTR>(e->ContextRecord->Rip), &module);
+    tell_fault(e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionInformation[1], e->ContextRecord->Rip, reinterpret_cast<uint64_t>(module));
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+void watch_faults() { AddVectoredExceptionHandler(1, on_fault); }
+#else
+void on_fault(int signal, siginfo_t* info, void* context) {
+    const auto& machine = static_cast<const ucontext_t*>(context)->uc_mcontext;
+#if defined(__aarch64__)
+    const uint64_t instruction = machine.pc;
+#else
+    const auto instruction = static_cast<uint64_t>(machine.gregs[REG_RIP]);
+#endif
+    Dl_info module{};
+    dladdr(reinterpret_cast<void*>(instruction), &module);
+    tell_fault(static_cast<unsigned>(signal), reinterpret_cast<uint64_t>(info->si_addr), instruction, reinterpret_cast<uint64_t>(module.dli_fbase));
+}
+void watch_faults() {
+    static char stack[128 << 10];  // the thread's own may be what is full
+    stack_t own{};
+    own.ss_sp = stack, own.ss_size = sizeof stack;
+    sigaltstack(&own, nullptr);
+    struct sigaction action{};
+    action.sa_sigaction = on_fault, action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    for (const int signal : {SIGSEGV, SIGBUS, SIGILL}) sigaction(signal, &action, nullptr);
 }
 #endif
 }  // namespace
@@ -301,9 +329,7 @@ int main(int argc, char** argv) {
             else options.game = a;
         }
         if (options.game.empty() || options.code.empty()) throw std::runtime_error("usage: mhf_wiiu_play <game.wua> --code <library>");
-#if defined(_WIN32)
-        AddVectoredExceptionHandler(1, on_fault);
-#endif
+        watch_faults();
         std::setvbuf(stdout, nullptr, _IOFBF, 1 << 16);
         mount(options.game, options.data);
         make_memory();

@@ -25,7 +25,7 @@
 #include "guest.hpp"
 #include "play_host.hpp"
 
-// What Windows' own library has not.
+// All that is used is asked for by name: no library of the system's is linked for it.
 #define GL_FUNCTIONS(X)                                                                                                                                                             \
     X(PFNGLCREATETEXTURESPROC, glCreateTextures) X(PFNGLTEXTURESTORAGE3DPROC, glTextureStorage3D) X(PFNGLTEXTURESTORAGE2DPROC, glTextureStorage2D)                                   \
     X(PFNGLTEXTURESUBIMAGE2DPROC, glTextureSubImage2D) X(PFNGLTEXTURESUBIMAGE3DPROC, glTextureSubImage3D) X(PFNGLCOMPRESSEDTEXTURESUBIMAGE2DPROC, glCompressedTextureSubImage2D)     \
@@ -48,7 +48,12 @@
     X(PFNGLSTENCILMASKSEPARATEPROC, glStencilMaskSeparate) X(PFNGLVIEWPORTINDEXEDFPROC, glViewportIndexedf) X(PFNGLDEPTHRANGEFPROC, glDepthRangef)                                   \
     X(PFNGLPRIMITIVERESTARTINDEXPROC, glPrimitiveRestartIndex) X(PFNGLFENCESYNCPROC, glFenceSync) X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync) X(PFNGLDELETESYNCPROC, glDeleteSync)   \
     X(PFNGLGENERATETEXTUREMIPMAPPROC, glGenerateTextureMipmap) X(PFNGLNAMEDFRAMEBUFFERREADBUFFERPROC, glNamedFramebufferReadBuffer)  \
-    X(PFNGLUNIFORM4FPROC, glUniform4f) X(PFNGLUNIFORM1FPROC, glUniform1f) X(PFNGLDELETESHADERPROC, glDeleteShader)
+    X(PFNGLUNIFORM4FPROC, glUniform4f) X(PFNGLUNIFORM1FPROC, glUniform1f) X(PFNGLDELETESHADERPROC, glDeleteShader) \
+    X(decltype(&::glBindTexture), glBindTexture) X(decltype(&::glBlendFunc), glBlendFunc) X(decltype(&::glColorMask), glColorMask) X(decltype(&::glCullFace), glCullFace) X(decltype(&::glDeleteTextures), glDeleteTextures) \
+    X(decltype(&::glDepthFunc), glDepthFunc) X(decltype(&::glDepthMask), glDepthMask) X(decltype(&::glDisable), glDisable) X(decltype(&::glDrawArrays), glDrawArrays) X(decltype(&::glEnable), glEnable) \
+    X(decltype(&::glFlush), glFlush) X(decltype(&::glFrontFace), glFrontFace) X(decltype(&::glGenTextures), glGenTextures) X(decltype(&::glGetError), glGetError) X(decltype(&::glGetString), glGetString) \
+    X(decltype(&::glGetTexLevelParameteriv), glGetTexLevelParameteriv) X(decltype(&::glPixelStorei), glPixelStorei) X(decltype(&::glPolygonOffset), glPolygonOffset) X(decltype(&::glReadPixels), glReadPixels) X(decltype(&::glScissor), glScissor) \
+    X(decltype(&::glViewport), glViewport)
 
 namespace mhf::wiiu {
 namespace {

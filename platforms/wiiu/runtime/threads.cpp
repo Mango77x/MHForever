@@ -4,17 +4,12 @@
 #include <chrono>
 #include <cstring>
 #include <list>
+#include <memory>
 #include <thread>
 
+#include "fiber.hpp"
 #include "guest.hpp"
 #include "play_host.hpp"
-#if defined(_WIN32)
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#else
-#include <ucontext.h>
-#endif
 
 namespace mhf::wiiu {
 uint32_t small_data = 0, small_data2 = 0;
@@ -31,12 +26,7 @@ struct Thread {
     bool timed_out = false, detached = false, reported = false;
     std::string name;
     std::function<void(MhfPpc*)> body;
-#if defined(_WIN32)
-    void* fiber = nullptr;
-#else
-    ucontext_t fiber{};
-    std::vector<char> stack;
-#endif
+    std::unique_ptr<psp::Fiber> fiber;
 };
 std::list<Thread> threads;
 Thread* current = nullptr;
@@ -46,14 +36,7 @@ int exit_code = 0, next_core = 0;
 uint64_t order = 0;
 uint16_t next_id = 1;
 
-void jump(Thread* from, Thread* to) {
-#if defined(_WIN32)
-    (void)from;
-    SwitchToFiber(to->fiber);
-#else
-    swapcontext(&from->fiber, &to->fiber);
-#endif
-}
+void jump(Thread* from, Thread* to) { psp::Fiber::switch_to(*from->fiber, *to->fiber); }
 
 uint64_t host_ticks() {
     using namespace std::chrono;
@@ -132,12 +115,6 @@ void run_thread() {
     }
     finish(t.registers.r[3]);
 }
-#if defined(_WIN32)
-void CALLBACK fiber_main(void*) { run_thread(); }
-#else
-void fiber_main() { run_thread(); }
-#endif
-
 Thread& create(uint32_t stack_top) {
     threads.emplace_back();
     Thread& t = threads.back();
@@ -145,14 +122,7 @@ Thread& create(uint32_t stack_top) {
     s32(t.registers.r[1], 0);
     t.registers.r[2] = small_data2, t.registers.r[13] = small_data;
     t.registers.slice = kSlice;
-#if defined(_WIN32)
-    t.fiber = CreateFiberEx(64 << 10, 4 << 20, FIBER_FLAG_FLOAT_SWITCH, fiber_main, nullptr);
-#else
-    t.stack.resize(4 << 20);
-    getcontext(&t.fiber);
-    t.fiber.uc_stack.ss_sp = t.stack.data(), t.fiber.uc_stack.ss_size = t.stack.size();
-    makecontext(&t.fiber, fiber_main, 0);
-#endif
+    t.fiber = std::make_unique<psp::Fiber>(4 << 20, [](void*) { run_thread(); }, nullptr);
     return t;
 }
 
@@ -209,9 +179,7 @@ void yield_turn() { switch_thread(); }
 void stop(int code) { stopping = true, exit_code = code, switch_thread(); }
 
 void start_threads(uint32_t entry, uint32_t stack_size) {
-#if defined(_WIN32)
-    main_loop.fiber = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
-#endif
+    main_loop.fiber = psp::Fiber::from_current_thread();
     const uint32_t stack = guest_allocate(stack_size, 4096);
     Thread& t = create(stack + stack_size);
     t.guest = guest_allocate(0x6a0), t.entry = entry, t.suspended = 0, t.name = "main", t.affinity = 2;

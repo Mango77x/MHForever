@@ -23,13 +23,16 @@ if(MHF_WITH_SDL)
         runtime/movie.cpp
         runtime/profile.cpp
         ${PROJECT_SOURCE_DIR}/platforms/psp/runtime/src/media/avc_decoder.cpp
+        ${PROJECT_SOURCE_DIR}/platforms/psp/runtime/src/fiber.cpp
         runtime/window.cpp)
     target_link_libraries(mhf_wiiu_play PRIVATE mhf_wiiu_tools mhf_game_menu mhf_stb_image mhf_xxhash SDL3::SDL3 ${CMAKE_DL_LIBS})
     target_include_directories(mhf_wiiu_play PRIVATE ${PROJECT_SOURCE_DIR}/platforms/psp/runtime/src)
     mhf_use_ffmpeg(mhf_wiiu_play)
     if(WIN32)
-        target_link_libraries(mhf_wiiu_play PRIVATE opengl32)
         target_sources(mhf_wiiu_play PRIVATE ${MHF_WINDOWS_RESOURCES})
+    else()
+        # The threads change hundreds of times in a picture, and the C library's switch asks the system each time.
+        set_source_files_properties(${PROJECT_SOURCE_DIR}/platforms/psp/runtime/src/fiber.cpp PROPERTIES COMPILE_DEFINITIONS MHF_FIBER_ASM)
     endif()
     mhf_target_warnings(mhf_wiiu_play)
     # The in-game menu's fonts (play_menu.hpp) in fonts/ beside it, as the other games have them.
