@@ -27,6 +27,8 @@ by touch — are the base of this one.
   copied into `data/incoming/` and a disc image is moved on from there into its game's folder: on Android the launcher
   always keeps the image. Uninstalling the app deletes that folder, so Game settings > Saves has **Back up saves**, which
   copies a game's saves to a folder the player chooses; **Import saves** brings them back.
+  The last game's log is in the app's internal folder, which no other app can open: Settings > About > **Game log** hands a
+  copy of it, with the device's model, Android version and memory on top, to the app the player chooses (`LogProvider`).
 - **Input.** The on-screen controls (`TouchControls.java`) are one more SDL gamepad (`platforms/android/touch_pad.cpp`),
   so the bindings and the menu treat them as a controller; they step aside when a real controller is used or the
   game's menu or one of the PSP's dialogs (the keyboard, a save question) is open: those take the finger as the mouse,

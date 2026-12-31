@@ -40,7 +40,7 @@ JavaVM *g_vm = nullptr;
 // thread may still be using it (it then talks to a closed page, which does nothing).
 std::atomic<jobject> g_bridge{nullptr};
 jmethodID g_eval, g_pick_file, g_pick_folder, g_save_file, g_finish_save, g_copy_text, g_start_library, g_finish,
-    g_export_folder, g_pick_tree, g_list_tree, g_copy_document;
+    g_export_folder, g_pick_tree, g_list_tree, g_copy_document, g_share_log;
 
 AAssetManager *g_assets = nullptr; // the app's
 
@@ -313,6 +313,22 @@ void install_hooks() {
         e->DeleteLocalRef(result);
         return error;
     };
+    hooks.share_log = [](const fs::path &log, const std::string &version) -> std::string {
+        JNIEnv *e = env();
+        jstring l = jstr(e, platform::to_utf8(log));
+        jstring v = jstr(e, version);
+        auto *result = static_cast<jstring>(e->CallObjectMethod(g_bridge, g_share_log, l, v));
+        e->DeleteLocalRef(l);
+        e->DeleteLocalRef(v);
+        if (e->ExceptionCheck() || result == nullptr) {
+            e->ExceptionDescribe();
+            e->ExceptionClear();
+            return "The log could not be shared.";
+        }
+        std::string error = utf8(e, result);
+        e->DeleteLocalRef(result);
+        return error;
+    };
     hooks.copy_text = [](const std::string &text) {
         JNIEnv *e = env();
         jstring t = jstr(e, text);
@@ -391,6 +407,7 @@ JNIEXPORT jboolean JNICALL Java_io_github_mango77x_mhforever_NativeLauncher_star
     g_list_tree = e->GetMethodID(c, "listTree", "(Ljava/lang/String;)[Ljava/lang/String;");
     g_copy_document = e->GetMethodID(c, "copyDocument", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     g_export_folder = e->GetMethodID(c, "exportFolder", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    g_share_log = e->GetMethodID(c, "shareLog", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     const jmethodID assets = e->GetMethodID(c, "assets", "()Landroid/content/res/AssetManager;");
     if (e->ExceptionCheck()) {
         e->ExceptionDescribe();

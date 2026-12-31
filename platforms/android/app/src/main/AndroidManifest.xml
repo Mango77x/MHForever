@@ -52,5 +52,12 @@
             android:name=".ToolService"
             android:exported="false"
             android:process=":tool" />
+
+        <!-- The last game's log, for the app the player shares it with. -->
+        <provider
+            android:name=".LogProvider"
+            android:authorities="${applicationId}.log"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
