@@ -13,7 +13,7 @@
 MHForever turns the PSP versions of *Monster Hunter Freedom Unite*, *Monster Hunter Freedom*, *Monster Hunter Freedom 2*
 and *Monster Hunter Portable 3rd* into native programs for Windows, Linux, macOS and Android: no emulator, any
 controller, and a launcher that sets everything up from your own disc image. *Monster Hunter 2* (*Dos*, PlayStation 2)
-and *Monster Hunter 3 Ultimate* and *4 Ultimate* (3DS) play there too. Each game is a module of its own, and more games of the series are
+and *Monster Hunter 3 Ultimate* (3DS and Wii U) and *4 Ultimate* (3DS) play there too. Each game is a module of its own, and more games of the series are
 planned.
 
 > Not affiliated with, endorsed by or sponsored by Capcom, Sony or Nintendo. Requires your own legitimate copy of the game.

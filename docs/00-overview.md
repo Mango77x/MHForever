@@ -18,11 +18,11 @@ provides their own copy.
 `games/mhf2`: EU, US) is playable since 0.15.0, with widescreen and frame interpolation (`18-mhf2-module.md`). Portable
 3rd (PSP, `games/mhp3`: Japan and Asia and the HD Ver., also with the English patch) is playable (`20-mhp3-module.md`). Dos (PS2,
 `games/mhdos`: Japan, also with the English patch) is playable on Windows, Linux and Android (`22-mhdos.md`). 4 Ultimate
-(3DS, `games/mh4u`: EU, US, and 4G in Japan) and 3 Ultimate (3DS, `games/mh3u`: EU and US) are playable, offline
-(`15-mh4u-plan.md`, `24-mh3u.md`).
+(3DS, `games/mh4u`: EU, US, and 4G in Japan) and 3 Ultimate (3DS, `games/mh3u`: EU and US; Wii U, `games/mh3u_wiiu`: EU and US, since 0.27.0) are playable, offline
+(`15-mh4u-plan.md`, `24-mh3u.md`, `32-mh3u-wiiu.md`).
 
-**Where it runs:** Windows and Linux (Steam Deck included), and Android since 0.16.0, with the PSP games
-and Dos (`19-android.md`).
+**Where it runs:** Windows and Linux (Steam Deck included), Android since 0.16.0 (`19-android.md`), and Macs with Apple silicon
+since 0.27.0, with every game but the Wii U one (`33-macos-release.md`).
 
 ## 2. What it is not
 
@@ -62,7 +62,8 @@ Phases 0 to 7 are done for Freedom Unite (as of 0.27.0, 2026-12-31); the roadmap
 1. Minimal PSP runtime on our own homebrew (window, controller, audio, GE→OpenGL 3.3; Vulkan optional later). Done.
 2. Freedom Unite boots to the main menu (EU first). Done.
 3. Village and quests playable, saving works. Done: single player from start to finish (2026-10-21).
-4. Launcher and packaging. Done: Windows and Linux archives, self-updating launcher, and the Android app (0.16).
+4. Launcher and packaging. Done: Windows and Linux archives, self-updating launcher, the Android app (0.16) and the
+   macOS application (0.27).
 5. Multiplayer (ad-hoc over the internet). Done in 0.6 (community servers), private rooms and friends in 0.8.
 6. US and JP regions. Done (0.5 and 0.7).
 7. Optional enhancements (widescreen, high resolution, 60 to 180 fps, analog camera and more). Done, more to come.
