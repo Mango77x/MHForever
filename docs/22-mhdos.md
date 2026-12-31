@@ -191,9 +191,40 @@ so both copies have the same one. Memory is the console's 32 MB from address 0, 
 
 ## 5. Developer build
 
-Configure with `-DMHF_GAMES=mhdos -DMHF_MHDOS_GENERATED=<folder with PS2Recomp's output>
--DMHF_MHDOS_PROGRAM_NAME=mhdos-en` and build the `mhdos` target. The generated code is made from your own disc and never
-committed.
+The game's code is made from your own disc and never committed. You need your image of the Japanese release, a copy of it
+with version 1.03 of the English patch, and Python 3.11 or later.
+
+1. Build the recompiler from [PS2Recomp](https://github.com/ran-j/PS2Recomp), at the commit in
+   [third_party/ps2recomp/README.md](../third_party/ps2recomp/README.md) and without changes. Its CMake downloads the
+   libraries it uses.
+
+   ```
+   git clone https://github.com/ran-j/PS2Recomp
+   git -C PS2Recomp checkout a25c97a4284aab547cbf6f50758238c8cf4ac827
+   cmake -S PS2Recomp/ps2xRecomp -B PS2Recomp/build -DCMAKE_BUILD_TYPE=Release
+   cmake --build PS2Recomp/build --config Release --target ps2_recomp
+   ```
+
+2. Generate the code. One program serves both copies.
+
+   ```
+   python games/mhdos/tools/prepare.py --english <patched.iso> --japanese <original.iso> --recompiler <path of ps2_recomp>
+   ```
+
+3. Configure with the options it prints (`-DMHF_GAMES=mhdos -DMHF_MHDOS_GENERATED=<folder> -DMHF_MHDOS_PROGRAM_NAME=mhdos-en`)
+   and build the `mhdos` target.
+
+What is in `games/mhdos/tools`:
+
+| File | What it does |
+|---|---|
+| `prepare.py` | Runs everything below; `--reuse` skips the recompiler and keeps what it wrote the last time |
+| `modules.toml` | Where each function starts, in the program and its 11 code modules. Addresses and library names only |
+| `dos_disc.py` | Reads the image, and makes an ELF of each module for the recompiler |
+| `merge.py` | Puts the program and the modules together; modules share addresses, and the one the game has loaded answers |
+| `both_copies.py` | The 32 instructions in which the copies differ, and bounces as on the console |
+| `code_prints.py` | What each function was made from, for code mods ([docs/23-mods.md](23-mods.md), section 10) |
+| `vu1_programs.py`, `vu1rt.h` | The vector unit's programs as C++ |
 
 For checks without anyone at the window: `--hidden`, `--seconds <n>`, and the `MHF_MENU_SHOT` and `MHF_WINDOW_DUMP`
 variables described at the top of `player.cpp`. `PS2X_SPEED=<times>[,<vblank>]` runs the console faster, up to that vblank,
