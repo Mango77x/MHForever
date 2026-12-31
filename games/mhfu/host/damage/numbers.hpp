@@ -65,7 +65,8 @@ class Numbers : public Display {
 public:
     using LocalHunter = std::uint32_t (*)(const Memory &);
     LocalHunter local_hunter{};
-    // Experimental: a number for each hit as the game worked it out, not for the HP lost.
+    // Experimental: a number for each hit as the game worked it out, not for the HP lost. The only one there can be for a
+    // monster that another player's game runs.
     bool calculated{};
     void calculate(bool on) {
         pending_.clear();

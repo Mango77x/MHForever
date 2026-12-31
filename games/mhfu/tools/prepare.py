@@ -36,8 +36,10 @@ def tool(build, name):
 def compile_game(command, region, overlays):
     tools = Path(__file__).parent
     poison = runpy.run_path(str(tools / "poison_map.py"))["resolve"]
+    online = runpy.run_path(str(tools / "online_damage_map.py"))["resolve"]
     # Optional observations: what they are for, their patches' names, and how the map gets them.
-    wanted = [("poison numbers", "mh_poison_", lambda _: poison(region, overlays))]
+    wanted = [("poison numbers", "mh_poison_", lambda _: poison(region, overlays)),
+              ("damage numbers on another player's monster", "mh_damage_online_", lambda text: online(text, region, overlays))]
     original = (region / "symbols.toml").read_text(encoding="utf-8")
     while True:
         text, placed = original, []
