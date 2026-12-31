@@ -35,6 +35,7 @@
 #include "../../shared/hall_chat.hpp"
 #if defined(MHF_HAS_FRONTEND)
 #include "../../shared/hunter_state.hpp"
+#include "../../shared/widescreen.hpp"
 #include "psp_frontend.hpp"
 #endif
 
@@ -187,6 +188,8 @@ void set_camera_aspect(Context &ctx, std::uint32_t camera) {
 }
 void on_camera_aspect_made(Runtime &, Context &ctx) { set_camera_aspect(ctx, ctx.gpr[16]); }  // s0 is the camera
 void on_camera_aspect_reset(Runtime &, Context &ctx) { set_camera_aspect(ctx, ctx.gpr[4]); }  // a0 is the camera
+// Who is drawn follows the picture's shape and field of view (games/shared/widescreen.hpp).
+void on_camera_aspect_culling(Runtime &rt, Context &ctx) { mhf::shared::widen_culling(rt.memory(), ctx.gpr[16], 0xBD0); } // s0 is the camera
 
 // At every host poll: the shape the frontend wants, into every remembered camera that holds 480:272 or a shape put there
 // before. A camera holding anything else is left alone (the game set it itself, or that memory is something else now).
@@ -544,6 +547,7 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_draw_wait", &on_draw_wait);
         runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // widescreen (region map call patches)
         runtime.register_hook("mh_camera_aspect_reset", &on_camera_aspect_reset);
+        runtime.register_hook("mh_camera_aspect_culling", &on_camera_aspect_culling);
         // The analog camera (region map call patches); each reads the switch, so the in-game menu turns it on and off.
         runtime.register_hook("mh_camera_buttons_copied", &on_camera_buttons_copied);
         runtime.register_hook("mh_camera_turn_buttons_test", &on_camera_turn_buttons_test);

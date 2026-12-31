@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -63,5 +64,40 @@ private:
     std::vector<std::uint32_t> cameras_; // the cameras set up so far (the latest last)
     std::vector<std::uint32_t> put_;     // the shapes put into them so far
 };
+
+// The camera's culling planes, where the camera has just made them (call patch mh_camera_aspect_culling): left, right, top
+// and bottom, 16 bytes each from camera + `planes`, a normal in view space (the view looks down -z). The game draws a
+// character or a prop only when its sphere touches all four. It makes the sides from the field of view alone, right for
+// the PSP's picture with the field of view of its usual camera, and the top and bottom from the sides divided by the
+// shape: with a wider shape the top closes in and people far away, high in the picture, vanish in full view; with another
+// field of view all four are off. Here none of them is ever inside the picture, and with a wider shape the sides also
+// keep the margin the game gives them. Planes that already are outside stay as the game made them.
+template <typename Memory>
+void widen_culling(Memory &memory, std::uint32_t camera, std::uint32_t planes) {
+    constexpr float kPsp = 480.0f / 272.0f;
+    if (planes == 0 || !memory.contains(camera, 16) || !memory.contains(camera + planes, 64)) return;
+    const auto get = [&](std::uint32_t at) { return std::bit_cast<float>(memory.load32(camera + at)); };
+    const float aspect = get(8), fov = get(12);           // width over height, and the vertical field of view
+    const float x = get(planes + 16), z = get(planes + 24); // the right plane: z / x is the tangent of its half-angle
+    if (!(aspect > 0.1f) || !(aspect < 16.0f) || !(fov > 0.01f) || !(fov < 3.0f) || !(x > 1e-4f) || !(z > 0.0f)) return;
+    const float made_side = z / x, made_up = made_side / aspect, seen = std::tan(fov * 0.5f);
+    const float side = std::max(made_side * std::max(aspect / kPsp, 1.0f), seen * aspect);
+    const float up = std::max(made_side / std::min(aspect, kPsp), seen);
+    const auto put = [&](std::uint32_t plane, float nx, float ny, float nz) {
+        memory.store32(camera + planes + plane, std::bit_cast<std::uint32_t>(nx));
+        memory.store32(camera + planes + plane + 4, std::bit_cast<std::uint32_t>(ny));
+        memory.store32(camera + planes + plane + 8, std::bit_cast<std::uint32_t>(nz));
+    };
+    if (side > made_side * 1.001f) {
+        const float length = std::sqrt(1.0f + side * side);
+        put(0, -1.0f / length, 0.0f, side / length);
+        put(16, 1.0f / length, 0.0f, side / length);
+    }
+    if (up > made_up * 1.001f) {
+        const float length = std::sqrt(1.0f + up * up);
+        put(32, 0.0f, 1.0f / length, up / length);
+        put(48, 0.0f, -1.0f / length, up / length);
+    }
+}
 
 } // namespace mhf::shared

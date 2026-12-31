@@ -210,6 +210,12 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_picture_rate)
     add_test(NAME psp_picture_rate COMMAND test_picture_rate)
 
+    add_executable(test_widen_culling tests/test_widen_culling.cpp)
+    target_include_directories(test_widen_culling PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${PROJECT_SOURCE_DIR}/games/shared)
+    target_link_libraries(test_widen_culling PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_widen_culling)
+    add_test(NAME psp_widen_culling COMMAND test_widen_culling)
+
     add_executable(test_texture_pack tests/test_texture_pack.cpp)
     target_include_directories(test_texture_pack PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_texture_pack PRIVATE mhf_texture_pack mhf_texture_images mhf_xxhash)

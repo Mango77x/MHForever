@@ -53,6 +53,7 @@ mh_damage_observe        = 0x09C750FC
 mh_damage_notify         = 0x09C953E0
 mh_damage_parent_words   = 6530 # verified relative displacement of the impact caller
 mh_damage_ready          = 1 # disabled by prepare.py on an unrecognised layout
+mh_camera_culling        = 0x10F0 # in the camera: its four culling planes (games/shared/widescreen.hpp)
 
 [patches]
 # Hold to gather and the sharpness gauge: the game has just read the pad.
@@ -67,6 +68,7 @@ mh_intro_next_screen = "demo_task.ovl 0x09C582F4 call"
 # hook runs before that store and changes f0.
 mh_camera_aspect_made  = "executable 0x0882D340 call" # a camera is made
 mh_camera_aspect_reset = "executable 0x0882D470 call" # a camera is set up again, as when a zone loads
+mh_camera_aspect_culling = "executable 0x0882BE14 call" # the culling planes are made (s0 is the camera; 2026-12-31)
 # Call patches registered by --analog-camera (found 2026-12-24): the camera's d-pad code, as Freedom Unite's.
 mh_camera_takes_pad          = "executable 0x088E30D8 call" # the camera has taken all the buttons of the pad
 mh_camera_buttons_copied     = "executable 0x088E3090 call" # the camera has its buttons, all of them or not

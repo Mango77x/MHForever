@@ -45,6 +45,7 @@ mh_pad_updated = "executable 0x0887F2E0 call"
 # hook runs before that store and changes v0.
 mh_camera_aspect_made  = "executable 0x08816108 call" # a camera is made (s0 is the camera)
 mh_camera_aspect_reset = "executable 0x0881621C call" # a camera is set up again, as when a zone loads (a0 is the camera)
+mh_camera_aspect_culling = "executable 0x08818964 call" # the culling planes are made (s0 is the camera; 2026-12-31)
 # Call patches registered by --analog-camera (found 2026-12-24 by matching Freedom Unite's code): the camera's d-pad code,
 # which runs only where the d-pad moves the camera.
 mh_camera_buttons_copied     = "executable 0x0887CEF0 call" # the camera has copied its buttons from the pad (a0 is 1 when it took them all)
