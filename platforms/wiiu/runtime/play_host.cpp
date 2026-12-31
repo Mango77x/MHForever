@@ -3,11 +3,14 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <fstream>
+#include <mutex>
 #include <stdexcept>
 
 #include "guest.hpp"
+#include "host/cores.hpp"
 #include "host/sdl_host.hpp"
 
 namespace mhf::wiiu {
@@ -16,6 +19,12 @@ PlayOptions play;
 namespace {
 // The game's name in the menu; the window's title has it too.
 constexpr const char* kGame = "Monster Hunter 3 Ultimate";
+
+#if defined(__ANDROID__)
+constexpr const char* kCardKeys = "Enter: OK. Back: Cancel.";
+#else
+constexpr const char* kCardKeys = "Enter: OK. Esc: Cancel.";
+#endif
 
 host::SdlHost* window = nullptr;
 PlayMenu* menu = nullptr;
@@ -34,9 +43,40 @@ struct Look {
     float stick[2]{};
 } look;
 
+// Where a point of the window, in fractions of it, is on the GamePad's screen: false when it is not there, unless
+// `anyway`, which gives the nearest place of it.
+std::atomic<int> window_width = 0, window_height = 0;
+bool on_pad(float fx, float fy, float touch[2], bool anyway = false) {
+    Place places[2];
+    const int w = window_width, h = window_height;
+    const bool under = screen_places(w, h, places) == 1;  // the television's picture lies over it
+    const float x = fx * static_cast<float>(w), y = fy * static_cast<float>(h);
+    const auto inside = [&](const Place& at) {
+        return at.w && x >= static_cast<float>(at.x) && x < static_cast<float>(at.x + at.w) && y >= static_cast<float>(at.y) && y < static_cast<float>(at.y + at.h);
+    };
+    const Place& on = places[1];
+    if (!on.w || (!anyway && (!inside(on) || (under && inside(places[0]))))) return false;
+    touch[0] = std::clamp((x - static_cast<float>(on.x)) / static_cast<float>(on.w), 0.0f, 0.999f) * 1280;
+    touch[1] = std::clamp((y - static_cast<float>(on.y)) / static_cast<float>(on.h), 0.0f, 0.999f) * 720;
+    return true;
+}
+
+#if defined(__ANDROID__)
+// What the app's touch controls ask the game and tell it (platforms/android/touch_pad.cpp), on their own thread.
+std::atomic<bool> menu_open = false, touch_edit = false;
+std::mutex touch_mutex;  // what follows
+struct {
+    bool down = false;
+    uint64_t until = 0;  // a quick tap is seen all the same
+    float at[2]{};
+} tapped;
+#endif
+
 void apply(const PlaySettings& s) {
     layout = s.layout, corner_size = s.corner_size, volume = s.volume;
+#if !defined(__ANDROID__)  // always the whole screen there
     if (s.fullscreen != window->window_rect().fullscreen) window->toggle_fullscreen();
+#endif
 }
 
 void show_menu() {
@@ -64,7 +104,7 @@ void show_card() {
     card_shown = now;
     std::vector<uint32_t> pixels;
     float place[4]{};
-    if (menu->notice(text + "_", "Enter: OK. Esc: Cancel.", w, h, pixels, width, height, place)) gl_overlay(std::move(pixels), width, height, place, 0.35f);
+    if (menu->notice(text + "_", kCardKeys, w, h, pixels, width, height, place)) gl_overlay(std::move(pixels), width, height, place, 0.35f);
 }
 
 void type(const std::vector<host::KeyEvent>& keys) {
@@ -113,6 +153,17 @@ void screen_keys() {
     before[0] = now[0], before[1] = now[1];
     if (layout != play.settings.layout) play.settings.layout = layout;
 }
+void measure() {
+    int w = 0, h = 0;
+    window->window_pixel_size(w, h), window_width = w, window_height = h;
+}
+bool take_events() {
+    const uint64_t before = SDL_GetTicks();
+    if (!window->poll()) return false;
+    // The system stops the program in here while the app is behind others, or while the window is dragged.
+    if (const uint64_t away = SDL_GetTicks() - before; away > 500) skip_time(away * kTicksPerSecond / 1000);
+    return measure(), true;
+}
 }  // namespace
 
 SDL_Window* host_open() {
@@ -121,18 +172,19 @@ SDL_Window* host_open() {
     host::HostOptions o;
     o.title = "MHForever - Monster Hunter 3 Ultimate";
     o.width = 1280, o.height = 720, o.scale = 1, o.display_share = 0.9f;
-    o.hidden = options.hidden, o.opengl = true, o.gl_major = 4, o.gl_minor = 5, o.audio = false;
+    o.hidden = options.hidden, o.opengl = true, o.gl_major = 4, o.gl_minor = 5, o.es_minor = 2, o.audio = false;
     if (!window->open(o)) throw std::runtime_error("no window");
     window->set_keymap(play.keys), window->set_padmap(play.pad), window->set_mouse_events(true);
     const char* base = SDL_GetBasePath();
     menu = new PlayMenu(utf8_path(base ? base : "") / "fonts", kGame);
     menu->set_bindings(play.keys, play.pad), menu->set_actions("mh3u_wiiu", {});
-    apply(play.settings);
+    apply(play.settings), measure();
+    host::use_cores(host::Cores::Fast);
     return static_cast<SDL_Window*>(window->window_handle());
 }
 
-bool host_frame() {
-    if (!window->poll()) return false;
+static bool frame() {
+    if (!take_events()) return false;
     std::vector<host::KeyEvent> keys = window->take_key_events();
     keys.insert(keys.end(), ordered.begin(), ordered.end()), ordered.clear();
     show_card();
@@ -149,6 +201,9 @@ bool host_frame() {
     window->show_cursor(true), finger = {}, look.stick[0] = look.stick[1] = 0;
     play.settings.fullscreen = window->window_rect().fullscreen;
     menu->open(play.settings);
+#if defined(__ANDROID__)
+    menu_open = true;
+#endif
     auto outcome = PlayMenu::Outcome::Open;
     for (keys.clear(); outcome == PlayMenu::Outcome::Open;) {
         play.settings.fullscreen = window->window_rect().fullscreen;  // F11 works in the menu too
@@ -164,9 +219,18 @@ bool host_frame() {
         keys.insert(keys.end(), ordered.begin(), ordered.end()), ordered.clear();
     }
     gl_overlay({}, 0, 0, nullptr, 0);
+#if defined(__ANDROID__)
+    menu_open = false;
+    if (menu->take_touch_edit()) touch_edit = true;
+#endif
     guide = true, let_go_first = true, moved = SDL_GetTicks();
     hold_time(false);
     return outcome != PlayMenu::Outcome::Quit;
+}
+bool host_frame() {
+    bool more = false;
+    on_host_stack([&] { more = frame(); });
+    return more;
 }
 
 void host_key(const std::string& name) {
@@ -214,20 +278,10 @@ Pad host_pad() {
         if (p.held) p.held = 0;
         else let_go_first = false;
     }
-    if (finger.down) {
-        int w = 0, h = 0;
-        window->window_pixel_size(w, h);
-        Place places[2];
-        const bool under = screen_places(w, h, places) == 1;  // the television's picture lies over it
-        const float x = finger.x * static_cast<float>(w), y = finger.y * static_cast<float>(h);
-        const auto inside = [&](const Place& at) {
-            return at.w && x >= static_cast<float>(at.x) && x < static_cast<float>(at.x + at.w) && y >= static_cast<float>(at.y) && y < static_cast<float>(at.y + at.h);
-        };
-        if (const Place& on = places[1]; inside(on) && !(under && inside(places[0]))) {
-            p.touched = true;
-            p.touch[0] = (x - static_cast<float>(on.x)) / static_cast<float>(on.w) * 1280, p.touch[1] = (y - static_cast<float>(on.y)) / static_cast<float>(on.h) * 720;
-        }
-    }
+    if (finger.down) p.touched = on_pad(finger.x, finger.y, p.touch);
+#if defined(__ANDROID__)
+    if (const std::lock_guard lock(touch_mutex); tapped.down || SDL_GetTicks() < tapped.until) p.touched = true, p.touch[0] = tapped.at[0], p.touch[1] = tapped.at[1];
+#endif
     return p;
 }
 
@@ -243,3 +297,27 @@ void host_close() {
     if (menu->bindings_changed()) out << "keymap=" << host::format_keymap(menu->keys()) << "\npadmap=" << host::format_padmap(menu->pad()) << "\n";
 }
 }  // namespace mhf::wiiu
+
+#if defined(__ANDROID__)
+// The touch controls (platforms/android/touch_pad.cpp) have the buttons of this console, leave the GamePad's screen to it, step
+// aside while the menu takes the touches, and are edited when the menu asks for it.
+#define MHF_FOR_APP extern "C" __attribute__((visibility("default")))
+MHF_FOR_APP bool mhf_android_wiiu_pad() { return true; }
+MHF_FOR_APP bool mhf_android_menu_open() { return mhf::wiiu::menu_open; }
+MHF_FOR_APP bool mhf_android_take_touch_edit() { return mhf::wiiu::touch_edit.exchange(false); }
+// A point of the window, in fractions of it from its top left: whether the GamePad's screen is there.
+MHF_FOR_APP bool mhf_android_touch_screen_at(float x, float y) {
+    float at[2];
+    return mhf::wiiu::on_pad(x, y, at);
+}
+// The finger that touches it now: where, or no longer (`down` false).
+MHF_FOR_APP void mhf_android_touch_screen(float x, float y, bool down) {
+    const std::lock_guard lock(mhf::wiiu::touch_mutex);
+    auto& t = mhf::wiiu::tapped;
+    if (down) {
+        if (!mhf::wiiu::on_pad(x, y, t.at, true)) return;
+        if (!t.down) t.until = SDL_GetTicks() + 70;
+    }
+    t.down = down;
+}
+#endif

@@ -115,9 +115,9 @@ bool SdlHost::create_window(const HostOptions &options) {
     } else {
         flags |= SDL_WINDOW_OPENGL;
 #if defined(MHF_GLES)
-        // OpenGL ES 3.0 (Android): the renderer's shaders are rewritten for it as they are compiled.
+        // OpenGL ES (Android): the renderer's shaders are rewritten for it as they are compiled.
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, options.es_minor);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 #else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, options.gl_major);

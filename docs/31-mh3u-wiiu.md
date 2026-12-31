@@ -39,7 +39,26 @@ to the launcher through `--controls-file`.
 ZL and ZR are the controller's triggers, or Z and C; the sticks' clicks, F and T. The mouse touches the GamePad, and with
 its right button held it is the right stick.
 
-## 5. Not there yet
+## 5. Android
 
-Android; online play; mods, texture packs, the wiki, achievements and bindings by action; other internal
+The same runtime, built with OpenGL ES 3.2 in place of OpenGL 4.5 (`gl_es.hpp`):
+
+- Shaders. The constants are uniform blocks, and vertices are attributes, their buffers bound by the draw. The clip space
+  is turned in the shader. No outputs in blocks: Android 15's own driver falls over them when one is `precise`.
+- Textures. The console's compressed ones go as they are where the graphics chip reads them, and unpacked where it does
+  not (`texture_blocks.hpp`). Programs are made on a thread of their own (`side_context.cpp`).
+- `MHF_GL_PLAIN=1` leaves out everything a phone may lack, so that path can be tried on any device. The ES build also runs
+  on a PC, with `MHF_GLES` defined.
+- Threads. The game's run on stacks of their own, where Java cannot be called: what needs it goes through `on_host_stack`.
+- The screen. The touch controls are the GamePad's; its screen is at the top right and is touched there. In the
+  background the game stands still, and goes on with the window it finds on its return.
+- Speed. A draw sends only the vertices it uses: the game keeps them in areas of a megabyte that change with each
+  picture, 74 MB a picture in the village when sent whole.
+
+Its code is a library for each ABI, made with the NDK's compiler from the same C, and goes into the app with
+`platforms/android/stage.py`. Tried on the emulator only: no phone yet.
+
+## 6. Not there yet
+
+Online play; mods, texture packs, the wiki, achievements and bindings by action; other internal
 resolutions; the reverb of some places.

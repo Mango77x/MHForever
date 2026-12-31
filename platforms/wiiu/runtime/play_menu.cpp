@@ -16,9 +16,13 @@ constexpr std::array<std::pair<Layout, const char*>, 5> kLayouts = {{
 }  // namespace
 
 std::vector<host::ActionMenu::Camera> PlayMenu::camera() const {
+#if defined(__ANDROID__)
+    return {};  // there is no mouse
+#else
     overlay::MenuItem speed = item(Kind::Slider, kMouseSpeed, "Mouse sensitivity", settings_.mouse_speed);
     speed.min = 25, speed.max = 300, speed.step = 25;
     return {{"mouseCameraSpeed", std::move(speed)}};
+#endif
 }
 
 // In the launcher's order (launcher/ui/src/SettingsPage.tsx).
@@ -28,15 +32,23 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
         screens.options.emplace_back(kLayouts[i].second);
         if (kLayouts[i].first == settings_.layout) screens.value = static_cast<int>(i);
     }
+#if defined(__ANDROID__)
+    screens.detail = "Where the GamePad's screen goes.";
+#else
     screens.detail = "Where the GamePad's screen goes. F9 changes it while playing, F10 moves the small screen.";
+#endif
     overlay::MenuItem corner = item(Kind::Slider, kCornerSize, "Small screen size", settings_.corner_size);
     corner.min = 50, corner.max = 150, corner.step = 10;
     corner.detail = "The screen in the corner.";
+    std::vector<overlay::MenuItem> video{screens, corner};
+#if !defined(__ANDROID__)  // always the whole screen there
     overlay::MenuItem fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0);
     fullscreen.detail = "Press F11 to switch while playing.";
+    video.push_back(std::move(fullscreen));
+#endif
     overlay::MenuItem volume = item(Kind::Slider, kVolume, "Volume", settings_.volume);
     volume.detail = "Music and sound effects together.";
-    return {settings_section("Video", {screens, corner, fullscreen}), controls_section(), settings_section("Audio", {volume})};
+    return {settings_section("Video", video), controls_section(), settings_section("Audio", {volume})};
 }
 
 void PlayMenu::changed(int id, int value) {

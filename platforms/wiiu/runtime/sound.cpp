@@ -102,8 +102,11 @@ WIIU_FUNCTION(AXInit) {
     voice_memory = guest_allocate(kVoiceSize * kVoices);
     for (int i = 0; i < kVoices; ++i) s32(address(i), static_cast<uint32_t>(i));
     const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, kRate};
-    stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-    if (stream) SDL_ResumeAudioStreamDevice(stream);
+    on_host_stack([&] {
+        stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        if (stream) SDL_ResumeAudioStreamDevice(stream);
+    });
+    if (stream) std::printf("sound: %s\n", SDL_GetCurrentAudioDriver());
     else std::printf("no sound: %s\n", SDL_GetError());
     start_native_thread("sound", -1, [](MhfPpc* c) {
         for (uint64_t next = system_ticks();;) {

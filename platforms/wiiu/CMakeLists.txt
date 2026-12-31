@@ -7,13 +7,14 @@ target_link_libraries(mhf_wiiu_tools PRIVATE mhf_basisu)
 mhf_target_warnings(mhf_wiiu_tools)
 
 if(MHF_WITH_SDL)
-    add_executable(mhf_wiiu_play
+    mhf_add_game_program(mhf_wiiu_play
         runtime/play_main.cpp
         runtime/threads.cpp
         runtime/system.cpp
         runtime/files.cpp
         runtime/gx2.cpp
         runtime/gl_draw.cpp
+        runtime/side_context.cpp
         runtime/latte_shader.cpp
         runtime/latte_tiles.cpp
         runtime/sound.cpp
@@ -28,6 +29,9 @@ if(MHF_WITH_SDL)
     target_link_libraries(mhf_wiiu_play PRIVATE mhf_wiiu_tools mhf_game_menu mhf_stb_image mhf_xxhash SDL3::SDL3 ${CMAKE_DL_LIBS})
     target_include_directories(mhf_wiiu_play PRIVATE ${PROJECT_SOURCE_DIR}/platforms/psp/runtime/src)
     mhf_use_ffmpeg(mhf_wiiu_play)
+    if(ANDROID)
+        target_link_libraries(mhf_wiiu_play PRIVATE EGL GLESv3) # the drawing's contexts are its own (side_context.cpp)
+    endif()
     if(WIN32)
         target_sources(mhf_wiiu_play PRIVATE ${MHF_WINDOWS_RESOURCES})
     else()

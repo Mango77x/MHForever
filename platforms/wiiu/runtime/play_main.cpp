@@ -203,7 +203,7 @@ void load_code(const std::string& path) {
 }
 
 // Says where a fault was, in the game's terms, and ends the program.
-void tell_fault(unsigned kind, uint64_t at, uint64_t instruction, uint64_t module) {
+void tell_fault(unsigned kind, uint64_t at, uint64_t instruction, uint64_t module, const char* file) {
     static bool once = false;
     if (std::exchange(once, true)) std::_Exit(6);
     std::printf("fault %08x at %llx (the game's %08x), instruction %llx\n", kind, static_cast<unsigned long long>(at), static_cast<uint32_t>(at - MHF_GUEST),
@@ -213,12 +213,14 @@ void tell_fault(unsigned kind, uint64_t at, uint64_t instruction, uint64_t modul
     uint64_t nearest = 0;
     for (uint32_t i = 0; i < code_table.size(); ++i)
         if (const auto f = reinterpret_cast<uint64_t>(code_table[i]); f && f <= instruction && f > nearest) nearest = f, best = kCode + 4 * i;
-    std::printf("in module +%llx, near function %08x\n", static_cast<unsigned long long>(instruction - module), best);
+    std::printf("in %s +%llx, near function %08x\n", file, static_cast<unsigned long long>(instruction - module), best);
     if (const MhfPpc* c = current_registers())
         for (int i = 0; i < 32; ++i) std::printf("r%-2d %08x%s", i, c->r[i], i % 8 == 7 ? "\n" : "  ");
     print_threads();
     std::fflush(stdout);
+#if !defined(__ANDROID__)
     std::_Exit(6);
+#endif
 }
 #if defined(_WIN32)
 LONG CALLBACK on_fault(EXCEPTION_POINTERS* e) {
@@ -227,11 +229,14 @@ LONG CALLBACK on_fault(EXCEPTION_POINTERS* e) {
         return EXCEPTION_CONTINUE_SEARCH;
     HMODULE module = nullptr;
     GetModuleHandleExW(6, reinterpret_cast<LPCWSTR>(e->ContextRecord->Rip), &module);
-    tell_fault(e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionInformation[1], e->ContextRecord->Rip, reinterpret_cast<uint64_t>(module));
+    char file[MAX_PATH] = "";
+    GetModuleFileNameA(module, file, MAX_PATH);
+    tell_fault(e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionInformation[1], e->ContextRecord->Rip, reinterpret_cast<uint64_t>(module), file);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 void watch_faults() { AddVectoredExceptionHandler(1, on_fault); }
 #else
+struct sigaction systems[NSIG];
 void on_fault(int signal, siginfo_t* info, void* context) {
     const auto& machine = static_cast<const ucontext_t*>(context)->uc_mcontext;
 #if defined(__aarch64__)
@@ -241,7 +246,8 @@ void on_fault(int signal, siginfo_t* info, void* context) {
 #endif
     Dl_info module{};
     dladdr(reinterpret_cast<void*>(instruction), &module);
-    tell_fault(static_cast<unsigned>(signal), reinterpret_cast<uint64_t>(info->si_addr), instruction, reinterpret_cast<uint64_t>(module.dli_fbase));
+    tell_fault(static_cast<unsigned>(signal), reinterpret_cast<uint64_t>(info->si_addr), instruction, reinterpret_cast<uint64_t>(module.dli_fbase), module.dli_fname ? module.dli_fname : "?");
+    sigaction(signal, &systems[signal], nullptr);  // it happens again, and Android keeps a report of it
 }
 void watch_faults() {
     static char stack[128 << 10];  // the thread's own may be what is full
@@ -250,7 +256,7 @@ void watch_faults() {
     sigaltstack(&own, nullptr);
     struct sigaction action{};
     action.sa_sigaction = on_fault, action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    for (const int signal : {SIGSEGV, SIGBUS, SIGILL}) sigaction(signal, &action, nullptr);
+    for (const int signal : {SIGSEGV, SIGBUS, SIGILL}) sigaction(signal, &action, &systems[signal]);
 }
 #endif
 }  // namespace
@@ -340,10 +346,9 @@ int main(int argc, char** argv) {
         mhf_host = *host;
         std::printf("program loaded: entry %08x, %d functions of the console, memory from %08x\n", entry, import_count, main_memory_start);
         open_window();
-        start_threads(entry, std::max(stack_size, 1u << 20));  // it ends the program
+        return start_threads(entry, std::max(stack_size, 1u << 20));
     } catch (const std::exception& e) {
         std::printf("error: %s\n", e.what());
         return 1;
     }
-    return 0;
 }

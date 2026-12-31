@@ -28,6 +28,9 @@ struct ShaderInput {
     int ring_size = 0, vertices_in = 0, shape_out = 0, vertex_words = 0;
     const uint32_t* copy = nullptr;  // the program that turns the geometry shader's memory into its exports
     size_t copy_words = 0;
+    // For OpenGL ES: the parameters a pixel shader takes flat, and how long a block of constants may be.
+    std::vector<uint32_t> flat;
+    uint32_t most_vectors = 4096;
 };
 struct ShaderText {
     std::string text;
@@ -36,6 +39,7 @@ struct ShaderText {
     int ring_size = 0;
     std::string problem;  // what could not be translated
 };
+bool attribute_shape(uint32_t format, int& bits, int& count);  // of a vertex's attribute; false: no whole bytes
 ShaderText translate_vertex_shader(const ShaderInput& in);
 ShaderText translate_vertex_shader_for_geometry(const ShaderInput& in);
 ShaderText translate_geometry_shader(const ShaderInput& in);

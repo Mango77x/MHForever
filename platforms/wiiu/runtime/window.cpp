@@ -9,7 +9,12 @@ namespace mhf::wiiu {
 std::atomic<Layout> layout = Layout::Corner;
 std::atomic<int> corner_size = 100;
 namespace {
-std::atomic<int> corner = 0;  // of the small screen: bottom left, top left, top right, bottom right
+// Of the small screen: bottom left, top left, top right, bottom right.
+#if defined(__ANDROID__)
+std::atomic<int> corner = 2;  // the thumbs and their buttons have the lower ones
+#else
+std::atomic<int> corner = 0;
+#endif
 constexpr std::pair<Layout, const char*> kNames[] = {
     {Layout::Corner, "top-corner"}, {Layout::Stacked, "stacked"}, {Layout::Side, "side"}, {Layout::PadFirst, "bottom-corner"}, {Layout::Hidden, "hidden"}};
 

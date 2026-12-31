@@ -15,7 +15,7 @@ import java.util.Arrays;
 // while the action is possible; until the player moves it, it takes a free place around the action buttons and keeps it.
 final class TouchLayout {
     static final int STICK = 0, DPAD = 1, FACE = 2, L = 3, R = 4, SELECT = 5, START = 6, MENU = 7;
-    static final int L2 = 8, R2 = 9, L3 = 10, R3 = 11; // the ones a PlayStation 2 controller has and a PSP does not (L3 and R3: a 3DS game too)
+    static final int L2 = 8, R2 = 9, L3 = 10, R3 = 11; // the ones a PlayStation 2 controller has and a PSP does not (L3 and R3: a 3DS game too; all: a Wii U game)
     static final int UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, TRIANGLE = 16, CIRCLE = 17, CROSS = 18, SQUARE = 19;
     static final int CUSTOM = 20, CUSTOMS = 8, ACTION = CUSTOM + CUSTOMS, ACTIONS = 32, COUNT = ACTION + ACTIONS;
 
@@ -168,6 +168,7 @@ final class TouchLayout {
             fx[START] = 0.49f;
             fx[R3] = 0.59f;
         }
+        if (console == TouchArt.WIIU) fy[R] = fy[R2] = 0.335f; // the GamePad's screen is above them
         Arrays.fill(size, 1f);
         Arrays.fill(press, NORMAL);
         Arrays.fill(custom, 0);
@@ -211,7 +212,7 @@ final class TouchLayout {
         if (control >= ACTION) return control < ACTION + actions.length && labels[control - ACTION] != null;
         if (control >= CUSTOM) return custom[control - CUSTOM] != 0;
         if (control >= TRIANGLE) return faceApart;
-        if (control >= L2 && control <= R3) return console == TouchArt.PS2 || (console == TouchArt.N3DS && control >= L3);
+        if (control >= L2 && control <= R3) return console == TouchArt.PS2 || console == TouchArt.WIIU || (console == TouchArt.N3DS && control >= L3);
         return control < UP || dpadApart;
     }
 

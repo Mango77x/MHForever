@@ -187,7 +187,8 @@ WIIU_FUNCTION(DMAECopyMem) {  // words, with the swap it is asked for
         uint32_t v = l32(out + 4 * i);
         s32(out + 4 * i, swap == 2 ? __builtin_bswap32(v) : (v & 0x00ff00ff) << 8 | (v >> 8 & 0x00ff00ff));
     }
-    set_pair(c, system_ticks());
+    static uint64_t copies = 0;  // done already, so any number will do; the clock is slow for thousands of these in a picture
+    set_pair(c, ++copies);
 }
 WIIU_RETURNS(DMAEWaitDone, 1)
 

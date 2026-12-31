@@ -47,13 +47,16 @@ uint32_t call_guest(MhfPpc* c, uint32_t address, std::initializer_list<uint32_t>
 constexpr uint64_t kTicksPerSecond = 62156250;
 uint64_t system_ticks();  // since the start, less the time it was held
 void hold_time(bool on);
+void skip_time(uint64_t ticks);  // the system stopped the program for as long
 uint64_t calendar_ticks();  // since 2000
 void sleep_until(uint64_t ticks);
 // Waits until somebody wakes `object`; false when `deadline` (0: none) came first.
 bool wait_on(uint32_t object, uint64_t deadline = 0);
 void wake(uint32_t object);
 void yield_turn();
-void start_threads(uint32_t entry, uint32_t stack_size);  // runs until stop()
+int start_threads(uint32_t entry, uint32_t stack_size);  // runs until stop(); what it was given
+// Runs `f` on the program's first stack and comes back: Android's Java does not work on the stacks of the game's threads.
+void on_host_stack(const std::function<void()>& f);
 void start_native_thread(const char* name, int priority, std::function<void(MhfPpc*)> body);
 void stop(int code);
 void print_threads();

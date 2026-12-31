@@ -57,7 +57,8 @@ struct HostOptions {
     bool hidden = false; // no visible window (tests, servers)
     int audio_rate = 44100;
     bool opengl = false; // window for an OpenGL core context (the caller draws); no 2D renderer until needed
-    int gl_major = 3, gl_minor = 3; // its version (not on Android, where it is OpenGL ES 3.0)
+    int gl_major = 3, gl_minor = 3; // its version; with OpenGL ES (Android) it is 3.`es_minor`
+    int es_minor = 0;
     bool audio = true; // off: the caller plays its sound itself
     bool vulkan = false; // window for a Vulkan surface (the caller draws, see SdlHost::vulkan_window)
 };

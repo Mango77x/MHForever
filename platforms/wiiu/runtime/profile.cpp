@@ -63,14 +63,16 @@ void profile(int seconds) {
 
 namespace mhf::wiiu {
 namespace {
-std::atomic<uint64_t> instruction, caller;
+std::atomic<uint64_t> instruction, callers_at[24];
 void look(int, siginfo_t*, void* context) {
     const auto& machine = static_cast<const ucontext_t*>(context)->uc_mcontext;
 #if defined(__aarch64__)
-    instruction = machine.pc, caller = machine.regs[30];
+    instruction = machine.pc, callers_at[0] = machine.regs[30];
 #else
     instruction = static_cast<uint64_t>(machine.gregs[REG_RIP]);
-    caller = *reinterpret_cast<const uint64_t*>(machine.gregs[REG_RSP]);  // right where a copy of memory is measured
+    // The caller is among the first words of the stack. Not past the page: a thread's stack may end there.
+    const auto top = static_cast<uint64_t>(machine.gregs[REG_RSP]);
+    for (uint64_t i = 0; i < 24; ++i) callers_at[i] = (top & 4095) + 8 * i + 8 <= 4096 ? reinterpret_cast<const uint64_t*>(top)[i] : 0;
 #endif
 }
 }  // namespace
@@ -90,11 +92,15 @@ void profile(int seconds) {
             if (!at || !dladdr(reinterpret_cast<void*>(at), &info) || !info.dli_fname) continue;
             const std::string path = info.dli_fname, module = path.substr(path.rfind('/') + 1);
             ++total, ++modules[module], ++names[module + " " + (info.dli_sname ? info.dli_sname : "?")];
-            Dl_info from{};
-            if (module.starts_with("libc.") && dladdr(reinterpret_cast<void*>(caller.load()), &from) && from.dli_fname) {
+            for (const auto& each : callers_at) {
+                const uint64_t caller = each;
+                Dl_info from{};
+                if (!module.starts_with("libc.")) break;
+                if (!dladdr(reinterpret_cast<void*>(caller), &from) || !from.dli_fname || std::string(from.dli_fname).ends_with("/libc.so")) continue;
                 char offset[32];
                 std::snprintf(offset, sizeof offset, " +%llx", static_cast<unsigned long long>(caller - reinterpret_cast<uint64_t>(from.dli_fbase)));
-                ++callers["called from " + std::string(from.dli_fname) + offset];
+                ++callers[(info.dli_sname ? info.dli_sname : "?") + std::string(" called from ") + std::string(from.dli_fname).substr(std::string(from.dli_fname).rfind('/') + 1) + offset];
+                break;
             }
         }
         for (const auto* each : {&modules, &names, &callers}) {

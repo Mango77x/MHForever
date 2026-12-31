@@ -18,23 +18,34 @@ final class TouchArt {
     // The ones a button of the player's can press, in the order they are shown.
     static int[] choices = PSP_CHOICES;
     // The console whose buttons they are (nativeConsole): the PlayStation 2's controller has more than a PSP, and the 3DS's are
-    // letters. Its games' kick and target camera, which that console has on its touch screen, are L3 and R3 here.
-    static final int PSP = 0, PS2 = 1, N3DS = 2;
-    private static boolean ps2, n3ds;
+    // letters. Its games' kick and target camera, which that console has on its touch screen, are L3 and R3 here. The Wii U's
+    // GamePad has the PlayStation 2's buttons under other names.
+    static final int PSP = 0, PS2 = 1, N3DS = 2, WIIU = 3;
+    private static boolean ps2, n3ds, wiiu, letters;
     static void setConsole(int console) {
         ps2 = console == PS2;
         n3ds = console == N3DS;
-        choices = ps2 ? PS2_CHOICES : n3ds ? N3DS_CHOICES : PSP_CHOICES;
+        wiiu = console == WIIU;
+        letters = n3ds || wiiu;
+        choices = ps2 || wiiu ? PS2_CHOICES : n3ds ? N3DS_CHOICES : PSP_CHOICES;
     }
     static String left() { return ps2 ? "L1" : "L"; }
     static String right() { return ps2 ? "R1" : "R"; }
+    static String select() { return wiiu ? "−" : "SELECT"; }
+    static String start() { return wiiu ? "+" : "START"; }
+    static String leftTrigger() { return wiiu ? "ZL" : "L2"; }
+    static String rightTrigger() { return wiiu ? "ZR" : "R2"; }
     static String leftStick() { return n3ds ? "KICK" : "L3"; }
     // What the editor calls a control: `name`, unless this console has it as something else.
     static String name(int control, String name) {
-        if (!n3ds) return name;
+        if (!letters) return name;
         switch (control) {
-            case TouchLayout.L3: return "Kick";
-            case TouchLayout.R3: return "Target camera";
+            case TouchLayout.L3: return n3ds ? "Kick" : name;
+            case TouchLayout.R3: return n3ds ? "Target camera" : name;
+            case TouchLayout.SELECT: return wiiu ? "−" : name;
+            case TouchLayout.START: return wiiu ? "+" : name;
+            case TouchLayout.L2: return leftTrigger();
+            case TouchLayout.R2: return rightTrigger();
             case TouchLayout.TRIANGLE: return "X";
             case TouchLayout.CIRCLE: return "A";
             case TouchLayout.CROSS: return "B";
@@ -50,7 +61,7 @@ final class TouchArt {
 
     // The sign of a gamepad button around (x, y), within r: lines with `line`, text and arrows with `text`.
     static void sign(Canvas c, int button, float x, float y, float r, Paint line, Paint text) {
-        if (n3ds && button <= NORTH) { // by position, as on the console
+        if (letters && button <= NORTH) { // by position, as on the console
             label(c, button == NORTH ? "X" : button == EAST ? "A" : button == SOUTH ? "B" : "Y", x, y, r * 2.3f, text);
             return;
         }
@@ -75,12 +86,12 @@ final class TouchArt {
             case RIGHT: arrow(c, x, y, 1, 0, r, text); break;
             case L: label(c, left(), x, y, r * (ps2 ? 1.5f : 1.9f), text); break;
             case R: label(c, right(), x, y, r * (ps2 ? 1.5f : 1.9f), text); break;
-            case L2: label(c, "L2", x, y, r * 1.5f, text); break;
-            case R2: label(c, "R2", x, y, r * 1.5f, text); break;
+            case L2: label(c, leftTrigger(), x, y, r * 1.5f, text); break;
+            case R2: label(c, rightTrigger(), x, y, r * 1.5f, text); break;
             case L3: label(c, n3ds ? "KCK" : "L3", x, y, r * (n3ds ? 1.1f : 1.5f), text); break;
             case R3: label(c, n3ds ? "TGT" : "R3", x, y, r * (n3ds ? 1.1f : 1.5f), text); break;
-            case BACK: label(c, "SEL", x, y, r * 1.1f, text); break;
-            case START: label(c, "STA", x, y, r * 1.1f, text); break;
+            case BACK: label(c, wiiu ? "−" : "SEL", x, y, r * 1.1f, text); break;
+            case START: label(c, wiiu ? "+" : "STA", x, y, r * 1.1f, text); break;
             default: break;
         }
     }

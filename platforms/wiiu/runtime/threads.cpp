@@ -33,6 +33,7 @@ Thread* current = nullptr;
 Thread main_loop;
 bool stopping = false, interrupts = true;
 int exit_code = 0, next_core = 0;
+const std::function<void()>* errand = nullptr;  // see on_host_stack
 uint64_t order = 0;
 uint16_t next_id = 1;
 
@@ -152,6 +153,7 @@ void hold_time(bool on) {
     lost = host_ticks() + kTicksPerSecond - held_at;
     held_at = 0;
 }
+void skip_time(uint64_t ticks) { lost += ticks; }
 uint64_t calendar_ticks() {
     static const uint64_t base = [] {
         const auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -176,9 +178,17 @@ void wake(uint32_t object) {
 void sleep_until(uint64_t ticks) { wait_on(0, std::max<uint64_t>(ticks, 1)); }
 void picture_done() { picture_at = system_ticks(); }
 void yield_turn() { switch_thread(); }
-void stop(int code) { stopping = true, exit_code = code, switch_thread(); }
+void stop(int code) {
+    stopping = true, exit_code = code;
+    if (!errand) switch_thread();
+}
+void on_host_stack(const std::function<void()>& f) {
+    if (errand || !current) return f();
+    errand = &f, jump(current, &main_loop);
+    if (stopping) switch_thread();
+}
 
-void start_threads(uint32_t entry, uint32_t stack_size) {
+int start_threads(uint32_t entry, uint32_t stack_size) {
     main_loop.fiber = psp::Fiber::from_current_thread();
     const uint32_t stack = guest_allocate(stack_size, 4096);
     Thread& t = create(stack + stack_size);
@@ -187,9 +197,14 @@ void start_threads(uint32_t entry, uint32_t stack_size) {
     s32(t.guest + 0x390, stack + stack_size), s32(t.guest + 0x394, stack);
     current = &t;
     jump(&main_loop, &t);
+    while (errand) (*errand)(), errand = nullptr, jump(&main_loop, current);
     host_close();
     std::fflush(stdout);
+#if defined(__ANDROID__)
+    return exit_code;  // the app waits for it, and ends the process
+#else
     std::_Exit(exit_code);
+#endif
 }
 
 void start_native_thread(const char* name, int priority, std::function<void(MhfPpc*)> body) {

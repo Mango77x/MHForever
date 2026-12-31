@@ -2,17 +2,31 @@
 //
 // Registers are kept as their bits (uvec4), so whole numbers and floats share them as on the chip. A pixel or vertex that
 // a branch leaves out goes on with `on` false, like the chip's own mask.
+#include <algorithm>
 #include <bit>
 #include <cstdarg>
 #include <cstdio>
+#include <iterator>
 #include <set>
 
 #include "latte.hpp"
 
 namespace mhf::wiiu {
 namespace {
-constexpr const char* kPrelude = R"(#version 450 core
-#define F(v) uintBitsToFloat(v)
+// OpenGL ES (Android): the constants are uniform blocks and the vertices attributes, since many phones give a vertex shader
+// no storage buffers; and what glClipControl does is done to the position here.
+#if defined(MHF_GLES)
+constexpr bool kES = true;
+constexpr const char* kVersion = R"(#version 320 es
+precision highp float; precision highp int;
+precision highp sampler2D; precision highp sampler3D; precision highp samplerCube; precision highp sampler2DArray;
+precision highp sampler2DShadow; precision highp samplerCubeShadow; precision highp sampler2DArrayShadow;
+)";
+#else
+constexpr bool kES = false;
+constexpr const char* kVersion = "#version 450 core\n";
+#endif
+constexpr const char* kPrelude = R"(#define F(v) uintBitsToFloat(v)
 #define U(v) floatBitsToUint(v)
 #define I(v) int(v)
 int AR = 0;
@@ -22,6 +36,9 @@ uint rcp(float v) { return U(v == 0.0 ? (floatBitsToUint(v) >> 31 != 0u ? -3.402
 uint bits(bool v) { return v ? 0xffffffffu : 0u; }
 uint one(bool v) { return v ? 0x3f800000u : 0u; }
 )";
+
+// The console's space has its first row at the top, and a depth from 0 or from -1.
+constexpr const char* kToClip = "gl_Position = vec4(gl_Position.x, -gl_Position.y, gl_Position.z * clipDepth.x + gl_Position.w * clipDepth.y, gl_Position.w);\n";
 
 enum class Stage { Vertex, Pixel, ToGeometry, Geometry, Copy };
 
@@ -67,7 +84,7 @@ struct Translator {
         else if (select < 192) {
             const int k = select >= 160;
             const uint32_t at = cache_address[k] * 16 + (select & 31);
-            out.blocks |= 1u << cache_bank[k];
+            use_block(cache_bank[k], at, relative);
             std::snprintf(s, sizeof s, relative ? "B%u.v[%u+AR].%c" : "B%u.v[%u].%c", cache_bank[k], at, c);
         } else if (select == 248) return "0u";
         else if (select == 249) return "0x3f800000u";
@@ -80,6 +97,14 @@ struct Translator {
         else return problem("a constant of the register file", select), "0u";
         return s;
     }
+
+    // Which vectors of a block are read: up to the highest of them, or, reached through a register, any.
+    void use_block(uint32_t bank, uint32_t at, bool any) {
+        out.blocks |= 1u << bank;
+        block_vectors[bank] = any ? kAll : std::max(block_vectors[bank], at + 1);
+    }
+    static constexpr uint32_t kAll = ~0u;
+    uint32_t block_vectors[16]{};
 
     void loop_mask(std::string& condition) {
         for (const int k : open_loops) condition += " && !left" + std::to_string(k) + " && !skip" + std::to_string(k);
@@ -314,14 +339,14 @@ struct Translator {
         if (id >= 144 && (stage == Stage::Geometry || stage == Stage::Copy)) {
             const uint32_t at = (c & 0xffff) / 16;
             if (stage == Stage::Copy) add("{ uvec4 v = ring[%u];", at);
-            else add("if (on) { uvec4 v = ringIn[R[%u].%c].r[%u];", a >> 16 & 127, "xyzw"[a >> 24 & 3], at);
+            else add("if (on) { uvec4 v = handed%u[R[%u].%c];", at, a >> 16 & 127, "xyzw"[a >> 24 & 3]);
             store(b, "v");
             return add("}");
         }
         // Whole vectors, or one to three words of them (14, 30, 48); with bit 21 the block's own form, which is vectors.
         const bool whole = b >> 21 & 1 || format == 35;
         if (id < 128 || id >= 144 || (!whole && format != 13 && format != 14 && format != 29 && format != 30 && format != 47 && format != 48)) return problem("a fetch of the buffer, format", id << 8 | format);
-        out.blocks |= 1u << (id - 128);
+        use_block(id - 128, 0, true);
         add("if (on) { uvec4 v = B%u.v[int(R[%u].%c) + %u];", id - 128, a >> 16 & 127, "xyzw"[a >> 24 & 3], (c & 0xffff) / 16);
         for (uint32_t k = (c & 15) / 4, i = 0; k && i < 4; ++i) add("v.%c = %s;", "xyzw"[i], i + k < 4 ? (std::string("v.") + "xyzw"[i + k]).c_str() : "0u");
         if (!whole && format < 47) add("v.z = 0u;"), format < 29 ? add("v.y = 0u;") : void();
@@ -361,7 +386,8 @@ struct Translator {
             if (op == 27 || !pixel) value = d == Dimension::Flat ? std::string("vec4(textureLod(") + s + ", " + with + ", 0.0))" : std::string("vec4(textureGrad(") + s + ", " + with + ", vec2(0.0), vec2(0.0)))";
             else value = std::string("vec4(texture(") + s + ", " + with + "))";
         } else if (op == 16 || op == 18) {
-            const std::string more = op == 18 ? std::to_string(bias) : "";
+            std::string more = op == 18 ? std::to_string(bias) : "";
+            if (kES) more += (more.empty() ? "lodBias[" : " + lodBias[") + std::to_string(unit) + "]";
             if (!pixel) value = std::string("textureLod(") + s + ", " + place + ", 0.0)";
             else value = std::string("texture(") + s + ", " + place + (more.empty() ? "" : ", " + more) + ")";
         } else if (op == 17) value = std::string("textureLod(") + s + ", " + place + ", " + at[3] + ")";
@@ -386,7 +412,7 @@ struct Translator {
         for (uint32_t i = 0; i < count; ++i) {
             out.ring_size = std::max(out.ring_size, static_cast<int>(base + i) + 1);
             for (uint32_t k = 0; k < 4; ++k)
-                if (mask >> k & 1) add("if (on) %s[%u].%c = R[%u].%c;", stage == Stage::Geometry ? "ring" : "ringOut.r", base + i, "xyzw"[k], from + i, "xyzw"[k]);
+                if (mask >> k & 1) add(stage == Stage::Geometry ? "if (on) ring[%u].%c = R[%u].%c;" : "if (on) handed%u.%c = R[%u].%c;", base + i, "xyzw"[k], from + i, "xyzw"[k]);
         }
     }
     void export_values(uint32_t w0, uint32_t w1) {
@@ -466,7 +492,7 @@ struct Translator {
     }
 
     std::string head() {
-        std::string s = kPrelude;
+        std::string s = std::string(kVersion) + kPrelude;
         if (cube_used) s += R"(// The chip's cube operation: t, s, twice the major axis, the face. And back.
 vec4 cube(vec3 d) {
     vec3 a = abs(d);
@@ -482,13 +508,19 @@ vec3 direction(vec3 c) {
 )";
         char line[160];
         for (int i = 0; i < 16; ++i)
-            if (out.blocks >> i & 1) std::snprintf(line, sizeof line, "layout(std430, binding = %d) readonly buffer Block%d { uvec4 v[]; } B%d;\n", i + (pixel ? 16 : stage == Stage::Geometry ? 48 : 0), i + (pixel ? 16 : stage == Stage::Geometry ? 48 : 0), i), s += line;
+            if (out.blocks >> i & 1) {
+                const int binding = i + (pixel ? 16 : stage == Stage::Geometry ? 48 : 0);
+                if (kES) std::snprintf(line, sizeof line, "layout(std140, binding = %d) uniform Block%d { uvec4 v[%u]; } B%d;\n", binding, binding, std::min(block_vectors[i], in.most_vectors), i);
+                else std::snprintf(line, sizeof line, "layout(std430, binding = %d) readonly buffer Block%d { uvec4 v[]; } B%d;\n", binding, binding, i);
+                s += line;
+            }
         for (int i = 0; i < 18; ++i) {
             if (!(out.textures >> i & 1)) continue;
             static const char* kinds[] = {"2D", "3D", "Cube", "2DArray", "1D"};
             std::snprintf(line, sizeof line, "layout(binding = %d) uniform sampler%s%s T%d;\n", i + (pixel ? 0 : 18), kinds[static_cast<int>(in.dimensions[i])], out.shadows >> i & 1 ? "Shadow" : "", i);
             s += line;
         }
+        if (kES && pixel && out.textures) s += "layout(location = 48) uniform float lodBias[18];\n";  // ES has none in a sampler
         s += "bool PR, was;\nvec3 gradH = vec3(0.0), gradV = vec3(0.0);\n";
         for (int i = 0; i < std::max(deepest, 1); ++i) s += "bool mask" + std::to_string(i) + " = true;\n";
         return s;
@@ -515,22 +547,29 @@ std::string registers(const std::string& text) {
     return declared + others + out;
 }
 
-// The bytes of a vertex as GLSL: `W(b, n)` is the word at byte n of attribute buffer b, as the console holds it.
-std::string fetch_attribute(const Attribute& a, int target) {
-    static const struct { uint8_t bits, count; } kinds[] = {{8, 1}, {4, 2}, {16, 1}, {16, 1}, {8, 2}, {32, 1}, {32, 1}, {16, 2}, {16, 2}, {0, 3}, {8, 4}, {10, 4}, {32, 2}, {32, 2}, {16, 4}, {16, 4}, {32, 3}, {32, 3}, {32, 4}, {32, 4}};
+struct AttributeKind {
+    uint8_t bits, count;
+} constexpr attribute_kinds[] = {{8, 1}, {4, 2}, {16, 1}, {16, 1}, {8, 2}, {32, 1}, {32, 1}, {16, 2}, {16, 2}, {0, 3}, {8, 4}, {10, 4}, {32, 2}, {32, 2}, {16, 4}, {16, 4}, {32, 3}, {32, 3}, {32, 4}, {32, 4}};
+
+// The bytes of a vertex as GLSL. On desktop `word<b>(at, swap)` is the word at byte `at` of buffer b; with ES the attribute's
+// numbers come one by one, `q`, in the console's order of bytes too.
+std::string fetch_attribute(const Attribute& a, int target, [[maybe_unused]] size_t location) {
     const uint32_t kind = a.format & 31, flags = a.format >> 8 & 15;
     if (kind >= 20) return "";
-    const auto [bits, count] = kinds[kind];
+    const auto [bits, count] = attribute_kinds[kind];
     const bool is_float = kind == 3 || kind == 6 || kind == 8 || kind == 9 || kind == 13 || kind == 15 || kind == 17 || kind == 19;
     const bool is_signed = flags & 2, whole = flags & 1;
     char s[256];
     std::string out = "{ uvec4 a = uvec4(0u); int at = ";
-    std::snprintf(s, sizeof s, "int(%s) * stride[%u] + %u;\n", a.per_instance ? "gl_InstanceID" : "gl_VertexID", a.buffer, a.offset), out += s;
+    if (kES) out = "{ uvec4 a = uvec4(0u), q = a" + std::to_string(location) + ";\n";
+    else std::snprintf(s, sizeof s, "int(%s) * stride[%u] + %u;\n", a.per_instance ? "gl_InstanceID" : "gl_VertexID", a.buffer, a.offset), out += s;
     static const char* names = "xyzw";
-    if (bits == 10 || bits == 0) std::snprintf(s, sizeof s, "uint w = word%u(at, %d);\n", a.buffer, a.swap == 0 ? 0 : 2), out += s;
+    if (kES && bits == 10) out += a.swap == 0 ? "uint w = q.x;\n" : "uint w = swap4(q.x);\n";
+    else if (bits == 10 || bits == 0) std::snprintf(s, sizeof s, "uint w = word%u(at, %d);\n", a.buffer, a.swap == 0 ? 0 : 2), out += s;
     for (uint32_t i = 0; i < count; ++i) {
         std::string raw;
-        if (bits == 32) std::snprintf(s, sizeof s, "word%u(at + %u, %d)", a.buffer, 4 * i, a.swap == 0 ? 0 : 2), raw = s;
+        if (kES && (bits == 32 || bits == 16 || bits == 8)) raw = std::string(bits == 8 || a.swap == 0 ? "" : bits == 32 ? "swap4" : "swap2") + "(q." + names[i] + ")";
+        else if (bits == 32) std::snprintf(s, sizeof s, "word%u(at + %u, %d)", a.buffer, 4 * i, a.swap == 0 ? 0 : 2), raw = s;
         else if (bits == 16) std::snprintf(s, sizeof s, "half%u(at + %u, %d)", a.buffer, 2 * i, a.swap == 0 ? 0 : 1), raw = s;
         else if (bits == 8) std::snprintf(s, sizeof s, "byte%u(at + %u)", a.buffer, i), raw = s;
         else if (bits == 10) std::snprintf(s, sizeof s, "(w >> %u & %uu)", 10 * i, i == 3 ? 3 : 1023), raw = s;
@@ -571,12 +610,18 @@ ShaderText vertex_shader(const ShaderInput& in, Stage stage) {
             if (a.location == in.inputs[i] && in.inputs[i] < 32) {
                 buffers |= 1u << a.buffer;
                 if (in.loose || a.offset & 3) loose |= 1u << a.buffer;
-                const std::string one = fetch_attribute(a, static_cast<int>(i) + 1);
+                const size_t location = static_cast<size_t>(&a - in.attributes.data());
+                const std::string one = fetch_attribute(a, static_cast<int>(i) + 1, location);
+                if (kES && location < 16) s += "layout(location = " + std::to_string(location) + ") in uvec4 a" + std::to_string(location) + ";\n";
+                if (kES && location >= 16) t.problem("attributes", static_cast<uint32_t>(location));
                 if (one.empty()) t.problem("a vertex format", a.format);
                 fetch += one;
             }
     char line[700];
-    for (int i = 0; i < 16; ++i)
+    if (kES)
+        s += "uint swap4(uint v) { return (v >> 24) | (v >> 8 & 0xff00u) | (v << 8 & 0xff0000u) | v << 24; }\nuint swap2(uint v) { return v >> 8 | (v << 8 & 0xff00u); }\n"
+             "layout(location = 41) uniform vec2 clipDepth;\n";
+    for (int i = 0; i < 16 && !kES; ++i)
         if (buffers >> i & 1) {
             std::snprintf(line, sizeof line,
                           "layout(std430, binding = %d) readonly buffer Vertices%d { uint d[]; } V%d;\n"
@@ -593,22 +638,32 @@ ShaderText vertex_shader(const ShaderInput& in, Stage stage) {
                           i, i, i, i);
             s.replace(bytewise, std::string::npos, line);
         }
-    s += "layout(location = 0) uniform int stride[16];\n";
+    if (!kES) s += "layout(location = 0) uniform int stride[16];\n";
     for (const int p : t.parameters) {
         const uint32_t semantic = static_cast<size_t>(p) < in.semantics.size() ? in.semantics[p] : 255;
-        std::snprintf(line, sizeof line, "out vec4 s%u_%s;\nvec4 p%d = vec4(0.0);\n", semantic, semantic == 255 ? std::to_string(p).c_str() : "v", p), s += line;
+        const bool flat = kES && std::ranges::find(in.flat, semantic) != in.flat.end();  // ES wants it said on both sides
+        std::snprintf(line, sizeof line, "%sout vec4 s%u_%s;\nvec4 p%d = vec4(0.0);\n", flat ? "flat " : "", semantic, semantic == 255 ? std::to_string(p).c_str() : "v", p), s += line;
     }
-    if (stage == Stage::ToGeometry) std::snprintf(line, sizeof line, "out Ring { flat uvec4 r[%d]; } ringOut;\n", std::max(t.out.ring_size, 1)), s += line;
+    // Each by itself: with a block of them, the ANGLE of Android 15 fails on "precise" (a null pointer in its compiler).
+    if (stage == Stage::ToGeometry)
+        for (int i = 0; i < std::max(t.out.ring_size, 1); ++i) s += "flat out uvec4 handed" + std::to_string(i) + ";\n";
     // The same shape is drawn twice, for its depth and for its colours: both must land on the same depth.
     s += "invariant gl_Position;\nvoid main() {\n" + registers("R[0] = uvec4(gl_VertexID, 0, 0, gl_InstanceID);\ngl_Position = vec4(0.0, 0.0, 0.0, 1.0);\n" + fetch + t.body);
     for (const int p : t.parameters) {
         const uint32_t semantic = static_cast<size_t>(p) < in.semantics.size() ? in.semantics[p] : 255;
         std::snprintf(line, sizeof line, "s%u_%s = p%d;\n", semantic, semantic == 255 ? std::to_string(p).c_str() : "v", p), s += line;
     }
+    if (kES && stage == Stage::Vertex) s += kToClip;
     t.out.text = s + "}\n";
     return t.out;
 }
 }  // namespace
+bool attribute_shape(uint32_t format, int& bits, int& count) {
+    const uint32_t kind = format & 31;
+    if (kind >= std::size(attribute_kinds)) return false;
+    bits = attribute_kinds[kind].bits, count = attribute_kinds[kind].count;
+    return bits >= 8;
+}
 ShaderText translate_vertex_shader(const ShaderInput& in) { return vertex_shader(in, Stage::Vertex); }
 ShaderText translate_vertex_shader_for_geometry(const ShaderInput& in) { return vertex_shader(in, Stage::ToGeometry); }
 
@@ -621,15 +676,16 @@ ShaderText translate_geometry_shader(const ShaderInput& in) {
     static const char* shapes_in[] = {"", "points", "lines", "triangles"};
     static const char* shapes_out[] = {"points", "line_strip", "triangle_strip", "triangle_strip"};
     const int most = t.loops ? 32 : std::max(t.emits, 1);
-    std::snprintf(line, sizeof line, "layout(%s) in;\nlayout(%s, max_vertices = %d) out;\nin Ring { flat uvec4 r[%d]; } ringIn[];\nuvec4 ring[%d];\n", shapes_in[in.vertices_in], shapes_out[in.shape_out & 3], most,
-                  std::max(in.ring_size, 1), std::max({t.out.ring_size, in.vertex_words / 4, 1}));
+    std::snprintf(line, sizeof line, "layout(%s) in;\nlayout(%s, max_vertices = %d) out;\nuvec4 ring[%d];\n", shapes_in[in.vertices_in], shapes_out[in.shape_out & 3], most, std::max({t.out.ring_size, in.vertex_words / 4, 1}));
     s += line;
+    for (int i = 0; i < std::max(in.ring_size, 1); ++i) s += "flat in uvec4 handed" + std::to_string(i) + "[];\n";
     std::string given;
     for (const int p : copy.parameters) {
         const uint32_t semantic = static_cast<size_t>(p) < in.semantics.size() ? in.semantics[p] : 255;
         const std::string name = "s" + std::to_string(semantic) + "_" + (semantic == 255 ? std::to_string(p) : "v");
-        s += "out vec4 " + name + ";\nvec4 p" + std::to_string(p) + " = vec4(0.0);\n", given += name + " = p" + std::to_string(p) + ";\n";
+        s += std::string(kES && std::ranges::find(in.flat, semantic) != in.flat.end() ? "flat " : "") + "out vec4 " + name + ";\nvec4 p" + std::to_string(p) + " = vec4(0.0);\n", given += name + " = p" + std::to_string(p) + ";\n";
     }
+    if (kES) s += "layout(location = 41) uniform vec2 clipDepth;\n", given += kToClip;
     s += "void copyRing() {\nprecise uvec4 R[128]; precise uvec4 PV; precise uint PS; bool on = true;\n" + copy.body + given + "}\n";
     s += "void main() {\n" + registers("R[0] = uvec4(0, 1, gl_PrimitiveIDIn, 2);\nR[1] = uvec4(3, 4, 5, 0);\n" + t.body) + "}\n";
     t.out.text = s;
