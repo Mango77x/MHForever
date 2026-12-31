@@ -1031,6 +1031,38 @@ int main(int argc, char **argv) {
             "browser_download_url":"https://github.com/x.zip"}]})");
         CHECK(no_digest && !up::pick(*no_digest, "windows-x64.zip")); // no checksum, no update
 
+        // macOS: the update replaces the whole application, and the replaced one goes at the next start.
+        {
+            const fs::path apps = dir / "bundle_test";
+            fs::remove_all(apps);
+            const fs::path bundle = apps / "MHForever.app", macos = bundle / "Contents" / "MacOS";
+            fs::create_directories(macos);
+            std::ofstream(macos / "MHForever") << "old launcher";
+            CHECK(up::app_bundle(macos) == bundle);
+            CHECK(up::app_bundle(macos / "") == bundle);
+            CHECK(!up::app_bundle(apps));                                  // a development build: no bundle
+            CHECK(!up::app_bundle(apps / "Other.app" / "Contents" / "MacOS")); // not there
+            fs::create_directories(apps / "build" / "Contents" / "MacOS");
+            CHECK(!up::app_bundle(apps / "build" / "Contents" / "MacOS")); // not an .app
+            CHECK(up::replaced_bundle(bundle) == apps / ".MHForever-old.app");
+
+            const fs::path incoming = apps / ".MHForever-update" / "MHForever.app";
+            fs::create_directories(incoming / "Contents" / "MacOS");
+            std::ofstream(incoming / "Contents" / "MacOS" / "MHForever") << "new launcher";
+            const auto first_line = [](const fs::path &p) { std::ifstream in(p); std::string t; std::getline(in, t); return t; };
+            CHECK(up::replace_bundle(incoming, bundle).empty());
+            CHECK(first_line(macos / "MHForever") == "new launcher");
+            CHECK(first_line(apps / ".MHForever-old.app" / "Contents" / "MacOS" / "MHForever") == "old launcher");
+            CHECK(!fs::exists(incoming));
+            up::remove_old(macos);                     // the new launcher's start
+            CHECK(!fs::exists(apps / ".MHForever-old.app"));
+            CHECK(!fs::exists(apps / ".MHForever-update"));
+            CHECK(first_line(macos / "MHForever") == "new launcher");
+            CHECK(!up::replace_bundle(apps / "missing.app", bundle).empty()); // nothing to put in place
+            CHECK(first_line(macos / "MHForever") == "new launcher");          // left as it was
+            fs::remove_all(apps);
+        }
+
         const fs::path root = dir / "update_test", app = root / "app", unpacked = root / "unpacked";
         fs::remove_all(root);
         fs::create_directories(app / "fonts");
@@ -1526,7 +1558,12 @@ int main(int argc, char **argv) {
         std::ofstream(base / "app" / program) << "eu program";
         const auto plan = l.plan_launch("mhfu");
         CHECK(plan.program == base / "app" / program);
-        CHECK(plan.cwd == base / "app" && plan.log == base / "app" / "game.log");
+        CHECK(plan.cwd == base / "app");
+#if defined(__APPLE__)
+        CHECK(plan.log == data / "game.log");
+#else
+        CHECK(plan.log == base / "app" / "game.log");
+#endif
         CHECK(plan.error.find("app folder") == std::string::npos); // what is still missing is the decrypted executable
         CHECK(platform::install_dir_of(base / "app") == base / "app"); // no launcher above: not a release's app folder
         std::ofstream(base / launcher) << "launcher";
@@ -2386,6 +2423,8 @@ int main(int argc, char **argv) {
         };
 #if defined(_WIN32)
         const std::string program = "mhf_3ds_play.exe", suffix = ".dll";
+#elif defined(__APPLE__)
+        const std::string program = "mhf_3ds_play", suffix = ".dylib";
 #else
         const std::string program = "mhf_3ds_play", suffix = ".so";
 #endif
@@ -2470,6 +2509,8 @@ int main(int argc, char **argv) {
         CHECK(l.disc_id_for("mh4u") == "CTR-P-BFGP");
 #if defined(_WIN32)
         const std::string program = "mhf_3ds_play.exe", library = "0004000000126100.dll";
+#elif defined(__APPLE__)
+        const std::string program = "mhf_3ds_play", library = "0004000000126100.dylib";
 #else
         const std::string program = "mhf_3ds_play", library = "0004000000126100.so";
 #endif
@@ -2729,6 +2770,8 @@ int main(int argc, char **argv) {
         const fs::path base = dir / "cartridge", data = base / "data", code = base / "code";
 #if defined(_WIN32)
         const std::string suffix = ".dll";
+#elif defined(__APPLE__)
+        const std::string suffix = ".dylib";
 #else
         const std::string suffix = ".so";
 #endif
@@ -2816,6 +2859,8 @@ int main(int argc, char **argv) {
         };
 #if defined(_WIN32)
         const std::string library = "0004000E00126100.dll";
+#elif defined(__APPLE__)
+        const std::string library = "0004000E00126100.dylib";
 #else
         const std::string library = "0004000E00126100.so";
 #endif

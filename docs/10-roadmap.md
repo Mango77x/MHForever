@@ -240,5 +240,4 @@ about 150 there (measured with `MHF_PROFILE=1`, 0.2.3). See `06-mhfu-module.md` 
 
 - Local "download server" for event quests the player already owns (`05` §1, P3).
 - Recording, voice chat.
-- macOS port.
 - Clean, progressive reimplementation of modules (camera, UI, network) to depend less on translated code.

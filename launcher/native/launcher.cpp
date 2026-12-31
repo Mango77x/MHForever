@@ -323,12 +323,22 @@ constexpr bool kAlwaysCopyImage = false;
 
 #if defined(_WIN32)
 constexpr const char *kLibrarySuffix = ".dll";
+#elif defined(__APPLE__)
+constexpr const char *kLibrarySuffix = ".dylib";
 #else
 constexpr const char *kLibrarySuffix = ".so";
 #endif
 
 bool is_3ds(const CatalogEntry &e) { return std::string_view(e.platform) == "3ds"; }
 bool is_ps2(const CatalogEntry &e) { return std::string_view(e.platform) == "ps2"; }
+
+#if defined(__APPLE__)
+bool in_app_bundle(const fs::path &programs) {
+    const fs::path contents = programs.parent_path();
+    return programs.filename() == "MacOS" && contents.filename() == "Contents" &&
+           contents.parent_path().extension() == ".app";
+}
+#endif
 
 // The file name of a 3DS title's recompiled code: its title id, as the code generator names it (0004000000126100.dll).
 // The game with its update is other code, named by the update's title id.
@@ -2087,6 +2097,9 @@ fs::path Launcher::find_executable(const CatalogEntry &entry, bool updated) {
         const std::string name = code_library_name(entry, updated);
         const std::string configured = data_["codeLibraries"][updated ? entry.update_title_id : entry.disc_id].as_string();
         if (!configured.empty()) candidates.push_back(platform::from_utf8(configured));
+#if defined(__APPLE__)
+        if (in_app_bundle(programs_dir())) candidates.push_back(programs_dir().parent_path() / "Frameworks" / name);
+#endif
         candidates.push_back(programs_dir() / "code" / name);
         candidates.push_back(base_ / name);
         candidates.push_back(base_ / "code" / name);
@@ -3847,6 +3860,9 @@ Launcher::LaunchPlan Launcher::plan_launch_files(const std::string &game_id) {
     LaunchPlan plan;
     const fs::path programs = programs_dir();
     plan.cwd = programs;
+#if defined(__APPLE__)
+    if (in_app_bundle(programs)) plan.cwd = programs.parent_path() / "Resources";
+#endif
     std::error_code ec;
     const CatalogEntry *entry = nullptr;
     const Json *game = chosen_copy(data_, game_id, &entry);
@@ -3908,7 +3924,12 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     std::lock_guard lock(mutex_);
     const fs::path programs = programs_dir();
     plan.cwd = programs;
+#if defined(__APPLE__)
+    if (in_app_bundle(programs)) plan.cwd = programs.parent_path() / "Resources";
+    plan.log = data_dir_ / "game.log";
+#else
     plan.log = programs / "game.log";
+#endif
     std::error_code ec;
     const CatalogEntry *entry = nullptr;
     const Json *game = chosen_copy(data_, game_id, &entry);

@@ -26,7 +26,7 @@ struct Release {
     std::string sha256;       // lowercase hex, as GitHub computed it for the asset
 };
 
-// The archive name of this system: "windows-x64.zip" or "linux-x64.tar.gz" at its end.
+// The archive name of this system: "windows-x64.zip", "linux-x64.tar.gz" or "macos-arm64.zip" at its end.
 std::string archive_suffix();
 // True when `candidate` ("v0.6.3", "0.6.3") is a later version than `current` ("0.6.2").
 bool newer(std::string_view candidate, std::string_view current);
@@ -43,6 +43,16 @@ std::string install(const std::filesystem::path &unpacked, const std::filesystem
 // Deletes backups from a completed update after the launcher restarts, and the files an earlier release left in the
 // release folder that this one moved into app/ or no longer ships (legacy_update_cleanup.hpp, tidy_layout).
 void remove_old(const std::filesystem::path &install);
+
+// macOS: a release is a whole MHForever.app (MHForever-<version>-macos-arm64.zip, made with `ditto -c -k --keepParent`),
+// because changing files inside a signed bundle breaks its signature. The bundle `install` (Contents/MacOS) belongs to;
+// nothing when it is not inside one (a development build). Pure path logic, so it is tested on every system.
+std::optional<std::filesystem::path> app_bundle(const std::filesystem::path &install);
+// Where the replaced bundle waits beside `bundle` until the new launcher has started (remove_old deletes it).
+std::filesystem::path replaced_bundle(const std::filesystem::path &bundle);
+// Puts the bundle `incoming` (on the same volume, normally beside `bundle`) in place of `bundle` in one step, the replaced
+// one kept at replaced_bundle(bundle). On failure `bundle` is left as it was. Returns an error message, empty on success.
+std::string replace_bundle(const std::filesystem::path &incoming, const std::filesystem::path &bundle);
 
 // Unpacks a .zip or .tar.gz into `into` with the system's tar. Blocks. Returns an error message, empty on success.
 std::string unpack(const std::filesystem::path &archive, const std::filesystem::path &into, const std::filesystem::path &work);

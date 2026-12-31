@@ -579,6 +579,13 @@ struct PicaGl::Impl {
         work = std::make_unique<WorkThread>("gl");
         gx.gl = &gl;
         gx.work = work.get();
+#if defined(__APPLE__)
+        // Cocoa attaches a context to its window on the main thread only: from the context's thread SDL would wait for
+        // the main thread, which waits here. Made on this thread, the context's thread only makes it current.
+        context = SDL_GL_CreateContext(window);
+        if (context == nullptr) throw std::runtime_error(std::string("no ") + kOpenGl + " context: " + SDL_GetError());
+        SDL_GL_MakeCurrent(window, nullptr);
+#endif
         sync([this] { start(); });
     }
 
@@ -630,7 +637,7 @@ struct PicaGl::Impl {
 
     // On the context's thread: the context, and what every draw shares.
     void start() {
-        context = SDL_GL_CreateContext(window);
+        if (context == nullptr) context = SDL_GL_CreateContext(window);
         if (context == nullptr) {
             throw std::runtime_error(std::string("no ") + kOpenGl + " context: " + SDL_GetError());
         }
@@ -791,11 +798,18 @@ struct PicaGl::Impl {
 #if defined(__ANDROID__)
             builder.reset();
 #endif
+#if defined(__APPLE__)
+            SDL_GL_MakeCurrent(window, nullptr); // destroyed on the main thread below, as it was made
+#else
             if (context != nullptr) {
                 SDL_GL_DestroyContext(context);
             }
+#endif
         });
         work.reset();
+#if defined(__APPLE__)
+        if (context != nullptr) SDL_GL_DestroyContext(context);
+#endif
     }
 
     template <class G>

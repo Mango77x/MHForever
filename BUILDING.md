@@ -28,6 +28,38 @@ has, through pkg-config: install its development files first (`libavcodec-dev` a
 statically, which is what a self-contained release archive does; Windows defaults to it. There is no option without
 FFmpeg.
 
+## Running on macOS (Apple Silicon)
+
+Use the Xcode command-line tools, CMake, Ninja, Python 3 and Node.js/npm. The launcher uses the system's WKWebView and
+AppKit. If `launcher/ui/dist/index.html` has already been built from this checkout, CMake can embed it without npm.
+The `macos-arm64` preset uses OpenGL and targets ARM64.
+
+```sh
+cmake --preset macos-arm64 -DMHF_FFMPEG=bundled \
+  -DMHF_MHFU_GENERATED="$PWD/user_data/generated/ULES01213"
+cmake --build --preset macos-arm64 --target mhf_launcher
+cmake --install build/macos-arm64 --prefix "$HOME/Applications"
+open "$HOME/Applications/MHForever.app"
+```
+
+Omit `MHF_MHFU_GENERATED` for a launcher build without the local Freedom Unite program. The launcher lists all supported
+titles. Each PSP program needs the generated sources for the matching disc. Use the same build command with
+`MHF_MHF1_GENERATED`, `MHF_MHF2_GENERATED`, `MHF_MHFU_GENERATED` or `MHF_MHP3_GENERATED`. For additional editions
+of a PSP title, build the matching `MHF_<GAME>_PROGRAM_NAME` in a separate build directory and add the resulting
+program to the local app's `Contents/MacOS`.
+
+The 3DS runtime is included. For a 3DS title, select the ARM64 `.dylib` with **Locate** in the game's settings. The
+`scripts/build_3ds_code_linux.sh` helper also builds that library on macOS when given existing generated C.
+
+The default launcher data folder is `~/Library/Application Support/MHForever`. `MHF_DATA_DIR` and `MHF_SAVES_DIR`
+can select a separate profile. These steps build a local application.
+
+The launcher updates itself from a release asset named `MHForever-<version>-macos-arm64.zip` that holds the signed
+`MHForever.app` (made with `ditto -c -k --keepParent MHForever.app MHForever-<version>-macos-arm64.zip`). It checks the
+archive's SHA-256, unpacks it beside the installed application, refuses it unless `codesign --verify --deep --strict`
+accepts it, swaps the two applications in one step and starts the new one; the replaced one is deleted at the next start.
+Official macOS releases are pending.
+
 ## Running on Linux
 
 The release tarball is a portable folder: extract it and run `./MHForever` (beside it are only `MHForever-cli` and the
