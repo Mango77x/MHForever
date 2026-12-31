@@ -5,7 +5,8 @@
 - License: GPL-3.0 (see `LICENSE`)
 
 Vendored parts: `ps2xRuntime` as `runtime/` and `ps2xIOP` as `iop/`.
-Not vendored: the analyzer, the recompiler, the studio, the tests, and the Android and Vita ports.
+Not vendored: the analyzer, the recompiler, the studio, the tests, and the Android and Vita ports. Dos' code is made with the
+recompiler of this same commit, unchanged (docs/22-mhdos.md, section 5).
 
 Local changes:
 - `CMakeLists.txt` rewritten to build as a subproject of MHForever, without raylib, ImGui or FFmpeg.

@@ -203,6 +203,30 @@ function ExportSaves({ gameId }: { gameId: string | undefined }) {
   );
 }
 
+// Android: the last game's log is in a folder only the app can open, so it is handed to another app (Discord, mail).
+function ShareLog() {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const share = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setError((await api.mhf_shareLog()).error ?? '');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="srow">
+      <div className="slabel">
+        <b>Game log</b>
+        <span className="prose">{error || 'The log of the last game you played, with your device model. Attach it to a bug report.'}</span>
+      </div>
+      <button className="ghost mid" onClick={share} disabled={busy}>Share…</button>
+    </div>
+  );
+}
+
 // Keyboard bindings: click a key and press the one you want. Two buttons can never share a key (the other one takes
 // the key this one had), Backspace leaves a button without a key, Esc cancels (docs/07-launcher-ux.md section 5).
 function KeyboardControls({ keys, defaults, onChange, platform = 'psp' }: {
@@ -745,6 +769,7 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
           </div>
           <Toggle on={s.checkUpdates ?? true} onToggle={() => onChange({ checkUpdates: !(s.checkUpdates ?? true) })} label="Check for updates" />
         </div>
+        {android && <ShareLog />}
       </Section>
     </section>
   );

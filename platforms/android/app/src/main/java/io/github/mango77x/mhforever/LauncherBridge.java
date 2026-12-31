@@ -1,6 +1,7 @@
 package io.github.mango77x.mhforever;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -9,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.util.Log;
@@ -23,6 +25,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -345,6 +348,41 @@ final class LauncherBridge {
             if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("MHForever", text));
         });
         return true;
+    }
+
+    // Offers the last game's log to the player's other apps, with what a report needs to say about the device above it: the
+    // log itself is in a folder only this app sees. Empty when the system's list was shown, else what went wrong.
+    String shareLog(String path, String version) {
+        MainActivity a = activity;
+        if (a == null) return "The launcher is closing.";
+        File to = LogProvider.file(a);
+        File parent = to.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) return "The log could not be read.";
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        ActivityManager manager = (ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
+        if (manager != null) manager.getMemoryInfo(memory);
+        String head = String.format(Locale.ROOT, "MHForever %s, %s %s, Android %s, %s, %.1f GB of memory, %.1f GB free\n\n", version,
+                Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE, String.join(" ", Build.SUPPORTED_ABIS), memory.totalMem / 1e9,
+                a.getFilesDir().getUsableSpace() / 1e9);
+        try (InputStream in = new java.io.FileInputStream(path); OutputStream out = new FileOutputStream(to)) {
+            out.write(head.getBytes(StandardCharsets.UTF_8));
+            copy(in, out);
+        } catch (IOException e) {
+            Log.e(TAG, "could not copy " + path, e);
+            return "The log could not be read.";
+        }
+        Uri address = LogProvider.address(a);
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, address);
+        send.setClipData(ClipData.newRawUri("game.log", address)); // the permission goes with it
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        a.runOnUiThread(() -> {
+            try {
+                a.startActivity(Intent.createChooser(send, "Share game log"));
+            } catch (RuntimeException e) {
+                Log.e(TAG, "no app to share with", e);
+            }
+        });
+        return "";
     }
 
     // Starts a game program: GameActivity, or ToolService without a window. Null when it started, else why not.

@@ -82,6 +82,8 @@ struct AndroidHooks {
     // Copies a folder into one the player chooses, as `name`. Nothing when none was chosen, else what went wrong (empty).
     std::function<std::optional<std::string>(const std::filesystem::path &folder, const std::string &name)> export_folder;
     std::function<bool(const std::string &utf8)> copy_text;
+    // Offers a game's log to the player's other apps, since its folder is the app's own. What went wrong, or empty.
+    std::function<std::string(const std::filesystem::path &log, const std::string &version)> share_log;
     std::function<bool(const std::filesystem::path &library, const std::vector<std::string> &args,
                        const std::vector<std::pair<std::string, std::string>> &env, const std::filesystem::path &cwd,
                        const std::filesystem::path &log, const std::filesystem::path &status, bool windowless,

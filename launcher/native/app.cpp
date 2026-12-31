@@ -410,6 +410,20 @@ void on_export_saves(const char *id, const Json &args) {
     reply(id, r);
 }
 
+// Android: offers the last game's log to the player's other apps, for a report. On the desktop it is a file in the
+// release's app/ folder, which anyone can open.
+void on_share_log(const char *id, const Json &) {
+    Json r;
+    r["error"] = "";
+#if defined(__ANDROID__)
+    const fs::path log = g_app.launcher->programs_dir() / "game.log";
+    std::error_code ec;
+    if (!fs::is_regular_file(log, ec) || fs::file_size(log, ec) == 0) r["error"] = "There is no log yet. Play a game first.";
+    else r["error"] = platform::android_hooks().share_log(log, MHF_VERSION_STRING);
+#endif
+    reply(id, r);
+}
+
 // Settings > Storage: a folder for the saves (args: [] to choose one, ["default"] to go back to the default one). Replies
 // with what happened and the new state.
 void on_saves_folder(const char *id, const Json &args) {
@@ -1027,8 +1041,12 @@ void on_play(const char *id, const Json &args) {
         if (running) show_launcher(true);
         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
         if (code != 0 && seconds < 10) {
-            return fail("The game closed right away (code " + std::to_string(code) + "). Its log is in " +
-                        platform::to_utf8(plan.log) + ".\n\n" + tail_of_log(plan.log, 4));
+#if defined(__ANDROID__)
+            const std::string where = "Its log can be shared from Settings > About";
+#else
+            const std::string where = "Its log is in " + platform::to_utf8(plan.log);
+#endif
+            return fail("The game closed right away (code " + std::to_string(code) + "). " + where + ".\n\n" + tail_of_log(plan.log, 4));
         }
         g_app.launcher->import_game_controls();
         if (seconds >= 5) g_app.launcher->record_session(plan.disc_id, seconds);
@@ -1073,6 +1091,7 @@ const std::vector<Binding> &bindings() {
         {"mhf_scanSaves", on_scan_saves},
         {"mhf_importSaves", on_import_saves},
         {"mhf_exportSaves", on_export_saves},
+        {"mhf_shareLog", on_share_log},
         {"mhf_selectGame", on_select_game},
         {"mhf_play", on_play},
         {"mhf_copyText", on_copy_text},
