@@ -18,17 +18,9 @@ using psp::damage_display::Offset;
 namespace classic = psp::damage_display::classic;
 namespace modern_spacing = psp::damage_display::modern_spacing;
 
-// Called immediately before the normal health write. Use the actual HP loss,
-// capped at the remaining HP on a killing hit. Attribution is checked separately.
-inline std::optional<Hit> observe(const Memory &m, const psp::Context &ctx, Clock now) {
-    const auto actor = ctx.gpr[21]; // s5
-    if (!actor || (actor & 3u) || !m.contains(actor, 0x2E6u)) return {};
-    const int before = static_cast<std::int16_t>(m.load16(actor + 0x2E4u));
-    const int next = static_cast<std::int16_t>(ctx.gpr[2] & 0xffffu); // v0, low half
-    const int loss = before - std::max(0, next);
-    if (before <= 0 || loss <= 0) return {};
+// Where to draw a hit: the point given if it is near the monster, else its body.
+inline std::optional<Point> anchor(const Memory &m, std::uint32_t actor, std::optional<Point> point) {
     const auto body = point_at(m, actor, 0x200u);
-    auto point = point_at(m, ctx.gpr[8], 0x30u); // original Japanese PSP position candidate
     if (point && *point == Point{}) point.reset();
     if (body && point) {
         float dist2 = 0.0f;
@@ -40,7 +32,19 @@ inline std::optional<Hit> observe(const Memory &m, const psp::Context &ctx, Cloc
     }
     if (!point) point = body;
     if (point) (*point)[1] += static_cast<float>(Tuning::lift);
-    return Hit{now, loss, point, std::nullopt};
+    return point;
+}
+
+// Called immediately before the normal health write. Use the actual HP loss,
+// capped at the remaining HP on a killing hit. Attribution is checked separately.
+inline std::optional<Hit> observe(const Memory &m, const psp::Context &ctx, Clock now) {
+    const auto actor = ctx.gpr[21]; // s5
+    if (!actor || (actor & 3u) || !m.contains(actor, 0x2E6u)) return {};
+    const int before = static_cast<std::int16_t>(m.load16(actor + 0x2E4u));
+    const int next = static_cast<std::int16_t>(ctx.gpr[2] & 0xffffu); // v0, low half
+    const int loss = before - std::max(0, next);
+    if (before <= 0 || loss <= 0) return {};
+    return Hit{now, loss, anchor(m, actor, point_at(m, ctx.gpr[8], 0x30u)), std::nullopt}; // original Japanese PSP position candidate
 }
 
 struct Camera {

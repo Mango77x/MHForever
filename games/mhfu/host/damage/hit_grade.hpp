@@ -9,6 +9,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace mhf::mhfu::damage {
 using psp::damage_display::Memory;
@@ -48,6 +49,41 @@ struct Resolution {
     bool visible(bool only_mine) const { return !only_mine || owner == Owner::mine; }
 };
 
+// One contact with all of its damage worked out.
+struct Strike {
+    std::uint32_t target{};
+    unsigned part{};
+    int total{}, hp{}, accumulated{};
+    float multiplier{};
+    Grade grade{};
+    Owner owner{Owner::unknown};
+
+    // What a part's sum takes off the HP: at least 1.
+    static int loss(int sum, float multiplier) {
+        return std::max(1, static_cast<int>(static_cast<float>(sum) * multiplier));
+    }
+
+    // Where the game reports the contact.
+    static std::optional<Strike> read(const Memory &m, const psp::Context &c, std::uint32_t local) {
+        if (c.gpr[4] != c.gpr[21] || c.gpr[5] != 0x20u) return {};
+        return of(m, c, static_cast<std::int16_t>(c.gpr[17] & 0xFFFFu), local);
+    }
+
+    // Anywhere in the game's hit function once `total`, the hit's damage, is known.
+    static std::optional<Strike> of(const Memory &m, const psp::Context &c, int total, std::uint32_t local) {
+        const auto target = c.gpr[19], attack = c.gpr[21], box = c.gpr[18];
+        const bool ptrs_ok = !(target & 3u) && in_ram(m, target, 0x3C8u) &&
+                             in_ram(m, attack, 0x2Cu) && in_ram(m, box, 8u);
+        if (!ptrs_ok || total <= 0) return {};
+        const int hp = static_cast<std::int16_t>(m.load16(target + 0x2E4u));
+        const float mult = std::bit_cast<float>(m.load32(target + 0x384u));
+        if (hp <= 0 || !std::isfinite(mult) || mult < 0.f || mult > 16.f) return {};
+        const auto part = m.load16(box + 6u) & 7u;
+        return Strike{target, part, total, hp, m.load16(target + 0x3B8u + part * 2u), mult,
+                      classify(c.fpr[29], m.load8(attack + 0x2Bu) & 0xC0u), identify(m, local, c.gpr[20])};
+    }
+};
+
 // The game sums raw damage by body part before applying the quest multiplier.
 // Keep the original single HP-loss number. When several strikes resolve in one
 // write, keep only properties on which all of the contributing strikes agree.
@@ -66,7 +102,7 @@ class Pending {
         int expected() const {
             int total = 0;
             for (int sum : sums) if (sum > 0)
-                total += std::max(1, static_cast<int>(static_cast<float>(sum) * multiplier));
+                total += Strike::loss(sum, multiplier);
             return total;
         }
     };
@@ -82,27 +118,12 @@ public:
     void clear() { live_ = {}; }
     void read(const Memory &m, const psp::Context &c, Clock now, std::uint32_t local = 0) {
         if (!hit_return || c.gpr[31] != hit_return) return;
-        const auto target = c.gpr[19], attack = c.gpr[21], box = c.gpr[18];
-        const int total = static_cast<std::int16_t>(c.gpr[17] & 0xFFFFu);
-        const bool args_ok = c.gpr[4] == attack && c.gpr[5] == 0x20u;
-        const bool ptrs_ok = !(target & 3u) && in_ram(m, target, 0x3C8u) &&
-                             in_ram(m, attack, 0x2Cu) && in_ram(m, box, 8u);
-        if (!args_ok || !ptrs_ok || total <= 0) {
-            if (auto *b = find(target, now)) *b = {};
+        const auto strike = Strike::read(m, c, local);
+        if (!strike) {
+            if (auto *b = find(c.gpr[19], now)) *b = {};
             return;
         }
-        const int hp = static_cast<std::int16_t>(m.load16(target + 0x2E4u));
-        const float mult = std::bit_cast<float>(m.load32(target + 0x384u));
-        if (hp <= 0 || !std::isfinite(mult) || mult < 0.f || mult > 16.f) {
-            if (auto *b = find(target, now)) *b = {};
-            return;
-        }
-        const auto part = m.load16(box + 6u) & 7u;
-        const int accumulated = m.load16(target + 0x3B8u + part * 2u);
-        const auto flags = m.load8(attack + 0x2Bu) & 0xC0u;
-        const auto hz = c.fpr[29];
-        const Grade g = classify(hz, flags);
-        const Owner source = identify(m, local, c.gpr[20]);
+        const auto &[target, part, total, hp, accumulated, mult, g, source] = *strike;
         auto *b = find(target, now);
         if (!b) {
             for (auto &row : live_) if (!row.target) { b = &row; break; }
