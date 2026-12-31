@@ -568,7 +568,7 @@ function simulated(): Native {
   ] as const).map(([id, tab, group, label, when, weapon, simple, command, base, preset]): GameAction => (
     { id, tab, group, label, when, weapon, simple: simple ? simple.split('+') : [], command, base, preset }));
   const state: State = {
-    version: '0.26.1-dev',
+    version: '0.27.0-dev',
     platform: new URLSearchParams(location.search).get('platform') ?? 'browser', // ?platform=android shows the page as the phone has it
     graphicsCards: new URLSearchParams(location.search).has('cards') ? ['NVIDIA GeForce RTX 4070', 'AMD Radeon(TM) Graphics'] : undefined, // ?cards: a PC with two
     pseudonym: 'Hunter',
