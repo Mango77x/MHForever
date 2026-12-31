@@ -31,14 +31,22 @@ public:
 
     // The corner a piece goes to, by the box it takes on the 3DS's top screen (400 x 240 pixels).
     enum class Corner { None, TopLeft, TopRight, BottomRight };
-    static Corner corner(float left, float right, float top, float bottom) {
+    static Corner corner(float left, float right, float top, float bottom, bool mh3u = false) {
+        // 3 Ultimate has the marks of what the hunter is under in a row below the name.
         // The health and stamina bars, alone along the top edge: with 150 of each they reach the other side of the screen.
         const bool bars = left >= 36 && bottom <= 16;
         if (bars || (right <= 300 && bottom <= 112 &&
-                     ((left <= 48 && top <= 40) || (bottom <= 50 && right <= 290) || right <= 130)))
+                     ((left <= 48 && top <= (mh3u ? 44 : 40)) || (bottom <= 50 && right <= 290) || right <= 130)))
             return Corner::TopLeft;
         if (left < 250 || right > 410) return Corner::None;
         return bottom <= 165 ? Corner::TopRight : top >= 180 ? Corner::BottomRight : Corner::None;
+    }
+
+    // Whether a piece's corner lies as flat as its first one, as nothing in the world does. 3 Ultimate places the HUD in
+    // the world, 170 units before the camera: the rounding of its sums moves the corners of a piece apart, more the
+    // farther the hunter is from the area's centre.
+    static bool flat(float depth, float first, bool mh3u) {
+        return std::fabs(depth - (mh3u ? first : 1.0f)) <= (mh3u ? 0.1f : 1e-3f) && depth >= 0.5f;
     }
 
 private:
@@ -58,8 +66,7 @@ private:
         float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
         for (std::size_t i = 0; i < count; ++i) {
             const auto& at = vertices[i].clip;
-            // Flat, as nothing in the world is. 3 Ultimate puts the bars at a distance, all of each piece at the same one.
-            if (std::fabs(at[3] - (mh3u_ ? vertices[0].clip[3] : 1.0f)) > 1e-3f || at[3] < 0.5f) return;
+            if (!flat(at[3], vertices[0].clip[3], mh3u_)) return;
             if (mh3u_ && std::fabs(at[2] / at[3] + 0.906f) > 0.001f) return; // not at the HUD's depth
             const float x = 200.0f - at[1] / at[3] / narrowed_ * 200.0f, y = 120.0f - at[0] / at[3] * 120.0f; // the 3DS's pixels
             left = std::min(left, x);
@@ -67,7 +74,7 @@ private:
             top = std::min(top, y);
             bottom = std::max(bottom, y);
         }
-        const Corner to = corner(left, right, top, bottom);
+        const Corner to = corner(left, right, top, bottom, mh3u_);
         if (to == Corner::None) return;
         const float across = to == Corner::TopLeft ? narrowed_ : -narrowed_, down = to == Corner::BottomRight ? -1.0f : 1.0f;
         for (std::size_t i = 0; i < count; ++i) {
