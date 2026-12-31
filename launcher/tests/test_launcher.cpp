@@ -2539,6 +2539,15 @@ int main(int argc, char **argv) {
 
     // A Wii U game (a synthetic .wua): told by the title id of its meta.xml, whatever its folder is called, used in place,
     // and started with the Wii U runtime, the title's recompiled code and its own saves folder.
+#if defined(__APPLE__)
+    { // macOS has no OpenGL 4.5: the launcher says so
+        const fs::path base = dir / "wiiu", data = base / "data";
+        fs::create_directories(data);
+        Launcher l(base, data);
+        const auto refused = l.add_game(write_wua(base / "usa.wua", "0005000010118300"), {});
+        CHECK(!refused.game && refused.error.find("OpenGL 4.5") != std::string::npos);
+    }
+#else
     {
         const fs::path base = dir / "wiiu", data = base / "data";
         fs::create_directories(data);
@@ -2595,6 +2604,7 @@ int main(int argc, char **argv) {
         const Json now = l.state()["settings"];
         CHECK(now["volume"].as_number() == 35 && now["screenLayout"].as_string() == "hidden" && now["cornerSize"].as_number() == 120 && now["mouseCameraSpeed"].as_number() == 75);
     }
+#endif
 
     // A 3DS cartridge (synthetic: only the NCSD header): told by its title id, used in place, and started with the 3DS
     // runtime, the title's recompiled code and its own saves folder.
