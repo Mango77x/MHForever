@@ -43,9 +43,14 @@ inline Owner identify(const Memory &m, std::uint32_t local, std::uint32_t attack
         !in_ram(m, attacker, 4u)) return Owner::unknown;
     return attacker == local ? Owner::mine : Owner::other;
 }
+inline bool is_monster(const Memory &m, std::uint32_t target) {
+    return !(target & 3u) && in_ram(m, target, 0x6DCu) && m.load8(target + 0x1E9u) != 0;
+}
+
 struct Resolution {
     Grade grade{};
     Owner owner{Owner::unknown};
+    int counted{}; // what the matched contacts take off the HP, whether or not they explain all of the loss
     bool visible(bool only_mine) const { return !only_mine || owner == Owner::mine; }
 };
 
@@ -163,7 +168,7 @@ public:
         const int hp = static_cast<std::int16_t>(m.load16(target + 0x2E4u));
         const int next = static_cast<std::int16_t>(c.gpr[2] & 0xFFFFu);
         const int t2 = static_cast<std::int16_t>(c.gpr[10] & 0xFFFFu);
-        const int expected = b.expected();
+        const int expected = b.expected(), counted = std::min(hp, expected);
         // A single contact can leave the unscaled part value in t2, even when
         // the HP store applies the quest multiplier. Check each in its own
         // units. Never infer a grade from t2 alone or change the visible loss.
@@ -171,8 +176,8 @@ public:
         const bool raw = b.contacts == 1 && t2 == b.raw_total;
         const bool delta = t2 <= 0 && hp - next == expected;
         const bool amount = (scaled || raw || delta) &&
-                            hp - std::max(0, next) == loss && std::min(hp, expected) == loss;
-        return !b.suspect && b.hp == hp && amount ? Resolution{b.common, b.owner} : Resolution{};
+                            hp - std::max(0, next) == loss && counted == loss;
+        return !b.suspect && b.hp == hp && amount ? Resolution{b.common, b.owner, counted} : Resolution{{}, Owner::unknown, counted};
     }
 };
 } // namespace mhf::mhfu::damage

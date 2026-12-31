@@ -153,6 +153,57 @@ void modern_spacing_checks() {
     MHF_CHECK(spacing::fit(list,0,1920,1080,offset).count==0);
 }
 
+// With the game's calculation: a number for each hit, and the HP lost only for what no hit explains.
+void calculated_checks() {
+    Memory m;
+    m.store8(a + 0x1E9, 1);
+    m.store8(a + 0x6DB, 1); // run here, as in every hunt alone
+    const auto amounts = [&](bool on, auto &&play) {
+        Numbers n;
+        n.enabled = true;
+        n.calculate(on);
+        play(n);
+        std::vector<int> out;
+        for (const auto &h : n.hits()) out.push_back(h.amount);
+        return out;
+    };
+    using List = std::vector<int>;
+    const auto once = [&](Numbers &n) {
+        n.computed(m, compute(m, a, .5f, 0x80), 10);
+        n.capture(m, write_context(a), 20);
+    };
+    MHF_CHECK(amounts(false, once) == List{37} && amounts(true, once) == List{37});
+    const auto twice = [&](Numbers &n) {
+        n.computed(m, compute(m, a, .5f, 0, 10, 1), 10);
+        n.computed(m, compute(m, a, .2f, 0, 5, 1, 1.f, 15), 11);
+        n.capture(m, write_context(a, 15, 85), 20);
+    };
+    MHF_CHECK((amounts(false, twice) == List{15}) && (amounts(true, twice) == List{10, 5}));
+    const auto more = [&](Numbers &n) { // 20 more came from elsewhere
+        n.computed(m, compute(m, a, .5f, 0, 10, 1), 10);
+        n.capture(m, write_context(a, 30, 70), 20);
+    };
+    MHF_CHECK((amounts(true, more) == List{10, 20}));
+    const auto none = [&](Numbers &n) {
+        m.store16(a + 0x2E4, 100);
+        n.capture(m, write_context(a, 12, 88), 20);
+    };
+    MHF_CHECK(amounts(false, none) == List{12} && amounts(true, none) == List{12});
+    const auto last = [&](Numbers &n) {
+        n.computed(m, compute(m, a, .5f, 0, 80, 1, 1.f, 0, 30), 10);
+        n.capture(m, write_context(a, 80, -50), 20);
+    };
+    MHF_CHECK(amounts(true, last) == List{30});
+    m.store8(a + 0x1E9, 0); // a hunter is hit
+    MHF_CHECK(amounts(true, [&](Numbers &n) { n.computed(m, compute(m, a, .5f, 0), 10); }).empty());
+
+    // Drawn where it landed, if that is near the monster.
+    const auto put = [&](unsigned at, float v) { m.store32(at, std::bit_cast<std::uint32_t>(v)); };
+    put(a + 0x200, 10.f); put(a + 0x204, 20.f); put(a + 0x208, 30.f);
+    const auto x = [&](std::optional<Point> landed) { return (*anchor(m, a, landed))[0]; };
+    MHF_CHECK(x(Point{100.f, 0.f, 0.f}) == 100.f && x(Point{9000.f, 0.f, 0.f}) == 10.f && x(Point{}) == 10.f && x({}) == 10.f);
+}
+
 void match_checks() {
     static_assert(hit_return != 0u);
     Memory m;
@@ -357,9 +408,14 @@ void dispatch_checks() {
         return sprites.size();
     };
     const auto options = test_hud.options();
-    MHF_CHECK(options.size() == 6 && options[0].setting == "damageNumbers" && !options[0].value);
+    MHF_CHECK(options.size() == 7 && options[0].setting == "damageNumbers" && !options[0].value);
     for (std::size_t i = 1; i < options.size(); ++i)
         MHF_CHECK(options[i].shown_with == options[0].setting);
+    MHF_CHECK(options[6].setting == "damageCalculated" && !options[6].value && !test_hud.calculated);
+    options[6].changed(1);
+    MHF_CHECK(test_hud.calculated && test_hud.options()[6].value == 1);
+    options[6].changed(0);
+    MHF_CHECK(!test_hud.calculated);
     MHF_CHECK(draw() == 0);
     options[0].changed(1);
     MHF_CHECK(draw() == 3); // two digits and a critical marker
@@ -631,6 +687,7 @@ int main() {
     presentation_checks();
     modern_spacing_checks();
     match_checks();
+    calculated_checks();
     source_checks();
     using namespace mhf::mhfu::damage;
     const auto font = std::filesystem::path(MHF_FONT_DIR);

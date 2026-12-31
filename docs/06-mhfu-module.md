@@ -390,6 +390,11 @@ Without a match it can still show a plain HP loss when the filter is off. Mixed 
 their respective marker. A hit zone of at least 0.45 selects the weak-point colour independently of the critical roll.
 The damage amount alone never sets either indicator.
 
+**Use the game's damage calculation (experimental)** (`--damage-calculated`, off by default) shows a number for each hit
+instead of the HP lost: the damage that the game worked out, read at the contact call above, with the quest's scaling, at
+least 1 and at most the HP known here. Several hits in one write then get a number each. HP lost to anything else still
+shows as the HP lost, without a colour or an owner. **Only my damage** compares the attacker as above.
+
 Classic is the default style. It draws low-resolution digits with yellow weak points and lines for criticals.
 Modern uses orange for weak points and stars for criticals. Both styles place positive markers above and negative markers below,
 share a motion curve and use the existing quest HUD. `mhfu_damage_<disc>` tests synthetic contacts, ownership, visibility,

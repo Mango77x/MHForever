@@ -76,7 +76,13 @@ public:
         frontend.set_game_hint(hint_, std::move(sprites));
     }
 
-    auto options() { return psp::damage_display::options_for(*this); }
+    auto options() {
+        auto rows = psp::damage_display::options_for(*this);
+        rows.push_back({"damageCalculated", "Use the game's damage calculation (experimental)",
+            "Show what the game works out for each hit.",
+            false, calculated ? 1 : 0, 0, 1, 1, "damageNumbers", [this](int v) { calculate(v != 0); }});
+        return rows;
+    }
 };
 
 // The PSP runtime takes plain function pointers. Bind the host's HUD once
