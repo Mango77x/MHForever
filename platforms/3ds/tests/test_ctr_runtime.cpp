@@ -430,10 +430,15 @@ void check_time_steps() {
     MHF_CHECK(!Steps::apply(code)); // another executable
     for (const auto& move : Steps::kMoves) word(move.at, link(move.at, move.to)), word(move.to, kReturn);
     for (const std::uint32_t at : Steps::kStamina) word(at, Steps::kMoveR1One);
+    word(Steps::kSpin, Steps::kSpinStep);
     word(Steps::kCamera, Steps::kCameraTurn ^ 1u);
     const Bytes before = code;
     MHF_CHECK(!Steps::apply(code) && code == before); // one place changed by a mod: all stay
     word(Steps::kCamera, Steps::kCameraTurn);
+    word(Steps::kSpin, Steps::kSpinStep ^ 1u);
+    const Bytes other_spin = code;
+    MHF_CHECK(!Steps::apply(code) && code == other_spin);
+    word(Steps::kSpin, Steps::kSpinStep);
     MHF_CHECK(Steps::apply(code));
     // The executable edits coexist: changing defense preserves every TimeSteps hook and its spare code.
     for (const auto at : mhf::mh3u::BaseDefense::kSites) word(at, mhf::mh3u::BaseDefense::kOriginal);
@@ -489,6 +494,13 @@ void check_time_steps() {
         float turn = 0;
         std::memcpy(&turn, &vfp[0], 4);
         MHF_CHECK(turn == 128 * time && c.r[0] == 7);
+        number(kStep, time / 2); // what the game would add for a turn of the hammer's spin
+        put_float(1, 0.0f);
+        c.r[0] = 7, c.r[1] = kStep, c.r[14] = 55;
+        MHF_CHECK(call(Steps::kSpin));
+        float turns = 0;
+        std::memcpy(&turns, &vfp[1], 4);
+        MHF_CHECK(turns == 1.0f && c.r[0] == 7 && c.r[1] == kStep && c.r[14] == 55);
     }
     for (const std::uint32_t at : Steps::kStamina) MHF_CHECK(memory.read32(at) == Steps::kMoveR1Zero);
 }

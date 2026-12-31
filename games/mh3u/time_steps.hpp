@@ -4,10 +4,12 @@
 // lasted, in sixtieths of a second (sMain's +0x5c: 2 at 30 pictures a second, 1 at 60), and nearly everything steps by
 // it. These few places do the same work in every picture instead, so at 60 they did it twice as fast: blows that carry
 // the hunter along and blows that push it back, the camera turned with the pad, and the stamina a lance's dash spends.
+// One place is the other way round: the turns of the hammer's spin are counted by the picture's time, once a turn, so at
+// 60 each was worth half and the swing that needs two of them could hardly be reached. A turn counts as one now.
 //
-// Each is changed in the executable before it is loaded: a call goes through a few instructions of ours, written after
-// the code's end (the rest of its last page, which is empty), that multiply what comes back by the picture's time over
-// the console's. At 30 pictures a second that is 1, and the game is the one on the cartridge.
+// Each is changed in the executable before it is loaded: it goes through a few instructions of ours, written after the
+// code's end (the rest of its last page, which is empty), that for the first ones multiply what comes back by the
+// picture's time over the console's. At 30 pictures a second that is 1, and the game is the one on the cartridge.
 //
 // The fault was reported by players and by fadillzzz's mh3u-patches (MIT), which names four of the places.
 
@@ -36,6 +38,7 @@ public:
     static constexpr std::array<std::uint32_t, 3> kStamina{0x008b9ac8, 0x008b9ce0, 0x008ba63c}; // the lance's dash
     static constexpr std::uint32_t kMoveR1One = 0xe3a01001, kMoveR1Zero = 0xe3a01000;
     static constexpr std::uint32_t kCamera = 0x00267230, kCameraTurn = 0xee200aa1; // vmul.f32 s0, s1, s3
+    static constexpr std::uint32_t kSpin = 0x008b87ec, kSpinStep = 0xedd10a00;      // vldr s1, [r1]: what a turn adds
 
     // Changes the executable's code, as CtrImage::code() gives it. False, and nothing changed, when any of the places
     // is not as on the cartridge (a mod's executable).
@@ -47,7 +50,7 @@ public:
         for (const std::uint32_t at : kStamina) {
             if (!has(at, kMoveR1One)) return false;
         }
-        if (!has(kCamera, kCameraTurn)) return false;
+        if (!has(kCamera, kCameraTurn) || !has(kSpin, kSpinStep)) return false;
         for (std::uint32_t a = kSpare; a < kSpare + kSpareSize; a += 4) {
             if (!has(a, 0)) return false;
         }
@@ -91,6 +94,11 @@ public:
         put_time();
         put(0xee200a21); // vmul.f32 s0, s0, s3
         put(0xe8bd8001); // pop {r0, pc}
+        // A turn of the hammer's spin adds 1. No register but s1 changes.
+        write(code, kSpin, branch(kSpin, at));
+        put(0xeddf0a00);            // vldr s1, [pc]: the 1 below
+        put(branch(at, kSpin + 4)); // b, back after the load
+        put(0x3f800000);            // 1.0
         // Spent by time when r1 is 0, at once when it is 1. By time it is the same at 30 pictures a second.
         for (const std::uint32_t stamina : kStamina) write(code, stamina, kMoveR1Zero);
         return true;
@@ -101,6 +109,9 @@ private:
 
     static constexpr std::uint32_t branch_link(std::uint32_t from, std::uint32_t to) {
         return 0xeb000000u | (((to - from - 8) >> 2) & 0x00ffffffu);
+    }
+    static constexpr std::uint32_t branch(std::uint32_t from, std::uint32_t to) {
+        return 0xea000000u | (((to - from - 8) >> 2) & 0x00ffffffu);
     }
     static std::uint32_t read(const std::vector<std::uint8_t>& code, std::uint32_t address) {
         std::uint32_t word = 0xffffffff;
