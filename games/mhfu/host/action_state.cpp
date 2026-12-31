@@ -18,7 +18,8 @@ host::ActionState action_state(psp::Runtime &rt) {
                                          .model_classes = *region::mh_weapon_model_classes,
                                          .weapon_classes = 11,
                                          .cockpit_menu = 0x604,
-                                         .box_flags = 0x614});
+                                         .box_flags = 0x614,
+                                         .quest_results = region::mh_quest_results.value_or(0)});
     } else {
         return {};
     }

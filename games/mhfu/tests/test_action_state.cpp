@@ -13,7 +13,7 @@ namespace when = mhf::host::when;
 namespace {
 
 constexpr std::uint32_t kSys = 0x08810000, kManager = 0x08890000, kPlayer = 0x08891000, kCockpit = 0x08894000;
-constexpr std::uint32_t kControl = 0x08895000;
+constexpr std::uint32_t kControl = 0x08895000, kResults = 0x08897000;
 constexpr std::uint32_t kLobbyTask = 70, kGameTask = 71;
 
 } // namespace
@@ -48,6 +48,20 @@ int main() {
     m.store32(kPlayer + 0x614, 0u);
     m.store8(kPlayer + 0x410, std::uint8_t{8});
     MHF_CHECK(now() == when::kDrawn);
+
+    // Its results, from their first step to their last; a value that is no step is not one.
+    if (region::mh_quest_results) {
+        m.store32(*region::mh_quest_results, kResults);
+        MHF_CHECK(now() == when::kDrawn);
+        for (const std::uint32_t step : {1u, 0x23u}) {
+            m.store32(kResults + 0xA0, step);
+            MHF_CHECK(now() == when::kMenu);
+        }
+        m.store32(kResults + 0xA0, 0x24u);
+        MHF_CHECK(now() == when::kDrawn);
+        m.store32(kResults + 0xA0, 0u);
+        MHF_CHECK(now() == when::kDrawn);
+    }
 
     // The village: walking, then in one of its menus.
     MHF_CHECK(rt.activate_overlay(kLobbyTask));

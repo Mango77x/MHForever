@@ -10,6 +10,7 @@ constexpr std::uint8_t kWeaponDrawn = 0x08;
 constexpr std::uint8_t kBlademasterWeapon = 5; // a gunner's is another type
 constexpr std::uint32_t kWeaponModels = 0x1000;
 constexpr std::uint32_t kBoxOpen = 0x202;    // while either bit is set the game gives the hunter none of the buttons
+constexpr std::uint32_t kResultsSteps = 0x24;
 
 int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
     const bool blade = m.load8(player + at.weapon + 1) == kBlademasterWeapon;
@@ -22,9 +23,18 @@ int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const Hu
     return type < at.weapon_classes ? type : host::kAnyWeapon;
 }
 
-// The boxes of a quest are menus the game's own menu flags say nothing about.
+// A u32 of the object a pointer of the game leads to, or 0 when there is none.
+std::uint32_t object_word(const psprecomp::GuestMemory &m, std::uint32_t pointer, std::uint32_t offset) {
+    if (pointer == 0) return 0;
+    const std::uint32_t object = m.load32(pointer);
+    return m.contains(object, offset + 4) ? m.load32(object + offset) : 0;
+}
+
+// The boxes of a quest and its results are menus the game's own menu flags say nothing about.
 bool quest_screen_open(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
-    return at.box_flags != 0 && m.contains(player, at.box_flags + 4) && (m.load32(player + at.box_flags) & kBoxOpen) != 0;
+    if (at.box_flags != 0 && m.contains(player, at.box_flags + 4) && (m.load32(player + at.box_flags) & kBoxOpen) != 0) return true;
+    const std::uint32_t step = object_word(m, at.quest_results, at.results_step);
+    return step != 0 && step < kResultsSteps;
 }
 
 } // namespace

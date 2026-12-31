@@ -27,6 +27,8 @@ struct HunterLayout {
     bool wide_model{true};                       // the model id is a u16 (else a u8)
     // Screens that set none of the game's menu flags. 0: not known for the game or its release, and not looked at.
     std::uint32_t box_flags{};             // Player: u32, the hunter is at the supply box or another box of a quest (kBoxOpen)
+    std::uint32_t quest_results{};         // the address of the pointer to the quest's results screens
+    std::uint32_t results_step{0xA0};      // the results: u32, the step they are at, 0 before and after them
 };
 
 inline constexpr int kBowClass = 10; // a bow, in Freedom 2 and Freedom Unite; Freedom has none

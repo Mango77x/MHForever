@@ -228,6 +228,7 @@ mh_box_guide_frames  = 0x09B0B0C0 # lobby_task: the item box guide's frames, 10 
 mh_box_guide_format  = 0x09B0AF20 # lobby_task: "%s", the box guide's lines
 mh_sharpness_bars       = 0x0897935C # u32[11]: a pointer per weapon class
 mh_pad_pressed           = 0x08A62D8C # u32: the buttons pressed this frame (held, and not the frame before); the Player copies it
+mh_quest_results         = 0x08A62DD4 # pointer: the quest's results screens (u32 step at +0xA0, 0 while they are not shown); found 2026-12-31
 mh_farm_control          = 0x09B22E70 # u32 in lobby_task's data: the village's control state (u32 mode at +0, s16 at +0x1A; Square uses a Pokke Farm spot only while both are 0)
 mh_frame_started         = 0x08A62D64 # u8: the vblank handler has started the frame; 0 while the main thread waits for one
 mh_frame_vblanks         = 0x08A62D68 # u32: vblanks since the last frame started; the handler starts one at 2
