@@ -509,9 +509,14 @@ struct Request {
         if (hidden_by_mods(rt, dir)) return access_error; // no data install while mods are on
         std::error_code ec;
         fs::create_directories(dir, ec);
-        if (ec) return access_error;
-        SaveStaging staging(dir);
-        if (staging.path.empty()) return access_error;
+        std::optional<SaveStaging> made;
+        if (!ec) made.emplace(dir);
+        if (!made || made->path.empty()) {
+            std::fprintf(stderr, "[hle] savedata: nothing can be written in %s (%s)\n", dir.string().c_str(),
+                         ec ? ec.message().c_str() : "the system refuses it");
+            return access_error;
+        }
+        SaveStaging &staging = *made;
 
         namespace sc = pokke::save_crypto;
         const std::string file = file_name();
