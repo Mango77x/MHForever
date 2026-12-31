@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// VU1 microprograms translated to C++ ahead of time (research/mhdos/vu1/vu1gen.py writes the table).
+// VU1 microprograms translated to C++ ahead of time (games/mhdos/tools/vu1_programs.py writes the table).
 // A program is used only while VU1 code memory holds exactly the bytes it was made from.
 struct Vu1CompiledContext
 {

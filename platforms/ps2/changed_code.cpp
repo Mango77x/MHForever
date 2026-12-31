@@ -41,7 +41,7 @@ std::uint32_t word_at(std::uint32_t address) {
     return word;
 }
 
-// FNV-1a over 32-bit words, as the program's list has them (research/mhdos/code_prints.py).
+// FNV-1a over 32-bit words, as the program's list has them (games/mhdos/tools/code_prints.py).
 std::uint32_t print_of(std::uint32_t first, std::uint32_t words) {
     std::uint32_t print = 0x811C9DC5u;
     for (std::uint32_t i = 0; i < words; ++i) print = (print ^ word_at(first + i * 4u)) * 0x01000193u;
