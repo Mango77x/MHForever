@@ -54,6 +54,7 @@ mh_damage_observe        = 0x0A07BA7C
 mh_damage_notify         = 0x0A09BD60
 mh_damage_parent_words   = 6530 # verified relative displacement of the impact caller
 mh_damage_ready          = 1 # disabled by prepare.py on an unrecognised layout
+mh_camera_culling        = 0x1160 # in the camera: its four culling planes (games/shared/widescreen.hpp)
 
 # The game wiki (--extract-wiki, games/mhp3/wiki, docs/27-wiki-mhp3.md; found 2026-12-30 by the code that reads each one).
 mh_wiki_items               = 0x089D0FA4 # 20 bytes per item id
@@ -110,6 +111,7 @@ mh_intro_next_screen = "demo_task.ovl 0x0A05EB74 call"
 # As in the PSP release: a0 is the camera and f0 the aspect ratio about to be stored at camera + 8.
 mh_camera_aspect_made  = "executable 0x0882D5D4 call" # a camera is made
 mh_camera_aspect_reset = "executable 0x0882D704 call" # a camera is set up again, as when a zone loads
+mh_camera_aspect_culling = "executable 0x0882C0B0 call" # the culling planes are made (s0 is the camera; 2026-12-31)
 # Call patches registered by --analog-camera (found 2026-12-24): the camera's d-pad code, as Freedom Unite's.
 mh_camera_takes_pad          = "executable 0x088E4A8C call" # the camera has taken all the buttons of the pad
 mh_camera_buttons_copied     = "executable 0x088E4A34 call" # the camera has its buttons, all of them or not

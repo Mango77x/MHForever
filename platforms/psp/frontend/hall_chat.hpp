@@ -6,6 +6,7 @@
 
 #include "mhf/psp/dialog.hpp"
 #include "mhf/psp/host.hpp"
+#include "mhf/psp/key_pad.hpp"
 
 #include <cstdint>
 #include <deque>
@@ -66,7 +67,7 @@ private:
     bool writing_ = false, grid_ = false;
     std::string text_;
     std::optional<std::string> outgoing_;
-    int row_ = 1, col_ = 0;
+    KeyPad keys_;
     std::uint64_t opened_ = 0;
     std::uint32_t held_ = ~0u; // the controller's buttons last time: what was down when the chat opened does not count
     std::uint64_t repeat_at_ = 0;

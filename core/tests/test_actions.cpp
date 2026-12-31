@@ -282,6 +282,7 @@ int main() {
         // The hall's chat is the PSP games'.
         for (const std::string_view game : {"mhf1", "mhf2", "mhfu", "mhp3", "mhdos", "mh4u", "mh3u"}) {
             MHF_CHECK(std::ranges::count(game_actions(game), "chat", &ActionInfo::command) == (game.starts_with("mhf") || game == "mhp3" ? 1 : 0));
+            MHF_CHECK(std::ranges::count(game_actions(game), "wishlist", &ActionInfo::command) == (game == "mhfu" ? 1 : 0));
         }
         const auto weapons = [](std::string_view game) { return weapon_count(game_actions(game)); };
         MHF_CHECK(weapons("mhf1") == 7 && weapons("mhf2") == 11 && weapons("mhfu") == 11 && weapons("mhp3") == 12 && weapons("mhdos") == 11 && weapons("mh4u") == 14 && weapons("mh3u") == 12);

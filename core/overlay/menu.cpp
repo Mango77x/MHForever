@@ -1191,6 +1191,44 @@ SongMetrics song_metrics(const Painter &d, const SongPanel &panel) {
     return m;
 }
 
+// The wishlist: a card at the left edge, under the health bar: the games' menus open at the right. What does not fit is
+// counted.
+void draw_wishlist(Painter &d, const SongPanel::Wishlist &list) {
+    constexpr float kW = 142.0f, kPad = 7.0f, kRow = 9.0f, kHead = 16.0f, kSize = 5.4f, kTop = 44.0f;
+    constexpr std::size_t kMostRows = 14;
+    constexpr Color kDone{0.45f, 0.95f, 0.40f};
+    const std::size_t shown = std::min(list.rows.size(), kMostRows);
+    std::vector<std::string> notes;
+    if (list.rows.size() > shown) notes.push_back("+ " + std::to_string(list.rows.size() - shown) + " more");
+    if (!list.note.empty())
+        for (auto &line : d.wrap(list.note, 4.8f, kW - 2.0f * kPad)) notes.push_back(std::move(line));
+    const float h = kHead + static_cast<float>(shown) * kRow + static_cast<float>(notes.size()) * 7.0f + 5.0f;
+    constexpr float x = 6.0f;
+    d.rrect(x, kTop, kW, h, 5.0f, kPanelTop, 0.86f, 0.0f, &kPanelBottom);
+    const auto done = static_cast<std::size_t>(std::ranges::count_if(list.rows, &SongPanel::Wish::done));
+    float title_w = kW - 2.0f * kPad;
+    if (!list.rows.empty()) {
+        const std::string total = std::to_string(done) + " / " + std::to_string(list.rows.size());
+        const float total_w = d.measure(total, kSize);
+        d.text(x + kW - kPad - total_w, kTop + 10.5f, total, kSize, kDim);
+        title_w -= total_w + 6.0f;
+    }
+    const std::string title = list.hunter.empty() ? "Wishlist" : "Wishlist: " + list.hunter;
+    d.text(x + kPad, kTop + 10.5f, d.fit(title, 6.4f, title_w), 6.4f, kAccent, 1.0f, true);
+    float y = kTop + kHead + 5.5f;
+    for (std::size_t i = 0; i < shown; ++i, y += kRow) {
+        const auto &row = list.rows[i];
+        const float count_w = row.count.empty() ? 0.0f : d.measure(row.count, kSize);
+        d.rrect(x + kPad, y - 4.4f, 4.6f, 4.6f, 1.3f, row.done ? kDone : kDim, row.done ? 0.9f : 0.8f, row.done ? 0.0f : 0.7f);
+        d.text(x + kPad + 8.0f, y, d.fit(row.name, kSize, kW - 2.0f * kPad - 12.0f - count_w), kSize, row.done ? kDim : kText);
+        if (count_w > 0.0f) d.text(x + kW - kPad - count_w, y, row.count, kSize, row.done ? kDone : kText);
+    }
+    for (const auto &line : notes) {
+        d.text(x + kPad, y, line, 4.8f, kDim);
+        y += 7.0f;
+    }
+}
+
 } // namespace
 
 std::pair<float, float> MenuRenderer::song_panel_size(const SongPanel &panel) const {
@@ -1265,6 +1303,7 @@ bool MenuRenderer::render_song_panel(const SongPanel &panel, float at_x, float a
             y += kSongRow;
         }
     }
+    if (panel.wishlist) draw_wishlist(d, *panel.wishlist);
     const auto &sprites = panel.hint_sprites;
     for (std::size_t i = 0; i < sprites.size(); ++i) {
         const auto &sprite = sprites[i];

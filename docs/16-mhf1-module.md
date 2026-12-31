@@ -108,7 +108,11 @@ camera keeps its aspect at +8 and the copy its projection was built with at +16.
 same two addresses in every release and every Freedom DX: 0x088161E8 (camera in s0) and 0x088162FC (camera in a0). The call
 patches `mh_camera_aspect_made` and `mh_camera_aspect_reset` put the window's shape in v0 right before each store, and
 `games/shared/widescreen.hpp` keeps it when the window changes. Measured on EU and its Freedom DX, in the village and a
-quest at 21:9, and in the village at 32:9: nobody goes missing at the sides. The house has nothing built past about 21:9,
+quest at 21:9, and in the village at 32:9: nobody goes missing at the sides. Far away and high in the picture they did
+(reported 2026-12-30 at 21:9): the game draws a character only inside four planes it makes at 0x08818538 (camera + 0xBB0),
+the top one from the sides divided by the shape. The call patch `mh_camera_aspect_culling` (0x088186D4, camera in s0) moves
+out the planes that fall inside the picture; the same function also has them wrong with another field of view, as Freedom
+DX's options set, so the patch is not tied to the widescreen setting. The house has nothing built past about 21:9,
 so black shows there at 32:9.
 
 Freedom DX draws the quest HUD's clock two pixels higher than the releases do, which the renderer has to know to find the

@@ -223,6 +223,8 @@ void on_camera_tilt_preset_chosen(Runtime &rt, Context &ctx) {
 mhf::shared::WideCamera g_wide_camera;
 void on_camera_aspect_made(Runtime &, Context &ctx) { g_wide_camera.set_up(ctx, ctx.gpr[kRegS0]); }
 void on_camera_aspect_reset(Runtime &, Context &ctx) { g_wide_camera.set_up(ctx, ctx.gpr[kRegA0]); }
+// Who is drawn follows the picture's shape and field of view (games/shared/widescreen.hpp).
+void on_camera_aspect_culling(Runtime &rt, Context &ctx) { mhf::shared::widen_culling(rt.memory(), ctx.gpr[16], 0xBB0); } // s0 is the camera
 
 // Scripted input for unattended runs: "12.5:cross,15:start" presses each button for 150 ms at that time; "20:sup/3"
 // holds the analog stick up (sup, sdown, sleft, sright), the right one (rup, rdown, rleft, rright) or a button for 3 seconds.
@@ -517,6 +519,7 @@ int main(int argc, char **argv) {
         runtime.register_hook("mh_camera_tilt_preset_chosen", &on_camera_tilt_preset_chosen);
         runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // --widescreen
         runtime.register_hook("mh_camera_aspect_reset", &on_camera_aspect_reset);
+        runtime.register_hook("mh_camera_aspect_culling", &on_camera_aspect_culling);
         runtime.register_hook("mh_intro_title_screen", &on_intro_title_screen); // --skip-intro's sounds
         runtime.register_hook("mh_supply_box_update", &on_supply_box_update);
         runtime.register_hook("mh_pad_updated", &on_pad_updated);               // hold to gather

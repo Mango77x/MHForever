@@ -208,6 +208,7 @@ nothing shipped (`--extract-wiki`; `17-wiki.md`). Every Freedom Unite release: E
 FUComplete. 4 Ultimate too, European and North American, and the Japanese 4G (0.26.0; `25-wiki-mh4u.md`).
 The European 3 Ultimate (`26-wiki-mh3u.md`) and the HD Ver. of Portable 3rd (`27-wiki-mhp3.md`) have one as well,
 and so do the European Freedom 2 (`28-wiki-mhf2.md`) and Freedom (`29-wiki-mhf1.md`), and Dos (`30-wiki-mhdos.md`).
+A wishlist goes with it, compared in Freedom Unite with what the hunter has (`31-wishlist.md`).
 Widescreen (2026-11-11) and the mouse camera are done too. Pending: per-controller profiles, per-controller icons, vsync, and in-between
 pictures made on a thread of their own:
 the GE runs the game's display lists (about 10 ms per frame in heavy scenes) on the same thread, which caps 180 fps at

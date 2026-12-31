@@ -430,10 +430,16 @@ void check_time_steps() {
     MHF_CHECK(!Steps::apply(code)); // another executable
     for (const auto& move : Steps::kMoves) word(move.at, link(move.at, move.to)), word(move.to, kReturn);
     for (const std::uint32_t at : Steps::kStamina) word(at, Steps::kMoveR1One);
+    for (const auto& turn : Steps::kMonsterTurns) word(turn.at, turn.to);
+    word(Steps::kSpin, Steps::kSpinStep);
     word(Steps::kCamera, Steps::kCameraTurn ^ 1u);
     const Bytes before = code;
     MHF_CHECK(!Steps::apply(code) && code == before); // one place changed by a mod: all stay
     word(Steps::kCamera, Steps::kCameraTurn);
+    word(Steps::kSpin, Steps::kSpinStep ^ 1u);
+    const Bytes other_spin = code;
+    MHF_CHECK(!Steps::apply(code) && code == other_spin);
+    word(Steps::kSpin, Steps::kSpinStep);
     MHF_CHECK(Steps::apply(code));
     // The executable edits coexist: changing defense preserves every TimeSteps hook and its spare code.
     for (const auto at : mhf::mh3u::BaseDefense::kSites) word(at, mhf::mh3u::BaseDefense::kOriginal);
@@ -483,12 +489,28 @@ void check_time_steps() {
             MHF_CHECK(call(move.at));
             MHF_CHECK(number_at(kStep) == 4 * time && number_at(kStep + 4) == 8 * time && number_at(kStep + 8) == 12 * time);
         }
+        for (const auto& turn : Steps::kMonsterTurns) { // through 0 and back, either way
+            for (const auto& [from, by] : {std::pair{0x1000u, 0x5f8}, std::pair{0xff00u, 0x600}, std::pair{0x0100u, -0x600}}) {
+                memory.write32(kStep + Steps::kAngle, from);
+                c.r[0] = kStep, c.r[1] = from + static_cast<std::uint32_t>(by), c.r[2] = 22;
+                MHF_CHECK(call(turn.at));
+                const std::uint32_t now = (from + static_cast<std::uint32_t>(static_cast<int>(static_cast<float>(by) * time / 2))) & 0xffffu;
+                MHF_CHECK(c.r[0] == kStep && c.r[1] == now && c.r[2] == 22 && memory.read32(kStep + Steps::kAngle) == now);
+            }
+        }
         put_float(1, 0.5f), put_float(3, 512.0f);
         c.r[0] = 7;
         MHF_CHECK(call(Steps::kCamera));
         float turn = 0;
         std::memcpy(&turn, &vfp[0], 4);
         MHF_CHECK(turn == 128 * time && c.r[0] == 7);
+        number(kStep, time / 2); // what the game would add for a turn of the hammer's spin
+        put_float(1, 0.0f);
+        c.r[0] = 7, c.r[1] = kStep, c.r[14] = 55;
+        MHF_CHECK(call(Steps::kSpin));
+        float turns = 0;
+        std::memcpy(&turns, &vfp[1], 4);
+        MHF_CHECK(turns == 1.0f && c.r[0] == 7 && c.r[1] == kStep && c.r[14] == 55);
     }
     for (const std::uint32_t at : Steps::kStamina) MHF_CHECK(memory.read32(at) == Steps::kMoveR1Zero);
 }

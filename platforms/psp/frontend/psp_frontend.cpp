@@ -261,6 +261,8 @@ struct Frontend::Impl {
     bool game_hint_input_latched = false;
     std::string game_hint;
     std::vector<overlay::HintSprite> game_hint_sprites;
+    bool wishlist_offered{}, wishlist_on{}; // offer_wishlist, and its key: shown now
+    overlay::SongPanel::Wishlist wishlist;
     std::optional<overlay::SongPanel> songs;
     std::optional<overlay::SongPanel> songs_seen; // the last songs the host gave, for moving them from the menu
     // Moving the songs (the in-game menu's "Move the songs anywhere"): where the card's top left corner is now, and the mouse's
@@ -660,6 +662,10 @@ void Frontend::set_song_panel(std::optional<overlay::SongPanel> panel) {
     impl_->songs = std::move(panel);
 }
 
+void Frontend::offer_wishlist() { impl_->wishlist_offered = true; }
+bool Frontend::wishlist_shown() const { return impl_->wishlist_on; }
+void Frontend::set_wishlist(overlay::SongPanel::Wishlist list) { impl_->wishlist = std::move(list); }
+
 void Frontend::set_friends_files(const std::string &friends, const std::string &actions) {
     impl_->friends_file = std::filesystem::path(friends);
     impl_->friend_actions_file = std::filesystem::path(actions);
@@ -948,6 +954,11 @@ void show_songs(Frontend::Impl &impl, Runtime &rt) {
         combined->hint_sprites = impl.game_hint_sprites;
         panel = &*combined;
     }
+    if (impl.wishlist_on && impl.gpu_state == 1 && !impl.dialog_visible && !impl.notice_shown && !impl.song_placing) {
+        if (!combined) combined = panel ? *panel : overlay::SongPanel{};
+        combined->wishlist = impl.wishlist;
+        panel = &*combined;
+    }
     int width = 0, height = 0;
     // Widescreen: over the stretched picture, so that they stay by the quest HUD at the window's edge.
     const float aspect = impl.live.wide_aspect.load(std::memory_order_relaxed);
@@ -1048,6 +1059,11 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
                 !impl.actions.mapper().uses("KeyT", impl.actions.state())) {
                 open_chat(impl, rt, false);
             }
+            // Y shows the wishlist, by the same rule.
+            if (k.kind == K::Wishlist && impl.wishlist_offered && !impl.actions.mapper().commands("wishlist") &&
+                !impl.actions.mapper().uses("KeyY", impl.actions.state())) {
+                impl.wishlist_on = !impl.wishlist_on;
+            }
             continue;
         }
         const auto key = [&](DialogKey which) {
@@ -1068,7 +1084,8 @@ void update_dialogs(Frontend::Impl &impl, Runtime &rt) {
         case K::Down: key(DialogKey::Down); break;
         case K::PrevTab:
         case K::NextTab:
-        case K::Chat: break;
+        case K::Chat:
+        case K::Wishlist: break;
         }
     }
     // A click or a tap on what the dialog offers.
@@ -2555,7 +2572,8 @@ bool step_menu(Frontend::Impl &impl, Runtime &rt) {
         case K::PrevTab: keys.push_back(Key::PrevTab); break;
         case K::NextTab: keys.push_back(Key::NextTab); break;
         case K::Text:
-        case K::Chat: break;
+        case K::Chat:
+        case K::Wishlist: break;
         }
     }
     if (typed) refresh_menu(impl);
@@ -2817,6 +2835,7 @@ host::ActionOutput play_actions(Frontend::Impl &impl, Runtime &rt) {
                                                  impl.menu_open || impl.song_placing || impl.chat.writing());
     for (const host::ActionCommand &command : out.commands) {
         if (command.name == "chat") open_chat(impl, rt, kTouchKeyboard || command.pad);
+        if (command.name == "wishlist" && impl.wishlist_offered) impl.wishlist_on = !impl.wishlist_on;
     }
     return out;
 }

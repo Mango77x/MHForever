@@ -143,10 +143,13 @@ The frontend draws `current_dialog()` (`mhf/psp/dialog.hpp`) in the launcher's s
 amber accent, Liberation Sans) and feeds keys/text back with `dialog_key()`/`dialog_text()`.
 
 - **Input**: the controller state (edge-triggered, held directions repeat after 400 ms every 90 ms, the left stick
-  counts as the d-pad): Cross confirms, Circle backs out, Square deletes, Triangle types a space, Start finishes the
-  keyboard. A physical keyboard types directly (ASCII; the game's name fields are ASCII), Enter = done/confirm,
-  Esc = cancel, Backspace, arrows. While the keyboard is open SDL text input is on and the keyboard stops acting as a
-  gamepad.
+  counts as the d-pad): Cross confirms, Circle backs out, Square deletes, Triangle types a space, L is shift, R shows
+  the symbols, Start finishes the keyboard. A physical keyboard types directly (ASCII; the game's name fields are
+  ASCII), Enter = done/confirm, Esc = cancel, Backspace, arrows. While the keyboard is open SDL text input is on and the
+  keyboard stops acting as a gamepad.
+- **Keys** (`mhf/psp/key_pad.hpp`, 2026-12-31): laid out as on a phone, QWERTY with a shift key (once, or locked by
+  pressing it twice) and a page of symbols, for a finger as for a controller; the hall's chat uses the same ones. A text
+  begins with a capital. Before, capitals and small letters were all on one page in alphabetical order.
 - **Message** (`pspUtilityMsgDialogParams`): mode 0x34 (0 = error code at 0x38, 1 = UTF-8 text at 0x3C), options 0x23C
   (0x10 yes/no, 0x20 OK, 0x80 no back button, 0x100 default "No"); the answer goes to 0x240 (1 = yes/OK, 2 = no,
   3 = back).
