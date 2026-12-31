@@ -1,7 +1,7 @@
 # 3 Ultimate for Wii U (`games/mh3u_wiiu`, `platforms/wiiu`)
 
 Monster Hunter 3 Ultimate for the Wii U (2013), from the player's own decrypted copy in a `.wua` file, on a runtime of
-our own. Status: playable, offline, on Windows and Linux. It has not been released yet.
+our own. Status: playable, offline, on Windows, Linux and Android. It has not been released yet.
 
 ## 1. The game
 
@@ -58,7 +58,13 @@ The same runtime, built with OpenGL ES 3.2 in place of OpenGL 4.5 (`gl_es.hpp`):
 Its code is a library for each ABI, made with the NDK's compiler from the same C, and goes into the app with
 `platforms/android/stage.py`. Tried on the emulator only: no phone yet.
 
-## 6. Not there yet
+## 6. In a release
+
+`package_release.py --runtime-wiiu <mhf_wiiu_play> --code-wiiu <title id>.dll|.so` puts the runtime in `app/` and each copy's
+code in `app/code/`; `release.py` passes them from `code_wiiu` in `release.toml`, for each system, and with `smoke.wiiu_image`
+boots each copy hidden from the finished archive and checks that it draws.
+
+## 7. Not there yet
 
 Online play; mods, texture packs, the wiki, achievements and bindings by action; other internal
 resolutions; the reverb of some places.

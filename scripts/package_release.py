@@ -5,6 +5,7 @@
                      [--ffmpeg-dlls <dir>] [--platform windows|linux] [--version <version>] [--out <dir>]
                      [--launcher-window <MHForever-window> --webkit-bundle <dir>]   (Linux)
                      [--runtime-3ds <mhf_3ds_play[.exe]> --code-3ds <title id>.dll|.so ...]
+                     [--runtime-wiiu <mhf_wiiu_play[.exe]> --code-wiiu <title id>.dll|.so ...]
 
 The version defaults to the one in `project(MHForever VERSION ...)` (CMakeLists.txt), so archives, the launcher and the
 core program never drift apart; pass --version only to override it.
@@ -15,8 +16,8 @@ folder and a clean PC has none. On Linux, MHForever is a small program that star
 (--launcher-window), and the archive carries WebKitGTK for systems without it (--webkit-bundle, the folder
 scripts/bundle_webkit_linux.py wrote: lib/webkit and its licences). The 3DS games come as the 3DS runtime
 (--runtime-3ds) and each title's recompiled code (--code-3ds, into code/, where the launcher looks for it), named by its
-title id as 3dsrecomp builds it and checked against the catalog (games/*/regions/*/region.toml). It never contains game
-data: the script refuses disc images, executables other than our programs, those DLLs and WebKit's helpers, and anything
+title id as 3dsrecomp builds it and checked against the catalog (games/*/regions/*/region.toml); the Wii U games the same
+way (--runtime-wiiu, --code-wiiu). It never contains game data: the script refuses disc images, executables other than our programs, those DLLs and WebKit's helpers, and anything
 it does not know.
 
 The release folder holds only the launcher (MHForever.exe, MHForever) and the README, plus MHForever-cli on Linux
@@ -121,6 +122,7 @@ def project_version() -> str:
 
 
 GAME_TITLE, UPDATE_TITLE = "00040000", "0004000E"  # how the title id of a 3DS game starts, and its update's
+WIIU_TITLE = "00050000"  # and a Wii U game's
 
 
 def code_patch(tool: pathlib.Path, base: pathlib.Path, code: pathlib.Path, patch: pathlib.Path) -> bool:
@@ -163,7 +165,7 @@ def code_patch(tool: pathlib.Path, base: pathlib.Path, code: pathlib.Path, patch
 
 
 def catalog_program_ids() -> dict[str, str]:
-    """The 3DS titles the launcher knows and can play: program id -> region folder (games/*/regions/*/region.toml),
+    """The 3DS and Wii U titles the launcher knows and can play: program id -> region folder (games/*/regions/*/region.toml),
     without the "planned" ones, which the launcher refuses to start. A game's update ([update]) is a title too: the
     updated game is other code."""
     ids: dict[str, str] = {}
@@ -383,6 +385,11 @@ def main() -> int:
     ap.add_argument("--code-3ds", type=pathlib.Path, action="append", default=[],
                     help="a 3DS title's recompiled code, as 3dsrecomp builds it (<title id>.dll, .so on Linux), for "
                          "code/; one per title, repeat the option")
+    ap.add_argument("--runtime-wiiu", type=pathlib.Path, default=None,
+                    help="the Wii U runtime (mhf_wiiu_play[.exe]), which plays the Wii U games with their code (--code-wiiu)")
+    ap.add_argument("--code-wiiu", type=pathlib.Path, action="append", default=[],
+                    help="a Wii U title's recompiled code (<title id>.dll, .so on Linux), for code/; one per title, repeat "
+                         "the option")
     ap.add_argument("--patch-tool", type=pathlib.Path, default=None,
                     help="mhf_code_patch[.exe]: the code of a game's update (--code-3ds 0004000E...) goes into the archive "
                          "as its difference from the game's own, which the launcher rebuilds")
@@ -455,7 +462,7 @@ def main() -> int:
                 print(f"error: {code.name}: the code library is named by its title id, as 3dsrecomp builds it "
                       f"(0004000000126100{suffix_3ds})", file=sys.stderr)
                 return 2
-            if code.stem.upper() not in known:
+            if code.stem.upper() not in known or code.stem.startswith(WIIU_TITLE):
                 print(f"error: {code.name}: no playable 3DS title has that id in games/*/regions", file=sys.stderr)
                 return 2
             if not code.is_file():
@@ -478,6 +485,27 @@ def main() -> int:
                 return 2
             files[f"code/{patch.name}"] = patch
         files["licenses/3dsrecomp-NOTICE.md"] = ROOT / "third_party/3dsrecomp/NOTICE.md"
+
+    if (args.runtime_wiiu is None) != (not args.code_wiiu):
+        print("error: --runtime-wiiu and --code-wiiu go together: the runtime plays nothing without a title's code",
+              file=sys.stderr)
+        return 2
+    if args.runtime_wiiu is not None:
+        name = game_name.replace("mhfu", "mhf_wiiu_play")
+        files[name] = args.runtime_wiiu
+        programs.add(name)
+        known = catalog_program_ids()
+        suffix_wiiu = ".dll" if args.platform == "windows" else ".so"
+        for code in args.code_wiiu:
+            if code.suffix.lower() != suffix_wiiu or code.stem.upper() not in known or not code.stem.startswith(WIIU_TITLE):
+                print(f"error: {code.name}: a Wii U title's code is named by the id of one in games/*/regions "
+                      f"(0005000010117200{suffix_wiiu})", file=sys.stderr)
+                return 2
+            files[f"code/{code.stem.upper()}{suffix_wiiu}"] = code
+        for name in (name, *(f"code/{code.stem.upper()}{suffix_wiiu}" for code in args.code_wiiu)):
+            if not files[name].is_file():
+                print(f"error: missing {name}: {files[name]}", file=sys.stderr)
+                return 2
 
     if args.launcher_cli is not None:
         name = launcher_name.replace("MHForever", "MHForever-cli", 1)

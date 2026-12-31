@@ -340,18 +340,20 @@ PROGRAMS = {
     "--game-mhdos-en": "games/mhdos/mhdos-en",
     "--runtime-3ds": "platforms/3ds/mhf_3ds_play",
     "--patch-tool": "platforms/3ds/mhf_code_patch",
+    "--runtime-wiiu": "platforms/wiiu/mhf_wiiu_play",
 }
 GAMES = sorted(p.rsplit("/", 1)[1] for p in PROGRAMS.values() if p.startswith("games/"))
 
 
-def package_programs(build: str, suffix: str, codes: list[str]) -> list[str]:
-    """The programs and the 3DS games' code, as package_release.py's options."""
+def package_programs(build: str, suffix: str, codes_3ds: list[str], codes_wiiu: list[str]) -> list[str]:
+    """The programs and the 3DS and Wii U games' code, as package_release.py's options."""
     args: list[str] = []
     for option, path in PROGRAMS.items():
-        if option != "--runtime-3ds" or codes:
+        if {"--runtime-3ds": codes_3ds, "--runtime-wiiu": codes_wiiu}.get(option, True):
             args += [option, f"{build}/{path}{suffix}"]
-    for code in codes:
-        args += ["--code-3ds", code]
+    for option, codes in (("--code-3ds", codes_3ds), ("--code-wiiu", codes_wiiu)):
+        for code in codes:
+            args += [option, code]
     return args
 
 
@@ -362,11 +364,11 @@ def windows_build(cfg: dict) -> Path:
 def windows_package_args(cfg: dict, version: str, out: Path) -> list[str]:
     build = windows_build(cfg)
     launcher = build / "launcher"
-    codes = [str(ROOT / code) for code in listed(cfg["windows"].get("code_3ds"))]
+    codes = [[str(ROOT / code) for code in listed(cfg["windows"].get(kind))] for kind in ("code_3ds", "code_wiiu")]
     return [sys.executable, str(ROOT / "scripts/package_release.py"), "--platform", "windows", "--version", version,
             "--launcher", str(launcher / "MHForever.exe"), "--launcher-cli", str(launcher / "MHForever-cli.exe"),
             "--fonts", str(launcher / "fonts"), "--ffmpeg-dlls", str(launcher), "--out", str(out),
-            *package_programs(build.as_posix(), ".exe", codes)]
+            *package_programs(build.as_posix(), ".exe", *codes)]
 
 
 def build_windows(cfg: dict, version: str, out: Path) -> None:
@@ -399,7 +401,7 @@ def write_linux_env(cfg: dict, version: str, out: Path, extra: dict) -> Path:
     l = cfg["linux"]
     tree = l["tree"].rstrip("/")
     build = f"{tree}/{l.get('build', 'build_release')}"
-    package = package_programs(build, "", listed(l.get("code_3ds")))
+    package = package_programs(build, "", listed(l.get("code_3ds")), listed(l.get("code_wiiu")))
     values = {
         "V": version,
         "TREE": tree,
@@ -495,6 +497,7 @@ def build_android(cfg: dict, version: str, out: Path) -> None:
     tree = a["tree"].rstrip("/")
     values = {"TREE": tree, "WT": wsl_path(ROOT), "OUT": wsl_path(out), "SRC_TAR": wsl_path(src), "NDK": a["ndk"], "ABI": "arm64",
               "CODE_3DS": a.get("code_3ds", ""), "PATCH_TOOL": a.get("patch_tool", ""),
+              "CODE_WIIU": a.get("code_wiiu", ""),
               "MIN_FREE_MB": str(int(float(cfg.get("smoke", {}).get("min_free_gb", 2)) * 1000))}
     lines = ["# Written by scripts/release/release.py for this release; sourced by scripts/release/build_android.sh."]
     lines += [f"{k}={shlex_quote(v)}" for k, v in values.items()]
@@ -540,6 +543,8 @@ def smoke_android(cfg: dict, version: str) -> None:
     codes = re.findall(r"assets/code/arm64-v8a/([0-9A-F]{16}\.(?:so|patch))", inside)
     if cfg["android"].get("code_3ds") and (not codes or "libmhf_3ds_play.so" not in inside):
         fail("the APK lacks the 3DS games: their program or their code")
+    if cfg["android"].get("code_wiiu") and (not any(c.startswith("00050000") for c in codes) or "libmhf_wiiu_play.so" not in inside):
+        fail("the APK lacks the Wii U games: their program or their code")
     signer = run([android_tool(cfg, "apksigner"), "verify", "--print-certs", str(apk)], env=env, capture=True).stdout
     if "CN=Android Debug" in signer or "SHA-256" not in signer:
         fail("the APK is not signed with the release key")
@@ -655,7 +660,7 @@ def smoke_windows(cfg: dict, version: str, zip_path: Path, work: Path) -> None:
     say(f"{len(games)} programs start")
     images = listed(cfg.get("smoke", {}).get("mh4u_image"))
     if images and (apps / "mhf_3ds_play.exe").is_file():
-        codes = sorted((apps / "code").glob("*.dll"))
+        codes = sorted((apps / "code").glob("0004*.dll"))
         if len(codes) < len(images):
             fail(f"the archive has {len(codes)} 3DS code libraries for {len(images)} cartridges to test")
         # The cartridges in the order of the title ids in code/ (smoke.mh4u_image lists them the same way).
@@ -668,6 +673,22 @@ def smoke_windows(cfg: dict, version: str, zip_path: Path, work: Path) -> None:
                 fail(f"4 Ultimate ({code.stem}) did not reach its menu (no menu dump)")
             say(f"4 Ultimate {code.stem} boots hidden and its in-game menu draws")
             shutil.copy(shot, out_dir(version) / f"smoke-menu-windows-{code.stem}.ppm")
+    images = listed(cfg.get("smoke", {}).get("wiiu_image"))
+    if images and (apps / "mhf_wiiu_play.exe").is_file():
+        codes = sorted((apps / "code").glob("0005*.dll"))
+        if len(codes) < len(images):
+            fail(f"the archive has {len(codes)} Wii U code libraries for {len(images)} discs to test")
+        for n, (image, code) in enumerate(zip(images, codes)):
+            pictures = work / f"wiiu{n}"
+            pictures.mkdir()
+            # Its data folder's shaders and save start empty, as a player's.
+            run([str(apps / "mhf_wiiu_play.exe"), image, "--code", str(code), "--data", str(work / f"runwiiu{n}"),
+                 "--hidden", "--frames", "900", "--dump", str(pictures), "--every", "300"], env=env,
+                log=work / f"runwiiu{n}.log", timeout=600)
+            drawn = [p for p in pictures.iterdir() if len(set(p.read_bytes()[1024::997])) > 16]
+            if not drawn:
+                fail(f"3 Ultimate for Wii U ({code.stem}) draws nothing")
+            say(f"3 Ultimate for Wii U {code.stem} boots hidden and draws")
 
 
 def update_windows(version: str, zip_path: Path, work: Path) -> None:
@@ -715,7 +736,8 @@ def cmd_smoke(args) -> None:
             images = listed(cfg.get("smoke", {}).get("mh4u_image"))
             env_file = write_linux_env(cfg, version, out, {
                 "ARCHIVE": wsl_path(tar_path), "PREV": prev, "PREV_ARCHIVE": wsl_path(old_tar),
-                "MH4U_IMAGES": "|".join(wsl_path(Path(i)) for i in images), "REAL_UPDATE": "0"})
+                "MH4U_IMAGES": "|".join(wsl_path(Path(i)) for i in images), "REAL_UPDATE": "0",
+                "WIIU_IMAGES": "|".join(wsl_path(Path(i)) for i in listed(cfg.get("smoke", {}).get("wiiu_image")))})
             wsl("smoke_linux.sh", env_file, out / "logs" / "linux_smoke.log", timeout=3600)
             say("\n".join(l for l in (out / "logs" / "linux_smoke.log").read_text(errors="replace").splitlines() if l.strip()))
         if systems.get("smoke_android"):

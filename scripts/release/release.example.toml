@@ -15,12 +15,15 @@ cmake_options = ['-DCMAKE_C_COMPILER=C:/PROGRA~1/LLVM/bin/clang-cl.exe', '-DCMAK
 # code of a game's update (0004000E...) goes in the same list, and into the archive as its difference from the game's
 # (mhf_code_patch makes it): without it the launcher does not offer the update.
 code_3ds = ['research/mh4u-spike/eu2/0004000000126100.dll', 'research/mh4u-spike/us/0004000000126300.dll']
+# The Wii U games' recompiled code (docs/31-mh3u-wiiu.md), named by their title ids; empty to leave them out.
+code_wiiu = []   # for example ['research/wiiu/eu/0005000010117200.dll', 'research/wiiu/us/0005000010118300.dll']
 
 [linux]
 # The WSL distribution's folder with src/ (synced from the release commit), the build folder and the generated code.
 tree = '/home/YOU/mhf'
 build = 'build_release'
 code_3ds = ['/home/YOU/3ds-code/0004000000126100/0004000000126100.so', '/home/YOU/3ds-code/0004000000126300/0004000000126300.so']
+code_wiiu = []
 # Extra configure options (npm-noop: the UI comes from the Windows build).
 cmake_options = '-DMHF_NPM=/home/YOU/mhf/npm-noop -DMHF_FFMPEG=bundled'
 
@@ -41,10 +44,15 @@ password_file = 'C:/Users/YOU/Documents/MHForever-key/password.txt'
 # inside (docs/19-android.md, section 3), and this machine's mhf_code_patch for the updates. Empty for an app without them.
 code_3ds = '/home/YOU/3ds-code-arm64'
 patch_tool = '/home/YOU/mhf/build_release/platforms/3ds/mhf_code_patch'
+# The Wii U games' code for arm64: a folder with <title id>.so.
+code_wiiu = ''
 
 [smoke]
 # The 4 Ultimate cartridge images the smoke test boots hidden, one path or a list in the order of their title ids
 # (Europe 0004000000126100, then North America 0004000000126300); empty to skip that part.
 mh4u_image = []   # for example ['C:/Games/Monster Hunter 4 Ultimate (Europe).cci']
+# The same for 3 Ultimate's Wii U discs (.wua), in the order of their title ids (Europe 0005000010117200, then North
+# America 0005000010118300).
+wiiu_image = []
 # Free space (GB) the build stops below: the WSL disk lives on C: too.
 min_free_gb = 2
