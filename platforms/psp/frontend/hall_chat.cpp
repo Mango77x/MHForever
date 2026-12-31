@@ -78,8 +78,7 @@ void HallChat::notice(std::string_view text, std::uint64_t now) {
 void HallChat::open(bool key_grid, std::uint64_t now) {
     writing_ = true;
     grid_ = key_grid;
-    row_ = 1;
-    col_ = 0;
+    keys_.open(text_.empty());
     opened_ = now;
     held_ = ~0u;
     changed_ = true;
@@ -98,12 +97,14 @@ void HallChat::cancel() {
 
 void HallChat::insert(std::string_view utf8) {
     text_ += printable(utf8, kMaxBytes - text_.size());
+    keys_.text_changed(text_.empty());
     changed_ = true;
 }
 
 void HallChat::erase() {
     while (!text_.empty() && (static_cast<unsigned char>(text_.back()) & 0xC0) == 0x80) text_.pop_back();
     if (!text_.empty()) text_.pop_back();
+    keys_.text_changed(text_.empty());
     changed_ = true;
 }
 
@@ -131,31 +132,26 @@ void HallChat::key(DialogKey key, std::uint64_t now) {
     case DialogKey::Backspace: erase(); return;
     default:
         if (!grid_) return;
-        move_on_key_grid(row_, col_, key);
+        keys_.move(key);
         changed_ = true;
     }
 }
 
 void HallChat::press_key(std::uint64_t now) {
-    const char c = dialog_key_grid()[static_cast<std::size_t>(row_)][static_cast<std::size_t>(col_)];
+    const char c = keys_.press(now);
     switch (c) {
-    case '\x01': insert(" "); break;
-    case '\x02': erase(); break;
-    case '\x03': confirm(now); break;
-    case '\x04': cancel(); break;
+    case 0: break;
+    case KeyPad::kSpace: insert(" "); break;
+    case KeyPad::kDelete: erase(); break;
+    case KeyPad::kDone: confirm(now); break;
+    case KeyPad::kCancel: cancel(); break;
     default: insert(std::string_view(&c, 1));
     }
     changed_ = true;
 }
 
 void HallChat::pick(int choice, std::uint64_t now) {
-    if (!writing_ || !grid_ || choice < 0) return;
-    const auto &grid = dialog_key_grid();
-    const auto row = static_cast<std::size_t>(choice / kDialogKeyRow), col = static_cast<std::size_t>(choice % kDialogKeyRow);
-    if (row >= grid.size() || col >= grid[row].size()) return;
-    row_ = static_cast<int>(row);
-    col_ = static_cast<int>(col);
-    press_key(now);
+    if (writing_ && grid_ && keys_.point(choice)) press_key(now);
 }
 
 void HallChat::pad(const ControllerState &state, std::uint64_t now) {
@@ -168,7 +164,8 @@ void HallChat::pad(const ControllerState &state, std::uint64_t now) {
     std::uint32_t pressed = down & ~held_;
     held_ = down;
     constexpr std::uint32_t kDirections = buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight;
-    constexpr std::uint32_t kUsed = kDirections | buttons::kCross | buttons::kCircle | buttons::kSquare | buttons::kTriangle | buttons::kStart;
+    constexpr std::uint32_t kUsed = kDirections | buttons::kCross | buttons::kCircle | buttons::kSquare | buttons::kTriangle | buttons::kStart |
+                                    buttons::kLTrigger | buttons::kRTrigger;
     if (!grid_) {
         if ((pressed & kUsed) == 0) return;
         grid_ = changed_ = true; // a controller: it writes with the key grid
@@ -186,6 +183,8 @@ void HallChat::pad(const ControllerState &state, std::uint64_t now) {
     if ((pressed & buttons::kRight) != 0) key(DialogKey::Right, now);
     if ((pressed & buttons::kSquare) != 0) erase();
     if ((pressed & buttons::kTriangle) != 0) insert(" ");
+    if ((pressed & buttons::kLTrigger) != 0) keys_.press_shift(now), changed_ = true;
+    if ((pressed & buttons::kRTrigger) != 0) keys_.press_symbols(), changed_ = true;
     if ((pressed & buttons::kCross) != 0) press_key(now);
     else if ((pressed & buttons::kCircle) != 0) cancel();
     else if ((pressed & buttons::kStart) != 0) confirm(now);
@@ -218,11 +217,11 @@ const DialogView &HallChat::view(const DialogView &system, std::uint64_t now) {
         view_.max_length = kMaxBytes;
         view_.hint = "Enter: send  \xC2\xB7  Esc: cancel";
         if (grid_) {
-            view_.grid = dialog_key_grid();
-            view_.grid_row = row_;
-            view_.grid_col = col_;
+            keys_.show(view_);
 #if defined(__ANDROID__)
             view_.hint.clear();
+#else
+            view_.hint += "  \xC2\xB7  Controller: L shift, R symbols";
 #endif
             return view_; // the key grid takes the screen
         }

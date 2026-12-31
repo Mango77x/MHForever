@@ -2,6 +2,7 @@
 // "game" here is synthetic.
 
 #include "mhf/psp/dialog.hpp"
+#include "mhf/psp/key_pad.hpp"
 #include "mhf/psp/runtime.hpp"
 
 #include "check.hpp"
@@ -55,9 +56,84 @@ Answer ask(Runtime &rt, const std::u16string &name, const std::string &typed, Di
     return answer;
 }
 
+// The keys alone: capitals, symbols and the way from a row to the next.
+void check_key_pad() {
+    using mhf::psp::DialogView;
+    using mhf::psp::KeyPad;
+    KeyPad pad;
+    DialogView view;
+    std::string text;
+    std::uint64_t now = 0;
+    const auto key = [&](char c) { // touches the key that shows `c`, as the player finds it; false when it is not there
+        pad.show(view);
+        now += 1'000'000;
+        for (std::size_t r = 0; r < view.grid.size(); ++r) {
+            const std::size_t col = view.grid[r].find(c);
+            if (col == std::string::npos) continue;
+            MHF_CHECK(pad.point(mhf::psp::kDialogKeyRow * static_cast<int>(r) + static_cast<int>(col)));
+            const char given = pad.press(now);
+            if (given == KeyPad::kDelete) text.pop_back();
+            else if (given == KeyPad::kSpace) text += ' ';
+            else if (given != 0) text += given;
+            if (given != 0) pad.text_changed(text.empty());
+            pad.show(view);
+            return true;
+        }
+        return false;
+    };
+    pad.open(true);
+    MHF_CHECK(key('Q') && !key('W') && key('w') && text == "Qw"); // one capital
+    MHF_CHECK(key(KeyPad::kShift) && key('E') && !key('R') && text == "QwE");
+    MHF_CHECK(key(KeyPad::kShift) && view.shift == DialogView::Shift::Once && key(KeyPad::kShift) && view.shift == DialogView::Shift::Off);
+    pad.press_shift(now += 1'000'000);
+    pad.press_shift(now += 200'000); // twice in a row: locked
+    MHF_CHECK(key('A') && key('B') && view.shift == DialogView::Shift::Locked && text == "QwEAB");
+    MHF_CHECK(key(KeyPad::kShift) && view.shift == DialogView::Shift::Off && key('c'));
+    MHF_CHECK(key(KeyPad::kSymbols) && !key('c') && key('#') && key('?') && key(KeyPad::kSpace) && key('d') && text == "QwEABc#? d");
+    MHF_CHECK(key(KeyPad::kSymbols) && key(KeyPad::kLetters) && key('e'));
+    while (!text.empty()) MHF_CHECK(key(KeyPad::kDelete));
+    MHF_CHECK(view.shift == DialogView::Shift::Once); // empty again: a capital
+    // With the lock, deleting everything keeps it; a new text starts without it.
+    pad.press_shift(now += 1'000'000);
+    pad.press_shift(now += 100'000);
+    MHF_CHECK(key('Z') && key(KeyPad::kDelete) && view.shift == DialogView::Shift::Locked);
+    pad.open(false);
+    pad.show(view);
+    MHF_CHECK(view.shift == DialogView::Shift::Off);
+    // Down from P: L, delete, done, and round to 0. Every row is as wide.
+    MHF_CHECK(key('p'));
+    std::string way;
+    for (int i = 0; i < 4; ++i) {
+        pad.move(DialogKey::Down);
+        pad.show(view);
+        way += view.grid[static_cast<std::size_t>(view.grid_row)][static_cast<std::size_t>(view.grid_col)];
+    }
+    MHF_CHECK(way == std::string("l") + KeyPad::kDelete + KeyPad::kDone + "0");
+    for (int page = 0; page < 2; ++page) {
+        pad.show(view);
+        for (const std::string &row : view.grid) {
+            const KeyPad::Place first = KeyPad::place(row, 0), last = KeyPad::place(row, row.size() - 1);
+            const float space = first.left + last.left + last.width - KeyPad::kUnits;
+            MHF_CHECK(space > -0.01f && space < 0.01f);
+        }
+        pad.press_symbols();
+    }
+    MHF_CHECK(!pad.point(-1) && !pad.point(9999));
+    // On a touch screen a controller's first press only shows the cursor; a touch works at once.
+    pad.open(false, true);
+    pad.show(view);
+    MHF_CHECK(view.grid_row == -1 && pad.press(now) == 0);
+    pad.show(view);
+    MHF_CHECK(view.grid_row == 1 && view.grid_col == 0 && pad.press(now) == 'q');
+    pad.open(false, true);
+    text.clear();
+    MHF_CHECK(key('m') && text == "m");
+}
+
 } // namespace
 
 int main() {
+    check_key_pad();
     mhf::psp::RuntimeOptions options;
     options.interactive_dialogs = true;
     options.osk_default_text = "Hunter";

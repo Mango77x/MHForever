@@ -87,7 +87,7 @@ int main() {
         MHF_CHECK(!chat.writing() && !chat.take_outgoing());
     }
 
-    // Writing with a controller: the first press brings the key grid, whose cursor starts on A.
+    // Writing with a controller: the first press brings the key grid, whose cursor starts on Q; a message begins with a capital.
     {
         HallChat chat;
         std::uint64_t now = kSecond;
@@ -110,13 +110,19 @@ int main() {
         press(buttons::kTriangle);
         press(buttons::kDown);
         press(buttons::kCross);
-        MHF_CHECK(chat.view(nothing, now).text == "AB L");
+        MHF_CHECK(chat.view(nothing, now).text == "Qw a");
         press(buttons::kSquare);
         chat.pick(4, now);
         chat.pick(9999, now);
-        MHF_CHECK(chat.view(nothing, now).text == "AB 5");
+        MHF_CHECK(chat.view(nothing, now).text == "Qw 5");
+        press(buttons::kLTrigger);
+        press(buttons::kCross); // the cursor is on 5 now: a number has no capital, and uses the shift up
+        press(buttons::kRTrigger);
+        press(buttons::kDown);
+        press(buttons::kCross);
+        MHF_CHECK(chat.view(nothing, now).text == "Qw 55&");
         press(buttons::kStart);
-        MHF_CHECK(!chat.writing() && chat.take_outgoing() == std::optional<std::string>("AB 5"));
+        MHF_CHECK(!chat.writing() && chat.take_outgoing() == std::optional<std::string>("Qw 55&"));
         chat.open(true, now);
         press(buttons::kCircle);
         MHF_CHECK(!chat.writing() && !chat.take_outgoing());

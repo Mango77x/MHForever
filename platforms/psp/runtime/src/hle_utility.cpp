@@ -10,6 +10,7 @@
 #include "adhocctl.hpp"
 #include "mhf/psp/dialog.hpp"
 #include "mhf/psp/host.hpp"
+#include "mhf/psp/key_pad.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -60,7 +61,7 @@ void show_toast(Runtime &rt, std::string title, std::string message) {
     g_toast_until = rt.now_us() + 2'500'000u;
 }
 
-enum class Action { None, Confirm, Cancel, Up, Down, Left, Right, Delete, Space, Done };
+enum class Action { None, Confirm, Cancel, Up, Down, Left, Right, Delete, Space, Done, Shift, Symbols };
 
 // Turns the controller into presses: a button counts when it goes down; held directions repeat.
 struct PadReader {
@@ -88,6 +89,8 @@ struct PadReader {
         on(buttons::kSquare, Action::Delete);
         on(buttons::kTriangle, Action::Space);
         on(buttons::kStart, Action::Done);
+        on(buttons::kLTrigger, Action::Shift);
+        on(buttons::kRTrigger, Action::Symbols);
         constexpr std::uint32_t kDirections = buttons::kUp | buttons::kDown | buttons::kLeft | buttons::kRight;
         const std::uint64_t t = rt.now_us();
         std::uint32_t dirs = pressed & kDirections;
@@ -253,10 +256,6 @@ constexpr std::uint32_t kFieldDesc = 28, kFieldInText = 32, kFieldCapacity = 36,
                         kFieldLimit = 48;
 constexpr std::uint32_t kOskCancelled = 1, kOskChanged = 2; // 0: no answer yet
 
-const std::vector<std::string> kGrid = {
-    "1234567890", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-_.!", "abcdefghij", "klmnopqrst", "uvwxyz'&?#", "\x01\x02\x04\x03",
-};
-
 struct OskState {
     std::uint32_t field = 0, count = 0;
     std::u16string initial; // the field's text when it opened
@@ -264,7 +263,7 @@ struct OskState {
     std::string shown;      // `text` as it stood when the field opened
     std::size_t max = 0;
     std::string desc;
-    int row = 1, col = 0;
+    KeyPad keys;
     PadReader pad;
 } g_kb;
 
@@ -278,11 +277,9 @@ void osk_view() {
     v.title = g_kb.desc.empty() ? "Enter text" : g_kb.desc;
     v.text = g_kb.text;
     v.max_length = g_kb.max;
-    v.grid = kGrid;
-    v.grid_row = g_kb.row;
-    v.grid_col = g_kb.col;
+    g_kb.keys.show(v);
 #if !defined(__ANDROID__) // a touch screen has no Enter or Esc
-    v.hint = "Type or pick keys  \xC2\xB7  Enter: done  \xC2\xB7  Esc: cancel";
+    v.hint = "Type or pick keys  \xC2\xB7  Enter: done  \xC2\xB7  Esc: cancel  \xC2\xB7  Controller: L shift, R symbols";
 #endif
     publish(std::move(v));
 }
@@ -314,8 +311,7 @@ void osk_open_field(Runtime &rt, std::uint32_t index) {
     if (g_kb.text.size() > g_kb.max) g_kb.text.resize(g_kb.max);
     g_kb.shown = g_kb.text;
     g_kb.desc = read_utf16(rt, mem.load32(f + kFieldDesc), 64);
-    g_kb.row = 1;
-    g_kb.col = 0;
+    g_kb.keys.open(g_kb.text.empty());
     std::fprintf(stderr, "[hle] on-screen keyboard \"%s\" (up to %zu characters)\n", g_kb.desc.c_str(), g_kb.max);
 }
 
@@ -348,27 +344,35 @@ void osk_finish_field(Runtime &rt, bool cancelled) {
 
 void osk_type(char c) {
     if (g_kb.text.size() < g_kb.max) g_kb.text.push_back(c);
+    g_kb.keys.text_changed(g_kb.text.empty());
+}
+
+void osk_erase() {
+    if (!g_kb.text.empty()) g_kb.text.pop_back();
+    g_kb.keys.text_changed(g_kb.text.empty());
 }
 
 void osk_action(Runtime &rt, Action a) {
     switch (a) {
-    case Action::Up: move_on_key_grid(g_kb.row, g_kb.col, DialogKey::Up); break;
-    case Action::Down: move_on_key_grid(g_kb.row, g_kb.col, DialogKey::Down); break;
-    case Action::Left: move_on_key_grid(g_kb.row, g_kb.col, DialogKey::Left); break;
-    case Action::Right: move_on_key_grid(g_kb.row, g_kb.col, DialogKey::Right); break;
-    case Action::Delete:
-        if (!g_kb.text.empty()) g_kb.text.pop_back();
-        break;
+    case Action::Up: g_kb.keys.move(DialogKey::Up); break;
+    case Action::Down: g_kb.keys.move(DialogKey::Down); break;
+    case Action::Left: g_kb.keys.move(DialogKey::Left); break;
+    case Action::Right: g_kb.keys.move(DialogKey::Right); break;
+    case Action::Delete: osk_erase(); break;
+    case Action::Shift: g_kb.keys.press_shift(rt.now_us()); break;
+    case Action::Symbols: g_kb.keys.press_symbols(); break;
     case Action::Space: osk_type(' '); break;
     case Action::Done: osk_finish_field(rt, false); return;
     case Action::Cancel: osk_finish_field(rt, true); return;
     case Action::Confirm: {
-        const char key = kGrid[static_cast<std::size_t>(g_kb.row)][static_cast<std::size_t>(g_kb.col)];
-        if (key == '\x01') osk_type(' ');
-        else if (key == '\x02') { if (!g_kb.text.empty()) g_kb.text.pop_back(); }
-        else if (key == '\x03') { osk_finish_field(rt, false); return; }
-        else if (key == '\x04') { osk_finish_field(rt, true); return; }
-        else osk_type(key);
+        switch (const char key = g_kb.keys.press(rt.now_us())) {
+        case 0: break;
+        case KeyPad::kSpace: osk_type(' '); break;
+        case KeyPad::kDelete: osk_erase(); break;
+        case KeyPad::kDone: osk_finish_field(rt, false); return;
+        case KeyPad::kCancel: osk_finish_field(rt, true); return;
+        default: osk_type(key);
+        }
         break;
     }
     default: return;
@@ -702,23 +706,6 @@ const DialogView &current_dialog(Runtime &rt) {
     return g_toast.kind != DialogView::Kind::None ? g_toast : g_view;
 }
 
-const std::vector<std::string> &dialog_key_grid() { return hle::kGrid; }
-
-void move_on_key_grid(int &row, int &col, DialogKey direction) {
-    const auto &grid = hle::kGrid;
-    const auto length = [&](int r) { return static_cast<int>(grid[static_cast<std::size_t>(r)].size()); };
-    const int rows = static_cast<int>(grid.size()), from = length(row);
-    switch (direction) {
-    case DialogKey::Left: col = (col + from - 1) % from; return;
-    case DialogKey::Right: col = (col + 1) % from; return;
-    case DialogKey::Up: row = (row + rows - 1) % rows; break;
-    case DialogKey::Down: row = (row + 1) % rows; break;
-    default: return;
-    }
-    const int to = length(row); // rows of another length: the key below or above, by its place in the row
-    if (from != to) col = std::min(to - 1, (col * to + from / 2) / from);
-}
-
 void dialog_key(Runtime &rt, DialogKey key) {
     using namespace hle;
     const bool keyboard = g_view.kind == DialogView::Kind::Keyboard;
@@ -757,11 +744,7 @@ void dialog_pick(Runtime &rt, int choice) {
     using namespace hle;
     if (choice < 0) return;
     if (g_view.kind == DialogView::Kind::Keyboard && (g_osk.status == kInit || g_osk.status == kRunning)) {
-        const int row = choice / kDialogKeyRow, col = choice % kDialogKeyRow;
-        if (row >= static_cast<int>(kGrid.size()) || col >= static_cast<int>(kGrid[static_cast<std::size_t>(row)].size())) return;
-        g_kb.row = row;
-        g_kb.col = col;
-        osk_action(rt, Action::Confirm);
+        if (g_kb.keys.point(choice)) osk_action(rt, Action::Confirm);
     } else if (g_view.kind == DialogView::Kind::Message && (g_message.status == kInit || g_message.status == kRunning) &&
                g_save.step == SaveState::Step::Idle) {
         g_msg.selected = std::min(choice, g_msg.yes_no ? 1 : 0);
