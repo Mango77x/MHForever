@@ -284,14 +284,17 @@ void on_rebuild_wiki(const char *id, const Json &args) {
     reply(id, r);
 }
 
-// mhf_getWishlist(game), mhf_setWishlist(game, entries): Launcher::wishlist, Launcher::set_wishlist.
+// mhf_getWishlist(game, hunter), mhf_setWishlist(game, hunter, entries): Launcher::wishlist, Launcher::set_wishlist.
 void on_get_wishlist(const char *id, const Json &args) {
     const auto &a = args.as_array();
-    reply(id, g_app.launcher->wishlist(a.empty() ? std::string() : a[0].as_string()));
+    std::optional<std::string> hunter;
+    if (a.size() > 1 && a[1].is_string()) hunter = a[1].as_string();
+    reply(id, g_app.launcher->wishlist(a.empty() ? std::string() : a[0].as_string(), hunter));
 }
 void on_set_wishlist(const char *id, const Json &args) {
     const auto &a = args.as_array();
-    reply(id, g_app.launcher->set_wishlist(a.empty() ? std::string() : a[0].as_string(), a.size() > 1 ? a[1] : Json(Json::Array{})));
+    if (a.size() < 3 || !a[1].is_string()) return reply(id, g_app.launcher->wishlist(a.empty() ? std::string() : a[0].as_string()));
+    reply(id, g_app.launcher->set_wishlist(a[0].as_string(), a[1].as_string(), a[2]));
 }
 
 void on_add_game(const char *id, const Json &) {

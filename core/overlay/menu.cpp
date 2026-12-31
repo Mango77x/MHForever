@@ -1205,12 +1205,16 @@ void draw_wishlist(Painter &d, const SongPanel::Wishlist &list) {
     const float h = kHead + static_cast<float>(shown) * kRow + static_cast<float>(notes.size()) * 7.0f + 5.0f;
     constexpr float x = 6.0f;
     d.rrect(x, kTop, kW, h, 5.0f, kPanelTop, 0.86f, 0.0f, &kPanelBottom);
-    d.text(x + kPad, kTop + 10.5f, "Wishlist", 6.4f, kAccent, 1.0f, true);
     const auto done = static_cast<std::size_t>(std::ranges::count_if(list.rows, &SongPanel::Wish::done));
+    float title_w = kW - 2.0f * kPad;
     if (!list.rows.empty()) {
         const std::string total = std::to_string(done) + " / " + std::to_string(list.rows.size());
-        d.text(x + kW - kPad - d.measure(total, kSize), kTop + 10.5f, total, kSize, kDim);
+        const float total_w = d.measure(total, kSize);
+        d.text(x + kW - kPad - total_w, kTop + 10.5f, total, kSize, kDim);
+        title_w -= total_w + 6.0f;
     }
+    const std::string title = list.hunter.empty() ? "Wishlist" : "Wishlist: " + list.hunter;
+    d.text(x + kPad, kTop + 10.5f, d.fit(title, 6.4f, title_w), 6.4f, kAccent, 1.0f, true);
     float y = kTop + kHead + 5.5f;
     for (std::size_t i = 0; i < shown; ++i, y += kRow) {
         const auto &row = list.rows[i];

@@ -1,7 +1,7 @@
 // Run with node --test tests/wishlist.test.mjs (Node with TypeScript stripping). Made-up items.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addWish, hasWish, itemNeeds, materialsWish, ownsPiece, removeWish, setQuantity, wishKey } from '../src/wishes.ts';
+import { addWish, hasWish, hunterKey, itemNeeds, materialsWish, ownsPiece, removeWish, setQuantity, wishKey } from '../src/wishes.ts';
 
 const ore = { type: 'item', id: 12, quantity: 1, name: 'Ore' };
 const sword = { type: 'piece', kind: 'blade', id: 45, name: 'Sword' };
@@ -28,4 +28,12 @@ test('what is needed counts every recipe, against what the hunter has', () => {
   assert.equal(ownsPiece(owned, sword), true);
   assert.equal(ownsPiece(owned, { kind: 'gun', id: 45 }), false);
   assert.equal(ownsPiece(null, sword), undefined);
+});
+
+test("a hunter's key is the one the launcher and the game give", () => {
+  assert.equal(hunterKey('Ana'), '416e61');
+  assert.equal(hunterKey('é'), 'c3a9');
+  assert.equal(hunterKey(''), '');
+  assert.equal(hunterKey('a\nb'), '');
+  assert.equal(hunterKey('é'.repeat(33)), '');
 });

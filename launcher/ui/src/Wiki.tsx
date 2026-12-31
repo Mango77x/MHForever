@@ -150,7 +150,8 @@ function rows(wiki: WikiData, category: Category, lang: string, open: OpenItem =
 // The wishlist's chip, after the categories.
 function WishlistChip({ on, onOpen }: { on: boolean; onOpen: () => void }) {
   const { list } = useWishlist();
-  return <button className={'chip' + (on ? ' on' : '')} style={{ marginLeft: 'auto' }} onClick={onOpen} aria-pressed={on}>Wishlist · {list.entries.length}</button>;
+  const name = list.hunters.find((h) => h.key === list.hunter)?.name;
+  return <button className={'chip' + (on ? ' on' : '')} style={{ marginLeft: 'auto' }} onClick={onOpen} aria-pressed={on}>Wishlist{name ? ` (${name})` : ''} · {list.entries.length}</button>;
 }
 
 export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?: string }) {

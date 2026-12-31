@@ -10,8 +10,8 @@ runs. Items, pieces of equipment, or the materials one of a piece's recipes need
 
 ## The files
 
-In the copy's saves folder, `MHForever/wishlist/`. One list per copy, for all its hunters. `core/host/wishlist.{hpp,cpp}` has the
-format of the two shared ones, tested without a game.
+In the copy's saves folder, `MHForever/wishlist/`. `core/host/wishlist.{hpp,cpp}` has the format of the two files the launcher and
+the game share, tested without a game.
 
 | File | Written by | Holds |
 |---|---|---|
@@ -23,6 +23,16 @@ Each is replaced in one step, and ends with an `end` line. The names come from t
 The game looks at `wanted.txt` twice a second, so a change in the launcher shows while playing. `owned.txt` is written when
 something changed, and stays when the game ends: the page then shows the last numbers. The page reads it every two seconds.
 
+## Whose list
+
+- The files in `wishlist/` are the list every hunter shares. `wishlist/hunters/<key>/` has a hunter's own, the same files; the key
+  is the name's UTF-8 bytes in hex.
+- The game shows the loaded hunter's own list when there is one, else the shared one. It writes `owned.txt` in the hunter's
+  folder, with or without a list, so the launcher knows the hunters that were loaded. The page also takes a name typed by hand.
+- The page opens the list of the hunter last played (the newest `owned.txt`), and beside the shared list shows that hunter's numbers.
+- Deleting a hunter's list leaves `owned.txt`. The shared list can only be emptied.
+- Two hunters of the same name in one copy have the same list, and a hunter that changes name starts without one.
+
 ## In the game
 
 - `games/mhfu/host/wishlist.cpp` only reads the game's memory (`hunter_box.hpp`), and never while no hunter is loaded.
@@ -33,5 +43,4 @@ something changed, and stays when the game ends: the page then shows the last nu
 ## Not there yet
 
 - The other games: where they keep the boxes is not mapped.
-- Counting per hunter: with several hunters in one copy, the numbers are those of the one last played.
 - What is worn is not counted apart from the equipment box.

@@ -92,6 +92,7 @@ struct SongPanel {
         bool operator==(const Wish &) const = default;
     };
     struct Wishlist {
+        std::string hunter; // whose list it is; empty for the shared one
         std::vector<Wish> rows;
         std::string note; // under them, or in their place
         bool operator==(const Wishlist &) const = default;

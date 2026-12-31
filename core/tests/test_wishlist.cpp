@@ -37,5 +37,11 @@ int main() {
     for (std::size_t n = 0; n + 4 < text.size(); ++n) MHF_CHECK(!parse_owned(std::string_view(text).substr(0, n)));
     const auto odd = parse_wanted("mhforever-wanted 1\r\nitem\t5\t2\tFine\r\nitem\t-1\t2\tx\r\nitem\t5x\t2\tx\r\nitem\r\nother\t1\r\npiece\tblade\r\nend\r\n");
     MHF_CHECK(odd && odd->items.size() == 1 && odd->items[0].name == "Fine" && odd->pieces.empty());
+
+    // A hunter's folder: any name, and only what a name gives.
+    MHF_CHECK(hunter_key("Ana") == "416e61" && hunter_of_key("416e61") == "Ana");
+    MHF_CHECK(hunter_of_key(hunter_key("../H\xC3\xA9:*")) == "../H\xC3\xA9:*");
+    MHF_CHECK(hunter_key("").empty() && hunter_key("a\nb").empty() && hunter_key(std::string(65, 'a')).empty());
+    for (const char *bad : {"", "4", "..", "416E61", "0a", "4g", "+1", "41/6", "416e61 "}) MHF_CHECK(!hunter_of_key(bad));
     return mhf::test::finish("host_wishlist");
 }

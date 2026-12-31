@@ -9,6 +9,7 @@ namespace {
 
 constexpr std::string_view kWantedHead = "mhforever-wanted 1", kOwnedHead = "mhforever-owned 1", kEnd = "end";
 constexpr int kMostId = 0xFFFF, kMostQuantity = 9999;
+constexpr std::size_t kMostNameBytes = 64;
 
 // A name on one line, without the separators.
 std::string one_line(std::string_view name) {
@@ -52,6 +53,31 @@ template <typename F> bool read_lines(std::string_view text, std::string_view he
 }
 
 } // namespace
+
+std::string hunter_key(std::string_view name) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string key;
+    if (name.size() > kMostNameBytes) return key;
+    for (const char c : name) {
+        const auto b = static_cast<unsigned char>(c);
+        if (b < 0x20) return {};
+        key += kHex[b >> 4], key += kHex[b & 15];
+    }
+    return key;
+}
+
+std::optional<std::string> hunter_of_key(std::string_view key) {
+    if (key.empty() || key.size() % 2 != 0 || key.size() > 2 * kMostNameBytes) return std::nullopt;
+    std::string name;
+    for (std::size_t i = 0; i < key.size(); i += 2) {
+        unsigned byte = 0;
+        const auto [end, error] = std::from_chars(key.data() + i, key.data() + i + 2, byte, 16);
+        if (error != std::errc{} || end != key.data() + i + 2) return std::nullopt;
+        name += static_cast<char>(byte);
+    }
+    if (hunter_key(name) != key) return std::nullopt; // upper case, control characters
+    return name;
+}
 
 void Wanted::add_item(int id, int quantity, std::string_view name) {
     if (id <= 0 || id > kMostId || quantity <= 0) return;

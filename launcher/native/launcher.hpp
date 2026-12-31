@@ -208,13 +208,16 @@ public:
     static int wiki_schema(const std::string &game_id);
     // True when `file` exists and has the layout this launcher reads for `game_id`.
     static bool wiki_current(const std::filesystem::path &file, const std::string &game_id);
-    // The wishlist of the chosen copy of `game_id` (docs/31-wishlist.md), kept with its saves: {synced, entries, owned}. `entries` are
-    // the page's own ({type: "item" | "piece" | "materials", ...}); `owned` is what the hunter has, as the game last wrote it
-    // ({items: {"<id>": n}, pieces: {"<kind>:<id>": n}}), null before it did; `synced`: this game writes it.
-    Json wishlist(const std::string &game_id);
-    // Keeps the entries it can read, and gives the game the items and pieces they ask for. Says what wishlist() does, with an
-    // `error` when they could not be written.
-    Json set_wishlist(const std::string &game_id, const Json &entries);
+    // The wishlists of the chosen copy of `game_id` (docs/31-wishlist.md), kept with its saves: one every hunter shares, and those
+    // made for a hunter. `hunter` is a key of host::hunter_key(), "" for the shared list, std::nullopt for the list of the hunter last
+    // played. Gives {synced, hunter, hunters, entries, owned, ownedBy}: `hunter` is the list given (the shared one when that hunter
+    // has none); `hunters` those known, {key, name, own: has a list}; `entries` are the page's own ({type: "item" | "piece" |
+    // "materials", ...}); `owned` is what the hunter named `ownedBy` has, as the game last wrote it ({items: {"<id>": n}, pieces:
+    // {"<kind>:<id>": n}}), null before it did; for the shared list, the hunter last played. `synced`: this game writes it.
+    Json wishlist(const std::string &game_id, const std::optional<std::string> &hunter = std::string());
+    // Keeps the entries it can read, and gives the game the items and pieces they ask for; a hunter without a list gets one. Null
+    // `entries` delete a hunter's list. Says what wishlist() does, with an `error` when it could not be done.
+    Json set_wishlist(const std::string &game_id, const std::string &hunter, const Json &entries);
     // Counts a session of that copy (Home's Activity), and in the total of every game.
     void record_session(const std::string &disc_id, std::int64_t seconds);
 

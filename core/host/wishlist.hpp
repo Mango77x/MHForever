@@ -19,6 +19,13 @@ namespace mhf::host {
 
 inline constexpr std::string_view kWishlistWantedFile = "wanted.txt"; // the launcher writes it
 inline constexpr std::string_view kWishlistOwnedFile = "owned.txt";   // the game writes it
+// The files above are the list every hunter shares; a folder in this one, by the hunter's key, has a hunter's own.
+inline constexpr std::string_view kWishlistHunters = "hunters";
+
+// A hunter's folder: the name's UTF-8 bytes in hex, so that any name is a file name. "" for a name that is empty or too long.
+[[nodiscard]] std::string hunter_key(std::string_view name);
+// The name back; std::nullopt for what hunter_key() does not give.
+[[nodiscard]] std::optional<std::string> hunter_of_key(std::string_view key);
 
 struct Wanted {
     struct Item {

@@ -8,7 +8,16 @@ export type WishMaterials = { type: 'materials'; kind: string; id: number; recip
 export type Wish = WishItem | WishPiece | WishMaterials;
 // What the hunter has: the pouch and the item box, and the equipment box, by "<kind>:<id>".
 export type Owned = { items: Record<string, number>; pieces: Record<string, number> };
-export type Wishlist = { synced: boolean; entries: Wish[]; owned: Owned | null; error?: string };
+// A hunter of this copy, by the key of its files; own: has a list.
+export type Hunter = { key: string; name: string; own: boolean };
+// hunter: whose list it is, '' for the one every hunter shares; ownedBy: the name of the hunter `owned` is about.
+export type Wishlist = { synced: boolean; hunter: string; hunters: Hunter[]; entries: Wish[]; owned: Owned | null; ownedBy: string; error?: string };
+
+// A hunter's key: the name's UTF-8 bytes in hex (host::hunter_key); '' for a name that cannot have a list.
+export function hunterKey(name: string): string {
+  const bytes = [...new TextEncoder().encode(name)];
+  return bytes.length > 64 || bytes.some((b) => b < 0x20) ? '' : bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export const kMostWanted = 9999;
 

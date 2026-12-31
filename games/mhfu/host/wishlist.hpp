@@ -1,7 +1,8 @@
 #pragma once
 
 // The wishlist in the game (docs/31-wishlist.md): reads what the hunter has (the pouch, the item box and the equipment box) for the
-// launcher and for the card its key shows. It only reads the game's memory.
+// launcher and for the card its key shows. It only reads the game's memory. The list is the loaded hunter's own when there is one,
+// else the one every hunter shares.
 
 #include "host/wishlist.hpp"
 #include "mhf/psp/runtime.hpp"
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string>
 
 namespace mhf::mhfu {
 
@@ -24,6 +26,8 @@ public:
     bool refresh(psp::Runtime &rt);
 
     [[nodiscard]] const host::Wanted &wanted() const { return wanted_; }
+    // Whose list that is; empty for the shared one.
+    [[nodiscard]] const std::string &owner() const { return owner_; }
     [[nodiscard]] const std::optional<host::Owned> &owned() const { return owned_; }
 
 private:
@@ -31,6 +35,8 @@ private:
     void write_owned();
 
     std::filesystem::path folder_;
+    std::string hunter_, owner_; // the hunter last loaded; the one wanted_ belongs to
+    std::filesystem::path wanted_path_;
     host::Wanted wanted_;
     std::optional<host::Owned> owned_;
     std::filesystem::file_time_type wanted_time_{};

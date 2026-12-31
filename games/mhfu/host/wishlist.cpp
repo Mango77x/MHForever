@@ -4,6 +4,7 @@
 #include "loadout_logic.hpp"
 #include "loadouts.hpp"
 #include "mhfu_region_data.hpp"
+#include "../../shared/hall_chat.hpp"
 
 #include <array>
 #include <cstdio>
@@ -29,7 +30,7 @@ std::optional<host::Owned> read_owned(psp::Runtime &rt) {
         if (!m.contains(*region::mh_game_sys, 4)) return std::nullopt;
         const std::uint32_t sys = m.load32(*region::mh_game_sys);
         if (sys == 0 || !m.contains(sys, kGameSysWorkingPouch + kPouchSlots * 4)) return std::nullopt;
-        if (m.load8(sys + kGameSysName) == 0) return std::nullopt; // the title screen: no hunter yet
+        if (m.load16(sys + kGameSysName) == 0) return std::nullopt; // the title screen: no hunter yet
         host::Owned owned;
         const auto stacks = [&](std::uint32_t at, std::uint32_t slots) {
             for (std::uint32_t i = 0; i < slots; ++i) {
@@ -53,35 +54,53 @@ bool Wishlist::refresh(psp::Runtime &rt) {
     const std::uint64_t now = rt.now_us();
     if (now < next_us_ && next_us_ - now <= kEveryUs) return false;
     next_us_ = now + kEveryUs;
-    bool changed = read_wanted();
-    // Without a hunter the last numbers stay: the launcher goes on showing them.
-    if (auto owned = read_owned(rt); owned && owned != owned_) {
-        owned_ = std::move(owned);
-        unwritten_ = changed = true;
+    bool changed = false;
+    // Without a hunter the last one and its numbers stay: the launcher goes on showing them.
+    if (auto owned = read_owned(rt)) {
+        std::string hunter = shared::hunter_name(rt, region::mh_game_sys.value_or(0), kGameSysName);
+        if (!host::hunter_key(hunter).empty() && (hunter != hunter_ || owned != owned_)) {
+            hunter_ = std::move(hunter);
+            owned_ = std::move(owned);
+            unwritten_ = changed = true;
+        }
     }
+    changed = read_wanted() || changed;
     if (unwritten_) write_owned();
     return changed;
 }
 
 bool Wishlist::read_wanted() {
-    const auto path = folder_ / host::kWishlistWantedFile;
     std::error_code ec;
-    const auto time = std::filesystem::last_write_time(path, ec);
-    if (ec || time == wanted_time_) return false;
-    std::ifstream in(path, std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    auto wanted = host::parse_wanted(text);
-    if (!wanted) return false; // being replaced: the next look has it
+    std::string owner = hunter_;
+    auto path = folder_ / host::kWishlistHunters / host::hunter_key(owner) / host::kWishlistWantedFile;
+    if (owner.empty() || !std::filesystem::is_regular_file(path, ec)) {
+        owner.clear();
+        path = folder_ / host::kWishlistWantedFile;
+    }
+    host::Wanted wanted;
+    std::filesystem::file_time_type time{};
+    if (std::filesystem::is_regular_file(path, ec)) {
+        time = std::filesystem::last_write_time(path, ec);
+        if (ec || (path == wanted_path_ && time == wanted_time_)) return false;
+        std::ifstream in(path, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        auto read = host::parse_wanted(text);
+        if (!read) return false; // being replaced: the next look has it
+        wanted = std::move(*read);
+    }
+    wanted_path_ = path;
     wanted_time_ = time;
-    if (*wanted == wanted_) return false;
-    wanted_ = std::move(*wanted);
+    if (wanted == wanted_ && owner == owner_) return false;
+    wanted_ = std::move(wanted);
+    owner_ = std::move(owner);
     return true;
 }
 
 void Wishlist::write_owned() {
     std::error_code ec;
-    std::filesystem::create_directories(folder_, ec);
-    const auto path = folder_ / host::kWishlistOwnedFile;
+    const auto folder = folder_ / host::kWishlistHunters / host::hunter_key(hunter_);
+    std::filesystem::create_directories(folder, ec);
+    const auto path = folder / host::kWishlistOwnedFile;
     auto temp = path;
     temp += ".tmp";
     bool written = false;

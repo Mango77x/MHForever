@@ -8,7 +8,7 @@
 
 namespace mhf::mhfu {
 
-inline constexpr std::uint32_t kGameSysName = 0x4A0;         // u8[16]: the hunter's name
+inline constexpr std::uint32_t kGameSysName = 0x4A0;         // u16[8]: the hunter's name
 inline constexpr std::uint32_t kGameSysEquipmentBox = 0x548; // 1000 x 12 bytes: u8 present, u8 kind, u16 id...
 inline constexpr std::uint32_t kGameSysItemBox = 0x3428;     // 1000 x {u16 item, s16 count}
 // The pouch is kept twice: the save's copy, and the one the game works with (the item box's menus, quests), which the

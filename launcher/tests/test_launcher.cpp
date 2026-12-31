@@ -2522,7 +2522,7 @@ int main(int argc, char **argv) {
                 {"type":"piece","kind":"blade","id":45,"name":"Sword","other":1},
                 {"type":"materials","kind":"blade","id":45,"recipe":"create0","name":"Sword","items":[{"id":12,"quantity":2,"name":"Ore"},{"id":-1,"quantity":2},{"id":7,"quantity":1,"name":"Bone"}]},
                 {"type":"item","id":12,"quantity":0,"name":"Ore"},{"type":"item","id":1.5,"quantity":1},{"type":"piece","id":3},{"type":"materials","kind":"gun","id":1,"items":[]},{"type":"other","id":1},7])");
-            const Json kept = three.set_wishlist("mh3u", *entries);
+            const Json kept = three.set_wishlist("mh3u", "", *entries);
             CHECK(kept["error"].is_null() && kept["entries"].as_array().size() == 3 && kept["entries"].as_array()[2]["items"].as_array().size() == 2);
             CHECK(three.wishlist("mh3u").dump() == kept.dump());
             fs::path wanted_file;
@@ -2538,7 +2538,35 @@ int main(int argc, char **argv) {
             std::ofstream(wanted_file.parent_path() / "owned.txt", std::ios::binary) << mhf::host::format_owned(owned);
             const Json have = three.wishlist("mh3u")["owned"];
             CHECK(have["items"]["12"].as_number() == 4 && have["pieces"]["blade:45"].as_number() == 1);
-            CHECK(three.set_wishlist("mhfu", *entries)["error"].is_string()); // no copy of that game
+            CHECK(three.set_wishlist("mhfu", "", *entries)["error"].is_string()); // no copy of that game
+
+            // A hunter's own list: apart from the shared one, with that hunter's numbers.
+            const std::string ana = mhf::host::hunter_key("Ana"), bo = mhf::host::hunter_key("Bo");
+            const fs::path lists = wanted_file.parent_path();
+            CHECK(three.wishlist("mh3u", ana)["hunter"].as_string().empty() && three.wishlist("mh3u")["ownedBy"].as_string().empty());
+            const Json made = three.set_wishlist("mh3u", ana, Json(Json::Array{entries->as_array()[1]}));
+            CHECK(made["error"].is_null() && made["hunter"].as_string() == ana && made["entries"].as_array().size() == 1 && made["owned"].is_null());
+            CHECK(made["hunters"].as_array().size() == 1 && made["hunters"].as_array()[0]["name"].as_string() == "Ana" && made["hunters"].as_array()[0]["own"].as_bool(false));
+            CHECK(three.wishlist("mh3u")["entries"].as_array().size() == 3 && fs::is_regular_file(lists / "hunters" / ana / "wanted.txt"));
+            fs::create_directories(lists / "hunters" / bo);
+            fs::create_directories(lists / "hunters" / "not a key");
+            owned.items[12] = 9;
+            std::ofstream(lists / "hunters" / bo / "owned.txt", std::ios::binary) << mhf::host::format_owned(owned);
+            // Bo played last, without a list: the shared one, with Bo's numbers. Then Ana did.
+            Json now = three.wishlist("mh3u", std::nullopt);
+            CHECK(now["hunter"].as_string().empty() && now["ownedBy"].as_string() == "Bo" && now["owned"]["items"]["12"].as_number() == 9);
+            CHECK(now["hunters"].as_array().size() == 2 && !now["hunters"].as_array()[1]["own"].as_bool(true));
+            owned.items[12] = 2;
+            std::ofstream(lists / "hunters" / ana / "owned.txt", std::ios::binary) << mhf::host::format_owned(owned);
+            fs::last_write_time(lists / "hunters" / ana / "owned.txt", fs::last_write_time(lists / "hunters" / bo / "owned.txt") + std::chrono::seconds(5));
+            now = three.wishlist("mh3u", std::nullopt);
+            CHECK(now["hunter"].as_string() == ana && now["ownedBy"].as_string() == "Ana" && now["owned"]["items"]["12"].as_number() == 2);
+            // Deleted: the hunter is still known, and back to the shared list, which cannot be deleted.
+            now = three.set_wishlist("mh3u", ana, nullptr);
+            CHECK(now["error"].is_null() && now["hunter"].as_string().empty() && now["entries"].as_array().size() == 3 && now["hunters"].as_array().size() == 2);
+            CHECK(!fs::exists(lists / "hunters" / ana / "wanted.txt") && fs::exists(lists / "hunters" / ana / "owned.txt"));
+            CHECK(three.set_wishlist("mh3u", "", nullptr)["error"].is_string() && three.wishlist("mh3u")["entries"].as_array().size() == 3);
+            CHECK(three.set_wishlist("mh3u", "../x", *entries)["error"].is_string());
         }
         fs::create_directories(base / "elsewhere");
         std::ofstream(base / "elsewhere" / library) << "code";

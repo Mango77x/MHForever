@@ -1103,6 +1103,7 @@ std::string window_title(const std::filesystem::path &disc_image) {
 // The wishlist as its card shows it.
 mhf::overlay::SongPanel::Wishlist wish_card(const mhf::mhfu::Wishlist &wishes) {
     mhf::overlay::SongPanel::Wishlist card;
+    card.hunter = wishes.owner();
     if (wishes.wanted() == mhf::host::Wanted{}) {
         card.note = "Empty: add items and equipment from the launcher's Wiki.";
         return card;
