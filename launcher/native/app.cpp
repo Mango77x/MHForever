@@ -701,7 +701,7 @@ void on_mods(const char *id, const Json &args) {
 
 void on_pick_executable(const char *id, const Json &) {
     if (const auto file = platform::open_file(native_window(), "Locate the decrypted executable or the recompiled code (developer build)",
-                                              "Executables and libraries", {"*.BIN", "*.bin", "*.elf", "*.prx", "*.dll", "*.so"})) {
+                                              "Executables and libraries", {"*.BIN", "*.bin", "*.elf", "*.prx", "*.dll", "*.so", "*.dylib"})) {
         g_app.launcher->set_executable(*file);
     }
     reply(id, g_app.launcher->state());
@@ -971,7 +971,15 @@ void on_install_update(const char *id, const Json &) {
         g_app.emit(e);
         std::this_thread::sleep_for(std::chrono::milliseconds(1500)); // the UI says it restarts
         std::string error;
+#if defined(__APPLE__)
+        // The new bundle is at the same path: LaunchServices starts it as a new application (-n, this one still runs).
+        const auto bundle = update::app_bundle(platform::install_dir());
+        const bool restarted = bundle && platform::Process::start("/usr/bin/open", {"-n", platform::to_utf8(*bundle)},
+                                                                  bundle->parent_path(), work / "restart.log", error);
+        if (!restarted) {
+#else
         if (!platform::Process::start(launcher_program(), {}, platform::install_dir(), work / "restart.log", error)) {
+#endif
             return fail("The update is installed: start MHForever again. (" + error + ")");
         }
         g_app.host.terminate();

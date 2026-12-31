@@ -28,13 +28,18 @@
 #include <shobjidl.h>
 #else
 #include <fcntl.h>
-#if !defined(MHF_NO_GTK)
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#include <mach-o/dyld.h>
+#elif !defined(MHF_NO_GTK)
 #include <gtk/gtk.h>
 #endif
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if !defined(__APPLE__)
 extern char **environ;
+#endif
 #endif
 
 #if !defined(_WIN32)
@@ -348,12 +353,23 @@ void Process::terminate() {
 
 bool finish_save(const fs::path &) { return true; } // the file was written where the player chose
 
-#else // POSIX (Linux, Steam Deck)
+#else // POSIX
 
 fs::path executable_dir() {
     std::error_code ec;
+#if defined(__APPLE__)
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size == 0) return fs::current_path();
+    std::string path(size, '\0');
+    if (_NSGetExecutablePath(path.data(), &size) != 0) return fs::current_path();
+    const fs::path self(path.c_str());
+    const fs::path resolved = fs::canonical(self, ec);
+    return (ec ? self : resolved).parent_path();
+#else
     const fs::path self = fs::read_symlink("/proc/self/exe", ec);
     return ec ? fs::current_path() : self.parent_path();
+#endif
 }
 
 #if defined(__ANDROID__)
@@ -377,6 +393,8 @@ bool finish_save(const fs::path &written) { return android_hooks().finish_save &
 bool copy_to_clipboard(void *, const std::string &utf8) {
     return android_hooks().copy_text && android_hooks().copy_text(utf8);
 }
+#elif defined(__APPLE__) && !defined(MHF_NO_GTK)
+// The launcher links the file dialogs and clipboard from platform_mac.mm.
 #elif !defined(MHF_NO_GTK)
 std::optional<fs::path> open_file(void *parent, const std::string &title, const std::string &filter_name,
                                   const std::vector<std::string> &patterns) {
@@ -476,7 +494,12 @@ std::vector<std::string> child_environment(const std::vector<std::pair<std::stri
             start = end + 1;
         }
     }
-    for (char **e = environ; e != nullptr && *e != nullptr; ++e) {
+#if defined(__APPLE__)
+    char **environment = *_NSGetEnviron();
+#else
+    char **environment = environ;
+#endif
+    for (char **e = environment; e != nullptr && *e != nullptr; ++e) {
         const std::string entry = *e;
         const std::string name = entry.substr(0, entry.find('='));
         if (name == "MHF_RESTORE_ENV" || std::find(changed.begin(), changed.end(), name) != changed.end()) continue;
@@ -550,7 +573,9 @@ bool game_mode() {
            (desktop != nullptr && std::strstr(desktop, "gamescope") != nullptr);
 }
 
-#if !defined(MHF_NO_GTK)
+#if defined(__APPLE__) && !defined(MHF_NO_GTK)
+// The launcher's window services are defined in platform_mac.mm.
+#elif !defined(MHF_NO_GTK)
 void show_window(void *window, bool shown) {
     if (window == nullptr) return;
     if (shown) {

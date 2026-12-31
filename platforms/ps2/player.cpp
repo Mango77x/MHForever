@@ -513,7 +513,9 @@ private:
 };
 
 int run(Arguments& a, const Game& game) {
-#if !defined(__ANDROID__) // where the runtime is built for what every phone has (third_party/ps2recomp/CMakeLists.txt)
+// Only an x86-64 desktop build asks for AVX2: Android is built for what every phone has, ARM (Apple Silicon too) goes
+// through sse2neon (third_party/ps2recomp/CMakeLists.txt).
+#if !defined(__ANDROID__) && (defined(__x86_64__) || defined(_M_X64))
     if (!SDL_HasAVX2()) return failed(game.name, "This game needs a processor with AVX2 (Intel from 2013, AMD from 2015).", a.hidden);
 #endif
     const std::filesystem::path saves = path_from(a.saves);
