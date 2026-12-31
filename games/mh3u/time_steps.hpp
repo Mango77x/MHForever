@@ -3,7 +3,8 @@
 // Monster Hunter 3 Ultimate above the console's rate (docs/24-mh3u.md). The engine tells the game how long each picture
 // lasted, in sixtieths of a second (sMain's +0x5c: 2 at 30 pictures a second, 1 at 60), and nearly everything steps by
 // it. These few places do the same work in every picture instead, so at 60 they did it twice as fast: blows that carry
-// the hunter along and blows that push it back, the camera turned with the pad, and the stamina a lance's dash spends.
+// the hunter along and blows that push it back, the camera turned with the pad, the stamina a lance's dash spends, and the
+// turns some monsters make within a blow (an Arzuros's spinning swipe went round twice as far, past the hunter).
 //
 // Each is changed in the executable before it is loaded: a call goes through a few instructions of ours, written after
 // the code's end (the rest of its last page, which is empty), that multiply what comes back by the picture's time over
@@ -34,6 +35,16 @@ public:
         {0x00922e74, kTurnBy}, {0x009233d0, kTurnBy}, {0x0092665c, kTurn}, {0x00926b9c, kTurn}, {0x00927228, kTurnBy}, // pushed back
     }};
     static constexpr std::array<std::uint32_t, 3> kStamina{0x008b9ac8, 0x008b9ce0, 0x008ba63c}; // the lance's dash
+    // A monster's angle, in r1, about to be written to its work, in r0: the last instruction before the store, or the store.
+    static constexpr std::uint32_t kAngle = 0x84, kAngleTrim = 0xe6ff1071, kAngleStore = 0xe5801084; // uxth r1, r1; str r1, [r0, #0x84]
+    static constexpr std::array<Call, 19> kMonsterTurns{{
+        {0x007c4dd4, kAngleTrim}, {0x007c5d38, kAngleTrim}, {0x007c5d84, kAngleTrim}, // the Arzuros's (uEm042)
+        {0x006c6114, kAngleTrim}, {0x006c6144, kAngleTrim}, {0x006c6178, kAngleTrim}, {0x006c61ac, kAngleTrim}, // four other monsters'
+        {0x007440c4, kAngleStore},
+        {0x00765a54, kAngleTrim}, {0x00765a70, kAngleTrim}, {0x00765a8c, kAngleTrim}, {0x00765aa8, kAngleTrim},
+        {0x00765de8, kAngleTrim}, {0x00765e04, kAngleTrim}, {0x00765e20, kAngleTrim}, {0x00765e3c, kAngleTrim},
+        {0x007d1c28, kAngleStore}, {0x007d1c78, kAngleStore}, {0x007d2ba0, kAngleStore},
+    }}; // `to` is the instruction there
     static constexpr std::uint32_t kMoveR1One = 0xe3a01001, kMoveR1Zero = 0xe3a01000;
     static constexpr std::uint32_t kCamera = 0x00267230, kCameraTurn = 0xee200aa1; // vmul.f32 s0, s1, s3
 
@@ -46,6 +57,9 @@ public:
         }
         for (const std::uint32_t at : kStamina) {
             if (!has(at, kMoveR1One)) return false;
+        }
+        for (const Call& c : kMonsterTurns) {
+            if (!has(c.at, c.to)) return false;
         }
         if (!has(kCamera, kCameraTurn)) return false;
         for (std::uint32_t a = kSpare; a < kSpare + kSpareSize; a += 4) {
@@ -84,6 +98,23 @@ public:
             }
             put(0xe8bd8010); // pop {r4, pc}
         }
+        // What a monster turned in this picture, by its time. The new angle is left in r1 and written.
+        for (const Call& c : kMonsterTurns) write(code, c.at, branch_link(c.at, at));
+        put(0xe92d4005);                 // push {r0, r2, lr}
+        put(0xe5902000 | kAngle);        // ldr r2, [r0, #0x84]
+        put(0xe0411002);                 // sub r1, r1, r2
+        put(0xe6bf1071);                 // sxth r1, r1
+        put_time();
+        put(0xee001a90);                 // vmov s1, r1
+        put(0xeef80ae0);                 // vcvt.f32.s32 s1, s1
+        put(0xee200a20);                 // vmul.f32 s0, s0, s1
+        put(0xeebd0ac0);                 // vcvt.s32.f32 s0, s0
+        put(0xee101a10);                 // vmov r1, s0
+        put(0xe0811002);                 // add r1, r1, r2
+        put(kAngleTrim);
+        put(0xe59d0000);                 // ldr r0, [sp]
+        put(kAngleStore);
+        put(0xe8bd8005);                 // pop {r0, r2, pc}
         // The camera's turn is s1, how far it has gathered speed, by s3, its speed. The registers it keeps in use stay.
         write(code, kCamera, branch_link(kCamera, at));
         put(0xe92d4001); // push {r0, lr}
@@ -97,7 +128,7 @@ public:
     }
 
 private:
-    static constexpr std::uint32_t kBase = 0x00100000, kSpare = 0x00aff600, kSpareSize = 0x140;
+    static constexpr std::uint32_t kBase = 0x00100000, kSpare = 0x00aff600, kSpareSize = 0x200;
 
     static constexpr std::uint32_t branch_link(std::uint32_t from, std::uint32_t to) {
         return 0xeb000000u | (((to - from - 8) >> 2) & 0x00ffffffu);
