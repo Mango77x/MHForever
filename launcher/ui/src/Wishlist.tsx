@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type WikiData } from './bridge';
 import { SheetIcon } from './WeaponTree';
 import { addWish, hasWish, hunterKey, itemNeeds, nameIn, ownsPiece, removeWish, setQuantity, wishKey, type Wish, type Wishlist } from './wishes';
@@ -9,11 +9,13 @@ type Shared = {
   list: Wishlist;
   add: (...wishes: Wish[]) => void;
   change: (f: (entries: Wish[]) => Wish[]) => void;
+  look: (hunter: string) => Promise<Wish[]>;                    // what another list holds; nothing for a hunter without one
+  addTo: (hunter: string, wishes: Wish[]) => Promise<Wish[]>;   // to any list, the shown one staying; makes a hunter's
   open: (hunter: string) => void;                              // another list of this copy
   put: (hunter: string, entries: Wish[] | null) => Promise<void>; // makes a hunter's list, or deletes it (null), and opens what is left
 };
 const none: Wishlist = { synced: false, hunter: '', hunters: [], entries: [], owned: null, ownedBy: '' };
-const Context = createContext<Shared>({ list: none, add: () => {}, change: () => {}, open: () => {}, put: async () => {} });
+const Context = createContext<Shared>({ list: none, add: () => {}, change: () => {}, look: async () => [], addTo: async () => [], open: () => {}, put: async () => {} });
 
 const kLookEveryMs = 2000; // the game writes what the hunter has as it changes
 const opened = new Map<string, string>(); // the list chosen for each copy, while the launcher runs
@@ -68,6 +70,25 @@ export function WishlistProvider({ gameId, discId, children }: { gameId: string;
       .finally(() => { --saving.current; });
   }, [gameId]);
   const add = useCallback((...wishes: Wish[]) => change((l) => wishes.reduce(addWish, l)), [change]);
+  const look = useCallback(async (to: string) => {
+    const r = await api.mhf_getWishlist(gameId, to);
+    return r.hunter === to ? r.entries : [];
+  }, [gameId]);
+  const queue = useRef<Promise<unknown>>(Promise.resolve()); // one at a time: each starts from what the one before left
+  const addTo = useCallback((to: string, wishes: Wish[]) => {
+    const mine = turn.current;
+    const job = queue.current.then(async () => {
+      ++saving.current; // nor is that list opened half way
+      try {
+        const r = await api.mhf_setWishlist(gameId, to, wishes.reduce(addWish, await look(to)));
+        if (r.error) throw new Error(r.error);
+        if (turn.current === mine) setList((l) => ({ ...l, hunters: r.hunters }));
+        return r.entries;
+      } finally { --saving.current; }
+    });
+    queue.current = job.catch(() => {});
+    return job;
+  }, [gameId, look]);
   const open = useCallback((to: string) => { opened.set(copy, to); setVisit((n) => n + 1); }, [copy]);
   const put = useCallback(async (to: string, what: Wish[] | null) => {
     const mine = turn.current;
@@ -78,28 +99,89 @@ export function WishlistProvider({ gameId, discId, children }: { gameId: string;
       else open(r.hunter);
     } catch { failed('The wishlist could not be saved.'); }
   }, [gameId, open]);
-  const shared = useMemo(() => ({ list, add, change, open, put }), [list, add, change, open, put]);
+  const shared = useMemo(() => ({ list, add, change, look, addTo, open, put }), [list, add, change, look, addTo, open, put]);
   return <Context.Provider value={shared}>{children}</Context.Provider>;
 }
 
 export const useWishlist = () => useContext(Context);
 
-// Adds what it stands for; once there, it says so (an item can be added again: one more).
+// Which button of a page has its lists open.
+const Choosing = createContext<{ id: string; set: (id: string) => void }>({ id: '', set: () => {} });
+
+const quantityIn = (entries: Wish[], wishes: Wish[]) => {
+  const at = wishes.length === 1 && wishes[0].type === 'item' ? entries.find((w) => wishKey(w) === wishKey(wishes[0])) : undefined;
+  return at?.type === 'item' ? at.quantity : 0;
+};
+
+// Adds what it stands for: at once when there is only the shared list, else to the list the player picks. An item can be added
+// again: one more.
 export function WishButton({ wishes, children }: { wishes: Wish[]; children: ReactNode }) {
   const { list, add } = useWishlist();
+  const { id, set } = useContext(Choosing);
+  const me = useId();
   if (!wishes.length) return null;
+  if (list.hunters.length > 0) {
+    return (
+      <>
+        <button type="button" className="ghost mid" aria-expanded={id === me} onClick={() => set(id === me ? '' : me)}>+ {children}</button>
+        {id === me && <PickList wishes={wishes} />}
+      </>
+    );
+  }
+  const item = wishes.length === 1 && wishes[0].type === 'item';
   const there = wishes.every((w) => hasWish(list.entries, w));
-  const item = wishes.length === 1 && wishes[0].type === 'item' ? wishes[0] : undefined;
-  const wanted = item && list.entries.find((w) => wishKey(w) === wishKey(item));
+  const quantity = quantityIn(list.entries, wishes);
   return (
     <button type="button" className="ghost mid" disabled={there && !item} onClick={() => add(...wishes)}>
-      {there && !item ? <>✓ {children}</> : <>+ {children}</>}{wanted?.type === 'item' && ` (${wanted.quantity} wanted)`}
+      {there && !item ? '✓' : '+'} {children}{quantity > 0 && ` (${quantity} wanted)`}
     </button>
   );
 }
 
+// The lists to add to, under the buttons; it stays open, for another one.
+function PickList({ wishes }: { wishes: Wish[] }) {
+  const { list, add, look, addTo } = useWishlist();
+  const [others, setOthers] = useState<Record<string, Wish[]>>({});
+  const [failed, setFailed] = useState(false);
+  const lists = [{ key: '', name: 'Shared', own: true }, ...list.hunters];
+  const keys = JSON.stringify(lists.filter((h) => h.own && h.key !== list.hunter).map((h) => h.key));
+  useEffect(() => {
+    let on = true;
+    for (const key of JSON.parse(keys) as string[]) look(key).then((e) => { if (on) setOthers((o) => ({ ...o, [key]: e })); }).catch(() => {});
+    return () => { on = false; };
+  }, [keys, look]);
+  const pick = (key: string) => {
+    setFailed(false);
+    if (key === list.hunter) return add(...wishes);
+    addTo(key, wishes).then((e) => setOthers((o) => ({ ...o, [key]: e }))).catch(() => setFailed(true));
+  };
+  const item = wishes.length === 1 && wishes[0].type === 'item';
+  return (
+    <div role="group" aria-label="Which wishlist" style={{ order: 1, flexBasis: '100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      <span className="muted">Add to</span>
+      {lists.map((h) => {
+        const entries = h.key === list.hunter ? list.entries : h.own ? others[h.key] ?? [] : [];
+        const there = wishes.every((w) => hasWish(entries, w));
+        const quantity = quantityIn(entries, wishes);
+        return (
+          <button key={h.key} type="button" className={'chip' + (there ? ' on' : '')} disabled={there && !item} onClick={() => pick(h.key)}>
+            {there && '✓ '}{h.name}{quantity > 0 && ` (${quantity})`}{!h.own && ' · new list'}
+          </button>
+        );
+      })}
+      {failed && <span role="alert">The wishlist could not be saved.</span>}
+    </div>
+  );
+}
+
 export function WishButtons({ children }: { children: ReactNode }) {
-  return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '14px 0 0' }} role="group" aria-label="Add to wishlist">{children}</div>;
+  const [id, set] = useState('');
+  const choosing = useMemo(() => ({ id, set }), [id]);
+  return (
+    <Choosing.Provider value={choosing}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '14px 0 0' }} role="group" aria-label="Add to wishlist">{children}</div>
+    </Choosing.Provider>
+  );
 }
 
 const green = 'rgb(112, 214, 122)';

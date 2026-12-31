@@ -30,6 +30,8 @@ something changed, and stays when the game ends: the page then shows the last nu
 - The game shows the loaded hunter's own list when there is one, else the shared one. It writes `owned.txt` in the hunter's
   folder, with or without a list, so the launcher knows the hunters that were loaded. The page also takes a name typed by hand.
 - The page opens the list of the hunter last played (the newest `owned.txt`), and beside the shared list shows that hunter's numbers.
+- An item's or a piece's page asks which list to add to, once a hunter is known: any list, the one shown or not. Picking a hunter
+  without a list makes one.
 - Deleting a hunter's list leaves `owned.txt`. The shared list can only be emptied.
 - Two hunters of the same name in one copy have the same list, and a hunter that changes name starts without one.
 
