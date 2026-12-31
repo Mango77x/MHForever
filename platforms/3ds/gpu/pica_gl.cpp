@@ -880,8 +880,9 @@ struct PicaGl::Impl {
         k.update_alpha = b.update_alpha;
         k.test = b.test;
         if (k.test.v[0] == 0) {
-            k.test.v[1] = k.test.v[2] = 0;
+            k.test.v[1] = 0;
         }
+        k.test.v[2] = 0; // read from the block: a carcass fades out by raising it, and each step would be a new program
         k.modes = b.modes;
         if (k.modes.v[0] == 0) {
             k.modes.v[1] = 0;
@@ -920,7 +921,7 @@ struct PicaGl::Impl {
         rename("ivec4 light_config2;", "ivec4 u_light_config2;");
         rename("vec4 lookups[7];", "vec4 u_lookups[7];");
         rename("ivec4 proc_config;", "ivec4 u_proc_config;");
-        std::string c = "#define VARIANT 1\n";
+        std::string c = "#define VARIANT 1\n#define ALPHA_REFERENCE u_test.z\n";
         if ((k.texturing.v[0] & 8) != 0) {
             c += "#define WRITES_SHADOW_DEPTH 1\n";
         }
