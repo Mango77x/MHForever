@@ -218,6 +218,16 @@ they come from (`DATA.BIN` 5342 to 5352 hold levels 1 to 11; 5353 repeats quests
 quest has a page with what the quest board shows (client, description, goal, failure conditions, the two lines of
 main monsters), its fee, reward, time and map, its large monsters and its rewards.
 
+Freedom Unite additionally exports `quests[].keyQuest`, read from the same quest-list flag and quest-id ranges used
+by the in-game key-quest labels. The quest list and detail pages show a **Key quest** badge; **All quests / Key quests**
+filters compose with group, level and text search. All quests remain in the file, including those hidden by a filter,
+so monster and reward links are unchanged. This wiki feature does not depend on the launcher's in-game **Key quest
+labels** option. It does not infer urgent quests or every prerequisite for progression.
+
+The field is specific to Freedom Unite; the shared Freedom 2 reader does not export an unverified classification.
+Older Freedom Unite wiki caches must be read again with a matching updated game program (schema 12). Missing key-quest
+data is not interpreted as a complete list with no key quests.
+
 ## The page
 
 `launcher/ui/src/Wiki.tsx` (and `WeaponTree.tsx`, a weapon's upgrade tree). The page opens on a game chosen at its top,
@@ -230,7 +240,7 @@ corner brings it back, so the wiki can be read during a hunt.
 
 ## The file
 
-`{"schema":11,"game":"mhfu","disc":"ULES01213","languages":["en","fr",...], "items":[...], "itemIcons":{...}, "weapons":[...],
+`{"schema":12,"game":"mhfu","disc":"ULES01213","languages":["en","fr",...], "items":[...], "itemIcons":{...}, "weapons":[...],
 "rarityColors":[...], "weaponIcons":{...}, "shops":[...], "farm":{...}, "quests":[...], "gathering":[...], "questRewards":[...], "monsterDrops":[...], ...}`.
 Texts are objects keyed by language. A table the region map does not give is left out rather than empty.
 `schema` goes up whenever the layout changes (the reader's `kSchemaVersion` and `Launcher::wiki_schema`

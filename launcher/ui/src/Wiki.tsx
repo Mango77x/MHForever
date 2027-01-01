@@ -22,7 +22,7 @@ const categories: { id: Category; label: string }[] = [
 ];
 const kRows = 200; // shown at once; the search narrows them down
 
-type Row = { key: string; name: string; search?: string; icon?: number; item?: number; monster?: number; quest?: number; armorSet?: number; cells: ReactNode[] };
+type Row = { key: string; name: string; search?: string; icon?: number; item?: number; monster?: number; quest?: number; keyQuest?: boolean; armorSet?: number; cells: ReactNode[] };
 type OpenItem = (id: number) => void;
 type OpenMonster = (id: number) => void;
 type OpenQuest = (id: number) => void;
@@ -34,7 +34,15 @@ function uniqueQuests(wiki: WikiData): Quest[] {
   const seen = new Set<number>();
   return (wiki.quests ?? []).filter((q) => !seen.has(q.id) && !!seen.add(q.id));
 }
-type Filter = { weaponClass?: number; itemGroup?: string; questGroup?: string; questLevel?: number; armorKind?: string; armorRarity?: number };
+// Whether the file tells which quests are key quests: a flag missing from an older or partial file is unknown, not false.
+function hasKeyQuestInfo(wiki: WikiData): boolean {
+  return wiki.game === 'mhfu' && wiki.schema >= 12 && !!wiki.quests?.length && wiki.quests.every((q) => typeof q.keyQuest === 'boolean');
+}
+type Filter = { weaponClass?: number; itemGroup?: string; questGroup?: string; questLevel?: number; keyQuestsOnly?: boolean; armorKind?: string; armorRarity?: number };
+
+function KeyQuestBadge() {
+  return <span aria-label="Key quest" style={{ display: 'inline-block', marginLeft: 8, padding: '2px 7px', borderRadius: 6, background: 'rgba(127,127,127,0.16)', fontSize: 11, fontWeight: 600, verticalAlign: 'middle' }}>Key quest</span>;
+}
 
 // The weapon classes the copy has, in the game's order, with their names.
 function weaponClasses(wiki: WikiData): { id: number; weapon: Weapon; count: number }[] {
@@ -144,9 +152,10 @@ function rows(wiki: WikiData, category: Category, lang: string, open: OpenItem =
       return {
         head: ['Quest', 'Level', 'Goal', 'Map'],
         rows: uniqueQuests(wiki)
-          .filter((q) => (!filter.questGroup || questGroup(wiki, q) === filter.questGroup) && (!filter.questLevel || q.level === filter.questLevel))
+          .filter((q) => (!filter.questGroup || questGroup(wiki, q) === filter.questGroup) && (!filter.questLevel || q.level === filter.questLevel)
+            && (!filter.keyQuestsOnly || q.keyQuest === true))
           .sort((a, b) => a.level - b.level || a.id - b.id)
-          .map((q) => ({ key: `q${q.id}`, name: q.text[lang]?.name ?? q.text.en?.name ?? `#${q.id}`, quest: q.id,
+          .map((q) => ({ key: `q${q.id}`, name: q.text[lang]?.name ?? q.text.en?.name ?? `#${q.id}`, quest: q.id, keyQuest: q.keyQuest,
             cells: [levelName(wiki, questGroup(wiki, q), q.level, 'Lv'), joinLines((q.text[lang] ?? q.text.en)?.goal, lang), t(q.mapName)] })),
       };
     case 'combinations':
@@ -187,6 +196,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
   const [itemGroupId, setItemGroupId] = useState('all');
   const [questGroupChosen, setQuestGroupId] = useState('');
   const [questLevel, setQuestLevel] = useState(0); // 0: every level
+  const [keyQuestsOnly, setKeyQuestsOnly] = useState(false); // wiki filter, independent of the in-game labels setting
   const [armorKind, setArmorKind] = useState('all');
   const [armorRarity, setArmorRarity] = useState(0); // 0: every rarity
   const [selected, setSelected] = useState<string | undefined>();
@@ -216,6 +226,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
   }, [gameId, game?.discId]); // and its copy: 4 Ultimate and 4G are the same game here, with different texts
 
   const wiki = reply?.status === 'ready' ? reply.wiki : null;
+  const keyQuestInfo = useMemo(() => !!wiki && hasKeyQuestInfo(wiki), [wiki]);
   useEffect(() => {
     if (wiki && !wiki.languages.includes(lang)) setLang(wiki.languages[0] ?? 'en');
   }, [wiki, lang]);
@@ -230,8 +241,8 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
   const groups = useMemo(() => (wiki ? questGroups(wiki) : []), [wiki]);
   const questGroupId = groups.some((g) => g.id === questGroupChosen) ? questGroupChosen : groups[0]?.id ?? '';
   const trees = category === 'weapons';
-  const table = useMemo(() => (wiki && !trees ? rows(wiki, category, lang, openItem, { itemGroup: itemGroupId, questGroup: questGroupId, questLevel, armorKind, armorRarity }) : null),
-    [wiki, category, lang, trees, itemGroupId, questGroupId, questLevel, armorKind, armorRarity]);
+  const table = useMemo(() => (wiki && !trees ? rows(wiki, category, lang, openItem, { itemGroup: itemGroupId, questGroup: questGroupId, questLevel, keyQuestsOnly: keyQuestInfo && keyQuestsOnly, armorKind, armorRarity }) : null),
+    [wiki, category, lang, trees, itemGroupId, questGroupId, questLevel, keyQuestInfo, keyQuestsOnly, armorKind, armorRarity]);
   // The levels the chosen quest group has.
   const questLevels = useMemo(() => (wiki ? [...new Set(uniqueQuests(wiki).filter((q) => questGroup(wiki, q) === questGroupId).map((q) => q.level))].sort((a, b) => a - b) : []), [wiki, questGroupId]);
   const shown = useMemo(() => {
@@ -267,7 +278,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
       <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span className="muted">Game</span>
         <select className="glass" style={{ height: 38, padding: '0 10px', color: 'inherit', font: 'inherit' }} value={wikiGame}
-          onChange={(e) => { setWikiGame(e.target.value); setPages([]); setSelected(undefined); setQuery(''); setItemGroupId('all'); setQuestLevel(0); setArmorKind('all'); setArmorRarity(0); }} aria-label="Game">
+          onChange={(e) => { setWikiGame(e.target.value); setPages([]); setSelected(undefined); setQuery(''); setItemGroupId('all'); setQuestLevel(0); setKeyQuestsOnly(false); setArmorKind('all'); setArmorRarity(0); }} aria-label="Game">
           {wikiGames.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
         </select>
       </label>
@@ -329,6 +340,16 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
           )}
           {category === 'quests' && (
             <>
+              {keyQuestInfo && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Quest filter">
+                  {[false, true].map((only) => (
+                    <button key={String(only)} role="tab" className={'chip' + (keyQuestsOnly === only ? ' on' : '')} onClick={() => { setKeyQuestsOnly(only); setPages([]); }} aria-selected={keyQuestsOnly === only}>
+                      {only ? 'Key quests' : 'All quests'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {reply.wiki.game === 'mhfu' && !keyQuestInfo && <p className="muted" style={{ margin: 0 }}>Key quest information is unavailable for this wiki. Choose Read again to refresh it from your copy.</p>}
               {groups.length > 1 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Quest group">
                 {groups.map((g) => (
                   <button key={g.id} role="tab" className={'chip' + (questGroupId === g.id ? ' on' : '')} onClick={() => { setQuestGroupId(g.id); setQuestLevel(0); setPages([]); }} aria-selected={questGroupId === g.id}>
@@ -386,7 +407,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
                       <td style={{ padding: '5px 8px', whiteSpace: 'nowrap' }}>
                         {r.item !== undefined ? <ItemLink wiki={reply.wiki} id={r.item} lang={lang} onOpen={openItem} />
                           : r.armorSet !== undefined ? <button type="button" style={{ ...linkStyle, color: reply.wiki.rarityColors?.[armorSets(reply.wiki)[r.armorSet].rarity - 1] }} onClick={() => openSet(r.armorSet!)} title={`Open ${r.name}`}>{r.name}</button>
-                          : r.quest !== undefined ? <button type="button" style={linkStyle} onClick={() => openQuest(r.quest!)} title={`Open ${r.name}`}>{r.name}</button>
+                          : r.quest !== undefined ? <><button type="button" style={linkStyle} onClick={() => openQuest(r.quest!)} title={`Open ${r.name}`}>{r.name}</button>{r.keyQuest && keyQuestInfo && <KeyQuestBadge />}</>
                           : r.monster !== undefined ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><MonsterIcon wiki={reply.wiki} id={r.monster} scale={0.75} /><button type="button" style={linkStyle} onClick={() => openMonster(r.monster!)} title={`Open ${r.name}`}>{r.name}</button></span>
                           : r.icon === undefined ? r.name : <Named icons={reply.wiki.itemIcons} sprite={r.icon}>{r.name}</Named>}
                       </td>
@@ -610,7 +631,7 @@ function QuestPage({ wiki, lang, id, onOpen, onMonster, onBack, backLabel }: { w
   return (
     <div className="glass" style={{ padding: 20, fontSize: 14 }}>
       <button className="ghost mid" onClick={onBack}>← {backLabel}</button>
-      <div style={{ fontSize: 20, fontWeight: 600, marginTop: 16 }}>{text.name}</div>
+      <div style={{ fontSize: 20, fontWeight: 600, marginTop: 16 }}>{text.name}{q.keyQuest === true && hasKeyQuestInfo(wiki) && <KeyQuestBadge />}</div>
       {text.client && <div className="muted" style={{ marginTop: 2 }}>Client: {text.client}</div>}
       {text.description && <p style={{ maxWidth: 640, lineHeight: 1.5, margin: '12px 0 0' }}>{joinLines(text.description, lang)}</p>}
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 18px', margin: '16px 0 0' }}>

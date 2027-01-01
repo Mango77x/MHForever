@@ -18,10 +18,10 @@
 namespace mhf::mhfu::wiki {
 
 // Bumped whenever the file's layout changes: the launcher extracts again when the file it has is older.
-inline constexpr int kSchemaVersion = 11; // 2: item icons; 3: weapon icons and rarity colours; 4: shops and the farm;
+inline constexpr int kSchemaVersion = 12; // 2: item icons; 3: weapon icons and rarity colours; 4: shops and the farm;
                                           // 5: quest gathering, the rest of the farm; 6: monster drops, quest rewards;
                                           // 7: monster notes, quest monsters, monster icons; 8: item types; 9: item icons from the game's sprite table; 10: skill activations;
-                                          // 11: monster weaknesses
+                                          // 11: monster weaknesses; 12: key quests
 
 // How a game lays its tables out: the counts, record sizes, field offsets and menu text indices. The defaults are Freedom
 // Unite's, the same in all its releases; Freedom 2, whose expansion it is, gives its own (games/mhf2/wiki).

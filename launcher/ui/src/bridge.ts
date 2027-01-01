@@ -357,6 +357,12 @@ export type WikiElement = { type: string; value: number; name: WikiText; awaken?
 export type WikiMaterial = { item: number; quantity: number };
 export type WikiSkillPoints = { tree: number; points: number };
 export type Element = 'fire' | 'water' | 'thunder' | 'ice' | 'dragon';
+export interface WikiQuest {
+  id: number; file?: number; group?: string; level: number; fee?: number; reward?: number; minutes?: number; map?: number; mapName?: WikiText;
+  keyQuest?: boolean; // Freedom Unite only; absent means unknown, not inferred from quest text or id.
+  target?: { kind: 'monster' | 'item'; id: number; count: number };
+  text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string; subGoal?: string }>;
+}
 export interface WikiData {
   schema: number;
   game: string;
@@ -432,11 +438,7 @@ export interface WikiData {
   monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number; weakness?: Element[] }[];
   // A quest's text per language: its name, goal, failure conditions, description, main monsters (two lines) and client.
   // group: where it is taken, in a game whose quest numbers do not tell (wikiGames.ts).
-  quests?: {
-    id: number; file?: number; group?: string; level: number; fee?: number; reward?: number; minutes?: number; map?: number; mapName?: WikiText;
-    target?: { kind: 'monster' | 'item'; id: number; count: number };
-    text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string; subGoal?: string }>;
-  }[];
+  quests?: WikiQuest[];
   // Each quest's large monsters. intruders: those that may come besides, [monster, percent].
   questMonsters?: { id: number; monsters: number[]; intruders?: number[][] }[];
 }
