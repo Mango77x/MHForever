@@ -12,7 +12,7 @@ constexpr std::uint8_t kWeaponDrawn = 0x08;
 constexpr std::uint8_t kBlademasterWeapon = 5; // a gunner's is another type
 constexpr std::uint32_t kWeaponModels = 0x1000;
 constexpr std::uint32_t kBoxOpen = 0x202;    // while either bit is set the game gives the hunter none of the buttons
-constexpr std::uint32_t kResultsSteps = 0x24;
+constexpr std::uint32_t kQuestResults = 0x38; // from the StageManager's pointer to that of the results, in every release
 constexpr std::uint32_t kKitchenOrdering = 1;
 
 int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
@@ -26,11 +26,22 @@ int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const Hu
     return type < at.weapon_classes ? type : host::kAnyWeapon;
 }
 
-// The boxes of a quest and its results are menus the game's own menu flags say nothing about.
-bool quest_screen_open(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
-    if (at.box_flags != 0 && m.contains(player, at.box_flags + 4) && (m.load32(player + at.box_flags) & kBoxOpen) != 0) return true;
-    const std::uint32_t step = object_word(m, at.quest_results, at.results_step);
-    return step != 0 && step < kResultsSteps;
+// The game has flags for an open menu (kGameSysMenu, cockpit_menu), but these two screens set neither. Without a check of
+// their own the hunter would seem to be walking, and the movement keys would press the stick, which no menu reads.
+
+// The supply box, or another box of a quest. While one is open the game ignores the hunter's buttons, and it keeps that in
+// a flag of the Player.
+bool box_open(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
+    if (at.box_flags == 0 || !m.contains(player, at.box_flags + 4)) return false;
+    return (m.load32(player + at.box_flags) & kBoxOpen) != 0;
+}
+
+// The results after a quest: the rewards, and selling them. They go through numbered steps, and the step is 0 when they are
+// closed. A number past the last step is not one of theirs, so it does not count as open.
+bool results_open(const psprecomp::GuestMemory &m, const HunterLayout &at) {
+    if (at.stage_manager == 0) return false;
+    const std::uint32_t step = object_word(m, at.stage_manager + kQuestResults, at.results_step);
+    return step != 0 && step < at.results_steps;
 }
 
 } // namespace
@@ -45,7 +56,7 @@ host::ActionState hunter_state(psp::Runtime &rt, const HunterLayout &at) {
     if (m.load8(sys + kGameSysMenu) != 0) return state;
     if (rt.overlay_active("_ovl_game_task")) {
         if (!m.contains(cockpit, at.cockpit_menu + 1) || m.load8(cockpit + at.cockpit_menu) != 0) return state;
-        if (quest_screen_open(m, player, at)) return state;
+        if (box_open(m, player, at) || results_open(m, at)) return state;
         state.now = (m.load8(player + at.stance) & kWeaponDrawn) != 0 ? host::when::kDrawn : host::when::kSheathed;
     } else if (rt.overlay_active("_ovl_lobby_task")) {
         const std::uint32_t control = m.load32(at.farm_control);

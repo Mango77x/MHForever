@@ -54,8 +54,8 @@ int main() {
     m.store32(kKitchen + 0x6C, 0u);
 
     // Its results, from their first step to their last; a value that is no step is not one.
-    if (region::mh_quest_results) {
-        m.store32(*region::mh_quest_results, kResults);
+    {
+        m.store32(*region::mh_stage_manager + 0x38, kResults);
         MHF_CHECK(now() == when::kDrawn);
         for (const std::uint32_t step : {1u, 0x23u}) {
             m.store32(kResults + 0xA0, step);
