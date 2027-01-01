@@ -102,7 +102,8 @@ export interface Settings {
   screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
   controlsHintSeen?: boolean; // 4U: the kick and target camera notice was shown once
   removeMh3uDefenseBonus?: boolean; // 3 Ultimate: innate defense 50 -> 1; opt-in per copy
-  frameCap?: number; // 3DS: at most this many pictures a second, 30 or 60
+  frameCap?: number; // 4 Ultimate: at most this many pictures a second, 30 or 60
+  nativeFrameRate?: boolean; // 3 Ultimate: the game's own 60 fps, and not 30 with interpolated frames
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting

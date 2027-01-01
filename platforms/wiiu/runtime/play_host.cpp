@@ -80,6 +80,7 @@ struct {
 
 void apply(const PlaySettings& s) {
     layout = s.layout, corner_size = s.corner_size, hud_size = s.hud_size, volume = s.volume;
+    own_rate = s.native_rate, shown_rate = s.native_rate ? 60 : s.fps;
 #if !defined(__ANDROID__)  // always the whole screen there
     if (s.fullscreen != window->window_rect().fullscreen) window->toggle_fullscreen();
 #endif
@@ -321,6 +322,8 @@ void host_close() {
         out << "option.screenLayout=" << layout_name(play.settings.layout) << "\n";
         out << "option.cornerSize=" << play.settings.corner_size << "\n";
         out << "hud-size=" << play.settings.hud_size << "\n";
+        out << "option.fps=" << play.settings.fps << "\n";
+        out << "option.nativeFrameRate=" << (play.settings.native_rate ? "true" : "false") << "\n";
         out << "option.mouseCameraSpeed=" << play.settings.mouse_speed << "\n";
     }
     if (menu->actions().changed()) out << "actions=" << host::format_action_map(menu->actions().map()) << "\n";

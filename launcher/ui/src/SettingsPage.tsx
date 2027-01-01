@@ -854,6 +854,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // A 3DS copy runs on the 3DS runtime: its own video options, and none of the PSP games' audio, controls or language.
   const is3ds = game?.platform === '3ds';
   const mh3u = is3ds && game?.id === 'mh3u';
+  const thirty = game?.id === 'mh3u' || game?.id === 'mh3u_wiiu'; // 3 Ultimate, the 3DS's and the Wii U's: 30 fps with others between, or the game's own 60
   const isPs2 = game?.platform === 'ps2'; // on the PS2 runtime, which has its own list too
   const isWiiu = game?.platform === 'wiiu'; // and on the Wii U's
   const isPsp = !is3ds && !isPs2 && !isWiiu;
@@ -862,10 +863,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   const android = state.platform === 'android';
   // What a folded section says.
   const count = (...on: (boolean | undefined)[]) => { const n = on.filter(Boolean).length; return n ? `${n} of ${on.length} on` : 'All off'; };
-  const videoSummary = isWiiu ? `Screens: ${layouts[layout].label.toLowerCase()}` : [
-    is3ds ? (s.renderScale ? `${s.renderScale}× resolution` : 'Resolution of the window') : (isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1],
-    `${is3ds ? s.frameCap ?? 60 : s.fps} fps`,
-    s.widescreen && 'Widescreen',
+  const videoSummary = [
+    isWiiu ? `Screens: ${layouts[layout].label.toLowerCase()}` : is3ds ? (s.renderScale ? `${s.renderScale}× resolution` : 'Resolution of the window') : (isPs2 ? resolutionsPs2 : resolutions)[s.scale - 1],
+    `${thirty && s.nativeFrameRate ? 60 : is3ds && !thirty ? s.frameCap ?? 60 : s.fps} fps`,
+    !isWiiu && s.widescreen && 'Widescreen',
   ].filter(Boolean).join(' · ');
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
@@ -952,8 +953,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
-        {(isPsp || isPs2) && <div className="srow">
-          <div className="slabel"><b>Frame rate</b><span>{s.fps === 30 ? 'Original frame rate.' : `${s.fps} fps with interpolated frames.`}</span></div>
+        {(isPsp || isPs2 || (thirty && !s.nativeFrameRate)) && <div className="srow">
+          <div className="slabel"><b>Frame rate</b><span>{s.fps === 30 ? (thirty ? '30 fps.' : 'Original frame rate.') : `${s.fps} fps with interpolated frames.`}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': frameRates.length } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${Math.max(0, frameRates.indexOf(s.fps)) * 100}%)` }} />
             {frameRates.map((n) => (
@@ -961,7 +962,11 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             ))}
           </div>
         </div>}
-        {is3ds && <div className="srow">
+        {thirty && <div className="srow">
+          <div className="slabel"><b>Native 60 fps</b><span>The game's own 60 fps. Some animations and effects run too fast with it.</span></div>
+          <Toggle on={s.nativeFrameRate ?? false} onToggle={() => onChange({ nativeFrameRate: !(s.nativeFrameRate ?? false) })} label="Native 60 fps" />
+        </div>}
+        {is3ds && !thirty && <div className="srow">
           <div className="slabel"><b>Frame rate</b><span>{(s.frameCap ?? 60) === 30 ? 'At most 30 fps, close to the 3DS.' : 'Up to 60 fps.'}</span></div>
           <div className="seg wide" role="radiogroup" aria-label="Frame rate" style={{ '--n': 2 } as CSSProperties}>
             <span className="pill" style={{ transform: `translateX(${(s.frameCap ?? 60) === 30 ? 0 : 100}%)` }} />

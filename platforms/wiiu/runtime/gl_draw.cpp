@@ -15,6 +15,7 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <condition_variable>
@@ -26,6 +27,7 @@
 #include <unordered_map>
 
 #include "../../../games/mh3u_wiiu/hud_size.hpp"
+#include "between.hpp"
 #include "graphics.hpp"
 #include "guest.hpp"
 #include "host/cores.hpp"
@@ -90,6 +92,7 @@ SDL_Window* window = nullptr;
 SDL_GLContext context = nullptr;
 GLuint vertex_array = 0;
 int draws = 0, frame_number = 0;
+uint32_t pass = 0;  // over the picture's draws: one, and one for each picture between it and the one before
 bool dump_next = false, list_next = false, listed = false;
 int hidden_from = 0, hidden_to = 0;
 uint64_t hidden_program = 0;  // the first eight digits of a program's name
@@ -186,10 +189,15 @@ struct Target {
     };
     std::map<uint32_t, View> views;  // by kind and swizzle
     uint32_t version = 1;            // changes when something is drawn there
+    uint64_t written = 0;            // and when, counting all that is drawn
     uint32_t swizzle = 0;            // how the texture itself is read (ES)
     int left = 0;                      // the picture in which another surface took its place
 };
 std::unordered_map<uint32_t, Target> targets;
+void wrote(Target& t) {
+    static uint64_t writes = 0;
+    ++t.version, t.written = ++writes;
+}
 // The game uses one piece of memory for several surfaces in every picture. Those not in use wait here for their turn.
 std::unordered_multimap<uint32_t, Target> waiting;
 void set_aside(uint32_t image, Target& t) {
@@ -418,7 +426,7 @@ GLuint stream = 0;  // see kStream
 struct Program {
     GLuint name = 0;
     uint32_t textures = 0, shadows = 0, vertex_blocks = 0, pixel_blocks = 0, geometry_blocks = 0, buffers = 0, by_vertex = 0, by_instance = 0;
-    bool writes_depth = false, making = false;
+    bool writes_depth = false, making = false, bones = false;
     uint64_t key = 0;
     uint32_t reach[16]{};  // how far into a vertex of each buffer its numbers go
     GLuint shape = 0;     // ES: the vertex array with its attributes
@@ -621,7 +629,7 @@ const Program* program_for(const GraphicsState& s, int vertices_in, bool now) {
     }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, stream);
 #endif
-    p.name = name, p.textures = pt.textures, p.shadows = pt.shadows, p.vertex_blocks = vt.blocks, p.pixel_blocks = pt.blocks, p.geometry_blocks = gt.blocks, p.writes_depth = pt.writes_depth, p.making = true;
+    p.name = name, p.textures = pt.textures, p.shadows = pt.shadows, p.vertex_blocks = vt.blocks, p.pixel_blocks = pt.blocks, p.geometry_blocks = gt.blocks, p.writes_depth = pt.writes_depth, p.bones = vt.looked_up >> 1 & 1, p.making = true;
     if (maker.on()) maker.add(p);
     return ready(p, now || !makes_in_background) ? &p : nullptr;
 }
@@ -665,6 +673,7 @@ struct Cached {
     uint32_t version = 0;
     int used = 0, since = 0;  // the pictures it was last drawn in and last changed in
     size_t streamed = 0;
+    uint32_t pass = 0;  // the one it was streamed for
     uint32_t from = 0, to = 0;  // the part of it that is there
 };
 std::unordered_map<uint64_t, Cached> vertex_buffers;
@@ -689,9 +698,10 @@ std::vector<uint8_t> read_picture(size_t w, size_t h) {
 
 // The television's screen and the GamePad's. The console shows a picture at a refresh, up to three after it was made: until
 // then it waits here, so each screen has room for several.
+constexpr int kShown = 20;  // for the most pictures a second
 struct Shown {
-    GLuint textures[5]{};
-    uint32_t width = 0, height = 0;
+    GLuint textures[kShown]{};
+    uint32_t width = 0, height = 0, sized = 0;  // sized: which of them have their memory
     int at = 0;
     bool fresh = false;
 } screens[2];
@@ -798,6 +808,7 @@ public:
         }
         changed_.notify_one();
     }
+    std::atomic<int> shown = 0;
     void write_next(const std::string& file) {  // the window as the next picture leaves it
         const std::lock_guard lock(mutex_);
         file_ = file;
@@ -839,7 +850,7 @@ private:
                 continue;
             }
             glClientWaitSync(picture.whole, 0, 100000000), glDeleteSync(picture.whole);
-            last_ = picture, show(picture, from);
+            last_ = picture, show(picture, from), ++shown;
             lock.unlock();
             SDL_GL_SwapWindow(window);
             lock.lock();
@@ -951,6 +962,12 @@ void gl_start() {
     presenter.start(context);
 }
 
+// What a draw between two pictures gives its vertex shader (between.hpp) instead of the game's own block.
+static constexpr int kMovedBlock = 1;
+static const between::Rows* moved = nullptr;
+static bool drew_bones = false;
+static const uint8_t* vertex_block(const GraphicsState& s, int i) { return moved && i == kMovedBlock ? reinterpret_cast<const uint8_t*>(moved->data()) : P(s.vertex_blocks[i].address); }
+
 // HUD scale (games/mh3u_wiiu/hud_size.hpp): the HUD of the television's picture shrinks into its corners.
 std::atomic<int> hud_size = 100;
 std::atomic<bool> hud_shrinks = false;
@@ -962,7 +979,7 @@ static std::optional<hud::Numbers> hud_numbers(const GraphicsState& s, uint32_t 
     const Block& b = s.vertex_blocks[1];
     if (!b.address || b.size != 0x600 || !s.attributes[0].address) return std::nullopt;
     hud::Numbers n;
-    std::memcpy(n.data(), P(b.address), sizeof n);
+    std::memcpy(n.data(), vertex_block(s, 1), sizeof n);
     return n;
 }
 
@@ -982,6 +999,7 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
     // them there is no picture.
     const Program* p = program_for(s, mode == 1 ? 1 : mode == 2 || mode == 3 || mode == 0x12 ? 2 : 3, count <= 4);
     if (!p) return;
+    drew_bones = p->bones;
     // Where to
     std::array<uint64_t, 9> key{};
     Target* into[9]{};
@@ -1081,16 +1099,16 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
         glBindTextureUnit(i, texture_for(t, drawn_to || (into[8] && same(s.depth)))), glBindSampler(i, sampler_for(s.samplers[i], compares, is_rough(t, compares)));
     }
     for (int i = 0; i < 9; ++i)
-        if (into[i] && (i < 8 || s.depth_write || s.stencil_test)) ++into[i]->version;
+        if (into[i] && (i < 8 || s.depth_write || s.stencil_test)) wrote(*into[i]);
 #if defined(MHF_GLES)
     if (p->textures && std::memcmp(p->bias, bias, sizeof bias)) std::memcpy(p->bias, bias, sizeof bias), glUniform1fv(48, 18, bias);
 #else
     if (own) glTextureBarrier();
 #endif
-    const auto bind_block = [&](GLuint at, const Block& b) {
+    const auto bind_block = [&](GLuint at, const Block& b, const uint8_t* numbers) {
         const uint32_t size = std::max(b.size, 16u);
         const size_t to = reserve(size);
-        if (b.address) std::memcpy(stream_memory + to, P(b.address), b.size);
+        if (b.address) std::memcpy(stream_memory + to, numbers, b.size);
 #if defined(MHF_GLES)
         glBindBufferRange(GL_UNIFORM_BUFFER, at, stream, static_cast<GLintptr>(to), es.block_size);  // at least what the shader says
 #else
@@ -1098,9 +1116,9 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
 #endif
     };
     for (GLuint i = 0; i < 16; ++i) {
-        if (p->vertex_blocks >> i & 1) bind_block(i, s.vertex_blocks[i]);
-        if (p->pixel_blocks >> i & 1) bind_block(16 + i, s.pixel_blocks[i]);
-        if (p->geometry_blocks >> i & 1) bind_block(48 + i, s.geometry_blocks[i]);
+        if (p->vertex_blocks >> i & 1) bind_block(i, s.vertex_blocks[i], vertex_block(s, static_cast<int>(i)));
+        if (p->pixel_blocks >> i & 1) bind_block(16 + i, s.pixel_blocks[i], P(s.pixel_blocks[i].address));
+        if (p->geometry_blocks >> i & 1) bind_block(48 + i, s.geometry_blocks[i], P(s.geometry_blocks[i].address));
     }
 #if defined(MHF_GLES)
     glBindVertexArray(p->shape);
@@ -1172,11 +1190,11 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
         const bool stays = frame_number > v.since + 4 || size > kStream / 16;
         if (!v.buffer && !stays) {
             const auto [from, to] = part_of(i, b, size);
-            if (v.used != frame_number + 1 || v.since == frame_number + 1 || from < v.from || to > v.to) {
+            if (v.pass != pass || v.since == frame_number + 1 || from < v.from || to > v.to) {
                 // Bound where its first byte would be, which has to be inside the stream.
                 size_t place = reserve(to - from);
                 if (place < from) reserve(from), place = reserve(to - from);
-                v.streamed = place - from, v.from = from, v.to = to;
+                v.streamed = place - from, v.from = from, v.to = to, v.pass = pass;
                 std::memcpy(stream_memory + place, P(b.address + from), to - from);
             }
             v.used = frame_number + 1;
@@ -1231,7 +1249,7 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
     draw_part(drawn, total);
 }
 int probe[2] = {-1, -1};  // a point whose colour and depth are said after each listed draw
-void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {
+static void draw_one(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {
     draw(s, mode, count, first, instances, index_type, indices, indexed);
     if (!listed || probe[0] < 0) return;
     float depth = -1, colour[4]{};
@@ -1241,17 +1259,22 @@ void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t fir
     std::memcpy(before, colour, 16), before[4] = depth;
 }
 
-void gl_clear_colour(const Buffer& b, const float colour[4]) {
+std::atomic<int> shown_rate = 60;
+std::atomic<bool> own_rate = false;
+static int steps() { return std::max(shown_rate / (own_rate ? 60 : 30), 1); }               // pictures shown for each of the game's
+static int shown_count() { return std::min(5 + 3 * (steps() - 1), kShown); }  // and those that may be waiting
+
+static void clear_colour_now(const Buffer& b, const float colour[4]) {
     if (!b.image) return;
     Target& t = target_for(b, false);
-    ++t.version;
+    wrote(t);
     glDisable(GL_SCISSOR_TEST), glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE), write_gamma(false);
     for (uint32_t i = 0; i < std::max(b.slices, 1u); ++i) glClearNamedFramebufferfv(framebuffer_of(t, b.slice + i), GL_COLOR, 0, colour);
 }
-void gl_clear_depth(const Buffer& b, float depth, uint32_t stencil, uint32_t what) {
+static void clear_depth_now(const Buffer& b, float depth, uint32_t stencil, uint32_t what) {
     if (!b.image) return;
     Target& t = target_for(b, true);
-    ++t.version;
+    wrote(t);
     glDisable(GL_SCISSOR_TEST), glDepthMask(GL_TRUE), glStencilMaskSeparate(GL_FRONT_AND_BACK, 0xff);
     const bool has_stencil = t.gl.format == GL_DEPTH_STENCIL;
     const GLint value = static_cast<GLint>(stencil & 255);
@@ -1264,7 +1287,7 @@ void gl_clear_depth(const Buffer& b, float depth, uint32_t stencil, uint32_t wha
         }
     }
 }
-void gl_copy(const Surface& from, uint32_t from_slice, const Surface& to, uint32_t to_level, uint32_t to_slice, bool depth) {
+static void copy_now(const Surface& from, uint32_t from_slice, const Surface& to, uint32_t to_level, uint32_t to_slice, bool depth) {
     const auto found = targets.find(from.image);
     if (found == targets.end() || to_level) {
         static int said = 0;
@@ -1279,12 +1302,12 @@ void gl_copy(const Surface& from, uint32_t from_slice, const Surface& to, uint32
         own.format = source.format;
         set_aside(to.image, t);
         Target& again = target_for(own, true);
-        ++again.version;
+        wrote(again);
         glCopyImageSubData(source.texture, source.kind, 0, 0, 0, static_cast<GLint>(from_slice), again.texture, again.kind, 0, 0, 0, static_cast<GLint>(to_slice),
                            static_cast<GLsizei>(std::min(source.width, again.width)), static_cast<GLsizei>(std::min(source.height, again.height)), 1);
         return;
     }
-    ++t.version;
+    wrote(t);
     if (t.width == source.width && t.height == source.height && t.gl.internal == source.gl.internal)
         glCopyImageSubData(source.texture, source.kind, 0, 0, 0, static_cast<GLint>(from_slice), t.texture, t.kind, 0, 0, 0, static_cast<GLint>(to_slice), static_cast<GLsizei>(t.width),
                            static_cast<GLsizei>(t.height), 1);
@@ -1295,18 +1318,34 @@ void gl_copy(const Surface& from, uint32_t from_slice, const Surface& to, uint32
     }
 }
 
-void gl_show(const Buffer& b, uint32_t screen) {
-    const auto found = targets.find(b.image);
+static void show_now(const Buffer& b, uint32_t screen) {
+    // 3 Ultimate copies each picture into one of three buffers and shows the oldest of them, two pictures behind, so that the
+    // graphics chip is surely done with it. Here it is done: the newest of those lately shown goes on the screen.
+    struct Ring {
+        uint32_t image = 0, when = 0;
+    };
+    static Ring rings[2][3];
+    static uint32_t shows[2]{};
+    auto& ring = rings[screen == 4];
+    const uint32_t when = ++shows[screen == 4];
+    auto place = std::ranges::find(ring, b.image, &Ring::image);
+    if (place == std::end(ring)) place = std::ranges::min_element(ring, {}, &Ring::when);
+    *place = {b.image, when};
+    auto found = targets.find(b.image);
     if (found == targets.end()) return;
+    for (const Ring& r : ring)
+        if (const auto other = targets.find(r.image); when - r.when < 4 && other != targets.end() && other->second.written > found->second.written && other->second.width == found->second.width &&
+                                                      other->second.height == found->second.height)
+            found = other;
     const Target& t = found->second;
     Shown& s = screens[screen == 4];
     if (s.width != t.width || s.height != t.height) {
-        presenter.clear(), glDeleteTextures(5, s.textures);
+        presenter.clear(), glDeleteTextures(kShown, s.textures);
         s = {{}, t.width, t.height};
-        glCreateTextures(GL_TEXTURE_2D_ARRAY, 5, s.textures);
-        for (const GLuint each : s.textures) glTextureStorage3D(each, 1, GL_RGBA8, static_cast<GLsizei>(t.width), static_cast<GLsizei>(t.height), 1);
+        glCreateTextures(GL_TEXTURE_2D_ARRAY, kShown, s.textures);
     }
-    if (!s.fresh) s.at = (s.at + 1) % 5, s.fresh = true;
+    if (!s.fresh) s.at = (s.at + 1) % shown_count(), s.fresh = true;
+    if (!(s.sized >> s.at & 1)) s.sized |= 1u << s.at, glTextureStorage3D(s.textures[s.at], 1, GL_RGBA8, static_cast<GLsizei>(t.width), static_cast<GLsizei>(t.height), 1);
     std::array<uint64_t, 9> key{};
     key[0] = s.textures[s.at];
     glDisable(GL_SCISSOR_TEST), write_gamma(false), glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1314,12 +1353,104 @@ void gl_show(const Buffer& b, uint32_t screen) {
                            GL_NEAREST);
 }
 
+// With pictures between the game's (between.hpp) nothing is drawn as the game asks for it: its orders are kept until the
+// picture is whole, and carried out once for each of those pictures and once more as they are. The console's graphics chip
+// works behind the game too, so what an order points at stays as it is until then.
+namespace {
+struct Order {
+    std::function<void()> run;
+    int drawn = -1;  // which of the picture's draws
+};
+std::vector<Order> orders;
+struct Draws {
+    std::vector<between::Drawn> all;
+    bool whole = false;
+};
+Draws older, newer;
+between::Pairs pairs;
+
+
+template <class F>
+void order(F&& f) {
+    if (steps() > 1) orders.push_back({std::forward<F>(f)});
+    else f();
+}
+// What the picture's draws look like, for the next one to be compared with.
+between::Drawn look(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t indices) {
+    between::Drawn d;
+    const Block &b = s.vertex_blocks[kMovedBlock], &corners = s.attributes[0];
+    if (!b.address || b.size != between::kBlockSize) return d;
+    std::memcpy(d.rows.data(), P(b.address), between::kBlockSize);
+    d.world = s.depth_test, d.label = !d.world && mode == 1 && !indices && between::is_label(d.rows);
+    if (d.world) {
+        const uint32_t what[] = {s.vertex_shader, s.pixel_shader, s.geometry_shader, mode, count, first, indices, corners.address, s.attributes[1].address, s.textures[0].image, s.colour[0].image, s.depth.image};
+        d.key = XXH3_64bits(what, sizeof what);
+    } else if (d.label) {  // what it says: the letters are written anew for every picture, each time somewhere else
+        const uint64_t from = static_cast<uint64_t>(first) * corners.stride, size = static_cast<uint64_t>(count) * corners.stride;
+        d.label = corners.address && from + size <= corners.size;
+        if (d.label) d.key = XXH3_64bits_withSeed(P(corners.address + static_cast<uint32_t>(from)), size, s.textures[0].image);
+    }
+    return d;
+}
+}  // namespace
+
+void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {
+    if (steps() == 1) return draw_one(s, mode, count, first, instances, index_type, indices, indexed);
+    orders.push_back({[=] { draw_one(s, mode, count, first, instances, index_type, indices, indexed); }, static_cast<int>(newer.all.size())});
+    newer.all.push_back(look(s, mode, count, first, indexed ? indices : 0));
+}
+void gl_clear_colour(const Buffer& b, const float colour[4]) {
+    order([b, c = std::array{colour[0], colour[1], colour[2], colour[3]}] { clear_colour_now(b, c.data()); });
+}
+void gl_clear_depth(const Buffer& b, float depth, uint32_t stencil, uint32_t what) {
+    order([=] { clear_depth_now(b, depth, stencil, what); });
+}
+void gl_copy(const Surface& from, uint32_t from_slice, const Surface& to, uint32_t to_level, uint32_t to_slice, bool depth) {
+    order([=] { copy_now(from, from_slice, to, to_level, to_slice, depth); });
+}
+void gl_show(const Buffer& b, uint32_t screen) {
+    order([=] { show_now(b, screen); });
+}
+// Carries out the picture's orders; `t`: this much of the way from the picture before, or as they are.
+static void carry_out(std::optional<float> t) {
+    ++pass;
+    between::Rows rows;
+    for (const Order& o : orders) {
+        moved = t && o.drawn >= 0 && pairs.blend(older.all, newer.all, static_cast<size_t>(o.drawn), *t, rows) ? &rows : nullptr;
+        drew_bones = false, o.run();
+        if (!t && o.drawn >= 0) newer.all[static_cast<size_t>(o.drawn)].bones = drew_bones;
+    }
+    moved = nullptr;
+}
+
 void gl_dump_next() { dump_next = true; }
 void gl_list_next() { list_next = true; }  // says every draw of the next picture
 void gl_probe(int x, int y) { probe[0] = x, probe[1] = y; }
 void gl_hide(int from, int to) { hidden_from = from, hidden_to = to; }
 void gl_without(uint32_t program) { hidden_program = program; }
-void gl_swap(uint64_t due) {
+// The screens as they are now, to be shown at that time.
+static void present(uint64_t due) {
+    Picture picture{due, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), {}};
+    for (int i = 0; i < 2; ++i) picture.screens[i] = {screens[i].textures[screens[i].at], screens[i].width, screens[i].height}, screens[i].fresh = false;
+    glFlush();
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    presenter.add(picture, w, h);
+}
+static void write_screens(const std::string& name) {
+    std::array<uint64_t, 9> key{};
+    for (int i = 0; i < 2; ++i) {
+        const Shown& s = screens[i];
+        if (!s.width) continue;
+        key[0] = s.textures[s.at];
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(key));
+        const std::vector<uint8_t> pixels = read_picture(s.width, s.height);
+        std::ofstream out(utf8_path(options.dump + name + (i ? "_pad.ppm" : "_tv.ppm")), std::ios::binary);
+        out << "P6\n" << s.width << " " << s.height << "\n255\n";
+        out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+    }
+}
+void gl_swap(uint64_t due, uint64_t since) {
     if (!host_frame()) return stop(0);
     ++frame_number;
     listed = list_next, list_next = false;
@@ -1348,36 +1479,32 @@ void gl_swap(uint64_t due) {
             return true;
         });
     }
-    std::array<uint64_t, 9> key{};
     const bool wanted = !options.dump.empty() && (dump_next || (options.every && frame_number % options.every == 0));
     dump_next = false;
+    char name[64];
+    std::snprintf(name, sizeof name, "/frame%06d", frame_number);
+    if (const int n = steps(); !orders.empty()) {
+        const bool listing = std::exchange(listed, false);
+        // Each goes before the picture itself, as far apart as the screen's refreshes; one whose time has passed is not made.
+        if (n > 1 && older.whole && pairs.match(older.all, newer.all))
+            for (int i = 1; i < n; ++i) {
+                const uint64_t time = due - (due - since) * static_cast<uint64_t>(n - i) / static_cast<uint64_t>(n);
+                if (time <= system_ticks() && !wanted) continue;
+                carry_out(probe[0] >= 0 ? static_cast<float>(probe[0]) / 100 : static_cast<float>(i) / static_cast<float>(n));
+                if (wanted) write_screens(name + ("_before" + std::to_string(n - i)));
+                present(time);
+            }
+        listed = listing, draws = 0;
+        carry_out({}), orders.clear();
+        std::swap(older, newer), older.whole = true, newer.all.clear();
+    } else older.whole = false, newer.all.clear(), ++pass;
     if (wanted) {
-        for (int i = 0; i < 2; ++i) {
-            const Shown& s = screens[i];
-            if (!s.width) continue;
-            key[0] = s.textures[s.at];
-            const GLuint shown = framebuffer(key);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, shown);
-            const std::vector<uint8_t> pixels = read_picture(s.width, s.height);
-            char name[64];
-            std::snprintf(name, sizeof name, "/frame%06d_%s.ppm", frame_number, i ? "pad" : "tv");
-            std::ofstream out(utf8_path(options.dump + name), std::ios::binary);
-            out << "P6\n" << s.width << " " << s.height << "\n255\n";
-            out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
-        }
-        char name[64];
-        std::snprintf(name, sizeof name, "/frame%06d_window.ppm", frame_number);
-        presenter.write_next(options.dump + name);
-        std::printf("picture %d: %d draws, %zu programs, %zu textures, %zu vertex buffers, %zu targets (%zu waiting), GL error %x\n", frame_number, draws, programs.size(), decoded.size(), vertex_buffers.size(), targets.size(), waiting.size(), glGetError());
+        write_screens(name);
+        presenter.write_next(options.dump + name + "_window.ppm");
+        std::printf("picture %d (%d shown): %d draws, %zu programs, %zu textures, %zu vertex buffers, %zu targets (%zu waiting), GL error %x\n", frame_number, presenter.shown.load(), draws, programs.size(), decoded.size(), vertex_buffers.size(), targets.size(), waiting.size(), glGetError());
     }
     draws = 0;
-    // The picture waits for its refresh, and shows both screens as they are now.
-    Picture picture{due, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), {}};
-    for (int i = 0; i < 2; ++i) picture.screens[i] = {screens[i].textures[screens[i].at], screens[i].width, screens[i].height}, screens[i].fresh = false;
-    glFlush();
-    int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(window, &w, &h);
-    presenter.add(picture, w, h);
+    present(due);
 }
 void gl_overlay(std::vector<uint32_t> pixels, int width, int height, const float place[4], float dim) { presenter.overlay(std::move(pixels), width, height, place, dim); }
 void gl_show_again(int w, int h) {

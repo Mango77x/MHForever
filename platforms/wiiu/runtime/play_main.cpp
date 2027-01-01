@@ -326,6 +326,8 @@ int main(int argc, char** argv) {
                 if (!parse_layout(next(), play.settings.layout)) throw std::runtime_error("--layout takes top-corner, stacked, side, bottom-corner or hidden");
             } else if (a == "--corner-size") play.settings.corner_size = std::clamp(std::stoi(next()), 50, 150);
             else if (a == "--hud-size") play.settings.hud_size = std::clamp(std::stoi(next()) / 10 * 10, 50, 100);
+            else if (a == "--fps") play.settings.fps = std::clamp((std::stoi(next()) + 15) / 30 * 30, 30, 180);
+            else if (a == "--native-rate") play.settings.native_rate = true;
             else if (a == "--volume") play.settings.volume = std::clamp(std::stoi(next()), 0, 100);
             else if (a == "--mouse-camera-speed") play.settings.mouse_speed = std::clamp(std::stoi(next()), 25, 300);
             else if (a == "--fullscreen") play.settings.fullscreen = true;

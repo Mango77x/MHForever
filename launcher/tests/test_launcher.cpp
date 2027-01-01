@@ -2614,17 +2614,20 @@ int main(int argc, char **argv) {
         CHECK(plan.error.empty() && plan.program == base / program);
         const std::vector<std::string> expected = {
             fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "code" / library).string(), "--data", (data / "saves" / "WUP-P-AHDP").string(),
-            "--layout", "side", "--corner-size", "70", "--volume", "64", "--mouse-camera-speed", "150", "--fullscreen", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--actions", "great_sword.guard=KeyG", "--controls-file", l.controls_file().string()};
+            "--layout", "side", "--corner-size", "70", "--volume", "64", "--mouse-camera-speed", "150", "--fps", "60", "--fullscreen", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--actions", "great_sword.guard=KeyG", "--controls-file", l.controls_file().string()};
         CHECK(plan.args == expected);
         if (plan.args != expected) {
             for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());
         }
         CHECK(fs::is_directory(data / "saves" / "WUP-P-AHDP"));
         // What the game's menu changed comes back through the controls file.
-        std::ofstream(l.controls_file()) << "volume=35\noption.screenLayout=hidden\noption.cornerSize=120\noption.mouseCameraSpeed=75\nactions=hunt.kick=KeyF\n";
+        std::ofstream(l.controls_file()) << "volume=35\noption.screenLayout=hidden\noption.cornerSize=120\noption.mouseCameraSpeed=75\noption.fps=120\noption.nativeFrameRate=true\nactions=hunt.kick=KeyF\n";
         l.import_game_controls();
         const Json now = l.state()["settings"];
         CHECK(now["actions"]["hunt.kick"].as_string() == "KeyF");
+        CHECK(now["fps"].as_number() == 120 && now["nativeFrameRate"].as_bool());
+        const auto native = l.plan_launch("mh3u_wiiu").args;
+        CHECK(std::ranges::find(native, "--native-rate") != native.end() && std::ranges::find(native, "--fps") == native.end());
         CHECK(now["volume"].as_number() == 35 && now["screenLayout"].as_string() == "hidden" && now["cornerSize"].as_number() == 120 && now["mouseCameraSpeed"].as_number() == 75);
     }
 #endif
@@ -2769,7 +2772,7 @@ int main(int argc, char **argv) {
         settings["screenLayout"] = "sideways"; // not a layout: ignored
         settings["cornerSize"] = 67;           // to the nearest step of 10
         settings["hudSize"] = 60;
-        settings["fps"] = 120; // not for a 3DS game: it has "frameCap", 30 or 60
+        settings["fps"] = 120; // not for 4 Ultimate: it has "frameCap", 30 or 60
         settings["frameCap"] = 30;
         settings["volume"] = 64.4;
         settings["integerScale"] = true;
