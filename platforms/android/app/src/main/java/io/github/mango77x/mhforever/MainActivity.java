@@ -16,6 +16,8 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -44,6 +46,9 @@ public class MainActivity extends Activity {
     private WebView web;
     private LauncherBridge bridge;
 
+    private static final int PICK_PICTURE = 4201; // LauncherBridge's own start at 4101
+    private ValueCallback<Uri[]> picture; // what waits for the picture being chosen
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -66,7 +71,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        s.setAllowContentAccess(true); // the picture chosen for a cover is a content: file, which the page reads
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUseWideViewPort(true); // the page's viewport (viewport()) sets its size
         s.setLoadWithOverviewMode(true);
@@ -89,6 +94,23 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (Exception e) {
                     Log.w(TAG, "no app opens " + url, e);
+                }
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            // The page's own <input type="file">: the picture of a cover or a banner (ImageCrop.tsx).
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> chosen, FileChooserParams params) {
+                if (picture != null) picture.onReceiveValue(null);
+                picture = chosen;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("image/*"), PICK_PICTURE);
+                } catch (Exception e) {
+                    Log.w(TAG, "no app gives a picture", e);
+                    picture = null;
+                    return false;
                 }
                 return true;
             }
@@ -165,6 +187,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_PICTURE) {
+            if (picture != null) picture.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            picture = null;
+            return;
+        }
         bridge.onActivityResult(requestCode, resultCode, data);
     }
 

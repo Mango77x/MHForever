@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace mhf::psp::gpu {
 
@@ -1374,6 +1375,9 @@ std::uint32_t Ge::fetch_texel(int level, int x, int y) const {
         float a[4], b[4];
         unpack(decode16(c0, 0), a);
         unpack(decode16(c1, 0), b);
+        // A block's two colors keep red in the high bits, the other way round from the 5650 textures.
+        std::swap(a[0], a[2]);
+        std::swap(b[0], b[2]);
         std::uint32_t out;
         if (sel == 0) out = pack(a[0], a[1], a[2], 255);
         else if (sel == 1) out = pack(b[0], b[1], b[2], 255);

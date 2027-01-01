@@ -8,8 +8,8 @@
 //     and shield, hammer, lance, heavy bowgun, light bowgun, long sword, switch axe, gunlance, bow, dual blades, hunting
 //     horn, insect glaive and charge blade. The game chooses the hunter's class by it (0xaf8de4 in the European 1.0), and
 //     it stands in the village too.
-//   - the village's touch screen is a list of buttons, 0x1150 past the quest HUD. Two bytes of the first say whether they
-//     can be used: only while the hunter walks about, not in a menu nor talking.
+//   - sVillage+0x225 (the village or the hall the hunter is in) is set while the hunter stands still for a menu or a talk,
+//     and clear while they walk about.
 
 #include "addresses.hpp"
 #include "guest_memory.hpp"
@@ -24,7 +24,7 @@ namespace mhf::mh4u {
 inline constexpr std::uint32_t kActionKick = 1u << 16, kActionTarget = 1u << 17;
 
 inline host::ActionState action_state(const ctr::GuestMemory& memory, const Addresses& at, const QuestHud::State& quest) {
-    constexpr std::uint32_t kWeaponWorn = 0xda, kHunter = 0xa98, kWeaponOut = 0x1531, kVillageButtons = 0x1150;
+    constexpr std::uint32_t kWeaponWorn = 0xda, kHunter = 0xa98, kWeaponOut = 0x1531, kVillageHeld = 0x225;
     constexpr std::uint8_t kQuest = 1, kVillage = 2; // sGameControl's mode
     constexpr int kFirstKind = 7, kKinds = 14;
     constexpr std::uint32_t kStill = 6; // frames the quest's panels go without an update while someone talks
@@ -35,7 +35,8 @@ inline host::ActionState action_state(const ctr::GuestMemory& memory, const Addr
         const int weapon = memory.read8(control + kWeaponWorn) - kFirstKind;
         if (weapon >= 0 && weapon < kKinds) state.weapon = weapon;
         if (quest.game_mode == kVillage) {
-            if (memory.read16(at.hud + kVillageButtons + 2) == 0x0101) state.now = host::when::kVillage;
+            const std::uint32_t village = memory.read32(at.village);
+            if (village != 0 && memory.read8(village + kVillageHeld) == 0) state.now = host::when::kVillage;
         } else if (quest.game_mode == kQuest && quest.hud_state == 2 && quest.panel_state <= 1 && !quest.cutscene && quest.still < kStill) {
             const std::uint32_t player = memory.read32(at.player);
             const std::uint32_t hunter = player != 0 ? memory.read32(player + kHunter) : 0;
