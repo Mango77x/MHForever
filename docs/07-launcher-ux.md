@@ -402,8 +402,8 @@ the saved preferences on the next launch, including the style and sliders when t
   Menus), and Weapons has a list of every weapon, whichever one is equipped.
   - Each action says when it exists (weapon away, weapon out, village, menus), for which weapon, and which buttons of the
     game's own pad do it. The game's module tells where the hunter is and what weapon they have at every poll
-    (`action_state.*` in `games/mhfu/host`, `games/mhp3/host`, `games/mhdos/host` and `games/mh4u`; `games/shared/hunter_state.*`
-    for Freedom and Freedom 2), and `core/host/action_player.*` does the rest for the three consoles. What comes out is always the pad's buttons, pressed like a player would, so the
+    (`action_state.*` in `games/mhfu/host`, `games/mhp3/host`, `games/mhdos/host`, `games/mh4u` and `games/mh3u_wiiu`; `games/shared/hunter_state.*`
+    for Freedom and Freedom 2), and `core/host/action_player.*` does the rest for every console. What comes out is always the pad's buttons, pressed like a player would, so the
     game's rules decide what happens; nothing in the game is changed.
   - They sit on top of the Buttons tab. An input bound to an action that exists at that moment does that and nothing else
     until it is let go; every other input keeps its simple meaning, so with no binding nothing changes. The page shows the

@@ -1,6 +1,7 @@
 // mhf_wiiu_play <game.wua> --code <library> [--data <folder>] [--frames N] [--hidden] [--dump <folder> --every N]
 // The player's choices, from the launcher: [--layout top-corner|stacked|side|bottom-corner|hidden] [--corner-size N]
-// [--volume N] [--mouse-camera-speed N] [--fullscreen] [--keymap ...] [--padmap ...] [--controls-file <file>]
+// [--volume N] [--mouse-camera-speed N] [--fullscreen] [--keymap ...] [--padmap ...] [--actions ...]
+// [--controls-file <file>]
 // Runs a Wii U game of the player's: its files from the .wua, its code from the library rpxrecomp.py's output makes.
 #include <algorithm>
 #include <cstring>
@@ -329,6 +330,7 @@ int main(int argc, char** argv) {
             else if (a == "--fullscreen") play.settings.fullscreen = true;
             else if (a == "--keymap") play.keys = mhf::host::parse_keymap(next());
             else if (a == "--padmap") play.pad = mhf::host::with_own_triggers(mhf::host::parse_padmap(next()));
+            else if (a == "--actions") play.actions = mhf::host::parse_action_map(next());
             else if (a == "--controls-file") play.controls_file = next();  // where the menu writes what the player changed
             else if (a == "--trace") options.trace = true;
             else if (a == "--graphics") options.graphics = true;  // says what it draws with and keeps the shaders

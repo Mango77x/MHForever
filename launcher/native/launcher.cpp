@@ -4554,6 +4554,10 @@ void Launcher::plan_wiiu_launch(LaunchPlan &plan, const CatalogEntry &entry, con
     plan.args.push_back(host::format_keymap(key_bindings_from(s["keys"])));
     plan.args.push_back("--padmap");
     plan.args.push_back(host::format_padmap(pad_bindings_from(s["pad"])));
+    if (const std::string actions = actions_option(entry.game, s["actions"]); !actions.empty()) {
+        plan.args.push_back("--actions");
+        plan.args.push_back(actions);
+    }
     plan.args.push_back("--controls-file"); // where the in-game menu writes what the player changes
     plan.args.push_back(platform::to_utf8(controls_file()));
     std::error_code ec;

@@ -688,7 +688,7 @@ function simulated(): Native {
             : mock === 'wiiu'
             ? [{ id: 'mh3u_wiiu', title: '3 Ultimate (Wii U)', region: 'Europe', discId: 'WUP-P-AHDP', version: '1.0', isoPath: 'C:\\Games\\mh3u.wua', verification: 'verified', supported: true, platform: 'wiiu' }]
             : [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
-          if (mock === 'wiiu') state.actions = [], state.mods = undefined; // it has none
+          if (mock === 'wiiu') state.mods = undefined; // it has none
           emit({ type: 'verified', game: state.games[0] });
           emit({ type: 'state', state: copy() });
         } else {

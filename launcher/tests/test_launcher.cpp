@@ -2566,8 +2566,11 @@ int main(int argc, char **argv) {
         CHECK(europe.game && (*europe.game)["platform"].as_string() == "wiiu" && (*europe.game)["verification"].as_string() == "different");
         CHECK(l.disc_id_for("mh3u_wiiu") == "WUP-P-AHDP");
         {
-            const Json shown = l.state(); // neither mods nor a list of actions yet
-            CHECK(!shown["mods"]["supported"].as_bool() && shown["actions"].as_array().empty());
+            const Json shown = l.state(); // no mods yet, and the actions by the GamePad's buttons
+            CHECK(!shown["mods"]["supported"].as_bool());
+            const auto &actions = shown["actions"].as_array();
+            const auto target = std::ranges::find_if(actions, [](const Json &a) { return a["id"].as_string() == "camera.target"; });
+            CHECK(target != actions.end() && (*target)["simple"].as_array().size() == 2 && (*target)["simple"].as_array()[0].as_string() == "r2");
         }
 #if defined(_WIN32)
         const std::string program = "mhf_wiiu_play.exe", library = "0005000010117200.dll";
@@ -2585,6 +2588,7 @@ int main(int argc, char **argv) {
         settings["volume"] = 64.4;
         settings["mouseCameraSpeed"] = 150;
         settings["fullscreen"] = true;
+        settings["actions"]["great_sword.guard"] = "KeyG";
         settings["scale"] = 3; // nor this nor the next are for a Wii U game
         settings["widescreen"] = true;
         l.set_settings(settings);
@@ -2592,16 +2596,17 @@ int main(int argc, char **argv) {
         CHECK(plan.error.empty() && plan.program == base / program);
         const std::vector<std::string> expected = {
             fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "code" / library).string(), "--data", (data / "saves" / "WUP-P-AHDP").string(),
-            "--layout", "side", "--corner-size", "70", "--volume", "64", "--mouse-camera-speed", "150", "--fullscreen", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file", l.controls_file().string()};
+            "--layout", "side", "--corner-size", "70", "--volume", "64", "--mouse-camera-speed", "150", "--fullscreen", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--actions", "great_sword.guard=KeyG", "--controls-file", l.controls_file().string()};
         CHECK(plan.args == expected);
         if (plan.args != expected) {
             for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());
         }
         CHECK(fs::is_directory(data / "saves" / "WUP-P-AHDP"));
         // What the game's menu changed comes back through the controls file.
-        std::ofstream(l.controls_file()) << "volume=35\noption.screenLayout=hidden\noption.cornerSize=120\noption.mouseCameraSpeed=75\n";
+        std::ofstream(l.controls_file()) << "volume=35\noption.screenLayout=hidden\noption.cornerSize=120\noption.mouseCameraSpeed=75\nactions=hunt.kick=KeyF\n";
         l.import_game_controls();
         const Json now = l.state()["settings"];
+        CHECK(now["actions"]["hunt.kick"].as_string() == "KeyF");
         CHECK(now["volume"].as_number() == 35 && now["screenLayout"].as_string() == "hidden" && now["cornerSize"].as_number() == 120 && now["mouseCameraSpeed"].as_number() == 75);
     }
 #endif

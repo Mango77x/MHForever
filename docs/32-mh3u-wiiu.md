@@ -34,11 +34,16 @@ the game by the title id in the folder's `meta/meta.xml`, and checks the copy by
 
 The launcher's Game settings and the in-game menu have the same ones: where the GamePad's screen goes (`--layout`:
 `top-corner`, `hidden`, `stacked`, `side`, `bottom-corner`) and its size in the corner (`--corner-size`), fullscreen, the
-volume, the speed of the camera with the mouse, and the buttons (`--keymap`, `--padmap`). What the menu changes goes back
+volume, the speed of the camera with the mouse, and the controls (`--keymap`, `--padmap`, `--actions`). What the menu changes goes back
 to the launcher through `--controls-file`.
 
 ZL and ZR are the controller's triggers, or Z and C; the sticks' clicks, F and T. The mouse touches the GamePad, and with
-its right button held it is the right stick.
+its right button held, or while the hunter has an action on one of its two buttons, it is the right stick.
+
+The advanced controls (`07-launcher-ux.md`) have the 3DS version's actions, pressed on the GamePad's buttons
+(`mh3u_wiiu` in `core/host/game_actions.cpp`): + kicks, and in the village it changes who the hunter would talk to; ZR with L
+is the target camera; − is the menu. What the hunter is doing is read in `games/mh3u_wiiu/action_state.hpp`, whose
+structures stand at the same addresses in both copies. `--hidden` with `MHF_INPUT_SCRIPT` plays them without a window.
 
 ## 5. Android
 
@@ -67,5 +72,4 @@ boots each copy hidden from the finished archive and checks that it draws.
 
 ## 7. Not there yet
 
-Online play; mods, texture packs, the wiki, achievements and bindings by action; other internal
-resolutions; the reverb of some places.
+Online play; mods, texture packs, the wiki and achievements; other internal resolutions; the reverb of some places.
