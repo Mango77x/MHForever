@@ -522,6 +522,9 @@ bool open_in_browser(const std::string &) { return false; } // the page opens li
 #else
 bool open_in_browser(const std::string &url) {
     if (url.rfind("https://", 0) != 0) return false;
+#if defined(__APPLE__)
+    std::string opener = "/usr/bin/open";
+#else
     // xdg-open (the desktop's default browser) from PATH, with the system's environment: the bundled WebKitGTK's
     // libraries must not reach the browser.
     std::string opener;
@@ -534,6 +537,7 @@ bool open_in_browser(const std::string &url) {
             start = end + 1;
         }
     }
+#endif
     if (opener.empty()) return false;
     std::vector<std::string> env_store = child_environment({});
     std::vector<char *> envp;
@@ -541,7 +545,7 @@ bool open_in_browser(const std::string &url) {
     envp.push_back(nullptr);
     std::string arg = url;
     char *argv[] = {opener.data(), arg.data(), nullptr};
-    // Two forks: xdg-open is the grandchild, so it is never left a zombie of the launcher's.
+    // Two forks: the opener is the grandchild, so it is never left a zombie of the launcher's.
     const pid_t pid = fork();
     if (pid < 0) return false;
     if (pid == 0) {
