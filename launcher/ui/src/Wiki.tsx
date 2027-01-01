@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, onEvent, type Game, type WikiData, type WikiMaterial, type WikiReply, type WikiText } from './bridge';
+import { CloseIcon } from './icons';
 import { RarityLegend, SheetIcon, WeaponTree, type Weapon } from './WeaponTree';
 import { WishButton, WishButtons, WishlistPage, WishlistProvider, useWishlist } from './Wishlist';
 import { materialsWish, type Wish } from './wishes';
@@ -173,6 +174,8 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
   const [armorKind, setArmorKind] = useState('all');
   const [armorRarity, setArmorRarity] = useState(0); // 0: every rarity
   const [selected, setSelected] = useState<string | undefined>();
+  const [treeFull, setTreeFull] = useState(false); // the weapon tree over the whole window
+  const fromFull = useRef(false); // the page was opened from there: Back returns to it
   // The item or monster page shown over the category (with the pages opened before it, for Back).
   const [pages, setPages] = useState<Page[]>([]);
   const open = (page: Page) => setPages((h) => (h[h.length - 1]?.kind === page.kind && h[h.length - 1]?.id === page.id ? h : [...h, page]));
@@ -338,7 +341,10 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
             <button className="ghost mid" onClick={() => api.mhf_rebuildWiki(gameId).then(setReply)}>Read again</button>
           </div>
           {page && wiki && (() => {
-            const back = () => setPages((h) => h.slice(0, -1));
+            const back = () => {
+              setPages((h) => h.slice(0, -1));
+              if (trees && pages.length === 1 && fromFull.current) setTreeFull(true);
+            };
             const backLabel = pages.length > 1 ? 'Back' : `Back to ${categories.find((c) => c.id === category)?.label ?? 'the list'}`;
             return page.kind === 'wishlist'
               ? <WishlistPage wiki={wiki} lang={lang} onItem={openItem} onPiece={openPiece} />
@@ -354,9 +360,21 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
           })()}
           {!page && trees && wiki && (
             <>
-              <RarityLegend wiki={wiki} cls={weaponClass} />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 20px', alignItems: 'center', justifyContent: 'space-between' }}>
+                <RarityLegend wiki={wiki} cls={weaponClass} />
+                <span className="muted" style={{ fontSize: 12 }}>Select a weapon to see its details. Drag the canvas to move around.</span>
+              </div>
               <WeaponTree wiki={wiki} cls={weaponClass} lang={lang} query={query} selected={selected} onSelect={goTo}
-                aside={<WeaponDetails wiki={wiki} lang={lang} uid={selected} onGo={goTo} onItem={openItem} />} />
+                full={treeFull} onFull={setTreeFull}
+                bar={<>
+                  <select className="glass" style={{ height: 38, padding: '0 10px', color: 'inherit', font: 'inherit', borderRadius: 12 }} value={weaponClass} onChange={(e) => { setWeaponClass(Number(e.target.value)); setSelected(undefined); }} aria-label="Weapon type">
+                    {classes.map((c) => <option key={c.id} value={c.id}>{weaponClassName(wiki, c.weapon, lang)}</option>)}
+                  </select>
+                  <input className="glass" style={{ flex: '1 1 200px', maxWidth: 420, height: 38, padding: '0 14px', color: 'inherit', font: 'inherit', borderRadius: 12 }} placeholder="Find a weapon in this tree" value={query} onChange={(e) => setQuery(e.target.value)} />
+                  <RarityLegend wiki={wiki} cls={weaponClass} />
+                </>}
+                aside={selected && <WeaponDetails wiki={wiki} lang={lang} uid={selected} onGo={goTo} onClose={() => setSelected(undefined)}
+                  onItem={(id) => { fromFull.current = treeFull; setTreeFull(false); openItem(id); }} />} />
             </>
           )}
           {!page && table && (
@@ -393,12 +411,11 @@ const facts = (list: [string, ReactNode][]) => list.filter(([, value]) => value 
 const slotsText = (slots: number | undefined) => (slots === undefined ? undefined : slots ? '◯'.repeat(slots) : '—');
 
 // The selected weapon: its numbers, where it comes from and goes, and what it takes.
-function WeaponDetails({ wiki, lang, uid, onGo, onItem }: { wiki: WikiData; lang: string; uid?: string; onGo: (w: Weapon) => void; onItem: OpenItem }) {
+function WeaponDetails({ wiki, lang, uid, onGo, onItem, onClose }: { wiki: WikiData; lang: string; uid?: string; onGo: (w: Weapon) => void; onItem: OpenItem; onClose: () => void }) {
   const t = (text: WikiText | undefined) => (text ? text[lang] ?? text.en ?? '' : '');
   const weapons = wiki.weapons ?? [];
   const w = uid ? weapons.find((x) => x.uid === uid) : undefined;
-  const panel: CSSProperties = { flex: '0 1 320px', minWidth: 260, height: 'min(68vh, 720px)', overflow: 'auto', padding: 16, fontSize: 13 };
-  if (!w) return <div className="glass muted" style={{ ...panel, display: 'grid', placeItems: 'center', textAlign: 'center' }}>Select a weapon to see its details.<br />Drag the canvas to move around.</div>;
+  if (!w) return null;
   const get = (id: number) => weapons.find((x) => x.kind === w.kind && x.id === id);
   const colour = wiki.rarityColors?.[w.rarity - 1];
   const link = (x: Weapon) => (
@@ -425,13 +442,14 @@ function WeaponDetails({ wiki, lang, uid, onGo, onItem }: { wiki: WikiData; lang
   const piece = { kind: w.kind, id: w.id, name: t(w.name) };
   const heading: CSSProperties = { margin: '14px 0 6px', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' };
   return (
-    <div className="glass" style={panel}>
+    <div className="glass weapon-tree-aside">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <SheetIcon icons={wiki.weaponIcons} sprite={w.iconSprite} scale={2} />
         <div>
           <div style={{ fontSize: 16, fontWeight: 600, color: colour }}>{t(w.name)}</div>
           <div className="muted">{weaponClassName(wiki, w, lang)}</div>
         </div>
+        <button style={{ marginLeft: 'auto', alignSelf: 'flex-start', background: 'none', border: 0, padding: 4, color: 'inherit', cursor: 'pointer' }} onClick={onClose} aria-label="Close the details" title="Close the details"><CloseIcon size={16} /></button>
       </div>
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 14px', margin: '14px 0 0' }}>
         {stats.map(([k, v]) => <Fragment key={k}><dt className="muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}

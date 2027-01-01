@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { WikiData, WikiText } from './bridge';
+import { setOpenMenu } from './gamepad';
+import { FullscreenIcon } from './icons';
 import { weaponClassName } from './wikiGames';
 
 // One weapon class's upgrade trees on an open canvas: a column per upgrade step, the weapon a tree starts from on the
@@ -9,11 +11,14 @@ import { weaponClassName } from './wikiGames';
 // Cross-class links are shown as faded "ghost" weapons: one on the left where a tree starts from a weapon of another
 // class, one on the right where a weapon upgrades into another class. A weapon two weapons of this class upgrade into
 // is placed once; its second parent gets a dashed line to it (cycles end the same way).
+//
+// On the page the canvas goes down to the bottom of the window. Full screen, it covers the whole launcher window, with
+// `bar` above it; B and Escape leave it.
 
 export type Weapon = NonNullable<WikiData['weapons']>[number];
 type Sheet = { size: number; columns: number; count: number; sheet: string };
 
-const NODE_W = 214, NODE_H = 36, COL = 262, ROW = 46, TREE_GAP = 22, PAD = 28;
+const NODE_W = 214, NODE_H = 36, COL = 262, ROW = 46, TREE_GAP = 22, PAD = 28, TOP = 54; // TOP: clear of the button and the counter in the corner
 
 type Node = { key: string; w: Weapon; col: number; row: number; tree: number; ghost?: 'from' | 'into' };
 type Edge = { from: string; to: string; extra?: boolean };
@@ -68,9 +73,9 @@ function layout(all: Weapon[], cls: number) {
   };
   for (const r of roots) if (!shown.has(r.uid)) start(r);
   for (const w of mine) if (!shown.has(w.uid)) start(w); // a loop no root leads to
-  const at = new Map(nodes.map((n) => [n.key, { x: PAD + n.col * COL, y: PAD + n.row * ROW + n.tree * TREE_GAP }]));
+  const at = new Map(nodes.map((n) => [n.key, { x: PAD + n.col * COL, y: TOP + n.row * ROW + n.tree * TREE_GAP }]));
   const width = PAD * 2 + Math.max(0, ...nodes.map((n) => n.col)) * COL + NODE_W;
-  const height = PAD * 2 + Math.max(0, ...nodes.map((n) => n.row)) * ROW + Math.max(0, tree - 1) * TREE_GAP + NODE_H;
+  const height = TOP + PAD + Math.max(0, ...nodes.map((n) => n.row)) * ROW + Math.max(0, tree - 1) * TREE_GAP + NODE_H;
   return { nodes, edges, at, primary, width, height };
 }
 
@@ -102,12 +107,13 @@ function path(a: { x: number; y: number }, b: { x: number; y: number }, extra?: 
   return `M ${x1} ${y1} H ${xm - r} Q ${xm} ${y1} ${xm} ${y1 + d * r} V ${y2 - d * r} Q ${xm} ${y2} ${xm + r} ${y2} H ${x2}`;
 }
 
-export function WeaponTree({ wiki, cls, lang, query, selected, onSelect, aside }: {
+export function WeaponTree({ wiki, cls, lang, query, selected, onSelect, aside, bar, full, onFull }: {
   wiki: WikiData; cls: number; lang: string; query: string; selected?: string;
-  onSelect: (w: Weapon) => void; aside?: ReactNode;
+  onSelect: (w: Weapon) => void; aside?: ReactNode; bar?: ReactNode; full: boolean; onFull: (full: boolean) => void;
 }) {
   const t = (text: WikiText | undefined) => (text ? text[lang] ?? text.en ?? '' : '');
   const { nodes, edges, at, primary, width, height } = useMemo(() => layout(wiki.weapons ?? [], cls), [wiki, cls]);
+  const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
@@ -127,6 +133,47 @@ export function WeaponTree({ wiki, cls, lang, query, selected, onSelect, aside }
     el.scrollTo({ left: p.x + NODE_W / 2 - el.clientWidth / 2, top: p.y + NODE_H / 2 - el.clientHeight / 2, behavior: smooth ? 'smooth' : 'auto' });
   };
   useEffect(() => { centre(selected); }, [selected, at]);
+
+  // The height left below the tree's place on the page.
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = root.current, main = el?.closest<HTMLElement>('.main');
+    if (!el || !main || full) return;
+    const measure = () => {
+      const top = el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+      setRoom(Math.floor(main.clientHeight - top - parseFloat(getComputedStyle(main).paddingBottom)));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(main);
+    if (el.parentElement) watch.observe(el.parentElement); // what is above it may take more lines
+    return () => watch.disconnect();
+  }, [full]);
+
+  // Going in or out keeps the middle of the view, or the selected weapon, in the middle.
+  const middle = useRef<{ x: number; y: number } | null>(null);
+  const toggle = () => {
+    const el = box.current;
+    if (el) middle.current = { x: el.scrollLeft + el.clientWidth / 2, y: el.scrollTop + el.clientHeight / 2 };
+    onFull(!full);
+  };
+  const leave = useRef(toggle);
+  leave.current = toggle;
+  useLayoutEffect(() => {
+    const el = box.current, m = middle.current;
+    middle.current = null;
+    if (selected) centre(selected, false);
+    else if (el && m) el.scrollTo({ left: m.x - el.clientWidth / 2, top: m.y - el.clientHeight / 2 });
+  }, [full]);
+  useEffect(() => {
+    if (!full) return;
+    setOpenMenu(() => {
+      const layers = document.querySelectorAll('[data-nav-scope]');
+      if (layers[layers.length - 1] === root.current) leave.current();
+      else window.dispatchEvent(new CustomEvent('mhf-back')); // another layer is open over it: that one closes
+    });
+    return () => setOpenMenu(null);
+  }, [full]);
   // The weapons the search finds, in the canvas's order; the counter steps through them.
   const found = useMemo(() => (matches ? nodes.filter((n) => matches.has(n.key)).sort((a, b) => a.tree - b.tree || a.row - b.row || a.col - b.col) : []), [nodes, matches]);
   const [hit, setHit] = useState(0);
@@ -138,12 +185,18 @@ export function WeaponTree({ wiki, cls, lang, query, selected, onSelect, aside }
 
   const colours = wiki.rarityColors;
   return (
-    <div style={{ display: 'flex', gap: 12, alignItems: 'stretch', flexWrap: 'wrap' }}>
-      <div style={{ flex: '1 1 520px', minWidth: 0, position: 'relative' }}>
+    <div ref={root} className={'weapon-tree' + (full ? ' full' : '')} data-nav-scope={full ? '' : undefined}
+      style={full ? undefined : { '--tree-h': `max(68vh, ${room}px)` } as CSSProperties}>
+      {full && bar && <div className="weapon-tree-bar">{bar}</div>}
+      <div className="weapon-tree-body">
+      <div className="weapon-tree-view">
+        <button className="weapon-tree-full" onClick={toggle} aria-pressed={full} aria-label="Full screen" title={full ? 'Exit full screen (Esc)' : 'Full screen'}>
+          <FullscreenIcon exit={full} />
+        </button>
         {matches && (
           <button
             className="chip"
-            style={{ position: 'absolute', top: 10, right: 14, zIndex: 2 }}
+            style={{ position: 'absolute', top: 12, right: 60, zIndex: 2 }}
             disabled={found.length < 2}
             onClick={() => { const k = (hit + 1) % found.length; setHit(k); centre(found[k].key); }}
             title={found.length > 1 ? 'Next match' : undefined}
@@ -155,7 +208,7 @@ export function WeaponTree({ wiki, cls, lang, query, selected, onSelect, aside }
           ref={box}
           className="glass"
           style={{
-            width: '100%', height: 'min(68vh, 720px)', overflow: 'auto', position: 'relative', cursor: 'grab',
+            width: '100%', height: 'var(--tree-h)', overflow: 'auto', position: 'relative', cursor: 'grab',
             backgroundImage: 'radial-gradient(rgba(255, 236, 210, 0.07) 1px, transparent 1.2px)', backgroundSize: '22px 22px',
             touchAction: 'none', userSelect: 'none',
           }}
@@ -220,6 +273,7 @@ export function WeaponTree({ wiki, cls, lang, query, selected, onSelect, aside }
         </div>
       </div>
       {aside}
+      </div>
     </div>
   );
 }

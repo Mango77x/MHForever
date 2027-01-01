@@ -442,6 +442,31 @@ button { -webkit-tap-highlight-color: transparent; }
   .profile-name { display: none; }
 }
 
+/* ------------------------------------------------------------------ wiki: a weapon class's upgrade tree */
+.weapon-tree-body { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
+.weapon-tree-view { position: relative; flex: 1 1 520px; min-width: 0; }
+.weapon-tree-aside { flex: 0 1 320px; min-width: 260px; height: var(--tree-h); overflow: auto; padding: 16px; font-size: 13px; }
+.weapon-tree-full {
+  position: absolute; top: 10px; right: 18px; z-index: 2; width: 34px; height: 34px; padding: 0;
+  display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line-2);
+  background: rgba(22, 20, 17, 0.92); color: var(--ink); cursor: pointer; transition: border-color 0.2s, color 0.2s;
+}
+.weapon-tree-full:hover { border-color: var(--accent); color: var(--accent); }
+.weapon-tree-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+/* Full screen: over the rail and the top bar, under the friends, the dialogs and the messages. */
+.main:has(.weapon-tree.full) { z-index: 24; }
+.weapon-tree.full {
+  --tree-h: 100%; position: fixed; inset: 0; z-index: 21; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--ground); overscroll-behavior: contain;
+}
+.weapon-tree.full .weapon-tree-body { flex: 1; min-height: 0; flex-wrap: nowrap; }
+.weapon-tree.full .glass { overscroll-behavior: contain; }
+@media (max-width: 720px) {
+  .weapon-tree.full .weapon-tree-body { flex-direction: column; }
+  .weapon-tree.full .weapon-tree-view { flex: 1 1 0; min-height: 0; }
+  .weapon-tree.full .weapon-tree-aside { flex: 0 0 40%; }
+}
+
 /* Android: nothing redraws the screen by itself and no blur behind the panels, for the battery and a smooth scroll. */
 .android .aurora { animation: none; filter: none; }
 .android .dot { animation: none; }

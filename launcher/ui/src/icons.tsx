@@ -44,6 +44,9 @@ export const ChevronIcon = ({ size = 16, color = 'currentColor', width = 2.4 }: 
 export const PlusIcon = ({ size = 26, color = 'currentColor', width = 2.4 }: P) => (
   <svg {...base(size, color, width)}><path d="M12 5v14M5 12h14" /></svg>
 );
+export const FullscreenIcon = ({ size = 18, color = 'currentColor', width = 2.2, exit = false }: P & { exit?: boolean }) => (
+  <svg {...base(size, color, width)}><path d={exit ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'} /></svg>
+);
 export const CloseIcon = ({ size = 20, color = 'currentColor', width = 2.2 }: P) => (
   <svg {...base(size, color, width)}><path d="M6 6l12 12M18 6 6 18" /></svg>
 );
