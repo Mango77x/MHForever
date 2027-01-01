@@ -109,7 +109,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     std::set<std::string> damage_patches;
     std::set<std::uint32_t> damage_addresses;
     bool pad_updated = false, key_quest_title = false;
-    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches, hall_patches, box_patches, tree_patches, return_patches;
+    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches, hall_patches, box_patches, tree_patches, return_patches, result_patches;
     for (const auto &p : mhf::psp::recomp::region_patches(map_path)) {
         if (p.patch.name.starts_with("mh_smithy_")) {
             MHF_CHECK(p.module == "lobby_task.ovl");
@@ -143,6 +143,10 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
             // --quest-return: the countdown and the quest's Start menu.
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             return_patches.insert(p.patch.name);
+        } else if (p.patch.name.starts_with("mh_result_")) {
+            // --send-all-to-box: the results screen, in the program itself (quests and the village show the same one).
+            MHF_CHECK(p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call && p.module == "executable");
+            result_patches.insert(p.patch.name);
         } else if (p.patch.name.starts_with("mh_gathering_")) {
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             gathering_patches.insert(p.patch.name);
@@ -156,6 +160,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     MHF_CHECK(return_patches ==
               std::set<std::string>({"mh_quest_return_countdown", "mh_quest_return_menu_draw", "mh_quest_return_menu_input"}));
     MHF_CHECK(entries.contains("mh_quest_return_timer_offset") && entries.at("mh_quest_return_timer_offset").has_value());
+    MHF_CHECK(result_patches == std::set<std::string>({"mh_result_buttons", "mh_result_drawn"}));
     MHF_CHECK(gathering_patches == std::set<std::string>{"mh_gathering_prompt_update"});
     MHF_CHECK(box_patches.empty() ||
               box_patches == std::set<std::string>({"mh_box_buttons", "mh_box_draw", "mh_box_menu_buttons", "mh_box_guide_frame", "mh_box_guide_lines", "mh_box_menu_drawn"}));

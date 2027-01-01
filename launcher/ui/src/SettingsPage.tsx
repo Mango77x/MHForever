@@ -871,7 +871,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
   const hunting = [s.sharpnessGauge, s.holdToGather, ...(damage ? [s.damageNumbers] : []), ...(enhanced ? [s.gatheringAssistance, s.hornSongs] : [])];
-  const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : shared ? [s.hallChat] : [];
+  const village = enhanced ? [s.loadouts, s.questReturn, s.sendAllToBox, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : shared ? [s.hallChat] : [];
   const smithy = enhanced ? [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues] : [];
   const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
   const huntingSummary = count(...hunting), villageSummary = count(...village), startSummary = count(...start);
@@ -1121,6 +1121,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           {enhanced && <div className="srow">
             <div className="slabel"><b>Return from Quest</b><span>Once a solo quest is done, the last entry of the Start menu goes to the rewards without the wait.</span></div>
             <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
+          </div>}
+          {enhanced && <div className="srow">
+            <div className="slabel"><b>Send all to Box</b><span>SELECT on the quest rewards and Pokke Farm results screens sends everything to the Item Box. What it has no room for stays on the screen.</span></div>
+            <Toggle on={s.sendAllToBox ?? false} onToggle={() => onChange({ sendAllToBox: !(s.sendAllToBox ?? false) })} label="Send all to Box" />
           </div>}
           {enhanced && <div className="srow">
             <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
