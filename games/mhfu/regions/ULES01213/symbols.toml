@@ -300,6 +300,18 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # move (and paging) while the R panel is open (a test of flag 0x20; immediate 0 never finds it set) and while
 # Info is open (a branch on the Info level, never taken).
 [patches]
+# --hide-helmet (found 2026-12-31 by disassembly): where the game asks for the model of the hunter's head.
+mh_head_model_of_slot   = "executable 0x08851964 call" # v0 the armor's head model, v1 the hunter's entry in GameSys; 0 takes the face
+mh_head_model_of_player = "executable 0x08851B38 call" # the same for the hunter in the village
+mh_head_flag_load       = "executable 0x088DBCA8 call" # v0 whether the armor has a model, s3 the piece to load, s4 the slot
+mh_head_flag_parts      = "executable 0x088CE7A8 call" # the same for the head, s3 the Player
+mh_head_flag_effects    = "executable 0x088D2CFC call" # the same for the head, s2 the Player
+mh_head_model_of_piece  = "lobby_task.ovl 0x09A7E26C call" # one piece changed: s0 the piece, s4 its model (0 takes the face)
+mh_head_flag_swap_a     = "lobby_task.ovl 0x09A7D9D4 call" # the equipment changes: v0 the flag, s5 the piece
+mh_head_flag_swap_b     = "lobby_task.ovl 0x09A7DB48 call"
+mh_head_flag_swap_c     = "lobby_task.ovl 0x09A7DCCC call"
+mh_head_flag_swap_d     = "lobby_task.ovl 0x09A7DE48 call"
+
 # Observe the flag check at entry (filter by the caller above) and HP immediately before the store.
 # Both call patches preserve the game instruction, even when the option is disabled.
 mh_damage_contact = "game_task.ovl 0x09B67628 call"
