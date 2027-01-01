@@ -15,6 +15,18 @@ constexpr std::uint8_t kWeaponOut = 0x08;
 constexpr int kFirstWeaponType = 5, kWeaponClasses = 13; // of the game's kinds of equipment
 constexpr std::uint32_t kQuestMenuOpen = 0x04, kQuestBoxOpen = 0x18;
 constexpr std::uint32_t kVillageScreen = 0x00, kVillageTalk = 0x14; // u32 each: 0 while the hunter can walk and act
+constexpr std::uint32_t kQuestRules = 0x10, kRulesStage = 0x20; // pointer; u32
+constexpr std::uint32_t kUnderWay = 1;                          // 3 is the time left after the quest is done, 4 its results
+constexpr std::uint32_t kLoadedArea = 0x3034;                   // pointer
+
+// The results set none of the game's menu flags: the quest is over and no area is loaded. Between two areas none is either,
+// but that is no menu: it would end what the player has switched on (ActionMapper::release).
+bool results_open(const psprecomp::GuestMemory &m) {
+    if (!region::mh_quest || !region::mh_area_owner || !m.contains(m.load32(*region::mh_area_owner), kLoadedArea + 4)) return false;
+    const std::uint32_t rules = shared::object_word(m, *region::mh_quest, kQuestRules);
+    if (!m.contains(rules, kRulesStage + 4) || m.load32(rules + kRulesStage) <= kUnderWay) return false;
+    return shared::object_word(m, *region::mh_area_owner, kLoadedArea) == 0;
+}
 
 } // namespace
 
@@ -32,6 +44,7 @@ host::ActionState action_state(psp::Runtime &rt) {
     if (rt.overlay_active("_ovl_game_task")) {
         const std::uint32_t menu = m.load32(*region::mh_quest_menu);
         if (!m.contains(menu, kQuestBoxOpen + 1) || m.load8(menu + kQuestMenuOpen) != 0 || m.load8(menu + kQuestBoxOpen) != 0) return state;
+        if (results_open(m)) return state;
         state.now = (m.load8(player + kPlayerFlags) & kWeaponOut) != 0 ? host::when::kDrawn : host::when::kSheathed;
     } else if (rt.overlay_active("_ovl_lobby_task")) {
         const std::uint32_t control = m.load32(*region::mh_village_control);
