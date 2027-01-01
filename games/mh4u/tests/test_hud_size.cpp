@@ -26,6 +26,16 @@ int main() {
     MHF_CHECK(Size::corner(100, 300, 100, 140) == Corner::None);
     // 3 Ultimate's marks of what the hunter is under, below the name.
     MHF_CHECK(Size::corner(16, 133, 42, 55, true) == Corner::TopLeft);
+    MHF_CHECK(Size::corner(121, 133, 42, 54, true) == Corner::TopLeft);
+    // 3 Ultimate's bars with 150 of each, rounded up, and the "MAX" at their ends.
+    MHF_CHECK(Size::corner(52, 361, 6, 16.2f, true) == Corner::TopLeft);
+    MHF_CHECK(Size::corner(361, 383, 6, 16.2f, true) == Corner::TopLeft);
+    MHF_CHECK(Size::corner(361, 399, -2, 12, true) == Corner::TopLeft);
+    MHF_CHECK(Size::corner(361, 399, 8, 22, true) == Corner::TopLeft);
+    // Its items stay at the bottom right, and a talk or a message where it is.
+    MHF_CHECK(Size::corner(272, 386, 224, 238, true) == Corner::BottomRight);
+    MHF_CHECK(Size::corner(2, 273, 182, 242, true) == Corner::None);
+    MHF_CHECK(Size::corner(125, 275, 84, 118, true) == Corner::None);
     // 3 Ultimate's pieces stand in the world: rounding moves their corners apart (0.0008 measured near an area's centre).
     MHF_CHECK(Size::flat(170.1706f, 170.1706f, true));
     MHF_CHECK(Size::flat(170.1756f, 170.1706f, true));
