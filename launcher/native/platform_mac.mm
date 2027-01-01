@@ -83,4 +83,11 @@ void show_error(const std::string &title, const std::string &message) {
     [alert runModal];
 }
 
+void before_quit(std::function<void()> work) {
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillTerminateNotification
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification *) { work(); }];
+}
+
 } // namespace mhf::launcher::platform

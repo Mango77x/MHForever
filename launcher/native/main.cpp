@@ -123,6 +123,9 @@ int main(int argc, char **argv) {
 
     bind_all();
     app::start(std::move(launcher), desktop_host(), true);
+#if defined(__APPLE__)
+    platform::before_quit(app::stop);
+#endif
     webview_set_html(g_view, std::string(reinterpret_cast<const char *>(kUiHtml), kUiHtmlSize).c_str());
     webview_run(g_view);
     app::stop();
