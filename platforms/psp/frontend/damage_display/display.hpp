@@ -385,6 +385,7 @@ public:
     bool enabled{};
     Tuning tuning;
     unsigned poison_painted() const { return poison_painted_; }
+    const std::vector<Event> &hits() const { return hits_; }
     void clear() { hits_.clear(); changed_ = false; }
     // Status numbers follow a validated body for their short lifetime. A
     // despawn or area change must not turn them into fallback list entries.

@@ -93,6 +93,7 @@ if(MHF_BUILD_TESTS)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME mhfu_poison_map COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_poison_map.py)
+        add_test(NAME mhfu_online_damage_map COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_online_damage_map.py)
     endif()
 
     add_executable(test_mhfu_region_maps tests/test_region_maps.cpp)
