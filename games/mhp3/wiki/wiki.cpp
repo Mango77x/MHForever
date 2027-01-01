@@ -604,6 +604,7 @@ private:
                 const auto id = le16(h, 0x1C);
                 if (!known.insert(id).second) continue; // another list of some of the quests
                 j_.begin_object().value("id", id).value("file", file).value("level", h[0x1E]);
+                j_.value("keyQuest", (le32(h, 0) & (1u << 14)) != 0); // the same quests as the executable's two tables
                 j_.value("fee", le32(h, 4)).value("reward", le32(h, 8)).value("minutes", le32(h, 0x10) / 1800).value("map", h[0x20]);
                 map_name(h[0x20]);
                 if (h[0x28] == 1 || h[0x28] == 2)

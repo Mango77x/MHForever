@@ -150,14 +150,6 @@ int main() {
             MHF_CHECK(classified.find(eligible ? "\"keyQuest\":true" : "\"keyQuest\":false") != std::string::npos);
         }
 
-        // The shared parser must not claim this capability for Freedom 2 or other game formats.
-        for (const auto *game : {"mhf2", "another-title"}) {
-            quest_layout.format.game = game;
-            quest_layout.format.schema = 1;
-            MHF_CHECK(extract(quest_input, quest_layout).json.find("\"keyQuest\"") == std::string::npos);
-        }
-        quest_layout.format = Format{};
-
         // Duplicate ids remain separate occurrences, including repeats across files. The consumer deduplicates them.
         quests.assign(8 + 0x30, 0);
         put32(quests, 0, 8);

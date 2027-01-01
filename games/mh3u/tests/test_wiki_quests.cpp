@@ -70,6 +70,30 @@ int main() {
     put(code, 0x300, 234 | (3 << 16) | (100 << 24));
     put(code, 0xb17a1c, kCodeBase + 0x400);
     put(code, 0x404, kCodeBase + 0x200);
+    // Both progress functions: quest 1400 from a register that holds 1399, then the urgent quest 2401, which is not a key
+    // quest; in the port 11720 from a literal, kept in r6, and 11723 from it as the game makes it.
+    const auto ask = [&code](std::uint32_t at) { // bl to the function that tells whether a quest is done
+        put(code, at - kCodeBase, 0xeb000000u | ((0x0099b62cu - at - 8) >> 2 & 0xffffffu));
+    };
+    const auto op = [&code](std::uint32_t at, unsigned w) { put(code, at - kCodeBase, w); };
+    op(0x0060c5d4, 0xe59f1008); // ldr r1, [pc, #8]: 1712, asked before the steps: not a key quest
+    op(0x0060c5d8, 0xe59f5080); // ldr r5, [pc, #128]: 0x0060c660, loaded before the steps and used in them
+    ask(0x0060c5dc);
+    op(0x0060c5e0, 0xe12fff1e);
+    op(0x0060c5e4, 1712);
+    op(0x0060c648, 0xe2851001); // add r1, r5, #1
+    ask(0x0060c64c);
+    op(0x0060c650, 0xe59f100c); // ldr r1, [pc, #12]: 0x0060c664
+    ask(0x0060c654);
+    op(0x0060c658, 0xe12fff1e); // bx lr
+    op(0x0060c660, 1399), op(0x0060c664, 2401);
+    op(0x00606f3c, 0xe59f6010); // ldr r6, [pc, #16]: 0x00606f54
+    op(0x00606f40, 0xe1a01006); // mov r1, r6
+    ask(0x00606f44);
+    op(0x00606f48, 0xe1861546); // orr r1, r6, r6, asr #10
+    ask(0x00606f4c);
+    op(0x00606f50, 0xe12fff1e);
+    op(0x00606f54, 11720);
     input.file = [&](const std::string &path) {
         if (path == "/arc/quest/eu/quest00.arc") return archive("quest\\eu\\q_01400", 0x1bbfd18e, q);
         if (path == "/arc/ID/ID_stmenu_eng.arc") {
@@ -97,7 +121,24 @@ int main() {
         return json.end_object().str();
     };
     const auto out = run();
-    MHF_CHECK(out.find(R"("id":1400)") != std::string::npos);
+    MHF_CHECK(out.find(R"("id":1400,"group":"village","level":4,"keyQuest":true)") != std::string::npos);
+    const auto with_id = [&](unsigned id) { // the same quest under another number
+        const auto kept = q;
+        put(q, 8 + 5 * 6, id, 2);
+        const auto text = run();
+        q = kept;
+        return text;
+    };
+    for (const unsigned id : {11720u, 11723u}) MHF_CHECK(with_id(id).find(R"("keyQuest":true)") != std::string::npos);
+    for (const unsigned id : {1399u, 1712u, 2401u, 11721u}) MHF_CHECK(with_id(id).find(R"("keyQuest":false)") != std::string::npos);
+    for (const unsigned id : {999u, 3000u, 21000u}) { // code that asks about something else
+        op(0x0060c664, id);
+        try {
+            run();
+            MHF_CHECK(false);
+        } catch (const std::runtime_error &) {}
+    }
+    op(0x0060c664, 2401);
     MHF_CHECK(out.find(R"("es":{"name":"NS","goal":"GS")") != std::string::npos);
     MHF_CHECK(out.find(R"("fee":90,"reward":987,"minutes":42,"map":3)") != std::string::npos);
     MHF_CHECK(out.find(R"("target":{"kind":"monster","id":1,"count":2})") != std::string::npos);

@@ -218,15 +218,16 @@ they come from (`DATA.BIN` 5342 to 5352 hold levels 1 to 11; 5353 repeats quests
 quest has a page with what the quest board shows (client, description, goal, failure conditions, the two lines of
 main monsters), its fee, reward, time and map, its large monsters and its rewards.
 
-Freedom Unite additionally exports `quests[].keyQuest`, read from the same quest-list flag and quest-id ranges used
-by the in-game key-quest labels. The quest list and detail pages show a **Key quest** badge; **All quests / Key quests**
+Freedom Unite, Freedom 2, Freedom, Portable 3rd HD and 3 Ultimate also export `quests[].keyQuest`: in Freedom Unite, from
+the quest-list flag and quest-id ranges the in-game key-quest labels use; in the others, as their own pages say
+(`26-wiki-mh3u.md` to `29-wiki-mhf1.md`). The quest list and detail pages show a **Key quest** badge; **All quests / Key quests**
 filters compose with group, level and text search. All quests remain in the file, including those hidden by a filter,
 so monster and reward links are unchanged. This wiki feature does not depend on the launcher's in-game **Key quest
 labels** option. It does not infer urgent quests or every prerequisite for progression.
 
-The field is specific to Freedom Unite; the shared Freedom 2 reader does not export an unverified classification.
-Older Freedom Unite wiki caches must be read again with a matching updated game program (schema 12). Missing key-quest
-data is not interpreted as a complete list with no key quests.
+4 Ultimate and Dos do not have the field: in neither was the game's own list proven, and the page shows no filter for them.
+Older wiki caches must be read again with a matching updated game program (Freedom Unite schema 12, Freedom 2 schema 3, the
+others 4). Missing key-quest data is not interpreted as a complete list with no key quests.
 
 ## The page
 

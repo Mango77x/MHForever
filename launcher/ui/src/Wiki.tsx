@@ -35,8 +35,10 @@ function uniqueQuests(wiki: WikiData): Quest[] {
   return (wiki.quests ?? []).filter((q) => !seen.has(q.id) && !!seen.add(q.id));
 }
 // Whether the file tells which quests are key quests: a flag missing from an older or partial file is unknown, not false.
+// The readers that tell it, with the first schema that has it (docs/17-wiki.md).
+const keyQuestSchemas: Record<string, number> = { mhfu: 12, mhf2: 3, mhf1: 4, mhp3: 4, mh3u: 4 };
 function hasKeyQuestInfo(wiki: WikiData): boolean {
-  return wiki.game === 'mhfu' && wiki.schema >= 12 && !!wiki.quests?.length && wiki.quests.every((q) => typeof q.keyQuest === 'boolean');
+  return wiki.schema >= (keyQuestSchemas[wiki.game] ?? Infinity) && !!wiki.quests?.length && wiki.quests.every((q) => typeof q.keyQuest === 'boolean');
 }
 type Filter = { weaponClass?: number; itemGroup?: string; questGroup?: string; questLevel?: number; keyQuestsOnly?: boolean; armorKind?: string; armorRarity?: number };
 
@@ -349,7 +351,7 @@ export function WikiPage({ games, selectedDisc }: { games: Game[]; selectedDisc?
                   ))}
                 </div>
               )}
-              {reply.wiki.game === 'mhfu' && !keyQuestInfo && <p className="muted" style={{ margin: 0 }}>Key quest information is unavailable for this wiki. Choose Read again to refresh it from your copy.</p>}
+              {reply.wiki.game in keyQuestSchemas && !keyQuestInfo && <p className="muted" style={{ margin: 0 }}>Key quest information is unavailable for this wiki. Choose Read again to refresh it from your copy.</p>}
               {groups.length > 1 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} role="tablist" aria-label="Quest group">
                 {groups.map((g) => (
                   <button key={g.id} role="tab" className={'chip' + (questGroupId === g.id ? ' on' : '')} onClick={() => { setQuestGroupId(g.id); setQuestLevel(0); setPages([]); }} aria-selected={questGroupId === g.id}>

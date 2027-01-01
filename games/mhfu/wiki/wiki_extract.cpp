@@ -1204,10 +1204,9 @@ private:
                 const auto h = data.subspan(o, 0x30);
                 const auto id = le16(h, 0x18);
                 j.begin_object().value("id", id).value("file", file).value("level", h[0x1A]);
-                // Match the runtime label's bit and id guard; no flag meaning is established for shared-reader titles.
-                if (std::string_view(f_.game) == "mhfu")
-                    j.value("keyQuest", (le32(h, 0) & (1u << 26)) != 0 &&
-                        ((id >= 1000 && id < 4000) || (id >= 10000 && id < 12000)));
+                // Match the runtime label's bit and id guard; Freedom 2 has the same flag (docs/28-wiki-mhf2.md).
+                j.value("keyQuest", (le32(h, 0) & (1u << 26)) != 0 &&
+                    ((id >= 1000 && id < 4000) || (id >= 10000 && id < 12000)));
                 j.value("objective", h[0]).value("fee", le32(h, 4)).value("reward", le32(h, 8));
                 j.value("minutes", le32(h, 0x10) / 1800).value("map", h[0x1C]);
                 if (const auto t = map_text(h[0x1C])) names(j, "mapName", kTextMisc, *t);

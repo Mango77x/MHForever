@@ -359,7 +359,7 @@ export type WikiSkillPoints = { tree: number; points: number };
 export type Element = 'fire' | 'water' | 'thunder' | 'ice' | 'dragon';
 export interface WikiQuest {
   id: number; file?: number; group?: string; level: number; fee?: number; reward?: number; minutes?: number; map?: number; mapName?: WikiText;
-  keyQuest?: boolean; // Freedom Unite only; absent means unknown, not inferred from quest text or id.
+  keyQuest?: boolean; // not every game tells it; absent means unknown, not inferred from quest text or id.
   target?: { kind: 'monster' | 'item'; id: number; count: number };
   text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string; subGoal?: string }>;
 }

@@ -121,6 +121,15 @@ struct Game {
         for (std::uint32_t q = 0; q < 7; ++q) put32(exe, at(layout.combo_amounts) + 4 * q, amount);
         for (std::uint32_t k = 0; k < 31; ++k) put(exe, at(layout.monster_notes) + 8 * k, {static_cast<int>(k), 0, 0, 2});
 
+        // Key quests: 20001 is the hall's at its second level, 12 the village's at its last; the other lists are empty.
+        const auto none = room(2), hall = room(4), village = room(4);
+        layout.key_quests_hall = room(20), layout.key_quests_village = room(20);
+        for (std::uint32_t l = 0; l < 5; ++l) {
+            put32(exe, at(layout.key_quests_hall) + 4 * l, l == 1 ? hall : none);
+            put32(exe, at(layout.key_quests_village) + 4 * l, l == 4 ? village : none);
+        }
+        put16(exe, at(hall), 20001), put16(exe, at(village), 12);
+
         // Shops: one list.
         layout.lobby = {1, kLobby};
         layout.shop_store = layout.shop_books = layout.shop_peddler = kLobby + 0x100, layout.shop_store_87 = kLobby + 0x200;
@@ -244,7 +253,7 @@ int main() {
     Game game;
     const auto json = game.run();
     const auto has = [&](const std::string &text) { return json.find(text) != std::string::npos; };
-    MHF_CHECK(json.starts_with(R"({"schema":3,"game":"mhf1","disc":"TEST","languages":["en","fr","de","it","es"],)"));
+    MHF_CHECK(json.starts_with(R"({"schema":4,"game":"mhf1","disc":"TEST","languages":["en","fr","de","it","es"],)"));
 
     // Items and icons.
     MHF_CHECK(has(R"("id":1,"name":)" + all("Potion") + R"(,"description":)" + all("x") + R"(,"rarity":4,"maxCarry":10,"type":1,"icon":2,"iconColor":1,"buy":66,"sell":7,"iconSprite":0})"));
@@ -272,9 +281,9 @@ int main() {
     MHF_CHECK(has(R"("monsters":[{"id":1,"name":)" + all("Rathian") + R"(,"icon":1,"weakness":["water","thunder"]},{"id":2,)"));
     MHF_CHECK(has(R"("monsterIcons":{"size":51,"columns":5,"count":28,"unknown":19,"sheet":"data:image/png;base64,AQID"})"));
     const auto quests = json.substr(json.find(R"("quests":)"));
-    MHF_CHECK(quests.starts_with(R"("quests":[{"id":11,"file":9,"level":1,"fee":100,"reward":900,"minutes":50,"map":2,"mapName":)" + all("Hills") +
+    MHF_CHECK(quests.starts_with(R"("quests":[{"id":11,"file":9,"level":1,"keyQuest":false,"fee":100,"reward":900,"minutes":50,"map":2,"mapName":)" + all("Hills") +
                                  R"(,"text":{"en":{"name":"A0","goal":"A1","description":"A3"},"fr":)"));
-    MHF_CHECK(has(R"({"id":20001,"file":11,)") && !has(R"({"id":11,"file":10,)"));
+    MHF_CHECK(has(R"({"id":20001,"file":11,"level":1,"keyQuest":true,)") && !has(R"({"id":11,"file":10,)"));
     MHF_CHECK(has(R"("questRewards":[{"id":11,"column":0,"lists":[{"additional":false,"items":[[1,80,1],[3,20,2]]},{"additional":true,"condition":"part","items":[[2,100,1]]}]},{"id":20001,"column":3,)"));
     MHF_CHECK(has(R"("questMonsters":[{"id":11,"monsters":[1]},)"));
     MHF_CHECK(has(R"("gathering":[{"map":2,"mapName":)" + all("Hills") + R"(,"rank":"low","items":[1,3]}])"));
@@ -293,6 +302,7 @@ int main() {
     { Game g; g.exe[Game::at(g.layout.skill_activations) + 3] = 250; MHF_CHECK(g.fails()); }
     { Game g; g.exe[Game::at(g.layout.combo_index) + 6] = 0; MHF_CHECK(g.fails()); }        // a combination without a record
     { Game g; put32(g.lobby, 0x204, 2000); MHF_CHECK(g.fails()); }
+    { Game g; put32(g.exe, Game::at(g.layout.key_quests_village) + 8, 0x100); MHF_CHECK(g.fails()); } // a list outside the executable
     { Game g; put32(g.quest, 0x100, 0x100); MHF_CHECK(g.fails()); }                          // a pointer outside the overlay
     { Game g; put16(g.quest, 0x1500, 672); MHF_CHECK(g.fails()); }
     { Game g; put32(g.files[9], 0x10 + 0x18, 0xFFFFFFF0); MHF_CHECK(g.fails()); }

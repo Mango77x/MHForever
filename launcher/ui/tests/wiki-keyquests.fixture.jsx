@@ -94,14 +94,30 @@ try {
   await mount({ ...wiki, quests: wiki.quests.map(q => ({ ...q, keyQuest: false })) });
   await click('Key quests');
   check(names().length === 0, 'Complete explicit false flags are a valid zero-key result, unlike unknown flags');
-  for (const game of ['mhf1', 'mhf2', 'mhp3', 'mhdos', 'mh3u', 'mh4u']) {
+  const open = async (group) => { // the group that has the quests
+    const populated = [...document.querySelectorAll('[aria-label="Quest group"] button')].find(b => b.textContent.endsWith(group));
+    if (!names().length && populated) await click(populated.textContent);
+  };
+  for (const [game, schema, ids, group] of [['mhf2', 3, [10001, 10002]], ['mhf1', 4, [10001, 10002]], ['mhp3', 4, [103, 106]], ['mh3u', 4, [1102, 1104], 'village']]) {
+    const quests = [{ ...quest(ids[0], 'Synthetic Key', 1, true), group }, { ...quest(ids[1], 'Synthetic Other', 1, false), group }];
+    await mount({ ...wiki, game, schema, quests });
+    await open(' · 2');
+    check(names().length === 2, `${game}: both quests are listed`);
+    await click('Key quests');
+    check(names().join('|') === 'Synthetic Key', `${game}: the filter keeps its key quest`);
+    await click('Synthetic Key');
+    check(document.querySelectorAll('[aria-label="Key quest"]').length === 1, `${game}: detail badge`);
+    await mount({ ...wiki, game, schema: schema - 1, quests: quests.map(({ keyQuest, ...q }) => q) });
+    check(!button('Key quests') && document.body.textContent.includes('Key quest information is unavailable'), `${game}: an older file says to read again`);
+  }
+  for (const game of ['mhdos', 'mh4u']) {
     await mount({ ...wiki, game, quests: [{ ...quest(10001, 'Synthetic Other', 1, true), group: game === 'mh4u' ? 'caravan' : 'village' }] });
     const group = document.querySelector('[aria-label="Quest group"] button:not([aria-selected="true"])');
     if (!names().length && group) {
       const populated = [...document.querySelectorAll('[aria-label="Quest group"] button')].find(b => b.textContent.endsWith(' · 1'));
       if (populated) await click(populated.textContent);
     }
-    check(!button('Key quests') && !button('All quests'), `${game}: MHFU controls must be absent`);
+    check(!button('Key quests') && !button('All quests'), `${game}: key quest controls must be absent`);
     check(!document.querySelector('[aria-label="Key quest"]'), `${game}: list badge must be absent even with an unexpected flag`);
     check(names().join('|') === 'Synthetic Other', `${game}: existing quest list is preserved`);
     await click('Synthetic Other');

@@ -15,7 +15,7 @@
 namespace mhf::mhf1::wiki {
 
 // Bumped whenever the file's layout changes: the launcher extracts again when the file it has is older.
-inline constexpr int kSchemaVersion = 3; // 2: the monsters' icons; 3: their weaknesses
+inline constexpr int kSchemaVersion = 4; // 2: the monsters' icons; 3: their weaknesses; 4: the key quests
 
 struct Layout {
     // Executable tables (guest addresses).
@@ -41,6 +41,8 @@ struct Layout {
     std::uint32_t rarity_colors = 0;        // u8 per rarity byte: its colour in rarity_palette
     std::uint32_t rarity_palette = 0;       // u8[4] per rarity colour: R, G, B, unused
     std::uint32_t monster_notes = 0;        // 8 bytes per monster note
+    std::uint32_t key_quests_hall = 0;      // u32[5]: pointers, per level u16 quest ids up to a 0
+    std::uint32_t key_quests_village = 0;   // the same for the village
     // Overlays: a DATA.BIN file loaded at `address` (its first byte).
     struct Overlay {
         std::uint32_t file = 0, address = 0;
