@@ -3,7 +3,7 @@
 // The network an ad hoc server and its players are reached through when they are not simply on the internet: HunterVerse
 // is a VPN whose players talk straight to each other. SystemNetwork is this computer's own network (the player runs the
 // VPN); VpnNetwork brings the VPN up by itself, without root and without changing anything on this computer
-// (docs/29-hunterverse.md).
+// (docs/34-hunterverse.md).
 
 #include <atomic>
 #include <condition_variable>

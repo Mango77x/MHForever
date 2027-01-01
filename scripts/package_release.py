@@ -400,6 +400,8 @@ def main() -> int:
                     help="Linux: the launcher's window (MHForever-window), which --launcher (MHForever) starts")
     ap.add_argument("--webkit-bundle", type=pathlib.Path, default=None,
                     help="Linux: the folder scripts/bundle_webkit_linux.py wrote (WebKitGTK for systems without it)")
+    ap.add_argument("--vpn", type=pathlib.Path,
+                    help="Linux: the folder with mhf-vpn and mhf-openvpn (build with -DMHF_BUNDLED_OPENVPN=ON)")
     ap.add_argument("--fonts", required=True, type=pathlib.Path)
     ap.add_argument("--ffmpeg-dlls", type=pathlib.Path, default=None,
                     help="Windows: the folder holding FFmpeg's DLLs (CMake copies them to <build>/bin)")
@@ -506,6 +508,14 @@ def main() -> int:
             if not files[name].is_file():
                 print(f"error: missing {name}: {files[name]}", file=sys.stderr)
                 return 2
+
+    if args.vpn is not None: # HunterVerse's VPN: our helper, and OpenVPN with its licence (GPL: its source is named there)
+        for name in ("mhf-vpn", "mhf-openvpn", "mhf-openvpn.LICENSE.txt"):
+            if args.platform != "linux" or not (args.vpn / name).is_file():
+                print(f"error: --vpn is for the Linux archive and needs {name} in {args.vpn}", file=sys.stderr)
+                return 2
+            files[name] = args.vpn / name
+        programs.update({"mhf-vpn", "mhf-openvpn"})
 
     if args.launcher_cli is not None:
         name = launcher_name.replace("MHForever", "MHForever-cli", 1)

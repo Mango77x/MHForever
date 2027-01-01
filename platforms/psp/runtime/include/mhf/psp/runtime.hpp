@@ -97,7 +97,7 @@ struct RuntimeOptions {
     // Online play (docs/08-multiplayer.md section 1.2): the PSP ad hoc server the game's ad hoc library talks to, as "host" or
     // "host:port" (port 27312). Empty keeps the game offline: nothing is contacted.
     std::string adhoc_server;
-    // The server "hunterverse" (docs/29-hunterverse.md): the OpenVPN certificate file HunterVerse mailed the player, with
+    // The server "hunterverse" (docs/34-hunterverse.md): the OpenVPN certificate file HunterVerse mailed the player, with
     // which the game runs the VPN by itself (empty: the player runs it), and the address of its server as "host" or
     // "host:port" (empty: the VPN's gateway).
     std::string hunterverse_profile, hunterverse_host;

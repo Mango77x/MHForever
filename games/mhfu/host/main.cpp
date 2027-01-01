@@ -17,7 +17,8 @@
 //             [--keymap "south=KeyK,east=KeyL,..."] [--padmap "south=south,left_shoulder=left_shoulder+left_trigger,..."]
 //             [--actions "hunt.gather=KeyE|Mouse4,..."] (core/host/actions.hpp)
 //             [--controls-file <path>]
-//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
+//             [--adhoc-server host[:port]|hunterverse] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
+//             [--hunterverse-vpn <certificate.ovpn>] [--hunterverse-host host[:port]] (docs/34-hunterverse.md)
 // The executable supplies the initial data sections. The launcher's installer prepares it from the player's own disc image
 // (launcher/native/install/); developer builds can also point --exe at a file that matches region.toml's dev_executable.
 

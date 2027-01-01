@@ -398,6 +398,7 @@ export default function App() {
               {screen === 'settings' && (
                 <SettingsPage
                   openSection={openSection}
+                  onState={setState}
                   state={state}
                   onChange={setSettings}
                   onGameArt={setGameArt}

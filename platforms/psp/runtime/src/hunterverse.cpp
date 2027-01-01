@@ -23,7 +23,7 @@ std::shared_ptr<HostNetwork> make_network(const std::string &profile) {
 
 } // namespace
 
-HunterVerse::HunterVerse(const std::string &profile, std::string host) : HunterVerse(make_network(profile), std::move(host)) {}
+HunterVerse::HunterVerse(const std::string &profile, std::string host) : HunterVerse(make_network(profile), std::move(host)) { own_vpn_ = profile.empty(); }
 
 HunterVerse::HunterVerse(std::shared_ptr<HostNetwork> network, std::string host) : network_(std::move(network)), host_(std::move(host)) {}
 
@@ -57,10 +57,11 @@ std::string HunterVerse::text(std::uint32_t address) {
 }
 
 std::string HunterVerse::status() const {
+    if (own_vpn_ && host_.empty()) return "Choose your HunterVerse certificate (.ovpn) in the launcher: Settings, Online.";
     if (network_->state() != HostNetwork::State::Up || login_ == 0) return network_->status();
     if (login_ == 1) return "Connected to HunterVerse";
-    if (host_.empty()) return "The VPN is up, but the server did not answer. Type !ip in HunterVerse's Discord and enter that address in the launcher.";
-    return "HunterVerse's server at " + host_ + " does not answer. Check the address with !ip in its Discord.";
+    if (host_.empty()) return "The VPN is up, but the server's address is missing. Type !ip in HunterVerse's Discord and enter it in the launcher.";
+    return own_vpn_ ? "HunterVerse's server does not answer. Is your VPN connected?" : "HunterVerse's server at " + host_ + " does not answer. Check the address with !ip in its Discord.";
 }
 
 } // namespace mhf::psp::adhoc

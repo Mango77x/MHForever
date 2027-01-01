@@ -9,7 +9,7 @@
 //
 // Control is standard input, a SOCK_SEQPACKET socket. Inside -> game: "connecting <text>", "up <address> <gateway>",
 // "error <text>", "socket" (with the socket, or without one on failure). Game -> inside: "udp", "tcp". When the game's
-// end closes, everything stops. docs/29-hunterverse.md.
+// end closes, everything stops. docs/34-hunterverse.md.
 
 #include "profile.hpp"
 

@@ -698,6 +698,28 @@ int main(int argc, char **argv) {
         l.set_settings(server_edit);
         CHECK(l.state()["settings"]["adhocServer"].as_string() == "relay.example.org:27400");
 
+        // HunterVerse: its address is checked as any server's, its certificate has to be one, and is kept for this user alone.
+        {
+            Json hv;
+            hv["hunterverseHost"] = "no good";
+            l.set_settings(hv);
+            CHECK(l.state()["settings"]["hunterverseHost"].as_string().empty());
+            hv["hunterverseHost"] = "10.1.2.3";
+            l.set_settings(hv);
+            CHECK(l.state()["settings"]["hunterverseHost"].as_string() == "10.1.2.3");
+            const auto given = dir / "hunter.ovpn";
+            std::ofstream(given) << "hello\n";
+            CHECK(!l.set_hunterverse_certificate(given).empty() && !std::filesystem::exists(l.hunterverse_file()));
+            std::ofstream(given) << "client\nremote vpn.example 1194\n";
+            CHECK(l.set_hunterverse_certificate(given).empty());
+            CHECK(l.state()["settings"]["hunterverseCertificate"].as_string() == "hunter.ovpn");
+#if !defined(_WIN32)
+            CHECK((std::filesystem::status(l.hunterverse_file()).permissions() & std::filesystem::perms(077)) == std::filesystem::perms::none);
+#endif
+            CHECK(l.set_hunterverse_certificate({}).empty() && !std::filesystem::exists(l.hunterverse_file()));
+            CHECK(l.state()["settings"]["hunterverseCertificate"].as_string().empty());
+        }
+
         // The private room: a code is kept in the game's form, anything else is refused, "" goes back to the public halls.
         CHECK(state["settings"]["adhocRoom"].as_string().empty());
         Json room_edit;

@@ -28,6 +28,10 @@ has, through pkg-config: install its development files first (`libavcodec-dev` a
 statically, which is what a self-contained release archive does; Windows defaults to it. There is no option without
 FFmpeg.
 
+On Linux, `-DMHF_BUNDLED_OPENVPN=ON` also builds OpenVPN for HunterVerse (`docs/34-hunterverse.md`); it needs the
+development files of OpenSSL, LZO, LZ4 and libcap-ng (`libssl-dev liblzo2-dev liblz4-dev libcap-ng-dev` on Debian/Ubuntu).
+Without it, the game uses the `openvpn` installed on the computer.
+
 ## Running on macOS (Apple Silicon)
 
 Use the Xcode command-line tools, CMake, Ninja, Python 3 and Node.js/npm. The launcher uses the system's WKWebView and

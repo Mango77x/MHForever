@@ -22,6 +22,7 @@
 #include "pnach.hpp"
 #include "param_sfo.hpp"
 #include "platform.hpp"
+#include "profile.hpp"
 #include "texture_names.hpp"
 #include "texture_pack.hpp"
 #include "wua_archive.hpp"
@@ -550,7 +551,7 @@ bool is_launcher_setting(const std::string &key) {
     return key == "copyImage" || key == "useCustomArt" || key == "showGameIcon" ||
            key == "steamGridDbApiKey" || key == "autoFetchArtwork" || key == "adhocServer" ||
            key == "adhocRoom" || key == "shareFriendLocation" || key == "checkUpdates" || key == "discordPresence" ||
-           key == "friendRelays" || key == "graphicsCard";
+           key == "friendRelays" || key == "graphicsCard" || key == "hunterverseHost" || key == "hunterverseCertificate";
 }
 
 // What a copy's settings start as: what the launcher.json "settings" hold. A PlayStation 2 game starts with its wide
@@ -711,6 +712,8 @@ Json default_settings() {
     s["pad"] = pad;
     s["actions"] = Json(Json::Object{}); // the advanced controls: bindings by action (action_settings.hpp)
     s["adhocServer"] = ""; // PSP ad hoc server for online play ("host" or "host:port"); empty: offline
+    s["hunterverseHost"] = "";        // the server "hunterverse" (docs/34-hunterverse.md): its address on the VPN, from !ip
+    s["hunterverseCertificate"] = ""; // the name of the .ovpn file the player chose; the copy is hunterverse_file()
     s["adhocRoom"] = "";   // private room code (docs/14-rooms-and-friends.md section 3); empty: the public halls
     // The public Nostr relays friends meet through (docs/14 section 4.3): each forwards the ephemeral events the friends
     // list uses (checked 2026-10-30) and says in its NIP-11 document that it takes public notes.
@@ -3017,6 +3020,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         }
     }
     if (partial["adhocServer"].is_string() && valid_server(partial["adhocServer"].as_string())) launcher_settings["adhocServer"] = partial["adhocServer"];
+    if (partial["hunterverseHost"].is_string() && valid_server(partial["hunterverseHost"].as_string())) launcher_settings["hunterverseHost"] = partial["hunterverseHost"];
     if (partial["adhocRoom"].is_string()) { // "" or a valid code; anything else is ignored
         const std::string text = partial["adhocRoom"].as_string(), code = room_code(text);
         if (text.empty() || !code.empty()) launcher_settings["adhocRoom"] = code;
@@ -4362,6 +4366,17 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back(server);
         plan.args.push_back("--adhoc-mac");
         plan.args.push_back(mac);
+        // Also when another server is chosen: the game's menu can change to HunterVerse.
+        if (entry->platform == "psp") {
+            if (!s["hunterverseCertificate"].as_string().empty() && fs::is_regular_file(hunterverse_file(), ec)) {
+                plan.args.push_back("--hunterverse-vpn");
+                plan.args.push_back(platform::to_utf8(hunterverse_file()));
+            }
+            if (const std::string host = s["hunterverseHost"].as_string(); !host.empty()) {
+                plan.args.push_back("--hunterverse-host");
+                plan.args.push_back(host);
+            }
+        }
         if (const std::string room = s["adhocRoom"].as_string(); !room.empty()) {
             plan.args.push_back("--adhoc-room");
             plan.args.push_back(room);
@@ -4381,6 +4396,38 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     fs::create_directories(stick, ec);
     return plan;
+}
+
+// HunterVerse's certificate: a copy only this user can read, since the player's private key is in it.
+std::string Launcher::set_hunterverse_certificate(const fs::path &file) {
+    std::error_code ec;
+    Json &settings = data_["settings"];
+    if (file.empty()) {
+        fs::remove(hunterverse_file(), ec);
+        settings["hunterverseCertificate"] = "";
+        save();
+        return {};
+    }
+    if (fs::file_size(file, ec) > 1024 * 1024 || ec) return "This is not an OpenVPN certificate file. Choose the .ovpn file from HunterVerse's e-mail.";
+    std::ifstream in(file, std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    if (const vpn::Profile profile = vpn::read_profile(text); !profile.error.empty()) return profile.error;
+    const fs::path part = fs::path(hunterverse_file()) += ".part";
+    fs::remove(part, ec);
+    {
+        std::ofstream out(part, std::ios::binary);
+        out.close(); // empty until only this user can read it
+        fs::permissions(part, fs::perms::owner_read | fs::perms::owner_write, ec);
+        out.open(part, std::ios::binary);
+        out << text;
+        out.close();
+        if (!out) return "The certificate could not be copied.";
+    }
+    fs::rename(part, hunterverse_file(), ec);
+    if (ec) return "The certificate could not be copied.";
+    settings["hunterverseCertificate"] = platform::to_utf8(file.filename());
+    save();
+    return {};
 }
 
 // RetroAchievements: the games that support it read the sign-in from their environment and clear it.

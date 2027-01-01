@@ -1,7 +1,7 @@
 #pragma once
 
 // HunterVerse (hunstermonter.net), a VPN for PSP Monster Hunter: an ad hoc server as the others, but without a relay, and
-// reached only over the VPN. docs/29-hunterverse.md.
+// reached only over the VPN. docs/34-hunterverse.md.
 
 #include "host_network.hpp"
 
@@ -38,6 +38,7 @@ public:
 private:
     std::shared_ptr<HostNetwork> network_;
     std::string host_;
+    bool own_vpn_ = false; // no certificate: the player runs the VPN
     std::atomic<std::uint32_t> address_{0};
     std::atomic<int> login_{0}; // 0 not tried, 1 logged in, 2 refused
 };

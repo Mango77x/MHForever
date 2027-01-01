@@ -2,7 +2,7 @@
 
 // The ad hoc sockets of the PSP straight to the other players, without a relay: PDP is UDP and PTP is TCP between their
 // addresses, on the game's own port numbers, which is what PPSSPP does for a server without a relay ("port offset" 0).
-// HunterVerse works this way (docs/29-hunterverse.md). The server says who has which address: a peer's id is its IPv4
+// HunterVerse works this way (docs/34-hunterverse.md). The server says who has which address: a peer's id is its IPv4
 // address. Nothing here blocks.
 
 #include "adhoc_sockets.hpp"

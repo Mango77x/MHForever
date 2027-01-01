@@ -463,7 +463,9 @@ std::string Runtime::adhoc_network_status() {
     return hunterverse ? hunterverse->status() : std::string();
 }
 
-void Runtime::start_adhoc_network() { (void)hle::net_state(*this); }
+void Runtime::start_adhoc_network() {
+    if (options().adhoc_server == adhoc::HunterVerse::kName) (void)hle::net_state(*this);
+}
 
 bool Runtime::adhoc_server_pending() { return hle::net_state(*this).server_pending; }
 
