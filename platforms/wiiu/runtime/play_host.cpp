@@ -9,8 +9,11 @@
 #include <mutex>
 #include <stdexcept>
 
+#include "../../../games/mh3u_wiiu/action_state.hpp"
 #include "guest.hpp"
+#include "host/action_player.hpp"
 #include "host/cores.hpp"
+#include "host/game_actions.hpp"
 #include "host/sdl_host.hpp"
 
 namespace mhf::wiiu {
@@ -19,6 +22,7 @@ PlayOptions play;
 namespace {
 // The game's name in the menu; the window's title has it too.
 constexpr const char* kGame = "Monster Hunter 3 Ultimate";
+constexpr const char* kGameId = "mh3u_wiiu";  // its actions (core/host/game_actions.cpp)
 
 #if defined(__ANDROID__)
 constexpr const char* kCardKeys = "Enter: OK. Back: Cancel.";
@@ -28,6 +32,8 @@ constexpr const char* kCardKeys = "Enter: OK. Esc: Cancel.";
 
 host::SdlHost* window = nullptr;
 PlayMenu* menu = nullptr;
+host::ActionPlayer actions;
+host::ActionOutput acted;  // what the actions press now
 bool settings_changed = false, let_go_first = false, card = false;
 std::string card_shown;
 std::vector<host::KeyEvent> ordered;
@@ -36,7 +42,7 @@ struct Finger {
     bool down = false;
     float x = 0, y = 0;  // fractions of the window
 } finger;
-// The mouse with its right button held is the right stick.
+// The mouse is the right stick with its right button held, or while the hunter has an action on one of its two buttons.
 struct Look {
     bool on = false;
     double x = 0, y = 0;
@@ -122,6 +128,10 @@ void type(const std::vector<host::KeyEvent>& keys) {
     held = p.east || p.south;
 }
 
+// The advanced controls, by the console's own clock: a press has to last so many of its pictures.
+void act(bool blocked) { acted = actions.update(*window, static_cast<uint64_t>(static_cast<double>(system_ticks()) * 1e6 / static_cast<double>(kTicksPerSecond)), false, blocked); }
+bool taken(const char* input) { return actions.mapper().uses(input, actions.state()); }
+
 // The mouse over the window: a finger on the GamePad's picture, and the pointer.
 void take_mouse() {
     using K = host::MouseEvent::Kind;
@@ -132,7 +142,8 @@ void take_mouse() {
         if (e.kind != K::Wheel && !look.on) moved = SDL_GetTicks(), window->show_cursor(true);
     }
     if (moved && SDL_GetTicks() > moved + 2500) moved = 0, window->show_cursor(false);
-    const bool turn = !options.hidden && SDL_GetMouseFocus() && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
+    const bool hunting = !card && (actions.state().now & host::when::kMenu) == 0 && (taken("Mouse1") || taken("Mouse2"));
+    const bool turn = !options.hidden && ((hunting && SDL_GetKeyboardFocus()) || (SDL_GetMouseFocus() && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0));
     double x = 0, y = 0;
     if (turn != look.on) look.on = turn, window->set_relative_mouse(turn), window->mouse_motion(look.x, look.y);
     look.stick[0] = look.stick[1] = 0;
@@ -177,7 +188,8 @@ SDL_Window* host_open() {
     window->set_keymap(play.keys), window->set_padmap(play.pad), window->set_mouse_events(true);
     const char* base = SDL_GetBasePath();
     menu = new PlayMenu(utf8_path(base ? base : "") / "fonts", kGame);
-    menu->set_bindings(play.keys, play.pad), menu->set_actions("mh3u_wiiu", {});
+    menu->set_bindings(play.keys, play.pad), menu->set_actions(kGameId, play.actions);
+    actions.set(*window, host::game_actions(kGameId), play.actions, [] { return mh3u_wiiu::action_state(l32, l8); });
     apply(play.settings), measure();
     host::use_cores(host::Cores::Fast);
     return static_cast<SDL_Window*>(window->window_handle());
@@ -187,7 +199,7 @@ static bool frame() {
     if (!take_events()) return false;
     std::vector<host::KeyEvent> keys = window->take_key_events();
     keys.insert(keys.end(), ordered.begin(), ordered.end()), ordered.clear();
-    show_card();
+    show_card(), act(card);
     if (card) return type(keys), take_mouse(), true;
     screen_keys(), take_mouse();
     static bool guide = false;
@@ -200,7 +212,7 @@ static bool frame() {
     if (look.on) look.on = false, window->set_relative_mouse(false);
     window->show_cursor(true), finger = {}, look.stick[0] = look.stick[1] = 0;
     play.settings.fullscreen = window->window_rect().fullscreen;
-    menu->open(play.settings);
+    menu->look_at(actions.look()), menu->open(play.settings);
 #if defined(__ANDROID__)
     menu_open = true;
 #endif
@@ -208,7 +220,9 @@ static bool frame() {
     for (keys.clear(); outcome == PlayMenu::Outcome::Open;) {
         play.settings.fullscreen = window->window_rect().fullscreen;  // F11 works in the menu too
         const PlaySettings before = play.settings;
+        act(true);
         outcome = menu->step(*window, keys, play.settings);
+        if (menu->take_action_change()) actions.bind(*window, menu->actions().map());
         if (!(play.settings == before)) apply(play.settings), settings_changed = true;
         if (outcome != PlayMenu::Outcome::Open) break;
         show_menu();
@@ -241,9 +255,18 @@ void host_key(const std::string& name) {
         if (name == each) ordered.push_back({kind, {}});
 }
 
+static void press_actions(Pad& p) {
+    p.held |= acted.buttons;
+    if (acted.stick_x) p.left[0] = static_cast<float>(acted.stick_x);
+    if (acted.stick_y) p.left[1] = static_cast<float>(-acted.stick_y);
+    if (acted.right_x != 0) p.right[0] = acted.right_x;
+    if (acted.right_y != 0) p.right[1] = -acted.right_y;
+}
+
 Pad host_pad() {
     Pad p;
-    if (options.hidden || card) return p;  // nobody is there: a test plays, with orders
+    if (card) return p;
+    if (options.hidden) return press_actions(p), p;  // nobody is there: a test plays, with orders
     const host::GamepadState s = window->input();
     const auto hold = [&p](bool on, uint32_t button) {
         if (on) p.held |= button;
@@ -255,7 +278,7 @@ Pad host_pad() {
     // The buttons only this console has, on the triggers, the sticks' clicks and a few keys, unless the player bound those.
     const host::PadBindings& pad = menu->pad();
     const host::KeyBindings& bound = menu->keys();
-    const auto free = [&](const char* source) { return !host::is_used(pad, source); };
+    const auto free = [&](const char* source) { return !host::is_used(pad, source) && !taken((std::string("pad.") + source).c_str()); };
     int count = 0;
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
         for (int i = 0; i < count; ++i) {
@@ -267,13 +290,14 @@ Pad host_pad() {
         SDL_free(ids);
     }
     const bool* keys = SDL_GetKeyboardState(nullptr);
-    const auto key = [&](SDL_Scancode code, const char* name) { return keys[code] && !host::is_used(bound, name); };
+    const auto key = [&](SDL_Scancode code, const char* name) { return keys[code] && !host::is_used(bound, name) && !taken(name); };
     hold(key(SDL_SCANCODE_Z, "KeyZ"), 0x80), hold(key(SDL_SCANCODE_C, "KeyC"), 0x40), hold(key(SDL_SCANCODE_F, "KeyF"), 0x40000), hold(key(SDL_SCANCODE_T, "KeyT"), 0x20000);
     if (key(SDL_SCANCODE_KP_4, "Numpad4")) p.right[0] = -1;
     if (key(SDL_SCANCODE_KP_6, "Numpad6")) p.right[0] = 1;
     if (key(SDL_SCANCODE_KP_8, "Numpad8")) p.right[1] = 1;
     if (key(SDL_SCANCODE_KP_2, "Numpad2")) p.right[1] = -1;
     if (look.on) p.right[0] = look.stick[0], p.right[1] = look.stick[1];
+    press_actions(p);
     if (let_go_first) {  // what closed the menu is no order for the game
         if (p.held) p.held = 0;
         else let_go_first = false;
@@ -286,7 +310,7 @@ Pad host_pad() {
 }
 
 void host_close() {
-    if (!menu || play.controls_file.empty() || (!settings_changed && !menu->bindings_changed())) return;
+    if (!menu || play.controls_file.empty() || (!settings_changed && !menu->bindings_changed() && !menu->actions().changed())) return;
     std::ofstream out(utf8_path(play.controls_file), std::ios::binary | std::ios::trunc);
     if (settings_changed) {
         out << "volume=" << play.settings.volume << "\n";
@@ -294,6 +318,7 @@ void host_close() {
         out << "option.cornerSize=" << play.settings.corner_size << "\n";
         out << "option.mouseCameraSpeed=" << play.settings.mouse_speed << "\n";
     }
+    if (menu->actions().changed()) out << "actions=" << host::format_action_map(menu->actions().map()) << "\n";
     if (menu->bindings_changed()) out << "keymap=" << host::format_keymap(menu->keys()) << "\npadmap=" << host::format_padmap(menu->pad()) << "\n";
 }
 }  // namespace mhf::wiiu

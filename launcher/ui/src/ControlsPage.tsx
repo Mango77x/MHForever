@@ -28,7 +28,8 @@ const padButtonsPs2: Record<string, string> = { left_shoulder: 'L1', right_shoul
 const padButtons3ds: Record<string, string> = {
   south: 'B', east: 'A', west: 'Y', north: 'X', stick_up: 'Circle Pad up', stick_down: 'Circle Pad down', stick_left: 'Circle Pad left', stick_right: 'Circle Pad right',
 };
-const padButtonsOf: Record<string, Record<string, string>> = { '3ds': padButtons3ds, ps2: padButtonsPs2, wiiu: labelsWiiu };
+const padButtonsWiiu: Record<string, string> = { ...labelsWiiu, l2: 'ZL', r2: 'ZR' };
+const padButtonsOf: Record<string, Record<string, string>> = { '3ds': padButtons3ds, ps2: padButtonsPs2, wiiu: padButtonsWiiu };
 
 const arrows: Record<string, string> = { stick_up: '↑', stick_down: '↓', stick_left: '←', stick_right: '→' };
 function inputLabel(input: string): string {

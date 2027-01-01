@@ -22,6 +22,7 @@
 #include "../mh4u/quest_hud.hpp"
 #include "../mh4u/action_state.hpp"
 #include "addresses.hpp"
+#include "weapons.hpp"
 
 #include <array>
 #include <bit>
@@ -143,14 +144,6 @@ private:
     }
 
     static constexpr std::uint8_t kMap = 6, kTarget = 13;
-
-    // The game's kinds in 4 Ultimate's order, which the advanced controls have: great sword, sword and shield, hammer,
-    // lance, heavy bowgun, light bowgun, long sword, switch axe, gunlance, bow, dual blades, hunting horn. The game has a
-    // medium bowgun between its two others.
-    static int weapon_of(std::uint8_t kind) {
-        constexpr std::array<int, 13> kWeapons{0, 1, 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11};
-        return kind < kWeapons.size() ? kWeapons[kind] : -1;
-    }
 
     State last_{};
 };

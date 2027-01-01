@@ -561,6 +561,46 @@ std::vector<ActionInfo> actions() {
 }
 } // namespace mh4u
 
+// 3 Ultimate on both of its consoles: 4 Ultimate's, without the two weapons that came with it.
+namespace mh3u {
+std::vector<ActionInfo> actions() {
+    std::vector<ActionInfo> out = mh4u::actions();
+    std::erase_if(out, [](const ActionInfo &a) { return a.weapon == 12 || a.weapon == 13; });
+    return out;
+}
+
+// The Wii U's, by the GamePad's own bits. It has buttons for what the 3DS has on its touch screen: + kicks, and in the
+// village it changes who the hunter would talk to; ZR with L turns the camera to the large monster. - is the menu.
+std::vector<ActionInfo> wiiu_actions() {
+    constexpr std::uint32_t kPlus = 0x8, kMinus = 0x4, kZR = 0x40, kShoulderL = 0x20;
+    struct Same { std::uint32_t n3ds, wiiu; };
+    constexpr Same kSame[] = {{mh4u::kA, 0x8000}, {mh4u::kB, 0x4000}, {mh4u::kX, 0x2000}, {mh4u::kY, 0x1000}, {mh4u::kPadLeft, 0x800}, {mh4u::kPadRight, 0x400},
+                              {mh4u::kPadUp, 0x200}, {mh4u::kPadDown, 0x100}, {mh4u::kL, kShoulderL}, {mh4u::kR, 0x10}, {mh4u::kStartButton, kMinus},
+                              {mh4u::kSelectButton, kPlus}, {mh4u::kKick, kPlus}};
+    const auto turned = [&](std::uint32_t buttons) {
+        std::uint32_t out = 0;
+        for (const Same &s : kSame) out |= (buttons & s.n3ds) != 0 ? s.wiiu : 0;
+        return out;
+    };
+    std::vector<ActionInfo> out;
+    for (ActionInfo a : actions()) {
+        a.buttons = turned(a.buttons);
+        a.with = turned(a.with);
+        if (a.id == "camera.target") {
+            a.buttons = kShoulderL;
+            a.with = kZR;
+        } else if (a.id == "menu.sort") {
+            a.label = "+";
+        }
+        out.push_back(a);
+        if (a.id == "village.menu") {
+            out.push_back({.id = "village.target", .tab = "village", .group = "Village and hall", .label = "Change who to talk to", .when = kVillage, .buttons = kPlus, .preset = "KeyF"});
+        }
+    }
+    return out;
+}
+} // namespace mh3u
+
 } // namespace
 
 std::span<const ActionInfo> game_actions(std::string_view game) {
@@ -584,12 +624,12 @@ std::span<const ActionInfo> game_actions(std::string_view game) {
         static const std::vector<ActionInfo> list = with_draws(mh4u::actions());
         return list;
     }
-    if (game == "mh3u") { // 4 Ultimate's buttons, without the two weapons that came with it
-        static const std::vector<ActionInfo> list = [] {
-            std::vector<ActionInfo> own = mh4u::actions();
-            std::erase_if(own, [](const ActionInfo &a) { return a.weapon == 12 || a.weapon == 13; });
-            return with_draws(own);
-        }();
+    if (game == "mh3u") {
+        static const std::vector<ActionInfo> list = with_draws(mh3u::actions());
+        return list;
+    }
+    if (game == "mh3u_wiiu") {
+        static const std::vector<ActionInfo> list = with_draws(mh3u::wiiu_actions());
         return list;
     }
     if (game == "mhdos") {
@@ -628,8 +668,12 @@ constexpr ButtonName kPs2Buttons[] = {{0x400, "left_shoulder"}, {0x800, "right_s
 constexpr ButtonName k3dsButtons[] = {{0x200, "left_shoulder"}, {0x100, "right_shoulder"}, {0x400, "north"}, {0x1, "east"},
                                       {0x2, "south"}, {0x800, "west"}, {0x4, "select"}, {0x8, "start"}, {0x40, "up"},
                                       {0x80, "down"}, {0x20, "left"}, {0x10, "right"}, {0x10000, "kick"}, {0x20000, "target"}};
+constexpr ButtonName kWiiuButtons[] = {{0x80, "l2"}, {0x40, "r2"}, {0x20, "left_shoulder"}, {0x10, "right_shoulder"}, {0x2000, "north"}, {0x8000, "east"},
+                                       {0x4000, "south"}, {0x1000, "west"}, {0x4, "select"}, {0x8, "start"}, {0x200, "up"},
+                                       {0x100, "down"}, {0x800, "left"}, {0x400, "right"}, {0x40000, "l3"}, {0x20000, "r3"}};
 
 std::span<const ButtonName> button_names(std::string_view game) {
+    if (game == "mh3u_wiiu") return kWiiuButtons;
     return game == "mhdos" ? std::span<const ButtonName>(kPs2Buttons) : game == "mh4u" || game == "mh3u" ? std::span<const ButtonName>(k3dsButtons) : std::span<const ButtonName>(kPspButtons);
 }
 
@@ -640,6 +684,7 @@ struct ButtonLabel {
 constexpr ButtonLabel kPs2Labels[] = {{"left_shoulder", "L1"}, {"right_shoulder", "R1"}};
 constexpr ButtonLabel k3dsLabels[] = {{"south", "B"}, {"east", "A"}, {"west", "Y"}, {"north", "X"}, {"stick_up", "Circle Pad up"},
                                       {"stick_down", "Circle Pad down"}, {"stick_left", "Circle Pad left"}, {"stick_right", "Circle Pad right"}};
+constexpr ButtonLabel kWiiuLabels[] = {{"south", "B"}, {"east", "A"}, {"west", "Y"}, {"north", "X"}, {"start", "+"}, {"select", "\xE2\x88\x92"}, {"l2", "ZL"}, {"r2", "ZR"}};
 constexpr ButtonLabel kLabels[] = {{"south", "Cross"}, {"east", "Circle"}, {"west", "Square"}, {"north", "Triangle"}, {"left_shoulder", "L"},
                                    {"right_shoulder", "R"}, {"start", "Start"}, {"select", "Select"}, {"up", "D-pad up"}, {"down", "D-pad down"},
                                    {"left", "D-pad left"}, {"right", "D-pad right"}, {"stick_up", "Stick up"}, {"stick_down", "Stick down"},
@@ -660,7 +705,7 @@ std::vector<std::string_view> action_buttons(std::string_view game, const Action
 }
 
 std::string button_label(std::string_view game, std::string_view button) {
-    const std::span<const ButtonLabel> own = game == "mhdos" ? std::span<const ButtonLabel>(kPs2Labels) : game == "mh4u" || game == "mh3u" ? std::span<const ButtonLabel>(k3dsLabels) : std::span<const ButtonLabel>{};
+    const std::span<const ButtonLabel> own = game == "mh3u_wiiu" ? std::span<const ButtonLabel>(kWiiuLabels) : game == "mhdos" ? std::span<const ButtonLabel>(kPs2Labels) : game == "mh4u" || game == "mh3u" ? std::span<const ButtonLabel>(k3dsLabels) : std::span<const ButtonLabel>{};
     for (const std::span<const ButtonLabel> labels : {own, std::span<const ButtonLabel>(kLabels)}) {
         if (const auto at = std::ranges::find(labels, button, &ButtonLabel::name); at != labels.end()) return std::string(at->label);
     }
