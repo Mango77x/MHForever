@@ -405,6 +405,14 @@ if(MHF_BUILD_TESTS)
     add_test(NAME psp_direct_sockets COMMAND test_direct_sockets)
     set_tests_properties(psp_direct_sockets PROPERTIES TIMEOUT 60)
 
+    # Against a stand-in for HunterVerse (tests/hunterverse_server/run.sh); skipped without one.
+    add_executable(test_hunterverse tests/test_hunterverse.cpp)
+    target_include_directories(test_hunterverse PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
+    target_link_libraries(test_hunterverse PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_hunterverse)
+    add_test(NAME psp_hunterverse COMMAND test_hunterverse)
+    set_tests_properties(psp_hunterverse PROPERTIES SKIP_RETURN_CODE 77)
+
     add_executable(test_vpn_profile tests/test_vpn_profile.cpp)
     target_include_directories(test_vpn_profile PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
     target_link_libraries(test_vpn_profile PRIVATE mhf_vpn_profile)

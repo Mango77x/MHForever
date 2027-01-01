@@ -331,7 +331,7 @@ void inside(int link, const std::string &openvpn, const std::string &folder, con
     for (;;) {
         int output = -1;
         const auto started = std::chrono::steady_clock::now();
-        const pid_t pid = start_openvpn(openvpn, folder, config + "connect-retry 2 10\nconnect-retry-max 2\n" + remote_line(server), output);
+        const pid_t pid = start_openvpn(openvpn, folder, config + "connect-retry 2 10\nconnect-retry-max 1\n" + remote_line(server), output);
         if (pid < 0) give_up("OpenVPN could not be started.");
         bool up = false;
         std::string reason, last;
