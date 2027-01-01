@@ -32,6 +32,7 @@ public:
     // The corner a piece goes to, by the box it takes on the 3DS's top screen (400 x 240 pixels).
     enum class Corner { None, TopLeft, TopRight, BottomRight };
     static Corner corner(float left, float right, float top, float bottom, bool mh3u = false) {
+        if (mh3u && scope(left, right, top, bottom)) return Corner::None;
         // 3 Ultimate has the marks of what the hunter is under in a row below the name, and "MAX" at the end of a bar that
         // has just grown, lower than the bars.
         if (mh3u && ((right <= 300 && bottom <= 60) || (left >= 340 && top < 14 && bottom <= 24))) return Corner::TopLeft;
@@ -42,6 +43,15 @@ public:
             return Corner::TopLeft;
         if (left < 250 || right > 410) return Corner::None;
         return bottom <= 165 ? Corner::TopRight : top >= 180 ? Corner::BottomRight : Corner::None;
+    }
+
+    // 3 Ultimate's scope comes with the bars, piece by piece. Of what it has in the middle of an edge, the arrow from the top
+    // (188,-4 to 212,38) and the two marks over it are where the bars are, and the one from the right (318,111 to 404,129) where the
+    // map is. A bar's end, which may stand in the middle too, is neither as tall nor as high up.
+    static bool scope(float left, float right, float top, float bottom) {
+        const float x = 0.5f * (left + right), y = 0.5f * (top + bottom);
+        return (std::fabs(x - 200.0f) <= 1.5f && right - left <= 30 && top <= 0 && (bottom >= 30 || bottom <= 4)) ||
+               (std::fabs(y - 120.0f) <= 1.5f && bottom - top <= 24 && right >= 400 && right - left >= 60);
     }
 
     // Whether a piece's corner lies as flat as its first one, as nothing in the world does. 3 Ultimate places the HUD in

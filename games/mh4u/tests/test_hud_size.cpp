@@ -32,6 +32,12 @@ int main() {
     MHF_CHECK(Size::corner(361, 383, 6, 16.2f, true) == Corner::TopLeft);
     MHF_CHECK(Size::corner(361, 399, -2, 12, true) == Corner::TopLeft);
     MHF_CHECK(Size::corner(361, 399, 8, 22, true) == Corner::TopLeft);
+    // The arrows of its scope, from the top and from the right, and the marks over them; a bar's end in the same column.
+    MHF_CHECK(Size::corner(188, 212, -4, 38, true) == Corner::None);
+    MHF_CHECK(Size::corner(193, 205, -10, 2, true) == Corner::None);
+    MHF_CHECK(Size::corner(190, 210, -11, -1, true) == Corner::None);
+    MHF_CHECK(Size::corner(318, 404, 111, 129, true) == Corner::None);
+    MHF_CHECK(Size::corner(189, 211, -2, 14, true) == Corner::TopLeft);
     // Its items stay at the bottom right, and a talk or a message where it is.
     MHF_CHECK(Size::corner(272, 386, 224, 238, true) == Corner::BottomRight);
     MHF_CHECK(Size::corner(2, 273, 182, 242, true) == Corner::None);

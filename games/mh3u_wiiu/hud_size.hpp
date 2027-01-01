@@ -24,6 +24,10 @@ struct Box {
 };
 
 inline Corner corner(const Box& b) {
+    // A bowgun's scope has an arrow from the middle of each edge, with marks over it: no part of the bars, nor of the map.
+    const float x = 0.5f * (b.left + b.right), y = 0.5f * (b.top + b.bottom);
+    if (std::fabs(x - 960) <= 7 && b.right - b.left <= 135 && b.top <= 0 && (b.bottom >= 135 || b.bottom <= 18)) return Corner::None;
+    if (std::fabs(y - 540) <= 7 && b.bottom - b.top <= 110 && b.right >= 1800 && b.right - b.left >= 270) return Corner::None;
     // The health and stamina bars along the top edge, longer after a steak, with "MAX" at their ends for a moment.
     if (b.bottom <= 112 && b.left < 1700) return Corner::TopLeft;
     // The clock, the sharpness, and the names with the marks of what each is under.

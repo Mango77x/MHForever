@@ -211,6 +211,7 @@ private:
 
     Placement place(const Box &box, const Batch2d &batch, int hud_size, std::size_t vertices, bool names);
     float quest_tag_anchor(float x1, float x2, float y2);
+    bool in_scope(const Box &box);
     bool window_row(float x1, float y2, float x2) const;
     float tag_anchor(float x1, float y1, float x2, float y2, std::uint32_t layer);
 
@@ -246,6 +247,8 @@ private:
     std::vector<std::array<float, 4>> name_plates_; // this flip's name plates on the left, whose letters are the HUD's
     // Portable 3rd draws those names in the layer right before its HUD's: where the HUD was in the last flip.
     std::uint32_t third_hud_layer_ = kNoLayer, last_third_hud_layer_ = kNoLayer;
+    enum class Scope { unknown, ring, middle, over };
+    Scope scope_ = Scope::unknown; // Portable 3rd's scope, this flip: in its ring, in its middle, or over (most often from the start)
     std::optional<std::array<float, 2>> hud_icon_; // the middle of Portable 3rd's icon over the hunter, this flip
     std::array<std::uint32_t, 4> shown_{~0u, ~0u, ~0u, ~0u}; // the screens presented lately
     std::size_t shown_next_ = 0;

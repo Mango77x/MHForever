@@ -24,6 +24,11 @@ int main() {
     MHF_CHECK(at(1526, 1862, 165, 501) == Corner::TopRight);
     MHF_CHECK(at(1558, 1818, 1003, 1045) == Corner::BottomRight);
     MHF_CHECK(at(1530, 1590, 1006, 1046) == Corner::BottomRight);
+    // The arrows of a bowgun's scope, from the top and from the right, and the marks over them; a bar's end in the same column.
+    MHF_CHECK(at(906, 1014, -18, 171) == Corner::None);
+    MHF_CHECK(at(928, 982, -45, 9) == Corner::None);
+    MHF_CHECK(at(1491, 1878, 500, 580) == Corner::None);
+    MHF_CHECK(at(926, 994, 50, 74) == Corner::TopLeft);
     // A talk and a message in the middle stay.
     MHF_CHECK(at(60, 780, 880, 1050) == Corner::None);
     MHF_CHECK(at(600, 1320, 360, 480) == Corner::None);
