@@ -28,6 +28,8 @@ struct PlaySettings {
     int hud_size = 100;         // the quest HUD, in percent of its own size, 50..100 in steps of 10
     bool widescreen = false;    // the top screen wider than the 3DS's
     int fps = 60;               // pictures a second at most, 30 or 60, where can_widen
+    bool has_between = false;   // 3 Ultimate: the game at 30, and fps what is shown, 30..180 in steps of 30
+    bool native_rate = false;   // there, the game makes its own 60
     int volume = 100;      // percent of the game's own loudness, 0..100
     mh4u::CameraSettings camera; // the right stick and the mouse, where can_widen
 };
