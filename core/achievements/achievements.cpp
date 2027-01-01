@@ -415,7 +415,8 @@ Session::Session(Options options) : state_(std::make_shared<State>()) {
         if (e) static_cast<State *>(rc_client_get_userdata(c))->on_event(*e);
     });
     if (s.options.log) {
-        rc_client_enable_logging(s.client, RC_CLIENT_LOG_LEVEL_WARN, [](const char *message, const rc_client_t *c) {
+        // INFO also tells what became of each unlock that was sent: a few lines a session.
+        rc_client_enable_logging(s.client, RC_CLIENT_LOG_LEVEL_INFO, [](const char *message, const rc_client_t *c) {
             if (message) static_cast<const State *>(rc_client_get_userdata(c))->log(std::string("rcheevos: ") + message);
         });
     }
