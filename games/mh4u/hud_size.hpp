@@ -42,7 +42,8 @@ public:
                      ((left <= 48 && top <= (mh3u ? 44 : 40)) || (bottom <= 50 && right <= 290) || right <= 130)))
             return Corner::TopLeft;
         if (left < 250 || right > 410) return Corner::None;
-        return bottom <= 165 ? Corner::TopRight : top >= 180 ? Corner::BottomRight : Corner::None;
+        // A bowgun's ammunition stands over the items, from 177 in 4 Ultimate and from 192 in 3 Ultimate.
+        return bottom <= 165 ? Corner::TopRight : top >= (mh3u ? 180 : 174) ? Corner::BottomRight : Corner::None;
     }
 
     // 3 Ultimate's scope comes with the bars, piece by piece. Of what it has in the middle of an edge, the arrow from the top

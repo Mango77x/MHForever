@@ -23,6 +23,7 @@ int main() {
     MHF_CHECK(Size::corner(272, 400, 16, 144) == Corner::TopRight);
     MHF_CHECK(Size::corner(315, 400, 0, 36) == Corner::TopRight);
     MHF_CHECK(Size::corner(272, 386, 224, 238) == Corner::BottomRight);
+    MHF_CHECK(Size::corner(269, 391, 177, 193) == Corner::BottomRight); // the ammunition
     MHF_CHECK(Size::corner(100, 300, 100, 140) == Corner::None);
     // 3 Ultimate's marks of what the hunter is under, below the name.
     MHF_CHECK(Size::corner(16, 133, 42, 55, true) == Corner::TopLeft);
