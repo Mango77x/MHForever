@@ -180,6 +180,9 @@ mh_hall_local_mac = 0x09A245B8 # this player's MAC, in its own row of the peer t
 mh_lobby_player_queue_ptr = 0x09B1E308 # lobby_task's queue of player arrivals, departures and equipment swaps
 mh_lobby_player_leave = 0x09A77DA8 # (queue, slot): queue a departure
 mh_lobby_player_arrive = 0x09A77C28 # (queue, slot, peer entry + 0x20): queue an arrival
+mh_lobby_queue_clear_leave_a = 0x09A6AB6C # the queue is emptied from here when the lobby closes (return addresses)
+mh_lobby_queue_clear_leave_b = 0x09A6C74C
+mh_hall_publish_row = 0x088A0570 # (the peer table object) sends this player's own row to the hall, as when a hunter sits down
 mh_box_menu_texts_village = 0x09AFFD98 # lobby_task: the box menu's text ids (u16 x 6) at home
 mh_kitchen_ptr = 0x09CF6818 # game_sub: the Felyne Kitchen object (its meal menu at +0x70), set in the hall too
 mh_meal_menu_open = 0x09C17D70 # (kitchen) the meal menu starts: Meal A, Meal B, Today's Meals, the price
@@ -340,6 +343,9 @@ mh_equip_swap_release_weapon_b    = "lobby_task.ovl 0x09A79224 immediate 4"
 mh_equip_swap_weapon_slot         = "lobby_task.ovl 0x09A79258 immediate 4"  # ObjManager::acquirePlayerWeapon(slot)
 mh_equip_swap_copy_source         = "lobby_task.ovl 0x09A792CC immediate 4"  # ObjManager slot copy (to 0, from slot)
 mh_equip_swap_release_slot        = "lobby_task.ovl 0x09A79310 immediate 4"  # PlayerManager::releasePlayer(slot)
+# The swap first looks at which pieces slot 1 has loaded already, to keep or unload them: slot 4 as well.
+mh_equip_swap_loaded_piece_a      = "lobby_task.ovl 0x09A78D60 immediate 32" # slot * 8, the piece the hunter wears already
+mh_equip_swap_loaded_piece_b      = "lobby_task.ovl 0x09A78D64 immediate 32" # the same for another piece
 # The piece shown by the smithy and the item box (Select) is loaded into model slot 1 as well: slot 4 here too, for
 # --hall-change-equipment and --hall-smithy.
 mh_hall_preview_release_piece   = "lobby_task.ovl 0x09A79674 immediate 4" # the piece shown before
@@ -350,9 +356,14 @@ mh_hall_preview_loaded_piece    = "lobby_task.ovl 0x09A79528 immediate 32" # slo
 mh_hall_preview_free_close      = "lobby_task.ovl 0x09A80C54 immediate 4" # the smithy closes
 mh_hall_preview_free_browse     = "lobby_task.ovl 0x09A80CC4 immediate 4" # another piece of the list
 mh_hall_preview_free_box        = "lobby_task.ovl 0x09A5B974 immediate 4" # the item box
+mh_hall_preview_depth_writes    = "lobby_task.ovl 0x09AB2000 immediate 0" # its drawing ends with the depth writes off (GE command E7), and the next frame draws the hunters without them
 mh_hall_preview_model_piece     = "executable 0x08867B48 immediate 32" # slot * 8: the model made from the piece
 mh_hall_preview_weapon_state    = "lobby_task.ovl 0x09A79770 call" # v0 the object manager + 0x80000: the weapon already loaded
 mh_hall_preview_weapon_file     = "lobby_task.ovl 0x09A79784 call" # the same
+mh_equip_swap_weapon_state_a    = "lobby_task.ovl 0x09A79168 call" # the same in the swap, for another weapon
+mh_equip_swap_weapon_file_a     = "lobby_task.ovl 0x09A7917C call"
+mh_equip_swap_weapon_state_b    = "lobby_task.ovl 0x09A791D8 call" # and for the weapon the hunter has already
+mh_equip_swap_weapon_file_b     = "lobby_task.ovl 0x09A791EC call"
 mh_hall_preview_weapon_model_a  = "executable 0x08867D40 call" # the same: the model made from the weapon
 mh_hall_preview_weapon_model_b  = "executable 0x08867DA0 call"
 mh_hall_preview_weapon_model_c  = "executable 0x08867E58 call"
@@ -364,6 +375,7 @@ mh_hall_guide_stand_up      = "executable 0x08836CA0 call"     # the action guid
 mh_hall_guide_done          = "executable 0x088375CC call"     # the action guide is drawn (s2 its frame's width)
 mh_hall_seat_buttons        = "lobby_task.ovl 0x09AA7078 call" # the local hunter seated: a0 its pressed buttons (Square stands up)
 mh_lobby_peers_update       = "lobby_task.ovl 0x09A69058 call" # each frame in the hall: a0 the lobby, its slot MACs at +0x50 + slot * 8
+mh_lobby_queue_clear        = "lobby_task.ovl 0x09A78630 call" # (queue) forgets what waits in it: the smithy and the box do it for the piece they show
 
 # Words FUComplete's PRELOAD.BIN and MODLOAD.BIN rewrite at run time, according to the options in its CONFIG.BIN. A
 # function that holds one checks it on entry and runs in the interpreter when it changed, so FUComplete's options apply

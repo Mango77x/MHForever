@@ -175,7 +175,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     MHF_CHECK(entries.contains("mh_pad_pressed"));
     MHF_CHECK(pad_updated == (entries.contains("mh_pad_pressed") && entries.at("mh_pad_pressed").has_value()));
     MHF_CHECK(smithy_patches.size() == 9);
-    MHF_CHECK(hall_patches.empty() || hall_patches.size() == 31); // all of them, or none for a release not mapped yet
+    MHF_CHECK(hall_patches.empty() || hall_patches.size() == 39); // all of them, or none for a release not mapped yet
     MHF_CHECK(camera_patches == (camera_mapped ? std::set<std::string>({"mh_camera_buttons_copied",
                                                                         "mh_camera_tilt_preset_chosen",
                                                                         "mh_camera_turn_buttons_test",
