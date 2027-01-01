@@ -12,6 +12,10 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_mh3u_wiiu_action_state PRIVATE mhf_core)
     mhf_target_warnings(test_mh3u_wiiu_action_state)
     add_test(NAME mh3u_wiiu_action_state COMMAND test_mh3u_wiiu_action_state)
+    add_executable(test_mh3u_wiiu_hud_size ${PROJECT_SOURCE_DIR}/games/mh3u_wiiu/tests/test_hud_size.cpp)
+    target_include_directories(test_mh3u_wiiu_hud_size PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_mh3u_wiiu_hud_size)
+    add_test(NAME mh3u_wiiu_hud_size COMMAND test_mh3u_wiiu_hud_size)
 endif()
 
 # Not on macOS: its OpenGL stops at 4.1, and the runtime needs 4.5.

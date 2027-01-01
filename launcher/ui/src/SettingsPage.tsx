@@ -1030,7 +1030,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             {s.textFontName && <button className="ghost mid" onClick={() => api.mhf_textFont('default').then((r) => onState(r.state))}>Default</button>}
           </div>
         </div>}
-        {(isPsp || is3ds) && <div className="srow">
+        {!isPs2 && <div className="srow">
           <div className="slabel">
             <b>HUD scale</b>
             <span>{(s.hudSize ?? 100) === 100 ? 'Original size.' : `Quest HUD at ${s.hudSize}% of its original size.`}</span>

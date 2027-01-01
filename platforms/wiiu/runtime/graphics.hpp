@@ -66,6 +66,8 @@ int screen_places(int w, int h, Place places[2]);
 enum class Layout { Corner, Stacked, Side, PadFirst, Hidden };
 extern std::atomic<Layout> layout;  // the presenter looks at them from its thread
 extern std::atomic<int> corner_size;  // percent
+extern std::atomic<int> hud_size;     // percent: the hunting HUD's on the television
+extern std::atomic<bool> hud_shrinks;  // in a hunt with the hunter the player's
 const char* layout_name(Layout l);  // the launcher's names, which the 3DS games have too
 bool parse_layout(const std::string& name, Layout& out);
 void next_layout();  // with the GamePad's screen hidden these do nothing: only the settings bring it back

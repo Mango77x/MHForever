@@ -37,6 +37,12 @@ The launcher's Game settings and the in-game menu have the same ones: where the 
 volume, the speed of the camera with the mouse, and the controls (`--keymap`, `--padmap`, `--actions`). What the menu changes goes back
 to the launcher through `--controls-file`.
 
+**HUD scale** (`--hud-size 50..100`) is the 3DS games' option on the television's picture. While the hunter is the player's
+in a hunt, each piece of the HUD is drawn through a smaller viewport that keeps the corner it hangs from
+(`games/mh3u_wiiu/hud_size.hpp`, `gl_draw.cpp`). The HUD comes after the world without the depth test: pictures and letters
+at depth -0.906 or -0.84, a point each, and the bars and frames in strips 170 units before the camera, many in a draw, each
+with its own corner. What hangs over a head has that head's depth and keeps its size. So does everything while a menu is open.
+
 ZL and ZR are the controller's triggers, or Z and C; the sticks' clicks, F and T. The mouse touches the GamePad, and with
 its right button held, or while the hunter has an action on one of its two buttons, it is the right stick.
 

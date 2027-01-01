@@ -4543,7 +4543,7 @@ void Launcher::plan_wiiu_launch(LaunchPlan &plan, const CatalogEntry &entry, con
     const fs::path data = install::game_saves_dir(saves_dir_, saves_id(entry.disc_id));
     plan.args = {platform::to_utf8(image), "--code", platform::to_utf8(code), "--data", platform::to_utf8(data),
                  "--layout", s["screenLayout"].is_string() ? s["screenLayout"].as_string() : "top-corner"};
-    for (const auto &[key, flag] : {std::pair{"cornerSize", "--corner-size"}, std::pair{"volume", "--volume"},
+    for (const auto &[key, flag] : {std::pair{"cornerSize", "--corner-size"}, std::pair{"hudSize", "--hud-size"}, std::pair{"volume", "--volume"},
                                     std::pair{"mouseCameraSpeed", "--mouse-camera-speed"}}) {
         if (s[key].is_number() && s[key].as_number() != 100) {
             plan.args.push_back(flag);

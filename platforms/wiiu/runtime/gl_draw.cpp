@@ -19,11 +19,13 @@
 #include <memory>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
 #include <stdexcept>
 #include <unordered_map>
 
+#include "../../../games/mh3u_wiiu/hud_size.hpp"
 #include "graphics.hpp"
 #include "guest.hpp"
 #include "host/cores.hpp"
@@ -949,6 +951,30 @@ void gl_start() {
     presenter.start(context);
 }
 
+// HUD scale (games/mh3u_wiiu/hud_size.hpp): the HUD of the television's picture shrinks into its corners.
+std::atomic<int> hud_size = 100;
+std::atomic<bool> hud_shrinks = false;
+namespace hud = mh3u_wiiu::hud;
+
+// The shader's numbers, when a draw may be of the HUD.
+static std::optional<hud::Numbers> hud_numbers(const GraphicsState& s, uint32_t mode) {
+    if (!hud_shrinks || hud_size >= 100 || s.depth_test || (mode != 1 && mode != 6) || s.viewport[2] < 1280) return std::nullopt;
+    const Block& b = s.vertex_blocks[1];
+    if (!b.address || b.size != 0x600 || !s.attributes[0].address) return std::nullopt;
+    hud::Numbers n;
+    std::memcpy(n.data(), P(b.address), sizeof n);
+    return n;
+}
+
+static void set_viewport(const GraphicsState& s, hud::Corner corner) {
+    const hud::Area a = hud::shrink({s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]}, corner, static_cast<float>(hud_size) / 100);
+#if defined(MHF_GLES)
+    glViewport(static_cast<GLint>(std::lround(a.x)), static_cast<GLint>(std::lround(a.y)), static_cast<GLsizei>(std::lround(a.w)), static_cast<GLsizei>(std::lround(a.h)));
+#else
+    glViewportIndexedf(0, a.x, a.y, a.w, a.h);
+#endif
+}
+
 static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {
     ++draws;
     if (!count || !s.rasterize) return;
@@ -1007,13 +1033,12 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
     // How
 #if defined(MHF_GLES)
     glUniform2f(41, s.half_depth ? 2.0f : 1.0f, s.half_depth ? -1.0f : 0.0f);
-    glViewport(static_cast<GLint>(std::lround(s.viewport[0])), static_cast<GLint>(std::lround(s.viewport[1])), static_cast<GLsizei>(std::lround(s.viewport[2])), static_cast<GLsizei>(std::lround(s.viewport[3])));
     if (es.depth_clamp) toggle(GL_DEPTH_CLAMP, !s.depth_clip);
 #else
     glClipControl(GL_UPPER_LEFT, s.half_depth ? GL_ZERO_TO_ONE : GL_NEGATIVE_ONE_TO_ONE);
-    glViewportIndexedf(0, s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]);
     toggle(GL_DEPTH_CLAMP, !s.depth_clip);
 #endif
+    set_viewport(s, hud::Corner::None);
     glDepthRangef(s.half_depth ? (s.viewport[4] + s.viewport[5]) / 2 : s.viewport[4], s.viewport[5]);
     glEnable(GL_SCISSOR_TEST), glScissor(static_cast<GLint>(s.scissor[0]), static_cast<GLint>(s.scissor[1]), static_cast<GLsizei>(std::min(s.scissor[2], 16384u)), static_cast<GLsizei>(std::min(s.scissor[3], 16384u)));
     toggle(GL_DEPTH_TEST, s.depth_test), glDepthMask(s.depth_write), glDepthFunc(GL_NEVER + s.depth_how);
@@ -1165,6 +1190,16 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
 #if !defined(MHF_GLES)
     glUniform1iv(0, 16, strides);
 #endif
+    const std::optional<hud::Numbers> numbers = hud_numbers(s, mode);
+    const Block& corners = s.attributes[0];
+    if (numbers && mode == 1 && !indexed && corners.stride >= 16 && static_cast<uint64_t>(first + count) * corners.stride <= corners.size && hud::is_sprites(*numbers)) {
+        hud::Box box;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t v = corners.address + (first + i) * corners.stride;
+            hud::add_sprite(box, *numbers, float_at(v), float_at(v + 4), float_at(v + 8), float_at(v + 12));
+        }
+        set_viewport(s, hud::corner(box));
+    }
     if (!indexed && !quads) return send_stream(), glDrawArraysInstanced(shape, static_cast<GLint>(first), static_cast<GLsizei>(count), copies);
 #if defined(MHF_GLES)
     glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
@@ -1172,7 +1207,28 @@ static void draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t
     glEnable(GL_PRIMITIVE_RESTART), glPrimitiveRestartIndex(0xffffffff);
 #endif
     send_stream();
-    glDrawElementsInstancedBaseVertex(shape, static_cast<GLsizei>(total), GL_UNSIGNED_INT, reinterpret_cast<const void*>(at), copies, static_cast<GLint>(first));
+    const auto draw_part = [&](uint32_t from, uint32_t to) {
+        glDrawElementsInstancedBaseVertex(shape, static_cast<GLsizei>(to - from), GL_UNSIGNED_INT, reinterpret_cast<const void*>(at + 4ull * from), copies, static_cast<GLint>(first));
+    };
+    if (!numbers || mode != 6 || corners.stride < 12) return draw_part(0, total);
+    // Strip by strip, those with the same corner together.
+    const auto* order = reinterpret_cast<const uint32_t*>(stream_memory + at);
+    hud::Corner now = hud::Corner::None;
+    uint32_t drawn = 0;
+    for (uint32_t from = 0, to = 0; from < total; from = to + 1) {
+        hud::Box box;
+        bool whole = true;
+        for (to = from; to < total && order[to] != 0xffffffff; ++to) {
+            const uint64_t v = (static_cast<uint64_t>(order[to]) + first) * corners.stride;
+            const uint32_t place = corners.address + static_cast<uint32_t>(v);
+            whole = whole && v + 12 <= corners.size && hud::add_vertex(box, *numbers, float_at(place), float_at(place + 4), float_at(place + 8));
+        }
+        const hud::Corner corner = whole && to > from ? hud::corner(box) : hud::Corner::None;
+        if (corner == now) continue;
+        if (from > drawn) draw_part(drawn, from);
+        set_viewport(s, now = corner), drawn = from;
+    }
+    draw_part(drawn, total);
 }
 int probe[2] = {-1, -1};  // a point whose colour and depth are said after each listed draw
 void gl_draw(const GraphicsState& s, uint32_t mode, uint32_t count, uint32_t first, uint32_t instances, uint32_t index_type, uint32_t indices, bool indexed) {

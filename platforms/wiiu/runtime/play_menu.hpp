@@ -15,6 +15,7 @@ namespace mhf::wiiu {
 struct PlaySettings {
     Layout layout = Layout::Corner;
     int corner_size = 100;  // percent, 50..150 in steps of 10
+    int hud_size = 100;     // percent, 50..100 in steps of 10
     int volume = 100;       // percent of the game's own loudness, 0..100
     int mouse_speed = 100;  // the camera's, with the mouse: percent, 25..300 in steps of 25
     bool fullscreen = false;

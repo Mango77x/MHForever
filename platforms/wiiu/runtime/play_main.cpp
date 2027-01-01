@@ -1,6 +1,6 @@
 // mhf_wiiu_play <game.wua> --code <library> [--data <folder>] [--frames N] [--hidden] [--dump <folder> --every N]
 // The player's choices, from the launcher: [--layout top-corner|stacked|side|bottom-corner|hidden] [--corner-size N]
-// [--volume N] [--mouse-camera-speed N] [--fullscreen] [--keymap ...] [--padmap ...] [--actions ...]
+// [--hud-size N] [--volume N] [--mouse-camera-speed N] [--fullscreen] [--keymap ...] [--padmap ...] [--actions ...]
 // [--controls-file <file>]
 // Runs a Wii U game of the player's: its files from the .wua, its code from the library rpxrecomp.py's output makes.
 #include <algorithm>
@@ -325,6 +325,7 @@ int main(int argc, char** argv) {
             else if (a == "--layout") {
                 if (!parse_layout(next(), play.settings.layout)) throw std::runtime_error("--layout takes top-corner, stacked, side, bottom-corner or hidden");
             } else if (a == "--corner-size") play.settings.corner_size = std::clamp(std::stoi(next()), 50, 150);
+            else if (a == "--hud-size") play.settings.hud_size = std::clamp(std::stoi(next()) / 10 * 10, 50, 100);
             else if (a == "--volume") play.settings.volume = std::clamp(std::stoi(next()), 0, 100);
             else if (a == "--mouse-camera-speed") play.settings.mouse_speed = std::clamp(std::stoi(next()), 25, 300);
             else if (a == "--fullscreen") play.settings.fullscreen = true;

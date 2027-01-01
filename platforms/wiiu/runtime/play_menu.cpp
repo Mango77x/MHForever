@@ -10,7 +10,7 @@ namespace mhf::wiiu {
 namespace {
 using Kind = overlay::MenuItem::Kind;
 
-enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kMouseSpeed };
+enum Id { kFullscreen = 100, kScreens, kCornerSize, kVolume, kMouseSpeed, kHudSize };
 
 // The screens' layouts in the order the launcher shows them (launcher/ui/src/format.ts, screenLayoutsWiiu).
 constexpr std::array<std::pair<Layout, const char*>, 5> kLayouts = {{
@@ -48,6 +48,10 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     fullscreen.detail = mhf::host::kFullscreenHint;
     video.push_back(std::move(fullscreen));
 #endif
+    overlay::MenuItem hud = item(Kind::Choice, kHudSize, "HUD scale", (100 - settings_.hud_size) / 10);
+    hud.options = {"100%", "90%", "80%", "70%", "60%", "50%"};
+    hud.detail = settings_.hud_size == 100 ? std::string("Original size.") : "Quest HUD at " + std::to_string(settings_.hud_size) + "% of its original size.";
+    video.push_back(std::move(hud));
     overlay::MenuItem volume = item(Kind::Slider, kVolume, "Volume", settings_.volume);
     volume.detail = "Music and sound effects together.";
     return {settings_section("Video", video), controls_section(), settings_section("Audio", {volume})};
@@ -59,6 +63,7 @@ void PlayMenu::changed(int id, int value) {
         if (value >= 0 && value < static_cast<int>(kLayouts.size())) settings_.layout = kLayouts[static_cast<size_t>(value)].first;
         break;
     case kCornerSize: settings_.corner_size = std::clamp(value, 50, 150); break;
+    case kHudSize: settings_.hud_size = 100 - 10 * std::clamp(value, 0, 5); break;
     case kVolume: settings_.volume = std::clamp(value, 0, 100); break;
     case kMouseSpeed: settings_.mouse_speed = std::clamp(value, 25, 300); break;
     case kFullscreen: settings_.fullscreen = value != 0; break;
