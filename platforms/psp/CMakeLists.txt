@@ -408,7 +408,7 @@ if(MHF_BUILD_TESTS)
     # Against a stand-in for HunterVerse (tests/hunterverse_server/run.sh); skipped without one.
     add_executable(test_hunterverse tests/test_hunterverse.cpp)
     target_include_directories(test_hunterverse PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
-    target_link_libraries(test_hunterverse PRIVATE mhf_psp_runtime)
+    target_link_libraries(test_hunterverse PRIVATE mhf_psp_runtime mhf_core)
     mhf_target_warnings(test_hunterverse)
     add_test(NAME psp_hunterverse COMMAND test_hunterverse)
     set_tests_properties(psp_hunterverse PROPERTIES SKIP_RETURN_CODE 77)
