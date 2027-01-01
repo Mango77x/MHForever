@@ -1,11 +1,13 @@
 #include "hunter_state.hpp"
 
+#include "hunter_memory.hpp"
+
 namespace mhf::shared {
 namespace {
 
 // Struct offsets that are the same in the three games (games/mhfu/host: gathering.cpp, horn_songs.cpp).
-constexpr std::uint32_t kGameSysPlayerId = 0x28, kGameSysMenu = 0x10;
-constexpr std::uint32_t kPlayerManagerPlayers = 0x0C, kPlayerSlots = 6;
+constexpr std::uint32_t kGameSysMenu = 0x10;
+constexpr PlayerSlots kPlayerSlots{.player_id = 0x28, .players = 0x0C};
 constexpr std::uint8_t kWeaponDrawn = 0x08;
 constexpr std::uint8_t kBlademasterWeapon = 5; // a gunner's is another type
 constexpr std::uint32_t kWeaponModels = 0x1000;
@@ -24,13 +26,6 @@ int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const Hu
     return type < at.weapon_classes ? type : host::kAnyWeapon;
 }
 
-// A u32 of the object a pointer of the game leads to, or 0 when there is none.
-std::uint32_t object_word(const psprecomp::GuestMemory &m, std::uint32_t pointer, std::uint32_t offset) {
-    if (pointer == 0) return 0;
-    const std::uint32_t object = m.load32(pointer);
-    return m.contains(object, offset + 4) ? m.load32(object + offset) : 0;
-}
-
 // The boxes of a quest and its results are menus the game's own menu flags say nothing about.
 bool quest_screen_open(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
     if (at.box_flags != 0 && m.contains(player, at.box_flags + 4) && (m.load32(player + at.box_flags) & kBoxOpen) != 0) return true;
@@ -44,11 +39,8 @@ host::ActionState hunter_state(psp::Runtime &rt, const HunterLayout &at) {
     host::ActionState state;
     const auto &m = rt.memory();
     const std::uint32_t sys = m.load32(at.game_sys), manager = m.load32(at.player_manager), cockpit = m.load32(at.cockpit);
-    if (!m.contains(sys, kGameSysPlayerId + 1) || !m.contains(manager, kPlayerManagerPlayers + kPlayerSlots * 4)) return state;
-    const std::uint32_t slot = m.load8(sys + kGameSysPlayerId);
-    if (slot >= kPlayerSlots) return state;
-    const std::uint32_t player = m.load32(manager + kPlayerManagerPlayers + slot * 4);
-    if (!m.contains(player, at.weapon + 4)) return state;
+    const std::uint32_t player = local_player(m, sys, manager, kPlayerSlots, at.weapon + 4);
+    if (player == 0) return state;
     state.weapon = weapon_class(m, player, at);
     if (m.load8(sys + kGameSysMenu) != 0) return state;
     if (rt.overlay_active("_ovl_game_task")) {
