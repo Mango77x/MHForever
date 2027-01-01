@@ -985,7 +985,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           </div>
         </div>}
         {state.platform !== 'android' && <div className="srow">
-          <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press F11 or Alt+Enter to switch while playing.</span></div>
+          <div className="slabel"><b>Fullscreen</b><span>Starts the game in fullscreen. Press {state.platform === 'macos' ? 'Option+Return' : 'F11 or Alt+Enter'} to switch while playing.</span></div>
           <Toggle on={s.fullscreen} onToggle={() => onChange({ fullscreen: !s.fullscreen })} label="Fullscreen" />
         </div>}
         {!isWiiu && <div className="srow">

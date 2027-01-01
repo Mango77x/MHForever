@@ -1,5 +1,7 @@
 #include "play_menu.hpp"
 
+#include "host/keymap.hpp"
+
 #include <algorithm>
 #include <array>
 #include <string_view>
@@ -98,7 +100,7 @@ std::vector<overlay::MenuTab> PlayMenu::sections() const {
     std::vector<overlay::MenuItem> video{resolution, screens, corner, integer, filter};
 #if !defined(__ANDROID__) // always fullscreen there
     overlay::MenuItem fullscreen = item(Kind::Toggle, kFullscreen, "Fullscreen", settings_.fullscreen ? 1 : 0);
-    fullscreen.detail = "Press F11 to switch while playing.";
+    fullscreen.detail = mhf::host::kFullscreenHint;
     video.push_back(std::move(fullscreen));
 #endif
     if (settings_.can_widen) {

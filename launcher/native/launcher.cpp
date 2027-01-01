@@ -2440,6 +2440,8 @@ Json Launcher::state() {
     s["platform"] = "windows";
 #elif defined(__ANDROID__)
     s["platform"] = "android";
+#elif defined(__APPLE__)
+    s["platform"] = "macos";
 #else
     s["platform"] = "linux";
 #endif
