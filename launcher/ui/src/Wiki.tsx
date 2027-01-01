@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { api, onEvent, type Game, type WikiData, type WikiMaterial, type WikiReply, type WikiText } from './bridge';
+import { api, onEvent, type Element, type Game, type WikiData, type WikiMaterial, type WikiReply, type WikiText } from './bridge';
 import { RarityLegend, SheetIcon, WeaponTree, type Weapon } from './WeaponTree';
 import { WishButton, WishButtons, WishlistPage, WishlistProvider, useWishlist } from './Wishlist';
 import { materialsWish, type Wish } from './wishes';
 import { carry, columnName, columnOrder, dropLines, levelName, monsterName, gameOf, questGroup, questGroups, rankName, shopFacts, shownColumns, stages, weaponClassName, wikiGames, zenny, type DropLists, type Quest } from './wikiGames';
+import { ElementIcon, weaknessText } from './ElementIcon';
 
 // The game wiki (docs/17-wiki.md): the categories as tables, the weapons as upgrade trees, and a page per item that
 // every item name links to. What differs from game to game is in wikiGames.ts; a section or a number a game's file does not
@@ -65,10 +66,26 @@ function monsterCell(wiki: WikiData, id: number): number | undefined {
   if (!icons) return undefined;
   return wiki.monsters?.find((x) => x.id === id)?.icon ?? iconSpecies(wiki, id)?.icon ?? icons.unknown;
 }
+// What a monster is weak to, on the corner of its icon.
+function WeaknessBadges({ weakness, size }: { weakness: Element[]; size: number }) {
+  const label = weaknessText(weakness);
+  return (
+    <span role="img" aria-label={label} title={label} style={{ display: 'inline-flex' }}>
+      {weakness.map((e, n) => <ElementIcon key={e} element={e} size={size} style={{ marginLeft: n ? -size * 0.2 : 0 }} />)}
+    </span>
+  );
+}
 function MonsterIcon({ wiki, id, scale = 1 }: { wiki: WikiData; id: number; scale?: number }) {
   const icons = wiki.monsterIcons;
-  if (!icons) return null;
-  return <SheetIcon icons={{ ...icons, count: icons.count ?? icons.columns * 8 }} sprite={monsterCell(wiki, id)} scale={scale} style={{ borderRadius: 6 }} />;
+  const weakness = wiki.monsters?.find((x) => x.id === id)?.weakness ?? [];
+  if (!icons) return weakness.length ? <WeaknessBadges weakness={weakness} size={16} /> : null;
+  const badge = Math.round(Math.min(26, Math.max(14, icons.size * scale * 0.4)));
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}>
+      <SheetIcon icons={{ ...icons, count: icons.count ?? icons.columns * 8 }} sprite={monsterCell(wiki, id)} scale={scale} style={{ borderRadius: 6 }} />
+      {weakness.length > 0 && <span style={{ position: 'absolute', top: -badge * 0.3, right: -badge * 0.3, display: 'inline-flex' }}><WeaknessBadges weakness={weakness} size={badge} /></span>}
+    </span>
+  );
 }
 
 // A name with its icon in front.
@@ -536,6 +553,7 @@ function MonsterPage({ wiki, lang, id, onOpen, onQuest, onBack, backLabel }: { w
         <div>
           <div style={{ fontSize: 20, fontWeight: 600 }}>{monsterName(wiki, id, lang)}</div>
           {m?.kind && <div className="muted" style={{ marginTop: 2 }}>{t(m.kind)}</div>}
+          {m?.weakness && <div style={{ marginTop: 2 }}>{weaknessText(m.weakness)}</div>}
           {wiki.monsterIcons && iconSpecies(wiki, id) && <div className="muted" style={{ marginTop: 2, fontSize: 12 }}>The game has no icon of its own for it: {t(iconSpecies(wiki, id)!.name)}'s icon.</div>}
         </div>
       </div>

@@ -111,7 +111,7 @@ int main() {
     layout.texts = {{"en", 19}, {"fr", 20}};
     const auto result = extract(input, layout);
     const auto &json = result.json;
-    MHF_CHECK(json.starts_with("{\"schema\":10,\"game\":\"mhfu\",\"disc\":\"TEST00000\",\"languages\":[\"en\",\"fr\"]"));
+    MHF_CHECK(json.starts_with("{\"schema\":11,\"game\":\"mhfu\",\"disc\":\"TEST00000\",\"languages\":[\"en\",\"fr\"]"));
     MHF_CHECK(json.find("{\"id\":2,\"name\":{\"en\":\"Potion\",\"fr\":\"Potion FR\"}") != std::string::npos);
     MHF_CHECK(json.find("\"rarity\":1,\"maxCarry\":10,\"type\":1,") != std::string::npos);
     MHF_CHECK(json.find("\"buy\":66,\"sell\":7") != std::string::npos);
@@ -436,6 +436,22 @@ int main() {
         layout.reward_descriptors = kFarm + 0x360;
         layout.drop_rows = kFarm + 0x380;
         layout.capture_draws = kBase + draws_at, layout.break_draws = kBase + draws_at + 4;
+        // Monster 1's parts: weak to dragon, with a second part that only takes thunder, then a row that fills the table.
+        std::vector<std::uint8_t> game(0x400);
+        constexpr std::uint32_t kGame = 0x09A00000;
+        put32(game, 0x300, kGame + 0x310);
+        const std::uint8_t parts[]{100, 90, 80, 70, 0, 10, 5, 15, 40, 100, 100, 50, 50, 50, 0, 0, 0, 20, 10, 100,
+                                   100, 100, 100, 100, 100, 100, 100, 100, 100, 100};
+        std::copy(std::begin(parts), std::end(parts), game.begin() + 0x310);
+        const auto files = input.file;
+        input.file = [&](std::uint32_t file) { return file == 71 ? game : files(file); };
+        layout.game_overlay = Layout::Overlay{71, kGame}, layout.monster_parts = kGame;
+        layout.format.monster_size = 8;
+        put32(game, 8, kGame + 0x300);
+        MHF_CHECK(extract(input, layout).json.find("\"weakness\":[\"dragon\"]}") != std::string::npos);
+        put32(game, 8, 0); // no parts of its own
+        MHF_CHECK(extract(input, layout).json.find("weakness") == std::string::npos);
+        layout.game_overlay.reset();
         const auto rest = extract(input, layout);
         MHF_CHECK(rest.json.find("\"farm\":{\"fishing\":[300],\"fields\":{\"any\":[93],\"seeds\":[{\"seed\":194,\"items\":[205]}]},"
                                  "\"trenya\":[[[210],[210,211],[210],[210],[210]],[[210],") != std::string::npos);

@@ -1,3 +1,4 @@
+#include "../../shared/monster_weakness.hpp"
 #include "icons.hpp"
 #include "wiki.hpp"
 
@@ -240,6 +241,23 @@ bool monster_icons(Json &json, Source &source) {
     return true;
 }
 
+// A monster's own archive has its health, then three tables of 16, 16 and 48 bytes an entry, each after 16 bytes that start
+// with its u32 count, then 10 bytes per part (games/shared/monster_weakness.hpp).
+void write_weakness(Json &json, Source &source, unsigned id) {
+    const std::string number = std::to_string(id), name = "em" + std::string(3 - number.size(), '0') + number;
+    const auto path = "/arc/enemy/" + name + ".arc";
+    const auto status = source.resource(path, "enemy\\" + name + "\\em_status00", kTypeEnemyStatus);
+    source.forget(path);
+    constexpr std::size_t kTables = 0xA0, kParts = 8, kPartSize = 10;
+    std::size_t at = kTables;
+    for (const std::size_t size : {0x10, 0x10, 0x30}) {
+        if (at + 4 > status.size()) return;
+        at += 0x10 + std::size_t{le32(status, at)} * size;
+    }
+    if (at > status.size() || status.size() - at < kParts * kPartSize) return;
+    games::write_weakness(json, std::span(status).subspan(at, kParts * kPartSize));
+}
+
 void write_monsters(Json &json, Source &source) {
     // u16 per monster id: its icon. 0 is Aptonoth's (id 27), and what the ids without one have.
     const bool icons = monster_icons(json, source);
@@ -265,6 +283,7 @@ void write_monsters(Json &json, Source &source) {
         json.text("kind", source.string(kMenu, kNames, 128 + kind));
         if (icons)
             if (const auto n = le16(numbers, 2 * id); n || id == 27) json.value("icon", n);
+        write_weakness(json, source, id);
         const auto note = source.string(kMenu, "GUI\\font\\HNote", id == 71 ? 72 : page);
         if (!note.empty()) json.begin_array("notes").text({}, note).end_array();
         json.end_object();

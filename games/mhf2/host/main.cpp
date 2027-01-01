@@ -380,6 +380,9 @@ int extract_wiki(const std::filesystem::path &iso, const std::filesystem::path &
         layout.lobby_overlay = wiki::Layout::Overlay{*region::mh_wiki_lobby_overlay_file, *region::mh_wiki_lobby_overlay_address};
     if (region::mh_wiki_farm_overlay_file && region::mh_wiki_farm_overlay_address)
         layout.farm_overlay = wiki::Layout::Overlay{*region::mh_wiki_farm_overlay_file, *region::mh_wiki_farm_overlay_address};
+    if (region::mh_wiki_game_overlay_file && region::mh_wiki_game_overlay_address)
+        layout.game_overlay = wiki::Layout::Overlay{*region::mh_wiki_game_overlay_file, *region::mh_wiki_game_overlay_address};
+    layout.monster_parts = region::mh_wiki_monster_parts;
     // Each shop's stages; Granny's are her five stocks.
     for (const auto &[id, lists, count] : {std::tuple{"village", region::mh_wiki_shop_village, 5u},
                                            {"guild", region::mh_wiki_shop_guild, 7u},

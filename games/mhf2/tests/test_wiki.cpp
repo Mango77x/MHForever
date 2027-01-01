@@ -201,7 +201,7 @@ int main() {
     Game game;
     const auto json = game.run();
     const auto has = [&](const char *text) { return json.find(text) != std::string::npos; };
-    MHF_CHECK(json.starts_with(R"({"schema":1,"game":"mhf2","disc":"TEST","languages":["en"],)"));
+    MHF_CHECK(json.starts_with(R"({"schema":2,"game":"mhf2","disc":"TEST","languages":["en"],)"));
 
     // Weapons: the shorter records, three upgrade materials, six sharpness colours, a description by the weapon's own id.
     MHF_CHECK(has(R"("uid":"b1","id":1,"kind":"blade","class":0,"className":{"en":"GreatSword"},"name":{"en":"Sword"},"description":{"en":"First."},"rarity":2,"price":100,"rawAttack":50,"attack":240,"defense":4,"affinity":-10,"slots":3,"element":{"type":"fire","value":200,)"));

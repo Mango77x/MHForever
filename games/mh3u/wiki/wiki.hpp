@@ -7,7 +7,7 @@
 namespace mhf::mh3u::wiki {
 
 using mh4u::wiki::Result;
-inline constexpr int kSchemaVersion = 2; // 2: the icons
+inline constexpr int kSchemaVersion = 3; // 2: the icons; 3: monster weaknesses
 
 void write_items(Json &json, Source &source);
 void write_equipment(Json &json, Source &source);

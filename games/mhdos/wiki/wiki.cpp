@@ -1,6 +1,7 @@
 #include "wiki.hpp"
 
 #include "../../mh4u/wiki/json.hpp"
+#include "../../shared/monster_weakness.hpp"
 #include "iso9660.hpp"
 
 #include <algorithm>
@@ -911,6 +912,10 @@ private:
             name("name", string(at_.monster_names, m));
             for (const auto &[monster, cell] : kMonsterIcons)
                 if (icons && monster == m) j_.value("icon", cell);
+            // The parts in its usual state, the first: u8, then games/shared/monster_weakness.hpp's row.
+            constexpr std::uint32_t kParts = 7, kPartSize = 10;
+            if (const auto states = field_.word(at_.monster_parts + 4 * m))
+                if (const auto parts = field_.word(states)) games::write_weakness(j_, field_.read(parts, kParts * kPartSize), {.size = kPartSize, .first = 1});
             j_.end_object();
         }
         j_.end_array();

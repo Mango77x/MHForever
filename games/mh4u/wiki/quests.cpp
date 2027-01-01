@@ -1,5 +1,6 @@
 #include "quests.hpp"
 
+#include "../../shared/monster_weakness.hpp"
 #include "texture.hpp"
 #include "wiki.hpp"
 
@@ -140,6 +141,17 @@ void write_icons(Json &json, Source &source, const QuestTables &t) {
     json.value("sheet", std::string_view("data:image/png;base64," + base64(png))).end_object();
 }
 
+// A monster's tuning has the offset of its parts (games/shared/monster_weakness.hpp) at +28, or at +24 when that one is 0.
+void write_weakness(Json &json, Source &source, int id) {
+    const std::string number = std::to_string(id), name = "em" + std::string(3 - std::min<std::size_t>(number.size(), 3), '0') + number;
+    const Bytes tune = source.resource("/data/em_data.arc", "enemy\\" + name + "\\data\\" + name, kTypeEnemyTune);
+    if (tune.size() < 32) return;
+    constexpr std::size_t kParts = 8, kPartSize = 10;
+    const std::size_t at = le32(tune, 28) ? le32(tune, 28) : le32(tune, 24);
+    if (at == 0 || at > tune.size() || tune.size() - at < kParts * kPartSize) return;
+    games::write_weakness(json, std::span(tune).subspan(at, kParts * kPartSize));
+}
+
 void write_monsters(Json &json, Source &source, const QuestTables &t, const Monsters &monsters) {
     const auto icons = source.code(t.icons, t.monster_count);
     json.begin_array("monsters");
@@ -156,6 +168,7 @@ void write_monsters(Json &json, Source &source, const QuestTables &t, const Mons
         if (text && !text->empty() && *text != "DUMMY" && *text != "dummy" && *text != "Invalid Message" && !text->starts_with(kDigitsJa))
             json.begin_array("notes").text({}, notes).end_array();
         if (icons[static_cast<std::size_t>(id)] < t.icon_count) json.value("icon", static_cast<int>(icons[static_cast<std::size_t>(id)]));
+        write_weakness(json, source, id);
         json.end_object();
     }
     json.end_array();

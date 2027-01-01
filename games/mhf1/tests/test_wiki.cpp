@@ -127,6 +127,13 @@ struct Game {
         for (std::uint32_t s = 0; s < 5; ++s) put32(lobby, 0x100 + 4 * s, kLobby + 0x200);
         put32(lobby, 0x200, 1), put32(lobby, 0x204, 3), put32(lobby, 0x208, 0xFFFF);
 
+        // Monster 1's parts: 8 bytes each, as weak to water as to thunder. The others have none.
+        layout.game = {20, kQuest}, layout.monster_parts = kQuest;
+        Data game(400 * 60);
+        put32(game, 400, kQuest + 0x10), put32(game, 0x10, kQuest + 0x20);
+        put(game, 0x20, {100, 90, 80, 70, 0, 30, 28, 20});
+        files[20] = game;
+
         // Carves of monster 1 (body, tail), column 0; the lists; map 2 is areas 4 and 5; the farm.
         layout.quest = {2, kQuest};
         layout.carve_columns = kQuest + 0x100, layout.draw_lists = kQuest + 0x800, layout.map_areas = kQuest + 0x1400;
@@ -237,7 +244,7 @@ int main() {
     Game game;
     const auto json = game.run();
     const auto has = [&](const std::string &text) { return json.find(text) != std::string::npos; };
-    MHF_CHECK(json.starts_with(R"({"schema":2,"game":"mhf1","disc":"TEST","languages":["en","fr","de","it","es"],)"));
+    MHF_CHECK(json.starts_with(R"({"schema":3,"game":"mhf1","disc":"TEST","languages":["en","fr","de","it","es"],)"));
 
     // Items and icons.
     MHF_CHECK(has(R"("id":1,"name":)" + all("Potion") + R"(,"description":)" + all("x") + R"(,"rarity":4,"maxCarry":10,"type":1,"icon":2,"iconColor":1,"buy":66,"sell":7,"iconSprite":0})"));
@@ -262,7 +269,7 @@ int main() {
     MHF_CHECK(has(R"("farm":{"mining":[[1,2,3],[1,2,3],[1,2,3]],"bugs":[[5],[5],[5]],"fishing":[6,7],"fields":{"any":[6,7],"seeds":[{"seed":157,"items":[6,7]},{"seed":158,"items":[6,7]}]}})"));
 
     // Monsters and quests: the list's text comes first, a quest without a list is read from its own file.
-    MHF_CHECK(has(R"("monsters":[{"id":1,"name":)" + all("Rathian") + R"(,"icon":1},{"id":2,)"));
+    MHF_CHECK(has(R"("monsters":[{"id":1,"name":)" + all("Rathian") + R"(,"icon":1,"weakness":["water","thunder"]},{"id":2,)"));
     MHF_CHECK(has(R"("monsterIcons":{"size":51,"columns":5,"count":28,"unknown":19,"sheet":"data:image/png;base64,AQID"})"));
     const auto quests = json.substr(json.find(R"("quests":)"));
     MHF_CHECK(quests.starts_with(R"("quests":[{"id":11,"file":9,"level":1,"fee":100,"reward":900,"minutes":50,"map":2,"mapName":)" + all("Hills") +
