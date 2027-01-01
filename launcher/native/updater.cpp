@@ -405,6 +405,26 @@ std::string replace_bundle(const fs::path &incoming, const fs::path &bundle) {
     return {};
 }
 
+// Where the new bundle is unpacked: beside the running one, so on the same volume.
+static fs::path bundle_staging(const fs::path &bundle) { return bundle.parent_path() / ".MHForever-update"; }
+
+std::string bundle_place_error(const fs::path &bundle) {
+    const fs::path staging = bundle_staging(bundle);
+    std::error_code ec, ignored;
+    fs::remove_all(staging, ignored); // an update that stopped half way
+    fs::create_directory(staging, ec);
+    if (!ec) {
+        fs::remove(staging, ignored);
+        return {};
+    }
+    if (ec == std::errc::read_only_file_system) {
+        return "MHForever is running from a place that cannot be changed, such as a disk image or the temporary one macOS "
+               "uses for an application opened from Downloads. Quit MHForever, move it to the Applications folder in "
+               "Finder and open it from there to update.";
+    }
+    return "Cannot write in " + platform::to_utf8(bundle.parent_path()) + ": " + ec.message() + ".";
+}
+
 #if defined(__APPLE__)
 namespace {
 
@@ -415,7 +435,7 @@ std::string apply_bundle(const fs::path &archive, const fs::path &bundle, const 
     const auto codesign = tool("codesign");
     if (!ditto || !codesign) return "ditto or codesign was not found on this system.";
     std::error_code ec;
-    const fs::path staging = bundle.parent_path() / ".MHForever-update";
+    const fs::path staging = bundle_staging(bundle);
     fs::remove_all(staging, ec);
     fs::create_directories(staging, ec);
     if (ec) return "Cannot write in " + platform::to_utf8(bundle.parent_path()) + ": " + ec.message() + ".";
@@ -494,6 +514,11 @@ std::optional<Release> check(const fs::path &work, std::string_view current, std
 std::string apply(const Release &release, const fs::path &work, const fs::path &install, const Phase &phase) {
     const fs::path archive = work / release.archive, unpacked = work / "unpacked";
     std::error_code ec;
+#if defined(__APPLE__)
+    if (const auto bundle = app_bundle(install)) {
+        if (std::string error = bundle_place_error(*bundle); !error.empty()) return error + " Nothing was changed.";
+    }
+#endif
     phase("downloading", 0.0);
     // What an unfinished download of another version left.
     std::vector<fs::path> stale;
