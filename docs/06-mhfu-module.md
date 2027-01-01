@@ -390,6 +390,21 @@ Without a match it can still show a plain HP loss when the filter is off. Mixed 
 their respective marker. A hit zone of at least 0.45 selects the weak-point colour independently of the critical roll.
 The damage amount alone never sets either indicator.
 
+**Use the game's damage calculation** (`--damage-calculated`, off by default) shows a number for each hit
+instead of the HP lost: the damage that the game worked out, read at the contact call above, with the quest's scaling, at
+least 1 and at most the HP known here. Several hits in one write then get a number each. HP lost to anything else still
+shows as the HP lost, without a colour or an owner. **Only my damage** compares the attacker as above.
+
+It is also what gives numbers for a monster that another player's game runs. Online, one player's game runs each large
+monster (`+0x6DB` is not 0 there). The other games drop their own hits on it before the damage is worked out and only
+receive its HP, so neither observation above is reached. For a hunter's hit `mh_damage_online_open` changes the answer of
+the game's owner test, so the game works out the damage itself, and `mh_damage_online_take` reads it and has the game leave
+as it does for a blocked hit: before it writes anything of the hit on the monster. Only the note and the stun mark that the
+game leaves for a dropped hit are made. That number says that the hit landed on this screen. The game that runs the monster
+decides whether it counts. Monsters' attacks are left alone there, and so is species 0x1D, which has a bonus that is only
+added further on. `tools/online_damage_map.py` finds both places in the local `game_sub.ovl` during the prepare step, checks
+that nothing is written or called between them, and prints a warning if an edition differs; the other numbers then still work.
+
 Classic is the default style. It draws low-resolution digits with yellow weak points and lines for criticals.
 Modern uses orange for weak points and stars for criticals. Both styles place positive markers above and negative markers below,
 share a motion curve and use the existing quest HUD. `mhfu_damage_<disc>` tests synthetic contacts, ownership, visibility,
@@ -429,7 +444,7 @@ The [Pokee status notes](https://github.com/LocalBBQ/Pokee-MHFU_Recomp/blob/7dff
 describe the poison flag and timers. See also the [PSP memory map](https://github.com/MEKCCK/mh-psp-memory-map/blob/main/docs/en/memory-map.md)
 for monster tables. The preparation and HUD implementations here use no game data in the source tree.
 
-Run the synthetic checks with `ctest --test-dir <build> -R "mhfu_(damage_|region_maps|poison_map)"`.
+Run the synthetic checks with `ctest --test-dir <build> -R "mhfu_(damage_|region_maps|poison_map|online_damage_map)"`.
 For a live check in each edition, inflict poison and stop attacking. Compare both styles, toggle the
 filter during poison, then leave the area and check that the old numbers disappear.
 

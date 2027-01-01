@@ -153,6 +153,226 @@ void modern_spacing_checks() {
     MHF_CHECK(spacing::fit(list,0,1920,1080,offset).count==0);
 }
 
+// A hit on a monster that another player's game runs: its damage is read, and nothing of the hit is left on the monster.
+void online_checks() {
+    Memory m;
+    HitCall online;
+    constexpr unsigned stack = 0x09F00000u, hunter = a + 0x2000u, zones = a + 0x1200u;
+    const auto image = [&](unsigned at, unsigned size) {
+        std::vector<std::uint8_t> bytes;
+        for (unsigned i = 0; i < size; ++i) bytes.push_back(m.load8(at + i));
+        return bytes;
+    };
+    for (unsigned i = 0; i < 0x700u; ++i) m.store8(a + i, static_cast<std::uint8_t>(i * 7u + 1u));
+    m.store8(a + 0x1E8, 1);
+    m.store8(a + 0x1E9, 1);
+    m.store8(a + 0x6DB, 0);
+    m.store16(a + 0x2E4, 100);
+    m.store32(a + 0x384, std::bit_cast<std::uint32_t>(1.f));
+    m.store8(atk + 0xF, 0);
+    m.store8(atk + 0x2B, 0x80);
+    m.store16(box + 6, 2);
+    const auto at_test = [&] {
+        Context c{};
+        c.gpr[2] = 1;
+        c.gpr[16] = zones;
+        c.gpr[18] = box;
+        c.gpr[19] = a;
+        c.gpr[20] = hunter;
+        c.gpr[21] = atk;
+        c.gpr[29] = stack;
+        c.fpr[29] = .45f;
+        return c;
+    };
+    // The game goes on from the test with its damage in a0 and whether the hit is blocked in v1.
+    const auto worked_out = [](Context c, int damage, bool blocked = false) {
+        c.gpr[4] = static_cast<std::uint32_t>(damage);
+        c.gpr[3] = blocked;
+        return c;
+    };
+    MHF_CHECK(runs_elsewhere(m, a));
+
+    // What the game notes for a hit it drops: the attack, and whether it stuns.
+    auto expected = image(a, 0x700);
+    for (unsigned i = 0; i < 4; ++i) expected[0x2F0 + i] = static_cast<std::uint8_t>(atk >> (8 * i));
+    const auto marked = [&](unsigned stun, unsigned zone, unsigned mark, unsigned before) {
+        m.store8(atk + 0x30, static_cast<std::uint8_t>(stun));
+        m.store8(zones + 9, static_cast<std::uint8_t>(zone));
+        m.store8(box + 0xB, static_cast<std::uint8_t>(mark));
+        m.store16(atk + 0x28, static_cast<std::uint16_t>(before));
+        auto c = at_test();
+        online.open(m, c);
+        MHF_CHECK(c.gpr[2] == 0);
+        return static_cast<unsigned>(m.load16(atk + 0x28));
+    };
+    MHF_CHECK(marked(20, 50, 8, 0x11) == 0x2011 && marked(20, 50, 0, 0x2011) == 0x11);
+    MHF_CHECK(marked(1, 50, 8, 0x11) == 0x11 && marked(0, 50, 0, 0x2011) == 0x2011);
+    MHF_CHECK(image(a, 0x700) == expected);
+
+    // The number is taken once, for the same target and call, and the game then leaves.
+    const auto opened = [&] {
+        auto c = at_test();
+        online.open(m, c);
+        MHF_CHECK(c.gpr[2] == 0);
+        return c;
+    };
+    auto c = worked_out(opened(), 37);
+    auto strike = online.take(m, c, hunter);
+    MHF_CHECK(strike && strike->total == 37 && strike->target == a && strike->hp == 100 && strike->part == 2);
+    MHF_CHECK(strike && strike->grade == classify(.45f, 0x80) && strike->owner == Owner::mine && c.gpr[3] == 1);
+    c = worked_out(c, 37);
+    MHF_CHECK(!online.take(m, c, hunter) && c.gpr[3] == 0);
+    c = worked_out(opened(), 37);
+    strike = online.take(m, c, b);
+    MHF_CHECK(strike && strike->owner == Owner::other);
+    c = worked_out(opened(), 37);
+    strike = online.take(m, c, 0);
+    MHF_CHECK(strike && strike->owner == Owner::unknown);
+    for (int none : {0, -20}) { // healing: no number, but the game leaves all the same
+        c = worked_out(opened(), none);
+        MHF_CHECK(!online.take(m, c, hunter) && c.gpr[3] == 1);
+    }
+    c = worked_out(opened(), 37, true);
+    MHF_CHECK(!online.take(m, c, hunter) && c.gpr[3] == 1);
+    c = worked_out(opened(), 37);
+    c.gpr[29] -= 64;
+    MHF_CHECK(!online.take(m, c, hunter) && c.gpr[3] == 0);
+    c = worked_out(opened(), 37);
+    c.gpr[19] = b;
+    MHF_CHECK(!online.take(m, c, hunter) && c.gpr[3] == 0);
+    MHF_CHECK(image(a, 0x700) == expected);
+
+    // Left as the game has it.
+    const auto untouched = [&](unsigned v0) {
+        const auto before = image(a, 0x1300);
+        auto t = at_test();
+        t.gpr[2] = v0;
+        online.open(m, t);
+        MHF_CHECK(t.gpr[2] == v0);
+        t = worked_out(t, 37);
+        MHF_CHECK(!online.take(m, t, hunter) && t.gpr[3] == 0 && image(a, 0x1300) == before);
+    };
+    m.store32(a + 0x2F0, 0);
+    untouched(0); // a mod already let it through
+    m.store8(a + 0x1E8, 0x1D);
+    untouched(1);
+    m.store8(a + 0x1E8, 1);
+    m.store8(atk + 0xF, 1);
+    untouched(1);
+    m.store8(atk + 0xF, 0);
+    m.store8(a + 0x6DB, 1);
+    MHF_CHECK(!runs_elsewhere(m, a));
+    untouched(1);
+    m.store8(a + 0x6DB, 0);
+    m.store8(a + 0x1E9, 0);
+    MHF_CHECK(!runs_elsewhere(m, a) && !runs_elsewhere(m, a + 1) && !runs_elsewhere(m, 0));
+
+    m.store8(a + 0x1E9, 1);
+    for (unsigned at : {0x200u, 0x204u, 0x208u}) m.store32(a + at, std::bit_cast<std::uint32_t>(at == 0x208u ? -500.f : 0.f));
+    const auto estimated = [&](unsigned raw, float mult, unsigned hp) {
+        const auto s = Strike::read(m, compute(m, a, .45f, 0x80, raw, 2, mult, 500, hp), 0);
+        MHF_CHECK(s && s->part == 2 && s->grade == classify(.45f, 0x80));
+        const auto hit = s ? calculated_hit(m, *s, {}, 20) : Hit{};
+        MHF_CHECK(hit.point && hit.born == 20);
+        return hit.amount;
+    };
+    MHF_CHECK(estimated(37, 1.f, 100) == 37 && estimated(37, .5f, 100) == 18); // not the part's sum of 500
+    MHF_CHECK(estimated(1, .1f, 100) == 1 && estimated(90, 2.f, 100) == 100);
+
+    static unsigned slot;
+    slot = hunter;
+    for (const bool through : {false, true}) {
+    const auto shown = [&](unsigned attacker, bool only_mine, bool on = true, bool wanted = true) {
+        Numbers n;
+        n.enabled = on;
+        n.calculated = wanted;
+        n.tuning.only_mine = only_mine;
+        n.local_hunter = [](const Memory &) { return slot; };
+        auto t = compute(m, a, .45f, 0);
+        t.gpr[20] = attacker;
+        if (through) {
+            n.computed(m, t, 10); // with a mod that lets the hit through, at the contact call
+        } else {
+            auto hit = at_test();
+            hit.gpr[20] = attacker;
+            online.open(m, hit);
+            hit = worked_out(hit, 37);
+            n.show(m, online.take(m, hit, n.filtered_hunter(m)), online.point(hit), 10);
+        }
+        std::vector<Sprite> out;
+        constexpr unsigned camera = 0x08823000u;
+        const auto put = [&](unsigned at, float v) { m.store32(at, std::bit_cast<std::uint32_t>(v)); };
+        for (unsigned i : {0u, 5u, 10u, 15u}) put(camera + 0xb80 + 4 * i, 1.f);
+        put(camera + 0xc00, 1.f); put(camera + 0xc00 + 20, 1.75f); put(camera + 0xc00 + 44, -1.f);
+        n.append(out, m, 60'000, camera, 0.f, std::filesystem::path(MHF_FONT_DIR));
+        return out.size();
+    };
+    MHF_CHECK(shown(hunter, false) == 2 && shown(b, false) == 2 && shown(hunter, true) == 2);
+    MHF_CHECK(shown(b, true) == 0 && shown(hunter, false, false) == 0);
+    MHF_CHECK(!through || shown(hunter, false, true, false) == 0);
+    }
+}
+
+// With the game's calculation: a number for each hit, and the HP lost only for what no hit explains.
+void calculated_checks() {
+    Memory m;
+    m.store8(a + 0x1E9, 1);
+    m.store8(a + 0x6DB, 1); // run here, as in every hunt alone
+    const auto amounts = [&](bool on, auto &&play) {
+        Numbers n;
+        n.enabled = true;
+        n.calculate(on);
+        play(n);
+        std::vector<int> out;
+        for (const auto &h : n.hits()) out.push_back(h.amount);
+        return out;
+    };
+    using List = std::vector<int>;
+    const auto once = [&](Numbers &n) {
+        n.computed(m, compute(m, a, .5f, 0x80), 10);
+        n.capture(m, write_context(a), 20);
+    };
+    MHF_CHECK(amounts(false, once) == List{37} && amounts(true, once) == List{37});
+    const auto twice = [&](Numbers &n) {
+        n.computed(m, compute(m, a, .5f, 0, 10, 1), 10);
+        n.computed(m, compute(m, a, .2f, 0, 5, 1, 1.f, 15), 11);
+        n.capture(m, write_context(a, 15, 85), 20);
+    };
+    MHF_CHECK((amounts(false, twice) == List{15}) && (amounts(true, twice) == List{10, 5}));
+    const auto more = [&](Numbers &n) { // 20 more came from elsewhere
+        n.computed(m, compute(m, a, .5f, 0, 10, 1), 10);
+        n.capture(m, write_context(a, 30, 70), 20);
+    };
+    MHF_CHECK((amounts(true, more) == List{10, 20}));
+    const auto none = [&](Numbers &n) {
+        m.store16(a + 0x2E4, 100);
+        n.capture(m, write_context(a, 12, 88), 20);
+    };
+    MHF_CHECK(amounts(false, none) == List{12} && amounts(true, none) == List{12});
+    const auto last = [&](Numbers &n) {
+        n.computed(m, compute(m, a, .5f, 0, 80, 1, 1.f, 0, 30), 10);
+        n.capture(m, write_context(a, 80, -50), 20);
+    };
+    MHF_CHECK(amounts(true, last) == List{30});
+    m.store8(a + 0x1E9, 0); // a hunter is hit
+    MHF_CHECK(amounts(true, [&](Numbers &n) { n.computed(m, compute(m, a, .5f, 0), 10); }).empty());
+
+    // Drawn where it landed, if that is near the monster.
+    const auto put = [&](unsigned at, float v) { m.store32(at, std::bit_cast<std::uint32_t>(v)); };
+    put(a + 0x200, 10.f); put(a + 0x204, 20.f); put(a + 0x208, 30.f);
+    const auto x = [&](std::optional<Point> landed) { return (*anchor(m, a, landed))[0]; };
+    MHF_CHECK(x(Point{100.f, 0.f, 0.f}) == 100.f && x(Point{9000.f, 0.f, 0.f}) == 10.f && x(Point{}) == 10.f && x({}) == 10.f);
+    HitCall call;
+    Context c{};
+    c.gpr[17] = a + 0x200;
+    c.gpr[19] = a;
+    c.gpr[29] = 0x09F00000u;
+    call.open(m, c);
+    MHF_CHECK(call.point(c) && (*call.point(c))[2] == 30.f && c.gpr[2] == 0);
+    c.gpr[29] -= 16;
+    MHF_CHECK(!call.point(c));
+}
+
 void match_checks() {
     static_assert(hit_return != 0u);
     Memory m;
@@ -357,9 +577,14 @@ void dispatch_checks() {
         return sprites.size();
     };
     const auto options = test_hud.options();
-    MHF_CHECK(options.size() == 6 && options[0].setting == "damageNumbers" && !options[0].value);
+    MHF_CHECK(options.size() == 7 && options[0].setting == "damageNumbers" && !options[0].value);
     for (std::size_t i = 1; i < options.size(); ++i)
         MHF_CHECK(options[i].shown_with == options[0].setting);
+    MHF_CHECK(options[6].setting == "damageCalculated" && !options[6].value && !test_hud.calculated);
+    options[6].changed(1);
+    MHF_CHECK(test_hud.calculated && test_hud.options()[6].value == 1);
+    options[6].changed(0);
+    MHF_CHECK(!test_hud.calculated);
     MHF_CHECK(draw() == 0);
     options[0].changed(1);
     MHF_CHECK(draw() == 3); // two digits and a critical marker
@@ -631,6 +856,8 @@ int main() {
     presentation_checks();
     modern_spacing_checks();
     match_checks();
+    online_checks();
+    calculated_checks();
     source_checks();
     using namespace mhf::mhfu::damage;
     const auto font = std::filesystem::path(MHF_FONT_DIR);

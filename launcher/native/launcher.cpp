@@ -640,6 +640,7 @@ Json default_settings() {
     s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment
     s["damageNumbers"] = false; // opt in per supported copy
     s["damageOnlyMine"] = false;
+    s["damageCalculated"] = false; // Freedom Unite only
     s["damageStyle"] = 1; // Classic (1) is first in the menu. Modern keeps its saved value (0).
     s["damageSize"] = 100;
     s["damageDuration"] = 900;
@@ -2577,7 +2578,7 @@ void Launcher::import_game_controls() {
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
-                static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
+                static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageCalculated", "damageStyle",
                                                                     "damageSize", "damageDuration", "damageSpread",
                                                                     "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed",
@@ -2986,6 +2987,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     if (const auto *game = entry_for(disc_id); game && has_damage_numbers(*game)) {
         for (const char *key : {"damageNumbers", "damageOnlyMine"})
             if (partial[key].is_bool()) s[key] = partial[key];
+        if (std::string_view(game->game) == "mhfu" && partial["damageCalculated"].is_bool()) s["damageCalculated"] = partial["damageCalculated"];
         const auto slider = [&](const char *key, double step, double lo, double hi) {
             if (partial[key].is_number())
                 s[key] = std::clamp(std::round(partial[key].as_number() / step) * step, lo, hi);
@@ -4216,6 +4218,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         // Portable 3rd shares each program across languages. Preferences remain per copy.
         if (s["damageNumbers"].as_bool()) plan.args.push_back("--damage-numbers");
         if (s["damageOnlyMine"].as_bool()) plan.args.push_back("--damage-only-mine");
+        if (std::string_view(entry->game) == "mhfu" && s["damageCalculated"].as_bool()) plan.args.push_back("--damage-calculated");
         for (const auto &[key, flag] : {std::pair{"damageStyle", "--damage-style"},
                                         std::pair{"damageSize", "--damage-size"},
                                         std::pair{"damageDuration", "--damage-duration"},

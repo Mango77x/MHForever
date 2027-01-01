@@ -1823,7 +1823,8 @@ int main(int argc, char **argv) {
         const auto style = std::find(initial.args.begin(), initial.args.end(), "--damage-style");
         CHECK(style != initial.args.end() && style + 1 != initial.args.end() && *(style + 1) == "1");
         CHECK(std::find(initial.args.begin(), initial.args.end(), "--damage-numbers") == initial.args.end());
-        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\n"
+        CHECK(std::find(initial.args.begin(), initial.args.end(), "--damage-calculated") == initial.args.end());
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\noption.damageCalculated=true\n"
             "option.damageStyle=0\noption.damageSize=79\noption.damageDuration=9999\noption.damageSpread=-10\n";
         l.import_game_controls();
         {
@@ -1833,6 +1834,7 @@ int main(int argc, char **argv) {
             const auto &args = damage.args;
             CHECK(std::find(args.begin(), args.end(), "--damage-numbers") != args.end());
             CHECK(std::find(args.begin(), args.end(), "--damage-only-mine") != args.end());
+            CHECK(std::find(args.begin(), args.end(), "--damage-calculated") != args.end());
             const auto check_number = [&](const char *key, const char *value) {
                 const auto it = std::find(args.begin(), args.end(), key);
                 CHECK(it != args.end() && it + 1 != args.end() && *(it + 1) == value);
@@ -2073,7 +2075,7 @@ int main(int argc, char **argv) {
             const auto style = std::find(first.args.begin(), first.args.end(), "--damage-style");
             CHECK(style != first.args.end() && style + 1 != first.args.end() && *(style + 1) == "1");
         }
-        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\n"
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\noption.damageCalculated=true\n"
             "option.damageStyle=0\noption.damageSize=85\noption.damageDuration=1000\noption.damageSpread=65\n";
         l.import_game_controls();
         Launcher restored(base, data);
@@ -2082,6 +2084,7 @@ int main(int argc, char **argv) {
         {
             for (const char *flag : {"--damage-numbers", "--damage-only-mine"})
                 CHECK(std::find(plan.args.begin(), plan.args.end(), flag) != plan.args.end());
+            CHECK(std::find(plan.args.begin(), plan.args.end(), "--damage-calculated") == plan.args.end()); // Freedom Unite only
             const auto verify = [&](const char *flag, const char *value) {
                 auto it = std::find(plan.args.begin(), plan.args.end(), flag);
                 CHECK(it != plan.args.end() && it + 1 != plan.args.end() && *(it + 1) == value);
