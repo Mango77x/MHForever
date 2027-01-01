@@ -11,7 +11,6 @@ constexpr PlayerSlots kPlayerSlots{.player_id = 0x28, .players = 0x0C};
 constexpr std::uint8_t kWeaponDrawn = 0x08;
 constexpr std::uint8_t kBlademasterWeapon = 5; // a gunner's is another type
 constexpr std::uint32_t kWeaponModels = 0x1000;
-constexpr std::uint32_t kBoxOpen = 0x202;    // while either bit is set the game gives the hunter none of the buttons
 constexpr std::uint32_t kQuestResults = 0x38; // from the StageManager's pointer to that of the results, in every release
 constexpr std::uint32_t kKitchenOrdering = 1;
 
@@ -33,7 +32,7 @@ int weapon_class(const psprecomp::GuestMemory &m, std::uint32_t player, const Hu
 // a flag of the Player.
 bool box_open(const psprecomp::GuestMemory &m, std::uint32_t player, const HunterLayout &at) {
     if (at.box_flags == 0 || !m.contains(player, at.box_flags + 4)) return false;
-    return (m.load32(player + at.box_flags) & kBoxOpen) != 0;
+    return (m.load32(player + at.box_flags) & at.box_open) != 0;
 }
 
 // The results after a quest: the rewards, and selling them. They go through numbered steps, and the step is 0 when they are

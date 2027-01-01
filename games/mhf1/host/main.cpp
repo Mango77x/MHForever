@@ -145,7 +145,12 @@ constexpr mhf::shared::HunterLayout kHunterLayout{.game_sys = region::mh_game_sy
                                                   .weapon = 0x508,
                                                   .blade_bytes = 20,
                                                   .gun_bytes = 20,
-                                                  .wide_model = false};
+                                                  .wide_model = false,
+                                                  .box_flags = 0x5FC,
+                                                  .box_open = 0x2,
+                                                  .stage_manager = region::mh_stage_manager.value_or(0),
+                                                  .results_step = 0x2C,
+                                                  .results_steps = 0x1C};
 #endif
 
 bool g_log_overlays = true;
