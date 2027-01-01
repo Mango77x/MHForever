@@ -306,6 +306,11 @@ static std::string download(const std::string &url, const fs::path &to, const ch
                                            "--max-time", timeout_seconds, "--speed-limit", "1", "--speed-time", "30",
                                            "--user-agent", "MHForever-launcher", "--output", platform::to_utf8(to), "--", url};
     std::string error = run(*curl, args, work, {});
+    // The curl of macOS ends with 0 after an HTTP error such as 404 when --retry is given: no file is an error too.
+    if (error.empty() && !fs::exists(to, ec)) {
+        const std::string said = read_text(work / (platform::to_utf8(curl->stem()) + ".log"));
+        error = "curl failed" + (said.empty() ? std::string(".") : ": " + said);
+    }
     if (!error.empty()) fs::remove(to, ec);
     return error;
 }
