@@ -407,6 +407,12 @@ if(MHF_BUILD_TESTS)
     add_test(NAME psp_host_pause COMMAND test_host_pause)
     set_tests_properties(psp_host_pause PROPERTIES TIMEOUT 15)
 
+    add_executable(test_font_directory tests/test_font_directory.cpp)
+    target_include_directories(test_font_directory PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_font_directory PRIVATE mhf_psp_runtime mhf_core)
+    mhf_target_warnings(test_font_directory)
+    add_test(NAME psp_font_directory COMMAND test_font_directory)
+
     add_executable(test_network_timeouts tests/test_network_timeouts.cpp)
     target_include_directories(test_network_timeouts PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
     target_link_libraries(test_network_timeouts PRIVATE mhf_psp_runtime mhf_core)
