@@ -53,6 +53,9 @@ std::filesystem::path replaced_bundle(const std::filesystem::path &bundle);
 // Puts the bundle `incoming` (on the same volume, normally beside `bundle`) in place of `bundle` in one step, the replaced
 // one kept at replaced_bundle(bundle). On failure `bundle` is left as it was. Returns an error message, empty on success.
 std::string replace_bundle(const std::filesystem::path &incoming, const std::filesystem::path &bundle);
+// Why `bundle` cannot be replaced where it is, for the player; empty when the folder it is in can be written in. Asked
+// before the download: macOS runs an application opened from Downloads from a read-only place, and a disk image is one too.
+std::string bundle_place_error(const std::filesystem::path &bundle);
 
 // Unpacks a .zip or .tar.gz into `into` with the system's tar. Blocks. Returns an error message, empty on success.
 std::string unpack(const std::filesystem::path &archive, const std::filesystem::path &into, const std::filesystem::path &work);

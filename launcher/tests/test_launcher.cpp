@@ -1099,6 +1099,24 @@ int main(int argc, char **argv) {
             CHECK(!fs::exists(apps / ".MHForever-old.app"));
             CHECK(!fs::exists(apps / ".MHForever-update"));
             CHECK(first_line(macos / "MHForever") == "new launcher");
+            CHECK(up::bundle_place_error(bundle).empty());
+            CHECK(!fs::exists(apps / ".MHForever-update")); // asking leaves nothing behind
+            CHECK(!up::bundle_place_error(apps / "missing" / "MHForever.app").empty());
+            CHECK(!fs::exists(apps / "missing"));
+#if defined(__APPLE__)
+            { // where the application cannot be replaced, the update says so before it downloads anything
+                up::Release release;
+                release.archive = "MHForever-9.9.9-macos-arm64.zip";
+                release.archive_url = "file:///nowhere/" + release.archive;
+                int phases = 0;
+                fs::permissions(apps, fs::perms::owner_write, fs::perm_options::remove);
+                const std::string error = up::apply(release, dir, macos, [&](const char *, double) { ++phases; });
+                fs::permissions(apps, fs::perms::owner_write, fs::perm_options::add);
+                CHECK(error.starts_with("Cannot write in "));
+                CHECK(phases == 0);
+                CHECK(first_line(macos / "MHForever") == "new launcher");
+            }
+#endif
             CHECK(!up::replace_bundle(apps / "missing.app", bundle).empty()); // nothing to put in place
             CHECK(first_line(macos / "MHForever") == "new launcher");          // left as it was
             fs::remove_all(apps);
