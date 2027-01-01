@@ -142,6 +142,11 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_ge_vertices PRIVATE mhf_psp_runtime)
     mhf_target_warnings(test_ge_vertices)
     add_test(NAME psp_ge_vertices COMMAND test_ge_vertices)
+    add_executable(test_ge_textures tests/test_ge_textures.cpp)
+    target_include_directories(test_ge_textures PRIVATE ${PROJECT_SOURCE_DIR}/tests/support ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_ge_textures PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_ge_textures)
+    add_test(NAME psp_ge_textures COMMAND test_ge_textures)
 
     # Which overlay answers at an address, when overlays share memory.
     add_executable(test_overlays tests/test_overlays.cpp)
