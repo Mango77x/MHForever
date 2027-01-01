@@ -66,6 +66,11 @@ the real network may not bear out.
 - `platforms/psp/tests/hunterverse_server/run.sh` (Docker): a stand-in with a real OpenVPN server and an ad hoc server
   that follows PPSSPP's. Two players bring their VPN up as a normal user, log in, meet in a group, and exchange datagrams
   (to 4,000 bytes) and a stream. UDP and TCP, `subnet` and `net30` [passes, 2027-01-01].
+- **The real game**, Monster Hunter Freedom (Europe, ULES00318), two copies on one computer, each with its own certificate,
+  against the same stand-in. Each brought its VPN up by itself at the start. They met in the Online Gathering Hall, one
+  posted a quest and the other joined it from the board, and they left on it together: each saw the other move. The quest
+  went on after the VPN server was frozen for 12 seconds. Not played: a whole hunt, or the return to the hall
+  [played by script, 2027-01-01].
 
 **Not verified:** the real HunterVerse, which needs a member's certificate; and Freedom Unite itself, or a real PPSSPP, on
 the other end. What HunterVerse's own certificate file and server look like is taken from its public guides.
