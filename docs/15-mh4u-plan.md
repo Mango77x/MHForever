@@ -284,7 +284,8 @@ read in its own executable ("How the game's objects are found", below). Two ways
 - **HUD scale** (2026-12-28; 3 Ultimate too): `--hud-size 50..100`, in the launcher and the in-game menu. In a quest each
   piece of the HUD is shrunk toward its corner of the top screen, its shaded vertices moved before it is drawn
   (`Pica::set_layout_mover`, `games/mh4u/hud_size.hpp`). A name over someone's head keeps its size and place: 4 Ultimate
-  draws those with another projection, 3 Ultimate at another depth (its HUD is at z/w -0.906, the bars with w 170). The
+  draws those with another projection, 3 Ultimate at another depth (its HUD is at z/w -0.906, the bars with w 170). 3 Ultimate
+  draws the clock, the bars and the name at once, so each four vertices have their own corner. The
   quest menu and the supply box stand where the HUD does, so while one is open (`QuestHud::Show::Whole`) all keeps its size.
 - **Screen filters** (`193fc97`): `--filters-off bloom,dof,motion_blur,radial_blur,haze`.
 - **Above 60 fps** (`50ebe72`): `--fps 120` refreshes the screens as often and raises the engine's cap; the game keeps

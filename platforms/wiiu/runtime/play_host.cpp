@@ -79,7 +79,8 @@ struct {
 #endif
 
 void apply(const PlaySettings& s) {
-    layout = s.layout, corner_size = s.corner_size, volume = s.volume;
+    layout = s.layout, corner_size = s.corner_size, hud_size = s.hud_size, volume = s.volume;
+    own_rate = s.native_rate, shown_rate = s.native_rate ? 60 : s.fps;
 #if !defined(__ANDROID__)  // always the whole screen there
     if (s.fullscreen != window->window_rect().fullscreen) window->toggle_fullscreen();
 #endif
@@ -197,6 +198,10 @@ SDL_Window* host_open() {
 
 static bool frame() {
     if (!take_events()) return false;
+    if (hud_size < 100) {
+        const int now = mh3u_wiiu::action_state(l32, l8).now;
+        hud_shrinks = now == host::when::kSheathed || now == host::when::kDrawn;
+    }
     std::vector<host::KeyEvent> keys = window->take_key_events();
     keys.insert(keys.end(), ordered.begin(), ordered.end()), ordered.clear();
     show_card(), act(card);
@@ -316,6 +321,9 @@ void host_close() {
         out << "volume=" << play.settings.volume << "\n";
         out << "option.screenLayout=" << layout_name(play.settings.layout) << "\n";
         out << "option.cornerSize=" << play.settings.corner_size << "\n";
+        out << "hud-size=" << play.settings.hud_size << "\n";
+        out << "option.fps=" << play.settings.fps << "\n";
+        out << "option.nativeFrameRate=" << (play.settings.native_rate ? "true" : "false") << "\n";
         out << "option.mouseCameraSpeed=" << play.settings.mouse_speed << "\n";
     }
     if (menu->actions().changed()) out << "actions=" << host::format_action_map(menu->actions().map()) << "\n";

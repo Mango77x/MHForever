@@ -101,7 +101,7 @@ WIIU_FUNCTION(GX2CopyColorBufferToScanBuffer) {
     const uint32_t screen = c->r[4];
     command([=] { gl_show(b, screen); });
 }
-// Each picture is shown at a refresh, `swap_interval` of them after the one before; the game waits when too many are due.
+// Each picture is shown at a refresh, `swap_interval` of them (at least two at 30 a second) after the one before; the game waits when too many are due.
 static uint32_t swap_interval = 1, flips = 0;
 static std::deque<uint64_t> due;
 static uint64_t last_flip = 0;
@@ -112,8 +112,9 @@ static void flip() {
 WIIU_FUNCTION(GX2SwapScanBuffers) {
     ++swaps, flip();
     const uint64_t before = due.empty() ? last_flip : due.back();
-    due.push_back(std::max(before + swap_interval * vsync_period(), next_vsync()));
-    gl_swap(due.back());
+    const uint32_t refreshes = own_rate ? swap_interval : std::max(swap_interval, 2u);
+    due.push_back(std::max(before + refreshes * vsync_period(), next_vsync()));
+    gl_swap(due.back(), due.back() - refreshes * vsync_period());
     after_frame();
     // The console's picture processor holds two; a program that does not ask is held up by it.
     for (; due.size() > 2; flip()) sleep_until(due.front());

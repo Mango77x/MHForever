@@ -135,6 +135,13 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_ctr_runtime)
     add_test(NAME ctr_runtime COMMAND test_ctr_runtime)
 
+    # The pictures between two of 3 Ultimate's.
+    add_executable(test_ctr_between tests/test_between.cpp)
+    target_include_directories(test_ctr_between PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_ctr_between PRIVATE mhf_3ds_runtime)
+    mhf_target_warnings(test_ctr_between)
+    add_test(NAME ctr_between COMMAND test_ctr_between)
+
     # The quest HUD at a smaller size, in 4 Ultimate and 3 Ultimate.
     add_executable(test_mh4u_hud_size ${PROJECT_SOURCE_DIR}/games/mh4u/tests/test_hud_size.cpp)
     target_include_directories(test_mh4u_hud_size PRIVATE gpu ${PROJECT_SOURCE_DIR}/tests/support)

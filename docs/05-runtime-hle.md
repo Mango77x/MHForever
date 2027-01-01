@@ -600,7 +600,9 @@ the HUD's way at its size (`psp_frontend.cpp`, `song_anchor`).
 Portable 3rd draws its whole quest HUD in one layer, in another order (`third_hud_clock`, 2026-12-24): the sharpness gauge,
 the minimap and the item panel, then the clock with the bars and the name plates, and last the text of both sides, often in
 one draw. The layer is known from the last flip until its clock comes, and that text is placed letter by letter. The four
-PSP games take `--hud-size`. In a wide window the pieces go to the edge they hang from, in Portable 3rd too.
+PSP games take `--hud-size`. A bowgun's sight and scope keep their size and place (`hud_sight`, `HudLayout::in_scope`,
+2027-01-01): Freedom draws its sight, four red lines around the middle, after the bars in the clock's layer, and Portable 3rd
+its scope, a ring, marks and lines to the edges, before the rest of its HUD. In a wide window the pieces go to the edge they hang from, in Portable 3rd too.
 
 Scaling the menus too was tried and dropped: the game hands over loose 2D draws only, nothing says which belong to one
 panel or which corner a panel hangs from, and every rule that guessed it from positions pulled some menu apart or made

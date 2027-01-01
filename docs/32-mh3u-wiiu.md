@@ -37,6 +37,31 @@ The launcher's Game settings and the in-game menu have the same ones: where the 
 volume, the speed of the camera with the mouse, and the controls (`--keymap`, `--padmap`, `--actions`). What the menu changes goes back
 to the launcher through `--controls-file`.
 
+**HUD scale** (`--hud-size 50..100`) is the 3DS games' option on the television's picture. While the hunter is the player's
+in a hunt, each piece of the HUD is drawn through a smaller viewport that keeps the corner it hangs from
+(`games/mh3u_wiiu/hud_size.hpp`, `gl_draw.cpp`). The HUD comes after the world without the depth test: pictures and letters
+at depth -0.906 or -0.84, a point each, and the bars and frames in strips 170 units before the camera, many in a draw, each
+with its own corner. What hangs over a head has that head's depth and keeps its size. So does everything while a menu is open.
+
+**Frame rate** (`--fps 30..180`). The game makes 60 pictures a second, but it comes from a 3DS game of 30, and some of its
+animations and effects count pictures: they run at twice their speed. So it makes 30 here, each staying for two refreshes of
+the console, and MHForever makes the others between them, up to the rate asked for; 60 is the default. **Native 60 fps**
+(`--native-rate`) gives the game its own rate back.
+
+- Nothing is drawn as the game asks for it. `gl_draw.cpp` keeps the picture's orders until it is whole, and carries them out
+  once for each picture between it and the one before, and once more as they are. What an order points at stays as it is
+  until then: the console's graphics chip works behind the game too.
+- Every draw gives its shader the same block of numbers, with the camera, the object and its bones apart
+  (`platforms/wiiu/runtime/between.hpp`). Each draw is found in the picture before, and its block goes out part of the way
+  between the two: the camera turns and moves, the rest goes straight. The sun's view for the shadows goes the same way.
+- The HUD and the menus stay as they are; a name goes with the head it is over. What the processor makes anew for each
+  picture (smoke, fire, sparks) goes with the camera and changes 30 times a second.
+- With another view, or under half of the draws in the picture before, there is nothing between the two. A picture whose
+  time has passed is not made, so a slow machine loses these first.
+
+The game copies each picture into one of three buffers and shows the oldest. MHForever shows the newest, two pictures
+sooner at either rate.
+
 ZL and ZR are the controller's triggers, or Z and C; the sticks' clicks, F and T. The mouse touches the GamePad, and with
 its right button held, or while the hunter has an action on one of its two buttons, it is the right stick.
 

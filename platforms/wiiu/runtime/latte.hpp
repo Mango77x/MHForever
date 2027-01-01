@@ -35,6 +35,7 @@ struct ShaderInput {
 struct ShaderText {
     std::string text;
     uint32_t textures = 0, shadows = 0, blocks = 0;  // which units it uses; shadows: with a comparison
+    uint32_t looked_up = 0;  // the blocks it reads at places it works out: one of vectors for each bone
     bool writes_depth = false;
     int ring_size = 0;
     std::string problem;  // what could not be translated

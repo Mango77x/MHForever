@@ -337,6 +337,7 @@ constexpr const char *kLibrarySuffix = ".so";
 bool is_3ds(const CatalogEntry &e) { return std::string_view(e.platform) == "3ds"; }
 bool is_ps2(const CatalogEntry &e) { return std::string_view(e.platform) == "ps2"; }
 bool is_wiiu(const CatalogEntry &e) { return std::string_view(e.platform) == "wiiu"; }
+bool is_3ultimate(const CatalogEntry &e) { return std::string_view(e.game) == "mh3u" || std::string_view(e.game) == "mh3u_wiiu"; } // the 3DS's and the Wii U's
 // Whether the game's recompiled code is a library that its console's runtime loads (code_library_name).
 bool has_code_library(const CatalogEntry &e) { return is_3ds(e) || is_wiiu(e); }
 
@@ -554,7 +555,8 @@ bool is_launcher_setting(const std::string &key) {
 }
 
 // What a copy's settings start as: what the launcher.json "settings" hold. A PlayStation 2 game starts with its wide
-// view and at 60 fps: its own 30 are plain to see when the village's camera slides past everything.
+// view and at 60 fps: its own 30 are plain to see when the village's camera slides past everything. 3 Ultimate starts at
+// 60 too, every other picture made between two of the game's.
 Json starting_settings(const Json &data, const std::string &disc_id) {
     Json s = data["settings"];
     for (const auto &entry : catalog()) {
@@ -562,9 +564,10 @@ Json starting_settings(const Json &data, const std::string &disc_id) {
         // Matching the display would draw twenty-five times the console's pixels on a phone, for a screen of six inches.
         if (is_3ds(entry) && entry.disc_id == disc_id && s["renderScale"].as_number() == 0) s["renderScale"] = 3;
 #endif
-        if (!is_ps2(entry) || entry.disc_id != disc_id) continue;
+        if (entry.disc_id != disc_id) continue;
+        if ((is_ps2(entry) || is_3ultimate(entry)) && s["fps"].as_number() < 60) s["fps"] = 60;
+        if (!is_ps2(entry)) continue;
         s["widescreen"] = true;
-        if (s["fps"].as_number() < 60) s["fps"] = 60;
 #if defined(__ANDROID__)
         s["pspControls"] = true; // a drag on the screen turns the camera, as in the other games, instead of attacking
         s["scale"] = std::min(static_cast<int>(s["scale"].as_number()), 3); // already more rows than a phone's screen
@@ -614,7 +617,8 @@ Json default_settings() {
     s["shadowDarkness"] = 50;      // 0..100: 50 is each zone as tuned
     s["fpsCounter"] = false; // Freedom Unite: frames shown per second, in the top right corner
     s["fps"] = 30; // output rate: the game's own 30, or a multiple of it up to 180 (in-between pictures)
-    s["frameCap"] = 60; // 3DS: pictures a second at most, 30 or 60 (they have no in-between pictures, as "fps" has)
+    s["frameCap"] = 60; // 4 Ultimate: pictures a second at most, 30 or 60 (it has no in-between pictures, as "fps" has)
+    s["nativeFrameRate"] = false; // 3 Ultimate: the game makes its own 60 pictures a second, and not 30 with others between
     s["removeMh3uDefenseBonus"] = false; // opt in per copy to remove 3 Ultimate's innate defense bonus
     s["hudSize"] = 100; // the quest HUD's size in percent, 50..100 in steps of 10
     s["screenLayout"] = "top-corner"; // 3DS: where the two screens go (platforms/3ds/runtime/screen_layout.hpp)
@@ -1948,7 +1952,13 @@ void Launcher::load() {
     if (data_["settings"].object().erase("useGameImage") != 0) changed = true; // the old automatic-picture switch
     if (!data_["gameSettings"].is_object()) data_["gameSettings"] = Json(Json::Object{});
     for (auto &[disc, gs] : data_["gameSettings"].object()) {
-        (void)disc;
+        // 3 Ultimate's copies from before the pictures between two of the game's start with them, but for those the player
+        // had put at 30.
+        if (gs.is_object() && !gs.has("nativeFrameRate") && std::ranges::any_of(catalog(), [&](const CatalogEntry &e) { return is_3ultimate(e) && e.disc_id == disc; })) {
+            gs["nativeFrameRate"] = false;
+            gs["fps"] = gs["frameCap"].is_number() && gs["frameCap"].as_number() == 30 ? 30 : 60;
+            changed = true;
+        }
         if (gs.is_object() && gs.has("weaponTree")) migrate_weapon_tree(gs);
         if (gs.is_object() && !gs.has("analogAimSpeed")) migrate_mouse_camera(gs);
         if (gs.is_object() && !gs.has("textureFilter") && gs["smoothTextures"].is_bool()) {
@@ -2573,7 +2583,7 @@ void Launcher::import_game_controls() {
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
-                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize", "frameCap",
+                                                                    "shadowDarkness", "widescreen", "screenLayout", "cornerSize", "fps", "frameCap", "nativeFrameRate",
                                                                     "renderScale", "integerScale", "screenFilter", "controlsHintSeen"};
                 const std::string setting = name == "horn-songs" ? "hornSongs" : name == "hud-size" ? "hudSize" : name.substr(7);
                 if (setting != "hornSongs" && setting != "hudSize" && std::ranges::find(kGameOptions, setting) == std::end(kGameOptions)) continue;
@@ -2965,7 +2975,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -4459,6 +4469,13 @@ void Launcher::plan_ps2_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
     fs::create_directories(card, ec);
 }
 
+// 3 Ultimate's: 30 pictures a second from the game, or its own 60, and up to how many on the screen.
+static void add_frame_rate(Launcher::LaunchPlan &plan, const Json &s) {
+    if (s["nativeFrameRate"].as_bool()) return plan.args.push_back("--native-rate");
+    plan.args.push_back("--fps");
+    plan.args.push_back(std::to_string(s["fps"].is_number() ? static_cast<int>(s["fps"].as_number()) : 60));
+}
+
 // A 3DS game: the runtime with the cartridge, the title's code and its own folder in the saves (save data, extra data,
 // texture packs under textures/<title id>). The PSP games' controls, audio and enhancement settings do not apply.
 void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, const fs::path &image, const fs::path &code, const fs::path &update,
@@ -4527,7 +4544,8 @@ void Launcher::plan_3ds_launch(LaunchPlan &plan, const CatalogEntry &entry, cons
         plan.args.push_back(actions);
     }
     // Never above the game's own 60 frames a second: the runtime's faster refresh slows the game and its music on most computers.
-    if (s["frameCap"].is_number() && s["frameCap"].as_number() == 30) {
+    if (is_3ultimate(entry)) add_frame_rate(plan, s);
+    else if (s["frameCap"].is_number() && s["frameCap"].as_number() == 30) {
         plan.args.push_back("--fps");
         plan.args.push_back("30");
     }
@@ -4543,13 +4561,14 @@ void Launcher::plan_wiiu_launch(LaunchPlan &plan, const CatalogEntry &entry, con
     const fs::path data = install::game_saves_dir(saves_dir_, saves_id(entry.disc_id));
     plan.args = {platform::to_utf8(image), "--code", platform::to_utf8(code), "--data", platform::to_utf8(data),
                  "--layout", s["screenLayout"].is_string() ? s["screenLayout"].as_string() : "top-corner"};
-    for (const auto &[key, flag] : {std::pair{"cornerSize", "--corner-size"}, std::pair{"volume", "--volume"},
+    for (const auto &[key, flag] : {std::pair{"cornerSize", "--corner-size"}, std::pair{"hudSize", "--hud-size"}, std::pair{"volume", "--volume"},
                                     std::pair{"mouseCameraSpeed", "--mouse-camera-speed"}}) {
         if (s[key].is_number() && s[key].as_number() != 100) {
             plan.args.push_back(flag);
             plan.args.push_back(std::to_string(static_cast<int>(s[key].as_number())));
         }
     }
+    add_frame_rate(plan, s);
     if (s["fullscreen"].as_bool()) plan.args.push_back("--fullscreen");
     // By position, as for a 3DS game: east is A, south B, north X, west Y; select and start are - and +.
     plan.args.push_back("--keymap");

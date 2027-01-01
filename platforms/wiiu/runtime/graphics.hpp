@@ -57,7 +57,7 @@ void gl_clear_colour(const Buffer& b, const float colour[4]);
 void gl_clear_depth(const Buffer& b, float depth, uint32_t stencil, uint32_t what);
 void gl_copy(const Surface& from, uint32_t from_slice, const Surface& to, uint32_t to_level, uint32_t to_slice, bool depth);
 void gl_show(const Buffer& b, uint32_t screen);  // 1: the television, 4: the GamePad
-void gl_swap(uint64_t due);  // the picture is whole, to be shown at that time
+void gl_swap(uint64_t due, uint64_t since);  // the picture is whole, to be shown at that time; the one before is at `since`
 // Where the television (0) and the GamePad (1) go in a window; which of them lies below. An empty one is not shown.
 struct Place {
     int x = 0, y = 0, w = 0, h = 0;
@@ -66,6 +66,12 @@ int screen_places(int w, int h, Place places[2]);
 enum class Layout { Corner, Stacked, Side, PadFirst, Hidden };
 extern std::atomic<Layout> layout;  // the presenter looks at them from its thread
 extern std::atomic<int> corner_size;  // percent
+extern std::atomic<int> hud_size;     // percent: the hunting HUD's on the television
+// 3 Ultimate makes 60 pictures a second on the console, and was made for the 30 of its first version: more than one of its
+// animations and effects count pictures. So it makes 30 here, with others between them up to the rate asked for.
+extern std::atomic<int> shown_rate;  // pictures a second on the screen: 30, 60, 90 and so on to 180
+extern std::atomic<bool> own_rate;   // the game makes its own 60
+extern std::atomic<bool> hud_shrinks;  // in a hunt with the hunter the player's
 const char* layout_name(Layout l);  // the launcher's names, which the 3DS games have too
 bool parse_layout(const std::string& name, Layout& out);
 void next_layout();  // with the GamePad's screen hidden these do nothing: only the settings bring it back

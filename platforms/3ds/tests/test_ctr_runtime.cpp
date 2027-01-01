@@ -111,6 +111,39 @@ void boot_request(Context* c) { // SendSyncRequest with srv:'s first command, wr
     c->host->svc(c, 0x32);
 }
 
+// An ldrex with another thread in the middle of it: main marks an address and lets the other run.
+int monitor_after_other = -1, monitor_after_itself = -1;
+void monitor_create(Context* c) { // CreateThread(priority of main, kText + 20)
+    c->r[0] = 0x3F;
+    c->r[1] = kText + 20;
+    c->r[2] = 0;
+    c->r[3] = mhf::ctr::layout::kStackTop - 0x1000;
+    c->r[4] = 0;
+    c->r[15] = kText + 4;
+    c->host->svc(c, 0x08);
+}
+void monitor_sleep(Context* c) { // SleepThread: the other thread's turn
+    c->exclusive = 1;
+    c->exclusive_address = kData;
+    c->r[0] = 1000;
+    c->r[1] = 0;
+    c->r[15] += 4;
+    c->host->svc(c, 0x0A);
+}
+void monitor_look(Context* c) {
+    monitor_after_other = c->exclusive;
+    monitor_sleep(c); // the other thread has ended: nobody runs meanwhile
+}
+void monitor_exit(Context* c) {
+    monitor_after_itself = c->exclusive;
+    c->r[15] = kText + 16;
+    c->host->svc(c, 0x03);
+}
+void monitor_other(Context* c) { // ExitThread
+    c->r[15] = kText + 24;
+    c->host->svc(c, 0x09);
+}
+
 void needs_interpreter(Context* c) {
     c->budget -= 1;
     c->host->interpret(c, kText, 0xEE000000);
@@ -711,6 +744,17 @@ int main() {
         MHF_CHECK(process2.run(1000).kind == mhf::ctr::Stop::Kind::Fault);
         MHF_CHECK(process2.memory().read32(kText) == 0x44332211);
         MHF_CHECK(process2.run(1000).kind == mhf::ctr::Stop::Kind::Fault); // a stopped process stays stopped
+    }
+    {
+        // A strex only goes through when no other thread ran since its ldrex.
+        mhf::ctr::CtrImage image{path};
+        using namespace mhf::ctr::recomp;
+        const Entry steps[] = {{kText, monitor_create}, {kText + 4, monitor_sleep}, {kText + 8, monitor_look},
+                               {kText + 12, monitor_exit}, {kText + 20, monitor_other}};
+        mhf::ctr::CodeLibrary code{{5, 0, 5, steps, 0, nullptr, nullptr}};
+        mhf::ctr::Process process{image, code};
+        MHF_CHECK(process.run(1'000'000).kind == mhf::ctr::Stop::Kind::Exit);
+        MHF_CHECK(monitor_after_other == 0 && monitor_after_itself == 1);
     }
     {
         mhf::ctr::CtrImage image{path};

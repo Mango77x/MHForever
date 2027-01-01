@@ -57,7 +57,7 @@ static void tell_slow_pictures() {
     static int number = 0, told = 0;
     const uint64_t now = system_ticks();
     const auto ms = [](uint64_t ticks) { return static_cast<double>(ticks) * 1000 / kTicksPerSecond; };
-    if (++number > 1 && ms(now - before) > 25 && told < 2000) {
+    if (++number > 1 && ms(now - before) > (own_rate ? 25 : 42) && told < 2000) {
         double of[static_cast<int>(Spent::Count)];
         for (int i = 0; i < static_cast<int>(Spent::Count); ++i) of[i] = ms(Timed::total[i] - spent[i]);
         ++told, std::printf("slow picture %d: %.0f ms (shaders %.0f, textures %.0f, files %.0f; idle %.0f)\n", number, ms(now - before), of[0], of[1], of[2], of[3]);

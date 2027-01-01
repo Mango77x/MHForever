@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mhf::ctr {
@@ -55,12 +56,18 @@ public:
     void set_screen_filter(bool nearest);
     // Draws everything at `scale` times its size from here on. What was drawn so far is kept, fitted to the new size.
     void set_scale(int scale);
+    // Shows `pictures_each` pictures for each one the title makes, at even times, all but the last of them drawn between that
+    // one and the one before (between.hpp). For a title that makes one every second refresh. At 1 there are none between, and
+    // the title's are at even times all the same; at 0, the default, its pictures are shown as it says.
+    void set_between(int pictures_each);
     // The next present() also writes the whole window, as it is shown, to a PPM file (developers).
     void dump_window(const std::string& path);
     // Textures from a pack in Azahar's format in place of the title's, and the title's written out as Azahar names them
     // (texture_pack.hpp). Either may be null; both must outlive this.
     void set_texture_pack(TexturePack* pack);
     void set_texture_dump(TextureDump* dump);
+    // How often the window has been given a picture, and the longest it stood without one, in milliseconds, since the last call.
+    std::pair<unsigned, double> take_shown();
     // What the graphics card was asked to do since the last call, for developers.
     std::string take_stats();
 

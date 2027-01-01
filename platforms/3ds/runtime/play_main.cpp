@@ -35,7 +35,8 @@
 //
 // Monster Hunter 4 Ultimate (European and North American, 1.0 and 1.1) and 4G (Japan), games/mh4u:
 // --hud-size <percent> (50 to 100) sizes the top screen's quest HUD;
-// --widescreen <w:h> (16:9, 21:9...) widens the view; --fps 30 holds the game to 30 pictures a second, <n> above 60 refreshes the screens and the game that often; --filters-off <list> leaves out screen filters (bloom, dof,
+// --widescreen <w:h> (16:9, 21:9...) widens the view; --fps 30 holds the game to 30 pictures a second, <n> above 60 refreshes the screens and the game that often; in
+// 3 Ultimate <n> is what is shown, 30 to 180, the game at 30 and the rest drawn between its pictures, and without it, or with --native-rate, the game makes 60; --filters-off <list> leaves out screen filters (bloom, dof,
 // motion_blur, radial_blur, haze); --dither and --stereo keep the dither pattern and the second eye's picture, which
 // are off; --no-quest-hud keeps the whole touch screen while hunting; --mouse-camera <n> sets how far the mouse moves in
 // a frame, right button held, to turn the camera at full speed (12). F kicks, T works the target camera (the left and
@@ -277,6 +278,8 @@ int main(int argc, char** argv) {
     std::string textures_path;      // --textures: a texture pack in Azahar's format
     std::string dump_textures_path; // --dump-textures: the title's textures written there
     int fps = 0;                             // --fps: 30 holds the game there; above 60 the screens are refreshed as often
+                                             // (3 Ultimate: what is shown, the game at 30 and pictures between its own)
+    bool native_rate = false;                // --native-rate: 3 Ultimate makes its own 60
     std::string filters_off = std::getenv("MHF_FILTERS_OFF") != nullptr ? std::getenv("MHF_FILTERS_OFF") : "";
     bool keep_dither = std::getenv("MHF_DITHER") != nullptr && std::string(std::getenv("MHF_DITHER")) == "1";
     bool keep_stereo = std::getenv("MHF_STEREO") != nullptr && std::string(std::getenv("MHF_STEREO")) == "1";
@@ -378,6 +381,8 @@ int main(int argc, char** argv) {
             camera_settings.mouse_speed = std::clamp(std::atoi(argv[++i]), 25, 300);
         } else if (arg == "--fps" && i + 1 < argc) {
             fps = std::clamp(std::atoi(argv[++i]), 0, 240);
+        } else if (arg == "--native-rate") {
+            native_rate = true;
         } else if (arg == "--widescreen" && i + 1 < argc) {
             // "16:9", "21:9", "32:9"...: the top screen's shape.
             const std::string shape = argv[++i];
@@ -466,7 +471,14 @@ int main(int argc, char** argv) {
             mhf::mh4u::Widescreen::set(process.pica(), top_aspect);
         }
         mhf::mh4u::FrameRate frame_rate;
-        if (engine_known && fps > 60) {
+        // 3 Ultimate at 30 as on a 3DS, with pictures between its own up to this many (0: as many as it makes itself).
+        const bool has_between = engine_known && !is_mh4u && !software;
+        int shown_rate = has_between && fps != 0 && !native_rate ? std::clamp((fps + 15) / 30, 1, 6) * 30 : 0;
+        int chosen_rate = shown_rate != 0 ? shown_rate : 60;
+        if (has_between) {
+            fps = 0;
+            if (shown_rate != 0) frame_rate.pictures = 30, frame_rate.even = true;
+        } else if (engine_known && fps > 60) {
             process.set_refresh_rate(fps);
             frame_rate.pictures = fps;
         } else if (fps == 30) {
@@ -521,6 +533,7 @@ int main(int argc, char** argv) {
                                                     [&process](std::uint32_t physical) { return process.virtual_address(physical); }, render_scale);
             process.pica().set_backend(gl.get());
             gl->set_screen_filter(sharp);
+            gl->set_between(shown_rate / 30);
         }
         std::unique_ptr<mhf::ctr::TexturePack> texture_pack;
         std::unique_ptr<mhf::ctr::TextureDump> texture_dump;
@@ -600,7 +613,8 @@ int main(int argc, char** argv) {
         std::vector<std::uint64_t> memdump_frames;
         // MHF_LIVE=<file> plays the script a piece at a time (developers): when one ends the title waits, <file>.at says at
         // which frame, for the next piece in <file>, whose frames count from there. "quit" there ends the run, "memdump"
-        // writes the memory as above, and "poke:<address>:<word>", both in hexadecimal, changes a word of it.
+        // writes the memory as above, and "poke:<address>:<word>", both in hexadecimal, changes a word of it. "paced:<0 or 1>"
+        // runs as fast as it can or in time, and "rate:<n>" shows 3 Ultimate's pictures with others between them (0: its own 60).
         const char* const live = std::getenv("MHF_LIVE");
         if (const char* m = std::getenv("MHF_MEMDUMP")) {
             for (const char* p = m; *p != 0;) {
@@ -692,6 +706,10 @@ int main(int argc, char** argv) {
                 std::printf("  the title's pictures: %llu in 120 refreshes, threads all waiting %.0f%% of the time\n",
                             static_cast<unsigned long long>(flips - last_swaps),
                             100.0 * static_cast<double>(c.idle_ticks - last_idle) / static_cast<double>(mhf::ctr::kTicksPerSecond * 120 * 100 / 5983));
+                if (gl != nullptr && shown_rate != 0) {
+                    const auto [pictures, longest] = gl->take_shown();
+                    std::printf("  shown with those between them: %u, %.1f ms the longest\n", pictures, longest);
+                }
                 // What the title's code did per refresh: instructions run, those the interpreter took, and its svcs.
                 if (trace_waits) std::printf("  %s\n", process.describe_waits().c_str()); // MHF_TRACE
                 std::printf("  per refresh: %.2fM instructions, %.1fk interpreted, %.1fk svcs\n",
@@ -843,6 +861,16 @@ int main(int argc, char** argv) {
                     while (in >> word) {
                         if (word == "quit") quit = true;
                         if (word == "memdump") memdump_frames.push_back(frame_number + 1);
+                        if (word.rfind("paced:", 0) == 0) {
+                            paced = word.back() == '1';
+                            start = std::chrono::steady_clock::now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(static_cast<double>(process.ticks()) / static_cast<double>(mhf::ctr::kTicksPerSecond)));
+                        }
+                        if (word.rfind("rate:", 0) == 0 && gl != nullptr) {
+                            shown_rate = std::atoi(word.c_str() + 5);
+                            frame_rate.pictures = shown_rate != 0 ? 30 : 60;
+                            frame_rate.even = shown_rate != 0;
+                            gl->set_between(shown_rate / 30);
+                        }
                         unsigned address = 0, value = 0;
                         if (std::sscanf(word.c_str(), "poke:%x:%x", &address, &value) == 2) process.memory().write32(address, value);
                     }
@@ -921,9 +949,15 @@ int main(int argc, char** argv) {
                 if (menu_settings.layout != before.layout || menu_settings.corner_size != before.corner_size ||
                     menu_settings.integer_scale != before.integer_scale || menu_settings.sharp != before.sharp ||
                     menu_settings.render != before.render || menu_settings.widescreen != before.widescreen ||
-                    menu_settings.hud_size != before.hud_size || menu_settings.fps != before.fps) {
+                    menu_settings.hud_size != before.hud_size || menu_settings.fps != before.fps || menu_settings.native_rate != before.native_rate) {
                     hud_size = menu_settings.hud_size;
-                    if (menu_settings.fps != before.fps) {
+                    if (has_between) {
+                        chosen_rate = menu_settings.fps;
+                        shown_rate = menu_settings.native_rate ? 0 : chosen_rate;
+                        frame_rate.pictures = shown_rate != 0 ? 30 : 60;
+                        frame_rate.even = shown_rate != 0;
+                        if (gl != nullptr) gl->set_between(shown_rate / 30);
+                    } else if (menu_settings.fps != before.fps) {
                         frame_rate.pictures = menu_settings.fps;
                     }
                     if (engine_known && menu_settings.widescreen != before.widescreen) {
@@ -976,7 +1010,9 @@ int main(int argc, char** argv) {
                     menu_settings.camera = camera_settings;
                     menu_settings.hud_size = hud_size;
                     menu_settings.widescreen = top_aspect != mhf::ctr::kTopAspect;
-                    menu_settings.fps = frame_rate.pictures == 30 ? 30 : 60;
+                    menu_settings.has_between = has_between;
+                    menu_settings.native_rate = shown_rate == 0;
+                    menu_settings.fps = has_between ? chosen_rate : frame_rate.pictures == 30 ? 30 : 60;
                     menu_settings.volume = volume;
                     menu_settings.fullscreen = host.window_rect().fullscreen;
                     menu.look_at(action_player.look());
@@ -1394,7 +1430,12 @@ int main(int argc, char** argv) {
                 out << "option.integerScale=" << (integer_scale ? "true" : "false") << "\n";
                 if (quest_hud_on) out << "hud-size=" << hud_size << "\n";
                 if (engine_known) out << "option.widescreen=" << (top_aspect != mhf::ctr::kTopAspect ? "true" : "false") << "\n";
-                if (engine_known) out << "option.frameCap=" << (frame_rate.pictures == 30 ? 30 : 60) << "\n";
+                if (has_between) {
+                    out << "option.fps=" << chosen_rate << "\n";
+                    out << "option.nativeFrameRate=" << (shown_rate == 0 ? "true" : "false") << "\n";
+                } else if (engine_known) {
+                    out << "option.frameCap=" << (frame_rate.pictures == 30 ? 30 : 60) << "\n";
+                }
                 out << "option.screenFilter=" << (sharp ? "sharp" : "smooth") << "\n";
             }
             if (menu.actions().changed()) out << "actions=" << mhf::host::format_action_map(menu.actions().map()) << "\n";
