@@ -171,6 +171,8 @@ void PdpSend(Runtime &rt, Context &ctx) {
         }
     }
     // The game program's own messages (Runtime::send_adhoc_message) go out on the socket and port of the game's broadcasts.
+    // Not on HunterVerse: its players run PPSSPP, and only what the game itself sends goes to them.
+    if (is_broadcast(destination) && s.hunterverse) s.host_outbox.clear();
     if (is_broadcast(destination) && !s.host_outbox.empty()) {
         for (const auto &message : s.host_outbox) {
             for (const ad::Peer &peer : s.adhocctl->peers()) {

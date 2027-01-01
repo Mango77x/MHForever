@@ -1,6 +1,9 @@
 #include "adhoc_link_aemu.hpp"
 
 #include "adhocctl.h"
+extern "C" {
+#include "sock_impl.h"
+}
 
 #include <algorithm>
 #include <chrono>
@@ -113,7 +116,14 @@ bool AemuLink::open_session(void *&session) {
     std::string host;
     std::uint16_t port = kDefaultPort;
     std::uint32_t ip = 0;
-    if (!split_address(config_.host, host, port) || !resolve_ipv4(host, ip)) {
+    HunterVerse *const hv = config_.hunterverse.get();
+    if (hv != nullptr) {
+        if (!hv->server(ip, port)) {
+            std::fprintf(stderr, "[net] HunterVerse: the server's address is not known\n");
+            return false;
+        }
+        host = HunterVerse::text(ip);
+    } else if (!split_address(config_.host, host, port) || !resolve_ipv4(host, ip)) {
         std::fprintf(stderr, "[net] cannot find the ad hoc server \"%s\"\n", config_.host.c_str());
         return false;
     }
@@ -126,9 +136,14 @@ bool AemuLink::open_session(void *&session) {
     std::memcpy(product, config_.product_code.c_str(), std::min<std::size_t>(config_.product_code.size(), sizeof(product)));
     std::memcpy(nickname, config_.nickname.c_str(), std::min<std::size_t>(config_.nickname.size(), 127));
     std::memcpy(mac, config_.mac.data(), 6);
+    // The server tells the other players the address this connection comes from, so it starts from the one the game's
+    // sockets are bound to.
+    if (hv != nullptr) native_set_socket_source([](void *arg) { return static_cast<HunterVerse *>(arg)->control_socket(); }, hv);
     session = create_adhocctl_v1_session_v4(
         &address, nullptr, product, nickname, mac, false, [](void *flag) { return static_cast<std::atomic<bool> *>(flag)->load(); },
         &stop_);
+    native_set_socket_source(nullptr, nullptr);
+    if (hv != nullptr) hv->note_login(session != nullptr);
     if (session == nullptr) {
         std::fprintf(stderr, "[net] cannot log in to the ad hoc server %s:%u\n", host.c_str(), port);
         return false;
@@ -142,6 +157,7 @@ void AemuLink::run() {
     auto next_attempt = Clock::now();
     auto last_ping = Clock::now();
     std::deque<Command> pending;
+    std::uint32_t generation = 0; // the network the session was made on
     const auto push = [this](LinkEvent e) {
         std::lock_guard lock(mutex_);
         events_.push_back(std::move(e));
@@ -152,6 +168,12 @@ void AemuLink::run() {
                 std::this_thread::sleep_for(kPollInterval);
                 continue;
             }
+            // The VPN is on its way: what the game asks for waits for it, instead of failing at once.
+            if (config_.hunterverse && config_.hunterverse->network().state() == HostNetwork::State::Connecting) {
+                std::this_thread::sleep_for(kPollInterval);
+                continue;
+            }
+            if (config_.hunterverse) generation = config_.hunterverse->network().generation();
             if (!open_session(session)) {
                 session = nullptr;
                 // Finish requests waiting on this failed login, just as on session loss.
@@ -177,8 +199,9 @@ void AemuLink::run() {
             std::lock_guard lock(mutex_);
             pending.swap(commands_);
         }
-        bool lost = false;
-        while (!pending.empty()) {
+        // Another address on the VPN: the server and the players still have the old one.
+        bool lost = config_.hunterverse && config_.hunterverse->network().generation() != generation;
+        while (!lost && !pending.empty()) {
             const Command &c = pending.front();
             adhocctl_call_status status = ADHOCCTL_CALL_SUCCESS;
             switch (c.kind) {

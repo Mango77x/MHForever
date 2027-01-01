@@ -53,10 +53,41 @@ struct PtpStat {
     PtpState state = PtpState::Closed;
 };
 
-class Sockets {
+// What the HLE of sceNetAdhoc needs of the network. Two kinds: Sockets, over a server's relay, and DirectSockets
+// (direct_sockets.hpp), straight to the other players as PPSSPP does without a relay.
+class AdhocSockets {
 public:
     static constexpr int kMaxSockets = 255;
+    virtual ~AdhocSockets() = default;
 
+    // Results are 0 / an id (> 0) on success, or one of sockerr:: (>= 0x80000000 as a 32-bit value; as_status() for the calls that
+    // return an id).
+    [[nodiscard]] virtual std::int64_t pdp_create(std::uint16_t port) = 0;
+    [[nodiscard]] virtual std::uint32_t pdp_delete(int id) = 0;
+    // `port` is the destination in the game's own numbering (the wire offset is added here).
+    [[nodiscard]] virtual std::uint32_t pdp_send(int id, const Mac &destination, std::uint16_t port, const std::uint8_t *data, std::uint32_t length) = 0;
+    // `length` is the room in `buffer` and becomes the size of the datagram (also when it did not fit: kNotEnoughSpace).
+    [[nodiscard]] virtual std::uint32_t pdp_recv(int id, Mac &source, std::uint16_t &port, std::uint8_t *buffer, std::uint32_t &length) = 0;
+
+    [[nodiscard]] virtual std::int64_t ptp_open(std::uint16_t source_port, const Mac &destination, std::uint16_t destination_port) = 0;
+    [[nodiscard]] virtual std::int64_t ptp_listen(std::uint16_t source_port) = 0;
+    [[nodiscard]] virtual std::uint32_t ptp_connect(int id) = 0;                              // 0 once connected; kWouldBlock while pairing
+    [[nodiscard]] virtual std::int64_t ptp_accept(int id, Mac &peer, std::uint16_t &port) = 0; // the new socket's id, or kWouldBlock
+    [[nodiscard]] virtual std::uint32_t ptp_send(int id, const std::uint8_t *data, std::uint32_t &length) = 0;
+    [[nodiscard]] virtual std::uint32_t ptp_recv(int id, std::uint8_t *buffer, std::uint32_t &length) = 0;
+    [[nodiscard]] virtual std::uint32_t ptp_flush(int id) = 0;
+    [[nodiscard]] virtual std::uint32_t ptp_close(int id) = 0;
+    [[nodiscard]] virtual std::vector<PtpStat> ptp_stats() = 0;
+
+    // Closes everything (the game left the ad hoc library, or the server was lost).
+    virtual void close_all() = 0;
+    virtual void pump_writes() = 0;
+    // No socket is open.
+    [[nodiscard]] virtual bool empty() const = 0;
+};
+
+class Sockets final : public AdhocSockets {
+public:
     struct Config {
         std::string host;             // the server's address (the relay is on `relay_port`)
         std::uint16_t relay_port{};   // TCP port of the relay
@@ -64,34 +95,34 @@ public:
     };
 
     explicit Sockets(Config config);
-    ~Sockets();
+    ~Sockets() override;
     Sockets(const Sockets &) = delete;
     Sockets &operator=(const Sockets &) = delete;
 
     // Results are 0 / an id (> 0) on success, or one of sockerr:: (>= 0x80000000 as a 32-bit value; as_status() for the calls that
     // return an id).
-    [[nodiscard]] std::int64_t pdp_create(std::uint16_t port);
-    [[nodiscard]] std::uint32_t pdp_delete(int id);
+    [[nodiscard]] std::int64_t pdp_create(std::uint16_t port) override;
+    [[nodiscard]] std::uint32_t pdp_delete(int id) override;
     // `port` is the destination in the game's own numbering (the wire offset is added here).
-    [[nodiscard]] std::uint32_t pdp_send(int id, const Mac &destination, std::uint16_t port, const std::uint8_t *data, std::uint32_t length);
+    [[nodiscard]] std::uint32_t pdp_send(int id, const Mac &destination, std::uint16_t port, const std::uint8_t *data, std::uint32_t length) override;
     // `length` is the room in `buffer` and becomes the size of the datagram (also when it did not fit: kNotEnoughSpace).
-    [[nodiscard]] std::uint32_t pdp_recv(int id, Mac &source, std::uint16_t &port, std::uint8_t *buffer, std::uint32_t &length);
+    [[nodiscard]] std::uint32_t pdp_recv(int id, Mac &source, std::uint16_t &port, std::uint8_t *buffer, std::uint32_t &length) override;
 
-    [[nodiscard]] std::int64_t ptp_open(std::uint16_t source_port, const Mac &destination, std::uint16_t destination_port);
-    [[nodiscard]] std::int64_t ptp_listen(std::uint16_t source_port);
-    [[nodiscard]] std::uint32_t ptp_connect(int id);                              // 0 once connected; kWouldBlock while pairing
-    [[nodiscard]] std::int64_t ptp_accept(int id, Mac &peer, std::uint16_t &port); // the new socket's id, or kWouldBlock
-    [[nodiscard]] std::uint32_t ptp_send(int id, const std::uint8_t *data, std::uint32_t &length);
-    [[nodiscard]] std::uint32_t ptp_recv(int id, std::uint8_t *buffer, std::uint32_t &length);
-    [[nodiscard]] std::uint32_t ptp_flush(int id);
-    [[nodiscard]] std::uint32_t ptp_close(int id);
-    [[nodiscard]] std::vector<PtpStat> ptp_stats();
+    [[nodiscard]] std::int64_t ptp_open(std::uint16_t source_port, const Mac &destination, std::uint16_t destination_port) override;
+    [[nodiscard]] std::int64_t ptp_listen(std::uint16_t source_port) override;
+    [[nodiscard]] std::uint32_t ptp_connect(int id) override;                              // 0 once connected; kWouldBlock while pairing
+    [[nodiscard]] std::int64_t ptp_accept(int id, Mac &peer, std::uint16_t &port) override; // the new socket's id, or kWouldBlock
+    [[nodiscard]] std::uint32_t ptp_send(int id, const std::uint8_t *data, std::uint32_t &length) override;
+    [[nodiscard]] std::uint32_t ptp_recv(int id, std::uint8_t *buffer, std::uint32_t &length) override;
+    [[nodiscard]] std::uint32_t ptp_flush(int id) override;
+    [[nodiscard]] std::uint32_t ptp_close(int id) override;
+    [[nodiscard]] std::vector<PtpStat> ptp_stats() override;
 
     // Closes everything (the game left the ad hoc library, or the server was lost).
-    void close_all();
-    void pump_writes();
+    void close_all() override;
+    void pump_writes() override;
     // No socket is open.
-    [[nodiscard]] bool empty() const;
+    [[nodiscard]] bool empty() const override;
 
     struct Socket;
 

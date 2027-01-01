@@ -27,6 +27,7 @@ target_link_libraries(mhf_recomp PRIVATE mhf_psp_recomp)
 mhf_target_warnings(mhf_recomp)
 
 add_subdirectory(runtime)
+add_subdirectory(vpn)
 
 # Frame interpolation's matching (frontend/frame_matching.*): pure, so the tests use it without SDL.
 add_library(mhf_psp_interpolation STATIC frontend/frame_matching.cpp)
@@ -375,10 +376,12 @@ if(MHF_BUILD_TESTS)
     mhf_target_warnings(test_adhocctl)
     add_test(NAME psp_adhocctl COMMAND test_adhocctl)
 
-    add_executable(test_adhocctl_backpressure tests/test_adhocctl_backpressure.cpp runtime/src/adhoc_link_aemu.cpp)
+    add_executable(test_adhocctl_backpressure tests/test_adhocctl_backpressure.cpp runtime/src/adhoc_link_aemu.cpp
+        runtime/src/hunterverse.cpp runtime/src/host_network.cpp)
     target_include_directories(test_adhocctl_backpressure PRIVATE
         ${PROJECT_SOURCE_DIR}/tests/support
         ${PROJECT_SOURCE_DIR}/third_party/aemu_postoffice/adhocctl/client
+        ${PROJECT_SOURCE_DIR}/third_party/aemu_postoffice/client
         ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
     if(WIN32)
         target_link_libraries(test_adhocctl_backpressure PRIVATE ws2_32)
@@ -394,6 +397,19 @@ if(MHF_BUILD_TESTS)
         add_test(NAME psp_adhoc_damaged COMMAND test_adhoc_damaged)
         set_tests_properties(psp_adhoc_damaged PROPERTIES TIMEOUT 60)
     endif()
+
+    add_executable(test_direct_sockets tests/test_direct_sockets.cpp)
+    target_include_directories(test_direct_sockets PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
+    target_link_libraries(test_direct_sockets PRIVATE mhf_psp_runtime)
+    mhf_target_warnings(test_direct_sockets)
+    add_test(NAME psp_direct_sockets COMMAND test_direct_sockets)
+    set_tests_properties(psp_direct_sockets PROPERTIES TIMEOUT 60)
+
+    add_executable(test_vpn_profile tests/test_vpn_profile.cpp)
+    target_include_directories(test_vpn_profile PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_vpn_profile PRIVATE mhf_vpn_profile)
+    mhf_target_warnings(test_vpn_profile)
+    add_test(NAME psp_vpn_profile COMMAND test_vpn_profile)
 
     add_executable(test_network_probe tests/test_network_probe.cpp)
     target_include_directories(test_network_probe PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)

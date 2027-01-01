@@ -5,9 +5,11 @@
 // that thread only. docs/08-multiplayer.md section 1.2.
 
 #include "adhocctl.hpp"
+#include "hunterverse.hpp"
 
 #include <atomic>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -22,6 +24,7 @@ public:
         std::string product_code;    // ULES01213: the server groups players by game
         std::string nickname;
         Mac mac{};
+        std::shared_ptr<HunterVerse> hunterverse; // instead of `host`: HunterVerse, over its VPN
     };
 
     // Events kept for a game that does not ask for them; what the server says beyond waits in the connection.

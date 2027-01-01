@@ -5,9 +5,12 @@ add_library(mhf_psp_runtime STATIC
     src/adhoc_sockets.cpp
     src/adhocctl.cpp
     src/code_mods.cpp
+    src/direct_sockets.cpp
     src/fiber.cpp
     src/frame_dump.cpp
     src/hle_display.cpp
+    src/host_network.cpp
+    src/hunterverse.cpp
     src/hle_ge.cpp
     src/hle_io.cpp
     src/hle_media.cpp
