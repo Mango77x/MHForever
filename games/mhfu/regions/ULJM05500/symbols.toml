@@ -136,6 +136,9 @@ mh_wiki_lobby_overlay_file    = 50
 mh_wiki_lobby_overlay_address = 0x09A5A580
 mh_wiki_farm_overlay_file     = 56
 mh_wiki_farm_overlay_address  = 0x09C14280
+mh_wiki_game_overlay_file     = 51         # game_task.ovl
+mh_wiki_game_overlay_address  = 0x09A5A580
+mh_wiki_monster_parts         = 0x09BB3D2C # from the English patch of this release, whose other tables are at the same places
 mh_wiki_shop_village       = 0x09B01CE0
 mh_wiki_shop_granny        = 0x09B01D08
 mh_wiki_shop_guild         = 0x09B01D30
@@ -275,6 +278,19 @@ system_active_overlays  = 0x00F7A3C0 # u16[6] inside System, active DATA.BIN fil
 # move (and paging) while the R panel is open (a test of flag 0x20; immediate 0 never finds it set) and while
 # Info is open (a branch on the Info level, never taken).
 [patches]
+# --hide-helmet (2026-12-31): the model of the hunter's head. FUComplete's addresses, which this map shares for every
+# other patch; not run on this release.
+mh_head_model_of_slot   = "executable 0x08851890 call" # v0 the armor's head model, v1 the hunter's entry in GameSys; 0 takes the face
+mh_head_model_of_player = "executable 0x08851A64 call" # the same for the hunter in the village
+mh_head_flag_load       = "executable 0x088DE5F0 call" # v0 whether the armor has a model, s3 the piece to load, s4 the slot
+mh_head_flag_parts      = "executable 0x088D10F0 call" # the same for the head, s3 the Player
+mh_head_flag_effects    = "executable 0x088D5644 call" # the same for the head, s2 the Player
+mh_head_model_of_piece  = "lobby_task.ovl 0x09A794DC call" # one piece changed: s0 the piece, s4 its model (0 takes the face)
+mh_head_flag_swap_a     = "lobby_task.ovl 0x09A78C44 call" # the equipment changes: v0 the flag, s5 the piece
+mh_head_flag_swap_b     = "lobby_task.ovl 0x09A78DB8 call"
+mh_head_flag_swap_c     = "lobby_task.ovl 0x09A78F3C call"
+mh_head_flag_swap_d     = "lobby_task.ovl 0x09A790B8 call"
+
 # --send-all-to-box: the results screen, a quest's as well as the village's (the farm, the Felynes).
 mh_result_buttons = "executable 0x088246B0 call" # s3 the buttons pressed, s4 the cockpit
 mh_result_drawn   = "executable 0x08825900 call" # s1 the cockpit

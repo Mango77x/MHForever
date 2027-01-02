@@ -8,7 +8,7 @@
 
 namespace mhf::mh4u::wiki {
 
-inline constexpr int kSchemaVersion = 1; // Launcher::wiki_schema has the same: up whenever the layout changes
+inline constexpr int kSchemaVersion = 2; // 2: monster weaknesses; Launcher::wiki_schema has the same: up whenever the layout changes
 
 // Where the tables are in one release's executable. Each section has its own part, in its own header.
 struct ItemTables;      // items.hpp: items, item icons, combinations, decorations, skill trees and skills, shops

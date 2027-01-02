@@ -85,6 +85,14 @@ free hunts, left out. In the block:
 - +71 and +75 two interleaved reward boxes of 32 slots, 8 bytes apart: u16 item, u8 quantity, u8 chance;
 - +327 fee, +331 reward (u32); +347 rank (0 low, 1 high, 2 G); +405 objective type, +409 its id, +411 its count.
 
+**Key quests.** No table or flag has them. Two functions move the progress on, the village's at 0x0060C4C4 and the port's at
+0x00606F3C: for each step they ask 0x0099B62C whether a quest is done, with its id in r1, then set the step's flag
+(0x005F2CB0). The reader follows the constants in the registers through them and keeps the ids asked for, without the
+urgent quests (2201 to 2905, 12201 to 12801). In the village it keeps those from
+0x0060C644 on: the three asked for before (1613, 1712, 1810) are for something else, though 1810 is asked for again later.
+A quest counts when the game asks for it, even where some of several are enough (any two of 1402 to 1406, two of four at nine
+stars), and the story's single quests count too. That makes 37 village quests and 36 port quests.
+
 A reward without a chance is shown as certain. That is inferred from the layout (such slots come beside draws that already
 total 100), not from the code that draws them. One box totals 110 and is shown as stored.
 
@@ -107,7 +115,7 @@ Every carve, capture, break and gathering list read totals 100.
 - Armor prices.
 - Bowgun ammunition, bow shots and coatings, hunting horn notes, a dual blades' second element.
 - Break rewards of monsters that cannot be captured, the names of the parts, alternate drop lists, horn carves.
-- Monsters that may join a quest, and what unlocks a quest.
+- Monsters that may join a quest, and what unlocks a quest (but the key quests).
 - Gathering by rank or by area, and fishing.
 
 ## Icons

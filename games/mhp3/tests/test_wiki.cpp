@@ -152,6 +152,10 @@ struct Game {
         put(quest, 0x1250, {100, 1, 4, 0, 0xFF});
         put32(quest, 0x2800 + 4, kQuest + 0x1240), put32(quest, 0x2800 + 4 * 69, kQuest + 0x1250), put32(quest, 0x2800 + 4 * 219, kQuest + 0x1250);
 
+        // Monster 1's own overlay: a part, then what is not one.
+        files[5227].resize(0x19B00);
+        put(files[5227], 0x19A18, {90, 80, 70, 0, 15, 15, 20, 35, 100, 100, 1, 0, 0, 255, 200, 0, 0, 0, 0, 0});
+
         // The texts.
         layout.text = 3;
         std::vector<std::vector<std::string>> tables(49);
@@ -269,7 +273,7 @@ int main() {
     Game game;
     const auto json = game.run();
     const auto has = [&](const char *text) { return json.find(text) != std::string::npos; };
-    MHF_CHECK(json.starts_with(R"({"schema":2,"game":"mhp3","disc":"TEST","languages":["en"],)"));
+    MHF_CHECK(json.starts_with(R"({"schema":4,"game":"mhp3","disc":"TEST","languages":["en"],)"));
 
     // Items, their types and icons.
     MHF_CHECK(has(R"("id":2,"name":{"en":"Potion"},"description":{"en":"Text"},"rarity":2,"maxCarry":10,"type":1,"icon":0,"iconColor":0,"buy":66,"sell":7,"iconSprite":0})"));
@@ -293,10 +297,17 @@ int main() {
 
     // Monsters and quests: the quest is listed once, its data is read.
     const auto monsters = json.substr(json.find(R"("monsters":[{)"), json.find(R"("quests":)") - json.find(R"("monsters":[{)"));
-    MHF_CHECK(monsters.starts_with(R"("monsters":[{"id":1,"name":{"en":"Rathian"},"icon":0},)") && monsters.find(R"({"id":35,)") == std::string::npos && monsters.find(R"({"id":74,)") == std::string::npos);
+    MHF_CHECK(monsters.starts_with(R"("monsters":[{"id":1,"name":{"en":"Rathian"},"icon":0,"weakness":["dragon"]},)") && monsters.find(R"({"id":35,)") == std::string::npos && monsters.find(R"({"id":74,)") == std::string::npos);
     const auto quests = json.substr(json.find(R"("quests":)"));
-    MHF_CHECK(quests.starts_with(R"("quests":[{"id":10601,"file":5,"level":6,"fee":100,"reward":900,"minutes":50,"map":12,"mapName":{"en":"Peaks"},"target":{"kind":"monster","id":1,"count":2},"text":{"en":{"name":"Hunt",)"));
+    MHF_CHECK(quests.starts_with(R"("quests":[{"id":10601,"file":5,"level":6,"keyQuest":false,"fee":100,"reward":900,"minutes":50,"map":12,"mapName":{"en":"Peaks"},"target":{"kind":"monster","id":1,"count":2},"text":{"en":{"name":"Hunt",)"));
     MHF_CHECK(!has(R"("file":6)"));
+    {
+        Game g;
+        put32(g.files[5], 8 - 4, (1u << 14) | 1u); // the quest's first word: bit 14 a key quest, bit 13 an urgent one
+        MHF_CHECK(g.run().find(R"("id":10601,"file":5,"level":6,"keyQuest":true,)") != std::string::npos);
+        put32(g.files[5], 8 - 4, (1u << 13) | 1u);
+        MHF_CHECK(g.run().find(R"("keyQuest":false)") != std::string::npos);
+    }
     MHF_CHECK(has(R"("questRewards":[{"id":10601,"column":2,"lists":[{"additional":false,"items":[[2,100,3]]}]}])"));
     MHF_CHECK(has(R"("questMonsters":[{"id":10601,"monsters":[1]}])"));
     MHF_CHECK(has(R"("gathering":[{"map":12,"mapName":{"en":"Peaks"},"rank":"high","items":[3]}])"));

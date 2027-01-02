@@ -413,6 +413,14 @@ int main(int argc, char **argv) {
         quest_return["questReturn"] = "no";
         l.set_settings(quest_return);
         CHECK(l.state()["settings"]["questReturn"].as_bool());
+        CHECK(!l.state()["settings"]["hideHelmet"].as_bool(true));
+        Json hide_helmet;
+        hide_helmet["hideHelmet"] = true;
+        l.set_settings(hide_helmet);
+        CHECK(l.state()["settings"]["hideHelmet"].as_bool());
+        hide_helmet["hideHelmet"] = "no";
+        l.set_settings(hide_helmet);
+        CHECK(l.state()["settings"]["hideHelmet"].as_bool());
         CHECK(!l.state()["settings"]["sendAllToBox"].as_bool(true));
         Json send_all;
         send_all["sendAllToBox"] = true;
@@ -1867,11 +1875,13 @@ int main(int argc, char **argv) {
             gathering["gatheringAssistance"] = enabled;
             gathering["skipIntro"] = enabled;
             gathering["holdToGather"] = enabled;
+            gathering["hideHelmet"] = enabled;
             gathering["sendAllToBox"] = enabled;
             l.set_settings(gathering);
             const auto plan = l.plan_launch("mhfu");
             CHECK(plan.error.empty());
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--skip-intro") != plan.args.end()) == enabled);
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--hide-helmet") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--send-all-to-box") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--gathering-indicators") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--auto-gathering-tools") != plan.args.end()) == enabled);
@@ -2071,10 +2081,12 @@ int main(int argc, char **argv) {
         for (const bool on : {true, false}) {
             Json shared;
             for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge", "hallChat"}) shared[key] = on;
+            shared["hideHelmet"] = on; // Freedom Unite's alone
             shared["sendAllToBox"] = on; // Freedom Unite's alone
             l.set_settings(shared);
             const auto args = l.plan_launch("mhp3").args;
             CHECK(std::find(args.begin(), args.end(), "--send-all-to-box") == args.end());
+            CHECK(std::find(args.begin(), args.end(), "--hide-helmet") == args.end());
             for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge", "--hall-chat"}) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
@@ -2701,6 +2713,8 @@ int main(int argc, char **argv) {
             CHECK(!Launcher::wiki_current(file, "mh4u")); // not there yet
             holds("{\"schema\":" + std::to_string(mhf::mh4u::wiki::kSchemaVersion) + ",\"game\":\"mh4u\"}");
             CHECK(Launcher::wiki_current(file, "mh4u") && !Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mhf1"));
+            holds("{\"schema\":11,\"game\":\"mhfu\"}");
+            CHECK(!Launcher::wiki_current(file, "mhfu")); // key-quest data requires a fresh extraction
             holds("{\"schema\":" + std::to_string(mhf::mhfu::wiki::kSchemaVersion) + ",\"game\":\"mhfu\"}");
             CHECK(Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mh4u"));
             holds("{\"game\":\"mh4u\",\"schema\":1}");

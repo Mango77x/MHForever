@@ -68,7 +68,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     }
     MHF_CHECK(texts > 0);
     for (const char *name : {"mh_wiki_items", "mh_wiki_blade_weapons", "mh_wiki_armor", "mh_wiki_skill_activations",
-                             "mh_wiki_lobby_overlay_file", "mh_wiki_farm_overlay_file", "mh_wiki_drop_rows",
+                             "mh_wiki_lobby_overlay_file", "mh_wiki_farm_overlay_file", "mh_wiki_game_overlay_file", "mh_wiki_monster_parts", "mh_wiki_drop_rows",
                              "mh_wiki_carve_lists", "mh_wiki_quest_files_first", "mh_wiki_quest_data_first",
                              "mh_wiki_quest_key", "mh_wiki_item_icon_file"}) {
         MHF_CHECK(entries.contains(name));
@@ -109,7 +109,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     std::set<std::string> damage_patches;
     std::set<std::uint32_t> damage_addresses;
     bool pad_updated = false, key_quest_title = false;
-    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches, hall_patches, box_patches, tree_patches, return_patches, result_patches;
+    std::set<std::string> smithy_patches, camera_patches, aspect_patches, gathering_patches, hall_patches, box_patches, tree_patches, return_patches, helmet_patches, result_patches;
     for (const auto &p : mhf::psp::recomp::region_patches(map_path)) {
         if (p.patch.name.starts_with("mh_smithy_")) {
             MHF_CHECK(p.module == "lobby_task.ovl");
@@ -143,6 +143,11 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
             // --quest-return: the countdown and the quest's Start menu.
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             return_patches.insert(p.patch.name);
+        } else if (p.patch.name.starts_with("mh_head_")) {
+            // --hide-helmet: where the game takes the model of the hunter's head.
+            MHF_CHECK(p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
+            MHF_CHECK(p.module == "executable" || (p.module == "lobby_task.ovl" && in_overlay("lobby_task.ovl", p.address)));
+            helmet_patches.insert(p.patch.name);
         } else if (p.patch.name.starts_with("mh_result_")) {
             // --send-all-to-box: the results screen, in the program itself (quests and the village show the same one).
             MHF_CHECK(p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call && p.module == "executable");
@@ -160,6 +165,10 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     MHF_CHECK(return_patches ==
               std::set<std::string>({"mh_quest_return_countdown", "mh_quest_return_menu_draw", "mh_quest_return_menu_input"}));
     MHF_CHECK(entries.contains("mh_quest_return_timer_offset") && entries.at("mh_quest_return_timer_offset").has_value());
+    MHF_CHECK(helmet_patches ==
+              std::set<std::string>({"mh_head_model_of_slot", "mh_head_model_of_player", "mh_head_model_of_piece", "mh_head_flag_load",
+                                     "mh_head_flag_parts", "mh_head_flag_effects", "mh_head_flag_swap_a", "mh_head_flag_swap_b",
+                                     "mh_head_flag_swap_c", "mh_head_flag_swap_d"}));
     MHF_CHECK(result_patches == std::set<std::string>({"mh_result_buttons", "mh_result_drawn"}));
     MHF_CHECK(gathering_patches == std::set<std::string>{"mh_gathering_prompt_update"});
     MHF_CHECK(box_patches.empty() ||
