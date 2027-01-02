@@ -282,16 +282,17 @@ void online_checks() {
     static unsigned slot;
     slot = hunter;
     for (const bool through : {false, true}) {
-    const auto shown = [&](unsigned attacker, bool only_mine, bool on = true, bool wanted = true) {
+    const auto shown = [&](unsigned attacker, bool only_mine, bool on = true) {
         Numbers n;
         n.enabled = on;
-        n.calculated = wanted;
         n.tuning.only_mine = only_mine;
         n.local_hunter = [](const Memory &) { return slot; };
         auto t = compute(m, a, .45f, 0);
         t.gpr[20] = attacker;
         if (through) {
-            n.computed(m, t, 10); // with a mod that lets the hit through, at the contact call
+            n.computed(m, t, 10); // a mod let the hit through
+            MHF_CHECK(n.hits().empty());
+            n.capture(m, write_context(a), 20);
         } else {
             auto hit = at_test();
             hit.gpr[20] = attacker;
@@ -309,19 +310,38 @@ void online_checks() {
     };
     MHF_CHECK(shown(hunter, false) == 2 && shown(b, false) == 2 && shown(hunter, true) == 2);
     MHF_CHECK(shown(b, true) == 0 && shown(hunter, false, false) == 0);
-    MHF_CHECK(!through || shown(hunter, false, true, false) == 0);
     }
+    // A becomes remote while two local contacts are pending. Its later HP
+    // write loses the stale attribution, while B still resolves normally.
+    Numbers n;
+    n.enabled = true;
+    n.tuning.only_mine = 1;
+    n.local_hunter = [](const Memory &) { return slot; };
+    for (const auto target : {a, b}) {
+        m.store8(target + 0x1E9, 1);
+        m.store8(target + 0x6DB, 1);
+        auto t = compute(m, target, .5f, 0);
+        t.gpr[20] = hunter;
+        n.computed(m, t, 10);
+    }
+    m.store8(a + 0x6DB, 0);
+    auto t = worked_out(opened(), 17);
+    n.show(m, online.take(m, t, hunter), online.point(t), 20);
+    m.store8(a + 0x6DB, 1);
+    n.capture(m, write_context(a), 30);
+    MHF_CHECK(n.hits().size() == 1 && n.hits()[0].amount == 17);
+    n.capture(m, write_context(b), 30);
+    MHF_CHECK(n.hits().size() == 2 && n.hits()[1].amount == 37);
 }
 
-// With the game's calculation: a number for each hit, and the HP lost only for what no hit explains.
-void calculated_checks() {
+// Local damage is measured once, even if several contacts share an HP write.
+void measured_checks() {
     Memory m;
     m.store8(a + 0x1E9, 1);
     m.store8(a + 0x6DB, 1); // run here, as in every hunt alone
-    const auto amounts = [&](bool on, auto &&play) {
+    const auto amounts = [&](auto &&play) {
         Numbers n;
         n.enabled = true;
-        n.calculate(on);
         play(n);
         std::vector<int> out;
         for (const auto &h : n.hits()) out.push_back(h.amount);
@@ -332,30 +352,30 @@ void calculated_checks() {
         n.computed(m, compute(m, a, .5f, 0x80), 10);
         n.capture(m, write_context(a), 20);
     };
-    MHF_CHECK(amounts(false, once) == List{37} && amounts(true, once) == List{37});
+    MHF_CHECK(amounts(once) == List{37});
     const auto twice = [&](Numbers &n) {
         n.computed(m, compute(m, a, .5f, 0, 10, 1), 10);
         n.computed(m, compute(m, a, .2f, 0, 5, 1, 1.f, 15), 11);
         n.capture(m, write_context(a, 15, 85), 20);
     };
-    MHF_CHECK((amounts(false, twice) == List{15}) && (amounts(true, twice) == List{10, 5}));
+    MHF_CHECK(amounts(twice) == List{15});
     const auto more = [&](Numbers &n) { // 20 more came from elsewhere
         n.computed(m, compute(m, a, .5f, 0, 10, 1), 10);
         n.capture(m, write_context(a, 30, 70), 20);
     };
-    MHF_CHECK((amounts(true, more) == List{10, 20}));
+    MHF_CHECK(amounts(more) == List{30});
     const auto none = [&](Numbers &n) {
         m.store16(a + 0x2E4, 100);
         n.capture(m, write_context(a, 12, 88), 20);
     };
-    MHF_CHECK(amounts(false, none) == List{12} && amounts(true, none) == List{12});
+    MHF_CHECK(amounts(none) == List{12});
     const auto last = [&](Numbers &n) {
         n.computed(m, compute(m, a, .5f, 0, 80, 1, 1.f, 0, 30), 10);
         n.capture(m, write_context(a, 80, -50), 20);
     };
-    MHF_CHECK(amounts(true, last) == List{30});
+    MHF_CHECK(amounts(last) == List{30});
     m.store8(a + 0x1E9, 0); // a hunter is hit
-    MHF_CHECK(amounts(true, [&](Numbers &n) { n.computed(m, compute(m, a, .5f, 0), 10); }).empty());
+    MHF_CHECK(amounts([&](Numbers &n) { n.computed(m, compute(m, a, .5f, 0), 10); }).empty());
 
     // Drawn where it landed, if that is near the monster.
     const auto put = [&](unsigned at, float v) { m.store32(at, std::bit_cast<std::uint32_t>(v)); };
@@ -364,8 +384,15 @@ void calculated_checks() {
     MHF_CHECK(x(Point{100.f, 0.f, 0.f}) == 100.f && x(Point{9000.f, 0.f, 0.f}) == 10.f && x(Point{}) == 10.f && x({}) == 10.f);
     HitCall call;
     Context c{};
+    m.store8(a + 0x1E9, 1);
+    m.store8(a + 0x6DB, 0);
+    c.gpr[2] = 1;
+    c.gpr[16] = a + 0x1200u;
     c.gpr[17] = a + 0x200;
+    c.gpr[18] = box;
     c.gpr[19] = a;
+    c.gpr[20] = b;
+    c.gpr[21] = atk;
     c.gpr[29] = 0x09F00000u;
     call.open(m, c);
     MHF_CHECK(call.point(c) && (*call.point(c))[2] == 30.f && c.gpr[2] == 0);
@@ -556,16 +583,24 @@ void dispatch_checks() {
     using namespace mhf::psp;
     static_assert(Hud::mapped());
     const Program sub{"mhfu_ovl_game_sub", 0, 0, {}, {}, hit_return - 16, hit_return + 32, 1};
+    const auto probe = *map::mh_gathering_probe;
+    const Program task{"mhfu_ovl_game_task", 0, 0, {}, {}, probe - 16, probe + 32, 3};
     const Program other{"different_scene", 0, 0, {}, {}, hit_return - 16, hit_return + 32, 2};
     Runtime rt;
     auto &m = rt.memory();
     rt.add_overlay(sub);
     rt.add_overlay(other);
+    rt.add_overlay(task);
+    MHF_CHECK(rt.activate_overlay(task.overlay_id));
+    m.store32(*map::mh_game_sys, 0x09080000u);
     MHF_CHECK(rt.activate_overlay(sub.overlay_id));
     register_hooks<test_hud>(rt);
     const auto contact = rt.find_hook("mh_damage_contact");
     const auto write = rt.find_hook("mh_damage_write");
-    MHF_CHECK(contact && write);
+    const auto open = rt.find_hook("mh_damage_online_open");
+    const auto take = rt.find_hook("mh_damage_online_take");
+    MHF_CHECK(contact && write && open && take);
+    if (!contact || !write || !open || !take) return;
     auto c = compute(m, a, .5f, 0x80);
     auto hp = write_context(a);
     const auto draw = [&] {
@@ -577,16 +612,44 @@ void dispatch_checks() {
         return sprites.size();
     };
     const auto options = test_hud.options();
-    MHF_CHECK(options.size() == 7 && options[0].setting == "damageNumbers" && !options[0].value);
+    MHF_CHECK(options.size() == 6 && options[0].setting == "damageNumbers" && !options[0].value);
     for (std::size_t i = 1; i < options.size(); ++i)
         MHF_CHECK(options[i].shown_with == options[0].setting);
-    MHF_CHECK(options[6].setting == "damageCalculated" && !options[6].value && !test_hud.calculated);
-    options[6].changed(1);
-    MHF_CHECK(test_hud.calculated && test_hud.options()[6].value == 1);
-    options[6].changed(0);
-    MHF_CHECK(!test_hud.calculated);
     MHF_CHECK(draw() == 0);
+    m.store8(a + 0x1E9, 1);
+    const auto begin = [&](unsigned dropped = 1) {
+        auto t = c;
+        t.gpr[2] = dropped;
+        t.gpr[16] = a + 0x1200u;
+        t.gpr[20] = self;
+        t.gpr[29] = 0x09f00000u;
+        open(rt, t);
+        t.gpr[4] = 27;
+        return t;
+    };
+    MHF_CHECK(begin().gpr[2] == 1); // master switch off
     options[0].changed(1);
+    auto remote = begin();
+    MHF_CHECK(remote.gpr[2] == 0);
+    take(rt, remote);
+    MHF_CHECK(remote.gpr[3] == 1 && test_hud.hits().size() == 1 && test_hud.hits()[0].amount == 27);
+    take(rt, remote);
+    MHF_CHECK(test_hud.hits().size() == 1 && m.load16(a + 0x2E4) == 100);
+
+    // Disabling the HUD mid-call must still send a dropped hit to the blocked exit.
+    remote = begin();
+    options[0].changed(0);
+    take(rt, remote);
+    MHF_CHECK(remote.gpr[3] == 1 && test_hud.hits().empty());
+    options[0].changed(1);
+    remote = begin();
+    m.store8(a + 0x6DB, 1);
+    take(rt, remote);
+    MHF_CHECK(remote.gpr[3] == 1 && test_hud.hits().empty());
+    // The same target is now run here. Only the normal HP write may emit a number.
+    auto local = begin(0);
+    take(rt, local);
+    MHF_CHECK(local.gpr[2] == 0 && local.gpr[3] == 0 && test_hud.hits().empty());
     MHF_CHECK(draw() == 3); // two digits and a critical marker
     MHF_CHECK(m.load16(a + 0x2E4) == 100 && c.gpr[31] == hit_return && hp.gpr[2] == 63);
     c.gpr[31] += 4;
@@ -652,6 +715,29 @@ void poison_checks() {
     post(rt, c);
     test_hud.enabled = true;
     MHF_CHECK(draw().empty());
+    // Both clients can observe the poison store, even when a guest's
+    // ordinary weapon hit would be skipped. Count a tick only once in view.
+    m.store8(a + 0x1e9, 1);
+    for (bool remote : {false, true}) {
+        m.store8(a + 0x6db, remote ? 0 : 1);
+        MHF_CHECK(runs_elsewhere(m, a) == remote);
+        const auto painted = test_hud.poison_painted();
+        test_hud.adjust(&Tuning::only_mine, 1);
+        start();
+        post(rt, c);
+        MHF_CHECK(test_hud.hits().empty());
+        test_hud.adjust(&Tuning::only_mine, 0);
+        m.store32(a + 0x208, std::bit_cast<unsigned>(500.f));
+        start();
+        post(rt, c);
+        start_time = rt.now_us();
+        const auto &hits = test_hud.hits();
+        MHF_CHECK(hits.size() == 1 && hits[0].amount == 20 && hits[0].poison_actor == a);
+        MHF_CHECK(draw(100000).empty() && test_hud.poison_painted() == painted);
+        m.store32(a + 0x208, std::bit_cast<unsigned>(-500.f));
+        MHF_CHECK(draw(200000).size() == 2 && draw(300000).size() == 2);
+        MHF_CHECK(test_hud.poison_painted() == painted + 1);
+    }
     for (int style : {Tuning::classic_mode, Tuning::modern}) {
         test_hud.adjust(&Tuning::style, style);
         start();
@@ -857,7 +943,7 @@ int main() {
     modern_spacing_checks();
     match_checks();
     online_checks();
-    calculated_checks();
+    measured_checks();
     source_checks();
     using namespace mhf::mhfu::damage;
     const auto font = std::filesystem::path(MHF_FONT_DIR);

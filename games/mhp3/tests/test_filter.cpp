@@ -13,10 +13,10 @@ constexpr Address sys=0x09040000, manager=0x09041000, remote=0x09044000;
 constexpr Address list=*map::mh_damage_monsters;
 static_assert(shot_sites.ready(melee_sites));
 
-void actor(Memory &m, Address a, unsigned role, unsigned kind) {
+void actor(Memory &m, Address a, unsigned slot, unsigned kind) {
     m.store32(a,0x08831000);
     m.store32(0x088310a8,0x08872000);
-    m.store16(a+0x60,static_cast<std::uint16_t>(role));
+    m.store16(a+0x60,static_cast<std::uint16_t>(slot));
     m.store8(a+0x62,static_cast<std::uint8_t>(kind));
     m.store8(a+0xd6,3);
     m.store16(a+0x246,100);
@@ -34,9 +34,12 @@ void init(Memory &m) {
     m.store8(*map::mh_damage_area,3);
     m.store32(list,monster);
     actor(m,monster,5,16);
-    actor(m,human,0,6);
-    actor(m,cat,1,6);
-    actor(m,cat2,2,6);
+    actor(m,human,2,6);
+    actor(m,cat,4,6);
+    actor(m,cat2,5,6);
+    m.store32(cat+0x64,3);
+    m.store32(cat2+0x64,3);
+    m.store32(monster+0x64,1);
     m.store32(sp+16,std::bit_cast<unsigned>(120.f));
     m.store32(sp+24,std::bit_cast<unsigned>(-450.f));
 }
@@ -48,6 +51,8 @@ struct Attack {
     unsigned zone{50}, part{};
     int amount{24};
     unsigned kind{16};
+    bool early{}, not_skipped{}, bad_return{}, wrong_thread{}, delayed{}, toggle{}, wrong_slot{}, wrong_stack{};
+    bool handoff{};
 };
 
 // Exercise the actual HUD entry, per-part counter and notification. Test the
@@ -105,6 +110,42 @@ std::optional<Hit> land(Hud &hud, Memory &m, Attack a, Clock now=100) {
         c.set_fpr_bits(0,0);
         sample(shot_sites.extra);
         sample(shot_sites.compare);
+    }
+    // The guest takes this return before the normal application. Deliberately
+    // clobber a0 and v0 on return. Only the earlier scaled result is usable.
+    if (a.early) {
+        const auto base = c.gpr[29];
+        m.store32(base+4,!a.not_skipped);
+        m.store8(c.gpr[21]+8,static_cast<std::uint8_t>(a.part));
+        c.gpr[29]-=32;
+        m.store32(c.gpr[29]+24,HunterResult::continuation+(a.bad_return ? 4 : 0));
+        c.gpr[16]=0;
+        c.gpr[18]=monster;
+        c.gpr[19]=m.load16(a.source+0x60)+(a.wrong_slot ? 1 : 0);
+        c.gpr[2]=static_cast<unsigned>(a.amount);
+        hud.online_value(m,c,now+2);
+        MHF_CHECK(c.gpr[2]==static_cast<unsigned>(a.amount) && c.gpr[18]==monster);
+        c.gpr[29]=base+(a.wrong_stack ? 4 : 0);
+        c.gpr[31]=HunterResult::continuation;
+        c.gpr[18]=box;
+        c.gpr[19]=monster;
+        c.gpr[4]=0;
+        c.gpr[2]=712;
+        if (a.wrong_part) c.gpr[21]+=16;
+        if (a.toggle) {
+            auto rows=hud.options();
+            rows[0].changed(0);
+            rows[0].changed(1);
+        }
+        const auto owner=m.load8(monster+0x39e);
+        if (a.handoff) m.store8(monster+0x39e,1);
+        auto other=c;
+        auto hit=hud.online_exit(m,a.wrong_thread ? other : c,now+(a.delayed ? 50001 : 3));
+        if (a.handoff) m.store8(monster+0x39e,owner);
+        MHF_CHECK(!hud.online_exit(m,c,now+4)); // a result can be consumed only once
+        MHF_CHECK(!m.load16(part_counter) && m.load16(hp)==100 && m.load32(base+4)==!a.not_skipped);
+        MHF_CHECK(c.gpr[2]==712 && !c.gpr[4] && c.gpr[19]==monster && c.gpr[20]==a.source);
+        return hit;
     }
     sample(melee_sites.final_value);
     c.gpr[5]=a.part;
@@ -192,6 +233,87 @@ void ownership(Memory &m) {
     m.store32(manager+0x10,human);
 }
 
+void online(Memory &m) {
+    Hud h;
+    auto rows = h.options();
+    MHF_CHECK(rows.size()==6 && rows.back().setting=="damageSpread");
+    Attack hit;
+    hit.early=true;
+    hit.critical=true;
+    hit.part=3;
+    hit.amount=19;
+    m.store8(monster+0x39e,0);
+    MHF_CHECK(!land(h,m,hit));
+    rows[0].changed(1);
+    auto shot=land(h,m,hit);
+    MHF_CHECK(shot && shot->amount==19 && shot->projectile && shot->impact.point &&
+              shot->grade.zone==Zone::weak && shot->grade.roll==Roll::positive);
+    auto peer=hit;
+    peer.source=remote;
+    MHF_CHECK(land(h,m,peer));
+    rows[1].changed(1);
+    MHF_CHECK(!land(h,m,peer));
+    MHF_CHECK(land(h,m,hit));
+    // Every hunter index can be local, including when a different hunter
+    // controls this monster. Ownership can change without a menu change.
+    for (unsigned i=0; i<4; ++i) {
+        m.store8(sys+0x26,static_cast<std::uint8_t>(i));
+        m.store16(human+0x60,static_cast<std::uint16_t>(i));
+        m.store32(manager+8+4*i,human);
+        for (unsigned owner=0; owner<4; ++owner) {
+            m.store8(monster+0x39e,static_cast<std::uint8_t>(owner));
+            MHF_CHECK(land(h,m,hit).has_value()==(i!=owner));
+            MHF_CHECK(land(h,m,{}));
+        }
+        m.store32(manager+8+4*i,0);
+    }
+    init(m);
+    m.store8(monster+0x39e,0);
+    rows[1].changed(0);
+    auto hammer=hit;
+    hammer.melee=true;
+    m.store8(human+0x62,2);
+    auto melee=land(h,m,hammer);
+    MHF_CHECK(melee && !melee->projectile && melee->impact.point && melee->grade.zone==Zone::weak);
+    m.store8(human+0x62,6);
+    for (auto flag : {&Attack::wrong_box,&Attack::wrong_part,&Attack::no_frame,&Attack::wrong_call,
+                      &Attack::not_skipped,&Attack::bad_return,&Attack::wrong_thread,&Attack::delayed,&Attack::toggle,
+                      &Attack::wrong_slot,&Attack::wrong_stack,&Attack::handoff}) {
+        Attack bad=hit;
+        bad.*flag=true;
+        MHF_CHECK(!land(h,m,bad));
+    }
+    for (int amount : {0,-1,32768}) {
+        auto bad=hit;
+        bad.amount=amount;
+        MHF_CHECK(!land(h,m,bad));
+    }
+    hit.amount=128;
+    const auto capped=land(h,m,hit);
+    MHF_CHECK(capped && capped->amount==100);
+    for (const Address who : {cat,cat2}) {
+        peer.source=who;
+        MHF_CHECK(!land(h,m,peer));
+    }
+    m.store32(box+0x10,3);
+    MHF_CHECK(!land(h,m,hit));
+    m.store32(box+0x10,0);
+    m.store8(monster+0x39e,255);
+    MHF_CHECK(!land(h,m,hit));
+    m.store8(monster+0x39e,0);
+    m.store32(monster+0x64,2);
+    MHF_CHECK(!land(h,m,hit));
+    m.store32(monster+0x64,1);
+    m.store8(monster+0xd6,4);
+    MHF_CHECK(!land(h,m,hit));
+    m.store8(monster+0xd6,3);
+    m.store32(list,0);
+    MHF_CHECK(!land(h,m,hit));
+    m.store32(list,monster);
+    rows[0].changed(0);
+    MHF_CHECK(!land(h,m,hit));
+}
+
 void repeated_contacts(Memory &m) {
     Hud h;
     h.enabled=true;
@@ -213,6 +335,7 @@ int main() {
     init(rt.memory());
     solo(rt.memory());
     ownership(rt.memory());
+    online(rt.memory());
     repeated_contacts(rt.memory());
     return mhf::test::finish("mhp3_filter");
 }

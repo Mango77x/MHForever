@@ -340,6 +340,11 @@ FUComplete), Portable 3rd and Portable 3rd HD Ver. Each translation remembers it
 **Damage numbers** reveals the other controls. The launcher reads changes on return from the game. It sends
 the saved preferences on the next launch, including the style and sliders when the master switch is off.
 
+**Damage numbers** works in solo and online quests. Each game uses its usual measurements for monsters
+it controls. When another player's game controls a monster, your game may skip its usual damage update.
+The display then uses the local hit calculation automatically where available. This prediction can differ
+from the HP loss that the other game accepts. Older `damageCalculated` settings have no effect.
+
 | Setting | Default | Game argument |
 | --- | --- | --- |
 | Damage numbers | Off | `--damage-numbers` |
@@ -348,7 +353,6 @@ the saved preferences on the next launch, including the style and sliders when t
 | Number size | 100% | `--damage-size` (30–300 in steps of 5) |
 | Duration | 900 ms | `--damage-duration` (400–2000 in steps of 100) |
 | Spread | 80% | `--damage-spread` (0–200 in steps of 10) |
-| Use the game's damage calculation, Freedom Unite only | Off | `--damage-calculated` |
 
 ## 4. Bundled toolchain (only for model B; not needed with model A)
 

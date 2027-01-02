@@ -883,11 +883,129 @@ void melee_placement(Memory &m) {
     }
 }
 
+Context poison_store(Memory &m) {
+    auto c=fixture(m);
+    c.gpr[16]=target;
+    c.gpr[17]=0x09024002; // halfword-aligned poison profile
+    c.gpr[2]=5;
+    c.gpr[4]=60;
+    c.gpr[5]=1;
+    c.gpr[6]=61;
+    m.store16(c.gpr[17]+6,1800);
+    m.store16(c.gpr[17]+12,5);
+    m.store16(c.gpr[17]+14,60);
+    m.store8(0x09040026,1);
+    m.store32(target+0x64,1);
+    m.store8(target+0x39d,0);
+    m.store8(target+0x39e,0);
+    m.store16(target+0x252,180);
+    m.store16(target+0x256,61);
+    m.store16(target+0xc4e,5);
+    m.store8(target+0xc50,0);
+    m.store8(target+0xc70,2);
+    return c;
+}
+
+void guest_poison(Memory &m) {
+    Hud panel;
+    auto c=poison_store(m);
+    panel.poison_tick(m,c,100);
+    MHF_CHECK(panel.hits().empty());
+    panel.enabled=true;
+    Clock time=200;
+    const auto try_tick=[&](const Context &ctx) {
+        panel.poison_tick(m,ctx,time++);
+        MHF_CHECK(panel.hits().empty());
+    };
+    for (auto reg : {2,4,5,6,16,17}) {
+        auto bad=c;
+        bad.gpr[reg]=0xffffffffu;
+        try_tick(bad);
+    }
+    m.store8(target+0x39d,1); try_tick(c);
+    m.store8(target+0x39d,0);
+    m.store8(target+0x39e,4); try_tick(c);
+    m.store8(target+0x39e,0);
+    m.store8(target+0xc70,0); try_tick(c);
+    m.store8(target+0xc70,2);
+    m.store16(target+0xc4e,3); try_tick(c);
+    m.store16(target+0xc4e,5);
+    m.store32(*map::mh_damage_monsters,0); try_tick(c);
+    m.store32(*map::mh_damage_monsters,target);
+    m.store8(area,4); try_tick(c);
+    m.store8(area,3);
+    panel.poll_status(m,300);
+    panel.poison_tick(m,c,400);
+    MHF_CHECK(m.load16(hp)==100 && m.load16(target+0x256)==61 && m.load16(target+0xc4e)==5);
+    MHF_CHECK(panel.hits().size()==1 && panel.hits()[0].amount==5 && panel.hits()[0].poison_actor==target);
+    m.store16(hp,69); // aggregate HP update includes other damage
+    m.store16(target+0x256,62);
+    panel.poll_status(m,33000);
+    std::vector<Sprite> out;
+    panel.paint(out,camera(m,1.8f),43000,1.8f,MHF_FONT_DIR);
+    MHF_CHECK(out.size()==1 && panel.poison_painted()==1 && panel.hits().size()==1);
+    // A delayed status clear can leave this same store running every frame.
+    panel.adjust(&Tuning::only_mine,1);
+    c.gpr[6]=1801;
+    m.store16(target+0x256,1801);
+    panel.poison_tick(m,c,50000);
+    MHF_CHECK(panel.hits().empty());
+    panel.adjust(&Tuning::only_mine,0);
+    time=51000;
+    for (int i=0;i<6;++i) try_tick(c);
+    // New application, different native period and a low-HP cap.
+    m.store8(target+0xc50,1);
+    m.store16(target+0x252,0); // remote status with no local buildup threshold
+    m.store16(target+0x256,31);
+    c.gpr[6]=31;
+    m.store16(c.gpr[17]+14,30);
+    c.gpr[4]=30;
+    m.store16(hp,3);
+    panel.poison_tick(m,c,83000);
+    panel.poll_status(m,83500);
+    panel.poison_tick(m,c,84000);
+    MHF_CHECK(panel.hits().size()==1 && panel.hits()[0].amount==3);
+    // After a handoff, only the actual measured loss counts on the owner.
+    panel.clear();
+    c=poison_store(m);
+    m.store8(target+0x39e,1);
+    m.store8(target+0x39d,1);
+    panel.poll_status(m,100000);
+    panel.poison_tick(m,c,100001);
+    MHF_CHECK(panel.hits().empty());
+    m.store16(hp,97);
+    m.store16(target+0x256,62);
+    panel.poll_status(m,133000);
+    MHF_CHECK(panel.hits().size()==1 && panel.hits()[0].amount==3);
+
+    // Change ownership twice between polls. Only the guest's scheduled
+    // amount is known for this tick, even if a larger HP update arrives.
+    m.store16(target+0x256,121);
+    panel.poll_status(m,166000);
+    m.store8(target+0x39e,0);
+    m.store8(target+0x39d,0);
+    c.gpr[6]=121;
+    panel.poison_tick(m,c,167000);
+    MHF_CHECK(panel.hits().size()==2 && panel.hits()[1].amount==5);
+    m.store8(target+0x39e,1);
+    m.store8(target+0x39d,1);
+    m.store16(hp,60);
+    m.store16(target+0x256,122);
+    panel.poll_status(m,199000);
+    MHF_CHECK(panel.hits().size()==2);
+    m.store16(target+0x256,181);
+    panel.poll_status(m,232000);
+    m.store16(hp,56);
+    m.store16(target+0x256,182);
+    panel.poll_status(m,265000);
+    MHF_CHECK(panel.hits().size()==3 && panel.hits()[2].amount==4);
+}
+
 void dispatch(mhf::psp::Runtime &rt) {
     using mhf::psp::Program;
     const Address p=*map::mh_damage_observe, q=*map::mh_damage_return_pc;
     const Program task{"mhp3_ovl_game_task",0,0,{},{},p-256,p+256,1};
-    const Program sub{"mhp3_ovl_game_sub",0,0,{},{},q-256,q+256,2};
+    const Program sub{"mhp3_ovl_game_sub",0,0,{},{},q-512,q+256,2};
     const Program other{"other_scene",0,0,{},{},p-256,p+256,3};
     rt.add_overlay(task); rt.add_overlay(sub); rt.add_overlay(other);
     MHF_CHECK(rt.activate_overlay(task.overlay_id) && rt.activate_overlay(sub.overlay_id));
@@ -900,7 +1018,7 @@ void dispatch(mhf::psp::Runtime &rt) {
     MHF_CHECK(options[2].choices[0].label=="Classic" && options[2].choice_index()==0);
     MHF_CHECK(options[2].choices[1].label=="Modern" && options[3].value==100);
     MHF_CHECK(options[3].min==30 && options[3].max==300 && options[4].value==900 && options[5].value==80);
-    for (std::size_t i=1;i<6;++i) MHF_CHECK(options[i].shown_with==options[0].setting);
+    for (std::size_t i=1;i<options.size();++i) MHF_CHECK(options[i].shown_with==options[0].setting);
     const auto call = [&](const char *name) {
         const auto f=rt.find_hook(name);
         MHF_CHECK(f);
@@ -967,6 +1085,72 @@ void dispatch(mhf::psp::Runtime &rt) {
     MHF_CHECK(draw(true).empty());
     options[1].changed(0);
     MHF_CHECK(draw(true).size()==2);
+    // Exercise both installed observers in sequence. A game that owns
+    // the monster reaches the original notification and must get one number.
+    const auto online = [&](bool owner) {
+        hud.clear();
+        c = fixture(m);
+        m.store32(target+0x64,1);
+        m.store8(target+0x39e,owner ? 0 : 1);
+        c.gpr[4]=box;
+        c.gpr[5]=hunter;
+        c.gpr[6]=target;
+        c.gpr[8]=c.gpr[21]=0x09022002;
+        m.store8(c.gpr[21]+8,3);
+        c.gpr[9]=c.gpr[29]+16;
+        c.gpr[31]=q+4*probe::Entry::parent_words;
+        call("mh_p3_read_0");
+        c.gpr[29]-=probe::Entry::frame_bytes;
+        m.store32(c.gpr[29]+4,owner ? 0 : 1);
+        c.gpr[29]-=32;
+        m.store32(c.gpr[29]+24,HunterResult::continuation);
+        c.gpr[18]=target;
+        c.gpr[19]=0;
+        c.gpr[2]=17;
+        call("mh_p3_online_value");
+        c.gpr[29]+=32;
+        c.gpr[31]=HunterResult::continuation;
+        c.gpr[18]=box;
+        c.gpr[19]=target;
+        c.gpr[2]=0;
+        call("mh_p3_online_exit");
+        if (owner) {
+            MHF_CHECK(hud.hits().empty());
+            c.gpr[31]=q;
+            c.gpr[4]=target;
+            c.gpr[5]=3;
+            call("mh_p3_begin");
+            m.store16(counter,17);
+            m.store16(hp,63); // a larger simultaneous loss
+            c.gpr[18]=17;
+            call("mh_p3_number");
+        }
+        std::vector<Sprite> out;
+        hud.paint(out,camera(m,1.8f),rt.now_us()+40'000,1.8f,MHF_FONT_DIR);
+        MHF_CHECK(out.size()==2*hud.hits().size());
+        return hud.hits().size()==1 ? hud.hits()[0].amount : 0;
+    };
+    options[1].changed(1);
+    // Prefer measured HP when this client runs the monster, even if the
+    // scaled result and part counter agree. Only a verified skip predicts.
+    MHF_CHECK(online(true)==37);
+    MHF_CHECK(online(false)==17);
+    MHF_CHECK(online(true)==37);
+    hud.clear();
+    c=poison_store(m);
+    call("mh_p3_poison_tick");
+    MHF_CHECK(hud.hits().empty()); // strict filter is still enabled
+    options[1].changed(0);
+    call("mh_p3_poison_tick");
+    MHF_CHECK(hud.hits().empty()); // no replay when the filter changes
+    c.gpr[6]=121;
+    m.store16(target+0x256,121);
+    call("mh_p3_poison_tick");
+    MHF_CHECK(hud.hits().size()==1 && hud.hits()[0].amount==5 && c.gpr[6]==121);
+    options[0].changed(0);
+    MHF_CHECK(hud.hits().empty());
+    options[0].changed(1);
+    c=fixture(m);
     MHF_CHECK(rt.activate_overlay(other.overlay_id));
     MHF_CHECK(draw(false).empty());
     hud.report();
@@ -991,5 +1175,6 @@ int main() {
     shot_placement(rt.memory());
     melee_placement(rt.memory());
     dispatch(rt);
+    guest_poison(rt.memory());
     return mhf::test::finish("mhp3_damage");
 }

@@ -26,7 +26,7 @@ namespace {
 #endif
 
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
-constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine", "damageCalculated", "removeMh3uDefenseBonus", "nativeFrameRate",
+constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine", "removeMh3uDefenseBonus", "nativeFrameRate",
                                          "fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
                                          "smithyBrowse", "smithyLayout", "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork",
@@ -51,9 +51,8 @@ void usage() {
                  "        smithyBrowse, smithyLayout, holdToGather, projectedShadows, wholeMapShadows, widescreen, useCustomArt,\n"
                  "        showGameIcon, autoFetchArtwork, discordPresence: true or false\n"
                  "        graphicsCard auto, high or low: on Windows with two, which the games get\n"
-                 "        Freedom Unite and Portable 3rd: damageNumbers and damageOnlyMine true or false, damageStyle 1 (Classic, default) or 0 (Modern),\n"
-                 "        damageSize 30-300, damageDuration 400-2000, damageSpread 0-200\n"
-                 "        Freedom Unite: damageCalculated true or false (off by default): the game's own damage for each hit\n"
+                 "        Freedom Unite and Portable 3rd: damageNumbers and damageOnlyMine true or false,\n"
+                 "        damageStyle 1 (Classic, default) or 0 (Modern), damageSize 30-300, damageDuration 400-2000, damageSpread 0-200\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
                  "        textureFilter: auto, linear or nearest\n"
                  "        scale 1-10, fps 30-180, hudSize 50-100, musicVolume 0-100, sfxVolume 0-100,\n"
@@ -223,7 +222,8 @@ int set(const std::vector<std::string> &args) {
         }
         const std::string name = a.substr(0, eq), value = a.substr(eq + 1);
         if (!is_launcher_only_setting(name)) needs_copy = true;
-        if (contains(kBoolSettings, std::size(kBoolSettings), name)) {
+        // Keep old --set scripts working. apply_settings ignores the retired damageCalculated switch.
+        if (contains(kBoolSettings, std::size(kBoolSettings), name) || name == "damageCalculated") {
             if (value == "true" || value == "on" || value == "yes" || value == "1") partial[name] = true;
             else if (value == "false" || value == "off" || value == "no" || value == "0") partial[name] = false;
             else {

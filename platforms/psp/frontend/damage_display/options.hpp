@@ -7,7 +7,7 @@ namespace mhf::psp::damage_display {
 template<class Hud>
 std::vector<psp::Frontend::GameOption> options_for(Hud &hud) {
     std::vector<psp::Frontend::GameOption> rows;
-    rows.push_back({"damageNumbers", "Damage numbers", "Show HP lost per hit during quests.",
+    rows.push_back({"damageNumbers", "Damage numbers", "Show damage per hit in solo and online quests.",
         false, hud.enabled ? 1 : 0, 0, 1, 1, "", [&hud](int v) { hud.clear(); hud.enabled = v != 0; }});
     rows.push_back({"damageOnlyMine", "Only my damage",
         "Hide Felyne hits, other hunters' hits and hits with no confirmed source.",
