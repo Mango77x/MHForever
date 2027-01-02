@@ -614,6 +614,7 @@ void on_hall_seat_update(Runtime &rt, Context &ctx) {
             meal_call(rt, ctx, *region::mh_meal_set_eaten);
             std::fprintf(stderr, "[hall-meal] ordered\n");
         }
+        meal_call(rt, ctx, *region::mh_meal_mode_set, kitchen, 0); // as the kitchen does when one leaves it
         g_hall_meal = {};
         g_hall_meal.closed = true;
     }

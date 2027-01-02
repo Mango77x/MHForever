@@ -141,7 +141,10 @@ constexpr mhf::shared::HunterLayout kHunterLayout{.game_sys = region::mh_game_sy
                                                   .model_classes = region::mh_weapon_model_classes.value_or(0),
                                                   .weapon_classes = 11,
                                                   .cockpit_menu = kCockpitMenu,
-                                                  .gun_bytes = 24};
+                                                  .gun_bytes = 24,
+                                                  .box_flags = 0x5F8,
+                                                  .stage_manager = region::mh_stage_manager.value_or(0),
+                                                  .results_steps = 0x22};
 #endif
 
 // The game's wait for its draw-done flag (region map mh_draw_wait): a loop that reads the flag until an interrupt (a

@@ -17,7 +17,11 @@ host::ActionState action_state(psp::Runtime &rt) {
                                          .gun_weapons = *region::mh_wiki_gun_weapons,
                                          .model_classes = *region::mh_weapon_model_classes,
                                          .weapon_classes = 11,
-                                         .cockpit_menu = 0x604});
+                                         .cockpit_menu = 0x604,
+                                         .box_flags = 0x614,
+                                         .stage_manager = region::mh_stage_manager.value_or(0),
+                                         .results_steps = 0x24,
+                                         .kitchen = region::mh_kitchen_ptr.value_or(0)});
     } else {
         return {};
     }

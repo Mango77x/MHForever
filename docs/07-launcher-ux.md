@@ -406,6 +406,10 @@ the saved preferences on the next launch, including the style and sliders when t
     (`action_state.*` in `games/mhfu/host`, `games/mhp3/host`, `games/mhdos/host`, `games/mh4u` and `games/mh3u_wiiu`; `games/shared/hunter_state.*`
     for Freedom and Freedom 2), and `core/host/action_player.*` does the rest for every console. What comes out is always the pad's buttons, pressed like a player would, so the
     game's rules decide what happens; nothing in the game is changed.
+  - Whatever the game's module does not know to be the hunter walking or hunting is a menu. A few screens set none of the
+    game's menu flags and are told apart one by one: a quest's results in all four PSP games, its boxes in Freedom, Freedom 2 and Freedom
+    Unite (`hunter_state.cpp`; `action_state.cpp` for Portable 3rd), and Freedom Unite's meal menu, which
+    "Felyne meal in the hall" opens. The Start menu is a menu too, though the hunter can walk with the stick while it is open.
   - They sit on top of the Buttons tab. An input bound to an action that exists at that moment does that and nothing else
     until it is let go; every other input keeps its simple meaning, so with no binding nothing changes. The page shows the
     simple ones dashed.
