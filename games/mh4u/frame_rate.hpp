@@ -21,9 +21,12 @@ namespace mhf::mh4u {
 
 struct FrameRate {
     int pictures = 60; // the pictures a second wanted
+    // The cap sets the pace, where the runtime shows the pictures in its own time (ctr::PicaGl::set_between): with room, the
+    // game makes 37 a second for 30, and those the screens leave out are steps missed.
+    bool even = false;
 
     // Room for the refresh to set the pace. At 30 the screens take every second refresh (Process::show_every).
-    float cap() const { return static_cast<float>(pictures) * 1.25f; }
+    float cap() const { return static_cast<float>(pictures) * (even ? 59.83f / 60 : 1.25f); }
 
     void apply(ctr::GuestMemory& memory, const Addresses& at) const {
         try {

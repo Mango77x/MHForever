@@ -1638,7 +1638,7 @@ overlay::MenuView menu_main(const Frontend::Impl &impl) {
     }
 #if !defined(__ANDROID__) // always fullscreen there
     overlay::MenuItem fullscreen = menu_item(Kind::Toggle, kFullscreen, "Fullscreen", impl.host.window_rect().fullscreen ? 1 : 0);
-    fullscreen.detail = "Press F11 or Alt+Enter to switch while playing.";
+    fullscreen.detail = mhf::host::kFullscreenHint;
     video.push_back(fullscreen);
 #endif
     if (impl.gpu_state == 1 && impl.widescreen_offered) { // the GPU renderer stretches the picture; the software one draws the PSP's screen as it is

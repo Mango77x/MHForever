@@ -26,7 +26,7 @@ namespace {
 #endif
 
 // The settings `--set` changes (the others, such as the controls, are changed in the game's own menu).
-constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine", "removeMh3uDefenseBonus",
+constexpr const char *kBoolSettings[] = {"damageNumbers", "damageOnlyMine", "damageCalculated", "removeMh3uDefenseBonus", "nativeFrameRate",
                                          "fullscreen", "smoothTextures", "smaa", "fpsCounter", "packMipmaps", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge",
                                          "smithyBrowse", "smithyLayout", "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro",
                                          "projectedShadows", "wholeMapShadows", "widescreen", "useCustomArt", "showGameIcon", "autoFetchArtwork",
@@ -53,6 +53,7 @@ void usage() {
                  "        graphicsCard auto, high or low: on Windows with two, which the games get\n"
                  "        Freedom Unite and Portable 3rd: damageNumbers and damageOnlyMine true or false, damageStyle 1 (Classic, default) or 0 (Modern),\n"
                  "        damageSize 30-300, damageDuration 400-2000, damageSpread 0-200\n"
+                 "        Freedom Unite: damageCalculated true or false (off by default): the game's own damage for each hit\n"
                  "        steamGridDbApiKey: - (read from stdin), <key>, or empty to clear\n"
                  "        textureFilter: auto, linear or nearest\n"
                  "        scale 1-10, fps 30-180, hudSize 50-100, musicVolume 0-100, sfxVolume 0-100,\n"
@@ -60,7 +61,8 @@ void usage() {
                  "        weaponTree 0 (off), 1 (the weapons discovered) or 2 (every weapon),\n"
                  "        Dos: pspControls true or false, volume 0-100 (4 Ultimate's too)\n"
                  "        renderScale 1-8, or 0 to match the display (4 Ultimate; scale is its window's size)\n"
-                 "        frameCap 30 or 60 (3 Ultimate, 4 Ultimate)\n"
+                 "        frameCap 30 or 60 (4 Ultimate)\n"
+                 "        nativeFrameRate: true or false (off by default; 3 Ultimate): 60 fps from the game, without fps\n"
                  "        removeMh3uDefenseBonus: true or false (off by default; 3 Ultimate)\n"
                  "        Innate defense 50 to 1 (49 fewer); armor, skills and item modifiers unchanged. Restart the game.\n"
                  "  --font <font file> | default [--disc <id>]    a copy's text font (.ttf or .otf), or the default\n"

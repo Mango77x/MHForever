@@ -135,6 +135,7 @@ final class TouchLayout {
         float r = HALF_CUSTOM * unit * size[ACTION + action];
         rects[ACTION + action].set(x - r, y - r, x + r, y + r);
         if (x <= width * 0.4f || y <= r || y >= height - r) return false;
+        if (console == TouchArt.WIIU && x + r > width * 0.67f && y - r < height * 0.285f) return false; // the GamePad's screen
         for (int i = L; i < COUNT; ++i) {
             if (!shown(i) || (i >= ACTION && (i == ACTION + action || !placed[i - ACTION]))) continue;
             RectF o = rects[i];

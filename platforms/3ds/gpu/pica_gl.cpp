@@ -7,6 +7,7 @@
 
 #include "pica_gl.hpp"
 
+#include "between.hpp"
 #include "guest_memory.hpp"
 #include "host/cores.hpp"
 #include "pica_gl_shaders.hpp"
@@ -35,11 +36,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <condition_variable>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -116,9 +120,21 @@ struct Deferred {
     std::vector<GLuint> texture_names;
     std::vector<GLuint> framebuffer_names;
 
+    // While a picture's work is held to be played more than once (WorkThread::hold), what it sends to the graphics card goes
+    // with the first pass: later ones find it there. A texture sent twice in one picture would be the second from its
+    // start: that picture is not held any longer. `each_time` is for what goes through a texture others use as well.
+    bool each_time = false;
+    std::unordered_set<std::uint64_t> sent;
+    GLuint bound = 0; // the texture bound last, whatever the unit
+    [[nodiscard]] WorkThread::When once() const { return each_time ? WorkThread::When::Every : WorkThread::When::First; }
+    void uploads(GLint level, GLint row) {
+        if (!work->holding() || each_time) return;
+        if (!sent.insert(static_cast<std::uint64_t>(bound) << 32 | static_cast<std::uint64_t>(level) << 24 | static_cast<std::uint64_t>(row)).second) work->run_held();
+    }
+
 #define MHF_GL_VALUE_CALLS(X)                                                                                               \
     X(BindBuffer) X(BindBufferRange) X(BindFramebuffer) X(BlitFramebuffer) X(Clear) X(ClearColor) X(ClearDepth) X(ClearStencil)                            \
-    X(FramebufferTexture2D) X(TexParameteri) X(Uniform1f) X(UseProgram) X(QueryCounter) X(GenerateMipmap)
+    X(FramebufferTexture2D) X(TexParameteri) X(Uniform1f) X(UseProgram) X(QueryCounter)
 #define X(name)                                                                                                             \
     template <class... A>                                                                                                   \
     void name(A... a) {                                                                                                     \
@@ -127,6 +143,10 @@ struct Deferred {
     }
     MHF_GL_VALUE_CALLS(X)
 #undef X
+    void GenerateMipmap(GLenum target) {
+        const Gl* g = gl;
+        work->post([g, target] { g->GenerateMipmap(target); }, once());
+    }
 
     // State calls are sent only when they change something: a draw sets all of its state, most of it as the draw before
     // left it, and the driver's own thread pays for every call (a village frame asked for some 25000). What was asked
@@ -185,6 +205,7 @@ struct Deferred {
         MHF_GL_SEND(ActiveTexture, unit);
     }
     void BindTexture(GLenum target, GLuint texture) {
+        bound = texture;
         if (active != 0 && unchanged(kTexture, static_cast<std::uint64_t>(active) << 16 | target, texture)) return;
         MHF_GL_SEND(BindTexture, target, texture);
     }
@@ -247,27 +268,30 @@ struct Deferred {
     void BufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
         const Gl* g = gl;
         const void* d = work->copy(static_cast<const std::byte*>(data), static_cast<std::size_t>(size));
-        work->post([g, target, size, d, usage] { g->BufferData(target, size, d, usage); });
+        work->post([g, target, size, d, usage] { g->BufferData(target, size, d, usage); }, once());
     }
     void BufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
         const Gl* g = gl;
         const void* d = work->copy(static_cast<const std::byte*>(data), static_cast<std::size_t>(size));
-        work->post([g, target, offset, size, d] { g->BufferSubData(target, offset, size, d); });
+        work->post([g, target, offset, size, d] { g->BufferSubData(target, offset, size, d); }, once());
     }
     void TexImage2D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type, const void* data) {
+        uploads(level, 0);
         const Gl* g = gl;
         const void* d = work->copy(static_cast<const std::byte*>(data), static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * pixel_bytes(format, type));
-        work->post([g, target, level, internal, w, h, border, format, type, d] { g->TexImage2D(target, level, internal, w, h, border, format, type, d); });
+        work->post([g, target, level, internal, w, h, border, format, type, d] { g->TexImage2D(target, level, internal, w, h, border, format, type, d); }, once());
     }
     void CompressedTexImage2D(GLenum target, GLint level, GLenum internal, GLsizei w, GLsizei h, GLint border, GLsizei size, const void* data) {
+        uploads(level, 0);
         const Gl* g = gl;
         const void* d = work->copy(static_cast<const std::byte*>(data), static_cast<std::size_t>(size));
-        work->post([g, target, level, internal, w, h, border, size, d] { g->CompressedTexImage2D(target, level, internal, w, h, border, size, d); });
+        work->post([g, target, level, internal, w, h, border, size, d] { g->CompressedTexImage2D(target, level, internal, w, h, border, size, d); }, once());
     }
     void TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void* data) {
+        uploads(level, y);
         const Gl* g = gl;
         const void* d = work->copy(static_cast<const std::byte*>(data), static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * pixel_bytes(format, type));
-        work->post([g, target, level, x, y, w, h, format, type, d] { g->TexSubImage2D(target, level, x, y, w, h, format, type, d); });
+        work->post([g, target, level, x, y, w, h, format, type, d] { g->TexSubImage2D(target, level, x, y, w, h, format, type, d); }, once());
     }
     void DeleteTextures(GLsizei n, const GLuint* names) {
         std::erase_if(known, [&](const auto& entry) {
@@ -275,7 +299,7 @@ struct Deferred {
         });
         const Gl* g = gl;
         const GLuint* d = work->copy(names, static_cast<std::size_t>(n));
-        work->post([g, n, d] { g->DeleteTextures(n, d); });
+        work->post([g, n, d] { g->DeleteTextures(n, d); }, WorkThread::When::Last);
     }
     void GenTextures(GLsizei n, GLuint* out) { take(texture_names, n, out, false); }
     void GenFramebuffers(GLsizei n, GLuint* out) { take(framebuffer_names, n, out, true); }
@@ -287,7 +311,7 @@ struct Deferred {
                 names.resize(64);
                 const Gl* g = gl;
                 GLuint* to = names.data();
-                work->run_now([g, to, framebuffers] { framebuffers ? g->GenFramebuffers(64, to) : g->GenTextures(64, to); });
+                work->run_aside([g, to, framebuffers] { framebuffers ? g->GenFramebuffers(64, to) : g->GenTextures(64, to); });
             }
             out[i] = names.back();
             names.pop_back();
@@ -325,6 +349,10 @@ constexpr std::uint32_t kDepthAddress = 0x11C;
 constexpr std::uint32_t kColorAddress = 0x11D;
 constexpr std::uint32_t kDimensions = 0x11E;
 constexpr std::uint32_t kPrimitiveConfig = 0x25E;
+constexpr std::uint32_t kAttributeBase = 0x200; // where vertices come from, and three of the arrays there
+constexpr std::uint32_t kIndexBuffer = 0x227;
+constexpr std::uint32_t kFirstVertex = 0x22A;
+constexpr std::uint32_t kVertexEntry = 0x2BA; // the vertex shader's first instruction
 
 // Titles load tables for each material, again and again. Writing a texture a draw in flight reads stalls the graphics
 // card, so each table's contents get a row of their own once, and draws say which rows they read.
@@ -593,13 +621,15 @@ struct PicaGl::Impl {
     template <class F>
     void sync(F&& f) {
         std::exception_ptr error;
+        const bool apart = work->holding() && !stretch_begun; // between two pictures: the next one is still whole
         work->run_now([&] {
             try {
                 f();
             } catch (...) {
                 error = std::current_exception();
             }
-        });
+        }, apart);
+        if (apart) new_stretch();
         if (error) std::rethrow_exception(error);
     }
 
@@ -794,6 +824,7 @@ struct PicaGl::Impl {
 #if defined(__ANDROID__)
         SDL_RemoveEventWatch(&Impl::watch_app, this);
 #endif
+        set_between(0);
         work->run_now([this] {
 #if defined(__ANDROID__)
             builder.reset();
@@ -988,7 +1019,7 @@ struct PicaGl::Impl {
             char* text = static_cast<char*>(work->room(source.size() + 1));
             std::memcpy(text, source.c_str(), source.size() + 1);
             Impl* self = this;
-            work->post([self, id, text] { self->start_variant(id, text); });
+            work->post([self, id, text] { self->start_variant(id, text); }, WorkThread::When::First);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "shader variant failed, the general shader draws it: %s\n", e.what());
             id = -1;
@@ -1170,6 +1201,7 @@ struct PicaGl::Impl {
         }
         scale = new_scale;
         bound_key = {};
+        if (work->holding()) work->run_held();
     }
 
     // A framebuffer object over a surface, for copies.
@@ -1252,7 +1284,9 @@ struct PicaGl::Impl {
         const GLuint target = scale == 1 ? s.texture : staging_texture(s.width, s.height, s.depth);
         gx.ActiveTexture(GL_TEXTURE5);
         gx.BindTexture(GL_TEXTURE_2D, target);
+        gx.each_time = true;
         gx.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, s.depth ? GL_DEPTH_STENCIL : GL_RGBA, s.depth ? GL_UNSIGNED_INT_24_8 : GL_UNSIGNED_BYTE, pixels.data());
+        gx.each_time = false;
         ++stats.surface_uploads;
         if (scale != 1) {
             bind_staging(copy_from, GL_READ_FRAMEBUFFER, target, s.depth);
@@ -1434,6 +1468,7 @@ struct PicaGl::Impl {
                            static_cast<GLint>(t.out_height) * scale, GL_COLOR_BUFFER_BIT, halving != 0 ? GL_LINEAR : GL_NEAREST);
         bound_key = {};
         if (timing_draws) mark("display transfer");
+        if (work->holding()) end_picture(t.to, s);
         return true;
     }
 
@@ -1492,6 +1527,7 @@ struct PicaGl::Impl {
     // graphics card then has nothing to read back.
     void clear_filled(Surface& color, Surface* depth) {
         GLbitfield what = 0;
+        stretch_begun = true;
         gx.Disable(GL_SCISSOR_TEST);
         if (color.filled) {
             const std::uint32_t p = color.fill_pixel;
@@ -1876,7 +1912,386 @@ struct PicaGl::Impl {
         int variant;
         float flip;
         std::uint64_t ring_end; // where the vertices end in the ring, counted from its start ever; 0 when copied
+        // For the pictures between two (between.hpp).
+        std::uint64_t key, place;
+        bool world;
+        std::size_t at; // which draw of its picture
     };
+
+    using Clock = WorkThread::Clock;
+
+    // The image over the screens (set_overlay), as present() hands it to the context's thread.
+    struct Overlay {
+        const void* pixels{}; // new pixels to upload, or null to keep the texture's
+        int width{}, height{};
+        float rect[4]{};      // left, bottom, right, top, from -1 to 1
+        float dim{};
+        bool shown{};
+    };
+    struct Shot {
+        GLuint texture{};
+        const std::uint8_t* rgb{};
+        int width{}, height{};
+        float left{}, bottom{}, right{}, top{};
+        float source[4]{0, 0, 1, 1}; // the part of the screen shown, from its top left
+        bool nearest{};              // shown with the nearest pixel, not smoothed (set_screen_filter)
+        bool upright{};              // a texture with the screen's rows, not its columns
+        bool top_screen{};           // the top screen's newest picture, or one before it (set_between)
+        bool operator==(const Shot&) const = default;
+    };
+    static constexpr int kShots = 2 + kMaxViews;
+
+    // A present, for the context's thread to take when it has the picture (show_due).
+    struct Look {
+        std::array<Shot, kShots> shots{};
+        int count{};
+        Overlay over{};
+        std::vector<std::uint32_t> over_pixels;
+        std::vector<std::uint8_t> rgb;
+        std::string dump;
+        int dump_waited{};
+        bool top{}; // one of the shots is the top screen's
+        bool changed{}, touch_changed{}; // what is shown beside it is not as it was
+    };
+
+    // The pictures between two of the title's (set_between). The context's thread keeps a picture's work until the transfer
+    // that ends it, and plays it once for each picture wanted between it and the one before, with the vertices part of the way
+    // (between.hpp), and once more as it is. Each goes to a texture of its own and to the window at its time, between two
+    // passes: a pass says all the state it needs, so that nothing has to be put back.
+    std::vector<DrawPacket*> stretch; // the main thread's: the draws since the last transfer
+    bool stretch_begun{};
+    int asked_steps = 0;
+    std::uint64_t top_pictures{}, bottom_pictures{};
+    std::array<std::uint32_t, 3> recent_tops{}; // where the title left the top screen's last pictures
+
+    void new_stretch() {
+        stretch.clear();
+        stretch_begun = false;
+        gx.sent.clear();
+        gx.forget();
+        bound_key = {};
+    }
+
+    void name_draw(DrawPacket& p, const std::array<std::uint32_t, 0x300>& regs, std::uint32_t units_on, bool world) const {
+        const auto texture = [&](std::uint32_t unit) { return (units_on >> unit & 1) != 0 ? regs[kTextureUnits[unit] + 4] : 0u; };
+        const std::uint32_t what[] = {regs[kColorAddress], static_cast<std::uint32_t>(p.vertex_count), static_cast<std::uint32_t>(p.count), p.topology, regs[kDepthColorMask],
+                                      regs[kColorOperation], regs[kBlendFunc], regs[kTextureConfig] & 7, texture(0), texture(1), texture(2), regs[kVertexEntry], regs[kDimensions]};
+        const std::uint32_t where[] = {regs[kAttributeBase], regs[kAttributeBase + 3], regs[kAttributeBase + 6], regs[kAttributeBase + 9], regs[kIndexBuffer], regs[kFirstVertex]};
+        p.key = XXH3_64bits(what, sizeof what);
+        p.place = XXH3_64bits(where, sizeof where);
+        p.world = world;
+    }
+
+    struct Finished {
+        DrawPacket* const* draws;
+        std::size_t count;
+        GLuint texture;
+        int width, height;
+        bool top; // the top screen's: the one with pictures between
+        Clock::time_point made;
+    };
+    void end_picture(std::uint32_t to, const Shown& s) {
+        Finished f{nullptr, stretch.size(), s.texture, static_cast<int>(s.width) * scale, static_cast<int>(s.height) * scale, s.height >= 400, Clock::now()};
+        f.draws = work->copy(stretch.data(), stretch.size());
+        Impl* self = this;
+        work->end_stretch([self, f] { self->play_picture(f); });
+        if (f.top) {
+            ++top_pictures;
+            if (std::find(recent_tops.begin(), recent_tops.end(), to) == recent_tops.end()) recent_tops[top_pictures % recent_tops.size()] = to;
+        } else {
+            ++bottom_pictures;
+        }
+        new_stretch();
+    }
+
+    // From here to still_waiting(), the context's thread.
+    struct Lights {
+        int count;
+        LightBlock lights[8];
+    };
+    int steps = 1;       // pictures shown for each of the title's
+    float between_at{};  // how far the pass is from the older picture to the newer, 0 for the newer one as it is
+    bool keeps_vertices{}; // another pass needs them
+    between::Pairs pairs;
+    std::vector<between::Drawn> newer;
+    std::vector<Lights> lights_now, lights_before;
+    std::vector<Pica::Vertex> moved_vertices;
+    DrawPacket moved_packet;
+    double pass_ms = 1; // what a pass takes
+    GLsync last_pass{};
+
+    const DrawPacket& moved(const DrawPacket& p) {
+        if (!pairs.blend(newer, p.at, between_at, moved_vertices)) return p;
+        moved_packet = p;
+        moved_packet.vertices = moved_vertices.data();
+        moved_packet.ring_end = 0;
+        // The lights are in the camera's space, as the surfaces are.
+        if (const int o = pairs.partner(p.at); o >= 0 && p.lit) {
+            const Lights& before = lights_before[static_cast<std::size_t>(o)];
+            for (int i = 0; before.count == p.block.light_config.v[1] && i < before.count; ++i) {
+                LightBlock& to = moved_packet.block.lights[i];
+                const LightBlock& from = before.lights[i];
+                for (const auto part : {&LightBlock::position, &LightBlock::direction, &LightBlock::spot}) {
+                    for (int k = 0; k < 3; ++k) (to.*part).v[k] = (1 - between_at) * (from.*part).v[k] + between_at * (to.*part).v[k];
+                }
+            }
+        }
+        return moved_packet;
+    }
+
+    void play_picture(const Finished& f) {
+        if (!f.top) {
+            if (work->whole()) work->play(true, true);
+            return;
+        }
+        struct Finish { // whoever waits for the picture is told when all of it is there
+            Impl* self;
+            ~Finish() {
+                {
+                    const std::lock_guard lock(self->looks_mutex);
+                    ++self->finished_tops;
+                }
+                self->looks_changed.notify_all();
+            }
+        } finish{this};
+        if (!work->whole()) { // it was drawn as it came
+            pairs.forget();
+            lights_before.clear();
+            ready.push_back(copy_out(f));
+            schedule(f.made);
+            return;
+        }
+        newer.clear();
+        lights_now.resize(f.count);
+        for (std::size_t i = 0; i < f.count; ++i) {
+            DrawPacket& p = *f.draws[i];
+            p.at = i;
+            between::Drawn d{p.key, p.place, p.vertices, p.vertex_count, p.world};
+            if (between::is_label(d)) d.label = true, d.key = between::letter(d);
+            newer.push_back(d);
+            lights_now[i].count = p.lit ? p.block.light_config.v[1] : 0;
+            if (p.lit) std::copy(std::begin(p.block.lights), std::end(p.block.lights), lights_now[i].lights);
+        }
+        // As many as there is time for; none while the graphics card is still at the last picture's.
+        int passes = std::clamp(static_cast<int>(kPictureMs * 0.85 / std::max(pass_ms, 0.1)), 1, steps);
+        if (last_pass != nullptr) {
+            if (gl.ClientWaitSync(last_pass, GL_SYNC_FLUSH_COMMANDS_BIT, 0) == GL_TIMEOUT_EXPIRED) passes = 1;
+            gl.DeleteSync(last_pass);
+        }
+        if (!pairs.match(newer)) passes = 1;
+        bool first = true;
+        const auto pass = [&](bool last) {
+            still_waiting();
+            const auto began = Clock::now();
+            work->play(first, last);
+            first = false;
+            ready.push_back(copy_out(f));
+            pass_ms += (std::chrono::duration<double, std::milli>(Clock::now() - began).count() - pass_ms) * 0.1;
+        };
+        keeps_vertices = true;
+        for (int i = 1; i < passes; ++i) {
+            between_at = static_cast<float>(i) / static_cast<float>(passes);
+            pass(false);
+        }
+        between_at = 0;
+        keeps_vertices = false;
+        pairs.keep(newer);
+        std::swap(lights_now, lights_before);
+        pass(true);
+        last_pass = gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        schedule(f.made);
+    }
+
+    // The textures pictures wait in until they are shown.
+    struct Waiting {
+        GLuint texture{};
+        int width{}, height{};
+        bool used{};
+    };
+    std::vector<Waiting> waiting;
+    GLuint out_from{}, out_to{};
+    void release(int i) {
+        if (i >= 0) waiting[static_cast<std::size_t>(i)].used = false;
+    }
+    int copy_out(const Finished& f) {
+        auto it = std::find_if(waiting.begin(), waiting.end(), [](const Waiting& w) { return !w.used; });
+        if (it == waiting.end()) it = waiting.emplace(waiting.end());
+        Waiting& w = *it;
+        w.used = true;
+        if (out_from == 0) {
+            gl.GenFramebuffers(1, &out_from);
+            gl.GenFramebuffers(1, &out_to);
+        }
+        if (w.width != f.width || w.height != f.height) {
+            if (w.texture == 0) gl.GenTextures(1, &w.texture);
+            w.width = f.width;
+            w.height = f.height;
+            gl.ActiveTexture(GL_TEXTURE5);
+            gl.BindTexture(GL_TEXTURE_2D, w.texture);
+            gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, f.width, f.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            plain_filter(gl);
+            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        }
+        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, out_from);
+        gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f.texture, 0);
+        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, out_to);
+        gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, w.texture, 0);
+        gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl.BlitFramebuffer(0, 0, f.width, f.height, 0, 0, f.width, f.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        return static_cast<int>(it - waiting.begin());
+    }
+
+    // What goes to the window and when.
+    struct Show {
+        Clock::time_point due;
+        int picture;
+        std::string dump;
+    };
+    static constexpr double kPictureMs = 2000 / 59.83; // two refreshes of the console
+    std::vector<int> ready; // the picture just drawn, last, and those before it
+    std::deque<Show> shows;
+    int on_screen = -1;
+    Clock::time_point pace{}; // when the last picture was made, had they come evenly
+    double delay = 0;         // from there to showing the first of its pictures, in milliseconds
+
+    // When each of `ready` is shown: a picture as long after the one before as the others, whatever the title and the drawing
+    // take. The title's own comes last, the more so the more there are between.
+    void schedule(Clock::time_point made) {
+        using Ms = std::chrono::duration<double, std::milli>;
+        const auto after = [](double ms) { return std::chrono::duration_cast<Clock::duration>(Ms(ms)); };
+        const double off = Ms(made - pace).count() - kPictureMs;
+        pace = std::fabs(off) < 25 ? pace + after(kPictureMs + off * 0.1) : made;
+        // As late as the slowest of the last seconds was drawn, a stop of the game's own aside.
+        const double late = Ms(Clock::now() - pace).count() + 0.5;
+        delay = std::max(late < 25 ? late : 0, delay - 0.05);
+        if (!look.top) {
+            for (const int p : ready) release(p);
+        } else {
+            for (std::size_t i = 0; i < ready.size(); ++i) {
+                std::string dump = look.dump;
+                if (!dump.empty() && i + 1 != ready.size()) dump.insert(dump.rfind('.'), "_before" + std::to_string(i + 1));
+                shows.push_back({pace + after(delay + kPictureMs * static_cast<double>(i) / static_cast<double>(ready.size())), ready[i], std::move(dump)});
+            }
+            look.dump.clear();
+        }
+        ready.clear();
+    }
+
+    // Takes what present() left, shows what is due, and says when the next one is.
+    std::optional<Clock::time_point> show_due() {
+        for (;;) {
+            Look next;
+            {
+                const std::lock_guard lock(looks_mutex);
+                if (looks.empty()) break;
+                next = std::move(looks.front());
+                looks.pop_front();
+            }
+            take_look(std::move(next));
+        }
+        while (!shows.empty()) {
+            const auto now = Clock::now();
+            if (const auto left = shows.front().due - now; left > std::chrono::microseconds(1500)) return shows.front().due - std::chrono::microseconds(1200);
+            else if (left > Clock::duration::zero()) SDL_DelayPrecise(static_cast<Uint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(left).count()));
+            Show s = std::move(shows.front());
+            shows.pop_front();
+            if (s.dump.empty() && !shows.empty() && shows.front().due <= now) { // too late for this one
+                release(s.picture);
+                continue;
+            }
+            release(std::exchange(on_screen, s.picture));
+            show_again(s.dump);
+        }
+        return std::nullopt;
+    }
+    // A pass is about to begin: what would be due in its middle is shown first.
+    void still_waiting() {
+        while (const auto next = show_due()) {
+            if (*next - Clock::now() > std::chrono::duration<double, std::milli>(pass_ms * 1.2)) return;
+            std::this_thread::sleep_until(*next);
+        }
+    }
+
+    void take_look(Look&& next) {
+        if (next.over.shown && !next.over_pixels.empty()) {
+            next.over.pixels = reinterpret_cast<const std::uint8_t*>(next.over_pixels.data());
+            gl.ActiveTexture(GL_TEXTURE0);
+            upload_overlay(next.over);
+            next.over.pixels = nullptr;
+        }
+        for (int i = 0; i < next.count; ++i) { // a screen in memory: its bytes do not stay
+            Shot& shot = next.shots[static_cast<std::size_t>(i)];
+            if (shot.rgb == nullptr) continue;
+            GLuint& to = upright[static_cast<std::size_t>(i)];
+            if (to == 0) gl.GenTextures(1, &to);
+            gl.ActiveTexture(GL_TEXTURE0);
+            gl.BindTexture(GL_TEXTURE_2D, to);
+            gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, shot.width, shot.height, 0, GL_RGB, GL_UNSIGNED_BYTE, shot.rgb);
+            plain_filter(gl);
+            shot.rgb = nullptr;
+            shot.texture = to;
+            shot.upright = true;
+        }
+        next.rgb.clear();
+        // A picture of the window is of the next the title makes, with those before it, unless it makes none.
+        if (next.dump.empty() && !look.dump.empty()) {
+            next.dump = std::move(look.dump);
+            next.dump_waited = look.dump_waited + 1;
+        }
+        touch_waits = touch_waits || next.touch_changed;
+        look = std::move(next);
+        if (!look.top) { // a film, or a screen the title fills itself
+            for (const Show& s : shows) release(s.picture);
+            shows.clear();
+        }
+        // The touch screen's pictures go with the top one's, unless there are none.
+        const bool alone = touch_waits && Clock::now() - last_shown > std::chrono::milliseconds(50);
+        const bool dumps = !look.dump.empty() && (!look.top || look.dump_waited > 8);
+        if (dumps || (shows.empty() && (look.changed || alone))) show_again(dumps ? std::exchange(look.dump, {}) : std::string());
+    }
+
+    void show_again(const std::string& dump) {
+        touch_waits = false;
+        std::array<Shot, kShots> shots = look.shots;
+        for (Shot& s : shots) {
+            if (s.top_screen && on_screen >= 0) s.texture = waiting[static_cast<std::size_t>(on_screen)].texture;
+        }
+        present_now(shots.data(), look.count, dump.empty() ? nullptr : dump.c_str(), look.over);
+    }
+
+    // What is left of it all, when the title's own pictures are shown as they come again.
+    void forget_pictures() {
+        shows.clear();
+        ready.clear();
+        on_screen = -1;
+        pairs.forget();
+        for (Waiting& w : waiting) {
+            if (w.texture != 0) gl.DeleteTextures(1, &w.texture);
+        }
+        waiting.clear();
+    }
+
+    void set_between(int pictures_each) {
+        if (pictures_each == asked_steps) return;
+        asked_steps = pictures_each;
+        if (work->holding()) work->run_held();
+        work->hold(false);
+        work->run_now([&] {
+            forget_pictures();
+            steps = std::max(pictures_each, 1);
+        });
+        work->set_idle(pictures_each != 0 ? [this] { return show_due(); } : std::function<std::optional<Clock::time_point>()>{});
+        {
+            const std::lock_guard lock(looks_mutex);
+            looks.clear();
+            finished_tops = top_pictures;
+        }
+        recent_tops = {};
+        last_shots = {};
+        work->hold(pictures_each != 0);
+        new_stretch();
+    }
 
     // The ring the shading threads write vertices into (vertex_room): the main thread hands out room in order, and the
     // context's thread takes it back in the same order once a draw's vertices are in the graphics card's buffer.
@@ -1902,7 +2317,7 @@ struct PicaGl::Impl {
     }
 
     void give_back(const DrawPacket& p) {
-        if (p.ring_end != 0) ring_taken_back.store(p.ring_end, std::memory_order_release);
+        if (p.ring_end != 0 && !keeps_vertices) ring_taken_back.store(p.ring_end, std::memory_order_release);
     }
 
     // The buffers the draws' values, vertices and triangles stream through. With buffer storage (OpenGL 4.4) each is
@@ -2006,7 +2421,8 @@ struct PicaGl::Impl {
     }
 
     // On the context's thread: a draw's values, triangles and vertices into the rings, and the draw.
-    void draw_now(const DrawPacket& p) {
+    void draw_now(const DrawPacket& packet) {
+        const DrawPacket& p = between_at > 0 ? moved(packet) : packet;
         const auto [use, flip_at] = program_for(p.variant);
         if (use != bound_program) {
             gl.UseProgram(use);
@@ -2379,6 +2795,11 @@ struct PicaGl::Impl {
         packet->lit = lit;
         packet->variant = variant;
         packet->flip = flip ? -1.0f : 1.0f;
+        if (work->holding()) {
+            name_draw(*packet, regs, units_on, depth_test || shadow_pass);
+            stretch.push_back(packet);
+            stretch_begun = true;
+        }
         Impl* self = this;
         work->post([self, packet] { self->draw_now(*packet); });
         ++stats.draws;
@@ -2405,23 +2826,36 @@ struct PicaGl::Impl {
 
     // A screen as it goes to the window: the texture of a picture kept here, or else its RGB bytes, and where it goes,
     // in OpenGL's -1 to 1 from the bottom left.
-    // The image over the screens (set_overlay), as present() hands it to the context's thread.
-    struct Overlay {
-        const void* pixels{}; // new pixels to upload, or null to keep the texture's
-        int width{}, height{};
-        float rect[4]{};      // left, bottom, right, top, from -1 to 1
-        float dim{};
-        bool shown{};
-    };
-    struct Shot {
-        GLuint texture{};
-        const std::uint8_t* rgb{};
-        int width{}, height{};
-        float left{}, bottom{}, right{}, top{};
-        float source[4]{0, 0, 1, 1}; // the part of the screen shown, from its top left
-        bool nearest{};              // shown with the nearest pixel, not smoothed (set_screen_filter)
-    };
-    static constexpr int kShots = 2 + kMaxViews;
+    std::mutex looks_mutex;
+    std::condition_variable looks_changed;
+    std::deque<Look> looks;
+    std::uint64_t finished_tops{};
+    std::array<Shot, kShots> last_shots{};
+    std::uint64_t last_bottoms{};
+    Look look; // the context's thread's: the last one taken
+    bool touch_waits{};
+    std::array<GLuint, kShots> upright{};
+
+    // Leaves a present for the context's thread, and waits while the picture before the last is still being drawn.
+    void post_look(Look&& next) {
+        std::unique_lock lock(looks_mutex);
+        if (!looks.empty()) { // not taken yet: this one in its place
+            Look& before = looks.back();
+            if (next.over_pixels.empty()) next.over_pixels = std::move(before.over_pixels);
+            if (next.dump.empty()) next.dump = std::move(before.dump);
+            next.changed = next.changed || before.changed;
+            next.touch_changed = next.touch_changed || before.touch_changed;
+            before = std::move(next);
+        } else {
+            looks.push_back(std::move(next));
+        }
+        lock.unlock();
+        work->poke();
+        const auto began = Clock::now();
+        lock.lock();
+        looks_changed.wait(lock, [this] { return finished_tops + 1 >= top_pictures; });
+        stats.present_wait_us += static_cast<std::size_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - began).count());
+    }
 
     void draw_screen(const Shot& shot) {
         gl.BindSampler(0, shot.nearest ? nearest_sampler : 0);
@@ -2434,7 +2868,7 @@ struct PicaGl::Impl {
         } else {
             return;
         }
-        gl.Uniform1i(turned_location, shot.texture != 0 ? 1 : 0);
+        gl.Uniform1i(turned_location, shot.texture != 0 && !shot.upright ? 1 : 0);
         gl.Uniform4f(rect_location, shot.left, shot.bottom, shot.right, shot.top);
         gl.Uniform4f(source_location, shot.source[0], shot.source[1], shot.source[2], shot.source[3]);
         gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -2442,13 +2876,14 @@ struct PicaGl::Impl {
 
     // The image over the screens: everything else darkened by `dim` (the constant blend colour scales what is there), then
     // the image blended over it.
+    void upload_overlay(const Overlay& over) {
+        if (overlay_texture == 0) gl.GenTextures(1, &overlay_texture);
+        gl.BindTexture(GL_TEXTURE_2D, overlay_texture);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, over.width, over.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, over.pixels);
+        plain_filter(gl);
+    }
     void draw_overlay(const Overlay& over) {
-        if (over.pixels != nullptr) {
-            if (overlay_texture == 0) gl.GenTextures(1, &overlay_texture);
-            gl.BindTexture(GL_TEXTURE_2D, overlay_texture);
-            gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, over.width, over.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, over.pixels);
-            plain_filter(gl);
-        }
+        if (over.pixels != nullptr) upload_overlay(over);
         if (!over.shown || overlay_texture == 0) return;
         gl.UseProgram(overlay_program);
         gl.BindTexture(GL_TEXTURE_2D, overlay_texture);
@@ -2511,14 +2946,19 @@ struct PicaGl::Impl {
         ScreenRect bottom_needed = placement.bottom;
         if (placement.view_count > 0) bottom_needed.shown = true;
         const std::size_t overlay_bytes = overlay_changed ? overlay_pixels.size() * sizeof(std::uint32_t) : 0;
-        const std::size_t bytes = bytes_of(top, placement.top) + bytes_of(bottom, bottom_needed) + (window_dump.empty() ? 0 : window_dump.size() + 1) + overlay_bytes;
-        auto* room = bytes != 0 ? static_cast<std::uint8_t*>(work->room(bytes)) : nullptr;
+        const bool holding = work->holding(); // the pictures go to the window by their own way (post_look)
+        Look next;
+        std::size_t bytes = bytes_of(top, placement.top) + bytes_of(bottom, bottom_needed);
+        if (holding) next.rgb.resize(bytes);
+        else bytes += (window_dump.empty() ? 0 : window_dump.size() + 1) + overlay_bytes;
+        auto* room = bytes == 0 ? nullptr : holding ? next.rgb.data() : static_cast<std::uint8_t*>(work->room(bytes));
         const auto shot = [&](const PicaGl::Screen& screen, const ScreenRect& r) {
             Shot out;
             if (!r.shown) return out;
             out.nearest = screen_nearest;
             if (const auto found = shown.find(screen.physical); found != shown.end()) {
                 out.texture = found->second.texture;
+                out.top_screen = holding && &screen == &top && std::find(recent_tops.begin(), recent_tops.end(), screen.physical) != recent_tops.end();
             } else if (screen.rgb != nullptr) {
                 const std::size_t size = bytes_of(screen, r);
                 std::memcpy(room, screen.rgb, size);
@@ -2561,6 +3001,26 @@ struct PicaGl::Impl {
         }
         Overlay over = overlay_next;
         over.pixels = nullptr;
+        if (holding) {
+            auto around = shots; // the top screen's picture changes by itself
+            for (Shot& s : around) {
+                if (s.top_screen) s.texture = 0;
+            }
+            next.over = over;
+            next.changed = overlay_changed || over.shown != last_overlay || !next.rgb.empty() || around != last_shots;
+            next.touch_changed = bottom_pictures != last_bottoms;
+            if (overlay_changed) next.over_pixels = std::move(overlay_pixels);
+            overlay_changed = false;
+            last_overlay = over.shown;
+            last_bottoms = bottom_pictures;
+            last_shots = around;
+            next.shots = shots;
+            next.count = count;
+            next.top = std::any_of(shots.begin(), shots.end(), [](const Shot& s) { return s.top_screen; });
+            next.dump = std::exchange(window_dump, {});
+            post_look(std::move(next));
+            return;
+        }
         if (overlay_bytes != 0) {
             std::memcpy(room, overlay_pixels.data(), overlay_bytes);
             over.pixels = room;
@@ -2574,7 +3034,11 @@ struct PicaGl::Impl {
             window_dump.clear();
         }
         Impl* self = this;
-        work->post([self, shots, count, dump, over] { self->present_now(shots.data(), count, dump, over); });
+        work->post([self, shots, count, dump, over] {
+            self->present_now(shots.data(), count, dump, over);
+            self->presents_done.fetch_add(1);
+            self->presents_done.notify_all();
+        });
         gx.forget(); // present_now sets state of its own
         work->submit();
         // One picture at most waits to be shown beside the one being drawn, so the window stays close behind the game.
@@ -2628,13 +3092,8 @@ struct PicaGl::Impl {
 
     // On the context's thread.
     void present_now(const Shot* shots, int count, const char* dump, const Overlay& over) {
-        const auto done = [this] {
-            presents_done.fetch_add(1);
-            presents_done.notify_all();
-        };
 #if defined(__ANDROID__)
         if (!surface_ready()) { // nowhere to show it, and what is drawn all the same piles up in the driver
-            done();
             return;
         }
 #endif
@@ -2678,7 +3137,11 @@ struct PicaGl::Impl {
             }
         }
         SDL_GL_SwapWindow(window);
-        done();
+        const std::lock_guard lock(shown_mutex);
+        const auto now = Clock::now();
+        ++shown_count;
+        longest_shown = std::max(longest_shown, std::chrono::duration<double, std::milli>(now - last_shown).count());
+        last_shown = now;
     }
 
     std::vector<std::uint8_t> read_screen(std::uint32_t physical, int& width, int& height) {
@@ -2729,6 +3192,7 @@ struct PicaGl::Impl {
     std::vector<std::uint32_t> overlay_pixels;
     Overlay overlay_next{};
     bool overlay_changed{};
+    bool last_overlay{};
     GLuint overlay_program{}, overlay_texture{};
     GLint overlay_rect_location{}, overlay_turned_location{}, overlay_source_location{};
     struct {
@@ -2738,6 +3202,10 @@ struct PicaGl::Impl {
     std::uint64_t gpu_scene_ns{}, gpu_present_ns{}; // the context's thread's
     std::unique_ptr<WorkThread> work;
     Deferred gx;
+    std::mutex shown_mutex; // for take_shown
+    unsigned shown_count{};
+    double longest_shown{};
+    Clock::time_point last_shown = Clock::now();
     std::uint64_t presents_posted{};
     std::atomic<std::uint64_t> presents_done{};
     bool timers_on = std::getenv("MHF_GL_STATS") != nullptr;
@@ -2816,6 +3284,8 @@ bool PicaGl::shows(std::uint32_t physical) const { return impl_->shown.find(phys
 
 void PicaGl::present(const Screen& top, const Screen& bottom, const ScreenPlacement& placement) { impl_->present(top, bottom, placement); }
 
+void PicaGl::set_between(int pictures_each) { impl_->set_between(pictures_each); }
+
 void PicaGl::set_scale(int scale) { impl_->set_scale(scale); }
 
 void PicaGl::dump_window(const std::string& path) { impl_->window_dump = path; }
@@ -2837,6 +3307,11 @@ void PicaGl::set_overlay(std::vector<std::uint32_t> pixels, int width, int heigh
 }
 void PicaGl::set_texture_pack(TexturePack* pack) { impl_->pack = pack; }
 void PicaGl::set_texture_dump(TextureDump* dump) { impl_->texture_dump = dump; }
+
+std::pair<unsigned, double> PicaGl::take_shown() {
+    const std::lock_guard lock(impl_->shown_mutex);
+    return {std::exchange(impl_->shown_count, 0), std::exchange(impl_->longest_shown, 0)};
+}
 
 std::string PicaGl::take_stats() {
     auto& s = impl_->stats;

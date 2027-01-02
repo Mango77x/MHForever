@@ -39,7 +39,7 @@ void read_orders(std::istream& in, int base) {
         std::istringstream words(line);
         Order o;
         if (!(words >> o.from >> o.what)) continue;
-        if (o.what == "stick" || o.what == "camera" || o.what == "touch" || o.what == "hide" || o.what == "probe") words >> o.x >> o.y;
+        if (o.what == "stick" || o.what == "camera" || o.what == "touch" || o.what == "hide" || o.what == "probe" || o.what == "rate") words >> o.x >> o.y;
         if (o.what == "type" || o.what == "without" || o.what == "key") words >> o.text;
         int length = 6;
         words >> length;
@@ -104,6 +104,7 @@ void controls_frame() {
         if (o.what == "quit") stop(0);
         if (o.what == "layout") next_layout();
         if (o.what == "corner") next_corner();
+        if (o.what == "rate") shown_rate = static_cast<int>(o.x), own_rate = o.y != 0;
         if (o.what == "threads") print_threads(), std::fflush(stdout);
     }
     std::erase_if(orders, [](const Order& o) { return o.to < now; });

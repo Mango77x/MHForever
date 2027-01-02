@@ -16,11 +16,14 @@
 #include <filesystem>
 #include <mutex>
 #include <set>
+#include <string>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 namespace mhf::psp {
@@ -40,13 +43,24 @@ Runtime *Runtime::active() noexcept { return g_active; }
 
 namespace {
 
-// Folder of the running executable (empty if unknown).
+// Folder of the running executable, or in a macOS application the one its files are in (empty if unknown).
 std::filesystem::path executable_directory() {
 #if defined(_WIN32)
     wchar_t buffer[32768];
     const DWORD n = GetModuleFileNameW(nullptr, buffer, static_cast<DWORD>(std::size(buffer)));
     if (n == 0 || n >= std::size(buffer)) return {};
     return std::filesystem::path(std::wstring(buffer, n)).parent_path();
+#elif defined(__APPLE__)
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string path(size, '\0');
+    if (_NSGetExecutablePath(path.data(), &size) != 0) return {};
+    std::error_code ec;
+    const auto exe = std::filesystem::canonical(path.c_str(), ec);
+    if (ec) return {};
+    const auto dir = exe.parent_path();
+    const auto contents = dir.parent_path();
+    return dir.filename() == "MacOS" && contents.filename() == "Contents" ? contents / "Resources" : dir;
 #else
     std::error_code ec;
     const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);

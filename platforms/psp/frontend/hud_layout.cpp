@@ -82,6 +82,24 @@ template <typename Box> bool hud_over(const Box &b, const Box &panel) {
     return b.x1 <= panel.x2 + 8.0f && panel.x1 <= b.x2 + 8.0f && b.y1 <= panel.y2 + 8.0f && panel.y1 <= b.y2 + 8.0f;
 }
 
+// The sight of a bowgun or a bow, in the middle of the screen (240,136). Freedom Unite and Freedom 2 draw it before the
+// clock; Freedom draws it after the bars, in the clock's layer (measured 2027-01-01: four lines of 36x4 from the middle
+// out, 204,100 to 275,171). Nothing that hangs from a corner lies all in there.
+constexpr float kSightReach = 60.0f;
+template <typename Box> bool hud_sight(const Box &b) {
+    return b.x1 >= 240.0f - kSightReach && b.x2 <= 240.0f + kSightReach && b.y1 >= 136.0f - kSightReach && b.y2 <= 136.0f + kSightReach;
+}
+
+// Portable 3rd's scope (measured 2027-01-01) comes first in its HUD's layer, before the minimap: a ring of eight pieces,
+// 104,0 to 376,272, with its marks, four black lines from there to the screen's edges, then a dot in the middle and four red
+// lines around it. The first piece is a mark of 8x8 at 153,49; the sharpness, which starts the layer otherwise, is higher.
+template <typename Box> bool third_hud_scope_start(const Box &b) {
+    return b.x1 >= 100.0f && b.x1 < 240.0f && b.x2 <= 380.0f && b.y1 >= 36.0f;
+}
+template <typename Box> bool third_hud_scope_dot(const Box &b) {
+    return b.x2 - b.x1 <= 24.0f && b.y2 - b.y1 <= 24.0f && std::fabs(b.x1 + b.x2 - 480.0f) < 3.0f && std::fabs(b.y1 + b.y2 - 272.0f) < 3.0f;
+}
+
 // In a quest the game draws the other hunters' names over their heads in the clock's layer, after the name plates on the
 // left (measured 2026-12-17, Freedom Unite and Freedom 2): no weapon icon, each letter its own 8x14 draw. They belong to
 // the hunters, not to the HUD: taken for a part of it, they shrank toward the top left corner with a sized HUD and went
@@ -282,20 +300,24 @@ HudLayout::Placement HudLayout::place(const Box &box, const Batch2d &batch, int 
         }
         if (hud_layer_ != kNoLayer && layer == hud_layer_ && quest_tag_letter(box, name_plates_)) {
             what = "name over a hunter";
+        } else if (hud_layer_ != kNoLayer && layer == hud_layer_ && hud_sight(box)) {
+            what = "sight";
         } else if (hud_layer_ == kNoLayer && names) {
             what = "Names over hunters";
         } else if (hud_layer_ == kNoLayer && (layer == third_hud_layer_ || layer == last_third_hud_layer_)) {
             // Portable 3rd's HUD: all of it in one layer, known from the last flip until its clock comes. First the
             // sharpness, the minimap and the item panel, then the clock and what hangs from it, and last the text of
             // both sides, often in one draw.
-            const bool before = third_hud_layer_ == kNoLayer, right = before && box.x2 > 240.0f;
+            const bool before = third_hud_layer_ == kNoLayer;
+            const bool scope = before && in_scope(box);
+            const bool right = before && !scope && box.x2 > 240.0f;
             icon = !before && batch.textured && (hud_icon_ ? third_hud_icon_piece(box, vertices, *hud_icon_) : third_hud_icon(box, vertices));
             if (icon && !hud_icon_) hud_icon_ = third_hud_icon_middle(box);
             if (right && hud_right_ != HudRight::items) hud_right_ = hud_item_panel_start(box) ? HudRight::items : HudRight::map;
             text = !before && !icon && vertices % 6u == 0 &&
                    ((box.x2 > 240.0f && box.y2 > kThirdHudTop) || (hud_icon_ && third_hud_icon_count(box.x1, box.y1, *hud_icon_)));
-            what = icon ? "over the hunter" : text ? "HUD text" : !right ? "health" : hud_right_ == HudRight::map ? "minimap" : "items";
-            sized = true;
+            what = scope ? "sight" : icon ? "over the hunter" : text ? "HUD text" : !right ? "health" : hud_right_ == HudRight::map ? "minimap" : "items";
+            sized = !scope;
             ax = icon ? (*hud_icon_)[0] : right ? 480.0f : 0.0f;
             ay = icon ? (*hud_icon_)[1] : right && hud_right_ == HudRight::items ? 272.0f : 0.0f;
         } else if (hud_layer_ != kNoLayer && layer == hud_layer_) {
@@ -367,6 +389,14 @@ HudLayout::Placement HudLayout::place(const Box &box, const Batch2d &batch, int 
         if (icon) toward = ax;                                      // it stays over the hunter
         else if (what[0] == 'h') toward = 0.0f;                     // health: the clock's layer
         else if (what[0] == 'm' || what[0] == 'i') toward = 480.0f; // minimap, items, items (cursor)
+        else if (what[0] == 's') {                                  // the sight: the middle, but its lines still reach the edges
+            const bool left = box.x1 <= 0.5f && box.x2 < 240.0f, right = box.x2 >= 479.5f && box.x1 > 240.0f;
+            if (left || right) {
+                const float length = left ? box.x2 : 480.0f - box.x1;
+                toward = left ? 0.0f : 480.0f;
+                narrow = (240.0f - (240.0f - length) * narrow) / length;
+            }
+        }
         else if (what[0] == 'n') toward = quest_tag_anchor(box.x1, box.x2, box.y2); // a name over a hunter
         else if (what[0] != 'N') toward = tag_anchor(box.x1, box.y1, box.x2, box.y2, layer); // a name tag: its figure; else the middle
         if (hud_panel(box) && panels_.size() < 64) {
@@ -375,7 +405,7 @@ HudLayout::Placement HudLayout::place(const Box &box, const Batch2d &batch, int 
         }
     }
     Placement p;
-    if (s < 1.0f || narrow < 1.0f) {
+    if (s < 1.0f || narrow != 1.0f) {
         p.scale = s;
         p.ax = ax;
         p.ay = ay;
@@ -386,6 +416,15 @@ HudLayout::Placement HudLayout::place(const Box &box, const Batch2d &batch, int 
         p.keep_scissor = p.names || p.text || what[0] == 'n';
     }
     return p;
+}
+
+// Whether a piece of Portable 3rd's HUD that comes before the clock is the scope's: from its first mark to the red lines around
+// its dot, which come last.
+bool HudLayout::in_scope(const Box &box) {
+    if (scope_ == Scope::unknown) scope_ = third_hud_scope_start(box) ? Scope::ring : Scope::over;
+    if (scope_ == Scope::middle && !hud_sight(box)) scope_ = Scope::over;
+    if (scope_ == Scope::ring && third_hud_scope_dot(box)) scope_ = Scope::middle;
+    return scope_ != Scope::over;
 }
 
 // At the flip: the next flip's 2D draws start the HUD's run again.
@@ -417,6 +456,7 @@ bool HudLayout::finish_flip(std::uint64_t frame) {
     last_third_hud_layer_ = third_hud_layer_;
     third_hud_layer_ = kNoLayer;
     hud_icon_.reset();
+    scope_ = Scope::unknown;
     drawn_ = after_3d_ = 0;
 
     last_flip_had_3d_ = frame_has_3d_;

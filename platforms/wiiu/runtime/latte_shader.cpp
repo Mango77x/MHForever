@@ -101,6 +101,7 @@ struct Translator {
     // Which vectors of a block are read: up to the highest of them, or, reached through a register, any.
     void use_block(uint32_t bank, uint32_t at, bool any) {
         out.blocks |= 1u << bank;
+        if (any) out.looked_up |= 1u << bank;
         block_vectors[bank] = any ? kAll : std::max(block_vectors[bank], at + 1);
     }
     static constexpr uint32_t kAll = ~0u;

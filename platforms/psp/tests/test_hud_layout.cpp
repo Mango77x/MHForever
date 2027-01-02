@@ -216,6 +216,72 @@ void one_layer() {
     MHF_CHECK(near(v[6].x, 480.0f - 40.0f / stretch) && near(v[6].y, 256.0f));
 }
 
+// A bowgun's sight keeps its size in the middle of the screen: Freedom's lines after the bars, and Portable 3rd's scope before
+// the minimap.
+void sights() {
+    HudLayout hud;
+    hud.shown(kScreen);
+    auto v = sprite(8, 8, 60, 56);
+    MHF_CHECK(near(place(hud, v, kLayer, 50).scale, 0.5f));
+    for (const auto &line : {sprite(204, 134, 240, 138), sprite(237, 100, 241, 136), sprite(239, 133, 275, 137), sprite(238, 135, 242, 171)}) {
+        v = line;
+        MHF_CHECK(!place(hud, v, kLayer, 50).resized() && v[0].x == line[0].x && v[4].y == line[4].y);
+    }
+    v = sprite(8, 56, 24, 72); // the name plate comes after them
+    MHF_CHECK(near(place(hud, v, kLayer, 50).scale, 0.5f));
+
+    constexpr std::uint32_t kHud = 12;
+    const auto clock = sprite(2, 4, 69, 50);
+    const std::vector<std::vector<V>> scope = {
+        sprite(153, 49, 160, 56),   sprite(240, 0, 337, 56),    sprite(320, 39, 376, 136),  sprite(320, 136, 376, 233), sprite(240, 216, 337, 272),
+        sprite(143, 216, 240, 272), sprite(104, 136, 160, 233), sprite(104, 39, 160, 136),  sprite(143, 0, 240, 56),    sprite(320, 49, 327, 56),
+        sprite(320, 216, 327, 223), sprite(153, 216, 160, 223), sprite(233, 10, 246, 18),   sprite(233, 254, 246, 262), sprite(358, 129, 366, 143),
+        sprite(115, 129, 123, 143), sprite(239, 0, 240, 68),    sprite(308, 135, 480, 136), sprite(239, 204, 240, 272), sprite(0, 135, 172, 136),
+        sprite(232, 128, 248, 144), sprite(239, 98, 240, 128),  sprite(247, 135, 277, 136), sprite(239, 143, 240, 173), sprite(202, 135, 232, 136)};
+    HudLayout third;
+    third.shown(kScreen);
+    v = clock;
+    place(third, v, kHud, 50);
+    third.finish_flip(1);
+    for (int flip = 2; flip < 4; ++flip) { // the same in every flip
+        for (const auto &piece : scope) {
+            v = piece;
+            MHF_CHECK(!place(third, v, kHud, 50).resized());
+        }
+        v = sprite(330, 40, 375, 85); // the minimap after it, inside the ring's width, and the item panel: each to its own corner
+        HudLayout::Placement p = place(third, v, kHud, 50);
+        MHF_CHECK(near(p.scale, 0.5f) && p.ax == 480.0f && p.ay == 0.0f);
+        v = sprite(321, 252, 329, 270);
+        p = place(third, v, kHud, 50);
+        MHF_CHECK(near(p.scale, 0.5f) && p.ax == 480.0f && p.ay == 272.0f);
+        v = clock;
+        MHF_CHECK(near(place(third, v, kHud, 50).scale, 0.5f));
+        third.finish_flip(static_cast<std::uint64_t>(flip));
+    }
+    // Widescreen: round, in the middle, and its long lines still start at the screen's edges. The same at every size.
+    for (const int size : {100, 50}) {
+        third.set_wide_aspect(2.0f);
+        const float stretch = 2.0f / (480.0f / 272.0f);
+        const auto ground = sprite(-100, 0, 580, 272);
+        third.note_3d(std::span<const V>(ground), false, false, false);
+        for (const auto &piece : scope) {
+            v = piece;
+            place(third, v, kHud, size);
+            const float left = piece[0].x == 0.0f ? 0.0f : 240.0f + (piece[0].x - 240.0f) / stretch;
+            const float right = piece[4].x == 480.0f ? 480.0f : 240.0f + (piece[4].x - 240.0f) / stretch;
+            MHF_CHECK(near(v[0].x, left) && near(v[4].x, right) && v[0].y == piece[0].y && v[4].y == piece[4].y);
+        }
+        v = clock;
+        place(third, v, kHud, size);
+        third.finish_flip(10);
+    }
+    // Without a scope the sharpness comes first, and nothing is taken for one.
+    v = sprite(67, 21, 97, 33);
+    MHF_CHECK(place(third, v, kHud, 50).toward == 0.0f && near(v[0].y, 10.5f));
+    v = sprite(330, 40, 376, 85);
+    MHF_CHECK(near(place(third, v, kHud, 50).scale, 0.5f));
+}
+
 } // namespace
 
 int main() {
@@ -223,5 +289,6 @@ int main() {
     texels();
     widescreen();
     one_layer();
+    sights();
     return mhf::test::finish("hud layout");
 }

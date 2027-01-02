@@ -22,6 +22,45 @@ std::optional<std::filesystem::path> selected_path(NSSavePanel *panel) {
     return std::nullopt;
 }
 
+NSMenuItem *add(NSMenu *menu, NSString *title, SEL action, NSString *key,
+                NSEventModifierFlags modifiers = NSEventModifierFlagCommand) {
+    NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:key];
+    item.keyEquivalentModifierMask = modifiers;
+    return item;
+}
+
+NSMenu *submenu(NSMenu *bar, NSString *title) {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:title];
+    [bar addItemWithTitle:title action:nil keyEquivalent:@""].submenu = menu;
+    return menu;
+}
+
+// macOS sends Cmd+Q, Cmd+W, Cmd+C, Cmd+V... through the menu bar: without one they do nothing, in the page either.
+void make_menu_bar(NSWindow *window) {
+    NSMenu *bar = [[NSMenu alloc] init];
+    NSMenu *app = submenu(bar, @"MHForever");
+    add(app, @"Hide MHForever", @selector(hide:), @"h");
+    add(app, @"Hide Others", @selector(hideOtherApplications:), @"h", NSEventModifierFlagCommand | NSEventModifierFlagOption);
+    add(app, @"Show All", @selector(unhideAllApplications:), @"");
+    [app addItem:[NSMenuItem separatorItem]];
+    // Quit closes the window, so that webview_run returns and main ends in order: terminate: would exit at once. The
+    // window is its target because a minimized one is not in the responder chain.
+    add(app, @"Quit MHForever", @selector(performClose:), @"q").target = window;
+    NSMenu *edit = submenu(bar, @"Edit");
+    add(edit, @"Undo", @selector(undo:), @"z");
+    add(edit, @"Redo", @selector(redo:), @"z", NSEventModifierFlagCommand | NSEventModifierFlagShift);
+    [edit addItem:[NSMenuItem separatorItem]];
+    add(edit, @"Cut", @selector(cut:), @"x");
+    add(edit, @"Copy", @selector(copy:), @"c");
+    add(edit, @"Paste", @selector(paste:), @"v");
+    add(edit, @"Select All", @selector(selectAll:), @"a");
+    NSMenu *windows = submenu(bar, @"Window");
+    add(windows, @"Minimize", @selector(performMiniaturize:), @"m");
+    add(windows, @"Close", @selector(performClose:), @"w");
+    NSApp.mainMenu = bar;
+    NSApp.windowsMenu = windows;
+}
+
 } // namespace
 
 std::optional<std::filesystem::path> open_file(void *, const std::string &title, const std::string &,
@@ -62,7 +101,8 @@ bool copy_to_clipboard(void *, const std::string &utf8) {
     return [clipboard setString:value forType:NSPasteboardTypeString];
 }
 
-void style_window(void *) {
+void style_window(void *window) {
+    make_menu_bar((__bridge NSWindow *)window);
     NSData *icon = [NSData dataWithBytes:kAppIconPng length:kAppIconPngSize];
     [NSApp setApplicationIconImage:[[NSImage alloc] initWithData:icon]];
 }
@@ -81,6 +121,13 @@ void show_error(const std::string &title, const std::string &message) {
     alert.messageText = text(title);
     alert.informativeText = text(message);
     [alert runModal];
+}
+
+void before_quit(std::function<void()> work) {
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillTerminateNotification
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification *) { work(); }];
 }
 
 } // namespace mhf::launcher::platform

@@ -4,7 +4,9 @@
 // of the console's keyboard. It is every console's host (core/host/sdl_host.hpp); the drawing is the runtime's own.
 
 #include <string>
+#include <vector>
 
+#include "host/actions.hpp"
 #include "host/keymap.hpp"
 #include "host/padmap.hpp"
 #include "play_menu.hpp"
@@ -17,6 +19,7 @@ struct PlayOptions {
     PlaySettings settings;
     host::KeyBindings keys;
     host::PadBindings pad = host::with_own_triggers({});
+    std::vector<host::ActionBindings> actions;  // the advanced controls
     std::string controls_file;  // where what the menu changed goes at the end, for the launcher
 };
 extern PlayOptions play;

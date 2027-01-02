@@ -1121,6 +1121,24 @@ int main(int argc, char **argv) {
             CHECK(!fs::exists(apps / ".MHForever-old.app"));
             CHECK(!fs::exists(apps / ".MHForever-update"));
             CHECK(first_line(macos / "MHForever") == "new launcher");
+            CHECK(up::bundle_place_error(bundle).empty());
+            CHECK(!fs::exists(apps / ".MHForever-update")); // asking leaves nothing behind
+            CHECK(!up::bundle_place_error(apps / "missing" / "MHForever.app").empty());
+            CHECK(!fs::exists(apps / "missing"));
+#if defined(__APPLE__)
+            { // where the application cannot be replaced, the update says so before it downloads anything
+                up::Release release;
+                release.archive = "MHForever-9.9.9-macos-arm64.zip";
+                release.archive_url = "file:///nowhere/" + release.archive;
+                int phases = 0;
+                fs::permissions(apps, fs::perms::owner_write, fs::perm_options::remove);
+                const std::string error = up::apply(release, dir, macos, [&](const char *, double) { ++phases; });
+                fs::permissions(apps, fs::perms::owner_write, fs::perm_options::add);
+                CHECK(error.starts_with("Cannot write in "));
+                CHECK(phases == 0);
+                CHECK(first_line(macos / "MHForever") == "new launcher");
+            }
+#endif
             CHECK(!up::replace_bundle(apps / "missing.app", bundle).empty()); // nothing to put in place
             CHECK(first_line(macos / "MHForever") == "new launcher");          // left as it was
             fs::remove_all(apps);
@@ -1827,7 +1845,8 @@ int main(int argc, char **argv) {
         const auto style = std::find(initial.args.begin(), initial.args.end(), "--damage-style");
         CHECK(style != initial.args.end() && style + 1 != initial.args.end() && *(style + 1) == "1");
         CHECK(std::find(initial.args.begin(), initial.args.end(), "--damage-numbers") == initial.args.end());
-        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\n"
+        CHECK(std::find(initial.args.begin(), initial.args.end(), "--damage-calculated") == initial.args.end());
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\noption.damageCalculated=true\n"
             "option.damageStyle=0\noption.damageSize=79\noption.damageDuration=9999\noption.damageSpread=-10\n";
         l.import_game_controls();
         {
@@ -1837,6 +1856,7 @@ int main(int argc, char **argv) {
             const auto &args = damage.args;
             CHECK(std::find(args.begin(), args.end(), "--damage-numbers") != args.end());
             CHECK(std::find(args.begin(), args.end(), "--damage-only-mine") != args.end());
+            CHECK(std::find(args.begin(), args.end(), "--damage-calculated") != args.end());
             const auto check_number = [&](const char *key, const char *value) {
                 const auto it = std::find(args.begin(), args.end(), key);
                 CHECK(it != args.end() && it + 1 != args.end() && *(it + 1) == value);
@@ -2077,7 +2097,7 @@ int main(int argc, char **argv) {
             const auto style = std::find(first.args.begin(), first.args.end(), "--damage-style");
             CHECK(style != first.args.end() && style + 1 != first.args.end() && *(style + 1) == "1");
         }
-        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\n"
+        std::ofstream(l.controls_file()) << "option.damageNumbers=true\noption.damageOnlyMine=true\noption.damageCalculated=true\n"
             "option.damageStyle=0\noption.damageSize=85\noption.damageDuration=1000\noption.damageSpread=65\n";
         l.import_game_controls();
         Launcher restored(base, data);
@@ -2086,6 +2106,7 @@ int main(int argc, char **argv) {
         {
             for (const char *flag : {"--damage-numbers", "--damage-only-mine"})
                 CHECK(std::find(plan.args.begin(), plan.args.end(), flag) != plan.args.end());
+            CHECK(std::find(plan.args.begin(), plan.args.end(), "--damage-calculated") == plan.args.end()); // Freedom Unite only
             const auto verify = [&](const char *flag, const char *value) {
                 auto it = std::find(plan.args.begin(), plan.args.end(), flag);
                 CHECK(it != plan.args.end() && it + 1 != plan.args.end() && *(it + 1) == value);
@@ -2588,8 +2609,11 @@ int main(int argc, char **argv) {
         CHECK(europe.game && (*europe.game)["platform"].as_string() == "wiiu" && (*europe.game)["verification"].as_string() == "different");
         CHECK(l.disc_id_for("mh3u_wiiu") == "WUP-P-AHDP");
         {
-            const Json shown = l.state(); // neither mods nor a list of actions yet
-            CHECK(!shown["mods"]["supported"].as_bool() && shown["actions"].as_array().empty());
+            const Json shown = l.state(); // no mods yet, and the actions by the GamePad's buttons
+            CHECK(!shown["mods"]["supported"].as_bool());
+            const auto &actions = shown["actions"].as_array();
+            const auto target = std::ranges::find_if(actions, [](const Json &a) { return a["id"].as_string() == "camera.target"; });
+            CHECK(target != actions.end() && (*target)["simple"].as_array().size() == 2 && (*target)["simple"].as_array()[0].as_string() == "r2");
         }
 #if defined(_WIN32)
         const std::string program = "mhf_wiiu_play.exe", library = "0005000010117200.dll";
@@ -2607,6 +2631,7 @@ int main(int argc, char **argv) {
         settings["volume"] = 64.4;
         settings["mouseCameraSpeed"] = 150;
         settings["fullscreen"] = true;
+        settings["actions"]["great_sword.guard"] = "KeyG";
         settings["scale"] = 3; // nor this nor the next are for a Wii U game
         settings["widescreen"] = true;
         l.set_settings(settings);
@@ -2614,16 +2639,20 @@ int main(int argc, char **argv) {
         CHECK(plan.error.empty() && plan.program == base / program);
         const std::vector<std::string> expected = {
             fs::weakly_canonical(image).string(), "--code", fs::weakly_canonical(base / "code" / library).string(), "--data", (data / "saves" / "WUP-P-AHDP").string(),
-            "--layout", "side", "--corner-size", "70", "--volume", "64", "--mouse-camera-speed", "150", "--fullscreen", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--controls-file", l.controls_file().string()};
+            "--layout", "side", "--corner-size", "70", "--volume", "64", "--mouse-camera-speed", "150", "--fps", "60", "--fullscreen", "--keymap", mhf::host::format_keymap({}), "--padmap", mhf::host::format_padmap({}), "--actions", "great_sword.guard=KeyG", "--controls-file", l.controls_file().string()};
         CHECK(plan.args == expected);
         if (plan.args != expected) {
             for (const auto &a : plan.args) std::fprintf(stderr, "  arg: %s\n", a.c_str());
         }
         CHECK(fs::is_directory(data / "saves" / "WUP-P-AHDP"));
         // What the game's menu changed comes back through the controls file.
-        std::ofstream(l.controls_file()) << "volume=35\noption.screenLayout=hidden\noption.cornerSize=120\noption.mouseCameraSpeed=75\n";
+        std::ofstream(l.controls_file()) << "volume=35\noption.screenLayout=hidden\noption.cornerSize=120\noption.mouseCameraSpeed=75\noption.fps=120\noption.nativeFrameRate=true\nactions=hunt.kick=KeyF\n";
         l.import_game_controls();
         const Json now = l.state()["settings"];
+        CHECK(now["actions"]["hunt.kick"].as_string() == "KeyF");
+        CHECK(now["fps"].as_number() == 120 && now["nativeFrameRate"].as_bool());
+        const auto native = l.plan_launch("mh3u_wiiu").args;
+        CHECK(std::ranges::find(native, "--native-rate") != native.end() && std::ranges::find(native, "--fps") == native.end());
         CHECK(now["volume"].as_number() == 35 && now["screenLayout"].as_string() == "hidden" && now["cornerSize"].as_number() == 120 && now["mouseCameraSpeed"].as_number() == 75);
     }
 #endif
@@ -2768,7 +2797,7 @@ int main(int argc, char **argv) {
         settings["screenLayout"] = "sideways"; // not a layout: ignored
         settings["cornerSize"] = 67;           // to the nearest step of 10
         settings["hudSize"] = 60;
-        settings["fps"] = 120; // not for a 3DS game: it has "frameCap", 30 or 60
+        settings["fps"] = 120; // not for 4 Ultimate: it has "frameCap", 30 or 60
         settings["frameCap"] = 30;
         settings["volume"] = 64.4;
         settings["integerScale"] = true;

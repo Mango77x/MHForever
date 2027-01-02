@@ -11,6 +11,13 @@
 
 namespace mhf::host {
 
+// What a menu says under "Fullscreen". On macOS F11 is the system's own (Show Desktop), and Alt is the Option key.
+#if defined(__APPLE__)
+inline constexpr const char *kFullscreenHint = "Press Option+Return to switch while playing.";
+#else
+inline constexpr const char *kFullscreenHint = "Press F11 or Alt+Enter to switch while playing.";
+#endif
+
 struct KeyBindings {
     std::string south{"KeyK"};
     std::string east{"KeyL"};

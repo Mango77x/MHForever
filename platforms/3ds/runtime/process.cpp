@@ -133,6 +133,9 @@ Stop Process::run(std::uint64_t max_instructions, bool to_next_frame) {
             ticks_ = at;
             continue;
         }
+        // As the kernel does: an ldrex another thread came in the middle of is over, and its strex fails. Were it to go
+        // through, two threads could hold the same lock.
+        if (next != current_) next->ctx.exclusive = 0;
         current_ = next;
         recomp::Context& ctx = current_->ctx;
         const std::uint32_t pc = ctx.r[15] | ctx.thumb;

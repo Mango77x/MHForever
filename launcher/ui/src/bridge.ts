@@ -102,7 +102,8 @@ export interface Settings {
   screenFilter?: 'smooth' | 'sharp'; // 3DS: how the screens are fitted to the window
   controlsHintSeen?: boolean; // 4U: the kick and target camera notice was shown once
   removeMh3uDefenseBonus?: boolean; // 3 Ultimate: innate defense 50 -> 1; opt-in per copy
-  frameCap?: number; // 3DS: at most this many pictures a second, 30 or 60
+  frameCap?: number; // 4 Ultimate: at most this many pictures a second, 30 or 60
+  nativeFrameRate?: boolean; // 3 Ultimate: the game's own 60 fps, and not 30 with interpolated frames
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting
@@ -116,6 +117,7 @@ export interface Settings {
   hallChangeEquipment?: boolean; // the hall's Small Item Box offers Change Equipment, and the others see the change
   damageNumbers?: boolean; // floating quest HUD for Freedom Unite and Portable 3rd
   damageOnlyMine?: boolean;
+  damageCalculated?: boolean; // Freedom Unite only
   damageStyle?: number;
   damageSize?: number;
   damageDuration?: number;
@@ -572,7 +574,7 @@ function simulated(): Native {
   ] as const).map(([id, tab, group, label, when, weapon, simple, command, base, preset]): GameAction => (
     { id, tab, group, label, when, weapon, simple: simple ? simple.split('+') : [], command, base, preset }));
   const state: State = {
-    version: '0.27.0-dev',
+    version: '0.28.0-dev',
     platform: new URLSearchParams(location.search).get('platform') ?? 'browser', // ?platform=android shows the page as the phone has it
     graphicsCards: new URLSearchParams(location.search).has('cards') ? ['NVIDIA GeForce RTX 4070', 'AMD Radeon(TM) Graphics'] : undefined, // ?cards: a PC with two
     pseudonym: 'Hunter',
@@ -692,7 +694,7 @@ function simulated(): Native {
             : mock === 'wiiu'
             ? [{ id: 'mh3u_wiiu', title: '3 Ultimate (Wii U)', region: 'Europe', discId: 'WUP-P-AHDP', version: '1.0', isoPath: 'C:\\Games\\mh3u.wua', verification: 'verified', supported: true, platform: 'wiiu' }]
             : [{ id: 'mhfu', title: 'Freedom Unite', region: 'Europe', discId: 'ULES01213', version: '1.01', isoPath: 'C:\\Games\\' + file, verification: 'verified', supported: true }];
-          if (mock === 'wiiu') state.actions = [], state.mods = undefined; // it has none
+          if (mock === 'wiiu') state.mods = undefined; // it has none
           emit({ type: 'verified', game: state.games[0] });
           emit({ type: 'state', state: copy() });
         } else {

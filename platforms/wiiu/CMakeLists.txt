@@ -6,6 +6,22 @@ target_include_directories(mhf_wiiu_tools SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/t
 target_link_libraries(mhf_wiiu_tools PRIVATE mhf_basisu)
 mhf_target_warnings(mhf_wiiu_tools)
 
+if(MHF_BUILD_TESTS)
+    add_executable(test_mh3u_wiiu_action_state ${PROJECT_SOURCE_DIR}/games/mh3u_wiiu/tests/test_action_state.cpp)
+    target_include_directories(test_mh3u_wiiu_action_state PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_link_libraries(test_mh3u_wiiu_action_state PRIVATE mhf_core)
+    mhf_target_warnings(test_mh3u_wiiu_action_state)
+    add_test(NAME mh3u_wiiu_action_state COMMAND test_mh3u_wiiu_action_state)
+    add_executable(test_mh3u_wiiu_hud_size ${PROJECT_SOURCE_DIR}/games/mh3u_wiiu/tests/test_hud_size.cpp)
+    target_include_directories(test_mh3u_wiiu_hud_size PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_mh3u_wiiu_hud_size)
+    add_test(NAME mh3u_wiiu_hud_size COMMAND test_mh3u_wiiu_hud_size)
+    add_executable(test_mh3u_wiiu_between ${PROJECT_SOURCE_DIR}/games/mh3u_wiiu/tests/test_between.cpp)
+    target_include_directories(test_mh3u_wiiu_between PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime)
+    mhf_target_warnings(test_mh3u_wiiu_between)
+    add_test(NAME mh3u_wiiu_between COMMAND test_mh3u_wiiu_between)
+endif()
+
 # Not on macOS: its OpenGL stops at 4.1, and the runtime needs 4.5.
 if(MHF_WITH_SDL AND NOT APPLE)
     mhf_add_game_program(mhf_wiiu_play

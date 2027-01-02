@@ -50,6 +50,11 @@ bool open_in_browser(const std::string &url);
 // Window chrome: dark title bar and minimum size (Windows), application icon/name where supported.
 void style_window(void *window);
 void show_error(const std::string &title, const std::string &message);
+#if defined(__APPLE__)
+// Runs `work` when macOS ends the application itself (Quit in the Dock, logging out): it then calls exit(), and
+// webview_run never returns.
+void before_quit(std::function<void()> work);
+#endif
 
 // Steam's Game Mode on the Steam Deck (gamescope), which shows one window at a time: the launcher hides while the game
 // runs (show_window). Never on Windows.
