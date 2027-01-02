@@ -117,7 +117,6 @@ export interface Settings {
   hallChangeEquipment?: boolean; // the hall's Small Item Box offers Change Equipment, and the others see the change
   damageNumbers?: boolean; // floating quest HUD for Freedom Unite and Portable 3rd
   damageOnlyMine?: boolean;
-  damageCalculated?: boolean;
   damageStyle?: number;
   damageSize?: number;
   damageDuration?: number;

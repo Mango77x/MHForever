@@ -1834,7 +1834,8 @@ int main(int argc, char **argv) {
             const auto &args = damage.args;
             CHECK(std::find(args.begin(), args.end(), "--damage-numbers") != args.end());
             CHECK(std::find(args.begin(), args.end(), "--damage-only-mine") != args.end());
-            CHECK(std::find(args.begin(), args.end(), "--damage-calculated") != args.end());
+            CHECK(std::find(args.begin(), args.end(), "--damage-calculated") == args.end());
+            CHECK(!restored.state()["settings"].has("damageCalculated"));
             const auto check_number = [&](const char *key, const char *value) {
                 const auto it = std::find(args.begin(), args.end(), key);
                 CHECK(it != args.end() && it + 1 != args.end() && *(it + 1) == value);
@@ -2000,9 +2001,12 @@ int main(int argc, char **argv) {
         std::ofstream(data / "launcher.json") << R"({"games":[{"discId":"ULES01213","isoPath":")" << image.generic_string()
             << R"("},{"discId":"ULJM05800","isoPath":")" << image.generic_string()
             << R"("},{"discId":"NPJB40001-EN","isoPath":")" << image.generic_string()
-            << R"("},{"discId":"ULJM05800-EN","isoPath":")" << image.generic_string() << R"("}]})";
+            << R"("},{"discId":"ULJM05800-EN","isoPath":")" << image.generic_string()
+            << R"("}],"settings":{"damageCalculated":true},"gameSettings":{"ULES01213":{"damageCalculated":false}}})";
         Launcher l(base, data);
         CHECK(l.select_game("ULES01213"));
+        // Ignore the retired option from old global and per-copy settings.
+        CHECK(!l.state()["settings"].has("damageCalculated"));
         Json fu;
         fu["weaponTree"] = 2;
         fu["damageNumbers"] = true;
@@ -2012,29 +2016,27 @@ int main(int argc, char **argv) {
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
         Json en;
         en["damageNumbers"] = true;
-        en["damageCalculated"] = true;
         en["damageStyle"] = 0;
         en["damageSize"] = 85;
         l.set_settings(en);
         CHECK(l.select_game("ULJM05800"));
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
-        CHECK(!l.state()["settings"]["damageCalculated"].as_bool());
+        CHECK(!l.state()["settings"].has("damageCalculated"));
         CHECK(l.state()["settings"]["damageStyle"].as_number(-1) == 1);
         CHECK(l.state()["settings"]["damageSize"].as_number() == 100);
         Launcher again(base, data);
         CHECK(again.select_game("NPJB40001-EN"));
         CHECK(!again.state()["settings"]["damageNumbers"].as_bool());
-        CHECK(!again.state()["settings"]["damageCalculated"].as_bool());
         CHECK(again.state()["settings"]["damageSize"].as_number() == 100);
         CHECK(again.select_game("ULJM05800-EN"));
         CHECK(again.state()["settings"]["damageNumbers"].as_bool());
-        CHECK(again.state()["settings"]["damageCalculated"].as_bool());
+        CHECK(!again.state()["settings"].has("damageCalculated"));
         CHECK(again.state()["settings"]["damageStyle"].as_number(-1) == 0);
         CHECK(again.state()["settings"]["damageSize"].as_number() == 85);
         CHECK(again.select_game("ULES01213"));
         CHECK(again.state()["settings"]["weaponTree"].as_number() == 2);
         CHECK(again.state()["settings"]["damageNumbers"].as_bool());
-        CHECK(!again.state()["settings"]["damageCalculated"].as_bool());
+        CHECK(!again.state()["settings"].has("damageCalculated"));
         CHECK(again.state()["settings"]["damageStyle"].as_number(-1) == 1);
     }
 
@@ -2088,8 +2090,10 @@ int main(int argc, char **argv) {
         const auto plan = restored.plan_launch("mhp3");
         CHECK(restored.state()["settings"]["damageNumbers"].as_bool());
         {
-            for (const char *flag : {"--damage-numbers", "--damage-only-mine", "--damage-calculated"})
+            for (const char *flag : {"--damage-numbers", "--damage-only-mine"})
                 CHECK(std::find(plan.args.begin(), plan.args.end(), flag) != plan.args.end());
+            CHECK(std::find(plan.args.begin(), plan.args.end(), "--damage-calculated") == plan.args.end());
+            CHECK(!restored.state()["settings"].has("damageCalculated"));
             const auto verify = [&](const char *flag, const char *value) {
                 auto it = std::find(plan.args.begin(), plan.args.end(), flag);
                 CHECK(it != plan.args.end() && it + 1 != plan.args.end() && *(it + 1) == value);
@@ -2100,11 +2104,6 @@ int main(int argc, char **argv) {
             verify("--damage-spread", "70"); // 65 rounds up to the next ten.
         }
         CHECK(plan.error.empty());
-        std::ofstream(restored.controls_file()) << "option.damageCalculated=false\n";
-        restored.import_game_controls();
-        const auto normal = restored.plan_launch("mhp3").args;
-        CHECK(std::find(normal.begin(), normal.end(), "--damage-calculated") == normal.end());
-        CHECK(std::find(normal.begin(), normal.end(), "--damage-only-mine") != normal.end());
         const auto stick = std::find(plan.args.begin(), plan.args.end(), "--memstick");
         CHECK(stick != plan.args.end() && stick + 1 != plan.args.end() && fs::path(*(stick + 1)).filename() == saves);
         CHECK(saves_id(disc) == saves);
