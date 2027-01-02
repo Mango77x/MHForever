@@ -1,8 +1,10 @@
+#include "../../shared/monster_weakness.hpp"
 #include "icons.hpp"
 #include "wiki.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <set>
 #include <stdexcept>
 
@@ -41,7 +43,64 @@ struct Quest {
     std::vector<int> large;
 };
 
-std::optional<Quest> write_quest(Json &json, Source &source, View file) {
+// The key quests. No table or flag has them: the code that moves the village's and the port's progress on asks, one quest
+// at a time, whether it is done (docs/26-wiki-mh3u.md). Their ids are the constants it gives kQuestDone in r1, so this
+// follows the constants in the registers through both functions.
+constexpr std::uint32_t kQuestDone = 0x0099b62c;
+struct Progress {
+    std::uint32_t begin, steps, end; // what is asked before `steps` is for something else
+};
+constexpr std::array<Progress, 2> kProgress{{{0x0060c4c4, 0x0060c644, 0x0060d1c8}, {0x00606f3c, 0x00606f3c, 0x0060793c}}};
+
+std::set<int> key_quests(const Source &source) {
+    std::set<int> found;
+    for (const auto &[begin, steps, end] : kProgress) {
+        const auto before = found.size();
+        std::array<std::optional<std::uint32_t>, 16> r;
+        for (auto pc = begin; pc < end; pc += 4) {
+            const auto w = le32(source.code(pc, 4), 0);
+            const auto d = w >> 12 & 15, offset = w & 0xfff;
+            if ((w & 0x0f7f0000) == 0x051f0000) { // ldr d, [pc, #offset]
+                r[d] = le32(source.code(w & 0x00800000 ? pc + 8 + offset : pc + 8 - offset, 4), 0);
+            } else if ((w & 0x0f000000) == 0x0b000000) { // bl
+                const auto distance = ((w & 0xffffff) ^ 0x800000) - 0x800000;
+                if (pc >= steps && pc + 8 + distance * 4 == kQuestDone) {
+                    if (!r[1]) throw std::runtime_error("the key quests do not look as expected");
+                    const auto place = *r[1] / 10000, tier = *r[1] % 10000 / 1000; // 1 a quest, 2 an urgent one
+                    if (place > 1 || tier < 1 || tier > 2) throw std::runtime_error("the key quests do not look as expected");
+                    if (tier == 1) found.insert(static_cast<int>(*r[1]));
+                }
+                for (const auto k : {0, 1, 2, 3, 12}) r[k].reset();
+            } else if ((w & 0x0c000000) == 0 && ((w & 0x02000000) || (w & 0x90) != 0x90)) { // data processing
+                const auto op = w >> 21 & 15;
+                if (op >= 8 && op <= 11) continue; // tst, teq, cmp, cmn
+                std::optional<std::uint32_t> b;
+                if (w & 0x02000000) {
+                    b = std::rotr(w & 0xff, static_cast<int>(w >> 7 & 30));
+                } else if (!(w & 0x10) && r[w & 15]) { // a register, as it is or shifted by a constant (ids are positive)
+                    const auto shift = w >> 7 & 31, kind = w >> 5 & 3;
+                    if (kind == 0) b = *r[w & 15] << shift;
+                    else if (kind != 3 && shift) b = *r[w & 15] >> shift;
+                }
+                const auto a = r[w >> 16 & 15];
+                r[d].reset();
+                if (b && op == 13) r[d] = b;
+                else if (a && b && op == 4) r[d] = *a + *b;
+                else if (a && b && op == 2) r[d] = *a - *b;
+                else if (a && b && op == 12) r[d] = *a | *b;
+            } else if ((w & 0x0c100000) == 0x04100000) { // another load
+                r[d].reset();
+            } else if ((w & 0x0e100000) == 0x08100000) { // ldm
+                for (unsigned k = 0; k < 16; ++k)
+                    if (w >> k & 1) r[k].reset();
+            }
+        }
+        if (found.size() == before) throw std::runtime_error("the key quests do not look as expected");
+    }
+    return found;
+}
+
+std::optional<Quest> write_quest(Json &json, Source &source, View file, const std::set<int> &keys) {
     const auto header = take(file, 8);
     if (le32(header, 0) != 0x53445451 || le32(header, 4) != 5) throw std::runtime_error("unknown QTDS format");
     const auto name = messages(file);
@@ -61,6 +120,7 @@ std::optional<Quest> write_quest(Json &json, Source &source, View file) {
     }
     const char *group = id >= 60000 ? "arena" : id >= 11000 ? "port" : "village";
     json.begin_object().value("id", id).value("group", group).value("level", info[0]);
+    json.value("keyQuest", keys.contains(id));
     json.value("fee", le32(data, 327)).value("reward", le32(data, 331)).value("minutes", le16(info, 22)).value("map", info[1]);
     json.text("mapName", map_name(source, info[1]));
     // Do not turn a repel threshold or just one of several objectives into a kill count.
@@ -112,12 +172,13 @@ void write_rewards(Json &json, const Quest &q) {
 
 void write_list(Json &json, Source &source) {
     const std::string path = "/arc/quest/eu/quest00.arc";
+    const auto keys = key_quests(source);
     std::vector<Quest> quests;
     json.begin_array("quests");
     for (const auto &entry : source.archive(path)) {
         if (entry.type != 0x1bbfd18e) continue;
         const auto file = source.resource(path, entry.name, entry.type);
-        if (auto q = write_quest(json, source, file)) quests.push_back(std::move(*q));
+        if (auto q = write_quest(json, source, file, keys)) quests.push_back(std::move(*q));
     }
     json.end_array().begin_array("questRewards");
     for (const auto &q : quests) write_rewards(json, q);
@@ -240,6 +301,23 @@ bool monster_icons(Json &json, Source &source) {
     return true;
 }
 
+// A monster's own archive has its health, then three tables of 16, 16 and 48 bytes an entry, each after 16 bytes that start
+// with its u32 count, then 10 bytes per part (games/shared/monster_weakness.hpp).
+void write_weakness(Json &json, Source &source, unsigned id) {
+    const std::string number = std::to_string(id), name = "em" + std::string(3 - number.size(), '0') + number;
+    const auto path = "/arc/enemy/" + name + ".arc";
+    const auto status = source.resource(path, "enemy\\" + name + "\\em_status00", kTypeEnemyStatus);
+    source.forget(path);
+    constexpr std::size_t kTables = 0xA0, kParts = 8, kPartSize = 10;
+    std::size_t at = kTables;
+    for (const std::size_t size : {0x10, 0x10, 0x30}) {
+        if (at + 4 > status.size()) return;
+        at += 0x10 + std::size_t{le32(status, at)} * size;
+    }
+    if (at > status.size() || status.size() - at < kParts * kPartSize) return;
+    games::write_weakness(json, std::span(status).subspan(at, kParts * kPartSize));
+}
+
 void write_monsters(Json &json, Source &source) {
     // u16 per monster id: its icon. 0 is Aptonoth's (id 27), and what the ids without one have.
     const bool icons = monster_icons(json, source);
@@ -265,6 +343,7 @@ void write_monsters(Json &json, Source &source) {
         json.text("kind", source.string(kMenu, kNames, 128 + kind));
         if (icons)
             if (const auto n = le16(numbers, 2 * id); n || id == 27) json.value("icon", n);
+        write_weakness(json, source, id);
         const auto note = source.string(kMenu, "GUI\\font\\HNote", id == 71 ? 72 : page);
         if (!note.empty()) json.begin_array("notes").text({}, note).end_array();
         json.end_object();

@@ -145,7 +145,12 @@ constexpr mhf::shared::HunterLayout kHunterLayout{.game_sys = region::mh_game_sy
                                                   .weapon = 0x508,
                                                   .blade_bytes = 20,
                                                   .gun_bytes = 20,
-                                                  .wide_model = false};
+                                                  .wide_model = false,
+                                                  .box_flags = 0x5FC,
+                                                  .box_open = 0x2,
+                                                  .stage_manager = region::mh_stage_manager.value_or(0),
+                                                  .results_step = 0x2C,
+                                                  .results_steps = 0x1C};
 #endif
 
 bool g_log_overlays = true;
@@ -333,10 +338,15 @@ int extract_wiki(const std::filesystem::path &iso, const std::string &exe, const
              {&layout.rarity_colors, region::mh_wiki_rarity_colors},
              {&layout.rarity_palette, region::mh_wiki_rarity_palette},
              {&layout.monster_notes, region::mh_wiki_monster_notes},
+             {&layout.key_quests_hall, region::mh_wiki_key_quests_hall},
+             {&layout.key_quests_village, region::mh_wiki_key_quests_village},
              {&layout.lobby.file, region::mh_wiki_lobby_file},
              {&layout.lobby.address, region::mh_wiki_lobby_address},
              {&layout.quest.file, region::mh_wiki_quest_file},
              {&layout.quest.address, region::mh_wiki_quest_address},
+             {&layout.game.file, region::mh_wiki_game_file},
+             {&layout.game.address, region::mh_wiki_game_address},
+             {&layout.monster_parts, region::mh_wiki_monster_parts},
              {&layout.shop_store, region::mh_wiki_shop_store},
              {&layout.shop_store_87, region::mh_wiki_shop_store_87},
              {&layout.shop_books, region::mh_wiki_shop_books},

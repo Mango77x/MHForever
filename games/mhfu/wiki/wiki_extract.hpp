@@ -18,9 +18,10 @@
 namespace mhf::mhfu::wiki {
 
 // Bumped whenever the file's layout changes: the launcher extracts again when the file it has is older.
-inline constexpr int kSchemaVersion = 10; // 2: item icons; 3: weapon icons and rarity colours; 4: shops and the farm;
+inline constexpr int kSchemaVersion = 12; // 2: item icons; 3: weapon icons and rarity colours; 4: shops and the farm;
                                           // 5: quest gathering, the rest of the farm; 6: monster drops, quest rewards;
-                                          // 7: monster notes, quest monsters, monster icons; 8: item types; 9: item icons from the game's sprite table; 10: skill activations
+                                          // 7: monster notes, quest monsters, monster icons; 8: item types; 9: item icons from the game's sprite table; 10: skill activations;
+                                          // 11: monster weaknesses; 12: key quests
 
 // How a game lays its tables out: the counts, record sizes, field offsets and menu text indices. The defaults are Freedom
 // Unite's, the same in all its releases; Freedom 2, whose expansion it is, gives its own (games/mhf2/wiki).
@@ -40,6 +41,7 @@ struct Format {
     std::uint32_t upgrade_size = 28, upgrade_materials = 4; // (u16 item, u16 quantity) each, then u16[6] next weapons
     std::uint32_t combos = 172, combo_record_size = 10;
     std::uint32_t monsters = 90;
+    std::uint32_t monster_size = 464; // in Layout::monster_parts
     std::uint32_t sharpness_colours = 7;
     // A skill tree's record: 7 bytes (Layout::skill_activations), or 16 with its own points: u8 tree, u8, then six
     // (s8 points, u8 skill), a skill 0 for none.
@@ -103,6 +105,10 @@ struct Layout {
         std::uint32_t file, address;
     };
     std::optional<Overlay> lobby_overlay; // lobby_task.ovl: the shops
+    std::optional<Overlay> game_overlay;  // game_task.ovl: the monsters
+    // In it, Format::monster_size bytes per monster id, which start with a u32 pointer to u32 pointers, one per state of the
+    // monster (the first is its usual one), each to 10 bytes per part: u8, then games/shared/monster_weakness.hpp's row.
+    std::optional<std::uint32_t> monster_parts;
     std::optional<Overlay> farm_overlay;  // game_sub.ovl: the Pokke Farm
     // A shop's stock: `count` u32 pointers at `lists` (in lobby_overlay), each to u16 item ids ending in 0xFFFF; the
     // shop sells the list of its stage (the player's progress), or of the day for a rotating stock.

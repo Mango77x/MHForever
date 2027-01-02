@@ -266,8 +266,10 @@ ones, which only the other ranks have. A few lists are named by no point.
 ### Not found, or left out
 
 - The Everwood (map 13): its files (`_A` to `_H`, `_X`) are chosen by a number of the expedition (`0x6B5214`), not by rank.
-- A monster's hitzones and other `em_data.arc` values: not looked at.
+- `em_data.arc`: only the parts' damage in the usual state is read (docs/17-wiki.md, "Monster weaknesses").
 - `0x01003ED4`, items that fall from some parts: partly filler. `0x00FC8F38`, lists by monster and rank: purpose unknown.
 - Carving points beyond bodies and tails (lists from 644).
 - Forms that share a name (Rajang 45 and 112, for one): the game's text does not tell them apart.
+- The key quests. Bit 13 of the description's first u32 (+0x00) looks like their flag, beside bit 12 for the urgent ones, but the
+  code that reads it was not found and two published lists differ from it at four stars in the hall.
 - Quests 10901 and 10902 have intruders with a count of 0 and 313 one at 0%, which are not shown; the meaning is not known.

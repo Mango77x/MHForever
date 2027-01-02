@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-smithy] [--hall-felyne-meal]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--hide-helmet] [--send-all-to-box] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-smithy] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--damage-numbers] [--damage-only-mine] [--damage-calculated] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--smithy-browse [--smithy-layout]]
@@ -29,7 +29,9 @@
 #include "data_bin.hpp"
 #include "hall_smithy.hpp"
 #include "key_quests.hpp"
+#include "hide_helmet.hpp"
 #include "quest_return.hpp"
+#include "send_all.hpp"
 #include "wiki_extract.hpp"
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
@@ -709,6 +711,7 @@ void on_hall_seat_update(Runtime &rt, Context &ctx) {
             meal_call(rt, ctx, *region::mh_meal_set_eaten);
             std::fprintf(stderr, "[hall-meal] ordered\n");
         }
+        meal_call(rt, ctx, *region::mh_meal_mode_set, kitchen, 0); // as the kitchen does when one leaves it
         g_hall_meal = {};
         g_hall_meal.closed = true;
     }
@@ -1281,6 +1284,9 @@ int extract_wiki(const std::filesystem::path &iso_path, const std::string &exe_p
         layout.lobby_overlay = wiki::Layout::Overlay{*region::mh_wiki_lobby_overlay_file, *region::mh_wiki_lobby_overlay_address};
     if (region::mh_wiki_farm_overlay_file && region::mh_wiki_farm_overlay_address)
         layout.farm_overlay = wiki::Layout::Overlay{*region::mh_wiki_farm_overlay_file, *region::mh_wiki_farm_overlay_address};
+    if (region::mh_wiki_game_overlay_file && region::mh_wiki_game_overlay_address)
+        layout.game_overlay = wiki::Layout::Overlay{*region::mh_wiki_game_overlay_file, *region::mh_wiki_game_overlay_address};
+    layout.monster_parts = region::mh_wiki_monster_parts;
     // Each shop's stages: the village store and the Pokke Points shop have 8, the guild store 9, Granny's 5 stocks.
     for (const auto &[id, lists, count] : {std::tuple{"village", region::mh_wiki_shop_village, 8u},
                                            {"guild", region::mh_wiki_shop_guild, 9u},
@@ -1400,6 +1406,8 @@ int main(int argc, char **argv) {
     bool projected_shadows = false, whole_map_shadows = true;
     int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
+    bool hide_helmet = false; // --hide-helmet: the hunter is shown without the helmet they wear
+    bool send_all_to_box = false; // --send-all-to-box: SELECT on the results screen
     bool quest_return = false; // --quest-return: "Return from Quest" in the Start menu once a solo quest is done
     bool key_quests = false; // --key-quests: a label on the key quests at the quest counters
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
@@ -1470,6 +1478,8 @@ int main(int argc, char **argv) {
         else if (a == "--shadow-quality" && i + 1 < argc) shadow_quality = std::clamp(std::stoi(argv[++i]), 0, 2);
         else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
+        else if (a == "--hide-helmet") hide_helmet = true; // enhancement, off by default
+        else if (a == "--send-all-to-box") send_all_to_box = true; // enhancement, off by default
         else if (a == "--quest-return") quest_return = true; // enhancement, off by default
         else if (a == "--key-quests") key_quests = true; // enhancement, off by default
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
@@ -1562,6 +1572,8 @@ int main(int argc, char **argv) {
         runtime.load_elf(exe);
         mhf::mhfu::attach_key_quests(runtime);
         mhf::mhfu::set_key_quests(key_quests);
+        mhf::mhfu::attach_hide_helmet(runtime, hide_helmet);
+        mhf::mhfu::attach_send_all(runtime, send_all_to_box);
         mhf::mhfu::attach_quest_return(runtime);
         mhf::mhfu::set_quest_return(quest_return);
         read_display_multipliers(runtime);
@@ -1874,11 +1886,23 @@ int main(int argc, char **argv) {
                 };
             }
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
+            if (mhf::mhfu::kHideHelmetMapped) {
+                frontend.add_enhancement("Hunting", {"hideHelmet", "Hide helmet",
+                                          "Your hunter is shown without the helmet, which keeps its defense and skills. Seen from the next quest or change of equipment.",
+                                          false, hide_helmet ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { mhf::mhfu::set_hide_helmet(v != 0); }});
+            }
             if (mhf::mhfu::kQuestReturnMapped) {
                 frontend.add_enhancement("Village and hall", {"questReturn", "Return from Quest",
                                           "Once a solo quest is done, the Start menu's last entry goes to the rewards without the wait.",
                                           false, quest_return ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_quest_return(v != 0); }});
+            }
+            if (mhf::mhfu::kSendAllMapped) {
+                frontend.add_enhancement("Village and hall", {"sendAllToBox", "Send all to Box",
+                                          "SELECT on the rewards and farm results screens sends everything to the Item Box.",
+                                          false, send_all_to_box ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { mhf::mhfu::set_send_all(v != 0); }});
             }
             if (mhf::mhfu::kKeyQuestsMapped) {
                 frontend.add_enhancement("Village and hall", {"keyQuests", "Key quest labels",

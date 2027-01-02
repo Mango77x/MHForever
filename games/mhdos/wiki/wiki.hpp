@@ -17,7 +17,7 @@
 namespace mhf::mhdos::wiki {
 
 // Bumped whenever the file's layout changes: the launcher extracts again when the file it has is older.
-inline constexpr int kSchemaVersion = 2; // 2: the monsters' icons
+inline constexpr int kSchemaVersion = 3; // 2: the monsters' icons; 3: their weaknesses
 
 struct Input {
     // A file of DATA.BIN's first archive (data) and of its second one (code modules); empty when it cannot be read.
