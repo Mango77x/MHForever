@@ -109,6 +109,7 @@ export interface Settings {
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting
   hideHelmet?: boolean; // Freedom Unite: the hunter is shown without the helmet they wear
   sendAllToBox?: boolean; // Freedom Unite: SELECT on the results screen sends everything to the Item Box
+  giveAnyItem?: boolean; // PSP games: online, items of any rarity can be given to another hunter
   questReturn?: boolean; // "Return from Quest" in the Start menu once a solo quest is done
   keyQuests?: boolean; // a label on the key quests at the quest counters
   hallChat?: boolean; // the players of an online hall write to each other (T key)
@@ -584,7 +585,7 @@ function simulated(): Native {
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, hideHelmet: false, questReturn: false, sendAllToBox: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallSmithy: false, hallFelyneMeal: false, sharpnessGauge: false,
+      scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, hideHelmet: false, giveAnyItem: false, questReturn: false, sendAllToBox: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallSmithy: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, analogAimSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,
