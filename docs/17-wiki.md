@@ -92,7 +92,9 @@ gives its index in `mh_wiki_rarity_palette` (R, G, B, 0); the ten bytes after it
 The extraction writes `rarityColors` (ten `#rrggbb`, by rarity - 1) and a sheet `weaponIcons` of every class (rows) in
 every rarity (columns, ten a row); each weapon gets `iconSprite`, its square (class * 10 + rarity - 1). The launcher
 shows the weapons of each class as their upgrade trees, laid out on an open canvas: a column per upgrade step, lines
-from each weapon to the ones it upgrades into.
+from each weapon to the ones it upgrades into. The canvas goes down to the bottom of the window and has the whole width
+until a weapon is selected, whose details then open beside it. The button in its corner puts it full screen: over the
+whole launcher window, with the weapon type and the search above it. The button, Escape or B leaves it.
 
 ## Shops and the Pokke Farm
 
