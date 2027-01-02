@@ -65,6 +65,7 @@
 #include "action_state.hpp"
 #include "../../shared/hunter_state.hpp"
 #include "achievement_notices.hpp"
+#include "hall_equipment_logic.hpp"
 #include "loadouts.hpp"
 #include "wishlist.hpp"
 #include "weapon_tree.hpp"
@@ -396,20 +397,13 @@ std::uint32_t find_peer(psprecomp::GuestMemory &m, const std::array<std::uint8_t
     return 0;
 }
 
-// Writes 6 equipment entries into a hunter's row of the peer table, matched by piece (byte 1), whatever the order.
+// Writes the 6 worn entries into a hunter's row of the peer table (hall_equipment_logic.hpp: entry for entry).
 bool store_row_equipment(psprecomp::GuestMemory &m, std::uint32_t row, std::span<const std::uint8_t> equipment) {
-    bool changed = false;
-    for (std::uint32_t i = 0; i < kEquipmentEntries; ++i) {
-        const auto in = equipment.subspan(i * kEquipmentEntrySize, kEquipmentEntrySize);
-        for (std::uint32_t j = 0; j < kEquipmentEntries; ++j) {
-            const std::uint32_t slot = row + kPeerEquipment + j * kEquipmentEntrySize;
-            if (m.load8(slot + 1) != in[1]) continue;
-            for (std::uint32_t b = 0; b < kEquipmentEntrySize; ++b) {
-                if (m.load8(slot + b) != in[b]) { m.store8(slot + b, in[b]); changed = true; }
-            }
-            break;
-        }
-    }
+    if (equipment.size() < mhf::mhfu::kWornSize || !m.contains(row + kPeerEquipment, mhf::mhfu::kWornSize)) return false;
+    std::array<std::uint8_t, mhf::mhfu::kWornSize> stored{};
+    m.copy_out(row + kPeerEquipment, stored);
+    const bool changed = mhf::mhfu::store_worn_equipment(stored, equipment.first<mhf::mhfu::kWornSize>());
+    if (changed) m.copy_in(row + kPeerEquipment, stored);
     return changed;
 }
 
