@@ -152,6 +152,8 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
             // --send-all-to-box: the results screen, in the program itself (quests and the village show the same one).
             MHF_CHECK(p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call && p.module == "executable");
             result_patches.insert(p.patch.name);
+        } else if (p.patch.name.starts_with("mh_give_rarity_")) {
+            // --give-any-item: every game's maps are checked by games/shared/tests/test_give_any_item_maps.cpp.
         } else if (p.patch.name.starts_with("mh_gathering_")) {
             MHF_CHECK(p.module == "executable" && p.patch.kind == mhf::psp::recomp::InstructionPatch::Kind::Call);
             gathering_patches.insert(p.patch.name);

@@ -315,6 +315,9 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # move (and paging) while the R panel is open (a test of flag 0x20; immediate 0 never finds it set) and while
 # Info is open (a branch on the Info level, never taken).
 [patches]
+# --give-any-item (games/shared/give_any_item.hpp; found 2027-01-02): an item's rarity (v0, 0 is rarity 1) is about to be compared with 3.
+mh_give_rarity_giver    = "executable 0x08829988 call"    # the giver's menu, when the item is chosen
+mh_give_rarity_receiver = "game_task.ovl 0x09AA6240 call" # the receiver's game, when a hunter close by offers it
 # --hide-helmet (found 2026-12-31 by disassembly): where the game asks for the model of the hunter's head.
 mh_head_model_of_slot   = "executable 0x08851964 call" # v0 the armor's head model, v1 the hunter's entry in GameSys; 0 takes the face
 mh_head_model_of_player = "executable 0x08851B38 call" # the same for the hunter in the village
