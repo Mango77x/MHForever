@@ -698,26 +698,26 @@ int main(int argc, char **argv) {
         l.set_settings(server_edit);
         CHECK(l.state()["settings"]["adhocServer"].as_string() == "relay.example.org:27400");
 
-        // HunterVerse: its address is checked as any server's, its certificate has to be one, and is kept for this user alone.
+        // The VPN server: its address is checked as any server's, its certificate has to be one, and is kept for this user alone.
         {
-            Json hv;
-            hv["hunterverseHost"] = "no good";
-            l.set_settings(hv);
-            CHECK(l.state()["settings"]["hunterverseHost"].as_string().empty());
-            hv["hunterverseHost"] = "10.1.2.3";
-            l.set_settings(hv);
-            CHECK(l.state()["settings"]["hunterverseHost"].as_string() == "10.1.2.3");
+            Json edit;
+            edit["vpnHost"] = "no good";
+            l.set_settings(edit);
+            CHECK(l.state()["settings"]["vpnHost"].as_string().empty());
+            edit["vpnHost"] = "10.1.2.3";
+            l.set_settings(edit);
+            CHECK(l.state()["settings"]["vpnHost"].as_string() == "10.1.2.3");
             const auto given = dir / "hunter.ovpn";
             std::ofstream(given) << "hello\n";
-            CHECK(!l.set_hunterverse_certificate(given).empty() && !std::filesystem::exists(l.hunterverse_file()));
+            CHECK(!l.set_vpn_certificate(given).empty() && !std::filesystem::exists(l.vpn_file()));
             std::ofstream(given) << "client\nremote vpn.example 1194\n";
-            CHECK(l.set_hunterverse_certificate(given).empty());
-            CHECK(l.state()["settings"]["hunterverseCertificate"].as_string() == "hunter.ovpn");
+            CHECK(l.set_vpn_certificate(given).empty());
+            CHECK(l.state()["settings"]["vpnCertificate"].as_string() == "hunter.ovpn");
 #if !defined(_WIN32)
-            CHECK((std::filesystem::status(l.hunterverse_file()).permissions() & std::filesystem::perms(077)) == std::filesystem::perms::none);
+            CHECK((std::filesystem::status(l.vpn_file()).permissions() & std::filesystem::perms(077)) == std::filesystem::perms::none);
 #endif
-            CHECK(l.set_hunterverse_certificate({}).empty() && !std::filesystem::exists(l.hunterverse_file()));
-            CHECK(l.state()["settings"]["hunterverseCertificate"].as_string().empty());
+            CHECK(l.set_vpn_certificate({}).empty() && !std::filesystem::exists(l.vpn_file()));
+            CHECK(l.state()["settings"]["vpnCertificate"].as_string().empty());
         }
 
         // The private room: a code is kept in the game's form, anything else is refused, "" goes back to the public halls.
@@ -2089,24 +2089,24 @@ int main(int argc, char **argv) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
         }
-        // HunterVerse (docs/34-hunterverse.md): a PSP game is given its address, and the certificate once one is kept.
+        // The VPN server (docs/34-vpn-server.md): a PSP game is given its address, and the certificate once one is kept.
         {
             Json online;
-            online["adhocServer"] = "hunterverse";
-            online["hunterverseHost"] = "10.1.2.3";
+            online["adhocServer"] = "vpn";
+            online["vpnHost"] = "10.1.2.3";
             l.set_settings(online);
             auto args = l.plan_launch("mhp3").args;
             const auto value = [&args](const char *flag) {
                 const auto it = std::find(args.begin(), args.end(), flag);
                 return it != args.end() && it + 1 != args.end() ? *(it + 1) : std::string();
             };
-            CHECK(value("--adhoc-server") == "hunterverse" && value("--hunterverse-host") == "10.1.2.3");
-            CHECK(std::find(args.begin(), args.end(), "--hunterverse-vpn") == args.end());
+            CHECK(value("--adhoc-server") == "vpn" && value("--vpn-host") == "10.1.2.3");
+            CHECK(std::find(args.begin(), args.end(), "--vpn-profile") == args.end());
             std::ofstream(base / "hunter.ovpn") << "client\nremote vpn.example 1194\n";
-            CHECK(l.set_hunterverse_certificate(base / "hunter.ovpn").empty());
+            CHECK(l.set_vpn_certificate(base / "hunter.ovpn").empty());
             args = l.plan_launch("mhp3").args;
-            CHECK(!value("--hunterverse-vpn").empty() && fs::path(value("--hunterverse-vpn")) == l.hunterverse_file());
-            CHECK(l.set_hunterverse_certificate({}).empty());
+            CHECK(!value("--vpn-profile").empty() && fs::path(value("--vpn-profile")) == l.vpn_file());
+            CHECK(l.set_vpn_certificate({}).empty());
             online["adhocServer"] = "";
             l.set_settings(online);
         }

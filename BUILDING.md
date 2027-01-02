@@ -28,7 +28,7 @@ has, through pkg-config: install its development files first (`libavcodec-dev` a
 statically, which is what a self-contained release archive does; Windows defaults to it. There is no option without
 FFmpeg.
 
-On Linux, `-DMHF_BUNDLED_OPENVPN=ON` also builds OpenVPN for HunterVerse (`docs/34-hunterverse.md`); it needs the
+On Linux, `-DMHF_BUNDLED_OPENVPN=ON` also builds OpenVPN for the games' own VPN (`docs/34-vpn-server.md`); it needs the
 development files of OpenSSL, LZO, LZ4 and libcap-ng (`libssl-dev liblzo2-dev liblz4-dev libcap-ng-dev` on Debian/Ubuntu).
 Without it, the game uses the `openvpn` installed on the computer.
 
@@ -136,8 +136,8 @@ is set, and nothing is contacted before the game first uses the ad hoc libraries
 - `--adhoc-room CODE` (8 characters of Crockford base32, e.g. `K7QF-29XM`) plays in a private room: the game's halls are renamed so
   only players with the same code meet (`docs/14-rooms-and-friends.md` section 3).
 - `MHF_TRACE_ADHOC=1` logs the ad hoc calls and, once a second, the datagrams read and sent; `=2` also dumps the start of every datagram.
-- `--adhoc-server hunterverse [--hunterverse-vpn <file.ovpn>] [--hunterverse-host <address[:port]>]` plays on a VPN whose
-  ad hoc server has no relay (`docs/34-hunterverse.md`); `platforms/psp/tests/hunterverse_server/run.sh` starts a stand-in for it.
+- `--adhoc-server vpn [--vpn-profile <file.ovpn>] [--vpn-host <address[:port]>]` plays on a VPN whose
+  ad hoc server has no relay (`docs/34-vpn-server.md`); `platforms/psp/tests/vpn_server/run.sh` starts one to test against.
 - A local server to test against: build aemu_postoffice's reference server (commit in `third_party/aemu_postoffice/NOTICE.md`, directory
   `server_cpp`, C++20, clang or g++ on Linux or WSL) and run it. Its adhocctl port is 27312, the relay 27313, and `http://127.0.0.1:8888/data.json`
   shows who is connected (its log file is buffered; read the status page instead). In WSL2 build it with `steady_clock` in place of

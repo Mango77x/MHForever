@@ -1,13 +1,13 @@
-// Two players on HunterVerse from start to end: each brings its VPN up with a certificate file, logs in to the ad hoc
+// Two players on a VPN server from start to end: each brings its VPN up with a certificate file, logs in to the ad hoc
 // server that is only there, meets the other in a group and plays over datagrams and a stream, straight to each other.
 //
-// Needs a server: hunterverse_server/run.sh starts one. MHF_HUNTERVERSE_TEST has the two certificate files, "a:b";
+// Needs a server: vpn_server/run.sh starts one. MHF_VPN_TEST has the two certificate files, "a:b";
 // without it the test is skipped.
 
 #include "adhoc_link_aemu.hpp"
 #include "direct_sockets.hpp"
 #include "hle_net.hpp"
-#include "hunterverse.hpp"
+#include "vpn_server.hpp"
 
 #include "check.hpp"
 
@@ -27,22 +27,22 @@ using Clock = std::chrono::steady_clock;
 
 struct Player {
     Mac mac;
-    std::shared_ptr<HunterVerse> hunterverse;
+    std::shared_ptr<VpnServer> server;
     AemuLink link;
     Adhocctl library;
     DirectSockets sockets;
 
     Player(const std::string &profile, const std::string &host, const char *nick, std::uint8_t last)
-        : mac{0x02, 0x4D, 0x48, 0x46, 0x00, last}, hunterverse(std::make_shared<HunterVerse>(profile, host)), link([&] {
+        : mac{0x02, 0x4D, 0x48, 0x46, 0x00, last}, server(std::make_shared<VpnServer>(profile, host)), link([&] {
               AemuLink::Config c;
-              c.hunterverse = hunterverse;
+              c.vpn_server = server;
               c.product_code = "ULTEST001";
               c.nickname = nick;
               c.mac = mac;
               return c;
           }()),
           library(&link),
-          sockets({hunterverse->shared_network(), [this] { return hunterverse->server_address(); }, [this] { return library.peers(); }, mac, 0}) {
+          sockets({server->shared_network(), [this] { return server->server_address(); }, [this] { return library.peers(); }, mac, 0}) {
         (void)library.init();
     }
     bool wait(const std::function<bool()> &done, int seconds = 20) {
@@ -130,9 +130,9 @@ void play_through_the_calls(const std::string &profile, const std::string &other
     });
     {
         mhf::psp::RuntimeOptions options;
-        options.adhoc_server = HunterVerse::kName;
-        options.hunterverse_profile = profile;
-        options.hunterverse_host = host;
+        options.adhoc_server = VpnServer::kName;
+        options.vpn_profile = profile;
+        options.vpn_host = host;
         options.adhoc_nickname = "Alice";
         options.adhoc_product_code = "ULTEST001";
         options.adhoc_mac = {0x02, 0x4D, 0x48, 0x46, 0x00, 1};
@@ -140,7 +140,7 @@ void play_through_the_calls(const std::string &profile, const std::string &other
         rt.start_adhoc_network();
         std::this_thread::sleep_for(std::chrono::seconds(2)); // a game takes longer to get to its hall
         constexpr mhf::psp::FunctionEntry entry{0x08800000u, &guest};
-        const mhf::psp::Program program{"hunterverse fixture", entry.address, 0, {&entry, 1}, {}};
+        const mhf::psp::Program program{"vpn server fixture", entry.address, 0, {&entry, 1}, {}};
         MHF_CHECK(rt.run(program, "ms0:/network-test") == 0);
         std::printf("through the PSP's calls: %s\n", rt.adhoc_network_status().c_str());
     }
@@ -154,16 +154,16 @@ void play_through_the_calls(const std::string &profile, const std::string &other
 void play(const std::string &first, const std::string &second, const std::string &host);
 
 int main() {
-    const char *files = std::getenv("MHF_HUNTERVERSE_TEST"), *given = std::getenv("MHF_HUNTERVERSE_TEST_HOST");
+    const char *files = std::getenv("MHF_VPN_TEST"), *given = std::getenv("MHF_VPN_TEST_HOST");
     const std::string both = files != nullptr ? files : "", host = given != nullptr ? given : "";
     const auto colon = both.find(':');
     if (colon == std::string::npos) {
-        std::puts("hunterverse: no MHF_HUNTERVERSE_TEST, skipped");
+        std::puts("vpn_server: no MHF_VPN_TEST, skipped");
         return 77;
     }
     play(both.substr(0, colon), both.substr(colon + 1), host);
     if (mhf::test::failure_count() == 0) play_through_the_calls(both.substr(0, colon), both.substr(colon + 1), host);
-    return mhf::test::finish("hunterverse");
+    return mhf::test::finish("vpn_server");
 }
 
 void play(const std::string &first, const std::string &second, const std::string &host) {
@@ -171,7 +171,7 @@ void play(const std::string &first, const std::string &second, const std::string
     // One after the other: the control client does not allow two logins at the same time.
     Player alice(first, host, "Alice", 1);
     MHF_CHECK(alice.wait([&] { return alice.library.online(); }));
-    std::printf("first player online after %.1f s: %s\n", std::chrono::duration<double>(Clock::now() - start).count(), alice.hunterverse->status().c_str());
+    std::printf("first player online after %.1f s: %s\n", std::chrono::duration<double>(Clock::now() - start).count(), alice.server->status().c_str());
     Player bob(second, host, "Bob", 2);
     MHF_CHECK(bob.wait([&] { return bob.library.online(); }));
     if (mhf::test::failure_count() != 0) return;
@@ -186,8 +186,8 @@ void play(const std::string &first, const std::string &second, const std::string
     MHF_CHECK(bob.wait([&] { return bob.library.state() == State::Connected && bob.library.peers().size() == 1; }));
     MHF_CHECK(alice.wait([&] { return alice.library.peers().size() == 1; }));
     // The server gave out the address the other has on the VPN: what PPSSPP players need to reach us.
-    MHF_CHECK(!alice.library.peers().empty() && alice.library.peers()[0].id == bob.hunterverse->network().local_address(0));
-    MHF_CHECK(!bob.library.peers().empty() && bob.library.peers()[0].id == alice.hunterverse->network().local_address(0));
+    MHF_CHECK(!alice.library.peers().empty() && alice.library.peers()[0].id == bob.server->network().local_address(0));
+    MHF_CHECK(!bob.library.peers().empty() && bob.library.peers()[0].id == alice.server->network().local_address(0));
 
     // Datagrams, both ways, up to one that the VPN has to split.
     const int a = static_cast<int>(alice.sockets.pdp_create(10001)), b = static_cast<int>(bob.sockets.pdp_create(10002));
@@ -219,5 +219,5 @@ void play(const std::string &first, const std::string &second, const std::string
     MHF_CHECK(bob.sockets.ptp_send(c, bytes("quest"), n) == 0 && n == 5);
     MHF_CHECK(alice.wait([&] { n = sizeof in; return alice.sockets.ptp_recv(static_cast<int>(accepted), in, n) == 0; }, 5));
     MHF_CHECK(n == 5 && std::memcmp(in, "quest", 5) == 0);
-    std::printf("%s\n", bob.hunterverse->status().c_str());
+    std::printf("%s\n", bob.server->status().c_str());
 }

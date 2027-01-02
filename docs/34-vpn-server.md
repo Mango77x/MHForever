@@ -1,45 +1,49 @@
-# 34 — HunterVerse
+# 34 — Ad hoc servers on a VPN
 
-[HunterVerse](https://hunstermonter.net) is a community network for Monster Hunter on PSP: an OpenVPN network, and an ad
-hoc server that can only be reached on it. Its players use PPSSPP. MHForever's PSP games can play there, Freedom Unite
-first of all, and on Linux the game brings the VPN up by itself.
+Some communities play PSP games on a VPN: an OpenVPN network, and an ad hoc server that can only be reached on it.
+[HunterVerse](https://hunstermonter.net), for Monster Hunter, is one; its players use PPSSPP. MHForever's PSP games can
+play on such a network, and on Linux the game brings the VPN up by itself. In Settings → Online it is the choice
+"VPN server", and for the game program the server `vpn`.
 
-Two things make it different from the servers of `08-multiplayer.md`, and each is a part of its own that does not know
-HunterVerse: the game's sockets go **straight to the other players** instead of through a relay (section 2), and the
-game can **run an OpenVPN network itself, without root** (section 3). Section 5 says what it takes to use them for another
-network.
+Two things make it different from the servers of `08-multiplayer.md`: the game's sockets go **straight to the other
+players** instead of through a relay (section 2), and the game can **run an OpenVPN network itself, without root**
+(section 3). None of it knows which network it is on. Section 5 says which networks it fits.
 
 ## 1. For the player
 
-1. Sign up on HunterVerse's website and activate the account on its Discord. It e-mails a certificate file (`.ovpn`),
-   which is for that player only.
-2. In the launcher: Settings → Online → HunterVerse → choose that file.
-3. Type `!ip` in HunterVerse's Discord and enter the address it gives for the game in the same place.
+1. Get the certificate file (`.ovpn`) of the network, which is for that player only, and the address its ad hoc server
+   has on the VPN. The network's people give both.
+2. In the launcher: Settings → Online → VPN server → choose that file.
+3. Enter the server's address in the same place.
 4. Play. The VPN connects when the game starts and ends with it. A notice in the game, and the Online tab of its menu, say
    how it is doing. Enter the Online Gathering Hall as usual.
 
 To meet others, use the public halls: a private room (`14-rooms-and-friends.md`) is only for MHForever players with its code.
-HunterVerse's rules apply, among them no cheating: mods and game options that give an advantage do not belong there.
+The network's own rules apply. Where they forbid cheating, mods and game options that give an advantage do not belong.
 
-**Windows, macOS, Android:** the game runs the VPN itself on Linux only (a Steam Deck is Linux). Elsewhere, connect with
-the OpenVPN app first, then choose HunterVerse in the launcher and enter the server's address; no certificate is asked for.
+**Windows, macOS, Android:** the game runs the VPN itself on Linux only (a Steam Deck is Linux). Elsewhere, connect to
+the VPN first (with the OpenVPN app), then choose "VPN server" in the launcher and enter the server's address; no
+certificate is asked for.
+
+**A server with a relay** (most are) does not need any of this, also on a VPN: connect to the VPN and enter the server
+under "LAN, VPN or custom server".
 
 What the player is told when it does not work (the notice, and the Online tab):
 
 | Message | Cause |
 |---|---|
-| Choose your HunterVerse certificate (.ovpn) in the launcher | no certificate and no address: nothing to connect with |
+| Choose your VPN certificate (.ovpn) in the launcher | no certificate and no address: nothing to connect with |
 | OpenVPN was not found. Install the package "openvpn". | a build without `mhf-openvpn`, on a system without OpenVPN |
 | This system does not let the game run a VPN of its own … | user namespaces are off or restricted, or there is no `/dev/net/tun` |
 | The VPN server refused this certificate / … has expired / … was revoked | OpenVPN's log said so; it is not tried again |
 | The VPN server does not answer, trying again... | the next `remote` of the file is tried, without end |
 | The VPN was lost, connecting again... | the same address afterwards keeps the hall and the quest |
-| The VPN is up, but the server's address is missing | the VPN names no gateway: enter the address from `!ip` |
-| HunterVerse's server at … does not answer | the VPN is up and the address is wrong, or the server is down |
+| The VPN is up, but the server's address is missing | the VPN names no gateway: enter the server's address |
+| The server at … does not answer | the VPN is up and the address is wrong, or the server is down |
 
 ## 2. Straight to the other players
 
-| | The other servers (`08-multiplayer.md`) | HunterVerse |
+| | The other servers (`08-multiplayer.md`) | A VPN server |
 |---|---|---|
 | Who is where (TCP 27312) | the server | the same protocol, on the VPN |
 | PDP and PTP (the game itself) | through the server's relay (TCP 27313), ports + 10000 | UDP and TCP straight to the other player's VPN address, the game's own ports ("port offset" 0) |
@@ -78,7 +82,7 @@ OpenVPN in it:
 - When the game ends, also by a crash, its end of that connection closes and the VPN goes down.
 - The certificate file is read by `profile.cpp`, which keeps a list of known settings and drops the rest, so a file cannot
   run a program, write a file or change the user. OpenVPN gets the result from memory: the private key is in no temporary
-  file. The launcher's copy (`hunterverse.ovpn` in its data folder) can be read by the user alone.
+  file. The launcher's copy (`vpn.ovpn` in its data folder) can be read by the user alone.
 - A lost connection comes back by itself. Several `remote` lines are tried in turn. A certificate the server refuses, or
   one OpenVPN ends over at once three times, is given up with a message.
 - When the VPN comes back with another address, the server and the players still have the old one: the link logs in
@@ -97,52 +101,62 @@ player is told to connect the VPN themselves.
 
 | Part | Files |
 |---|---|
-| The server's name, address, connection and messages for the player | `platforms/psp/runtime/src/hunterverse.*` |
+| The server's name, address, connection and messages for the player | `platforms/psp/runtime/src/vpn_server.*` |
 | Sockets without a relay | `platforms/psp/runtime/src/direct_sockets.*`, the interface in `adhoc_sockets.hpp` |
 | The network the sockets come from: the computer's own, or the game's VPN | `platforms/psp/runtime/src/host_network.*` |
-| Choosing the server, starting the VPN early, changing server in the game | `platforms/psp/runtime/src/hle_net.cpp` (`keep_hunterverse`, `make_sockets`, `apply_server`), `adhoc_link_aemu.cpp` |
+| Choosing the server, starting the VPN early, changing server in the game | `platforms/psp/runtime/src/hle_net.cpp` (`keep_vpn_server`, `make_sockets`, `apply_server`), `adhoc_link_aemu.cpp` |
 | The VPN helper, and the reader of certificate files | `platforms/psp/vpn/main.cpp`, `profile.*` |
 | The notice and the Online tab of the game's menu | `platforms/psp/frontend/psp_frontend.cpp` (`watch_network`) |
-| Launcher: the settings `hunterverseHost` and `hunterverseCertificate`, the kept certificate | `launcher/native/launcher.cpp` (`set_hunterverse_certificate`, `plan_launch`), `launcher/ui/src/OnlineSettings.tsx` |
+| Launcher: the settings `vpnHost` and `vpnCertificate`, the kept certificate | `launcher/native/launcher.cpp` (`set_vpn_certificate`, `plan_launch`), `launcher/ui/src/OnlineSettings.tsx` |
 
-The game program's options: `--adhoc-server hunterverse [--hunterverse-vpn <file.ovpn>] [--hunterverse-host
-<address[:port]>]`. Without a file, the computer's own network is used (the player runs the VPN). Without an address, the
+The game program's options: `--adhoc-server vpn [--vpn-profile <file.ovpn>] [--vpn-host
+<address[:port]>]` (a computer that is itself named `vpn` is `vpn:27312`). Without a file, the computer's own
+network is used (the player runs the VPN). Without an address, the
 VPN's gateway is taken for the server, a guess that the real network may not bear out. `Runtime::start_adhoc_network`
 starts the VPN while the game loads: it takes some seconds, and the Gathering Hall gives up after 15.
 
 For developers: `MHF_VPN_HELPER` and `MHF_OPENVPN` name another `mhf-vpn` and another OpenVPN than the ones next to the
 game. `[vpn]` and `[openvpn]` lines on the game's standard error say what the VPN does.
 
-## 5. Another network of the same kind
+## 5. Which networks
 
-Nothing in sections 2 and 3 is HunterVerse's own: any OpenVPN network with an ad hoc server that has no relay works
-today as `--adhoc-server hunterverse` with its certificate file and its server's address, and that is how the stand-in of
-the tests is used. To offer one by name, it needs what `hunterverse.*` is for HunterVerse (a name, how the server is
-found, what to tell the player) and a choice in the launcher (`OnlineSettings.tsx`, `servers.ts`) and in the game's menu
-(`kServers` in `psp_frontend.cpp`). A VPN that is not OpenVPN needs another `HostNetwork`.
+Any network works that is:
+
+- **OpenVPN**, with a certificate file that holds its certificates and key and asks for no password (`profile.cpp` lists
+  the settings kept). Another kind of VPN needs another `HostNetwork`; with the player's own VPN (no file given), any
+  kind will do.
+- **An ad hoc server of the aemu kind** (PPSSPP's) on the VPN, **without a relay**, whose players reach each other's
+  VPN addresses.
+
+The server of the tests (`platforms/psp/tests/vpn_server`) is such a network and nothing more. On HunterVerse the
+certificate comes by e-mail after signing up on its website and activating the account on its Discord, and `!ip` there
+gives the server's address for each game.
+
+To offer a network by name, give it a choice in the launcher (`OnlineSettings.tsx`, `servers.ts`) that fills in the
+address.
 
 ## 6. Tests
 
 - `psp_direct_sockets`: two players with each other, and with plain UDP and TCP sockets in PPSSPP's place.
 - `psp_vpn_profile`: what is kept of a certificate file.
 - The launcher's test: the address is checked, the certificate has to be one and is kept for this user alone.
-- `psp_hunterverse`, through `platforms/psp/tests/hunterverse_server/run.sh <folder of test_hunterverse> <mhf-vpn>
-  [mhf-openvpn]` (Docker; skipped by `ctest`, which has no server): a stand-in with a real OpenVPN server and an ad hoc
+- `psp_vpn_server`, through `platforms/psp/tests/vpn_server/run.sh <folder of test_vpn_server> <mhf-vpn>
+  [mhf-openvpn]` (Docker; skipped by `ctest`, which has no server): a network with a real OpenVPN server and an ad hoc
   server that follows PPSSPP's. Two players bring their VPN up as a normal user, log in, meet in a group, and exchange
   datagrams (to 4,000 bytes) and a stream; then one of them does the same through the PSP's own calls. UDP and TCP,
   `subnet` and `net30` [passes, 2027-01-02].
 - **The real game**, Monster Hunter Freedom (Europe, ULES00318), two copies on one computer, each with its own certificate,
-  against the same stand-in. Each brought its VPN up by itself at the start. They met in the Online Gathering Hall, one
+  against the same test network. Each brought its VPN up by itself at the start. They met in the Online Gathering Hall, one
   posted a quest and the other joined it from the board, and they left on it together: each saw the other move. The quest
   went on after the VPN server was frozen for 12 seconds. Not played: a whole hunt, or the return to the hall
   [played by script, 2027-01-01].
 
 ## 7. Not verified, and limits
 
-- **The real HunterVerse**, which needs a member's certificate; and Freedom Unite itself, or a real PPSSPP, on the other
+- **A real network**: HunterVerse needs a member's certificate; and Freedom Unite itself, or a real PPSSPP, on the other
   end. What HunterVerse's own certificate file and server look like is taken from its public guides.
 - **Windows, macOS and Android**: built and tested on Linux only. There the new code is the server choice with the
   player's own VPN, and `DirectSockets` on the system's sockets; none of it has been compiled or run on those systems.
-- One server address is kept for all PSP games, while HunterVerse gives one for each game: a player of two games enters
-  it again when changing game.
+- One certificate and one server address are kept, for all PSP games: a player of two networks, or of a network with a
+  server for each game (HunterVerse), enters them again when changing.
 - A certificate that asks for a name and password, or whose key has a password, is refused: the game has nowhere to ask.

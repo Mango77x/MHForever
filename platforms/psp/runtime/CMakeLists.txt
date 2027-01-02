@@ -10,7 +10,7 @@ add_library(mhf_psp_runtime STATIC
     src/frame_dump.cpp
     src/hle_display.cpp
     src/host_network.cpp
-    src/hunterverse.cpp
+    src/vpn_server.cpp
     src/hle_ge.cpp
     src/hle_io.cpp
     src/hle_media.cpp

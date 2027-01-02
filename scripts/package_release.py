@@ -509,7 +509,7 @@ def main() -> int:
                 print(f"error: missing {name}: {files[name]}", file=sys.stderr)
                 return 2
 
-    if args.vpn is not None: # HunterVerse's VPN: our helper, and OpenVPN with its licence (GPL: its source is named there)
+    if args.vpn is not None: # The games' own VPN: our helper, and OpenVPN with its licence (GPL: its source is named there)
         for name in ("mhf-vpn", "mhf-openvpn", "mhf-openvpn.LICENSE.txt"):
             if args.platform != "linux" or not (args.vpn / name).is_file():
                 print(f"error: --vpn is for the Linux archive and needs {name} in {args.vpn}", file=sys.stderr)

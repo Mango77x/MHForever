@@ -1,8 +1,8 @@
-// The direct sockets (HunterVerse): two players of this program with each other, and with a player that is plain UDP and
+// The direct sockets (a VPN server's): two players of this program with each other, and with a player that is plain UDP and
 // TCP sockets, which is what PPSSPP is on the wire without a relay. Each has an address of its own in 127.0.0.0/8.
 
 #include "direct_sockets.hpp"
-#include "hunterverse.hpp"
+#include "vpn_server.hpp"
 
 #include "check.hpp"
 
@@ -194,13 +194,13 @@ void streams_with_ppsspp() {
     for (const int s : {listening, other, stranger, friendly}) ::close(s);
 }
 
-void hunterverse_server() {
-    HunterVerse named(std::make_shared<SystemNetwork>(), "127.0.0.1:4000"), unnamed(std::make_shared<SystemNetwork>(), "");
+void vpn_server() {
+    VpnServer named(std::make_shared<SystemNetwork>(), "127.0.0.1:4000"), unnamed(std::make_shared<SystemNetwork>(), "");
     std::uint32_t address = 0;
     std::uint16_t port = 0;
     MHF_CHECK(named.server(address, port) && address == ip("127.0.0.1") && port == 4000 && named.server_address() == address);
     MHF_CHECK(!unnamed.server(address, port)); // no VPN of ours, no address: nothing to go by
-    HunterVerse missing("/nonexistent/hunter.ovpn", "");
+    VpnServer missing("/nonexistent/hunter.ovpn", "");
     MHF_CHECK(missing.network().state() == HostNetwork::State::Failed && !missing.status().empty());
     MHF_CHECK(missing.control_socket() == -1);
 }
@@ -212,7 +212,7 @@ int main() {
     datagrams_with_ppsspp();
     streams();
     streams_with_ppsspp();
-    hunterverse_server();
+    vpn_server();
     return mhf::test::finish("direct sockets");
 }
 #endif

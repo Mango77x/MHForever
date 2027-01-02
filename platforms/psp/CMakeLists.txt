@@ -377,7 +377,7 @@ if(MHF_BUILD_TESTS)
     add_test(NAME psp_adhocctl COMMAND test_adhocctl)
 
     add_executable(test_adhocctl_backpressure tests/test_adhocctl_backpressure.cpp runtime/src/adhoc_link_aemu.cpp
-        runtime/src/hunterverse.cpp runtime/src/host_network.cpp)
+        runtime/src/vpn_server.cpp runtime/src/host_network.cpp)
     target_include_directories(test_adhocctl_backpressure PRIVATE
         ${PROJECT_SOURCE_DIR}/tests/support
         ${PROJECT_SOURCE_DIR}/third_party/aemu_postoffice/adhocctl/client
@@ -405,13 +405,13 @@ if(MHF_BUILD_TESTS)
     add_test(NAME psp_direct_sockets COMMAND test_direct_sockets)
     set_tests_properties(psp_direct_sockets PROPERTIES TIMEOUT 60)
 
-    # Against a stand-in for HunterVerse (tests/hunterverse_server/run.sh); skipped without one.
-    add_executable(test_hunterverse tests/test_hunterverse.cpp)
-    target_include_directories(test_hunterverse PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
-    target_link_libraries(test_hunterverse PRIVATE mhf_psp_runtime mhf_core)
-    mhf_target_warnings(test_hunterverse)
-    add_test(NAME psp_hunterverse COMMAND test_hunterverse)
-    set_tests_properties(psp_hunterverse PROPERTIES SKIP_RETURN_CODE 77)
+    # Against a VPN with an ad hoc server (tests/vpn_server/run.sh); skipped without one.
+    add_executable(test_vpn_server tests/test_vpn_server.cpp)
+    target_include_directories(test_vpn_server PRIVATE ${PROJECT_SOURCE_DIR}/tests/support runtime/src)
+    target_link_libraries(test_vpn_server PRIVATE mhf_psp_runtime mhf_core)
+    mhf_target_warnings(test_vpn_server)
+    add_test(NAME psp_vpn_server COMMAND test_vpn_server)
+    set_tests_properties(psp_vpn_server PROPERTIES SKIP_RETURN_CODE 77)
 
     add_executable(test_vpn_profile tests/test_vpn_profile.cpp)
     target_include_directories(test_vpn_profile PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)

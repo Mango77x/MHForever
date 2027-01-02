@@ -417,7 +417,7 @@ if(_programs)
         VERBATIM)
     add_dependencies(mhf_launcher mhf_place_games)
 endif()
-# The VPN of HunterVerse, which a PSP game starts from its own folder (docs/34-hunterverse.md).
+# The VPN of a VPN server, which a PSP game starts from its own folder (docs/34-vpn-server.md).
 if(TARGET mhf_vpn)
     set(_place_vpn COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:mhf_vpn> $<TARGET_FILE_DIR:mhf_launcher>)
     if(TARGET mhf_openvpn)

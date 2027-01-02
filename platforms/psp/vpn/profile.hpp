@@ -1,6 +1,6 @@
 #pragma once
 
-// Reads an OpenVPN certificate file (.ovpn) into a configuration mhf-vpn can run without root (docs/34-hunterverse.md).
+// Reads an OpenVPN certificate file (.ovpn) into a configuration mhf-vpn can run without root (docs/34-vpn-server.md).
 // Only settings that describe the connection are kept: nothing in the file can run a program, write a file or change the
 // user OpenVPN runs as.
 

@@ -1,4 +1,4 @@
-# mhf-vpn, the VPN of HunterVerse without root (docs/34-hunterverse.md). Linux only. It sits next to the games.
+# mhf-vpn, a VPN for the game alone, without root (docs/34-vpn-server.md). Linux only. It sits next to the games.
 add_library(mhf_vpn_profile STATIC profile.cpp)
 target_include_directories(mhf_vpn_profile PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 mhf_target_warnings(mhf_vpn_profile)
@@ -14,7 +14,7 @@ endif()
 # the computer. On: the release pinned here is built and sits next to the games as mhf-openvpn, so the player installs
 # nothing. It needs make, pkg-config and the development files of OpenSSL, LZO, LZ4 and libcap-ng, with their static
 # libraries: the program then needs nothing but the C library.
-option(MHF_BUNDLED_OPENVPN "Build OpenVPN for the games' own VPN (HunterVerse)" OFF)
+option(MHF_BUNDLED_OPENVPN "Build OpenVPN for the games' own VPN" OFF)
 if(MHF_BUNDLED_OPENVPN AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(ExternalProject)
     set(MHF_OPENVPN_PROGRAM ${CMAKE_CURRENT_BINARY_DIR}/mhf-openvpn CACHE INTERNAL "The OpenVPN built for the games")

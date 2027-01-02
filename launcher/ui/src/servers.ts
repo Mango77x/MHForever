@@ -17,12 +17,12 @@ export const adhocServers: AdhocServer[] = [
   { host: 'cat.wjg.jp', name: 'Neko PSP', location: 'Japan', note: 'For any game' },
 ];
 
-// HunterVerse (hunstermonter.net) is a VPN: the game brings it up with the player's certificate file, and reaches its
-// server and the other players there (docs/34-hunterverse.md). It has no public address to measure.
-export const hunterverse = 'hunterverse';
+// An ad hoc server on a VPN, HunterVerse for one: the game brings the VPN up with the player's certificate file, and
+// reaches the server and the other players there (docs/34-vpn-server.md). It has no public address to measure.
+export const vpnServer = 'vpn';
 
 export const serverName = (host: string) =>
-  host === hunterverse ? 'HunterVerse' : adhocServers.find((s) => s.host === host)?.name ?? host;
+  host === vpnServer ? 'VPN server' : adhocServers.find((s) => s.host === host)?.name ?? host;
 
 // The runtime connects to the control port and opens the relay on the following port.
 export function serverPorts(address: string) {

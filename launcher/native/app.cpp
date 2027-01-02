@@ -707,16 +707,16 @@ void on_pick_executable(const char *id, const Json &) {
     reply(id, g_app.launcher->state());
 }
 
-// HunterVerse's VPN certificate: 'add' asks for the .ovpn file and keeps a copy, 'remove' forgets it.
-void on_hunterverse_certificate(const char *id, const Json &args) {
+// The VPN server's certificate: 'add' asks for the .ovpn file and keeps a copy, 'remove' forgets it.
+void on_vpn_certificate(const char *id, const Json &args) {
     const std::string mode = args.as_array().empty() ? std::string() : args.as_array()[0].as_string();
     Json r(Json::Object{});
     std::string error;
     if (mode == "remove") {
-        error = g_app.launcher->set_hunterverse_certificate({});
+        error = g_app.launcher->set_vpn_certificate({});
     } else if (mode == "add") {
-        if (const auto file = platform::open_file(native_window(), "Choose the .ovpn file from HunterVerse's e-mail", "OpenVPN certificates", {"*.ovpn", "*.conf"})) {
-            error = g_app.launcher->set_hunterverse_certificate(*file);
+        if (const auto file = platform::open_file(native_window(), "Choose the .ovpn file of your VPN", "OpenVPN certificates", {"*.ovpn", "*.conf"})) {
+            error = g_app.launcher->set_vpn_certificate(*file);
         }
     }
     if (!error.empty()) r["error"] = error;
@@ -1121,7 +1121,7 @@ const std::vector<Binding> &bindings() {
         {"mhf_addGame", on_add_game},
         {"mhf_removeGame", on_remove_game},
         {"mhf_pickExecutable", on_pick_executable},
-        {"mhf_hunterverseCertificate", on_hunterverse_certificate},
+        {"mhf_vpnCertificate", on_vpn_certificate},
         {"mhf_savesFolder", on_saves_folder},
         {"mhf_texturePack", on_texture_pack},
         {"mhf_mods", on_mods},

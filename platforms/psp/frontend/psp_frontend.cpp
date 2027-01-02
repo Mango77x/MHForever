@@ -852,7 +852,7 @@ void watch_friends(Frontend::Impl &impl, Runtime &rt) {
     (void)rt;
 }
 
-// While the game runs (no menu): a notice when the server's VPN connects, is lost or cannot work (HunterVerse), since
+// While the game runs (no menu): a notice when the server's VPN connects, is lost or cannot work (the server "vpn"), since
 // without it the player would only find an empty Gathering Hall.
 void watch_network(Frontend::Impl &impl, Runtime &rt) {
     const auto now = std::chrono::steady_clock::now();
@@ -1178,7 +1178,7 @@ constexpr AdhocServerChoice kServers[] = {
     {"adhoc.gamesnexus.ovh", "Games Nexus", "Italy"},
     {"psi-hate.com", "Psi-Hate", "United States"},
     {"cat.wjg.jp", "Neko PSP", "Japan"},
-    {"hunterverse", "HunterVerse", ""}, // its line says how its VPN is doing
+    {"vpn", "VPN server", ""}, // its line says how its VPN is doing
 };
 
 // A private room is a code on a server: the same code elsewhere is another room.

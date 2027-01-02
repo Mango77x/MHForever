@@ -1,9 +1,9 @@
 #pragma once
 
 // The network an ad hoc server and its players are reached through when they are not simply on the internet: a VPN whose
-// players talk straight to each other, as HunterVerse is. Nothing here knows which VPN it is. SystemNetwork is this
+// players talk straight to each other, as on HunterVerse. Nothing here knows which VPN it is. SystemNetwork is this
 // computer's own network (the player runs the VPN); VpnNetwork brings the VPN up by itself, without root and without
-// changing anything on this computer (docs/34-hunterverse.md section 3).
+// changing anything on this computer (docs/34-vpn-server.md section 3).
 
 #include <condition_variable>
 #include <cstdint>

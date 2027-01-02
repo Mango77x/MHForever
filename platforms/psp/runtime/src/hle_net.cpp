@@ -50,16 +50,16 @@ ad::Mac make_mac(const RuntimeOptions &o) {
     return mac;
 }
 
-// HunterVerse's VPN comes up as soon as it is the server, not when the game first asks for the network: it takes some
+// The VPN comes up as soon as "vpn" is the server, not when the game first asks for the network: it takes some
 // seconds, and the Gathering Hall gives up after 15. It goes down when another server is chosen.
-void keep_hunterverse(NetState &s, const std::string &server) {
-    if (server != ad::HunterVerse::kName) {
-        s.hunterverse.reset();
+void keep_vpn_server(NetState &s, const std::string &server) {
+    if (server != ad::VpnServer::kName) {
+        s.vpn_server.reset();
         return;
     }
-    if (s.hunterverse) return;
+    if (s.vpn_server) return;
     const RuntimeOptions &o = s.rt->options();
-    s.hunterverse = std::make_shared<ad::HunterVerse>(o.hunterverse_profile, o.hunterverse_host);
+    s.vpn_server = std::make_shared<ad::VpnServer>(o.vpn_profile, o.vpn_host);
 }
 
 NetState &net(Runtime &rt) {
@@ -71,7 +71,7 @@ NetState &net(Runtime &rt) {
         slot->room = ad::normalize_room_code(rt.options().adhoc_room);
         slot->server = rt.options().adhoc_server;
         slot->adhocctl = std::make_unique<ad::Adhocctl>(nullptr);
-        keep_hunterverse(*slot, slot->server);
+        keep_vpn_server(*slot, slot->server);
     }
     return *slot;
 }
@@ -81,7 +81,7 @@ std::unique_ptr<ad::AemuLink> make_link(const NetState &s, const std::string &se
     const RuntimeOptions &o = s.rt->options();
     ad::AemuLink::Config config;
     config.host = server;
-    if (server == ad::HunterVerse::kName) config.hunterverse = s.hunterverse;
+    if (server == ad::VpnServer::kName) config.vpn_server = s.vpn_server;
     config.product_code = o.adhoc_product_code;
     config.nickname = o.adhoc_nickname;
     if (s.name_source != nullptr) {
@@ -95,12 +95,12 @@ std::unique_ptr<ad::AemuLink> make_link(const NetState &s, const std::string &se
 }
 
 // The sockets go through the relay of the server (the next port up, as with PPSSPP's servers); null without one.
-// HunterVerse has no relay: there they go straight to the other players, over its VPN.
+// A VPN server has no relay: there they go straight to the other players, over the VPN.
 std::unique_ptr<ad::AdhocSockets> make_sockets(const NetState &s) {
-    if (s.server == ad::HunterVerse::kName && s.hunterverse) {
+    if (s.server == ad::VpnServer::kName && s.vpn_server) {
         ad::DirectSockets::Config direct;
-        direct.network = s.hunterverse->shared_network();
-        direct.server = [hv = s.hunterverse] { return hv->server_address(); };
+        direct.network = s.vpn_server->shared_network();
+        direct.server = [vpn = s.vpn_server] { return vpn->server_address(); };
         direct.peers = [state = &s] { return state->adhocctl->peers(); };
         direct.mac = s.mac;
         return std::make_unique<ad::DirectSockets>(std::move(direct));
@@ -122,15 +122,15 @@ void apply_server(NetState &s) {
     if (!s.poller_added) { // nothing contacted yet: start_link uses it
         s.server = s.next_server;
         s.server_pending = false;
-        keep_hunterverse(s, s.server);
+        keep_vpn_server(s, s.server);
         return;
     }
     if (!s.adhocctl->idle() || (s.sockets && !s.sockets->empty())) return;
-    const auto before = s.hunterverse; // held to the end: the old link and sockets may still use it
-    keep_hunterverse(s, s.next_server);
+    const auto before = s.vpn_server; // held to the end: the old link and sockets may still use it
+    keep_vpn_server(s, s.next_server);
     std::unique_ptr<ad::AemuLink> link = make_link(s, s.next_server);
     if (!s.adhocctl->set_link(link.get())) { // not now: the server stays as it was
-        s.hunterverse = before;
+        s.vpn_server = before;
         return;
     }
     s.link = std::move(link); // the old one logs out
@@ -466,12 +466,12 @@ std::string Runtime::adhoc_server() {
 }
 
 std::string Runtime::adhoc_network_status() {
-    const auto hunterverse = hle::net_state(*this).hunterverse;
-    return hunterverse ? hunterverse->status() : std::string();
+    const auto vpn_server = hle::net_state(*this).vpn_server;
+    return vpn_server ? vpn_server->status() : std::string();
 }
 
 void Runtime::start_adhoc_network() {
-    if (options().adhoc_server == adhoc::HunterVerse::kName) (void)hle::net_state(*this);
+    if (options().adhoc_server == adhoc::VpnServer::kName) (void)hle::net_state(*this);
 }
 
 bool Runtime::adhoc_server_pending() { return hle::net_state(*this).server_pending; }

@@ -1,4 +1,4 @@
-// mhf-vpn: runs an OpenVPN network for the game (HunterVerse's), without root and without changing anything on this
+// mhf-vpn: runs an OpenVPN network for the game, without root and without changing anything on this
 // computer. Linux only.
 //
 // OpenVPN needs the right to make a network interface. This program gives it a network of its own (a user and a network
@@ -15,7 +15,7 @@
 //                    "up <address> <gateway>"  this computer's address on the VPN, and the gateway or 0.0.0.0
 //                    "error <text>"         it cannot work: this program ends
 // When the game's end closes, everything stops. The game's side is VpnNetwork (runtime/src/host_network.cpp).
-// docs/34-hunterverse.md section 3.
+// docs/34-vpn-server.md section 3.
 
 #include "profile.hpp"
 

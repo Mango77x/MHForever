@@ -206,7 +206,7 @@ every datagram. `--adhoc-nick` and `--adhoc-mac` set the name and the virtual MA
   server run in WSL2: libstdc++'s `high_resolution_clock` is the wall clock, which WSL2 steps when it syncs with Windows, and the
   server then drops every client at once; build it with `steady_clock` for local tests.
 
-The server `hunterverse` is the exception (`34-hunterverse.md`): it has no relay, so `sceNetAdhoc` uses `direct_sockets.*`
+The server `vpn` is the exception (`34-vpn-server.md`): it has no relay, so `sceNetAdhoc` uses `direct_sockets.*`
 (UDP and TCP straight to the other players, on the game's own port numbers) in place of `adhoc_sockets.*`, over the network
 `host_network.*` gives it, which on Linux is a VPN the game runs itself.
 

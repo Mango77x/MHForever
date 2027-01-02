@@ -1,9 +1,9 @@
 #pragma once
 
-// HunterVerse (hunstermonter.net), a VPN for PSP Monster Hunter: an ad hoc server as the others, but without a relay, and
-// reached only over the VPN. This is what the rest of the runtime knows of it: where its server is, how its connection
-// is made, and what to tell the player. The VPN itself is HostNetwork's (host_network.hpp) and the game's sockets are
-// DirectSockets (direct_sockets.hpp); neither knows HunterVerse. docs/34-hunterverse.md.
+// The server "vpn": an ad hoc server as the others, but without a relay, and reached only over a VPN (HunterVerse is
+// one). This is what the rest of the runtime knows of it: where the server is, how its connection is made, and what to
+// tell the player. The VPN itself is HostNetwork's (host_network.hpp) and the game's sockets are DirectSockets
+// (direct_sockets.hpp). docs/34-vpn-server.md.
 
 #include "host_network.hpp"
 
@@ -15,18 +15,18 @@
 namespace mhf::psp::adhoc {
 
 // Used by the game's thread (status) and the link's thread (the rest) at the same time.
-class HunterVerse {
+class VpnServer {
 public:
     // What Runtime::set_adhoc_server and --adhoc-server call it.
-    static constexpr const char *kName = "hunterverse";
+    static constexpr const char *kName = "vpn";
     // The port of an ad hoc server when the address names none.
     static constexpr std::uint16_t kDefaultPort = 27312;
 
     // `profile`: the OpenVPN certificate file, with which the VPN is started at once; empty when the player runs the
     // VPN. `host`: "host" or "host:port" of the server, empty for the VPN's gateway.
-    HunterVerse(const std::string &profile, std::string host);
+    VpnServer(const std::string &profile, std::string host);
     // On a network made elsewhere (tests).
-    HunterVerse(std::shared_ptr<HostNetwork> network, std::string host);
+    VpnServer(std::shared_ptr<HostNetwork> network, std::string host);
 
     [[nodiscard]] HostNetwork &network() { return *network_; }
     [[nodiscard]] std::shared_ptr<HostNetwork> shared_network() const { return network_; }
