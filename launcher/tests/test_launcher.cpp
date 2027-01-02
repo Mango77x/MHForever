@@ -429,6 +429,11 @@ int main(int argc, char **argv) {
         send_all["sendAllToBox"] = "no";
         l.set_settings(send_all);
         CHECK(l.state()["settings"]["sendAllToBox"].as_bool());
+        CHECK(!l.state()["settings"]["hallSmithy"].as_bool(true));
+        Json hall_smithy;
+        hall_smithy["hallSmithy"] = true;
+        l.set_settings(hall_smithy);
+        CHECK(l.state()["settings"]["hallSmithy"].as_bool());
         CHECK(!l.state()["settings"]["keyQuests"].as_bool(true));
         Json key_quests;
         key_quests["keyQuests"] = true;

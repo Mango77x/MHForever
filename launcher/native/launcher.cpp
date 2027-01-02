@@ -640,6 +640,7 @@ Json default_settings() {
     s["loadouts"] = false; // item sets and equipment set pages from an item box's menu (SELECT)
     s["weaponTree"] = 0; // the smithy's weapon tree: 0 off, 1 the weapons the hunter has discovered, 2 every weapon
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
+    s["hallSmithy"] = false; // the hall's Felyne opens the smithy
     s["hallFelyneMeal"] = false; // Triangle at a hall table orders a Felyne Kitchen meal
     s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment
     s["damageNumbers"] = false; // opt in per supported copy
@@ -2979,7 +2980,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "sendAllToBox", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "sendAllToBox", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallSmithy", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -4285,6 +4286,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     if (s["fpsCounter"].as_bool()) plan.args.push_back("--fps-counter");
     if (s["fastSupplyBox"].as_bool()) plan.args.push_back("--fast-supply-box");
     if (s["hallChangeEquipment"].as_bool()) plan.args.push_back("--hall-change-equipment");
+    if (s["hallSmithy"].as_bool()) plan.args.push_back("--hall-smithy");
     if (s["hallFelyneMeal"].as_bool()) plan.args.push_back("--hall-felyne-meal");
     if (s["sharpnessGauge"].as_bool()) plan.args.push_back("--sharpness-gauge");
     if (s["smithyBrowse"].as_bool()) {

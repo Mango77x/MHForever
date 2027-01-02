@@ -871,7 +871,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
   const hunting = [s.sharpnessGauge, s.holdToGather, ...(damage ? [s.damageNumbers] : []), ...(enhanced ? [s.gatheringAssistance, s.hornSongs, s.hideHelmet] : [])];
-  const village = enhanced ? [s.loadouts, s.questReturn, s.sendAllToBox, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : shared ? [s.hallChat] : [];
+  const village = enhanced ? [s.loadouts, s.questReturn, s.sendAllToBox, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallSmithy, s.hallFelyneMeal] : shared ? [s.hallChat] : [];
   const smithy = enhanced ? [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues] : [];
   const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
   const huntingSummary = count(...hunting), villageSummary = count(...village), startSummary = count(...start);
@@ -1137,6 +1137,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           {enhanced && <div className="srow">
             <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
             <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
+          </div>}
+          {enhanced && <div className="srow">
+            <div className="slabel"><b>Smithy in the hall</b><span>The Felyne sitting in the middle of the Gathering Hall, waiting for its master, is a blacksmith too: talk to it to create and improve weapons and armor, or attach decorations, as in the village. The other hunters see the change when they have this or Change equipment in the hall.</span></div>
+            <Toggle on={s.hallSmithy ?? false} onToggle={() => onChange({ hallSmithy: !(s.hallSmithy ?? false) })} label="Smithy in the hall" />
           </div>}
           {enhanced && <div className="srow">
             <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>

@@ -81,6 +81,10 @@ if(MHF_BUILD_TESTS)
     target_include_directories(test_mhfu_send_all PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
     mhf_target_warnings(test_mhfu_send_all)
     add_test(NAME mhfu_send_all COMMAND test_mhfu_send_all)
+    add_executable(test_mhfu_hall_smithy tests/test_hall_smithy.cpp)
+    target_include_directories(test_mhfu_hall_smithy PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
+    mhf_target_warnings(test_mhfu_hall_smithy)
+    add_test(NAME mhfu_hall_smithy COMMAND test_mhfu_hall_smithy)
     add_executable(test_mhfu_weapon_tree tests/test_weapon_tree.cpp host/weapon_tree_logic.cpp)
     target_include_directories(test_mhfu_weapon_tree PRIVATE host ${PROJECT_SOURCE_DIR}/tests/support)
     mhf_target_warnings(test_mhfu_weapon_tree)
@@ -136,7 +140,7 @@ foreach(program folder name IN ZIP_LISTS edition_targets edition_folders edition
         ../shared/enhancements.cpp ../shared/hall_chat.cpp ../shared/fast_start.cpp ../shared/hold_to_gather.cpp host/horn_songs.cpp host/gathering.cpp ../shared/gathering_logic.cpp host/gathering_art.cpp
         host/gathering_game_art.cpp ../shared/sharpness_gauge.cpp ../shared/sharpness_logic.cpp host/loadouts.cpp host/loadout_logic.cpp
         host/weapon_tree.cpp host/weapon_tree_logic.cpp host/game_ui.cpp host/quest_return.cpp host/key_quests.cpp host/wishlist.cpp
-        host/hide_helmet.cpp host/send_all.cpp)
+        host/hall_smithy.cpp host/hide_helmet.cpp host/send_all.cpp)
     set_target_properties(${program} PROPERTIES OUTPUT_NAME ${name})
     # The FUComplete program leaves out what FUComplete's own options replace (host/main.cpp, kFucomplete).
     target_compile_definitions(${program} PRIVATE MHF_MHFU_FUC=$<STREQUAL:${name},mhfu-fuc>)
