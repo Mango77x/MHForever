@@ -30,8 +30,11 @@ namespace {
 
 // What Freedom Unite asks for is 8 KiB; PPSSPP gives 5 times the size to send and 10 times to receive.
 constexpr int kSendBuffer = 5 * 8192, kReceiveBuffer = 10 * 8192;
-constexpr auto kConnectRetry = std::chrono::milliseconds(50);
-constexpr auto kCloseGrace = std::chrono::seconds(1);
+constexpr auto kConnectRetry = std::chrono::milliseconds(50); // before a refused connection is tried again
+constexpr auto kCloseGrace = std::chrono::seconds(1);         // for the last bytes of a closed stream to be acknowledged
+constexpr int kListenBacklog = 16;
+// How many datagrams one pdp_recv passes over (from strangers, or empty) before it says there is nothing.
+constexpr int kMaxSkipped = 64;
 
 #if defined(_WIN32)
 int last_error() { return WSAGetLastError(); }
@@ -74,6 +77,7 @@ int poll_native(pollfd *p) { return ::poll(p, 1, 0); }
 using PollFd = pollfd;
 #endif
 
+// Sets a socket option that the socket works without: a failure changes how well, not whether.
 void option(NativeSocket s, int level, int name, int value) {
     (void)::setsockopt(s, level, name, reinterpret_cast<const char *>(&value), sizeof value);
 }
@@ -107,6 +111,7 @@ sockaddr_in make_address(std::uint32_t ip, std::uint16_t port) {
     return a;
 }
 
+// A TCP socket as PTP needs it: nothing held back, nothing that blocks.
 void tune_stream(NativeSocket s) {
     option(s, IPPROTO_TCP, TCP_NODELAY, 1);
     option(s, SOL_SOCKET, SO_KEEPALIVE, 1);
@@ -222,7 +227,7 @@ std::int64_t DirectSockets::pdp_create(std::uint16_t port) {
     if (port != 0 && std::any_of(sockets_.begin(), sockets_.end(), [port](const Socket &s) { return s.kind == Socket::Kind::Pdp && s.local_port == port; })) {
         return as_status(sockerr::kPortInUse);
     }
-    Socket s;
+    Socket s; // Kind::Pdp
     std::uint32_t error = 0;
     s.native = bound_socket(SocketType::Udp, port, error);
     if (s.native == kNoNativeSocket) return as_status(error);
@@ -260,10 +265,12 @@ std::uint32_t DirectSockets::pdp_recv(int id, Mac &source, std::uint16_t &port, 
     const Socket *s = find(id);
     if (s == nullptr || s->kind != Socket::Kind::Pdp) return sockerr::kInvalidSocketId;
     static thread_local std::array<char, 65536> datagram;
-    for (int skipped = 0; skipped < 64; ++skipped) {
+    const auto room = static_cast<socklen_t>(datagram.size());
+    for (int skipped = 0; skipped < kMaxSkipped; ++skipped) {
         sockaddr_in from{};
         socklen_t size = sizeof from;
-        const auto n = ::recvfrom(s->native, datagram.data(), datagram.size(), MSG_PEEK, reinterpret_cast<sockaddr *>(&from), &size);
+        // Looked at first, and taken off the queue only once it is known to fit.
+        const auto n = ::recvfrom(s->native, datagram.data(), room, MSG_PEEK, reinterpret_cast<sockaddr *>(&from), &size);
         if (n < 0) {
             if (transient(last_error())) continue; // what an unreachable player left
             return sockerr::kWouldBlock;
@@ -276,7 +283,7 @@ std::uint32_t DirectSockets::pdp_recv(int id, Mac &source, std::uint16_t &port, 
             length = bytes;
             return sockerr::kNotEnoughSpace;
         }
-        (void)::recvfrom(s->native, datagram.data(), datagram.size(), 0, nullptr, nullptr);
+        (void)::recvfrom(s->native, datagram.data(), room, 0, nullptr, nullptr);
         if (!known || bytes == 0) continue;
         port = static_cast<std::uint16_t>(ntohs(from.sin_port) - config_.port_offset);
         std::memcpy(buffer, datagram.data(), bytes);
@@ -314,7 +321,7 @@ std::int64_t DirectSockets::ptp_listen(std::uint16_t source_port) {
     s.native = bound_socket(SocketType::Tcp, source_port, error);
     if (s.native == kNoNativeSocket) return as_status(error);
     tune_stream(s.native);
-    if (::listen(s.native, 16) != 0) {
+    if (::listen(s.native, kListenBacklog) != 0) {
         const int e = last_error();
         close_native(s.native);
         return as_status(in_use(e) ? sockerr::kPortInUse : sockerr::kNoSpace);

@@ -1465,7 +1465,7 @@ int main(int argc, char **argv) {
     try {
         options.executable = exe;
         Runtime runtime{options};
-        runtime.start_adhoc_network();
+        runtime.start_adhoc_network(); // HunterVerse's VPN takes seconds: it starts while the game loads
         runtime.load_elf(exe);
         mhf::mhfu::attach_key_quests(runtime);
         mhf::mhfu::set_key_quests(key_quests);

@@ -8,8 +8,8 @@
 
 #include "adhoc_link_aemu.hpp"
 #include "adhoc_sockets.hpp"
-#include "hunterverse.hpp"
 #include "adhocctl.hpp"
+#include "hunterverse.hpp"
 #include "network_diagnostics.hpp"
 
 #include <cstdio>

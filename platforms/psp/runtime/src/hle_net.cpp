@@ -53,7 +53,10 @@ ad::Mac make_mac(const RuntimeOptions &o) {
 // HunterVerse's VPN comes up as soon as it is the server, not when the game first asks for the network: it takes some
 // seconds, and the Gathering Hall gives up after 15. It goes down when another server is chosen.
 void keep_hunterverse(NetState &s, const std::string &server) {
-    if (server != ad::HunterVerse::kName) return s.hunterverse.reset();
+    if (server != ad::HunterVerse::kName) {
+        s.hunterverse.reset();
+        return;
+    }
     if (s.hunterverse) return;
     const RuntimeOptions &o = s.rt->options();
     s.hunterverse = std::make_shared<ad::HunterVerse>(o.hunterverse_profile, o.hunterverse_host);
@@ -92,8 +95,9 @@ std::unique_ptr<ad::AemuLink> make_link(const NetState &s, const std::string &se
 }
 
 // The sockets go through the relay of the server (the next port up, as with PPSSPP's servers); null without one.
+// HunterVerse has no relay: there they go straight to the other players, over its VPN.
 std::unique_ptr<ad::AdhocSockets> make_sockets(const NetState &s) {
-    if (s.server == ad::HunterVerse::kName && s.hunterverse) { // no relay: straight to the players
+    if (s.server == ad::HunterVerse::kName && s.hunterverse) {
         ad::DirectSockets::Config direct;
         direct.network = s.hunterverse->shared_network();
         direct.server = [hv = s.hunterverse] { return hv->server_address(); };
@@ -122,10 +126,13 @@ void apply_server(NetState &s) {
         return;
     }
     if (!s.adhocctl->idle() || (s.sockets && !s.sockets->empty())) return;
-    const auto before = s.hunterverse; // the old link and sockets may still use it
+    const auto before = s.hunterverse; // held to the end: the old link and sockets may still use it
     keep_hunterverse(s, s.next_server);
     std::unique_ptr<ad::AemuLink> link = make_link(s, s.next_server);
-    if (!s.adhocctl->set_link(link.get())) return;
+    if (!s.adhocctl->set_link(link.get())) { // not now: the server stays as it was
+        s.hunterverse = before;
+        return;
+    }
     s.link = std::move(link); // the old one logs out
     s.server = s.next_server;
     s.server_pending = false;

@@ -10,7 +10,8 @@
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge] [--fast-supply-box]
 //             [--extract-wiki <file>]
-//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE] [--hall-chat]
+//             [--adhoc-server host[:port]|hunterverse] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE] [--hall-chat]
+//             [--hunterverse-vpn <certificate.ovpn>] [--hunterverse-host host[:port]] (docs/34-hunterverse.md)
 
 #include "mhf/psp/abi.hpp"
 #include "mhf/psp/achievements.hpp"
@@ -520,8 +521,8 @@ int main(int argc, char **argv) {
         else if (a == "--friends-file" && i + 1 < argc) friends_file = argv[++i];
         else if (a == "--friend-actions-file" && i + 1 < argc) friend_actions_file = argv[++i];
         else if (a == "--adhoc-server" && i + 1 < argc) options.adhoc_server = argv[++i]; // online play: an ad hoc server (PPSSPP's)
-        else if (a == "--hunterverse-vpn" && i + 1 < argc) options.hunterverse_profile = argv[++i]; // docs/34-hunterverse.md
-        else if (a == "--hunterverse-host" && i + 1 < argc) options.hunterverse_host = argv[++i];
+        else if (a == "--hunterverse-vpn" && i + 1 < argc) options.hunterverse_profile = argv[++i]; // the player's .ovpn file
+        else if (a == "--hunterverse-host" && i + 1 < argc) options.hunterverse_host = argv[++i]; // its server on the VPN
         else if (a == "--adhoc-nick" && i + 1 < argc) adhoc_nick = argv[++i];
         else if (a == "--adhoc-room" && i + 1 < argc) options.adhoc_room = argv[++i]; // a private room's code
         else if (a == "--adhoc-mac" && i + 1 < argc) {
@@ -570,7 +571,7 @@ int main(int argc, char **argv) {
     try {
         options.executable = exe;
         Runtime runtime{options};
-        runtime.start_adhoc_network();
+        runtime.start_adhoc_network(); // HunterVerse's VPN takes seconds: it starts while the game loads
         runtime.load_elf(exe);
         const auto programs = mhf::psp::generated::mhp3_programs();
         for (std::size_t i = 1; i < programs.size(); ++i) runtime.add_overlay(*programs[i]);

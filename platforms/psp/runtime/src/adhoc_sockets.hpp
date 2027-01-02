@@ -81,6 +81,7 @@ public:
 
     // Closes everything (the game left the ad hoc library, or the server was lost).
     virtual void close_all() = 0;
+    // Called regularly while the game runs: finishes what could not be sent or closed at once.
     virtual void pump_writes() = 0;
     // No socket is open.
     [[nodiscard]] virtual bool empty() const = 0;
@@ -99,29 +100,24 @@ public:
     Sockets(const Sockets &) = delete;
     Sockets &operator=(const Sockets &) = delete;
 
-    // Results are 0 / an id (> 0) on success, or one of sockerr:: (>= 0x80000000 as a 32-bit value; as_status() for the calls that
-    // return an id).
+    // What each call does and returns: AdhocSockets.
     [[nodiscard]] std::int64_t pdp_create(std::uint16_t port) override;
     [[nodiscard]] std::uint32_t pdp_delete(int id) override;
-    // `port` is the destination in the game's own numbering (the wire offset is added here).
     [[nodiscard]] std::uint32_t pdp_send(int id, const Mac &destination, std::uint16_t port, const std::uint8_t *data, std::uint32_t length) override;
-    // `length` is the room in `buffer` and becomes the size of the datagram (also when it did not fit: kNotEnoughSpace).
     [[nodiscard]] std::uint32_t pdp_recv(int id, Mac &source, std::uint16_t &port, std::uint8_t *buffer, std::uint32_t &length) override;
 
     [[nodiscard]] std::int64_t ptp_open(std::uint16_t source_port, const Mac &destination, std::uint16_t destination_port) override;
     [[nodiscard]] std::int64_t ptp_listen(std::uint16_t source_port) override;
-    [[nodiscard]] std::uint32_t ptp_connect(int id) override;                              // 0 once connected; kWouldBlock while pairing
-    [[nodiscard]] std::int64_t ptp_accept(int id, Mac &peer, std::uint16_t &port) override; // the new socket's id, or kWouldBlock
+    [[nodiscard]] std::uint32_t ptp_connect(int id) override;
+    [[nodiscard]] std::int64_t ptp_accept(int id, Mac &peer, std::uint16_t &port) override;
     [[nodiscard]] std::uint32_t ptp_send(int id, const std::uint8_t *data, std::uint32_t &length) override;
     [[nodiscard]] std::uint32_t ptp_recv(int id, std::uint8_t *buffer, std::uint32_t &length) override;
     [[nodiscard]] std::uint32_t ptp_flush(int id) override;
     [[nodiscard]] std::uint32_t ptp_close(int id) override;
     [[nodiscard]] std::vector<PtpStat> ptp_stats() override;
 
-    // Closes everything (the game left the ad hoc library, or the server was lost).
     void close_all() override;
     void pump_writes() override;
-    // No socket is open.
     [[nodiscard]] bool empty() const override;
 
     struct Socket;
