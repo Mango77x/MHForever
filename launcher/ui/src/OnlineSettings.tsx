@@ -52,7 +52,7 @@ function VpnSetup({ settings, linux, onChange, onState }: { settings: Settings; 
         <span className="muted">On this system, connect to the VPN yourself before you play, for example with the OpenVPN app and your certificate.</span>
       </>}
       <b>2. The server's address</b>
-      <span className="muted">The address the ad hoc server has on the VPN, which the VPN's people tell you (on HunterVerse: type !ip in its Discord).</span>
+      <span className="muted">The address the ad hoc server has on the VPN, which the VPN's people tell you (on HunsterVerse: type !ip in its Discord).</span>
       <input id="vpn-host" className="text-input" value={host} placeholder="10.x.x.x" aria-label="Server address on the VPN" aria-invalid={!valid}
         spellCheck={false} maxLength={253} onChange={(e) => setHost(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
@@ -141,7 +141,7 @@ export function OnlineSettings({ server, settings, platform, onChange, onSetting
           <Choice key={s.host} on={server === s.host} title={s.name} detail={`${s.location} · ${s.host} · ${s.note}`}
             result={results[s.host]} onPick={() => pick(s.host)} />
         ))}
-        <Choice on={server === vpnServer} title="VPN server" detail="A server on an OpenVPN network where players link straight to each other, such as HunterVerse."
+        <Choice on={server === vpnServer} title="VPN server" detail="A server on an OpenVPN network where players link straight to each other, such as HunsterVerse."
           onPick={() => pick(vpnServer)} />
         {server === vpnServer && !customOpen &&
           <VpnSetup settings={settings} linux={platform === 'linux' || platform === 'browser'} onChange={onSettings} onState={onState} />}

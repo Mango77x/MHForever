@@ -17,7 +17,7 @@ export const adhocServers: AdhocServer[] = [
   { host: 'cat.wjg.jp', name: 'Neko PSP', location: 'Japan', note: 'For any game' },
 ];
 
-// An ad hoc server on a VPN, HunterVerse for one: the game brings the VPN up with the player's certificate file, and
+// An ad hoc server on a VPN, HunsterVerse for one: the game brings the VPN up with the player's certificate file, and
 // reaches the server and the other players there (docs/34-vpn-server.md). It has no public address to measure.
 export const vpnServer = 'vpn';
 

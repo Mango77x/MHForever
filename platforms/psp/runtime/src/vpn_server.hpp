@@ -1,6 +1,6 @@
 #pragma once
 
-// The server "vpn": an ad hoc server as the others, but without a relay, and reached only over a VPN (HunterVerse is
+// The server "vpn": an ad hoc server as the others, but without a relay, and reached only over a VPN (HunsterVerse is
 // one). This is what the rest of the runtime knows of it: where the server is, how its connection is made, and what to
 // tell the player. The VPN itself is HostNetwork's (host_network.hpp) and the game's sockets are DirectSockets
 // (direct_sockets.hpp). docs/34-vpn-server.md.

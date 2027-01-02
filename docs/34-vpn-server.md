@@ -1,7 +1,7 @@
 # 34 — Ad hoc servers on a VPN
 
 Some communities play PSP games on a VPN: an OpenVPN network, and an ad hoc server that can only be reached on it.
-[HunterVerse](https://hunstermonter.net), for Monster Hunter, is one; its players use PPSSPP. MHForever's PSP games can
+[HunsterVerse](https://hunstermonter.net), for Monster Hunter, is one; its players use PPSSPP. MHForever's PSP games can
 play on such a network, and on Linux the game brings the VPN up by itself. In Settings → Online it is the choice
 "VPN server", and for the game program the server `vpn`.
 
@@ -128,7 +128,7 @@ Any network works that is:
 - **An ad hoc server of the aemu kind** (PPSSPP's) on the VPN, **without a relay**, whose players reach each other's
   VPN addresses.
 
-The server of the tests (`platforms/psp/tests/vpn_server`) is such a network and nothing more. On HunterVerse the
+The server of the tests (`platforms/psp/tests/vpn_server`) is such a network and nothing more. On HunsterVerse the
 certificate comes by e-mail after signing up on its website and activating the account on its Discord, and `!ip` there
 gives the server's address for each game.
 
@@ -153,10 +153,12 @@ address.
 
 ## 7. Not verified, and limits
 
-- **A real network**: HunterVerse needs a member's certificate; and Freedom Unite itself, or a real PPSSPP, on the other
-  end. What HunterVerse's own certificate file and server look like is taken from its public guides.
+- **A real network**: HunsterVerse needs a member's certificate; and Freedom Unite itself, or a real PPSSPP, on the other
+  end. What its certificate file and server look like is taken from its public guides
+  (hunstermonter.net, read 2027-01-02): PPSSPP 1.16.6 with port offset 0, and "HunsterVerse will not route your
+  connection; it will only establish P2P connection with others", which is a server without a relay.
 - **Windows, macOS and Android**: built and tested on Linux only. There the new code is the server choice with the
   player's own VPN, and `DirectSockets` on the system's sockets; none of it has been compiled or run on those systems.
 - One certificate and one server address are kept, for all PSP games: a player of two networks, or of a network with a
-  server for each game (HunterVerse), enters them again when changing.
+  server for each game (HunsterVerse), enters them again when changing.
 - A certificate that asks for a name and password, or whose key has a password, is refused: the game has nowhere to ask.
