@@ -124,6 +124,13 @@ if(MHF_BUILD_TESTS)
     target_link_libraries(test_mhfu_region_maps PRIVATE mhf_psp_recomp)
     mhf_target_warnings(test_mhfu_region_maps)
     add_test(NAME mhfu_region_maps COMMAND test_mhfu_region_maps)
+    # One option of every PSP game: its two places in each release's map.
+    add_executable(test_give_any_item_maps ../shared/tests/test_give_any_item_maps.cpp)
+    target_include_directories(test_give_any_item_maps PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+    target_compile_definitions(test_give_any_item_maps PRIVATE MHF_GAMES_DIR="${PROJECT_SOURCE_DIR}/games")
+    target_link_libraries(test_give_any_item_maps PRIVATE mhf_psp_recomp mhf_psp_runtime mhf_core)
+    mhf_target_warnings(test_give_any_item_maps)
+    add_test(NAME give_any_item_maps COMMAND test_give_any_item_maps)
 endif()
 
 # The game itself, built from code recompiled on the developer's machine (never committed, CONTRIBUTING.md): one program
