@@ -6,6 +6,7 @@ import { useGameArt } from './gameArtCache';
 import { AlertIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, SlidersIcon } from './icons';
 import { copyLabel, gameName, hours, lastPlayed, resolutions, resolutionsPs2 } from './format';
 import { formatRoomCode, newRoomCode } from './rooms';
+import { serverName } from './servers';
 import { copyEdition, editionName, formatInvite, readInvite, sharesHalls } from './roomInvite';
 import { rise } from './rise';
 import { AchievementsCard } from './RetroAchievements';
@@ -217,7 +218,7 @@ function RoomCard({ state, onOnlineSettings, onRoom, onCopy, onSelectCopy, onAdd
       ) : room !== '' ? (
         <>
           <span className="stat" style={{ letterSpacing: '0.08em' }}>{revealedRoom === room ? formatRoomCode(room) : '••••-••••'}</span>
-          {text(`Private room on ${server}. ${state.settings.shareFriendLocation === false ? 'Your location is hidden from friends.' : 'Your friends can see this location.'} Share an invite to meet in the same Gathering Hall.`)}
+          {text(`Private room on ${serverName(server)}. ${state.settings.shareFriendLocation === false ? 'Your location is hidden from friends.' : 'Your friends can see this location.'} Share an invite to meet in the same Gathering Hall.`)}
           <div className="row-wrap" style={{ marginTop: 'auto', gap: 10 }}>
             <button className="ghost mid" onClick={() => reveal(revealedRoom === room ? '' : room)}>{revealedRoom === room ? 'Hide code' : 'Show code'}</button>
             <button className="ghost mid" onClick={() => onCopy(formatInvite(server, room, localEdition), 'Room invite')}>Copy invite</button>
@@ -227,7 +228,7 @@ function RoomCard({ state, onOnlineSettings, onRoom, onCopy, onSelectCopy, onAdd
         </>
       ) : (
         <>
-          {text(`Public halls on ${server}, shared with PSP and PPSSPP players. Create a room to play only with friends.`)}
+          {text(`Public halls on ${serverName(server)}, shared with PSP and PPSSPP players. Create a room to play only with friends.`)}
           <div className="row-wrap" style={{ marginTop: 'auto', gap: 10 }}>
             <button className="ghost mid" onClick={() => onRoom(newRoomCode())}>Create room</button>
             <button className="ghost mid" onClick={() => setJoining(true)}>Join with code or invite</button>

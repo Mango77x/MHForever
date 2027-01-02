@@ -1,9 +1,10 @@
 // Settings → Online: which PSP ad hoc server the game plays through. Offline, one of the community servers in
-// servers.ts, or any other one typed in. Each choice shows how long it takes to connect to that server from here.
+// servers.ts, a server on a VPN (with its own setup), or any other one typed in. Each choice shows how long it takes to
+// connect to that server from here.
 
 import { useEffect, useRef, useState } from 'react';
-import { api } from './bridge';
-import { adhocServers, serverPorts } from './servers';
+import { api, type Settings, type State } from './bridge';
+import { adhocServers, vpnServer, serverPorts } from './servers';
 import { checkServer, suggestedServer, type ServerCheck } from './serverCheck';
 
 function PingBadge({ ping }: { ping: number | null }) {
@@ -24,8 +25,49 @@ function Choice({ on, title, detail, result, onPick }: { on: boolean; title: str
   );
 }
 
-export function OnlineSettings({ server, onChange }: { server: string; onChange: (server: string) => void }) {
-  const preset = adhocServers.some((s) => s.host === server);
+// What a VPN server needs: the certificate file the VPN gives each player, and the server's address on the VPN
+// (docs/34-vpn-server.md). `linux`: the game runs the VPN itself there, so the launcher keeps the certificate; elsewhere
+// the player connects the VPN before playing.
+function VpnSetup({ settings, linux, onChange, onState }: { settings: Settings; linux: boolean; onChange: (change: Partial<Settings>) => void; onState: (state: State) => void }) {
+  const [host, setHost] = useState(settings.vpnHost ?? '');
+  const [error, setError] = useState('');
+  useEffect(() => setHost(settings.vpnHost ?? ''), [settings.vpnHost]);
+  const text = host.trim(), valid = text === '' || !!serverPorts(text);
+  const certificate = settings.vpnCertificate ?? '';
+  const choose = (mode: 'add' | 'remove') => api.mhf_vpnCertificate(mode).then((r) => { setError(r.error ?? ''); onState(r.state); });
+  return (
+    <div className="server-custom">
+      {linux ? <>
+        <b>1. Your VPN certificate</b>
+        <span className="muted">{certificate
+          ? `${certificate} is in use. The game connects to the VPN by itself and disconnects when you close it. Nothing else on this computer goes through it.`
+          : 'Choose the .ovpn file the VPN\'s people gave you. It is yours alone: do not share it.'}</span>
+        <div className="row-actions">
+          <button className="ghost mid" onClick={() => choose('add')}>{certificate ? 'Choose another file' : 'Choose the .ovpn file'}</button>
+          {certificate && <button className="ghost mid" onClick={() => choose('remove')}>Forget it</button>}
+        </div>
+        {error && <span className="server-error" role="alert">{error}</span>}
+      </> : <>
+        <b>1. Connect the VPN</b>
+        <span className="muted">On this system, connect to the VPN yourself before you play, for example with the OpenVPN app and your certificate.</span>
+      </>}
+      <b>2. The server's address</b>
+      <span className="muted">The address the ad hoc server has on the VPN, which the VPN's people tell you (on HunsterVerse: type !ip in its Discord).</span>
+      <input id="vpn-host" className="text-input" value={host} placeholder="10.x.x.x" aria-label="Server address on the VPN" aria-invalid={!valid}
+        spellCheck={false} maxLength={253} onChange={(e) => setHost(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onBlur={() => { if (valid && text !== settings.vpnHost) onChange({ vpnHost: text }); }} />
+      {!valid && <span className="server-error">Enter an address like 10.0.0.1.</span>}
+      <span className="muted">You play straight with the others, so they can see your address on the VPN, never your real one. The VPN's own rules apply.</span>
+    </div>
+  );
+}
+
+export function OnlineSettings({ server, settings, platform, onChange, onSettings, onState }: {
+  server: string; settings: Settings; platform: string; onChange: (server: string) => void;
+  onSettings: (change: Partial<Settings>) => void; onState: (state: State) => void;
+}) {
+  const preset = server === vpnServer || adhocServers.some((s) => s.host === server);
   const [customOpen, setCustomOpen] = useState(server !== '' && !preset);
   const [custom, setCustom] = useState(preset ? '' : server);
   const [results, setResults] = useState<Record<string, ServerCheck>>({});
@@ -99,6 +141,10 @@ export function OnlineSettings({ server, onChange }: { server: string; onChange:
           <Choice key={s.host} on={server === s.host} title={s.name} detail={`${s.location} · ${s.host} · ${s.note}`}
             result={results[s.host]} onPick={() => pick(s.host)} />
         ))}
+        <Choice on={server === vpnServer} title="VPN server" detail="A server on an OpenVPN network where players link straight to each other, such as HunsterVerse."
+          onPick={() => pick(vpnServer)} />
+        {server === vpnServer && !customOpen &&
+          <VpnSetup settings={settings} linux={platform === 'linux' || platform === 'browser'} onChange={onSettings} onState={onState} />}
         <Choice on={!!server && !preset} title="LAN, VPN or custom server" detail="Enter the address of an existing aemu server reachable on your network."
           onPick={() => setCustomOpen(true)} />
         {customOpen && (
@@ -122,7 +168,7 @@ export function OnlineSettings({ server, onChange }: { server: string; onChange:
           </div>
         )}
       </div>
-      {serverPorts(checkTarget) && <ConnectionCheck key={checkTarget} server={checkTarget} draft={checkTarget !== server} />}
+      {checkTarget !== vpnServer && serverPorts(checkTarget) && <ConnectionCheck key={checkTarget} server={checkTarget} draft={checkTarget !== server} />}
     </>
   );
 }

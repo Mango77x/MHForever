@@ -26,6 +26,7 @@ void record(Call call) {
 
 } // namespace
 
+extern "C" void native_set_socket_source(int (*)(void *), void *) {}
 void *create_adhocctl_v1_session_v4(const adhocctl_addr_v4 *, const adhocctl_addr_v4 *, const char *, const char *,
                                     const char *, bool, bool (*)(void *), void *) {
     std::unique_lock lock(call_mutex);

@@ -5,6 +5,7 @@ import { CopyIcon } from './icons';
 import { FdxOptions } from './FdxOptions';
 import { FucOptions } from './FucOptions';
 import { OnlineSettings } from './OnlineSettings';
+import { serverName } from './servers';
 import { ModsSection } from './Mods';
 import { TexturePackSection } from './TexturePack';
 import { ArtCropModal, type ArtKind } from './ImageCrop';
@@ -509,13 +510,14 @@ export interface ArtFetchStatus {
   error?: string;
 }
 
-export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch, onFetchArt, say, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
+export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch, onFetchArt, say, padMode, onPseudonym, onCopyCode, friendCode, onSavesFolder, onState }: Pick<Props, 'state' | 'onChange' | 'onGameArt' | 'padMode' | 'onPseudonym' | 'onCopyCode'> & {
   openSection: '' | 'online' | 'achievements'; // the section to open at
   artFetch: ArtFetchStatus;
   onFetchArt: (discId: string, overwrite: boolean) => void;
   say: (text: string) => void;
   friendCode: string;
   onSavesFolder: (backToDefault: boolean) => void;
+  onState: (state: State) => void;
 }) {
   const android = state.platform === 'android'; // no SteamGridDB (curl), the image always kept
   const s = state.settings;
@@ -612,8 +614,8 @@ export function SettingsPage({ openSection, state, onChange, onGameArt, artFetch
       <Section id="app.achievements" title={<span className="ra-heading"><RaLogo size={17} />RetroAchievements</span>} summary={state.retroAchievements?.signedIn ? state.retroAchievements.displayName || state.retroAchievements.user : 'Not signed in'} headingRef={achievementsHeading} delay={0.19}>
         <RetroAchievementsSection state={state} />
       </Section>
-      <Section id="app.online" title="Online" summary={s.adhocServer || 'Off'} headingRef={onlineHeading} delay={0.2}>
-        <OnlineSettings server={s.adhocServer ?? ''} onChange={(adhocServer) => onChange({ adhocServer })} />
+      <Section id="app.online" title="Online" summary={s.adhocServer ? serverName(s.adhocServer) : 'Off'} headingRef={onlineHeading} delay={0.2}>
+        <OnlineSettings server={s.adhocServer ?? ''} settings={s} platform={state.platform} onChange={(adhocServer) => onChange({ adhocServer })} onSettings={onChange} onState={onState} />
         <div className="srow">
           <div className="slabel"><b>Share my server and room with friends</b>
             <span>Friends can see where to join you. Turn this off to share your location only when you send an invite. Friends can still see which game you play.</span>

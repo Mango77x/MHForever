@@ -142,7 +142,7 @@ and merged by the maintainer. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | [Game wiki: Portable 3rd data](docs/27-wiki-mhp3.md) | [Game wiki: Freedom 2 data](docs/28-wiki-mhf2.md) |
 | [Game wiki: Freedom data](docs/29-wiki-mhf1.md) | [Game wiki: Dos data](docs/30-wiki-mhdos.md) |
 | [Wishlist](docs/31-wishlist.md) | [3 Ultimate for Wii U](docs/32-mh3u-wiiu.md) |
-| [macOS release](docs/33-macos-release.md) | |
+| [macOS release](docs/33-macos-release.md) | [VPN servers](docs/34-vpn-server.md) |
 
 ## Special thanks
 

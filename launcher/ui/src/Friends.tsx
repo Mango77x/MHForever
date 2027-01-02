@@ -6,10 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { api, onEvent, selectedGame, type GameFriend, type State } from './bridge';
 import { FriendsNetwork, formatFriendCode, friendCode, friendCodeOf, offlineAfterMs, type Friend, type Invite, type Presence, type Request, type SearchState } from './friendNetwork';
-import { adhocServers } from './servers';
+import { serverName } from './servers';
 import { CloseIcon, CopyIcon, FriendsIcon } from './icons';
-
-const serverName = (host: string) => adhocServers.find((s) => s.host === host)?.name ?? host;
 
 // The player's own place: the server and the private room ('' for the public halls).
 type Place = { server: string; room: string };

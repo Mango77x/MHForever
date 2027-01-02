@@ -182,6 +182,9 @@ export interface Settings {
   // The PSP ad hoc server used for online play, "host" or "host:port"; '' keeps the game offline.
   shareFriendLocation?: boolean;
   adhocServer: string;
+  // The VPN server (docs/34-vpn-server.md): its address on the VPN, and the name of the certificate file kept.
+  vpnHost: string;
+  vpnCertificate: string;
   // The private room's code ("K7QF29XM"), '' for the public halls (docs/14-rooms-and-friends.md section 3).
   adhocRoom: string;
   checkUpdates: boolean; // ask GitHub for a newer release when the launcher starts
@@ -466,6 +469,7 @@ type Native = {
   mhf_addGame(): Promise<{ started: boolean }>;
   mhf_removeGame(id: string): Promise<State>;
   mhf_pickExecutable(): Promise<State>;
+  mhf_vpnCertificate(mode: 'add' | 'remove'): Promise<{ error?: string; state: State }>;
   mhf_selectGame(discId: string): Promise<State>;
   mhf_play(id: string): Promise<{ started: boolean }>;
   mhf_copyText(text: string): Promise<boolean>;
@@ -587,7 +591,7 @@ function simulated(): Native {
       scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, hideHelmet: false, questReturn: false, sendAllToBox: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallSmithy: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, analogAimSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
-      keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,
+      keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', vpnHost: '', vpnCertificate: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,
       friendRelays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.nostr.net'],
     },
     keyDefaults: defaultKeys,
@@ -708,6 +712,7 @@ function simulated(): Native {
     async mhf_removeGame(id) { state.games = state.games.filter((g) => g.id !== id && g.discId !== id); return copy(); },
     async mhf_selectGame(discId) { state.selectedDisc = discId; return copy(); },
     async mhf_pickExecutable() { return copy(); },
+    async mhf_vpnCertificate(mode) { state.settings.vpnCertificate = mode === 'add' ? 'hunter.ovpn' : ''; return { state: copy() }; },
     async mhf_play() {
       emit({ type: 'launch', phase: 'checking' });
       setTimeout(() => emit({ type: 'launch', phase: 'starting' }), 700);

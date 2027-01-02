@@ -9,6 +9,7 @@
 #include "adhoc_link_aemu.hpp"
 #include "adhoc_sockets.hpp"
 #include "adhocctl.hpp"
+#include "vpn_server.hpp"
 #include "network_diagnostics.hpp"
 
 #include <cstdio>
@@ -36,7 +37,8 @@ struct NetState {
     Runtime *rt{};
     std::unique_ptr<adhoc::AemuLink> link; // null: no server configured
     std::unique_ptr<adhoc::Adhocctl> adhocctl;
-    std::unique_ptr<adhoc::Sockets> sockets; // between sceNetAdhocInit and sceNetAdhocTerm, with a server
+    std::shared_ptr<adhoc::VpnServer> vpn_server; // while the server is "vpn": it and its VPN, up from the start
+    std::unique_ptr<adhoc::AdhocSockets> sockets; // between sceNetAdhocInit and sceNetAdhocTerm, with a server
     bool adhoc_inited = false;               // sceNetAdhocInit
     bool poller_added = false;
     std::string room; // the private room (Runtime::set_adhoc_room), kept here until the library exists

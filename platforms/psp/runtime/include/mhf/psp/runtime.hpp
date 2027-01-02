@@ -97,6 +97,10 @@ struct RuntimeOptions {
     // Online play (docs/08-multiplayer.md section 1.2): the PSP ad hoc server the game's ad hoc library talks to, as "host" or
     // "host:port" (port 27312). Empty keeps the game offline: nothing is contacted.
     std::string adhoc_server;
+    // The server "vpn" (docs/34-vpn-server.md): the OpenVPN certificate file the VPN gave the player, with
+    // which the game runs the VPN by itself (empty: the player runs it), and the address of its server as "host" or
+    // "host:port" (empty: the VPN's gateway).
+    std::string vpn_profile, vpn_host;
     std::string adhoc_nickname = "Hunter";   // the name other players see
     std::string adhoc_product_code;          // ULES01213: servers group players by game
     std::array<std::uint8_t, 6> adhoc_mac{}; // this console's virtual MAC; all zeros: made from the nickname
@@ -275,6 +279,10 @@ public:
     void send_adhoc_message(std::vector<std::uint8_t> message);
     [[nodiscard]] std::string adhoc_server();
     [[nodiscard]] bool adhoc_server_pending();
+    // How the VPN of the server is doing, as one line for the player; "" for a server that needs none.
+    [[nodiscard]] std::string adhoc_network_status();
+    // Brings up what the chosen server needs (a VPN server's VPN) before the game first uses the network.
+    void start_adhoc_network();
     // Prints the PSP threads and what they wait for to stderr (debugging hangs).
     void dump_threads();
     // Progress marks for the stall watchdog (MHF_WATCHDOG=<seconds>, runtime.cpp): every frame the game presents, and the last

@@ -90,6 +90,12 @@ static int connect_with_timeout(int sock, native_sock_addr *addr, int addrlen, i
 	return ret;
 }
 
+// MHForever: the game runs no VPN of its own on Windows, so there is never another source
+void native_set_socket_source(int (*source)(void *arg), void *arg){
+	(void)source;
+	(void)arg;
+}
+
 int native_connect_tcp_sock(const struct aemu_postoffice_sock_addr *addr4, const struct aemu_postoffice_sock_addr *bind_addr4, const struct aemu_postoffice_sock6_addr *addr6, const struct aemu_postoffice_sock6_addr *bind_addr6, bool (*abort_connection)(void *arg), void *abort_connection_arg){
 	init_winsock2();
 

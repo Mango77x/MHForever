@@ -110,6 +110,9 @@ release. What differs:
 
 ## 2. Servers
 
+"VPN server", the one choice that works differently (a server on a VPN, and no relay), has its own page:
+`34-vpn-server.md`.
+
 - **The list.** Settings → Online offers Offline, five servers from PPSSPP's published list
   (`metadata.ppsspp.org/adhoc-servers.json`) with their ping, or any address: Socom (socom.cc, France, the busiest),
   Madness Gaming Network (psp.mgn.pub, United States, a Monster Hunter community), Games Nexus (adhoc.gamesnexus.ovh,
@@ -316,6 +319,8 @@ datagrams were sent and read; `=2` also dumps the start of every datagram. `BUIL
   hidden groups to aemu_postoffice (`14-rooms-and-friends.md` §2).
 
 ## 8. Not pursued: direct peer-to-peer links
+
+Over the internet, that is. On a VPN server, players do link straight to each other (`34-vpn-server.md`).
 
 The first design (2026-10-17) had players link to each other directly: Ed25519 identities, discovery through the
 BitTorrent Mainline DHT, UDP hole punching with IPv6 and UPnP/NAT-PMP/PCP port mapping, and relaying through another

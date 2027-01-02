@@ -17,7 +17,8 @@
 //             [--keymap "south=KeyK,east=KeyL,..."] [--padmap "south=south,left_shoulder=left_shoulder+left_trigger,..."]
 //             [--actions "hunt.gather=KeyE|Mouse4,..."] (core/host/actions.hpp)
 //             [--controls-file <path>]
-//             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
+//             [--adhoc-server host[:port]|vpn] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE]
+//             [--vpn-profile <certificate.ovpn>] [--vpn-host host[:port]] (docs/34-vpn-server.md)
 // The executable supplies the initial data sections. The launcher's installer prepares it from the player's own disc image
 // (launcher/native/install/); developer builds can also point --exe at a file that matches region.toml's dev_executable.
 
@@ -1526,6 +1527,8 @@ int main(int argc, char **argv) {
         else if (a == "--friends-file" && i + 1 < argc) friends_file = argv[++i];
         else if (a == "--friend-actions-file" && i + 1 < argc) friend_actions_file = argv[++i];
         else if (a == "--adhoc-server" && i + 1 < argc) options.adhoc_server = argv[++i]; // online play: an ad hoc server (PPSSPP's)
+        else if (a == "--vpn-profile" && i + 1 < argc) options.vpn_profile = argv[++i]; // the player's .ovpn file
+        else if (a == "--vpn-host" && i + 1 < argc) options.vpn_host = argv[++i]; // its server on the VPN
         else if (a == "--adhoc-nick" && i + 1 < argc) adhoc_nick = argv[++i];
         else if (a == "--adhoc-room" && i + 1 < argc) options.adhoc_room = argv[++i]; // a private room's code
         else if (a == "--adhoc-mac" && i + 1 < argc) {
@@ -1569,6 +1572,7 @@ int main(int argc, char **argv) {
     try {
         options.executable = exe;
         Runtime runtime{options};
+        runtime.start_adhoc_network(); // a VPN server's VPN takes seconds: it starts while the game loads
         runtime.load_elf(exe);
         mhf::mhfu::attach_key_quests(runtime);
         mhf::mhfu::set_key_quests(key_quests);

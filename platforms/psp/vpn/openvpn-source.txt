@@ -1,0 +1,6 @@
+mhf-openvpn is OpenVPN 2.6.24, unchanged, a separate program that MHForever starts for ad hoc servers on a VPN.
+Its source: https://github.com/OpenVPN/openvpn/releases/download/v2.6.24/openvpn-2.6.24.tar.gz
+SHA-256 159bd402bac1dfba4aafb021bf788be6a18b2238d1214d60fdc6713a72cf1f32
+How it was built: platforms/psp/vpn/CMakeLists.txt in MHForever's source. It includes OpenSSL, LZO, LZ4 and libcap-ng
+from the system it was built on. Its licence follows.
+

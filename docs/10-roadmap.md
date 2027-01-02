@@ -135,6 +135,10 @@ Each milestone has verifiable acceptance criteria. Mark `[x]` when done with dat
   **Released in 0.8.0** (PR #33).
 - [x] Friends: friend codes, presence, invites and join over Nostr relays (`14-rooms-and-friends.md` §4). **Released in 0.8.0**
   (PR #34). Discord Rich Presence is still not done (optional).
+- [ ] Ad hoc servers on a VPN, whose players link straight to each other, HunsterVerse among them
+  (`34-vpn-server.md`): the server in Settings → Online and in the game's menu, the ad hoc sockets without a relay, and on
+  Linux the VPN run by the game itself, without root. Tested against a network of our own and between two copies of Freedom
+  (2027-01-01); not yet on a real network (HunsterVerse needs a member's certificate).
 **Acceptance**: 4 players (Windows + Linux/Deck, different networks) complete a quest together.
 
 ## Phase 6 — US and JP regions

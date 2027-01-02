@@ -252,6 +252,11 @@ public:
     // (fonts/<disc_id>) and passed to the game as --font. Empty `file` goes back to the default (Liberation Sans with the
     // HD text). An error message when the file is not a font (nothing changed), else empty.
     std::string set_text_font(const std::string &disc_id, const std::filesystem::path &file);
+    // VPN server (docs/34-vpn-server.md): keeps a copy of the player's VPN certificate file, which the PSP games run the
+    // VPN with; an empty path forgets it. An error message when the file cannot be used or kept, else empty.
+    std::string set_vpn_certificate(const std::filesystem::path &file);
+    // Where that copy is. Only this user can read it: the player's private key is in it.
+    [[nodiscard]] std::filesystem::path vpn_file() const { return data_dir_ / "vpn.ovpn"; }
     // Freedom DX reads its options and event quests from PSP/SAVEDATA/FDXDAT on the memory stick; the folder comes with
     // the player's Freedom DX download, not on the disc. Copies the chosen folder (FDXDAT itself, or a folder holding
     // it) into the copy's saves. An error message when there is none there, else empty.

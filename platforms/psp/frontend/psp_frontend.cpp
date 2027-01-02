@@ -145,6 +145,8 @@ struct Frontend::Impl {
     bool online{}, room_known{};
     bool net_up{}; // online, and the game's ad hoc network was up when the menu opened: it is not paused
     std::string room, last_room, room_note, server;
+    std::string network_status, network_told; // the VPN of the server (watch_network): now, and what the last notice said
+    std::chrono::steady_clock::time_point network_look{};
     // Whose room is whose, as far as this session knows: the codes the player made are theirs on any server (nobody
     // else has them); a friend's room is theirs only on the server it was joined on (room_key), as elsewhere the same
     // code is another room, without them.
@@ -794,6 +796,7 @@ void blend_over(std::vector<std::uint32_t> &frame, const std::vector<std::uint32
 }
 
 bool look_at_friends(Frontend::Impl &impl);
+std::string server_name(const std::string &host);
 
 // While the game runs (no menu): a notice when friends come into the player's private room or leave it, so that
 // joining someone's room, or a friend joining the player's, says so at once instead of only once both are in the
@@ -847,6 +850,24 @@ void watch_friends(Frontend::Impl &impl, Runtime &rt) {
     impl.card = std::move(notice);
     impl.corner_dirty = true;
     (void)rt;
+}
+
+// While the game runs (no menu): a notice when the server's VPN connects, is lost or cannot work (the server "vpn"), since
+// without it the player would only find an empty Gathering Hall.
+void watch_network(Frontend::Impl &impl, Runtime &rt) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < impl.network_look || impl.gpu_state != 1 || impl.dialog_visible || impl.card) return;
+    impl.network_look = now + std::chrono::seconds(1);
+    std::string status = rt.adhoc_network_status();
+    if (status == impl.network_told) return;
+    impl.network_told = status;
+    if (status.empty()) return;
+    Frontend::Impl::Notice notice;
+    notice.title = server_name(rt.adhoc_server());
+    notice.detail = std::move(status);
+    impl.notice_until = now + std::chrono::seconds(6);
+    impl.card = std::move(notice);
+    impl.corner_dirty = true;
 }
 
 // Adds the sounds of play_sound() to the game's mixed output, at the sound effects volume.
@@ -1157,6 +1178,7 @@ constexpr AdhocServerChoice kServers[] = {
     {"adhoc.gamesnexus.ovh", "Games Nexus", "Italy"},
     {"psi-hate.com", "Psi-Hate", "United States"},
     {"cat.wjg.jp", "Neko PSP", "Japan"},
+    {"vpn", "VPN server", ""}, // its line says how its VPN is doing
 };
 
 // A private room is a code on a server: the same code elsewhere is another room.
@@ -1389,7 +1411,7 @@ overlay::MenuTab menu_online(const Frontend::Impl &impl) {
         server.options.emplace_back(kServers[i].name);
         if (kServers[i].host == impl.server) {
             server.value = static_cast<int>(i);
-            server.detail = std::string(kServers[i].location);
+            server.detail = kServers[i].location.empty() ? impl.network_status : std::string(kServers[i].location);
         }
     }
     if (server.value < 0) { // one typed in the launcher
@@ -1865,6 +1887,7 @@ bool look_at_hall(Frontend::Impl &impl, Runtime &rt) {
 void change_server(Frontend::Impl &impl, Runtime &rt, const std::string &host) {
     impl.server = host;
     rt.set_adhoc_server(host);
+    impl.network_status = rt.adhoc_network_status();
     const std::string name = server_name(host);
     impl.room_note = rt.adhoc_server_pending() ? "You are in a hall or a quest now: you move to " + name + " once you leave it."
                                                : "Next time you enter the Gathering Hall you meet the players on " + name + ".";
@@ -2374,6 +2397,7 @@ void open_menu(Frontend::Impl &impl, Runtime &rt) {
     impl.online = !rt.options().adhoc_server.empty();
     impl.net_up = impl.online && rt.adhoc_in_use();
     impl.server = rt.adhoc_server();
+    impl.network_status = rt.adhoc_network_status();
     impl.code_keyboard = false;
     impl.code_typing = false;
     if (impl.online) {
@@ -3004,6 +3028,7 @@ void Frontend::attach(Runtime &rt, std::function<void()> extra) {
                 set_controller_state(*runtime, state);
                 update_dialogs(*impl, *runtime);
                 watch_friends(*impl, *runtime);
+                watch_network(*impl, *runtime);
                 show_corner(*impl, *runtime);
                 show_songs(*impl, *runtime);
                 if (pad.guide && !impl->guide_down) impl->menu_requested = true;
