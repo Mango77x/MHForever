@@ -66,7 +66,9 @@ struct Entry {
             std::int64_t{ret}-damage_return != 4*parent_words)
             return Result::call;
         const Address attacker=c.gpr[20], target=c.gpr[19];
-        if (!attacker || !target || attacker==target || c.gpr[4]!=target ||
+        // After the earlier hunter call, a0 is scratch. Both observation sites
+        // retain the same actors in the saved registers.
+        if (!attacker || !target || attacker==target ||
             !((first==attacker && second==target) || (first==target && second==attacker)) ||
             box!=c.gpr[18] || !readable(m,box,0x18) || m.load32(box+0x14)!=attacker ||
             !part_record || part_record!=c.gpr[21])

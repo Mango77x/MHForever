@@ -348,7 +348,7 @@ the saved preferences on the next launch, including the style and sliders when t
 | Number size | 100% | `--damage-size` (30–300 in steps of 5) |
 | Duration | 900 ms | `--damage-duration` (400–2000 in steps of 100) |
 | Spread | 80% | `--damage-spread` (0–200 in steps of 10) |
-| Use the game's damage calculation, Freedom Unite only | Off | `--damage-calculated` |
+| Use the game's damage calculation | Off | `--damage-calculated` |
 
 ## 4. Bundled toolchain (only for model B; not needed with model A)
 

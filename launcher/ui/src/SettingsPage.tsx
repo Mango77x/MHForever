@@ -1079,10 +1079,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <NumericSlider id="damage-size" label="Number size" help="Scale both styles." min={30} max={300} step={5} value={s.damageSize ?? 100} onCommit={(v) => onChange({ damageSize: v })} />
               <NumericSlider id="damage-duration" label="Duration" help="How long each hit stays visible." unit=" ms" min={400} max={2000} step={100} value={s.damageDuration ?? 900} onCommit={(v) => onChange({ damageDuration: v })} />
               <NumericSlider id="damage-spread" label="Spread" help="Separate nearby hits. At 0 they can overlap." min={0} max={200} step={10} value={s.damageSpread ?? 80} onCommit={(v) => onChange({ damageSpread: v })} />
-              {game?.id === 'mhfu' && <div className="srow">
+              <div className="srow">
                 <div className="slabel"><b>Use the game's damage calculation</b><span>Show what the game works out for each hit. Online, also on monsters that another player's game runs.</span></div>
                 <Toggle on={s.damageCalculated ?? false} onToggle={() => onChange({ damageCalculated: !s.damageCalculated })} label="Use the game's damage calculation" />
-              </div>}
+              </div>
             </>}
           </>}
           {enhanced && <div className="srow">

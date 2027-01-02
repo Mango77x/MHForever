@@ -2012,24 +2012,29 @@ int main(int argc, char **argv) {
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
         Json en;
         en["damageNumbers"] = true;
+        en["damageCalculated"] = true;
         en["damageStyle"] = 0;
         en["damageSize"] = 85;
         l.set_settings(en);
         CHECK(l.select_game("ULJM05800"));
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(!l.state()["settings"]["damageCalculated"].as_bool());
         CHECK(l.state()["settings"]["damageStyle"].as_number(-1) == 1);
         CHECK(l.state()["settings"]["damageSize"].as_number() == 100);
         Launcher again(base, data);
         CHECK(again.select_game("NPJB40001-EN"));
         CHECK(!again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(!again.state()["settings"]["damageCalculated"].as_bool());
         CHECK(again.state()["settings"]["damageSize"].as_number() == 100);
         CHECK(again.select_game("ULJM05800-EN"));
         CHECK(again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(again.state()["settings"]["damageCalculated"].as_bool());
         CHECK(again.state()["settings"]["damageStyle"].as_number(-1) == 0);
         CHECK(again.state()["settings"]["damageSize"].as_number() == 85);
         CHECK(again.select_game("ULES01213"));
         CHECK(again.state()["settings"]["weaponTree"].as_number() == 2);
         CHECK(again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(!again.state()["settings"]["damageCalculated"].as_bool());
         CHECK(again.state()["settings"]["damageStyle"].as_number(-1) == 1);
     }
 
@@ -2071,6 +2076,7 @@ int main(int argc, char **argv) {
         const auto first = l.plan_launch("mhp3");
         CHECK(first.error.empty());
         CHECK(std::find(first.args.begin(), first.args.end(), "--damage-numbers") == first.args.end());
+        CHECK(std::find(first.args.begin(), first.args.end(), "--damage-calculated") == first.args.end());
         {
             const auto style = std::find(first.args.begin(), first.args.end(), "--damage-style");
             CHECK(style != first.args.end() && style + 1 != first.args.end() && *(style + 1) == "1");
@@ -2082,9 +2088,8 @@ int main(int argc, char **argv) {
         const auto plan = restored.plan_launch("mhp3");
         CHECK(restored.state()["settings"]["damageNumbers"].as_bool());
         {
-            for (const char *flag : {"--damage-numbers", "--damage-only-mine"})
+            for (const char *flag : {"--damage-numbers", "--damage-only-mine", "--damage-calculated"})
                 CHECK(std::find(plan.args.begin(), plan.args.end(), flag) != plan.args.end());
-            CHECK(std::find(plan.args.begin(), plan.args.end(), "--damage-calculated") == plan.args.end()); // Freedom Unite only
             const auto verify = [&](const char *flag, const char *value) {
                 auto it = std::find(plan.args.begin(), plan.args.end(), flag);
                 CHECK(it != plan.args.end() && it + 1 != plan.args.end() && *(it + 1) == value);
@@ -2095,6 +2100,11 @@ int main(int argc, char **argv) {
             verify("--damage-spread", "70"); // 65 rounds up to the next ten.
         }
         CHECK(plan.error.empty());
+        std::ofstream(restored.controls_file()) << "option.damageCalculated=false\n";
+        restored.import_game_controls();
+        const auto normal = restored.plan_launch("mhp3").args;
+        CHECK(std::find(normal.begin(), normal.end(), "--damage-calculated") == normal.end());
+        CHECK(std::find(normal.begin(), normal.end(), "--damage-only-mine") != normal.end());
         const auto stick = std::find(plan.args.begin(), plan.args.end(), "--memstick");
         CHECK(stick != plan.args.end() && stick + 1 != plan.args.end() && fs::path(*(stick + 1)).filename() == saves);
         CHECK(saves_id(disc) == saves);

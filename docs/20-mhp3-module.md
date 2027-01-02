@@ -172,9 +172,24 @@ intro, in the in-game menu. The addresses are in the region maps, the HD Ver.'s 
 ## 10. Damage numbers
 
 Enable **Damage numbers** in **Enhancements → Hunting** with OpenGL. Classic is first and selected initially.
-The same six controls as Freedom Unite are saved per copy (see [launcher settings](07-launcher-ux.md)).
+The same seven controls as Freedom Unite are saved per copy (see [launcher settings](07-launcher-ux.md)).
 The Japanese and English copies use one program per edition. ULJM05800 runs with 32 MiB and NPJB40001 with
 64 MiB. Each uses its own addresses. Only the rendering and menu settings are shared with Freedom Unite.
+
+### Online hunts
+
+Turn on **Use the game's damage calculation** under **Damage numbers** to see hunter hits on large monsters
+controlled by another player. The option starts off. Each player can choose independently. **Only my damage**
+filters this screen using the player index in the quest, including when the local player is in slots 1 through 3.
+A monster can change owners during a hunt. The player who posted the quest need not control the monster.
+
+The original game computes a scaled value when it records a hunter hit, even on a machine that skips the
+later part counter write. The optional observations read this value and check the early return in the same
+collision. They leave the game's registers, memory, control flow and network messages alone. The number is a
+local prediction, capped at the last known HP. A special damage bonus or a hit the owner never accepts can
+make it differ from the actual loss. Only hunter attacks use this extra path. It does not infer poison or
+companion hits from network updates. For locally counted hits the option prefers the per-hit result when
+it agrees with the part counter, then falls back to the usual measurement.
 
 ### Observations
 
@@ -183,6 +198,11 @@ The preparation step verifies the original call and part counter in `game_task`,
 `game_sub`, its stack frame, the calculation operands and the parent that supplies the collision point. If any
 check fails it warns and builds without the observations. The temporary map includes the sibling program so
 the recompiler still emits optional symbols for features such as the HD camera.
+
+For the additional online observations, preparation looks for a unique owner test, a call using the same
+scaling helper as the part counter, and the check that skips the write. Look for
+`Verified online damage observations for <region>.` An unexpected layout or unreachable online observation
+disables the additional path independently. Regenerate both programs before using a build with these changes.
 
 - The two read-only task observations prefer the HP decrease, then the increase in the struck part's counter
   when HP has yet to change. Both are capped at remaining HP. A standalone notification can show an
@@ -208,6 +228,12 @@ With tests enabled, run `ctest --test-dir <build> -R '^mhp3_' --output-on-failur
 exercise both region maps, memory bounds, contact placement, grading, filtering, settings and poison using
 synthetic data. The launcher tests cover all four disc IDs. A successful synthetic test cannot establish
 that an edition's original quest code matches the expected operations.
+
+Online, take turns attacking a small monster and a large monster. On one screen toggle calculation and
+the ownership filter separately. Check for missing or duplicate numbers and any change to the other
+screen. Repeat with the other player entering the area first. With `MHF_P3_COUNTS=1`, `scaled` counts
+hunter results sampled with calculation on. `remote` counts verified early returns, `remote_mine` the
+local hunter's share and `remote_hidden` those excluded by the filter.
 
 For each program, verify the preparation message, start with the display off, enable it in a quest, change
 styles and check both settings of the filter with a companion. Compare melee and bowgun placement. After

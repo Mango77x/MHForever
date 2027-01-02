@@ -887,7 +887,7 @@ void dispatch(mhf::psp::Runtime &rt) {
     using mhf::psp::Program;
     const Address p=*map::mh_damage_observe, q=*map::mh_damage_return_pc;
     const Program task{"mhp3_ovl_game_task",0,0,{},{},p-256,p+256,1};
-    const Program sub{"mhp3_ovl_game_sub",0,0,{},{},q-256,q+256,2};
+    const Program sub{"mhp3_ovl_game_sub",0,0,{},{},q-512,q+256,2};
     const Program other{"other_scene",0,0,{},{},p-256,p+256,3};
     rt.add_overlay(task); rt.add_overlay(sub); rt.add_overlay(other);
     MHF_CHECK(rt.activate_overlay(task.overlay_id) && rt.activate_overlay(sub.overlay_id));
@@ -895,12 +895,12 @@ void dispatch(mhf::psp::Runtime &rt) {
     auto &m=rt.memory();
     auto c=fixture(m);
     auto options=hud.options();
-    MHF_CHECK(options.size()==6 && !options[0].value && !options[1].value);
+    MHF_CHECK(options.size()==7 && !options[0].value && !options[1].value);
     MHF_CHECK(options[2].label=="Number style" && options[2].detail.empty());
     MHF_CHECK(options[2].choices[0].label=="Classic" && options[2].choice_index()==0);
     MHF_CHECK(options[2].choices[1].label=="Modern" && options[3].value==100);
     MHF_CHECK(options[3].min==30 && options[3].max==300 && options[4].value==900 && options[5].value==80);
-    for (std::size_t i=1;i<6;++i) MHF_CHECK(options[i].shown_with==options[0].setting);
+    for (std::size_t i=1;i<options.size();++i) MHF_CHECK(options[i].shown_with==options[0].setting);
     const auto call = [&](const char *name) {
         const auto f=rt.find_hook(name);
         MHF_CHECK(f);
@@ -967,6 +967,58 @@ void dispatch(mhf::psp::Runtime &rt) {
     MHF_CHECK(draw(true).empty());
     options[1].changed(0);
     MHF_CHECK(draw(true).size()==2);
+    // Exercise both installed observers in sequence. A game that owns
+    // the monster reaches the original notification and must get one number.
+    const auto online = [&](bool owner) {
+        hud.clear();
+        c = fixture(m);
+        m.store32(target+0x64,1);
+        m.store8(target+0x39e,owner ? 0 : 1);
+        c.gpr[4]=box;
+        c.gpr[5]=hunter;
+        c.gpr[6]=target;
+        c.gpr[8]=c.gpr[21]=0x09022002;
+        m.store8(c.gpr[21]+8,3);
+        c.gpr[9]=c.gpr[29]+16;
+        c.gpr[31]=q+4*probe::Entry::parent_words;
+        call("mh_p3_read_0");
+        c.gpr[29]-=probe::Entry::frame_bytes;
+        m.store32(c.gpr[29]+4,owner ? 0 : 1);
+        c.gpr[29]-=32;
+        m.store32(c.gpr[29]+24,HunterResult::continuation);
+        c.gpr[18]=target;
+        c.gpr[19]=0;
+        c.gpr[2]=17;
+        call("mh_p3_online_value");
+        c.gpr[29]+=32;
+        c.gpr[31]=HunterResult::continuation;
+        c.gpr[18]=box;
+        c.gpr[19]=target;
+        c.gpr[2]=0;
+        call("mh_p3_online_exit");
+        if (owner) {
+            MHF_CHECK(hud.hits().empty());
+            c.gpr[31]=q;
+            c.gpr[4]=target;
+            c.gpr[5]=3;
+            call("mh_p3_begin");
+            m.store16(counter,17);
+            m.store16(hp,63); // a larger simultaneous loss
+            c.gpr[18]=17;
+            call("mh_p3_number");
+        }
+        std::vector<Sprite> out;
+        hud.paint(out,camera(m,1.8f),rt.now_us()+40'000,1.8f,MHF_FONT_DIR);
+        MHF_CHECK(out.size()==2*hud.hits().size());
+        return hud.hits().size()==1 ? hud.hits()[0].amount : 0;
+    };
+    options[1].changed(1);
+    MHF_CHECK(online(true)==37 && online(false)==0);
+    options.back().changed(1);
+    MHF_CHECK(online(true)==17 && online(false)==17);
+    options.back().changed(0);
+    MHF_CHECK(hud.hits().empty());
+    c=fixture(m);
     MHF_CHECK(rt.activate_overlay(other.overlay_id));
     MHF_CHECK(draw(false).empty());
     hud.report();

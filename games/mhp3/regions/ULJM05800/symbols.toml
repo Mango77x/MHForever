@@ -53,6 +53,7 @@ mh_damage_observe        = 0x09C750FC
 mh_damage_notify         = 0x09C953E0
 mh_damage_parent_words   = 6530 # verified relative displacement of the impact caller
 mh_damage_ready          = 1 # disabled by prepare.py on an unrecognised layout
+mh_damage_online_return  = 0 # set only after verifying the hunter result and exit in both overlays
 mh_camera_culling        = 0x10F0 # in the camera: its four culling planes (games/shared/widescreen.hpp)
 
 [patches]

@@ -7,7 +7,7 @@
 #include "damage_display/options.hpp"
 #include "poison.hpp"
 #include "calculation.hpp"
-#include "contact_probe.hpp"
+#include "online.hpp"
 #include "enhancements.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -61,7 +61,12 @@ inline std::optional<Camera> camera(const Memory &m, float aspect) {
 }
 
 inline bool hunter_record(const Memory &m, Address actor) {
-    if (!valid(m, actor, 0x280u) || m.load16(actor + 0x60u) != 0u) return false;
+    // +0x60 is the slot assigned to this actor. The first four slots
+    // belong to hunters. Confirm both actor type and the live roster entry.
+    if (!valid(m, actor, 0x280u) || m.load32(actor + 0x64u) != 0 || !map::mh_player_manager) return false;
+    const unsigned slot = m.load16(actor + 0x60u);
+    const Address roster = m.load32(*map::mh_player_manager);
+    if (slot >= 4 || !valid(m, roster, 24) || m.load32(roster+8+4*slot) != actor) return false;
     const auto methods = m.load32(actor);
     // Validate the shape of the dispatch table, never an HD executable address.
     if (!valid(m, methods, 0xacu)) return false;
@@ -162,6 +167,7 @@ struct Counts {
     unsigned mine{}, filtered{}, accepted{}, missing_points{}, prepared{}, no_camera{};
     unsigned zones{}, weak{}, positive{}, negative{};
     unsigned source_agrees{}, local_slot{}, registered{}, interrupted{}, invalid_part{}, rejected_kind{};
+    unsigned scaled{}, skipped{}, verified{}, remote{}, remote_mine{}, remote_hidden{}, calculated_changes{};
     unsigned off_mine{}, off_other{}, on_mine{}, on_other{}, changes{};
 };
 
@@ -171,6 +177,8 @@ class Hud : public Display {
     bool published_{};
     Counts stats_;
     Calculation frame_;
+    HunterResult result_;
+    bool calculated_{};
     display::StatusObserver poison_;
     probe::Entry entry_{};
     bool area(const Memory &m, Address actor) {
@@ -226,13 +234,14 @@ public:
     void poll_status(const Memory &m,Clock now) { poison_.poll(*this,m,now); }
     void sample(const Memory &m, const Context &ctx, Clock now, unsigned slot) {
         if (!enabled) return;
-        if (!slot) entry_.enter(m,ctx,now);
+        if (!slot) { result_ = {}; entry_.enter(m,ctx,now); }
         if (slot < damage_sites.size()) frame_.observe(ctx,now,slot,damage_sites[slot]);
     }
     void clear() {
         entry_ = {};
         poison_.clear();
         frame_ = {};
+        result_ = {};
         Display::clear();
         pending_ = {};
         area_ = -1;
@@ -245,25 +254,36 @@ public:
         pending_ = {};
         poison_.clear();
         frame_ = {};
+        result_ = {};
         Display::adjust(member, value);
     }
-    auto options() { return display::options_for(*this); }
+    void calculate(bool on) {
+        if (!HunterResult::continuation || on == calculated_) return;
+        clear();
+        calculated_ = on;
+        ++stats_.calculated_changes;
+    }
+    auto options() {
+        auto rows = display::options_for(*this);
+        if (HunterResult::continuation)
+            rows.push_back({"damageCalculated", "Use the game's damage calculation",
+                "Show per-hit damage, including hunter hits on monsters that another player's game runs.",
+                false, calculated_ ? 1 : 0, 0, 1, 1, "damageNumbers", [this](int v) { calculate(v != 0); }});
+        return rows;
+    }
     void overlay_changed(psp::Runtime &rt) {
         if (!quest(rt)) clear();
     }
-    void begin(const Memory &m, const Context &ctx, Clock now, bool combat) {
-        pending_ = {};
-        if (!enabled) return;
+private:
+    Contact contact(const Memory &m, const Context &ctx, Clock now, bool combat, Address actor,
+                    unsigned part, const Calculation &frame, const probe::Entry &entry) {
+        if (!enabled) return {};
         ++stats_.entered;
         Grade grade{};
-        const auto frame = std::exchange(frame_, {});
-        const auto entry = std::exchange(entry_, {});
-        const Address actor = ctx.gpr[4];
-        const unsigned part = ctx.gpr[5] & 255u;
-        if (part >= 8) { ++stats_.invalid_part; return; }
-        if (!valid(m, actor, 0x28cu) || !area(m, actor)) return;
+        if (part >= 8) { ++stats_.invalid_part; return {}; }
+        if (!valid(m, actor, 0x28cu) || !area(m, actor)) return {};
         const unsigned hp = m.load16(actor + 0x246u);
-        if (!hp || hp > 32767) return;
+        if (!hp || hp > 32767) return {};
         const Address addr = actor + 0x1ecu + part * 2u;
         bool agrees = false, hunter_shape = false;
         const bool monster = registered_monster(m,actor,hp);
@@ -308,25 +328,70 @@ public:
             const int sign = hunter_contact ? frame.affinity_sign(ctx,now,part,melee_sites) : 0;
             grade.roll = sign > 0 ? Roll::positive : (sign < 0 || penalty) ? Roll::negative : Roll::unknown;
         }
-        pending_ = {actor, addr, &ctx, ctx.gpr[29], now, m.load16(addr), hp, mine,
+        Contact hit{actor, addr, &ctx, ctx.gpr[29], now, m.load16(addr), hp, mine,
                     combat && monster ? grade : Grade{}};
-        pending_.projectile = projectile;
+        hit.projectile = projectile;
         const bool melee = hunter_contact && !projectile && zone >= 0;
         if ((melee || projectile) && (!tuning.only_mine || mine)) {
-            pending_.impact = entry.resolve(m,ctx,now,damage_sites[0].b,damage_sites[0].before,
-                                            *map::mh_damage_return_pc,projectile);
+            hit.impact = entry.resolve(m,ctx,now,damage_sites[0].b,damage_sites[0].before,
+                                       *map::mh_damage_return_pc,projectile);
         }
         if (melee) {
             auto origin = display::point_at(m, ctx.gpr[20], 0x80u);
             if (origin && *origin != Point{}) {
                 (*origin)[1] += static_cast<float>(Tuning::lift);
-                pending_.melee_origin = origin;
+                hit.melee_origin = origin;
             }
         }
+        return hit;
+    }
+
+public:
+    void begin(const Memory &m, const Context &ctx, Clock now, bool combat) {
+        result_ = {};
+        pending_ = contact(m,ctx,now,combat,ctx.gpr[4],ctx.gpr[5] & 255u,
+                           std::exchange(frame_,{}),std::exchange(entry_,{}));
+    }
+
+    void online_value(const Memory &m, const Context &ctx, Clock now) {
+        if (!enabled || !calculated_) return;
+        result_.read(m,ctx,now,frame_);
+        if (result_.amount) ++stats_.scaled;
+    }
+
+    std::optional<Hit> online_exit(const Memory &m, const Context &ctx, Clock now) {
+        if (!enabled || !calculated_) return {};
+        const auto result = std::exchange(result_, {});
+        // The owner still needs the calculation frame in the regular path.
+        // A skipped hit consumes it even when one of the checks below fails.
+        if (!valid(m,ctx.gpr[29],8) || m.load32(ctx.gpr[29]+4) != 1) return {};
+        ++stats_.skipped;
+        auto frame = std::exchange(frame_, {});
+        const auto entry = std::exchange(entry_, {});
+        const unsigned value = result.damage(m,ctx,now,entry);
+        if (value) ++stats_.verified;
+        const Address actor = ctx.gpr[19], hunter = ctx.gpr[20], part_record = ctx.gpr[21];
+        if (!value || !frame.matches(ctx,now) || !hunter_record(m,hunter) || listed_monster(m,hunter) ||
+            !registered_monster(m,actor,m.load16(actor+0x246u)) || part_record < 0x08800000u ||
+            part_record > Memory::kPhysicalBase + m.size()-9 || !m.contains(part_record,9)) return {};
+
+        // This path exits before the normal final conversion and part load.
+        // Their original inputs are still live. Use them only for grading.
+        const unsigned part = m.load8(part_record+8);
+        if (part >= 8) return {};
+        frame.observe(ctx,now,melee_sites.final_value,damage_sites[melee_sites.final_value]);
+        frame.sample[melee_sites.part] = {true,static_cast<int>(part)};
+        const Contact hit = contact(m,ctx,now,true,actor,part,frame,entry);
+        if (!hit.actor) return {};
+        ++stats_.remote;
+        if (hit.mine) ++stats_.remote_mine;
+        else if (tuning.only_mine) ++stats_.remote_hidden;
+        // A prediction on this client does not prove an HP loss for poison accounting.
+        return show(m,hit,now,actor,static_cast<int>(std::min(value,hit.hp)));
     }
 
     // Observe the native PSP notification at Kurogami2134's ADD_HOOK. Nothing is
-    // written to guest registers or memory. A direct HP change has priority over
+    // written to guest registers or memory. By default HP loss takes priority over
     // the per-part counter. Its delta prevents adding up rapid hits on one part.
     std::optional<Hit> number(const Memory &m, const Context &ctx, Clock now) {
         auto start = std::exchange(pending_, {});
@@ -345,14 +410,16 @@ public:
         }
         const bool paired = start.actor != 0;
         int amount = 0;
-        Grade grade;
         if (paired) {
             ++stats_.paired;
             if (start.mine) ++stats_.mine;
-            grade = start.grade;
             const int hp = static_cast<std::int16_t>(m.load16(actor + 0x246u));
             const unsigned delta = static_cast<std::uint16_t>(m.load16(start.counter) - start.previous);
-            if (hp < static_cast<int>(start.hp)) {
+            if (calculated_ && delta && delta <= 32767u && ctx.gpr[18] == delta) {
+                // The scaled result must agree with the original counter write.
+                amount = static_cast<int>(std::min(start.hp,delta));
+                ++stats_.counter;
+            } else if (hp < static_cast<int>(start.hp)) {
                 amount = static_cast<int>(start.hp) - std::max(0,hp);
                 ++stats_.hp;
             } else if (hp == static_cast<int>(start.hp) && delta && delta <= 32767u) {
@@ -370,6 +437,13 @@ public:
             ++stats_.direct;
         }
         poison_.account(actor,static_cast<unsigned>(amount),now);
+        return show(m,start,now,actor,amount);
+    }
+
+private:
+    std::optional<Hit> show(const Memory &m, const Contact &start, Clock now, Address actor, int amount) {
+        const bool paired = start.actor != 0;
+        const Grade grade = start.grade;
         if (tuning.only_mine) {
             if (paired && start.mine) ++stats_.on_mine;
             else ++stats_.on_other;
@@ -393,6 +467,7 @@ public:
                    start.impact, false, start.projectile};
     }
 
+public:
     void refresh(psp::Frontend &fe, psp::Runtime &rt) {
         const auto now = rt.now_us();
         if (!enabled && !published_) return;
@@ -406,7 +481,7 @@ public:
         if (area_ < 0) area_ = rt.memory().load8(*map::mh_damage_area);
         poll_status(rt.memory(),now);
         if (!due(now)) {
-            if (published_ && area_ == -1) { fe.set_game_hint({}, {}); published_ = false; }
+            if (published_ && hits().empty()) { fe.set_game_hint({}, {}); published_ = false; }
             return;
         }
         std::vector<Sprite> sprites;
@@ -425,6 +500,8 @@ public:
     void report() const {
         if (!std::getenv("MHF_P3_COUNTS")) return;
         const auto &s = stats_;
+        std::fprintf(stderr, "[p3-check] calculated=%u changes=%u scaled=%u skipped=%u verified=%u remote=%u remote_mine=%u remote_hidden=%u\n",
+            unsigned(calculated_),s.calculated_changes,s.scaled,s.skipped,s.verified,s.remote,s.remote_mine,s.remote_hidden);
         std::fprintf(stderr, "[p3-check] poison_painted=%u\n", poison_painted());
         std::fprintf(stderr, "[p3-check] entries=%u contacts=%u notifications=%u paired=%u hp=%u counter=%u direct=%u stale=%u other_area=%u\n",
             s.entered,s.contacts,s.notifications,s.paired,s.hp,s.counter,s.direct,s.stale,s.other_area);
@@ -458,6 +535,18 @@ template<Hud &hud>
 void register_hooks(psp::Runtime &rt) {
     if (!map::mh_damage_ready.value_or(0)) return;
     register_observations<hud>(rt, std::make_index_sequence<damage_sites.size()>{});
+    if constexpr (HunterResult::continuation != 0) {
+        rt.register_hook("mh_p3_online_value", [](psp::Runtime &r, Context &c) {
+            if (!hud.enabled || !quest(r)) return;
+            const auto *sub = r.active_overlay_at(HunterResult::continuation);
+            if (sub && sub->name && std::string_view(sub->name) == "mhp3_ovl_game_sub")
+                hud.online_value(r.memory(),c,r.now_us());
+        });
+        rt.register_hook("mh_p3_online_exit", [](psp::Runtime &r, Context &c) {
+            if (!hud.enabled || !quest(r)) return;
+            if (auto hit = hud.online_exit(r.memory(),c,r.now_us())) hud.submit(std::move(*hit));
+        });
+    }
     rt.register_hook("mh_p3_begin", [](psp::Runtime &r, Context &ctx) {
         if (!hud.enabled || !quest(r)) return;
         const auto pc = ctx.gpr[31];

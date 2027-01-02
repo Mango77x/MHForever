@@ -113,4 +113,77 @@ def resolve(symbols, root, limit):
 
 def disabled(symbols):
     symbols = re.sub(r'^mh_p3_.*\n', '', symbols, flags=re.M)
+    symbols = re.sub(r'^mh_damage_online_return\s*=.*$', 'mh_damage_online_return = 0', symbols, flags=re.M)
     return re.sub(r'^mh_damage_ready\s*=.*$', 'mh_damage_ready = 0', symbols, flags=re.M)
+
+
+def online(symbols, root, limit):
+    """Locate the hunter's scaled result and the return that precedes the remote exit."""
+    task_base, task = overlay(root, 'game_task.ovl', limit)
+    base, sub = overlay(root, 'game_sub.ovl', limit)
+    call = (parse(symbols, 'mh_damage_return_pc') - base - 8) // 4
+    if not 810 <= call < len(sub):
+        raise ValueError("missing combat call")
+    apply = (jal(sub[call]) - task_base) // 4
+    if not 0 <= apply < len(task) - 20:
+        raise ValueError("missing part damage routine")
+    # Both the part counter and the earlier hunter record call the same scaling function.
+    scale = jal(task[apply+10])
+    if not task_base <= scale < task_base + 4*len(task):
+        raise ValueError("missing damage scale")
+
+    def mem(op, base_reg, reg, offset):
+        return op << 26 | base_reg << 21 | reg << 16 | (offset & 65535)
+
+    def moved(word, dst, src):
+        return word >> 26 == 0 and word & 63 in (33, 37) and (word >> 11 & 31) == dst and \
+            {word >> 21 & 31, word >> 16 & 31} == {0, src}
+
+    # The owner's index is signed, the local player's is unsigned. Reject a
+    # different owner test rather than reusing the offsets on another layout.
+    def owner_test(i):
+        j = (jal(sub[i]) - base) // 4
+        if not 0 <= j < len(sub)-16 or sub[j] != mem(35, 4, 3, 0x64):
+            return False
+        return (mem(32, 4, 4, 0x39e) in sub[j:j+16] and mem(36, 3, 2, 0x26) in sub[j:j+16]
+                and sub[i+2] == mem(43, 29, 0, 4))
+
+    owners = [i for i in range(call-810,call-2) if jal(sub[i]) >= 0 and owner_test(i)]
+    if len(owners) != 1:
+        raise ValueError("missing or ambiguous monster owner test")
+
+    def hunter_result(i):
+        # First argument is the target, second selects the hunter path, third is the player slot.
+        if (sub[i-6] != mem(36, 4, 6, 0x60) or not moved(sub[i-5], 5, 0)
+                or not moved(sub[i-4], 4, 19) or sub[i+1] or delay(sub[i+2])):
+            return None
+        # The early return skips the part routine and restores the collision frame.
+        if (sub[i+4] != mem(35, 29, 2, 4) or sub[i+5] >> 16 != mem(5, 2, 0, 0) >> 16
+                or sub[i+6] != 0):
+            return None
+        branch = sub[i+5]
+        out = i + 6 + (branch & 32767) - (branch & 32768)
+        if not call-810 < out < i or sub[out] != mem(35, 29, 31, 0x54):
+            return None
+        j = (jal(sub[i]) - task_base) // 4
+        if not 0 <= j < len(task)-16 or task[j] != mem(9, 29, 29, -32):
+            return None
+        entry = task[j:j+14]
+        if (mem(43, 29, 31, 24) not in entry or mem(12, 5, 16, 255) not in entry
+                or mem(12, 6, 19, 255) not in entry or not any(moved(w, 18, 4) for w in entry)
+                or jal(task[j+14]) != scale or task[j+15] or not moved(task[j+16], 20, 2)):
+            return None
+        return task_base + 4*(j+16), base + 4*(i+2)
+
+    pairs = [pair for i in range(max(owners[0]+1,call-804), call-6) if jal(sub[i]) >= 0
+             and (pair := hunter_result(i)) is not None]
+    if len(pairs) != 1:
+        raise ValueError(f"expected one hunter result before the remote exit, found {len(pairs)}")
+    result, ret = pairs[0]
+    busy = {int(v, 0) for v in re.findall(r'"game_(?:sub|task)\.ovl\s+(0[xX][\da-fA-F]+)\s', symbols)}
+    if result in busy or ret in busy or parse(symbols, 'mh_damage_online_return') != 0:
+        raise ValueError("online observation conflicts with an existing patch")
+    symbols = re.sub(r'^mh_damage_online_return\s*=.*$', f'mh_damage_online_return = 0x{ret:08X}',
+                     symbols, flags=re.M)
+    return (symbols + f'mh_p3_online_value = "game_task.ovl 0x{result:08X} call"\n'
+                    + f'mh_p3_online_exit = "game_sub.ovl 0x{ret:08X} call"\n')

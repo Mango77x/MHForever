@@ -77,7 +77,18 @@ def main():
     except ValueError as error:
         print(f"warning: damage numbers disabled ({error})", file=sys.stderr)
         checked = None
-    run = compile_psp(compile_command, region_dir, checked or disabled(original))
+    online = None
+    if checked:
+        try:
+            online = mapper["online"](checked, Path(overlays), limit)
+        except ValueError as error:
+            print(f"warning: online damage observations disabled ({error})", file=sys.stderr)
+    run = compile_psp(compile_command, region_dir, online or checked or disabled(original))
+    if online and run.returncode and re.search(r"\bpatch mh_p3_online_", run.stderr):
+        print(run.stderr, file=sys.stderr)
+        print("warning: online damage observations disabled (unreachable site)", file=sys.stderr)
+        online = None
+        run = compile_psp(compile_command, region_dir, checked)
     if checked and run.returncode and re.search(r"\bpatch mh_p3_", run.stderr):
         # Never let an unreachable optional observation prevent a normal build.
         print(run.stderr, file=sys.stderr)
@@ -88,6 +99,8 @@ def main():
     run.check_returncode()
     if checked:
         print(f"Verified damage observations for {a.region} (two calls and 14 calculation sites).")
+        if online:
+            print(f"Verified online damage observations for {a.region}.")
     print(f"\nGenerated code: {generated}\nConfigure with: -DMHF_GAMES=mhp3 -DMHF_MHP3_GENERATED={generated}")
 
 
