@@ -95,6 +95,9 @@ mh_wiki_quest_files_first    = 4950 # the lists of quests
 mh_wiki_quest_files_last     = 4958
 
 [patches]
+# --give-any-item (games/shared/give_any_item.hpp; found 2027-01-02): an item's rarity (v0, 0 is rarity 1) is about to be compared with 3.
+mh_give_rarity_giver    = "executable 0x08830338 call"    # the giver's menu, when the item is chosen
+mh_give_rarity_receiver = "game_task.ovl 0x098DC1D0 call" # the receiver's game, when a hunter close by offers it
 # Widescreen (games/shared/widescreen.hpp; found 2026-12-28, the same code and places as in Freedom 2): right before the
 # camera's shape, 480:272 in v0, is stored at camera + 8.
 mh_camera_aspect_made  = "executable 0x088161E8 call" # a camera is made (s0 is the camera)
