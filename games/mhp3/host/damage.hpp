@@ -167,7 +167,7 @@ struct Counts {
     unsigned mine{}, filtered{}, accepted{}, missing_points{}, prepared{}, no_camera{};
     unsigned zones{}, weak{}, positive{}, negative{};
     unsigned source_agrees{}, local_slot{}, registered{}, interrupted{}, invalid_part{}, rejected_kind{};
-    unsigned scaled{}, skipped{}, verified{}, remote{}, remote_mine{}, remote_hidden{}, calculated_changes{};
+    unsigned scaled{}, skipped{}, verified{}, remote{}, remote_mine{}, remote_hidden{};
     unsigned poison_calls{}, poison_guest{}, poison_rejected{};
     unsigned off_mine{}, off_other{}, on_mine{}, on_other{}, changes{};
 };
@@ -179,7 +179,6 @@ class Hud : public Display {
     Counts stats_;
     Calculation frame_;
     HunterResult result_;
-    bool calculated_{};
     display::StatusObserver poison_;
     probe::Entry entry_{};
     bool area(const Memory &m, Address actor) {
@@ -235,10 +234,12 @@ public:
                 m.load16(actor+0x254u),elapsed,elapsed>0u && elapsed<32768u};
     }
     bool remote_poison(const Memory &m,Address actor) const {
-        return calculated_ && poison_site && remote_monster(m,actor) && !m.load8(actor+0x39d);
+        // Even without the optional tick hook, a guest's synchronized HP
+        // drop may contain other hits. Never treat that total as poison.
+        return HunterResult::continuation && remote_owner(m,actor) && !m.load8(actor+0x39d);
     }
     void poison_tick(const Memory &m,const Context &ctx,Clock now) {
-        if (!enabled || !calculated_) return;
+        if (!enabled || !poison_site) return;
         ++stats_.poison_calls;
         const Address actor = ctx.gpr[16], profile = ctx.gpr[17];
         if (!remote_poison(m,actor)) return;
@@ -285,20 +286,7 @@ public:
         result_ = {};
         Display::adjust(member, value);
     }
-    void calculate(bool on) {
-        if (!HunterResult::continuation || on == calculated_) return;
-        clear();
-        calculated_ = on;
-        ++stats_.calculated_changes;
-    }
-    auto options() {
-        auto rows = display::options_for(*this);
-        if (HunterResult::continuation)
-            rows.push_back({"damageCalculated", "Use the game's damage calculation",
-                "Show per-hit damage, including hunter hits on monsters that another player's game runs.",
-                false, calculated_ ? 1 : 0, 0, 1, 1, "damageNumbers", [this](int v) { calculate(v != 0); }});
-        return rows;
-    }
+    auto options() { return display::options_for(*this); }
     void overlay_changed(psp::Runtime &rt) {
         if (!quest(rt)) { clear(); poison_.end_quest(); }
     }
@@ -382,13 +370,13 @@ public:
     }
 
     void online_value(const Memory &m, const Context &ctx, Clock now) {
-        if (!enabled || !calculated_) return;
+        if (!enabled) return;
         result_.read(m,ctx,now,frame_);
         if (result_.amount) ++stats_.scaled;
     }
 
     std::optional<Hit> online_exit(const Memory &m, const Context &ctx, Clock now) {
-        if (!enabled || !calculated_) return {};
+        if (!enabled) return {};
         const auto result = std::exchange(result_, {});
         // The owner still needs the calculation frame in the regular path.
         // A skipped hit consumes it even when one of the checks below fails.
@@ -419,7 +407,7 @@ public:
     }
 
     // Observe the native PSP notification at Kurogami2134's ADD_HOOK. Nothing is
-    // written to guest registers or memory. By default HP loss takes priority over
+    // written to guest registers or memory. Measured HP loss takes priority over
     // the per-part counter. Its delta prevents adding up rapid hits on one part.
     std::optional<Hit> number(const Memory &m, const Context &ctx, Clock now) {
         auto start = std::exchange(pending_, {});
@@ -443,11 +431,7 @@ public:
             if (start.mine) ++stats_.mine;
             const int hp = static_cast<std::int16_t>(m.load16(actor + 0x246u));
             const unsigned delta = static_cast<std::uint16_t>(m.load16(start.counter) - start.previous);
-            if (calculated_ && delta && delta <= 32767u && ctx.gpr[18] == delta) {
-                // The scaled result must agree with the original counter write.
-                amount = static_cast<int>(std::min(start.hp,delta));
-                ++stats_.counter;
-            } else if (hp < static_cast<int>(start.hp)) {
+            if (hp < static_cast<int>(start.hp)) {
                 amount = static_cast<int>(start.hp) - std::max(0,hp);
                 ++stats_.hp;
             } else if (hp == static_cast<int>(start.hp) && delta && delta <= 32767u) {
@@ -528,8 +512,8 @@ public:
     void report() const {
         if (!std::getenv("MHF_P3_COUNTS")) return;
         const auto &s = stats_;
-        std::fprintf(stderr, "[p3-check] calculated=%u changes=%u scaled=%u skipped=%u verified=%u remote=%u remote_mine=%u remote_hidden=%u\n",
-            unsigned(calculated_),s.calculated_changes,s.scaled,s.skipped,s.verified,s.remote,s.remote_mine,s.remote_hidden);
+        std::fprintf(stderr, "[p3-check] auto=1 online_layout=%u poison_layout=%u scaled=%u skipped=%u verified=%u remote=%u remote_mine=%u remote_hidden=%u\n",
+            unsigned(HunterResult::continuation != 0),unsigned(poison_site != 0),s.scaled,s.skipped,s.verified,s.remote,s.remote_mine,s.remote_hidden);
         const auto &p = poison_.totals();
         std::fprintf(stderr, "[p3-check] poison_calls=%u poison_guest=%u poison_rejected=%u poison_duplicate=%u\n",
             s.poison_calls,s.poison_guest,s.poison_rejected,p.duplicate);

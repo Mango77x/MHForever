@@ -909,10 +909,9 @@ Context poison_store(Memory &m) {
 void guest_poison(Memory &m) {
     Hud panel;
     auto c=poison_store(m);
-    panel.enabled=true;
     panel.poison_tick(m,c,100);
     MHF_CHECK(panel.hits().empty());
-    panel.calculate(true);
+    panel.enabled=true;
     Clock time=200;
     const auto try_tick=[&](const Context &ctx) {
         panel.poison_tick(m,ctx,time++);
@@ -978,6 +977,28 @@ void guest_poison(Memory &m) {
     m.store16(target+0x256,62);
     panel.poll_status(m,133000);
     MHF_CHECK(panel.hits().size()==1 && panel.hits()[0].amount==3);
+
+    // Change ownership twice between polls. Only the guest's scheduled
+    // amount is known for this tick, even if a larger HP update arrives.
+    m.store16(target+0x256,121);
+    panel.poll_status(m,166000);
+    m.store8(target+0x39e,0);
+    m.store8(target+0x39d,0);
+    c.gpr[6]=121;
+    panel.poison_tick(m,c,167000);
+    MHF_CHECK(panel.hits().size()==2 && panel.hits()[1].amount==5);
+    m.store8(target+0x39e,1);
+    m.store8(target+0x39d,1);
+    m.store16(hp,60);
+    m.store16(target+0x256,122);
+    panel.poll_status(m,199000);
+    MHF_CHECK(panel.hits().size()==2);
+    m.store16(target+0x256,181);
+    panel.poll_status(m,232000);
+    m.store16(hp,56);
+    m.store16(target+0x256,182);
+    panel.poll_status(m,265000);
+    MHF_CHECK(panel.hits().size()==3 && panel.hits()[2].amount==4);
 }
 
 void dispatch(mhf::psp::Runtime &rt) {
@@ -992,7 +1013,7 @@ void dispatch(mhf::psp::Runtime &rt) {
     auto &m=rt.memory();
     auto c=fixture(m);
     auto options=hud.options();
-    MHF_CHECK(options.size()==7 && !options[0].value && !options[1].value);
+    MHF_CHECK(options.size()==6 && !options[0].value && !options[1].value);
     MHF_CHECK(options[2].label=="Number style" && options[2].detail.empty());
     MHF_CHECK(options[2].choices[0].label=="Classic" && options[2].choice_index()==0);
     MHF_CHECK(options[2].choices[1].label=="Modern" && options[3].value==100);
@@ -1110,9 +1131,11 @@ void dispatch(mhf::psp::Runtime &rt) {
         return hud.hits().size()==1 ? hud.hits()[0].amount : 0;
     };
     options[1].changed(1);
-    MHF_CHECK(online(true)==37 && online(false)==0);
-    options.back().changed(1);
-    MHF_CHECK(online(true)==17 && online(false)==17);
+    // Prefer measured HP when this client runs the monster, even if the
+    // scaled result and part counter agree. Only a verified skip predicts.
+    MHF_CHECK(online(true)==37);
+    MHF_CHECK(online(false)==17);
+    MHF_CHECK(online(true)==37);
     hud.clear();
     c=poison_store(m);
     call("mh_p3_poison_tick");
@@ -1124,8 +1147,9 @@ void dispatch(mhf::psp::Runtime &rt) {
     m.store16(target+0x256,121);
     call("mh_p3_poison_tick");
     MHF_CHECK(hud.hits().size()==1 && hud.hits()[0].amount==5 && c.gpr[6]==121);
-    options.back().changed(0);
+    options[0].changed(0);
     MHF_CHECK(hud.hits().empty());
+    options[0].changed(1);
     c=fixture(m);
     MHF_CHECK(rt.activate_overlay(other.overlay_id));
     MHF_CHECK(draw(false).empty());

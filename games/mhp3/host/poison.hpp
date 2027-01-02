@@ -29,6 +29,9 @@ class PoisonWatch {
     std::array<Track,20> table_{};
 public:
     void clear() { table_ = {}; }
+    void forget(std::uint32_t actor) {
+        for (auto &t : table_) if (t.last.actor == actor) t = {};
+    }
 
     void account(std::uint32_t actor, unsigned damage, Clock now) {
         if (!actor || !damage) return;
@@ -109,6 +112,9 @@ public:
     void account(Address actor, unsigned damage, Clock now) { watch_.account(actor,damage,now); }
     template<class Panel>
     void scheduled(Panel &panel, const Memory &m, Clock now, StatusSample s, unsigned cycle, unsigned value) {
+        // Ownership can change between polls. A guest tick ends the local
+        // HP sample even if this client owns the monster again by the next poll.
+        watch_.forget(s.actor);
         // Until the owner clears poison, the guest can repeatedly execute the
         // same final store. Consume it even if the filter or camera hides it.
         Tick *slot = nullptr;

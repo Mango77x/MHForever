@@ -6,7 +6,7 @@
 //
 // Usage: mhp3 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
 //             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
-//             [--damage-numbers] [--damage-only-mine] [--damage-calculated] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
+//             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
 //             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge] [--fast-supply-box]
 //             [--extract-wiki <file>]
@@ -469,7 +469,7 @@ int main(int argc, char **argv) {
         else if (a == "--window") window = true;
 #if defined(MHF_HAS_FRONTEND)
         else if (a == "--damage-numbers") g_damage.enabled = true;
-        else if (a == "--damage-calculated") g_damage.calculate(true);
+        else if (a == "--damage-calculated") continue; // older launchers, now automatic
         else if (a == "--damage-only-mine") g_damage.tuning.only_mine = 1;
         else if (a == "--damage-style" && i + 1 < argc) g_damage.tuning.style = std::clamp(std::stoi(argv[++i]), 0, 1);
         else if (a == "--damage-size" && i + 1 < argc) g_damage.tuning.size = std::clamp(std::stoi(argv[++i]), 30, 300);

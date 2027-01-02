@@ -172,26 +172,26 @@ intro, in the in-game menu. The addresses are in the region maps, the HD Ver.'s 
 ## 10. Damage numbers
 
 Enable **Damage numbers** in **Enhancements → Hunting** with OpenGL. Classic is first and selected initially.
-The same seven controls as Freedom Unite are saved per copy (see [launcher settings](07-launcher-ux.md)).
+The same six controls as Freedom Unite are saved per copy (see [launcher settings](07-launcher-ux.md)).
 The Japanese and English copies use one program per edition. ULJM05800 runs with 32 MiB and NPJB40001 with
 64 MiB. Each uses its own addresses. Only the rendering and menu settings are shared with Freedom Unite.
 
 ### Online hunts
 
-Turn on **Use the game's damage calculation** under **Damage numbers** to see hunter hits on large monsters
-controlled by another player. The option starts off. Each player can choose independently. **Only my damage**
-filters this screen using the player index in the quest, including when the local player is in slots 1 through 3.
-A monster can change owners during a hunt. The player who posted the quest need not control the monster.
+**Damage numbers** selects the source automatically for each monster. Solo and on monsters controlled by
+this client, the display uses measured damage. When another client runs a monster and the game skips the
+normal damage update, the display can use the game's calculated hunter hit instead. Ownership can change
+during a hunt and the player who posted the quest need not control the monster. **Only my damage** filters
+this screen using the local player's quest slot, including slots 1 through 3.
 
 The original game computes a scaled value when it records a hunter hit, even on a machine that skips the
-later part counter write. The optional observations read this value and check the early return in the same
-collision. They leave the game's registers, memory, control flow and network messages alone. The number is a
+later part counter write. The observations check that the same remote player still owns the monster
+when the game takes the early return in that collision. They leave the game's registers, memory,
+control flow and network messages alone. The number is a
 local prediction, capped at the last known HP. A special damage bonus or a hit the owner never accepts can
-make it differ from the actual loss. Only hunter attacks use this collision path. For locally counted hits
-the option prefers the per-hit result when it agrees with the part counter, then falls back to the usual
-measurement.
+make it differ from the actual loss. Only hunter attacks use this collision path.
 
-With calculation on, a guest can also see the poison amount the game computes for a remote monster.
+Guests can also see the poison amount the game computes for a remote monster.
 The guest's poison clock can start late. A tick is a prediction and does not confirm the owner's HP loss.
 Both screens hide poison with **Only my damage** because the status does not identify an individual hunter.
 
@@ -226,7 +226,7 @@ If that check fails the hunter observations remain usable. Regenerate both progr
   Bow and unusual ammunition paths have no dedicated classification.
 - On the monster owner, poison uses the change in HP across a poison counter boundary, subtracting damage
   already observed directly. Coincident unobserved damage can still affect this measurement.
-  A guest with the additional observation enabled reads the game's stored amount and checks the monster,
+  A guest with a verified poison observation reads the game's stored amount and checks the monster,
   owner, active status, interval, age and profile. A repeated final store while awaiting synchronization
   produces no extra number. The guest ignores synchronized HP changes for that monster. The purple number
   pulses and follows the target in either case.
@@ -238,10 +238,11 @@ exercise both region maps, memory bounds, contact placement, grading, filtering,
 synthetic data. The launcher tests cover all four disc IDs. A successful synthetic test cannot establish
 that an edition's original quest code matches the expected operations.
 
-Online, take turns attacking a small monster and a large monster. On one screen toggle calculation and
-the ownership filter separately. Check for missing or duplicate numbers and any change to the other
-screen. Repeat with the other player entering the area first. With `MHF_P3_COUNTS=1`, `scaled` counts
-hunter results sampled with calculation on. `remote` counts verified early returns, `remote_mine` the
+Online, take turns attacking a small monster and a large monster. Toggle **Only my damage** on one
+screen. Check for missing or duplicate numbers and any change to the other screen. Repeat with the
+other player entering the area first. With `MHF_P3_COUNTS=1`, `online_layout` and `poison_layout` indicate
+which observations were mapped. `scaled` counts hunter results sampled for monsters run by other players.
+`remote` counts verified early returns, `remote_mine` the
 local hunter's share and `remote_hidden` those excluded by the filter. For poison, compare
 `poison_measured` and `poison_predicted` before filtering with `poison_hidden` and `poison_painted`.
 The last counts labels projected at least once. Keep the target visible in both windows for this comparison.

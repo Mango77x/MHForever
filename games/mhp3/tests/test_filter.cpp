@@ -52,6 +52,7 @@ struct Attack {
     int amount{24};
     unsigned kind{16};
     bool early{}, not_skipped{}, bad_return{}, wrong_thread{}, delayed{}, toggle{}, wrong_slot{}, wrong_stack{};
+    bool handoff{};
 };
 
 // Exercise the actual HUD entry, per-part counter and notification. Test the
@@ -131,9 +132,16 @@ std::optional<Hit> land(Hud &hud, Memory &m, Attack a, Clock now=100) {
         c.gpr[4]=0;
         c.gpr[2]=712;
         if (a.wrong_part) c.gpr[21]+=16;
-        if (a.toggle) { hud.calculate(false); hud.calculate(true); }
+        if (a.toggle) {
+            auto rows=hud.options();
+            rows[0].changed(0);
+            rows[0].changed(1);
+        }
+        const auto owner=m.load8(monster+0x39e);
+        if (a.handoff) m.store8(monster+0x39e,1);
         auto other=c;
         auto hit=hud.online_exit(m,a.wrong_thread ? other : c,now+(a.delayed ? 50001 : 3));
+        if (a.handoff) m.store8(monster+0x39e,owner);
         MHF_CHECK(!hud.online_exit(m,c,now+4)); // a result can be consumed only once
         MHF_CHECK(!m.load16(part_counter) && m.load16(hp)==100 && m.load32(base+4)==!a.not_skipped);
         MHF_CHECK(c.gpr[2]==712 && !c.gpr[4] && c.gpr[19]==monster && c.gpr[20]==a.source);
@@ -228,8 +236,7 @@ void ownership(Memory &m) {
 void online(Memory &m) {
     Hud h;
     auto rows = h.options();
-    MHF_CHECK(rows.back().setting=="damageCalculated" && !rows.back().value);
-    rows[0].changed(1);
+    MHF_CHECK(rows.size()==6 && rows.back().setting=="damageSpread");
     Attack hit;
     hit.early=true;
     hit.critical=true;
@@ -237,8 +244,7 @@ void online(Memory &m) {
     hit.amount=19;
     m.store8(monster+0x39e,0);
     MHF_CHECK(!land(h,m,hit));
-    rows.back().changed(1);
-    MHF_CHECK(h.options().back().value);
+    rows[0].changed(1);
     auto shot=land(h,m,hit);
     MHF_CHECK(shot && shot->amount==19 && shot->projectile && shot->impact.point &&
               shot->grade.zone==Zone::weak && shot->grade.roll==Roll::positive);
@@ -249,7 +255,7 @@ void online(Memory &m) {
     MHF_CHECK(!land(h,m,peer));
     MHF_CHECK(land(h,m,hit));
     // Every hunter index can be local, including when a different hunter
-    // controls this monster. The normal notification works in both modes.
+    // controls this monster. Ownership can change without a menu change.
     for (unsigned i=0; i<4; ++i) {
         m.store8(sys+0x26,static_cast<std::uint8_t>(i));
         m.store16(human+0x60,static_cast<std::uint16_t>(i));
@@ -259,10 +265,6 @@ void online(Memory &m) {
             MHF_CHECK(land(h,m,hit).has_value()==(i!=owner));
             MHF_CHECK(land(h,m,{}));
         }
-        rows.back().changed(0);
-        MHF_CHECK(land(h,m,{}));
-        MHF_CHECK(!land(h,m,hit));
-        rows.back().changed(1);
         m.store32(manager+8+4*i,0);
     }
     init(m);
@@ -276,7 +278,7 @@ void online(Memory &m) {
     m.store8(human+0x62,6);
     for (auto flag : {&Attack::wrong_box,&Attack::wrong_part,&Attack::no_frame,&Attack::wrong_call,
                       &Attack::not_skipped,&Attack::bad_return,&Attack::wrong_thread,&Attack::delayed,&Attack::toggle,
-                      &Attack::wrong_slot,&Attack::wrong_stack}) {
+                      &Attack::wrong_slot,&Attack::wrong_stack,&Attack::handoff}) {
         Attack bad=hit;
         bad.*flag=true;
         MHF_CHECK(!land(h,m,bad));
