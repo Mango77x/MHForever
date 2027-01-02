@@ -136,6 +136,8 @@ is set, and nothing is contacted before the game first uses the ad hoc libraries
 - `--adhoc-room CODE` (8 characters of Crockford base32, e.g. `K7QF-29XM`) plays in a private room: the game's halls are renamed so
   only players with the same code meet (`docs/14-rooms-and-friends.md` section 3).
 - `MHF_TRACE_ADHOC=1` logs the ad hoc calls and, once a second, the datagrams read and sent; `=2` also dumps the start of every datagram.
+- `--adhoc-server hunterverse [--hunterverse-vpn <file.ovpn>] [--hunterverse-host <address[:port]>]` plays on a VPN whose
+  ad hoc server has no relay (`docs/34-hunterverse.md`); `platforms/psp/tests/hunterverse_server/run.sh` starts a stand-in for it.
 - A local server to test against: build aemu_postoffice's reference server (commit in `third_party/aemu_postoffice/NOTICE.md`, directory
   `server_cpp`, C++20, clang or g++ on Linux or WSL) and run it. Its adhocctl port is 27312, the relay 27313, and `http://127.0.0.1:8888/data.json`
   shows who is connected (its log file is buffered; read the status page instead). In WSL2 build it with `steady_clock` in place of

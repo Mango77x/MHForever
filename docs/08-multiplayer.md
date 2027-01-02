@@ -109,8 +109,9 @@ release. What differs:
 - **Quests:** PTP streams, with a 10-byte message every frame.
 
 ## 2. Servers
-HunterVerse, the one offered server that works differently, has its own page: `34-hunterverse.md`.
 
+HunterVerse, the one offered server that works differently (a VPN, and no relay), has its own page:
+`34-hunterverse.md`.
 
 - **The list.** Settings → Online offers Offline, five servers from PPSSPP's published list
   (`metadata.ppsspp.org/adhoc-servers.json`) with their ping, or any address: Socom (socom.cc, France, the busiest),
@@ -318,8 +319,8 @@ datagrams were sent and read; `=2` also dumps the start of every datagram. `BUIL
   hidden groups to aemu_postoffice (`14-rooms-and-friends.md` §2).
 
 ## 8. Not pursued: direct peer-to-peer links
-Over the internet, that is. On HunterVerse, a VPN, players do link straight to each other (`34-hunterverse.md`).
 
+Over the internet, that is. On HunterVerse, a VPN, players do link straight to each other (`34-hunterverse.md`).
 
 The first design (2026-10-17) had players link to each other directly: Ed25519 identities, discovery through the
 BitTorrent Mainline DHT, UDP hole punching with IPv6 and UPnP/NAT-PMP/PCP port mapping, and relaying through another
