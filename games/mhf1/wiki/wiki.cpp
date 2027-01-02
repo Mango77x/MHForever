@@ -118,6 +118,7 @@ private:
     std::string summary_;
     std::vector<std::vector<std::vector<std::string>>> text_; // per language
     std::vector<std::uint8_t> lobby_, quest_, game_;
+    std::set<std::uint16_t> keys_;
     IconImage icons_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::vector<Material>>> create_; // (kind, id)
 
@@ -617,7 +618,7 @@ private:
         if (!known.insert(id).second) return;
         const auto map = le32(h, 0x14);
         if (map == 0 || map >= kMaps) unexpected("a quest");
-        j_.begin_object().value("id", id).value("file", file).value("level", h[2]);
+        j_.begin_object().value("id", id).value("file", file).value("level", h[2]).value("keyQuest", keys_.contains(id));
         j_.value("fee", le32(h, 4)).value("reward", le32(h, 8)).value("minutes", le32(h, 0x10) / 1800).value("map", map);
         name("mapName", kMisc, kMapNames + map);
         const auto languages = part(data, le32(h, 0x18), 4 * kLanguages.size(), "a quest's text");
@@ -630,7 +631,23 @@ private:
         }
         j_.end_object().end_object();
     }
+    // The key quests, by level: the lobby asks whether all of a level's are done before the next one opens.
+    void key_quests() {
+        constexpr std::uint32_t kLevels = 5, kMost = 64;
+        for (const auto lists : {at_.key_quests_hall, at_.key_quests_village}) {
+            const auto levels = bytes(lists, 4 * kLevels);
+            for (std::uint32_t l = 0; l < kLevels; ++l) {
+                for (std::uint32_t k = 0;; ++k) {
+                    const auto id = le16(bytes(le32(levels, 4 * l) + 2 * k, 2), 0);
+                    if (!id) break;
+                    if (k == kMost) unexpected("a list of key quests");
+                    keys_.insert(id);
+                }
+            }
+        }
+    }
     void quests() {
+        key_quests();
         std::set<std::uint16_t> known;
         j_.begin_array("quests");
         for (auto file = at_.quest_files_first; file <= at_.quest_files_last; ++file) {

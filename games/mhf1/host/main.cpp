@@ -338,6 +338,8 @@ int extract_wiki(const std::filesystem::path &iso, const std::string &exe, const
              {&layout.rarity_colors, region::mh_wiki_rarity_colors},
              {&layout.rarity_palette, region::mh_wiki_rarity_palette},
              {&layout.monster_notes, region::mh_wiki_monster_notes},
+             {&layout.key_quests_hall, region::mh_wiki_key_quests_hall},
+             {&layout.key_quests_village, region::mh_wiki_key_quests_village},
              {&layout.lobby.file, region::mh_wiki_lobby_file},
              {&layout.lobby.address, region::mh_wiki_lobby_address},
              {&layout.quest.file, region::mh_wiki_quest_file},

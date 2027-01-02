@@ -13,7 +13,7 @@
 namespace mhf::mhf2::wiki {
 
 // Bumped whenever the file's layout changes: the launcher extracts again when the file it has is older.
-inline constexpr int kSchemaVersion = 2; // 2: monster weaknesses
+inline constexpr int kSchemaVersion = 3; // 2: monster weaknesses; 3: the key quests
 
 using mhfu::wiki::Input;
 using mhfu::wiki::Layout;

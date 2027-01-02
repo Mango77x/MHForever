@@ -270,4 +270,6 @@ ones, which only the other ranks have. A few lists are named by no point.
 - `0x01003ED4`, items that fall from some parts: partly filler. `0x00FC8F38`, lists by monster and rank: purpose unknown.
 - Carving points beyond bodies and tails (lists from 644).
 - Forms that share a name (Rajang 45 and 112, for one): the game's text does not tell them apart.
+- The key quests. Bit 13 of the description's first u32 (+0x00) looks like their flag, beside bit 12 for the urgent ones, but the
+  code that reads it was not found and two published lists differ from it at four stars in the hall.
 - Quests 10901 and 10902 have intruders with a count of 0 and 313 one at 0%, which are not shown; the meaning is not known.

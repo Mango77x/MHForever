@@ -111,7 +111,7 @@ int main() {
     layout.texts = {{"en", 19}, {"fr", 20}};
     const auto result = extract(input, layout);
     const auto &json = result.json;
-    MHF_CHECK(json.starts_with("{\"schema\":11,\"game\":\"mhfu\",\"disc\":\"TEST00000\",\"languages\":[\"en\",\"fr\"]"));
+    MHF_CHECK(json.starts_with("{\"schema\":12,\"game\":\"mhfu\",\"disc\":\"TEST00000\",\"languages\":[\"en\",\"fr\"]"));
     MHF_CHECK(json.find("{\"id\":2,\"name\":{\"en\":\"Potion\",\"fr\":\"Potion FR\"}") != std::string::npos);
     MHF_CHECK(json.find("\"rarity\":1,\"maxCarry\":10,\"type\":1,") != std::string::npos);
     MHF_CHECK(json.find("\"buy\":66,\"sell\":7") != std::string::npos);
@@ -120,6 +120,81 @@ int main() {
     MHF_CHECK(json.find("\"weapons\"") == std::string::npos); // not mapped: left out
     MHF_CHECK(result.summary.starts_with("items 1260, item icons 0"));
     MHF_CHECK(json.find("\"itemIcons\"") == std::string::npos); // not mapped: no icons
+
+    // Quest-list flags: bit 26 is above the objective byte and must be exported as a JSON boolean.
+    {
+        std::vector<std::uint8_t> quests(4 + 0x30);
+        put32(quests, 0, 4);
+        put32(quests, 4, (1u << 26) | 3u);
+        put16(quests, 4 + 0x18, 1000);
+        auto quest_input = input;
+        quest_input.file = [&](std::uint32_t file) { return file == 30 ? quests : en; };
+        Layout quest_layout;
+        quest_layout.texts = {{"en", 19}};
+        quest_layout.quest_files_first = quest_layout.quest_files_last = 30;
+        const auto key = extract(quest_input, quest_layout).json;
+        MHF_CHECK(key.find("\"keyQuest\":true") != std::string::npos);
+        MHF_CHECK(key.find("\"objective\":3,") != std::string::npos);
+        for (const auto flags : {3u, 3u | (1u << 25) | (1u << 27)}) {
+            put32(quests, 4, flags);
+            const auto ordinary = extract(quest_input, quest_layout).json;
+            MHF_CHECK(ordinary.find("\"keyQuest\":false") != std::string::npos);
+        }
+
+        // The runtime's eligibility ranges exclude training, treasure and event ids, even if the bit is set.
+        put32(quests, 4, 1u << 26);
+        for (const auto id : {999, 1000, 3999, 4000, 9999, 10000, 11999, 12000, 20004}) {
+            put16(quests, 4 + 0x18, static_cast<std::uint32_t>(id));
+            const bool eligible = (id >= 1000 && id < 4000) || (id >= 10000 && id < 12000);
+            const auto classified = extract(quest_input, quest_layout).json;
+            MHF_CHECK(classified.find(eligible ? "\"keyQuest\":true" : "\"keyQuest\":false") != std::string::npos);
+        }
+
+        // Duplicate ids remain separate occurrences, including repeats across files. The consumer deduplicates them.
+        quests.assign(8 + 0x30, 0);
+        put32(quests, 0, 8);
+        put32(quests, 4, 8);
+        put32(quests, 8, (1u << 26) | 2u);
+        put16(quests, 8 + 0x18, 11000);
+        const auto count = [](const std::string &text, const std::string &needle) {
+            std::size_t n = 0;
+            for (std::size_t at = 0; (at = text.find(needle, at)) != std::string::npos; at += needle.size()) ++n;
+            return n;
+        };
+        for (const auto first_file : {5342u, 5310u}) {
+            quest_input.file = [&](std::uint32_t file) { return file == 19 ? en : quests; };
+            quest_layout.quest_files_first = first_file;
+            quest_layout.quest_files_last = first_file + 1;
+            const auto repeated = extract(quest_input, quest_layout);
+            MHF_CHECK(count(repeated.json, "\"id\":11000,") == 4);
+            MHF_CHECK(count(repeated.json, "\"keyQuest\":true") == 4);
+            MHF_CHECK(repeated.summary.ends_with("quests 4"));
+        }
+
+        // Regional text-slot layouts do not affect flag decoding, including deliberately skipped slots.
+        quests.resize(8 + 0x30 + 4 * 3 + 24 + 8);
+        constexpr std::uint32_t languages = 8 + 0x30, block = languages + 12, text = block + 24;
+        put32(quests, 8 + 0x14, languages);
+        for (std::size_t slot = 0; slot < 3; ++slot) put32(quests, languages + slot * 4, block);
+        for (std::size_t field = 0; field < 6; ++field) put32(quests, block + field * 4, text);
+        std::memcpy(quests.data() + text, "Fixture", 8);
+        for (const auto &slots : std::vector<std::vector<std::string>>{{"en", "fr"}, {"ja"}, {"", "en", "ja"}}) {
+            quest_layout.quest_languages = slots;
+            const auto localized = extract(quest_input, quest_layout).json;
+            MHF_CHECK(count(localized, "\"keyQuest\":true") == 4);
+            MHF_CHECK(localized.find("\"name\":\"Fixture\"") != std::string::npos);
+        }
+
+        // An incomplete header is rejected, not assigned a fabricated false status.
+        quests.resize(8 + 0x2F);
+        threw = false;
+        try {
+            (void)extract(quest_input, quest_layout);
+        } catch (const std::runtime_error &) {
+            threw = true;
+        }
+        MHF_CHECK(threw);
+    }
 
     // Skill activations: per tree, the skill at -20, -15, -10, +10, +15 and +20 points; each skill once, where it starts.
     {

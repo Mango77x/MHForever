@@ -2689,6 +2689,8 @@ int main(int argc, char **argv) {
             CHECK(!Launcher::wiki_current(file, "mh4u")); // not there yet
             holds("{\"schema\":" + std::to_string(mhf::mh4u::wiki::kSchemaVersion) + ",\"game\":\"mh4u\"}");
             CHECK(Launcher::wiki_current(file, "mh4u") && !Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mhf1"));
+            holds("{\"schema\":11,\"game\":\"mhfu\"}");
+            CHECK(!Launcher::wiki_current(file, "mhfu")); // key-quest data requires a fresh extraction
             holds("{\"schema\":" + std::to_string(mhf::mhfu::wiki::kSchemaVersion) + ",\"game\":\"mhfu\"}");
             CHECK(Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mh4u"));
             holds("{\"game\":\"mh4u\",\"schema\":1}");
