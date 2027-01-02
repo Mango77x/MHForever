@@ -60,6 +60,9 @@ mh_damage_poison_tick    = 0 # set only after verifying the native poison tick i
 mh_camera_culling        = 0x10F0 # in the camera: its four culling planes (games/shared/widescreen.hpp)
 
 [patches]
+# --give-any-item (games/shared/give_any_item.hpp; found 2027-01-02): an item's rarity (v1, 0 is rarity 1) is about to be compared with 3.
+mh_give_rarity_giver    = "executable 0x08926DCC call"    # the giver's menu, when the item is chosen
+mh_give_rarity_receiver = "game_task.ovl 0x09D1BD1C call" # the receiver's game, when a hunter close by offers it
 # Hold to gather and the sharpness gauge: the game has just read the pad.
 mh_pad_updated = "executable 0x088E6CF8 call"
 # The defence of a piece of armour: the game has just read the piece's number (t0; a1 is the piece), and 0 means no piece.

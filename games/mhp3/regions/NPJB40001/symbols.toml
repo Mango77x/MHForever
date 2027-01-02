@@ -106,6 +106,9 @@ mh_wiki_quest_files_first   = 4059 # DATA.BIN files: the quests' texts
 mh_wiki_quest_files_last    = 4073
 
 [patches]
+# --give-any-item (games/shared/give_any_item.hpp; found 2027-01-02): an item's rarity (v1, 0 is rarity 1) is about to be compared with 3.
+mh_give_rarity_giver    = "executable 0x0892A5E0 call"    # the giver's menu, when the item is chosen
+mh_give_rarity_receiver = "game_task.ovl 0x0A1227D4 call" # the receiver's game, when a hunter close by offers it
 # Hold to gather and the sharpness gauge: the game has just read the pad.
 mh_pad_updated = "executable 0x088E87B0 call"
 # As in the PSP release: the number (t0) of the piece of armour (a1) whose defence is worked out; 0 means no piece.
