@@ -17,6 +17,7 @@ namespace mhf::shared {
 
 void offer_hold_to_gather(psp::Frontend &frontend, bool &on);
 void offer_hold_to_gather(psp::Frontend &frontend, HoldToGather &hold);
+void offer_give_any_item(psp::Frontend &frontend, std::atomic<bool> &on);
 void offer_sharpness_gauge(psp::Frontend &frontend, std::atomic<bool> &on);
 void offer_fast_transitions(psp::Frontend &frontend, FastTransitions &transitions);
 void offer_fast_supply_box(psp::Frontend &frontend, FastSupplyBox &box);

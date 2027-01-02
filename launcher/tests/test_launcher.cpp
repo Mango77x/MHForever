@@ -434,6 +434,14 @@ int main(int argc, char **argv) {
         hall_smithy["hallSmithy"] = true;
         l.set_settings(hall_smithy);
         CHECK(l.state()["settings"]["hallSmithy"].as_bool());
+        CHECK(!l.state()["settings"]["giveAnyItem"].as_bool(true));
+        Json give_any_item;
+        give_any_item["giveAnyItem"] = true;
+        l.set_settings(give_any_item);
+        CHECK(l.state()["settings"]["giveAnyItem"].as_bool());
+        give_any_item["giveAnyItem"] = "no";
+        l.set_settings(give_any_item);
+        CHECK(l.state()["settings"]["giveAnyItem"].as_bool());
         CHECK(!l.state()["settings"]["keyQuests"].as_bool(true));
         Json key_quests;
         key_quests["keyQuests"] = true;
@@ -1866,8 +1874,9 @@ int main(int argc, char **argv) {
             check_number("--damage-duration", "2000");
             check_number("--damage-spread", "0");
         }
-        std::ofstream(l.controls_file()) << "option.damageNumbers=false\noption.damageStyle=1\n";
+        std::ofstream(l.controls_file()) << "option.damageNumbers=false\noption.damageStyle=1\noption.giveAnyItem=true\n";
         l.import_game_controls();
+        CHECK(l.state()["settings"]["giveAnyItem"].as_bool());
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
         CHECK(l.state()["settings"]["damageStyle"].as_number() == 1);
         // The advanced controls changed in the game's own menu: kept, and an action of another game is not.
@@ -1882,12 +1891,14 @@ int main(int argc, char **argv) {
             gathering["skipIntro"] = enabled;
             gathering["holdToGather"] = enabled;
             gathering["hideHelmet"] = enabled;
+            gathering["giveAnyItem"] = enabled;
             gathering["sendAllToBox"] = enabled;
             l.set_settings(gathering);
             const auto plan = l.plan_launch("mhfu");
             CHECK(plan.error.empty());
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--skip-intro") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--hide-helmet") != plan.args.end()) == enabled);
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--give-any-item") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--send-all-to-box") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--gathering-indicators") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--auto-gathering-tools") != plan.args.end()) == enabled);
@@ -2092,14 +2103,14 @@ int main(int argc, char **argv) {
         // The enhancements it shares with Freedom Unite, off until they are turned on.
         for (const bool on : {true, false}) {
             Json shared;
-            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge", "hallChat"}) shared[key] = on;
+            for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "giveAnyItem", "sharpnessGauge", "hallChat"}) shared[key] = on;
             shared["hideHelmet"] = on; // Freedom Unite's alone
             shared["sendAllToBox"] = on; // Freedom Unite's alone
             l.set_settings(shared);
             const auto args = l.plan_launch("mhp3").args;
             CHECK(std::find(args.begin(), args.end(), "--send-all-to-box") == args.end());
             CHECK(std::find(args.begin(), args.end(), "--hide-helmet") == args.end());
-            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge", "--hall-chat"}) {
+            for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--give-any-item", "--sharpness-gauge", "--hall-chat"}) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
         }

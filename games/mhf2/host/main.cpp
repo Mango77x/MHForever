@@ -7,7 +7,7 @@
 // Usage: mhf2 --iso <image.iso> --exe <prepared executable> [--memstick <dir>] [--window] [--fullscreen] [--renderer gl|vulkan] [--scale N]
 //             [--fps 30..180] [--widescreen] [--seconds N] [--dump-frames <dir> [--dump-every N] [--dump-from S]]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--auto-dialogs] [--trace] [--quiet-overlays]
-//             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--sharpness-gauge] [--extract-wiki <file>]
+//             [--skip-intro] [--fast-transitions] [--hold-to-gather] [--give-any-item] [--sharpness-gauge] [--extract-wiki <file>]
 //             [--adhoc-server host[:port]] [--adhoc-nick <name>] [--adhoc-mac AA:BB:CC:DD:EE:FF] [--adhoc-room CODE] [--hall-chat]
 
 #include "mhf/psp/abi.hpp"
@@ -32,6 +32,7 @@
 #include "../wiki/wiki.hpp"
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
+#include "../../shared/give_any_item.hpp"
 #include "../../shared/hall_chat.hpp"
 #if defined(MHF_HAS_FRONTEND)
 #include "../../shared/hunter_state.hpp"
@@ -479,6 +480,7 @@ int main(int argc, char **argv) {
         else if (a == "--fast-transitions") g_fast_transitions.on = true;
         else if (a == "--fast-supply-box") g_fast_supply_box.on = true;
         else if (a == "--hall-chat") hall_chat = true;
+        else if (a == "--give-any-item") mhf::shared::g_give_any_item = true;
         else if (a == "--hold-to-gather") g_hold_to_gather.on = true;
         else if (a == "--sharpness-gauge") g_sharpness_gauge = true;
         else if (a == "--music-volume" && i + 1 < argc) options.music_volume = std::clamp(std::stoi(argv[++i]), 0, 100);
@@ -549,6 +551,7 @@ int main(int argc, char **argv) {
         for (std::size_t i = 1; i < programs.size(); ++i) runtime.add_overlay(*programs[i]);
         // Nobody chose a nickname: the others see the hunter's name, in the chat and in the hall's list.
         if (hall_chat && options.adhoc_nickname == mhf::psp::RuntimeOptions{}.osk_default_text) runtime.set_adhoc_name_source(&hunter_name);
+        mhf::shared::attach_give_any_item<mhf::shared::kFreedomRarityRegister>(runtime);
         runtime.register_hook("mh_overlay_prepare", &on_overlay_prepare);
         runtime.register_hook("mh_draw_wait", &on_draw_wait);
         runtime.register_hook("mh_camera_aspect_made", &on_camera_aspect_made); // widescreen (region map call patches)
@@ -630,6 +633,7 @@ int main(int argc, char **argv) {
             g_hold_to_gather.input_blocked = [&frontend] { return frontend.game_input_blocked(); };
             if (kHoldLayout.quest_mapped()) mhf::shared::offer_hold_to_gather(frontend, g_hold_to_gather);
             if (kSharpnessLayout.mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
+            mhf::shared::offer_give_any_item(frontend, mhf::shared::g_give_any_item);
             if (g_fast_transitions.mapped()) mhf::shared::offer_fast_transitions(frontend, g_fast_transitions);
             mhf::shared::offer_fast_supply_box(frontend, g_fast_supply_box);
             if (!options.adhoc_server.empty()) mhf::shared::offer_hall_chat(frontend, hall_chat);

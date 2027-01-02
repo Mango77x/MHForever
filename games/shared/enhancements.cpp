@@ -13,6 +13,12 @@ void offer_hold_to_gather(psp::Frontend &frontend, bool &on) {
 
 void offer_hold_to_gather(psp::Frontend &frontend, HoldToGather &hold) { offer_hold_to_gather(frontend, hold.on); }
 
+void offer_give_any_item(psp::Frontend &frontend, std::atomic<bool> &on) {
+    frontend.add_enhancement("Hunting", {"giveAnyItem", "Give any item",
+                             "Online, give another hunter items of any rarity, not only 1 to 3. Both of you need it.", false,
+                             on ? 1 : 0, 0, 1, 1, "", [&on](int v) { on = v != 0; }});
+}
+
 void offer_sharpness_gauge(psp::Frontend &frontend, std::atomic<bool> &on) {
     frontend.add_enhancement("Hunting", {"sharpnessGauge", "Sharpness gauge",
                              "Shows how much of the sharpness colour is left, on the blade, in steps of 5%.", false,

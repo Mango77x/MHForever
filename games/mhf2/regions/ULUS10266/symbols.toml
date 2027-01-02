@@ -38,6 +38,9 @@ mh_intro_sound_banks       = 0x09A80A88 # demo_sub.ovl: (Sub*) -> done; loads th
 mh_intro_sub               = 0x09A82CA0 # u32 in demo_sub's data: the Sub* both functions take
 
 [patches]
+# --give-any-item (games/shared/give_any_item.hpp; found 2027-01-02): an item's rarity (v0, 0 is rarity 1) is about to be compared with 3.
+mh_give_rarity_giver    = "executable 0x0882952C call"    # the giver's menu, when the item is chosen
+mh_give_rarity_receiver = "game_task.ovl 0x0994CAAC call" # the receiver's game, when a hunter close by offers it
 # Hold to gather: the game has just read the pad.
 mh_pad_updated = "executable 0x0887F2E0 call"
 # Call patches registered by the widescreen setting (found 2026-12-08, as Freedom Unite's): the two functions that set

@@ -110,6 +110,9 @@ mh_wiki_quest_data_last      = 9648
 mh_wiki_item_icon_file       = 9659 # DATA.BIN: TMH, the item, weapon and monster icons
 
 [patches]
+# --give-any-item (games/shared/give_any_item.hpp; found 2027-01-02): an item's rarity (v0, 0 is rarity 1) is about to be compared with 3.
+mh_give_rarity_giver    = "executable 0x088292B0 call"    # the giver's menu, when the item is chosen
+mh_give_rarity_receiver = "game_task.ovl 0x0994DDD4 call" # the receiver's game, when a hunter close by offers it
 # Hold to gather: the game has just read the pad.
 mh_pad_updated = "executable 0x0887F5D8 call"
 # Call patches registered by the widescreen setting (found 2026-12-08, as Freedom Unite's): the two functions that set

@@ -371,6 +371,9 @@ mh_box_menu_drawn   = "lobby_task.ovl 0x09AE6784 call"
 mh_weapon_tree_smithy    = "lobby_task.ovl 0x09A7AC84 call"
 mh_weapon_tree_draw      = "lobby_task.ovl 0x09AA24C0 call"
 mh_weapon_tree_draw_over = "lobby_task.ovl 0x09AA24CC call"
+# --give-any-item (games/shared/give_any_item.hpp; found 2027-01-02): an item's rarity (v0, 0 is rarity 1) is about to be compared with 3.
+mh_give_rarity_giver    = "executable 0x08829988 call"    # the giver's menu, when the item is chosen
+mh_give_rarity_receiver = "game_task.ovl 0x09AA6340 call" # the receiver's game, when a hunter close by offers it
 mh_hall_box_change_equipment_gate = "lobby_task.ovl 0x09ADCE30 immediate 99" # the hall's refused entry (3) is no entry
 mh_equip_swap_unload_slot_a       = "lobby_task.ovl 0x09A7DD68 immediate 4"  # PlayerManager::unloadPlayerParts(slot)
 mh_equip_swap_unload_slot_b       = "lobby_task.ovl 0x09A7DEEC immediate 4"

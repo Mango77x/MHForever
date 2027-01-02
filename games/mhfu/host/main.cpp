@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--hide-helmet] [--send-all-to-box] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-smithy] [--hall-felyne-meal]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--hide-helmet] [--give-any-item] [--send-all-to-box] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-smithy] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--smithy-browse [--smithy-layout]]
@@ -23,6 +23,7 @@
 
 #include "../../shared/analog_camera.hpp"
 #include "../../shared/enhancements.hpp"
+#include "../../shared/give_any_item.hpp"
 #include "../../shared/hall_chat.hpp"
 #include "gathering.hpp"
 #include "gathering_game_art.hpp"
@@ -1480,6 +1481,7 @@ int main(int argc, char **argv) {
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
         else if (a == "--hide-helmet") hide_helmet = true; // enhancement, off by default
         else if (a == "--send-all-to-box") send_all_to_box = true; // enhancement, off by default
+        else if (a == "--give-any-item") mhf::shared::g_give_any_item = true; // enhancement, off by default
         else if (a == "--quest-return") quest_return = true; // enhancement, off by default
         else if (a == "--key-quests") key_quests = true; // enhancement, off by default
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
@@ -1602,6 +1604,7 @@ int main(int argc, char **argv) {
         }
         if (hall_smithy) mhf::mhfu::set_hall_smithy(options.memstick_root / "MHForever" / "hall-smithy", &local_player);
         // Both put on what was chosen in the hall, and tell the others.
+        mhf::shared::attach_give_any_item<mhf::shared::kFreedomRarityRegister>(runtime);
         if ((hall_change_equipment || hall_smithy) && kHallEquipmentMapped) {
             g_hall_box_equipment = hall_change_equipment;
             if (hall_change_equipment) runtime.enable_patch("mh_hall_box_change_equipment_gate");
@@ -1851,6 +1854,7 @@ int main(int argc, char **argv) {
                                           g_true_weapon_values ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { g_true_weapon_values = v != 0; }});
             }
+            mhf::shared::offer_give_any_item(frontend, mhf::shared::g_give_any_item);
             if (kSharpnessLayout.mapped()) mhf::shared::offer_sharpness_gauge(frontend, g_sharpness_gauge);
             if (mhf::mhfu::weapon_tree_mapped()) {
                 mhf::mhfu::attach_weapon_tree(runtime, options.memstick_root / "MHForever" / "weapon-tree",
