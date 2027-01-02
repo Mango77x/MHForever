@@ -69,6 +69,9 @@ other: armor (arms, chest, head, waist, legs), ranged weapons (bow, heavy bowgun
 - Texts: files 4059 to 4073, lists of offsets to 0x48-byte headers: u32 fee +4, u32 reward +8, u32 time +0x10 (30 a
   second), u32 texts +0x18, u16 id +0x1C, u8 level +0x1E, u8 map +0x20, u8 target kind +0x28, u16 target +0x2C, u16 count
   +0x2E. File 4070 lists 13 quests again: an id is read once.
+- Key quests: bit 14 of the header's first u32 (bit 13 is the urgent quests'). The code that reads it was not found, but the
+  executable has the same quests by level, in two tables of pointers to u16 ids: 22 in the village (levels 1 to 6) and 30 in
+  the hall (levels 3 to 8). Both lists are equal to the flag's.
 - Data: one file per quest among 2842 to 4058, encrypted as Freedom Unite's (the moduli come before the multipliers here)
   and checked against its SHA-1. Block offsets: rewards +0x1C (12 bytes each: u8 kind, u8 flags, the list's offset at +8),
   monsters +0x20 (waves of 16 bytes, records of 0x30), gathering +0x60, and at +0x91 the column of the drops: 0 the first

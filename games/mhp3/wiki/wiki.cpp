@@ -2,6 +2,7 @@
 
 #include "../../mh4u/wiki/json.hpp"
 #include "../../mhfu/wiki/wiki_extract.hpp"
+#include "../../shared/monster_weakness.hpp"
 #include "data_bin.hpp"
 #include "iso9660.hpp"
 
@@ -54,6 +55,32 @@ constexpr std::array<const char *, 5> kResistances{"fire", "water", "thunder", "
 constexpr bool is_monster(std::uint32_t id) { return id != 0 && id != 35 && (id < 65 || id == 68); }
 // The monsters whose last reward slot the game gives under a condition of its own, not known: that slot is left out.
 constexpr std::array<std::uint32_t, 8> kConditionalSlot{2, 7, 18, 23, 32, 40, 58, 59};
+
+// Each monster's parts (games/shared/monster_weakness.hpp), which are in its own overlay (emNNNm0.ovl, loaded at kMonsterOverlay):
+// the overlay's DATA.BIN file and the address. A subspecies is in its species' overlay. Found by the monster's health, which
+// the structure that points to the parts starts with.
+struct MonsterParts {
+    std::uint32_t monster, file, address;
+};
+constexpr std::uint32_t kMonsterOverlay = 0x0A1BB000;
+constexpr std::array<MonsterParts, 64> kMonsterParts{{
+    {1, 5227, 0x0A1D4A18}, {2, 5227, 0x0A1D48E0}, {3, 5235, 0x0A1CD01C}, {4, 5240, 0x0A1CF54C},
+    {5, 5245, 0x0A1D20A8}, {6, 5250, 0x0A1C8D3C}, {7, 5255, 0x0A1CA1DC}, {8, 5260, 0x0A1CBB40},
+    {9, 5265, 0x0A1CC364}, {10, 5270, 0x0A1C7FDC}, {11, 5277, 0x0A1C41A0}, {12, 5284, 0x0A1CBFF0},
+    {13, 5270, 0x0A1C7FDC}, {14, 5284, 0x0A1CBD24}, {15, 5227, 0x0A1D4654}, {16, 5298, 0x0A1CB114},
+    {17, 5303, 0x0A1C177C}, {18, 5227, 0x0A1D43C8}, {19, 5313, 0x0A1D7BF4}, {20, 5250, 0x0A1C8B48},
+    {21, 5321, 0x0A1C0B1C}, {22, 5328, 0x0A1C5550}, {23, 5335, 0x0A1C90D8}, {24, 5340, 0x0A1CA9B4},
+    {25, 5345, 0x0A1CCF64}, {26, 5350, 0x0A1BFDA4}, {27, 5357, 0x0A1C6384}, {28, 5357, 0x0A1C62D0},
+    {29, 5367, 0x0A1BF044}, {30, 5374, 0x0A1BFF18}, {31, 5374, 0x0A1BFF18}, {32, 5384, 0x0A1CBAE0},
+    {33, 5389, 0x0A1C1928}, {34, 5396, 0x0A1C21E0}, {36, 5410, 0x0A1BEFD4}, {37, 5410, 0x0A1BEFD4},
+    {38, 5410, 0x0A1BEFD4}, {39, 5410, 0x0A1BEFD4}, {40, 5426, 0x0A1D9FCC}, {41, 5431, 0x0A1C5BD8},
+    {42, 5436, 0x0A1D3CEC}, {43, 5441, 0x0A1D272C}, {44, 5446, 0x0A1D397C}, {45, 5284, 0x0A1CBA18},
+    {46, 5454, 0x0A1CAB48}, {47, 5459, 0x0A1CB530}, {48, 5277, 0x0A1C4090}, {49, 5357, 0x0A1C6200},
+    {50, 5470, 0x0A1BF890}, {51, 5235, 0x0A1CCDDC}, {52, 5240, 0x0A1CF334}, {53, 5245, 0x0A1D1E28},
+    {54, 5260, 0x0A1CB8AC}, {55, 5265, 0x0A1CC19C}, {56, 5298, 0x0A1CAF00}, {57, 5313, 0x0A1D6834},
+    {58, 5335, 0x0A1C93AC}, {59, 5384, 0x0A1CB808}, {60, 5504, 0x0A1C50D8}, {61, 5509, 0x0A1C35E8},
+    {62, 5514, 0x0A1C1640}, {63, 5519, 0x0A1BD5AC}, {64, 5396, 0x0A1C208C}, {68, 5357, 0x0A1C6200},
+}};
 
 std::uint16_t le16(Bytes b, std::size_t o) { return static_cast<std::uint16_t>(b[o] | b[o + 1] << 8); }
 std::uint32_t le32(Bytes b, std::size_t o) { return le16(b, o) | static_cast<std::uint32_t>(le16(b, o + 2)) << 16; }
@@ -533,6 +560,14 @@ private:
         return true;
     }
 
+    void weakness(std::uint32_t monster) {
+        const auto at = std::find_if(kMonsterParts.begin(), kMonsterParts.end(), [&](const auto &p) { return p.monster == monster; });
+        if (at == kMonsterParts.end()) return;
+        const auto overlay = in_.file(at->file);
+        constexpr std::size_t kParts = 8, kPartSize = 10;
+        if (!overlay.empty()) games::write_weakness(j_, part(overlay, at->address - kMonsterOverlay, kParts * kPartSize, "a monster's parts"));
+    }
+
     void monsters() {
         const bool icons = monster_icons();
         std::size_t n = 0;
@@ -542,6 +577,7 @@ private:
             j_.begin_object().value("id", i);
             name("name", kMisc, kMonsterNames + i);
             if (const auto icon = monster_icon(i); icons && icon) j_.value("icon", *icon);
+            weakness(i);
             j_.end_object();
             ++n;
         }
@@ -568,6 +604,7 @@ private:
                 const auto id = le16(h, 0x1C);
                 if (!known.insert(id).second) continue; // another list of some of the quests
                 j_.begin_object().value("id", id).value("file", file).value("level", h[0x1E]);
+                j_.value("keyQuest", (le32(h, 0) & (1u << 14)) != 0); // the same quests as the executable's two tables
                 j_.value("fee", le32(h, 4)).value("reward", le32(h, 8)).value("minutes", le32(h, 0x10) / 1800).value("map", h[0x20]);
                 map_name(h[0x20]);
                 if (h[0x28] == 1 || h[0x28] == 2)

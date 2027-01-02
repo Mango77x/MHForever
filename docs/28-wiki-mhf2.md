@@ -45,6 +45,9 @@ Files 9649 to 9658 hold the texts, as Freedom Unite's (blocks: unused, English, 
 9648 hold each quest's data: +4 the header, +0xC the rewards, +0x18 the large monsters, +0x24 the gathering lists, and at
 +0x34 the drops' column: 0 the first quests, 1 low rank, 2 high rank, 3 treasure, 4 training.
 
+The key quests are bit 26 of the header's first u32, as in Freedom Unite: 46 quests. Of the 229 quests both games have under
+the same id and name, 44 have the bit in Freedom 2, and all 44 have it in Freedom Unite. Bit 25 is the urgent quests'.
+
 ## Shops and the farm
 
 - Shops (`lobby_task.ovl`): the village store has 5 stages, the guild store 7, the Pokke Points shop 5, and Granny 5 stocks; she

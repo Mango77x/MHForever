@@ -107,6 +107,7 @@ export interface Settings {
   hudSize?: number; // the quest HUD's size in percent, 50..100 in steps of 10
   trueWeaponValues: boolean; // menus show attack and element without the game's display multipliers
   fastTransitions?: boolean; // the black and loading screens outside quests run without waiting
+  hideHelmet?: boolean; // Freedom Unite: the hunter is shown without the helmet they wear
   questReturn?: boolean; // "Return from Quest" in the Start menu once a solo quest is done
   keyQuests?: boolean; // a label on the key quests at the quest counters
   hallChat?: boolean; // the players of an online hall write to each other (T key)
@@ -355,6 +356,13 @@ export type WikiText = Record<string, string>;
 export type WikiElement = { type: string; value: number; name: WikiText; awaken?: boolean }; // awaken: only with that skill
 export type WikiMaterial = { item: number; quantity: number };
 export type WikiSkillPoints = { tree: number; points: number };
+export type Element = 'fire' | 'water' | 'thunder' | 'ice' | 'dragon';
+export interface WikiQuest {
+  id: number; file?: number; group?: string; level: number; fee?: number; reward?: number; minutes?: number; map?: number; mapName?: WikiText;
+  keyQuest?: boolean; // not every game tells it; absent means unknown, not inferred from quest text or id.
+  target?: { kind: 'monster' | 'item'; id: number; count: number };
+  text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string; subGoal?: string }>;
+}
 export interface WikiData {
   schema: number;
   game: string;
@@ -423,17 +431,14 @@ export interface WikiData {
   questRewards?: { id: number; column?: number; lists: { additional: boolean; repel?: boolean; subquest?: boolean; condition?: 'part' | 'damage' | string; items: number[][] }[] }[];
   // Gathering in quests: per map and rank, what its gathering points can give.
   gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g' | 'arena' | string; items: number[] }[];
-  // A monster's class and the game's notes on it (the gallery's), when it has some.
+  // A monster's class and the game's notes on it (the gallery's), when it has some. weakness: the element that does it the most
+  // damage, or the two that do about the same; left out when it has none to speak of.
   // The monster icons (`size`-pixel cells, `columns` a row, 8 rows without a `count`; `unknown` is the question mark) and each monster's cell.
   monsterIcons?: { size: number; columns: number; count?: number; unknown?: number; sheet: string };
-  monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number }[];
+  monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number; weakness?: Element[] }[];
   // A quest's text per language: its name, goal, failure conditions, description, main monsters (two lines) and client.
   // group: where it is taken, in a game whose quest numbers do not tell (wikiGames.ts).
-  quests?: {
-    id: number; file?: number; group?: string; level: number; fee?: number; reward?: number; minutes?: number; map?: number; mapName?: WikiText;
-    target?: { kind: 'monster' | 'item'; id: number; count: number };
-    text: Record<string, { name: string; goal: string; failure?: string; description?: string; monsters?: string; client?: string; subGoal?: string }>;
-  }[];
+  quests?: WikiQuest[];
   // Each quest's large monsters. intruders: those that may come besides, [monster, percent].
   questMonsters?: { id: number; monsters: number[]; intruders?: number[][] }[];
 }
@@ -577,7 +582,7 @@ function simulated(): Native {
     friends: [],
     blocked: [],
     settings: {
-      scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
+      scale: 4, removeMh3uDefenseBonus: false, fullscreen: false, textureFilter: 'auto', smoothTextures: false, smaa: false, fpsCounter: false, packMipmaps: false, anisotropy: 16, widescreen: false, fps: 30, hudSize: 100, trueWeaponValues: false, fastSupplyBox: false, fastTransitions: false, hideHelmet: false, questReturn: false, keyQuests: false, loadouts: false, weaponTree: 0, hallChat: false, hallChangeEquipment: false, hallFelyneMeal: false, sharpnessGauge: false,
       smithyBrowse: false, smithyLayout: false, analogCamera: false, analogCameraTurnSpeed: 100, analogCameraTiltSpeed: 100, analogAimSpeed: 100, mouseCamera: false, mouseCameraSpeed: 100,
       gatheringAssistance: false, holdToGather: false, skipIntro: false, hornSongs: false, hornSongsPlace: 'next-to-sheet', language: '', copyImage: false, useCustomArt: true, showGameIcon: true, steamGridDbApiKey: '', autoFetchArtwork: true, musicVolume: 80, sfxVolume: 90,
       keys: { ...defaultKeys }, pad: { ...defaultPad }, adhocServer: '', adhocRoom: '', shareFriendLocation: true, checkUpdates: true, discordPresence: true,

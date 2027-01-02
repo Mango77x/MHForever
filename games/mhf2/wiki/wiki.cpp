@@ -25,6 +25,7 @@ std::vector<std::uint8_t> read_whole(const std::filesystem::path &path) {
 mhfu::wiki::Format format() {
     mhfu::wiki::Format f;
     f.game = "mhf2", f.schema = kSchemaVersion;
+    f.monster_size = 448;
     f.items = 960, f.blades = 601, f.guns = 171, f.gun_size = 24, f.gun_element = 0x10;
     f.armor = {327, 311, 305, 303, 312};
     f.armor_size = 32, f.armor_flags = 2, f.armor_price = 4, f.armor_skills = 22;

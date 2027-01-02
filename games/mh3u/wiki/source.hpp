@@ -14,7 +14,7 @@ using mh4u::wiki::kCodeBase;
 using mh4u::wiki::base64;
 std::string clean_text(std::string_view text);
 
-inline constexpr std::uint32_t kTypeText = 0x242bb29a, kTypeTexture = 0x241f5deb;
+inline constexpr std::uint32_t kTypeText = 0x242bb29a, kTypeTexture = 0x241f5deb, kTypeEnemyStatus = 0x4dee8265;
 
 // One resource of an archive (.arc, "ARC\0" version 0x10): 80-byte entries from offset 12.
 using mh4u::wiki::ArchiveEntry;
@@ -40,6 +40,7 @@ public:
     [[nodiscard]] std::span<const std::uint8_t> code(std::uint32_t address, std::size_t size) const;
 
     [[nodiscard]] const std::vector<ArchiveEntry> &archive(const std::string &path); // empty when there is none
+    void forget(const std::string &path) { archives_.erase(path); } // the monsters' archives are 150 MB together
     // A resource, inflated; empty when the archive does not have it.
     [[nodiscard]] Bytes resource(const std::string &path, std::string_view name, std::uint32_t type);
 

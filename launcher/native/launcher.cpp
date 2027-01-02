@@ -632,6 +632,7 @@ Json default_settings() {
     s["widescreen"] = false; // the 3D fills a window wider than the PSP's screen (the in-game menu changes it too)
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
     s["fastTransitions"] = false; // the black and loading screens outside quests run without waiting
+    s["hideHelmet"] = false; // Freedom Unite: the hunter is shown without the helmet they wear
     s["questReturn"] = false; // "Return from Quest" in the Start menu once a solo quest is done
     s["keyQuests"] = false; // a label on the key quests at the quest counters
     s["hallChat"] = false; // the players of an online hall write to each other (T key)
@@ -2581,7 +2582,7 @@ void Launcher::import_game_controls() {
                 // the launcher's own names. Only these settings; apply_settings checks each value.
                 static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
                                                                     "damageSize", "damageDuration", "damageSpread",
-                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
+                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
@@ -2977,7 +2978,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -3811,8 +3812,8 @@ bool Launcher::set_executable(const fs::path &path) {
 
 // The games whose programs extract a wiki (and say so when their release is not mapped: exit code 3).
 int Launcher::wiki_schema(const std::string &game_id) {
-    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 10}, {"mhf2", 1}, {"mhf1", 2}, {"mhdos", 2},
-                                                                       {"mh4u", 1}, {"mh3u", 2}, {"mhp3", 2}};
+    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 12}, {"mhf2", 3}, {"mhf1", 4}, {"mhdos", 3},
+                                                                       {"mh4u", 2}, {"mh3u", 4}, {"mhp3", 4}};
     for (const auto &[game, schema] : kWikiSchemas) {
         if (game == game_id) return schema;
     }
@@ -4273,6 +4274,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--true-weapon-values");
     }
     if (s["fastTransitions"].as_bool()) plan.args.push_back("--fast-transitions");
+    if (s["hideHelmet"].as_bool() && std::string_view(entry->game) == "mhfu") plan.args.push_back("--hide-helmet");
     if (s["questReturn"].as_bool()) plan.args.push_back("--quest-return");
     if (s["keyQuests"].as_bool()) plan.args.push_back("--key-quests");
     if (s["hallChat"].as_bool()) plan.args.push_back("--hall-chat");

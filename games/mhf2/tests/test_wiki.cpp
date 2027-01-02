@@ -201,7 +201,7 @@ int main() {
     Game game;
     const auto json = game.run();
     const auto has = [&](const char *text) { return json.find(text) != std::string::npos; };
-    MHF_CHECK(json.starts_with(R"({"schema":1,"game":"mhf2","disc":"TEST","languages":["en"],)"));
+    MHF_CHECK(json.starts_with(R"({"schema":3,"game":"mhf2","disc":"TEST","languages":["en"],)"));
 
     // Weapons: the shorter records, three upgrade materials, six sharpness colours, a description by the weapon's own id.
     MHF_CHECK(has(R"("uid":"b1","id":1,"kind":"blade","class":0,"className":{"en":"GreatSword"},"name":{"en":"Sword"},"description":{"en":"First."},"rarity":2,"price":100,"rawAttack":50,"attack":240,"defense":4,"affinity":-10,"slots":3,"element":{"type":"fire","value":200,)"));
@@ -223,6 +223,20 @@ int main() {
     MHF_CHECK(has(R"("monsters":[{"id":1,"name":{"en":"Rathian"}},)"));
     MHF_CHECK(has(R"("gathering":[{"map":2,"mapName":{"en":"Hills"},"rank":"high","items":[1]}],"questRewards":[{"id":2001,"column":2,"lists":[{"additional":false,"items":[[2,100,1]]}]}],"questMonsters":[{"id":2001,"monsters":[1]}])"));
     MHF_CHECK(has(R"("captureDraws":[32,32,22,0],"breakDraws":[32,0,0,0],"monsterDrops":[{"monster":1,"carve":[null,[[2,100]],null,null,null],"tail":[null,null,[[2,100]],null,null],"rewards":[{"capture":true,"lists":[null,[[3,100,2]],null,null,null]}]}])"));
+
+    // Two quests of a list: the first is a key quest, the second an urgent one.
+    {
+        Game g;
+        Data list(0xA0);
+        put32(list, 0, 8), put32(list, 4, 0x38);
+        put32(list, 8, (1u << 26) | 1u), put16(list, 8 + 0x18, 1001);
+        put32(list, 0x38, (1u << 25) | 1u), put16(list, 0x38 + 0x18, 1002);
+        g.files[10] = list;
+        g.layout.quest_files_first = g.layout.quest_files_last = 10;
+        const auto listed = g.run();
+        MHF_CHECK(listed.find(R"("id":1001,"file":10,"level":0,"keyQuest":true,)") != std::string::npos);
+        MHF_CHECK(listed.find(R"("id":1002,"file":10,"level":0,"keyQuest":false,)") != std::string::npos);
+    }
 
     // A 4-bit icon image.
     const auto icons = make_icons();

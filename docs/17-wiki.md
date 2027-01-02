@@ -218,6 +218,17 @@ they come from (`DATA.BIN` 5342 to 5352 hold levels 1 to 11; 5353 repeats quests
 quest has a page with what the quest board shows (client, description, goal, failure conditions, the two lines of
 main monsters), its fee, reward, time and map, its large monsters and its rewards.
 
+Freedom Unite, Freedom 2, Freedom, Portable 3rd HD and 3 Ultimate also export `quests[].keyQuest`: in Freedom Unite, from
+the quest-list flag and quest-id ranges the in-game key-quest labels use; in the others, as their own pages say
+(`26-wiki-mh3u.md` to `29-wiki-mhf1.md`). The quest list and detail pages show a **Key quest** badge; **All quests / Key quests**
+filters compose with group, level and text search. All quests remain in the file, including those hidden by a filter,
+so monster and reward links are unchanged. This wiki feature does not depend on the launcher's in-game **Key quest
+labels** option. It does not infer urgent quests or every prerequisite for progression.
+
+4 Ultimate and Dos do not have the field: in neither was the game's own list proven, and the page shows no filter for them.
+Older wiki caches must be read again with a matching updated game program (Freedom Unite schema 12, Freedom 2 schema 3, the
+others 4). Missing key-quest data is not interpreted as a complete list with no key quests.
+
 ## The page
 
 `launcher/ui/src/Wiki.tsx` (and `WeaponTree.tsx`, a weapon's upgrade tree). The page opens on a game chosen at its top,
@@ -230,12 +241,30 @@ corner brings it back, so the wiki can be read during a hunt.
 
 ## The file
 
-`{"schema":10,"game":"mhfu","disc":"ULES01213","languages":["en","fr",...], "items":[...], "itemIcons":{...}, "weapons":[...],
+`{"schema":12,"game":"mhfu","disc":"ULES01213","languages":["en","fr",...], "items":[...], "itemIcons":{...}, "weapons":[...],
 "rarityColors":[...], "weaponIcons":{...}, "shops":[...], "farm":{...}, "quests":[...], "gathering":[...], "questRewards":[...], "monsterDrops":[...], ...}`.
 Texts are objects keyed by language. A table the region map does not give is left out rather than empty.
 `schema` goes up whenever the layout changes (the reader's `kSchemaVersion` and `Launcher::wiki_schema`
 together, a number per game); the
 launcher then reads the copy again.
+
+## Monster weaknesses
+
+`monsters[].weakness` is one or two of `fire`, `water`, `ice`, `thunder`, `dragon`, shown as a small sign on the top right corner
+of the monster's icon and as a line on its page. The games have no such list: it is worked out
+(`games/shared/monster_weakness.hpp`) from their table of the percentage of damage each part of the body takes. The element with
+the largest sum over the parts is the weakness, with a second one that reaches nine tenths of it; when more do, the key is left
+out. It is the monster's usual state: an enraged or otherwise changed one can have another table, which is not read.
+
+| Game | Where |
+|---|---|
+| Freedom Unite, Freedom 2, Freedom | `mh_wiki_monster_parts`, in `game_task.ovl`: 464, 448 or 400 bytes per monster |
+| Dos | `monster_parts` in `layout.hpp`, in `gm_sub.bin` |
+| Portable 3rd | `kMonsterParts`: in each monster's overlay (`emNNNm0.ovl`) |
+| 3 Ultimate | `/arc/enemy/emNNN.arc`, `em_status00` |
+| 4 Ultimate | `/data/em_data.arc`, `enemy\emNNN\data\emNNN` of type `0x3d8bbbac` |
+
+A row is cutting, impact, shots, fire, water, ice, thunder, dragon (Freedom has no ice), then dizziness and fatigue in the later games.
 
 ## Keys of other games
 

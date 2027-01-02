@@ -75,6 +75,9 @@ item, u16 percent, up to an item 0. Only the items are listed.
 - Lists: files 4950 to 4958, one per level; u32 offsets up to a 0 to 0x20-byte headers: u8 level +2, u32 fee +4, u32 reward
   +8, u32 time +0x10 (30 a second), u32 map +0x14, u32 texts +0x18 (five languages in the menu's order: name, goal, reward,
   description), u16 id +0x1E. An id listed again is read once.
+- Key quests: the header has no flag. The executable has two tables of five pointers, one per level, to u16 ids up to a 0: the
+  hall's (`mh_wiki_key_quests_hall`) and the village's. lobby_task's function at 0x098FC138 answers whether all of a level's
+  are done.
 - Data: files 4703 to 4949, one per quest, not encrypted. Offsets: the quest's header +0, rewards +0xC, large monsters +0x18,
   gathering +0x20; +0x36 is its column. The 50 training quests and quest 30001 are in no list: their text comes from here.
   Quest 3008 has two files with the same contents.
