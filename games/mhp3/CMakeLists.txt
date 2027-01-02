@@ -58,7 +58,7 @@ if(MHF_BUILD_TESTS AND NOT CMAKE_CROSSCOMPILING)
         add_custom_command(OUTPUT ${p3_data}/mhp3_region_data.hpp
             COMMAND mhp3_test_region_data ${p3_map} ${p3_data}
             DEPENDS mhp3_test_region_data ${p3_maps} VERBATIM)
-        foreach(suite IN ITEMS damage filter)
+        foreach(suite IN ITEMS damage filter action_state)
             add_executable(test_mhp3_${prefix}${suite} tests/test_${suite}.cpp ${p3_data}/mhp3_region_data.hpp
                 host/enhancements.cpp host/action_state.cpp ../shared/gathering_logic.cpp ../shared/sharpness_logic.cpp)
             target_include_directories(test_mhp3_${prefix}${suite} PRIVATE host ${p3_data}

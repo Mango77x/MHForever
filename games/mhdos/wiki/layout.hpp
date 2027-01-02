@@ -61,6 +61,7 @@ struct Layout {
     std::uint32_t decoration_recipes = 0x7E8AB0; // 18 bytes per recipe, up to an item 0
 
     // In `field`.
+    std::uint32_t monster_parts = 0x90CBD0;      // u32 pointer per monster to u32 pointers, one per state: 10 bytes per part
     std::uint32_t carve_lists = 0x92DDA0;        // u32 pointer per list: u16 percent, u16 item, up to a 0xFFFF
     std::uint32_t carves = 0x92E8B0;             // u32 pointer per monster to 16-byte records
     std::uint32_t shiny_drops = 0x92EB10;        // u32 pointer per monster to 8-byte records

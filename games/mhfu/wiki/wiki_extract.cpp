@@ -1,5 +1,7 @@
 #include "wiki_extract.hpp"
 
+#include "../../shared/monster_weakness.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -356,10 +358,14 @@ private:
 
     // An overlay's image, read once.
     std::map<std::uint32_t, std::vector<std::uint8_t>> overlays_;
-    std::span<const std::uint8_t> overlay_bytes(const Layout::Overlay &o, std::uint32_t address, std::uint32_t size) {
+    const std::vector<std::uint8_t> &overlay_image(const Layout::Overlay &o) {
         auto [at, added] = overlays_.try_emplace(o.file);
         if (added) at->second = in_.file(o.file);
-        const auto &image = at->second;
+        return at->second;
+    }
+    std::size_t overlay_size(const Layout::Overlay &o) { return overlay_image(o).size(); }
+    std::span<const std::uint8_t> overlay_bytes(const Layout::Overlay &o, std::uint32_t address, std::uint32_t size) {
+        const auto &image = overlay_image(o);
         if (address < o.address || address - o.address > image.size() || image.size() - (address - o.address) < size)
             throw std::runtime_error("a table is outside overlay file " + std::to_string(o.file));
         return std::span(image).subspan(address - o.address, size);
@@ -1097,7 +1103,19 @@ private:
         return note;
     }
 
-    std::size_t monsters(Json &j) const {
+    // A monster without parts of its own has no pointer, or one outside the overlay.
+    void weakness(Json &j, std::uint32_t monster) {
+        if (!layout_.game_overlay || !layout_.monster_parts) return;
+        const auto &o = *layout_.game_overlay;
+        const auto inside = [&](std::uint32_t a) { return a >= o.address && a - o.address < overlay_size(o); };
+        const auto states = le32(overlay_bytes(o, *layout_.monster_parts + monster * f_.monster_size, 4), 0);
+        if (!inside(states)) return;
+        const auto parts = le32(overlay_bytes(o, states, 4), 0);
+        constexpr std::uint32_t kParts = 7, kPartSize = 10;
+        if (inside(parts)) games::write_weakness(j, overlay_bytes(o, parts, kParts * kPartSize), {.size = kPartSize, .first = 1});
+    }
+
+    std::size_t monsters(Json &j) {
         std::size_t n = 0;
         const auto full = monster_full_names();
         const auto name_index = [&](std::size_t i) { return full[i] ? f_.text_monsters_full + *full[i] : f_.text_monsters + i; };
@@ -1128,6 +1146,7 @@ private:
             names(j, "name", kTextMisc, name_index(i));
             for (const auto &[monster, cell] : kMonsterIcons)
                 if (cell < icons && monster == i) j.value("icon", cell);
+            weakness(j, static_cast<std::uint32_t>(i));
             // The notes whose header names this monster (with a class: the others are movies and maps), on the
             // reference language; each language's note at the same place.
             const auto name = clean_text(text(0, kTextMisc, name_index(i)));
@@ -1183,7 +1202,11 @@ private:
                 if (!o) continue;
                 if (o + 0x30 > data.size()) throw std::runtime_error("a quest is outside its file");
                 const auto h = data.subspan(o, 0x30);
-                j.begin_object().value("id", le16(h, 0x18)).value("file", file).value("level", h[0x1A]);
+                const auto id = le16(h, 0x18);
+                j.begin_object().value("id", id).value("file", file).value("level", h[0x1A]);
+                // Match the runtime label's bit and id guard; Freedom 2 has the same flag (docs/28-wiki-mhf2.md).
+                j.value("keyQuest", (le32(h, 0) & (1u << 26)) != 0 &&
+                    ((id >= 1000 && id < 4000) || (id >= 10000 && id < 12000)));
                 j.value("objective", h[0]).value("fee", le32(h, 4)).value("reward", le32(h, 8));
                 j.value("minutes", le32(h, 0x10) / 1800).value("map", h[0x1C]);
                 if (const auto t = map_text(h[0x1C])) names(j, "mapName", kTextMisc, *t);
