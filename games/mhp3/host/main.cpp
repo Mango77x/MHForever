@@ -116,7 +116,7 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
     const auto overlay_id = static_cast<std::int32_t>(rt.memory().load32(image + 4));
     const bool ok = rt.activate_overlay(overlay_id, &ctx);
 #if defined(MHF_HAS_FRONTEND)
-    if (g_damage.enabled) g_damage.overlay_changed(rt);
+    g_damage.overlay_changed(rt);
 #endif
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhp3] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);

@@ -79,12 +79,20 @@ class StatusObserver {
     PoisonWatch watch_;
     using Address = std::uint32_t;
     static constexpr unsigned count = 20;
+    struct Tick {
+        StatusSample sample{};
+        unsigned cycle{};
+    };
+    std::array<Tick,count> latest_{};
+    struct {
+        unsigned measured{}, predicted{}, duplicate{}, hidden{}, unplaced{};
+    } totals_;
     template<class Panel>
     void emit(Panel &panel, const Memory &m, Clock now, StatusSample s, unsigned value) {
-        if (!value) return;
-        if (!panel.enabled || panel.tuning.only_mine) return;
+        if (!panel.enabled || !value) return;
+        if (panel.tuning.only_mine) { ++totals_.hidden; return; }
         auto anchor = status_anchor(m,s.actor,Panel::body_offset);
-        if (!anchor) return;
+        if (!anchor) { ++totals_.unplaced; return; }
         typename Panel::StatusHit h{};
         h.born = now;
         h.point = anchor;
@@ -94,8 +102,32 @@ class StatusObserver {
         panel.submit(std::move(h));
     }
 public:
+    const auto &totals() const { return totals_; }
+    // A menu change resets measurements but must not replay a terminal tick.
     void clear() { watch_.clear(); }
+    void end_quest() { clear(); latest_ = {}; }
     void account(Address actor, unsigned damage, Clock now) { watch_.account(actor,damage,now); }
+    template<class Panel>
+    void scheduled(Panel &panel, const Memory &m, Clock now, StatusSample s, unsigned cycle, unsigned value) {
+        // Until the owner clears poison, the guest can repeatedly execute the
+        // same final store. Consume it even if the filter or camera hides it.
+        Tick *slot = nullptr;
+        for (auto &t : latest_) {
+            if (t.sample.actor == s.actor) {
+                if (t.sample.same(s) && t.cycle == cycle && t.sample.counter >= s.counter) {
+                    ++totals_.duplicate;
+                    return;
+                }
+                slot = &t;
+                break;
+            }
+            if (!t.sample.actor) slot = &t;
+        }
+        if (!slot) return;
+        *slot = {s,cycle};
+        ++totals_.predicted;
+        emit(panel,m,now,s,std::min(s.hp,value));
+    }
     template<class Panel>
     void poll(Panel &panel, const Memory &m, Clock now) {
         const Address list=Panel::monster_list;
@@ -105,8 +137,17 @@ public:
             auto s = panel.read_status(m,m.load32(list+4*i));
             if (s.actor) for (unsigned j=0; j<i; ++j) if (live[j].actor==s.actor) { s={}; break; }
             live[i]=s;
-            const auto change = watch_.sample(i,s,now,Panel::poison_boundary);
+            // Synchronized HP can include several attacks. Do not mix it with
+            // a prediction or carry it into an ownership change.
+            const bool remote = s.actor && panel.remote_poison(m,s.actor);
+            const auto change = watch_.sample(i,remote ? StatusSample{} : s,now,Panel::poison_boundary);
+            if (change.poison) ++totals_.measured;
             emit(panel,m,now,s,change.poison);
+        }
+        for (auto &t : latest_) {
+            if (t.sample.actor && std::none_of(live.begin(),live.end(),[&](const auto &s) {
+                    return s.active && t.sample.same(s);
+                })) t = {};
         }
         panel.follow_poison([&](Address actor, unsigned species) -> std::optional<Point> {
             for (const auto &s : live)

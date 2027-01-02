@@ -168,6 +168,7 @@ struct Counts {
     unsigned zones{}, weak{}, positive{}, negative{};
     unsigned source_agrees{}, local_slot{}, registered{}, interrupted{}, invalid_part{}, rejected_kind{};
     unsigned scaled{}, skipped{}, verified{}, remote{}, remote_mine{}, remote_hidden{}, calculated_changes{};
+    unsigned poison_calls{}, poison_guest{}, poison_rejected{};
     unsigned off_mine{}, off_other{}, on_mine{}, on_other{}, changes{};
 };
 
@@ -196,6 +197,7 @@ class Hud : public Display {
 public:
     using StatusHit = Hit;
     static constexpr auto monster_list = map::mh_damage_monsters.value_or(0);
+    static constexpr auto poison_site = map::mh_damage_poison_tick.value_or(0);
     static constexpr unsigned body_offset = 0x80u;
     // ULJM05800: poison age starts at one. On Royal Ludroth, losses
     // crossed 1->2, 61->62, ... and 1801->0. This predicate only gates
@@ -226,10 +228,36 @@ public:
         if (!max || max>32767 || hp>max) return {};
         // +0x254 counts down between buildup reductions, then freezes while
         // poisoned. +0x256 is the elapsed status counter, independent of FPS.
+        // Only the measured path needs a valid buildup threshold. A guest
+        // can receive the active flag and age independently of that field.
         const auto elapsed=m.load16(actor+0x256u), threshold=m.load16(actor+0x252u);
         return {actor,species,area,max,hp,m.load16(actor+0x23cu),threshold,
-                m.load16(actor+0x254u),elapsed,
-                threshold>0u && threshold<32768u && elapsed>0u && elapsed<32768u};
+                m.load16(actor+0x254u),elapsed,elapsed>0u && elapsed<32768u};
+    }
+    bool remote_poison(const Memory &m,Address actor) const {
+        return calculated_ && poison_site && remote_monster(m,actor) && !m.load8(actor+0x39d);
+    }
+    void poison_tick(const Memory &m,const Context &ctx,Clock now) {
+        if (!enabled || !calculated_) return;
+        ++stats_.poison_calls;
+        const Address actor = ctx.gpr[16], profile = ctx.gpr[17];
+        if (!remote_poison(m,actor)) return;
+        ++stats_.poison_guest;
+        // The store has just run. Verify its operands against the live status
+        // and the monster's halfword-aligned record before the age advances.
+        const auto s = read_status(m,actor);
+        const unsigned value = ctx.gpr[2], period = ctx.gpr[4];
+        if (!s.active || !s.hp || !listed_monster(m,actor) || !valid(m,actor,0xc71) ||
+            !(m.load8(actor+0xc70)&2u) || profile < 0x08800000u || (profile&1u) ||
+            profile > Memory::kPhysicalBase+m.size()-16 || !m.contains(profile,16) ||
+            !value || value > 32767 || value != m.load16(actor+0xc4e) || value != m.load16(profile+12) ||
+            period < 2 || period > 32767 || period != m.load16(profile+14) ||
+            ctx.gpr[5] != 1 || ctx.gpr[6] != s.counter || s.counter % period != 1 ||
+            !m.load16(profile+6) || m.load16(profile+6) >= 32767 || s.counter > m.load16(profile+6)+1u) {
+            ++stats_.poison_rejected;
+            return;
+        }
+        poison_.scheduled(*this,m,now,s,m.load8(actor+0xc50),value);
     }
     void poll_status(const Memory &m,Clock now) { poison_.poll(*this,m,now); }
     void sample(const Memory &m, const Context &ctx, Clock now, unsigned slot) {
@@ -272,7 +300,7 @@ public:
         return rows;
     }
     void overlay_changed(psp::Runtime &rt) {
-        if (!quest(rt)) clear();
+        if (!quest(rt)) { clear(); poison_.end_quest(); }
     }
 private:
     Contact contact(const Memory &m, const Context &ctx, Clock now, bool combat, Address actor,
@@ -502,7 +530,11 @@ public:
         const auto &s = stats_;
         std::fprintf(stderr, "[p3-check] calculated=%u changes=%u scaled=%u skipped=%u verified=%u remote=%u remote_mine=%u remote_hidden=%u\n",
             unsigned(calculated_),s.calculated_changes,s.scaled,s.skipped,s.verified,s.remote,s.remote_mine,s.remote_hidden);
-        std::fprintf(stderr, "[p3-check] poison_painted=%u\n", poison_painted());
+        const auto &p = poison_.totals();
+        std::fprintf(stderr, "[p3-check] poison_calls=%u poison_guest=%u poison_rejected=%u poison_duplicate=%u\n",
+            s.poison_calls,s.poison_guest,s.poison_rejected,p.duplicate);
+        std::fprintf(stderr, "[p3-check] poison_measured=%u poison_predicted=%u poison_hidden=%u poison_unplaced=%u poison_painted=%u\n",
+            p.measured,p.predicted,p.hidden,p.unplaced,poison_painted());
         std::fprintf(stderr, "[p3-check] entries=%u contacts=%u notifications=%u paired=%u hp=%u counter=%u direct=%u stale=%u other_area=%u\n",
             s.entered,s.contacts,s.notifications,s.paired,s.hp,s.counter,s.direct,s.stale,s.other_area);
         std::fprintf(stderr, "[p3-check] registered=%u interrupted=%u invalid_part=%u rejected_kind=%u\n",
@@ -536,6 +568,11 @@ void register_hooks(psp::Runtime &rt) {
     if (!map::mh_damage_ready.value_or(0)) return;
     register_observations<hud>(rt, std::make_index_sequence<damage_sites.size()>{});
     if constexpr (HunterResult::continuation != 0) {
+        if constexpr (Hud::poison_site != 0) {
+            rt.register_hook("mh_p3_poison_tick", [](psp::Runtime &r, Context &c) {
+                if (hud.enabled && quest(r)) hud.poison_tick(r.memory(),c,r.now_us());
+            });
+        }
         rt.register_hook("mh_p3_online_value", [](psp::Runtime &r, Context &c) {
             if (!hud.enabled || !quest(r)) return;
             const auto *sub = r.active_overlay_at(HunterResult::continuation);

@@ -114,7 +114,12 @@ def resolve(symbols, root, limit):
 def disabled(symbols):
     symbols = re.sub(r'^mh_p3_.*\n', '', symbols, flags=re.M)
     symbols = re.sub(r'^mh_damage_online_return\s*=.*$', 'mh_damage_online_return = 0', symbols, flags=re.M)
+    symbols = re.sub(r'^mh_damage_poison_tick\s*=.*$', 'mh_damage_poison_tick = 0', symbols, flags=re.M)
     return re.sub(r'^mh_damage_ready\s*=.*$', 'mh_damage_ready = 0', symbols, flags=re.M)
+
+
+def mem(op, base_reg, reg, offset):
+    return op << 26 | base_reg << 21 | reg << 16 | (offset & 65535)
 
 
 def online(symbols, root, limit):
@@ -131,9 +136,6 @@ def online(symbols, root, limit):
     scale = jal(task[apply+10])
     if not task_base <= scale < task_base + 4*len(task):
         raise ValueError("missing damage scale")
-
-    def mem(op, base_reg, reg, offset):
-        return op << 26 | base_reg << 21 | reg << 16 | (offset & 65535)
 
     def moved(word, dst, src):
         return word >> 26 == 0 and word & 63 in (33, 37) and (word >> 11 & 31) == dst and \
@@ -187,3 +189,45 @@ def online(symbols, root, limit):
                      symbols, flags=re.M)
     return (symbols + f'mh_p3_online_value = "game_task.ovl 0x{result:08X} call"\n'
                     + f'mh_p3_online_exit = "game_sub.ovl 0x{ret:08X} call"\n')
+
+
+def poison(symbols, root, limit):
+    """Observe the game's poison amount after its store and before the age advances."""
+    if not parse(symbols, 'mh_damage_online_return'):
+        raise ValueError("online hunter observations required")
+    base, task = overlay(root, 'game_task.ovl', limit)
+
+    def seh(dst, src):
+        return (31 << 26) | (src << 16) | (dst << 11) | (24 << 6) | 32
+
+    def tick(i):
+        # s0 is the monster, s1 the poison record. Verify the amount reset
+        # and the signed test age % interval == 1, including the delay slot.
+        if (task[i-12] != mem(41,16,0,0xc4e) or task[i-11] != mem(9,0,5,2)
+                or task[i-10] != mem(35,3,17,0x40) or task[i+1] != mem(33,17,4,14)
+                or task[i+2] != mem(9,0,3,1) or task[i+3] != seh(2,6)
+                or task[i+4] != (2 << 21 | 4 << 16 | 26) or task[i+5] != (5 << 11 | 16)
+                or task[i+6] >> 16 != mem(4,5,3,0) >> 16 or task[i+7]):
+            return None
+        # Follow the actual branch, independent of the edition's code address.
+        branch = task[i+6]
+        j = i + 7 + (branch & 32767) - (branch & 32768)
+        if (not i+7 < j <= len(task)-6 or task[j] != mem(37,17,2,12)
+                or task[j+1] != mem(41,16,2,0xc4e) or task[j+2] != mem(9,6,2,1)
+                or task[j+3] != seh(2,2) or task[j+4] != mem(41,16,2,0x256)
+                or task[j+5] != mem(33,17,3,6)):
+            return None
+        return base + 4*(j+2)
+
+    load_age = mem(37,16,6,0x256)
+    candidates = [site for i in range(12,len(task)-7) if task[i] == load_age
+                  and (site := tick(i)) is not None]
+    if len(candidates) != 1:
+        raise ValueError(f"expected one poison calculation, found {len(candidates)}")
+    site = candidates[0]
+    busy = {int(v, 0) for v in re.findall(r'"game_task\.ovl\s+(0[xX][\da-fA-F]+|\d+)\s', symbols)}
+    if site in busy or parse(symbols, 'mh_damage_poison_tick') or re.search(r'^mh_p3_poison_tick\s*=', symbols, re.M):
+        raise ValueError("poison observation conflicts with an existing patch")
+    symbols = re.sub(r'^mh_damage_poison_tick\s*=.*$', f'mh_damage_poison_tick = 0x{site:08X}',
+                     symbols, flags=re.M)
+    return symbols + f'mh_p3_poison_tick = "game_task.ovl 0x{site:08X} call"\n'

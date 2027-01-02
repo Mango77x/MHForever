@@ -7,9 +7,11 @@ int main(int argc, char **argv) {
     if (argc != 3) return 2;
     using namespace mhf::psp::recomp;
     auto entries = region_data_entries(argv[1]);
-    // Stand in for the continuation found only during local preparation.
+    // Stand in for the sites found only during local preparation.
     if (entries.at("mh_damage_online_return") != 0) return 5;
     entries["mh_damage_online_return"] = entries.at("mh_damage_return_pc").value() - 90u*4;
+    if (entries.at("mh_damage_poison_tick") != 0) return 6;
+    entries["mh_damage_poison_tick"] = entries.at("mh_damage_observe").value() + 4;
     const auto patches = region_patches(argv[1]);
     bool begin = false, finish = false;
     for (const auto &patch : patches) {

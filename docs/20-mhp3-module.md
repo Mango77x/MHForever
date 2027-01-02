@@ -187,9 +187,13 @@ The original game computes a scaled value when it records a hunter hit, even on 
 later part counter write. The optional observations read this value and check the early return in the same
 collision. They leave the game's registers, memory, control flow and network messages alone. The number is a
 local prediction, capped at the last known HP. A special damage bonus or a hit the owner never accepts can
-make it differ from the actual loss. Only hunter attacks use this extra path. It does not infer poison or
-companion hits from network updates. For locally counted hits the option prefers the per-hit result when
-it agrees with the part counter, then falls back to the usual measurement.
+make it differ from the actual loss. Only hunter attacks use this collision path. For locally counted hits
+the option prefers the per-hit result when it agrees with the part counter, then falls back to the usual
+measurement.
+
+With calculation on, a guest can also see the poison amount the game computes for a remote monster.
+The guest's poison clock can start late. A tick is a prediction and does not confirm the owner's HP loss.
+Both screens hide poison with **Only my damage** because the status does not identify an individual hunter.
 
 ### Observations
 
@@ -202,7 +206,9 @@ the recompiler still emits optional symbols for features such as the HD camera.
 For the additional online observations, preparation looks for a unique owner test, a call using the same
 scaling helper as the part counter, and the check that skips the write. Look for
 `Verified online damage observations for <region>.` An unexpected layout or unreachable online observation
-disables the additional path independently. Regenerate both programs before using a build with these changes.
+disables the additional path independently. A separate check follows the poison interval branch to the
+amount store, immediately before the age advances. Look for `Verified poison observation for <region>.`
+If that check fails the hunter observations remain usable. Regenerate both programs before using these changes.
 
 - The two read-only task observations prefer the HP decrease, then the increase in the struck part's counter
   when HP has yet to change. Both are capped at remaining HP. A standalone notification can show an
@@ -218,9 +224,12 @@ disables the additional path independently. Regenerate both programs before usin
   example, a spin finisher can carry 67.5 instead of 90 regardless of the preceding spin hits.
   This is an inference for observed moves. Other negative criticals may go unmarked.
   Bow and unusual ammunition paths have no dedicated classification.
-- Poison uses the change in HP across a poison counter boundary, subtracting damage already observed directly.
-  The counter alone cannot create a number. The purple number pulses and follows the target. Coincident
-  unobserved damage can still affect a tick. The status does not identify the hunter who applied it.
+- On the monster owner, poison uses the change in HP across a poison counter boundary, subtracting damage
+  already observed directly. Coincident unobserved damage can still affect this measurement.
+  A guest with the additional observation enabled reads the game's stored amount and checks the monster,
+  owner, active status, interval, age and profile. A repeated final store while awaiting synchronization
+  produces no extra number. The guest ignores synchronized HP changes for that monster. The purple number
+  pulses and follows the target in either case.
 
 ### Checking a change
 
@@ -233,7 +242,9 @@ Online, take turns attacking a small monster and a large monster. On one screen 
 the ownership filter separately. Check for missing or duplicate numbers and any change to the other
 screen. Repeat with the other player entering the area first. With `MHF_P3_COUNTS=1`, `scaled` counts
 hunter results sampled with calculation on. `remote` counts verified early returns, `remote_mine` the
-local hunter's share and `remote_hidden` those excluded by the filter.
+local hunter's share and `remote_hidden` those excluded by the filter. For poison, compare
+`poison_measured` and `poison_predicted` before filtering with `poison_hidden` and `poison_painted`.
+The last counts labels projected at least once. Keep the target visible in both windows for this comparison.
 
 For each program, verify the preparation message, start with the display off, enable it in a quest, change
 styles and check both settings of the filter with a companion. Compare melee and bowgun placement. After
