@@ -1,12 +1,6 @@
 #include "host_network.hpp"
 
-#include <array>
-#include <chrono>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <filesystem>
-#include <vector>
 
 #if defined(_WIN32)
 #include <winsock2.h>
@@ -17,14 +11,18 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(MHF_PSP_OWN_VPN)
+#include <array>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
-#include <fcntl.h>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
 #include <spawn.h>
 #include <sys/wait.h>
+#include <vector>
 extern char **environ;
-#define MHF_HAS_VPN_HELPER 1
 #endif
 
 namespace mhf::psp::adhoc {
@@ -55,7 +53,7 @@ std::uint32_t SystemNetwork::local_address(std::uint32_t server) {
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = server;
-    address.sin_port = htons(27312);
+    address.sin_port = htons(27312); // any port does: nothing is sent
     std::uint32_t result = 0;
     if (::connect(s, reinterpret_cast<const sockaddr *>(&address), sizeof address) == 0) {
         sockaddr_in local{};
@@ -102,12 +100,15 @@ void VpnNetwork::fail(const std::string &why) {
     std::lock_guard lock(mutex_);
     state_ = State::Failed;
     status_ = why;
-    answered_.notify_all();
 }
 
-#if defined(MHF_HAS_VPN_HELPER)
+#if defined(MHF_PSP_OWN_VPN)
 
 namespace {
+
+constexpr auto kSocketAnswerTimeout = std::chrono::seconds(2);
+// How long the helper gets to take the VPN down in order before it is stopped.
+constexpr auto kHelperExitTimeout = std::chrono::seconds(3);
 
 std::filesystem::path program_folder() {
     std::error_code ec;
@@ -128,9 +129,10 @@ std::string find_openvpn(const std::filesystem::path &folder) {
 
 } // namespace
 
-VpnNetwork::VpnNetwork(std::string profile) { start(std::move(profile)); }
+VpnNetwork::VpnNetwork(const std::string &profile) { start(profile); }
 
-void VpnNetwork::start(std::string profile) {
+// Starts mhf-vpn with one end of a socket pair as its standard input, and the thread that reads what it says.
+void VpnNetwork::start(const std::string &profile) {
     if (::access(profile.c_str(), R_OK) != 0) return fail("The VPN certificate cannot be read: " + profile);
     const auto folder = program_folder();
     const char *chosen = std::getenv("MHF_VPN_HELPER");
@@ -143,21 +145,23 @@ void VpnNetwork::start(std::string profile) {
     if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) != 0) return fail("The VPN could not be started.");
     // The helper's end is its standard input: dup2 there leaves it open across the exec.
     posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_adddup2(&actions, pair[1], 0);
-    std::array<std::string, 5> text{helper, "--openvpn", openvpn, "--profile", profile};
-    std::array<char *, 6> argv{};
-    for (std::size_t i = 0; i < text.size(); ++i) argv[i] = text[i].data();
-    pid_t pid = -1;
-    const int error = ::posix_spawn(&pid, helper.c_str(), &actions, nullptr, argv.data(), environ);
-    posix_spawn_file_actions_destroy(&actions);
+    int error = posix_spawn_file_actions_init(&actions);
+    if (error == 0) {
+        error = posix_spawn_file_actions_adddup2(&actions, pair[1], 0);
+        std::array<std::string, 5> text{helper, "--openvpn", openvpn, "--profile", profile};
+        std::array<char *, 6> argv{}; // ends with a null
+        for (std::size_t i = 0; i < text.size(); ++i) argv[i] = text[i].data();
+        pid_t pid = -1;
+        if (error == 0) error = ::posix_spawn(&pid, helper.c_str(), &actions, nullptr, argv.data(), environ);
+        if (error == 0) helper_ = pid;
+        posix_spawn_file_actions_destroy(&actions);
+    }
     ::close(pair[1]);
     if (error != 0) {
         ::close(pair[0]);
         return fail(std::string("The VPN could not be started: ") + std::strerror(error));
     }
     control_ = pair[0];
-    helper_ = pid;
     reader_ = std::thread([this] { read_messages(); });
 }
 
@@ -166,15 +170,16 @@ VpnNetwork::~VpnNetwork() {
     if (control_ >= 0) ::shutdown(control_, SHUT_RDWR);
     if (reader_.joinable()) reader_.join();
     if (control_ >= 0) ::close(control_);
-    if (helper_ > 0) {
-        for (int i = 0; i < 300; ++i) {
-            if (::waitpid(static_cast<pid_t>(helper_), nullptr, WNOHANG) != 0) return;
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        ::kill(static_cast<pid_t>(helper_), SIGKILL);
-        ::waitpid(static_cast<pid_t>(helper_), nullptr, 0);
+    if (answer_ != kNoNativeSocket) ::close(answer_); // a socket nobody waited for any more
+    if (helper_ <= 0) return;
+    const auto pid = static_cast<pid_t>(helper_);
+    const auto deadline = std::chrono::steady_clock::now() + kHelperExitTimeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (::waitpid(pid, nullptr, WNOHANG) != 0) return; // gone, or never ours to wait for
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    if (answer_ != kNoNativeSocket) ::close(answer_);
+    ::kill(pid, SIGKILL);
+    ::waitpid(pid, nullptr, 0);
 }
 
 void VpnNetwork::read_messages() {
@@ -197,20 +202,29 @@ void VpnNetwork::read_messages() {
         }
         const std::string line(text);
         std::lock_guard lock(mutex_);
-        if (line == "socket") {
+        if (line == "socket udp" || line == "socket tcp") {
+            // An answer that comes after open_socket() stopped waiting must not pass for the answer to a later request
+            // for the other kind.
+            if ((line == "socket udp") != (wanted_ == SocketType::Udp)) {
+                if (fd >= 0) ::close(fd);
+                continue;
+            }
             if (answer_ != kNoNativeSocket) ::close(answer_);
-            answer_ = fd;
+            answer_ = fd; // none when the helper could not make one
             answer_ready_ = true;
             answered_.notify_all();
             continue;
         }
-        if (fd >= 0) ::close(fd);
+        if (fd >= 0) ::close(fd); // no other message comes with one
         if (line.rfind("up ", 0) == 0) {
             char local[32] = {}, gateway[32] = {};
             (void)std::sscanf(text, "up %31s %31s", local, gateway);
             in_addr a{}, g{};
-            if (::inet_pton(AF_INET, local, &a) != 1) continue;
-            (void)::inet_pton(AF_INET, gateway, &g);
+            if (::inet_pton(AF_INET, local, &a) != 1) {
+                std::fprintf(stderr, "[vpn] not understood: %s\n", text);
+                continue;
+            }
+            (void)::inet_pton(AF_INET, gateway, &g); // "0.0.0.0" when the VPN names none
             // The same address after a short break: the connections made before go on.
             if (local_ != a.s_addr) ++generation_;
             local_ = a.s_addr;
@@ -226,6 +240,7 @@ void VpnNetwork::read_messages() {
             state_ = State::Failed;
             status_ = line.substr(6);
             std::fprintf(stderr, "[vpn] %s\n", status_.c_str());
+            answered_.notify_all(); // no socket will come
         }
     }
     std::lock_guard lock(mutex_);
@@ -240,10 +255,13 @@ NativeSocket VpnNetwork::open_socket(SocketType type) {
     std::lock_guard one(request_mutex_);
     std::unique_lock lock(mutex_);
     if (state_ == State::Failed || control_ < 0) return kNoNativeSocket;
+    if (answer_ != kNoNativeSocket) ::close(answer_); // the answer to a request that was given up
+    answer_ = kNoNativeSocket;
     answer_ready_ = false;
+    wanted_ = type;
     const char *request = type == SocketType::Udp ? "udp" : "tcp";
     if (::send(control_, request, 3, MSG_NOSIGNAL) != 3) return kNoNativeSocket;
-    if (!answered_.wait_for(lock, std::chrono::seconds(2), [this] { return answer_ready_ || state_ == State::Failed; })) return kNoNativeSocket;
+    if (!answered_.wait_for(lock, kSocketAnswerTimeout, [this] { return answer_ready_ || state_ == State::Failed; })) return kNoNativeSocket;
     const NativeSocket s = answer_;
     answer_ = kNoNativeSocket;
     return s;
@@ -251,11 +269,10 @@ NativeSocket VpnNetwork::open_socket(SocketType type) {
 
 #else
 
-VpnNetwork::VpnNetwork(std::string) {
+VpnNetwork::VpnNetwork(const std::string &) {
     fail("The game cannot run the VPN by itself on this system. Connect with the OpenVPN app, and take the certificate out of the settings.");
 }
 VpnNetwork::~VpnNetwork() = default;
-void VpnNetwork::read_messages() {}
 NativeSocket VpnNetwork::open_socket(SocketType) { return kNoNativeSocket; }
 
 #endif

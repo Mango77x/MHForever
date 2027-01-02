@@ -1,4 +1,5 @@
-// mhf-vpn: runs HunterVerse's VPN for the game, without root and without changing anything on this computer.
+// mhf-vpn: runs an OpenVPN network for the game (HunterVerse's), without root and without changing anything on this
+// computer. Linux only.
 //
 // OpenVPN needs the right to make a network interface. This program gives it a network of its own (a user and a network
 // namespace, which any user may make), where it has that right and nothing else: the computer's interfaces, routes, DNS and
@@ -7,9 +8,14 @@
 //
 //   game <--control--> inside (namespace: OpenVPN, tun, sockets) <--127.0.0.1--> outside (carrier) <--> VPN server
 //
-// Control is standard input, a SOCK_SEQPACKET socket. Inside -> game: "connecting <text>", "up <address> <gateway>",
-// "error <text>", "socket" (with the socket, or without one on failure). Game -> inside: "udp", "tcp". When the game's
-// end closes, everything stops. docs/34-hunterverse.md.
+// Control is standard input, a SOCK_SEQPACKET socket, one message a packet:
+//   game -> inside   "udp", "tcp"           a socket of that kind, please
+//   inside -> game   "socket udp|tcp"       the answer, with the socket (without one when it could not be made)
+//                    "connecting <text>"    not up (yet, or any more); the text is for the player
+//                    "up <address> <gateway>"  this computer's address on the VPN, and the gateway or 0.0.0.0
+//                    "error <text>"         it cannot work: this program ends
+// When the game's end closes, everything stops. The game's side is VpnNetwork (runtime/src/host_network.cpp).
+// docs/34-hunterverse.md section 3.
 
 #include "profile.hpp"
 
@@ -17,7 +23,6 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
-#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -44,6 +49,12 @@
 namespace {
 
 constexpr int kControl = 0;
+constexpr int kConnectTimeoutMs = 8000;                      // the carrier's connection to a VPN server
+constexpr auto kCarrierRetry = std::chrono::seconds(2);      // before the carrier looks for the server again
+constexpr int kRestartPauseMs = 1500;                        // between two runs of OpenVPN
+constexpr int kStopTimeoutMs = 2000;                         // for OpenVPN to leave in order
+constexpr int kStartFailures = 3;                            // runs that end at once before the certificate is given up
+constexpr int kExecFailed = 127;                             // the child's exit status when OpenVPN could not be run
 
 void say(const std::string &text) { (void)::send(kControl, text.data(), text.size(), MSG_NOSIGNAL); }
 
@@ -52,6 +63,7 @@ void say(const std::string &text) { (void)::send(kControl, text.data(), text.siz
     std::_Exit(1);
 }
 
+// `text` as one message, with `fd` when it is one (the other end gets its own copy of it).
 void send_fd(int to, const char *text, int fd) {
     iovec io{const_cast<char *>(text), std::strlen(text)};
     alignas(cmsghdr) char control[CMSG_SPACE(sizeof(int))] = {};
@@ -70,6 +82,7 @@ void send_fd(int to, const char *text, int fd) {
     (void)::sendmsg(to, &message, MSG_NOSIGNAL);
 }
 
+// The file descriptor of the next message; -1 when the message has none or the other end is gone.
 int receive_fd(int from) {
     char text[16];
     iovec io{text, sizeof text};
@@ -89,21 +102,27 @@ int receive_fd(int from) {
 
 void nonblocking(int fd) { ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
 
-// A UDP or listening TCP socket on 127.0.0.1, and its port.
+// A UDP or listening TCP socket on 127.0.0.1, and its port. -1 when it cannot be made.
 int loopback_socket(bool tcp, std::uint16_t &port) {
     const int s = ::socket(AF_INET, (tcp ? SOCK_STREAM : SOCK_DGRAM) | SOCK_CLOEXEC, 0);
+    if (s < 0) return -1;
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t size = sizeof a;
-    if (s < 0 || ::bind(s, reinterpret_cast<sockaddr *>(&a), size) != 0 || ::getsockname(s, reinterpret_cast<sockaddr *>(&a), &size) != 0) return -1;
-    if (tcp && ::listen(s, 4) != 0) return -1;
+    if (::bind(s, reinterpret_cast<sockaddr *>(&a), size) != 0 || ::getsockname(s, reinterpret_cast<sockaddr *>(&a), &size) != 0 ||
+        (tcp && ::listen(s, 4) != 0)) {
+        ::close(s);
+        return -1;
+    }
     port = ntohs(a.sin_port);
     return s;
 }
 
 // ---------------------------------------------------------------- outside: carries OpenVPN's packets
 
+// A socket connected to the VPN server, on the computer's own network; -1 when it cannot be reached. Waits for the
+// connection, kConnectTimeoutMs at most for each of the server's addresses.
 int connect_out(const mhf::vpn::Remote &r) {
     addrinfo hints{};
     hints.ai_socktype = r.tcp ? SOCK_STREAM : SOCK_DGRAM;
@@ -122,7 +141,7 @@ int connect_out(const mhf::vpn::Remote &r) {
             pollfd p{s, POLLOUT, 0};
             int error = 0;
             socklen_t size = sizeof error;
-            ok = ::poll(&p, 1, 8000) == 1 && ::getsockopt(s, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0;
+            ok = ::poll(&p, 1, kConnectTimeoutMs) == 1 && ::getsockopt(s, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0;
         }
         if (ok) out = s;
         else ::close(s);
@@ -158,7 +177,9 @@ struct Pipe {
     [[nodiscard]] bool waiting() const { return at < data.size(); }
 };
 
-// `link`: what inside says; any message means "the next server, please", its end means the end.
+// Carries OpenVPN's packets between the namespace and the VPN server until inside goes. `udp` and `tcp` are the
+// sockets inside made on its 127.0.0.1, where OpenVPN sends to; `link` is what inside says: any message means "the next
+// server, please", its end means the end.
 void carry(int link, int udp, int tcp, const std::vector<mhf::vpn::Remote> &remotes) {
     std::size_t current = 0;
     int out = -1, in = -1; // in: OpenVPN's TCP connection
@@ -198,7 +219,7 @@ void carry(int link, int udp, int tcp, const std::vector<mhf::vpn::Remote> &remo
                 known = known || n >= 0;
                 if (out < 0 && std::chrono::steady_clock::now() >= next_try) {
                     out = connect_out(remotes[current]);
-                    next_try = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                    next_try = std::chrono::steady_clock::now() + kCarrierRetry;
                 }
                 if (n > 0 && out >= 0) (void)::send(out, packet.data(), static_cast<std::size_t>(n), MSG_NOSIGNAL);
             }
@@ -223,6 +244,7 @@ void carry(int link, int udp, int tcp, const std::vector<mhf::vpn::Remote> &remo
 
 // ---------------------------------------------------------------- inside
 
+// Writes to a file that is there already (those of /proc).
 bool write_file(const char *path, const std::string &text) {
     const int fd = ::open(path, O_WRONLY | O_CLOEXEC);
     if (fd < 0) return false;
@@ -231,13 +253,15 @@ bool write_file(const char *path, const std::string &text) {
     return ok;
 }
 
+// Moves this process into a user and a network namespace of its own, where it is root over a network that holds only a
+// loopback interface, which is brought up. Gives up with a message for the player when the system does not allow it.
 void enter_own_network() {
     const uid_t uid = ::getuid();
     const gid_t gid = ::getgid();
     if (::unshare(CLONE_NEWUSER | CLONE_NEWNET) != 0) {
         give_up("This system does not let the game run a VPN of its own (user namespaces are off). Connect with OpenVPN yourself and take the certificate out of the settings.");
     }
-    (void)write_file("/proc/self/setgroups", "deny");
+    (void)write_file("/proc/self/setgroups", "deny"); // not there on old kernels, which do not ask for it
     if (!write_file("/proc/self/uid_map", "0 " + std::to_string(uid) + " 1") || !write_file("/proc/self/gid_map", "0 " + std::to_string(gid) + " 1")) {
         give_up("This system does not let the game run a VPN of its own (user namespaces are restricted). Connect with OpenVPN yourself and take the certificate out of the settings.");
     }
@@ -273,37 +297,44 @@ bool vpn_address(std::string &local, std::string &other) {
 // The certificate file has the player's private key, so OpenVPN reads the configuration from memory, never from a file.
 int memory_file(const std::string &text) {
     const int fd = ::memfd_create("mhf-vpn", 0);
-    if (fd < 0 || ::write(fd, text.data(), text.size()) != static_cast<ssize_t>(text.size())) return -1;
+    if (fd < 0) return -1;
+    if (::write(fd, text.data(), text.size()) != static_cast<ssize_t>(text.size())) {
+        ::close(fd);
+        return -1;
+    }
     return fd;
 }
 
+// Runs OpenVPN with `config`; relative paths in it are from `folder`. Its process, with `output` what it prints, or -1.
 pid_t start_openvpn(const std::string &program, const std::string &folder, const std::string &config, int &output) {
     int pipe_fd[2];
     if (::pipe2(pipe_fd, O_CLOEXEC) != 0) return -1;
     const int file = memory_file(config);
-    if (file < 0) return -1;
-    const pid_t parent = ::getpid(), pid = ::fork();
+    const pid_t parent = ::getpid(), pid = file < 0 ? -1 : ::fork();
     if (pid == 0) {
-        ::prctl(PR_SET_PDEATHSIG, SIGTERM);
+        ::prctl(PR_SET_PDEATHSIG, SIGTERM); // it goes when this program does
         if (::getppid() != parent) std::_Exit(1);
         const int null = ::open("/dev/null", O_RDONLY);
-        ::dup2(null, 0);
-        ::dup2(pipe_fd[1], 1);
-        ::dup2(pipe_fd[1], 2);
-        const std::string path = "/proc/self/fd/" + std::to_string(file);
+        if (null < 0 || ::dup2(null, 0) < 0 || ::dup2(pipe_fd[1], 1) < 0 || ::dup2(pipe_fd[1], 2) < 0) std::_Exit(kExecFailed);
+        const std::string path = "/proc/self/fd/" + std::to_string(file); // not close-on-exec: OpenVPN reads it
         ::execl(program.c_str(), program.c_str(), "--cd", folder.c_str(), "--config", path.c_str(), static_cast<char *>(nullptr));
-        std::_Exit(127);
+        std::_Exit(kExecFailed);
     }
     ::close(pipe_fd[1]);
-    ::close(file);
+    if (file >= 0) ::close(file);
+    if (pid < 0) {
+        ::close(pipe_fd[0]);
+        return -1;
+    }
     output = pipe_fd[0];
     return pid;
 }
 
+// Ends OpenVPN in order, and by force when it does not go.
 void stop(pid_t pid) {
     if (pid <= 0) return;
     ::kill(pid, SIGTERM); // it tells the server it leaves
-    for (int i = 0; i < 200; ++i) {
+    for (int waited = 0; waited < kStopTimeoutMs; waited += 10) {
         if (::waitpid(pid, nullptr, WNOHANG) != 0) return;
         ::usleep(10'000);
     }
@@ -311,7 +342,8 @@ void stop(pid_t pid) {
     ::waitpid(pid, nullptr, 0);
 }
 
-// Runs until the game goes or the VPN cannot work.
+// Runs OpenVPN, again whenever it ends, reads its log for what the game has to know, and answers the game's requests for
+// sockets. Returns when the game goes; gives up when the VPN cannot work.
 void inside(int link, const std::string &openvpn, const std::string &folder, const mhf::vpn::Profile &profile, std::uint16_t udp_port, std::uint16_t tcp_port) {
     std::string config = profile.config;
     // Both ways to the carrier; it follows the server in use. Options after the file's own win.
@@ -327,7 +359,7 @@ void inside(int link, const std::string &openvpn, const std::string &folder, con
     std::size_t server = 0;
     int failures = 0;
     std::string gateway, pending;
-    say("connecting Connecting to HunterVerse's VPN...");
+    say("connecting Connecting to the VPN...");
     for (;;) {
         int output = -1;
         const auto started = std::chrono::steady_clock::now();
@@ -345,9 +377,10 @@ void inside(int link, const std::string &openvpn, const std::string &folder, con
                     stop(pid);
                     return;
                 }
-                if (n > 0) {
-                    const int s = ::socket(AF_INET, (std::strcmp(request, "udp") == 0 ? SOCK_DGRAM : SOCK_STREAM) | SOCK_CLOEXEC, 0);
-                    send_fd(kControl, "socket", s);
+                if (n > 0) { // a socket of this network, which it stays in wherever it is used
+                    const bool udp = std::strcmp(request, "udp") == 0;
+                    const int s = ::socket(AF_INET, (udp ? SOCK_DGRAM : SOCK_STREAM) | SOCK_CLOEXEC, 0);
+                    send_fd(kControl, udp ? "socket udp" : "socket tcp", s);
                     if (s >= 0) ::close(s);
                 }
             }
@@ -366,7 +399,10 @@ void inside(int link, const std::string &openvpn, const std::string &folder, con
                 if (reason.empty()) reason = mhf::vpn::fatal_reason(line);
                 if (line.find("Initialization Sequence Completed") != std::string::npos) {
                     std::string local, other;
-                    if (!vpn_address(local, other)) continue;
+                    if (!vpn_address(local, other)) {
+                        std::fprintf(stderr, "[vpn] OpenVPN is connected, but its interface has no address\n");
+                        continue;
+                    }
                     up = true;
                     failures = 0;
                     say("up " + local + " " + (!gateway.empty() ? gateway : !other.empty() ? other : "0.0.0.0"));
@@ -381,16 +417,16 @@ void inside(int link, const std::string &openvpn, const std::string &folder, con
         ::waitpid(pid, &status, 0);
         pending.clear();
         if (!reason.empty()) give_up(reason);
-        if (WIFEXITED(status) && WEXITSTATUS(status) == 127) give_up("OpenVPN could not be started.");
+        if (WIFEXITED(status) && WEXITSTATUS(status) == kExecFailed) give_up("OpenVPN could not be started.");
         // It ends at once over a setting it does not take: trying again changes nothing.
         const auto ran = std::chrono::steady_clock::now() - started;
-        if (ran < std::chrono::seconds(1) && ++failures >= 3) give_up("OpenVPN does not accept this certificate: " + last.substr(0, 300));
+        if (ran < std::chrono::seconds(1) && ++failures >= kStartFailures) give_up("OpenVPN does not accept this certificate: " + last.substr(0, 300));
         server = (server + 1) % profile.remotes.size();
         (void)::send(link, "next", 4, MSG_NOSIGNAL);
-        say("connecting HunterVerse's VPN does not answer, trying again...");
+        say("connecting The VPN server does not answer, trying again...");
         // Wait a moment, unless the game goes.
         pollfd p{kControl, 0, 0};
-        (void)::poll(&p, 1, 1500);
+        (void)::poll(&p, 1, kRestartPauseMs);
         if ((p.revents & POLLHUP) != 0) return;
     }
 }
@@ -438,11 +474,12 @@ int main(int argc, char **argv) {
         inside(link[1], openvpn, folder, profile, udp_port, tcp_port);
         return 0;
     }
+    // Outside: the carrier. The game's connection is inside's alone, so that its end is seen there.
     ::close(link[1]);
     const int null = ::open("/dev/null", O_RDWR | O_CLOEXEC);
-    ::dup2(null, kControl); // the game's connection is inside's alone, so its end is seen
+    if (null < 0 || ::dup2(null, kControl) < 0) ::close(kControl);
     const int udp = receive_fd(link[0]), tcp = receive_fd(link[0]);
-    if (udp >= 0 && tcp >= 0) carry(link[0], udp, tcp, profile.remotes);
+    if (udp >= 0 && tcp >= 0) carry(link[0], udp, tcp, profile.remotes); // else inside gave up, and told the game why
     ::close(link[0]);
     ::waitpid(pid, nullptr, 0);
     return 0;

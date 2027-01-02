@@ -1,17 +1,20 @@
 #pragma once
 
-// The network an ad hoc server and its players are reached through when they are not simply on the internet: HunterVerse
-// is a VPN whose players talk straight to each other. SystemNetwork is this computer's own network (the player runs the
-// VPN); VpnNetwork brings the VPN up by itself, without root and without changing anything on this computer
-// (docs/34-hunterverse.md).
+// The network an ad hoc server and its players are reached through when they are not simply on the internet: a VPN whose
+// players talk straight to each other, as HunterVerse is. Nothing here knows which VPN it is. SystemNetwork is this
+// computer's own network (the player runs the VPN); VpnNetwork brings the VPN up by itself, without root and without
+// changing anything on this computer (docs/34-hunterverse.md section 3).
 
-#include <atomic>
 #include <condition_variable>
 #include <cstdint>
-#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+
+// Where the game can run the VPN itself: it needs Linux's user and network namespaces (platforms/psp/vpn).
+#if defined(__linux__) && !defined(__ANDROID__)
+#define MHF_PSP_OWN_VPN 1
+#endif
 
 namespace mhf::psp::adhoc {
 
@@ -27,6 +30,7 @@ enum class SocketType { Udp, Tcp };
 
 class HostNetwork {
 public:
+    // Connecting: not usable yet, or lost and on its way back. Failed: it will not come (back) by itself.
     enum class State { Connecting, Up, Failed };
     virtual ~HostNetwork() = default;
 
@@ -58,38 +62,45 @@ private:
     std::uint32_t fixed_address_;
 };
 
-// The VPN of an OpenVPN certificate file (.ovpn), run by the helper program mhf-vpn next to the game. Linux only:
-// elsewhere it fails at once and says what to do instead.
+// The VPN of an OpenVPN certificate file (.ovpn), run by the helper program mhf-vpn next to the game. Linux only
+// (MHF_PSP_OWN_VPN): elsewhere it fails at once and says what to do instead. Every method may be called from any thread.
 class VpnNetwork final : public HostNetwork {
 public:
-    explicit VpnNetwork(std::string profile);
+    // Starts the VPN and returns at once: state() and status() say how it goes.
+    explicit VpnNetwork(const std::string &profile);
     ~VpnNetwork() override; // the VPN goes down with it
     VpnNetwork(const VpnNetwork &) = delete;
     VpnNetwork &operator=(const VpnNetwork &) = delete;
 
     [[nodiscard]] State state() const override;
     [[nodiscard]] std::uint32_t generation() const override;
+    // Waits for the helper's answer, two seconds at most.
     [[nodiscard]] NativeSocket open_socket(SocketType type) override;
     [[nodiscard]] std::uint32_t local_address(std::uint32_t server) override;
     [[nodiscard]] std::uint32_t gateway() const override;
     [[nodiscard]] std::string status() const override;
 
 private:
-    void start(std::string profile);
-    void read_messages();
     void fail(const std::string &why);
 
-    mutable std::mutex mutex_;
+    mutable std::mutex mutex_; // everything below but request_mutex_, control_, helper_ and reader_
+    State state_ = State::Connecting;
+    std::uint32_t generation_ = 0, local_ = 0, gateway_ = 0; // the addresses in network order
+    std::string status_ = "Connecting to the VPN...";
+#if defined(MHF_PSP_OWN_VPN)
+    void start(const std::string &profile);
+    void read_messages(); // the reader thread: what the helper says, until it goes
+
     std::mutex request_mutex_; // one socket request at a time
     std::condition_variable answered_;
-    State state_ = State::Connecting;
-    std::uint32_t generation_ = 0, local_ = 0, gateway_ = 0;
-    std::string status_ = "Connecting to the VPN...";
+    // The request open_socket() waits on, and the helper's answer to it.
+    SocketType wanted_ = SocketType::Udp;
     bool answer_ready_ = false;
     NativeSocket answer_ = kNoNativeSocket;
-    int control_ = -1;
-    long helper_ = -1;
+    int control_ = -1; // our end of the helper's control socket
+    long helper_ = -1; // its process id
     std::thread reader_;
+#endif
 };
 
 } // namespace mhf::psp::adhoc

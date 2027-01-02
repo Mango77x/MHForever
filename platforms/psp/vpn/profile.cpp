@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <sstream>
 #include <string_view>
 
@@ -62,6 +61,8 @@ bool is_port(const std::string &s) {
 
 Profile read_profile(const std::string &text) {
     Profile p;
+    // A server, and whether its own line said the protocol and the port: else its <connection> block's apply, else the
+    // file's.
     struct Found {
         Remote remote;
         bool own_proto = false, own_port = false;
@@ -69,8 +70,8 @@ Profile read_profile(const std::string &text) {
     std::vector<Found> found;
     bool tcp = false, in_connection = false, client = false, tap = false;
     std::string port = "1194", connection_port;
-    std::size_t connection_first = 0;
-    int connection_tcp = -1;
+    std::size_t connection_first = 0; // the first server of the <connection> block being read
+    int connection_tcp = -1;          // its protocol: -1 not said, 0 UDP, 1 TCP
     std::istringstream in(text.rfind("\xEF\xBB\xBF", 0) == 0 ? text.substr(3) : text);
     for (std::string raw; std::getline(in, raw);) {
         const std::string line = trim(raw);
@@ -103,7 +104,7 @@ Profile read_profile(const std::string &text) {
                 body += raw + "\n";
             }
             if (!closed) {
-                p.error = "The VPN certificate file is cut short. Download it from HunterVerse's e-mail again.";
+                p.error = "The VPN certificate file is cut short. Download it again.";
                 return p;
             }
             if (has(kFiles, name)) p.config += line + "\n" + body + end + "\n";
@@ -142,15 +143,15 @@ Profile read_profile(const std::string &text) {
             tap = w[1] == "tap";
         } else if (has(kFiles, name)) {
             if (name == "auth-user-pass" && w.size() < 2) {
-                p.error = "This VPN certificate asks for a name and a password, which the game cannot give. HunterVerse's own does not.";
+                p.error = "This VPN certificate asks for a name and a password, which the game cannot give.";
                 return p;
             }
-            if (w.size() >= 2 && w[1] != "[inline]") p.config += line + "\n";
+            if (w.size() >= 2 && w[1] != "[inline]") p.config += line + "\n"; // "[inline]": the text follows in <name>
         } else if (has(kKept, name)) {
             client = client || name == "client" || name == "tls-client";
             p.config += line + "\n";
         } else if (name != "nobind" && name != "persist-key" && name != "persist-tun" && name != "resolv-retry" && name != "verb" && name != "mute") {
-            p.left_out.push_back(name);
+            p.left_out.push_back(name); // those six are in every such file, and mhf-vpn sets its own: not worth a line in the log
         }
     }
     for (Found &f : found) {
@@ -159,7 +160,7 @@ Profile read_profile(const std::string &text) {
         p.remotes.push_back(f.remote);
     }
     if (p.remotes.empty() || !client) {
-        p.error = "This is not an OpenVPN certificate file. Choose the .ovpn file from HunterVerse's e-mail.";
+        p.error = "This is not an OpenVPN certificate file (.ovpn).";
         return p;
     }
     p.config += tap ? "dev mhfvpn\ndev-type tap\n" : "dev mhfvpn\ndev-type tun\n";
@@ -177,9 +178,9 @@ std::string pushed_gateway(const std::string &line) {
 
 std::string fatal_reason(const std::string &line) {
     const auto says = [&line](const char *text) { return line.find(text) != std::string::npos; };
-    if (says("AUTH_FAILED") || says("AUTH: Received control message: AUTH_FAILED")) return "HunterVerse refused this certificate. Ask in #support on its Discord.";
-    if (says("certificate has expired") || says("certificate expired")) return "The VPN certificate has expired. Ask for a new one on HunterVerse's Discord.";
-    if (says("certificate revoked")) return "HunterVerse revoked this certificate. Ask in #support on its Discord.";
+    if (says("AUTH_FAILED")) return "The VPN server refused this certificate. Ask the people who gave it to you.";
+    if (says("certificate has expired") || says("certificate expired")) return "The VPN certificate has expired. Ask for a new one.";
+    if (says("certificate revoked")) return "The VPN certificate was revoked. Ask the people who gave it to you.";
     if (says("certificate is not yet valid")) return "The VPN certificate is not valid yet: check this computer's date and time.";
     if (says("private key password") || says("Private Key Password")) return "The VPN certificate's key has a password, which the game cannot give.";
     if (says("Cannot open TUN/TAP dev") || says("Cannot ioctl TUNSETIFF")) return "This system does not let the game make a VPN connection (/dev/net/tun). Run the VPN yourself and take the certificate out of the settings.";
