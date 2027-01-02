@@ -430,6 +430,11 @@ The number follows the monster and pulses twice in either style. The pulses are 
 single loss. A tick has no reliable attacker, so filtering hides it even if the local hunter applied poison.
 Weapon hits on a poisoned monster keep their own colours and critical markers.
 
+Online, a guest can observe the poison HP write even when another player runs the monster.
+**Use the game's damage calculation** controls weapon hits independently. The number can appear
+when the monster's body comes into view on that screen. If the number expires off camera, it
+never appears in the fallback list or replays later.
+
 Regenerate the selected program with [prepare.py](../games/mhfu/tools/prepare.py). For EU, US, Portable 2nd G and
 FUComplete the preparation step checks the quest overlay against that release's manifest. It looks for one HP
 store in the poison countdown routine and adds two observations to a temporary symbol map. A mismatch, ambiguous
@@ -446,7 +451,9 @@ for monster tables. The preparation and HUD implementations here use no game dat
 
 Run the synthetic checks with `ctest --test-dir <build> -R "mhfu_(damage_|region_maps|poison_map|online_damage_map)"`.
 For a live check in each edition, inflict poison and stop attacking. Compare both styles, toggle the
-filter during poison, then leave the area and check that the old numbers disappear.
+filter during poison, then leave the area and check that the old numbers disappear. Online, keep the
+monster in view on both screens for a full application. Turn **Only my damage** on for one player
+and check that subsequent poison numbers remain visible only on the other screen.
 
 ## 10. Specific risks
 

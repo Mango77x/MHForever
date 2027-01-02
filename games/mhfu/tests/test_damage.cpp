@@ -652,6 +652,33 @@ void poison_checks() {
     post(rt, c);
     test_hud.enabled = true;
     MHF_CHECK(draw().empty());
+    // Both clients can observe the poison store, even when a guest's
+    // ordinary weapon hit would be skipped. Count a tick only once in view.
+    m.store8(a + 0x1e9, 1);
+    for (bool remote : {false, true}) {
+        m.store8(a + 0x6db, remote ? 0 : 1);
+        MHF_CHECK(runs_elsewhere(m, a) == remote);
+        for (bool calculated : {false, true}) {
+            test_hud.calculate(calculated);
+            const auto painted = test_hud.poison_painted();
+            test_hud.adjust(&Tuning::only_mine, 1);
+            start();
+            post(rt, c);
+            MHF_CHECK(test_hud.hits().empty());
+            test_hud.adjust(&Tuning::only_mine, 0);
+            m.store32(a + 0x208, std::bit_cast<unsigned>(500.f));
+            start();
+            post(rt, c);
+            start_time = rt.now_us();
+            const auto &hits = test_hud.hits();
+            MHF_CHECK(hits.size() == 1 && hits[0].amount == 20 && hits[0].poison_actor == a);
+            MHF_CHECK(draw(100000).empty() && test_hud.poison_painted() == painted);
+            m.store32(a + 0x208, std::bit_cast<unsigned>(-500.f));
+            MHF_CHECK(draw(200000).size() == 2 && draw(300000).size() == 2);
+            MHF_CHECK(test_hud.poison_painted() == painted + 1);
+        }
+    }
+    test_hud.calculate(false);
     for (int style : {Tuning::classic_mode, Tuning::modern}) {
         test_hud.adjust(&Tuning::style, style);
         start();
