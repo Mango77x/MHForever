@@ -33,6 +33,9 @@ mh_smithy_panel_draw          = 0x09A83BD8 # (List*): the panel the list shows (
 mh_smithy_model_update        = 0x09AB70C8 # (Model*): the smithy's weapon model; the left stick turns it
 
 [data]
+# --send-all-to-box (found 2026-12-31 by disassembly). The results are 32 x {u16 item, s16 count} at GameSys + 0x390.
+mh_box_add           = 0x08853ABC # (GameSys*, u16 item, u16 count, 0xFFFF) into the Item Box -> how many did not fit
+mh_result_item_taken = 0x08858F1C # (GameSys*, u16 item) what the results screen calls once an item has left it
 mh_damage_monsters   = 0x09C12140 # live monster table (PSP)
 mh_damage_poison_reg = 0 # actor register, resolved from the local quest overlay during preparation
 # Quest camera and return site of the specific combat call in game_sub.ovl.
@@ -55,6 +58,9 @@ mh_hall_local_mac = 0x09A2887C # this player's MAC, in its own row of the peer t
 mh_lobby_player_queue_ptr = 0x09B23690 # lobby_task's queue of player arrivals, departures and equipment swaps
 mh_lobby_player_leave = 0x09A7CB38 # (queue, slot): queue a departure
 mh_lobby_player_arrive = 0x09A7C9B8 # (queue, slot, peer entry + 0x20): queue an arrival
+mh_lobby_queue_clear_leave_a = 0x09A6F8E4 # the queue is emptied from here when the lobby closes (return addresses)
+mh_lobby_queue_clear_leave_b = 0x09A714C4
+mh_hall_publish_row = 0x0889D6EC # (the peer table object) sends this player's own row to the hall, as when a hunter sits down
 mh_box_menu_texts_village = 0x09B05058 # lobby_task: the box menu's text ids (u16 x 6) at home
 mh_kitchen_ptr = 0x09CFB898 # game_sub: the Felyne Kitchen object (its meal menu at +0x70), set in the hall too
 mh_meal_menu_open = 0x09C1CAF0 # (kitchen) the meal menu starts: Meal A, Meal B, Today's Meals, the price
@@ -72,6 +78,12 @@ mh_meal_set_eaten = 0x09C1B8A0 # () GameSys: the hunter has eaten until the next
 mh_meal_eaten = 0x09C1B888 # () whether the hunter has eaten since the last quest
 mh_kitchen_chef_count = 0x09C1BFA0 # () the chefs hired; the menu offers meals for 1 to 5 of them
 mh_text_manager_ptr = 0x09B22D70 # lobby_task: the text manager, whose text get (mh_text_get) gives a text id's string
+# --hall-smithy: the hall's Felyne opens the smithy (docs/06-mhfu-module.md section 9).
+mh_hall_smithy_model_free = 0x09A85A48 # (the smithy's task) frees the model of the piece shown
+mh_hall_smithy_window     = 0x09A7BA50 # (the text manager, sound) the talk window's sounds: 3 closes it
+mh_hall_smithy_face       = 0x088D893C # (Player) its look, as the smithy's own end sets it back
+mh_hall_smithy_focus_ptr  = 0x089CBBE4 # the camera's object: u8 +0x810 is 1 or 2 while it is on who speaks
+mh_hall_smithy_focus_end  = 0x08813388 # (the camera's object, 0) ends that; there must be one
 mh_text_get = 0x09A7B790 # (manager, id) the string of a text id
 mh_guide_colon_text = 0x09B04DE0 # u16 text id of the ":" before each action guide's text
 mh_guide_order_food_text = 0x09B05248 # u16 text id of "Order Food" (the kitchen's guide)
@@ -183,6 +195,9 @@ mh_wiki_lobby_overlay_file    = 70         # lobby_task.ovl (overlays.toml)
 mh_wiki_lobby_overlay_address = 0x09A5F200
 mh_wiki_farm_overlay_file     = 76         # game_sub.ovl
 mh_wiki_farm_overlay_address  = 0x09C19000
+mh_wiki_game_overlay_file     = 71         # game_task.ovl
+mh_wiki_game_overlay_address  = 0x09A5F200
+mh_wiki_monster_parts         = 0x09BB8ABC # 464 bytes per monster id, from a u32 pointer to its parts per state (read by game_sub.ovl at 0x09C44DA8)
 mh_wiki_shop_village       = 0x09B06FA8 # u32[8] in lobby_task: the village store's stock per stage (u16 item ids, then 0xFFFF)
 mh_wiki_shop_granny        = 0x09B06FD0 # u32[5]: Granny's stock, one of five a day
 mh_wiki_shop_guild         = 0x09B06FF8 # u32[9]: the guild store's stock per stage
@@ -300,6 +315,21 @@ system_active_overlays  = 0x00F7A580 # u16[6] inside System, active DATA.BIN fil
 # move (and paging) while the R panel is open (a test of flag 0x20; immediate 0 never finds it set) and while
 # Info is open (a branch on the Info level, never taken).
 [patches]
+# --hide-helmet (found 2026-12-31 by disassembly): where the game asks for the model of the hunter's head.
+mh_head_model_of_slot   = "executable 0x08851964 call" # v0 the armor's head model, v1 the hunter's entry in GameSys; 0 takes the face
+mh_head_model_of_player = "executable 0x08851B38 call" # the same for the hunter in the village
+mh_head_flag_load       = "executable 0x088DBCA8 call" # v0 whether the armor has a model, s3 the piece to load, s4 the slot
+mh_head_flag_parts      = "executable 0x088CE7A8 call" # the same for the head, s3 the Player
+mh_head_flag_effects    = "executable 0x088D2CFC call" # the same for the head, s2 the Player
+mh_head_model_of_piece  = "lobby_task.ovl 0x09A7E26C call" # one piece changed: s0 the piece, s4 its model (0 takes the face)
+mh_head_flag_swap_a     = "lobby_task.ovl 0x09A7D9D4 call" # the equipment changes: v0 the flag, s5 the piece
+mh_head_flag_swap_b     = "lobby_task.ovl 0x09A7DB48 call"
+mh_head_flag_swap_c     = "lobby_task.ovl 0x09A7DCCC call"
+mh_head_flag_swap_d     = "lobby_task.ovl 0x09A7DE48 call"
+
+# --send-all-to-box: the results screen, a quest's as well as the village's (the farm, the Felynes).
+mh_result_buttons = "executable 0x08823E58 call" # s3 the buttons pressed, s4 the cockpit
+mh_result_drawn   = "executable 0x088250A8 call" # s1 the cockpit
 # Observe the flag check at entry (filter by the caller above) and HP immediately before the store.
 # Both call patches preserve the game instruction, even when the option is disabled.
 mh_damage_contact = "game_task.ovl 0x09B67628 call"
@@ -356,6 +386,30 @@ mh_equip_swap_release_weapon_b    = "lobby_task.ovl 0x09A7DFB4 immediate 4"
 mh_equip_swap_weapon_slot         = "lobby_task.ovl 0x09A7DFE8 immediate 4"  # ObjManager::acquirePlayerWeapon(slot)
 mh_equip_swap_copy_source         = "lobby_task.ovl 0x09A7E05C immediate 4"  # ObjManager slot copy (to 0, from slot)
 mh_equip_swap_release_slot        = "lobby_task.ovl 0x09A7E0A0 immediate 4"  # PlayerManager::releasePlayer(slot)
+# The swap first looks at which pieces slot 1 has loaded already, to keep or unload them: slot 4 as well.
+mh_equip_swap_loaded_piece_a      = "lobby_task.ovl 0x09A7DAF0 immediate 32" # slot * 8, the piece the hunter wears already
+mh_equip_swap_loaded_piece_b      = "lobby_task.ovl 0x09A7DAF4 immediate 32" # the same for another piece
+# The piece shown by the smithy and the item box (Select) is loaded into model slot 1 as well: slot 4 here too, for
+# --hall-change-equipment and --hall-smithy.
+mh_hall_preview_release_piece   = "lobby_task.ovl 0x09A7E404 immediate 4" # the piece shown before
+mh_hall_preview_load_piece      = "lobby_task.ovl 0x09A7E43C immediate 4" # the piece to show
+mh_hall_preview_release_weapon  = "lobby_task.ovl 0x09A7E550 immediate 4" # the same for a weapon
+mh_hall_preview_load_weapon     = "lobby_task.ovl 0x09A7E590 immediate 4"
+mh_hall_preview_loaded_piece    = "lobby_task.ovl 0x09A7E2B8 immediate 32" # slot * 8: the piece already loaded
+mh_hall_preview_free_close      = "lobby_task.ovl 0x09A85ACC immediate 4" # the smithy closes
+mh_hall_preview_free_browse     = "lobby_task.ovl 0x09A85B3C immediate 4" # another piece of the list
+mh_hall_preview_free_box        = "lobby_task.ovl 0x09A605F4 immediate 4" # the item box
+mh_hall_preview_depth_writes    = "lobby_task.ovl 0x09AB7068 immediate 0" # its drawing ends with the depth writes off (GE command E7), and the next frame draws the hunters without them
+mh_hall_preview_model_piece     = "executable 0x08867B50 immediate 32" # slot * 8: the model made from the piece
+mh_hall_preview_weapon_state    = "lobby_task.ovl 0x09A7E500 call" # v0 the object manager + 0x80000: the weapon already loaded
+mh_hall_preview_weapon_file     = "lobby_task.ovl 0x09A7E514 call" # the same
+mh_equip_swap_weapon_state_a    = "lobby_task.ovl 0x09A7DEF8 call" # the same in the swap, for another weapon
+mh_equip_swap_weapon_file_a     = "lobby_task.ovl 0x09A7DF0C call"
+mh_equip_swap_weapon_state_b    = "lobby_task.ovl 0x09A7DF68 call" # and for the weapon the hunter has already
+mh_equip_swap_weapon_file_b     = "lobby_task.ovl 0x09A7DF7C call"
+mh_hall_preview_weapon_model_a  = "executable 0x08867D48 call" # the same: the model made from the weapon
+mh_hall_preview_weapon_model_b  = "executable 0x08867DA8 call"
+mh_hall_preview_weapon_model_c  = "executable 0x08867E60 call"
 mh_lobby_model_memory_set   = "lobby_task.ovl 0x09A6C7DC call" # ObjManager::setFixMemoryMap has given slots 0-3 memory
 mh_model_slots_copy         = "executable 0x08867058 call"     # ObjManager slot copy entry (a1 to, a2 from, a3 mode)
 mh_player_fix_vram_end      = "executable 0x08866BCC call"     # ObjManager::getPlayerFixVram(slot, piece) returns v1 + v0 (v1 the VRAM base + a1, a1 = slot * 0x1A800)
@@ -364,6 +418,7 @@ mh_hall_guide_stand_up      = "executable 0x08836C78 call"     # the action guid
 mh_hall_guide_done          = "executable 0x088375A4 call"     # the action guide is drawn (s2 its frame's width)
 mh_hall_seat_buttons        = "lobby_task.ovl 0x09AAC0E0 call" # the local hunter seated: a0 its pressed buttons (Square stands up)
 mh_lobby_peers_update       = "lobby_task.ovl 0x09A6DDD0 call" # each frame in the hall: a0 the lobby, its slot MACs at +0x50 + slot * 8
+mh_lobby_queue_clear        = "lobby_task.ovl 0x09A7D3C0 call" # (queue) forgets what waits in it: the smithy and the box do it for the piece they show
 
 # Call patches (docs/04-recompiler.md section 6), registered by --analog-camera (found 2026-11-08 in a quest with
 # PPSSPP's debugger). All three are in the camera's d-pad code, which runs only where the d-pad moves the camera.

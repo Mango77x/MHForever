@@ -241,10 +241,13 @@ what they read (`16-mhf1-module.md` §3.4, `18-mhf2-module.md` §4, `20-mhp3-mod
 | Hunting horn songs | Done | The songs the hunter's horn can play, over the quest HUD (`--horn-songs`, launcher setting): the game's own tables give the horn's notes and the songs (`horn_songs.cpp`), the notes just played light up the song under way and the next note, and a song whose effect is on turns green (the player's effect timers). Hidden while one of the game's own menus is open (its `Cockpit_menu_chk` test). Placed next to the horn's note sheet by default, at three other places, or dragged anywhere from the in-game menu's Enhancements section (`--horn-songs-place`). The names are the game's own messages for the songs' effects, from the quest text in the language the game runs in (UTF-8 in all six languages of the three releases, checked in their quest text files; English names when that text cannot be read) |
 | Sharpness gauge | Done (EU, US, JP, FUComplete) | How much of the current sharpness colour is left, shown on the blade of the game's own gauge: the part worn away is darkened from the tip, in steps of 5 % (`--sharpness-gauge`, launcher setting, in-game menu). Logic in `games/shared/sharpness_logic.cpp` (tested without game data), reading in `games/shared/sharpness_gauge.cpp`; the other PSP games have it too. The OpenGL renderer draws it on the game's own blade (`platforms/psp/frontend/sharpness_blade.hpp`): the game draws the blade as a white sprite tinted with the colour, at (60,32)-(104,40) in the quest HUD's layer, then its outline over it; right after that sprite the renderer draws it again, cut to the worn part and darkened, with a light edge where what is left ends. The blade's columns are read from the texture actually drawn, so a texture pack whose blade is smaller (KHD) is followed, and the pieces are placed with the sprite (HUD size, widescreen). Not with the software renderer. Mapped in every release (`mh_sharpness_bars`); the sprite's place was measured with `MHF_HUD_LOG` |
 | Fast transitions | Prototype (EU, US, JP, FUComplete) | Going between the village, the house, the farm, the kitchen, the offline hall and the Training School, and between a solo quest's zones, takes the game tens of frames behind a black or "Now Loading" screen, one step of the loading a frame, at 30 frames a second; the files are read at once. `--fast-transitions` (launcher setting and in-game menu, off by default) runs those frames without waiting: while the fade is held black (`mh_fade_task`) or the loading screen is on (`mh_file_system`), and every thread waits, the vblank handler is run as the second vblank of the frame, and the pad read's own vblank wait ends at once. Some loadings (kitchen, farm, hall) first wait about half a second for the music to stop on the sound threads' clock: outside quests the hurried frames keep 3 ms apart after the first 40 (at most 600), so that wait does not use up the allowance; in a quest at most 150 frames, back to back. The fades to and from black in the village (16 frames each, all of "Select destination"'s wait from a door) are shortened instead, the fade's step moving on by 4 a frame, since the hunter already answers the stick behind them. Measured 2026-12-17 (Windows, no drawing): kitchen 2.01 to 0.68 s, offline hall 1.41 to 0.60 s, farm 1.64 to 0.61 s, Training School 1.65 to 0.11 s, house door 1.13 to 0.01 s; in quests (player log) zone changes about 0.1 s. `MHF_TRANSITION_TRACE` logs the fade's state; game.log gets a `[transition]` line for each covered screen. Only with the village, Training School or quest overlay in memory, never in an online hall |
+| Send all to Box | Prototype (EU; US, JP and FUComplete mapped, not run) | `--send-all-to-box` (launcher setting and in-game menu, off by default): on the results screen (a quest's rewards, the Felynes', the Pokke Farm's harvest: one screen, `0x08823E18`, and one list, 32 stacks at `GameSys` + 0x390), SELECT sends every stack to the Item Box. The game's own "Send to Box" does it one stack at a time with `mh_box_add`, which fills the stacks of the item up to 99, then the free slots of the open pages, and answers how many did not fit; the hook calls it for each stack and leaves what did not fit on the screen (`send_all.cpp`, `send_all_logic.hpp`). Nothing is sold: the game's question before leaving still guards what is left. A line under the menu names the button while there is something to send. |
 | Return from Quest | Prototype (EU, US, JP, FUComplete) | Once a solo quest's objective is met the game waits a minute before the rewards (20 seconds after a Paw Pass Ticket), time to carve. With `--quest-return` (launcher setting and in-game menu, off by default) the blank last entry of the quest's Start menu reads "Return from Quest" during that countdown; confirming it closes the menu and leaves one frame on the countdown, so the game itself ends the quest, with its rewards and its progress. The countdown (state 1, step 2 of the quest object, frames left at `mh_quest_return_timer_offset`) is seen through `mh_quest_return_countdown`. A quest has its own Start menu, two pages of six entries (cursor at Cockpit +0x57D), not the village's two pages of seven: `mh_quest_return_menu_draw` changes the entry's label and colour as it is drawn, `mh_quest_return_menu_input` takes the button after the cursor moved. Never in an online hall nor with another hunter in the quest (`quest_return.cpp`) |
 | Key quests | Prototype (EU, US, JP, FUComplete) | `--key-quests` (launcher setting and in-game menu, off by default): the Village Chief, Nekoht and the Guild counters mark required quests on their quest details cards in the game's language. The counter's title hook reads bit 26 of the selected quest's header. Urgent quests keep the game's own label. |
+| Hide helmet | Prototype (EU; US, JP and FUComplete mapped, not run) | `--hide-helmet` (launcher setting and in-game menu, off by default): the player's own hunter is shown bareheaded, the helmet staying equipped with its defense, slots and skills. A hunter's model is six pieces (legs, hair, head, chest, arms, waist); with no helmet, or one without a model, the game loads the hunter's face as the head. Ten call patches (`mh_head_*`) give the game that answer where it asks for the head's model number and for whether its armor has one, to load, change or draw the hunter (`hide_helmet.cpp`). The equipment is not written, so the statistics, the save and what the others are sent stay the same: online, they see the helmet, and theirs show here. The smithy still shows the helmets it makes. Changed in the in-game menu, it is seen the next time the model is loaded: a quest, the return from it, or a change of equipment (going from the village to the house or the hall loads nothing). Until then the game keeps the answer that goes with the loaded model. |
 | Hall chat | Prototype | `--hall-chat` (launcher setting, off by default): the players of an online hall write to each other, T key or the Online tab, over the ad hoc server's own chat; the game takes no part in it (`08-multiplayer.md` §4.4b) |
-| Hall: change equipment | Prototype (EU, US, JP, FUComplete) | `--hall-change-equipment` (launcher setting, off by default): the Gathering Hall's Small Item Box offers Change Equipment. The swap loads the new pieces into model slot 4, which gets memory of its own, instead of slot 1, another hunter's. The hunter's own row of the peer table follows, and a message of the game program's (`Runtime::send_adhoc_message`) tells the others, who reload that hunter's model; they need the option too. |
+| Hall: change equipment | Prototype (EU, US, JP, FUComplete) | `--hall-change-equipment` (launcher setting, off by default): the Gathering Hall's Small Item Box offers Change Equipment. The swap loads the new pieces into model slot 4, which gets memory of its own, instead of slot 1, another hunter's. The hunter's own row of the peer table follows, an improved piece's level and jewels included: a quest takes the equipment from it. The game's own message, the one it sends when a hunter sits down, then gives the row to the others, and to whoever comes later; a message of the game program's (`Runtime::send_adhoc_message`) does the same for older versions. A player who has the option sees the new pieces at once: a hunter whose row no longer has the pieces its model was made from is loaded again. |
+| Hall: smithy | Prototype (EU, US, JP, FUComplete) | `--hall-smithy` (launcher setting, off by default): the Gathering Hall's Felyne that waits for its master (character 0x14, in the hall only; not the one with the yellow helmet, which gives quests) opens the village's smithy after its own words and a page of ours, in the game's six languages; once a hunter has heard them to the end, only our page is left (one empty file per hunter in the saves' `MHForever/hall-smithy`). The hall runs the same menus as the village: its talk (mode 5) becomes the smithy's (0xB), which starts with the same talk, whose pages are a copy with one more. The smithy's own end is not used: its goodbye is a page the Felyne does not have, and it takes the camera off the speaker, where it is not in the hall (the game then crashed). The piece shown (SELECT) loads into model slot 1, another hunter in an online hall: it goes to slot 4 as the change of equipment does (`mh_hall_preview_*`), which also covers the item box's. Drawing that piece ends with the depth writes off, which the town never shows; the hall's hunters were then drawn inside out (`mh_hall_preview_depth_writes`). The smithy also empties the lobby's queue of models to load each time it shows another piece: here only the pieces to show go, not the other hunters' arrivals (`mh_lobby_queue_clear`). |
 | Hall: Felyne meal | Prototype (EU, US, JP, FUComplete) | `--hall-felyne-meal` (launcher setting, off by default): seated at a hall table, Triangle opens the Felyne Kitchen's own meal menu, at the same price and with the same effects, without the eating scene. |
 | Item and equipment sets | Prototype (EU, US, JP, FUComplete) | `--loadouts` (launcher setting, off by default): SELECT in an item box's top menu (home, kitchen, hall; a third guide line drawn with the game's own frame, font and SELECT sprite) opens a screen drawn with the game's own windows, font and icons, L and R between its two lists. Item sets: 40 named copies of the pouch; loading one puts the pouch away in the Item Box and takes the set out of it, as many as the box has, in the set's own slots (see "Item sets and equipment set pages" below). Equipment sets: the game already has 20 (Change Equipment > Equipment Set, with stats and skills, equipped with X; EditEquipmentSet and Reg Curr Equip make them); the screen names them and gives them five pages of 20, the game showing one page at a time. |
 | Smithy: weapon tree | Prototype (EU, US, JP, FUComplete) | `--weapon-tree` or `--weapon-tree-all` (launcher and in-game setting: off, the default; discovered only; show all). Create Weapon opens a class's tree. Improve Weapon opens the equipment box, where you can select a weapon to see its tree. X makes one through the smithy's own question. Ported from Whetstone (vallode, GPL-3.0-or-later). |
@@ -297,7 +300,7 @@ and [source](https://github.com/pggkun/mhfu_gathering_nodes).
 
 ### The other releases
 
-The symbols of the sharpness gauge, fast transitions, sets, weapon tree, hold to gather, hall equipment change and Felyne meal were found in US, JP and
+The symbols of the sharpness gauge, fast transitions, sets, weapon tree, hold to gather, hall equipment change, smithy and Felyne meal were found in US, JP and
 FUComplete on 2026-12-19 by matching EU's code around each use. Three values differ by more than their address, and are in each map:
 `mh_confirm_button` (Cross in EU and US, Circle in JP and FUComplete: the weapon tree's buttons and help icons follow it),
 `mh_loading_screen_on` (the "Now Loading" flag's offset) and `mh_task_overlay_code` (where the overlays' code starts). US and
@@ -375,9 +378,12 @@ with the user's save); host code in `games/mhfu/host/loadouts.cpp`, the logic wi
 
 ### Damage numbers
 
-The **Damage numbers** switch (Enhancements → Hunting) is off by default. In a quest the host shows how much HP a monster
-actually lost. A lethal hit is capped at the HP remaining. **Only my damage** keeps losses attributed entirely to the
-local hunter. It can hide a real player hit when several attackers contributed or the source is unknown.
+The **Damage numbers** switch (Enhancements → Hunting) is off by default. Enabling it selects the source
+automatically for each hit. In solo hunts and on monsters your game controls online, the number shows
+actual HP lost. A lethal hit is capped at the HP remaining. When another player controls the monster,
+your game can show its own calculation for a hit it would otherwise skip.
+**Only my damage** keeps damage attributed entirely to the local hunter.
+It can hide a real player hit when several attackers contributed or the source is unknown.
 
 All four releases use the same implementation in `games/mhfu/host/damage/`. Each map supplies the camera,
 the return address of the relevant call in `game_sub.ovl` and two call patches in `game_task.ovl`.
@@ -390,20 +396,20 @@ Without a match it can still show a plain HP loss when the filter is off. Mixed 
 their respective marker. A hit zone of at least 0.45 selects the weak-point colour independently of the critical roll.
 The damage amount alone never sets either indicator.
 
-**Use the game's damage calculation** (`--damage-calculated`, off by default) shows a number for each hit
-instead of the HP lost: the damage that the game worked out, read at the contact call above, with the quest's scaling, at
-least 1 and at most the HP known here. Several hits in one write then get a number each. HP lost to anything else still
-shows as the HP lost, without a colour or an owner. **Only my damage** compares the attacker as above.
+Online, one player's game runs each large monster (`+0x6DB` is nonzero there). Ownership can change during
+the hunt. The HUD checks the game's decision for each monster on each hit. Normal contacts that share an HP
+write still give one measured loss. The old `--damage-calculated` argument is accepted and ignored.
 
-It is also what gives numbers for a monster that another player's game runs. Online, one player's game runs each large
-monster (`+0x6DB` is not 0 there). The other games drop their own hits on it before the damage is worked out and only
-receive its HP, so neither observation above is reached. For a hunter's hit `mh_damage_online_open` changes the answer of
-the game's owner test, so the game works out the damage itself, and `mh_damage_online_take` reads it and has the game leave
-as it does for a blocked hit: before it writes anything of the hit on the monster. Only the note and the stun mark that the
-game leaves for a dropped hit are made. That number says that the hit landed on this screen. The game that runs the monster
-decides whether it counts. Monsters' attacks are left alone there, and so is species 0x1D, which has a bonus that is only
-added further on. `tools/online_damage_map.py` finds both places in the local `game_sub.ovl` during the prepare step, checks
-that nothing is written or called between them, and prints a warning if an edition differs; the other numbers then still work.
+A guest normally drops the hunter's hit before computing damage, so neither observation above runs.
+For that hit, `mh_damage_online_open` changes the result of the owner test to let the game calculate the
+damage. Then `mh_damage_online_take` reads it and routes the game through the blocked-hit exit before
+damage or status can be applied. This preserves the attack record and stun mark the game normally leaves
+for a dropped hit. The number includes quest scaling and ranges from 1 to the last known HP. It means
+the hit landed on this screen. The game controlling the monster decides whether it counts.
+Monster attacks and species 0x1D are excluded. The latter receives a bonus later in the function.
+`tools/online_damage_map.py` finds both sites in the local `game_sub.ovl` during preparation, checks
+that nothing is written or called between them, and warns if an edition differs. Measured numbers
+remain available if these checks fail.
 
 Classic is the default style. It draws low-resolution digits with yellow weak points and lines for criticals.
 Modern uses orange for weak points and stars for criticals. Both styles place positive markers above and negative markers below,
@@ -430,6 +436,11 @@ The number follows the monster and pulses twice in either style. The pulses are 
 single loss. A tick has no reliable attacker, so filtering hides it even if the local hunter applied poison.
 Weapon hits on a poisoned monster keep their own colours and critical markers.
 
+Online, a guest can observe the poison HP write even when another player runs the monster.
+Both players use the same direct measurement for poison. The number can appear
+when the monster's body comes into view on that screen. If the number expires off camera, it
+never appears in the fallback list or replays later.
+
 Regenerate the selected program with [prepare.py](../games/mhfu/tools/prepare.py). For EU, US, Portable 2nd G and
 FUComplete the preparation step checks the quest overlay against that release's manifest. It looks for one HP
 store in the poison countdown routine and adds two observations to a temporary symbol map. A mismatch, ambiguous
@@ -446,7 +457,9 @@ for monster tables. The preparation and HUD implementations here use no game dat
 
 Run the synthetic checks with `ctest --test-dir <build> -R "mhfu_(damage_|region_maps|poison_map|online_damage_map)"`.
 For a live check in each edition, inflict poison and stop attacking. Compare both styles, toggle the
-filter during poison, then leave the area and check that the old numbers disappear.
+filter during poison, then leave the area and check that the old numbers disappear. Online, keep the
+monster in view on both screens for a full application. Turn **Only my damage** on for one player
+and check that subsequent poison numbers remain visible only on the other screen.
 
 ## 10. Specific risks
 

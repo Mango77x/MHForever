@@ -20,6 +20,8 @@ mh_game_sys         = 0x08AB3640 # GameSys*: which player this machine plays, a 
 mh_player_manager   = 0x09FBE794 # PlayerManager*: the Player* of each player slot
 mh_quest_menu       = 0x09FF53B0 # the quest's menu and supply box
 mh_village_control  = 0x0A25DD28 # u32 in lobby_task's data: the village's control state
+mh_quest            = 0x09FBE874 # Quest*: its rules (pointer at +0x10) say at +0x20 how the quest stands; found 2027-01-01
+mh_area_owner       = 0x09FBEBA0 # pointer: the loaded area's object at +0x3034, 0 between areas and on the results; found 2027-01-01
 mh_player_weapon_type = 0x489 # offset in Player, not an address: the kind of weapon worn (u8)
 
 # The analog camera (found 2026-12-24 by reading the camera's d-pad code).
@@ -54,6 +56,8 @@ mh_damage_observe        = 0x0A07BA7C
 mh_damage_notify         = 0x0A09BD60
 mh_damage_parent_words   = 6530 # verified relative displacement of the impact caller
 mh_damage_ready          = 1 # disabled by prepare.py on an unrecognised layout
+mh_damage_online_return  = 0 # set only after verifying the hunter result and exit in both overlays
+mh_damage_poison_tick    = 0 # set only after verifying the native poison tick in game_task
 mh_camera_culling        = 0x1160 # in the camera: its four culling planes (games/shared/widescreen.hpp)
 
 # The game wiki (--extract-wiki, games/mhp3/wiki, docs/27-wiki-mhp3.md; found 2026-12-30 by the code that reads each one).

@@ -413,6 +413,27 @@ int main(int argc, char **argv) {
         quest_return["questReturn"] = "no";
         l.set_settings(quest_return);
         CHECK(l.state()["settings"]["questReturn"].as_bool());
+        CHECK(!l.state()["settings"]["hideHelmet"].as_bool(true));
+        Json hide_helmet;
+        hide_helmet["hideHelmet"] = true;
+        l.set_settings(hide_helmet);
+        CHECK(l.state()["settings"]["hideHelmet"].as_bool());
+        hide_helmet["hideHelmet"] = "no";
+        l.set_settings(hide_helmet);
+        CHECK(l.state()["settings"]["hideHelmet"].as_bool());
+        CHECK(!l.state()["settings"]["sendAllToBox"].as_bool(true));
+        Json send_all;
+        send_all["sendAllToBox"] = true;
+        l.set_settings(send_all);
+        CHECK(l.state()["settings"]["sendAllToBox"].as_bool());
+        send_all["sendAllToBox"] = "no";
+        l.set_settings(send_all);
+        CHECK(l.state()["settings"]["sendAllToBox"].as_bool());
+        CHECK(!l.state()["settings"]["hallSmithy"].as_bool(true));
+        Json hall_smithy;
+        hall_smithy["hallSmithy"] = true;
+        l.set_settings(hall_smithy);
+        CHECK(l.state()["settings"]["hallSmithy"].as_bool());
         CHECK(!l.state()["settings"]["keyQuests"].as_bool(true));
         Json key_quests;
         key_quests["keyQuests"] = true;
@@ -1856,7 +1877,8 @@ int main(int argc, char **argv) {
             const auto &args = damage.args;
             CHECK(std::find(args.begin(), args.end(), "--damage-numbers") != args.end());
             CHECK(std::find(args.begin(), args.end(), "--damage-only-mine") != args.end());
-            CHECK(std::find(args.begin(), args.end(), "--damage-calculated") != args.end());
+            CHECK(std::find(args.begin(), args.end(), "--damage-calculated") == args.end());
+            CHECK(!restored.state()["settings"].has("damageCalculated"));
             const auto check_number = [&](const char *key, const char *value) {
                 const auto it = std::find(args.begin(), args.end(), key);
                 CHECK(it != args.end() && it + 1 != args.end() && *(it + 1) == value);
@@ -1881,10 +1903,14 @@ int main(int argc, char **argv) {
             gathering["gatheringAssistance"] = enabled;
             gathering["skipIntro"] = enabled;
             gathering["holdToGather"] = enabled;
+            gathering["hideHelmet"] = enabled;
+            gathering["sendAllToBox"] = enabled;
             l.set_settings(gathering);
             const auto plan = l.plan_launch("mhfu");
             CHECK(plan.error.empty());
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--skip-intro") != plan.args.end()) == enabled);
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--hide-helmet") != plan.args.end()) == enabled);
+            CHECK((std::find(plan.args.begin(), plan.args.end(), "--send-all-to-box") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--gathering-indicators") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--auto-gathering-tools") != plan.args.end()) == enabled);
             CHECK((std::find(plan.args.begin(), plan.args.end(), "--hold-to-gather") != plan.args.end()) == enabled);
@@ -2022,9 +2048,12 @@ int main(int argc, char **argv) {
         std::ofstream(data / "launcher.json") << R"({"games":[{"discId":"ULES01213","isoPath":")" << image.generic_string()
             << R"("},{"discId":"ULJM05800","isoPath":")" << image.generic_string()
             << R"("},{"discId":"NPJB40001-EN","isoPath":")" << image.generic_string()
-            << R"("},{"discId":"ULJM05800-EN","isoPath":")" << image.generic_string() << R"("}]})";
+            << R"("},{"discId":"ULJM05800-EN","isoPath":")" << image.generic_string()
+            << R"("}],"settings":{"damageCalculated":true},"gameSettings":{"ULES01213":{"damageCalculated":false}}})";
         Launcher l(base, data);
         CHECK(l.select_game("ULES01213"));
+        // Ignore the retired option from old global and per-copy settings.
+        CHECK(!l.state()["settings"].has("damageCalculated"));
         Json fu;
         fu["weaponTree"] = 2;
         fu["damageNumbers"] = true;
@@ -2039,6 +2068,7 @@ int main(int argc, char **argv) {
         l.set_settings(en);
         CHECK(l.select_game("ULJM05800"));
         CHECK(!l.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(!l.state()["settings"].has("damageCalculated"));
         CHECK(l.state()["settings"]["damageStyle"].as_number(-1) == 1);
         CHECK(l.state()["settings"]["damageSize"].as_number() == 100);
         Launcher again(base, data);
@@ -2047,11 +2077,13 @@ int main(int argc, char **argv) {
         CHECK(again.state()["settings"]["damageSize"].as_number() == 100);
         CHECK(again.select_game("ULJM05800-EN"));
         CHECK(again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(!again.state()["settings"].has("damageCalculated"));
         CHECK(again.state()["settings"]["damageStyle"].as_number(-1) == 0);
         CHECK(again.state()["settings"]["damageSize"].as_number() == 85);
         CHECK(again.select_game("ULES01213"));
         CHECK(again.state()["settings"]["weaponTree"].as_number() == 2);
         CHECK(again.state()["settings"]["damageNumbers"].as_bool());
+        CHECK(!again.state()["settings"].has("damageCalculated"));
         CHECK(again.state()["settings"]["damageStyle"].as_number(-1) == 1);
     }
 
@@ -2083,8 +2115,12 @@ int main(int argc, char **argv) {
         for (const bool on : {true, false}) {
             Json shared;
             for (const char *key : {"skipIntro", "fastTransitions", "holdToGather", "sharpnessGauge", "hallChat"}) shared[key] = on;
+            shared["hideHelmet"] = on; // Freedom Unite's alone
+            shared["sendAllToBox"] = on; // Freedom Unite's alone
             l.set_settings(shared);
             const auto args = l.plan_launch("mhp3").args;
+            CHECK(std::find(args.begin(), args.end(), "--send-all-to-box") == args.end());
+            CHECK(std::find(args.begin(), args.end(), "--hide-helmet") == args.end());
             for (const char *flag : {"--skip-intro", "--fast-transitions", "--hold-to-gather", "--sharpness-gauge", "--hall-chat"}) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
@@ -2114,6 +2150,7 @@ int main(int argc, char **argv) {
         const auto first = l.plan_launch("mhp3");
         CHECK(first.error.empty());
         CHECK(std::find(first.args.begin(), first.args.end(), "--damage-numbers") == first.args.end());
+        CHECK(std::find(first.args.begin(), first.args.end(), "--damage-calculated") == first.args.end());
         {
             const auto style = std::find(first.args.begin(), first.args.end(), "--damage-style");
             CHECK(style != first.args.end() && style + 1 != first.args.end() && *(style + 1) == "1");
@@ -2127,7 +2164,8 @@ int main(int argc, char **argv) {
         {
             for (const char *flag : {"--damage-numbers", "--damage-only-mine"})
                 CHECK(std::find(plan.args.begin(), plan.args.end(), flag) != plan.args.end());
-            CHECK(std::find(plan.args.begin(), plan.args.end(), "--damage-calculated") == plan.args.end()); // Freedom Unite only
+            CHECK(std::find(plan.args.begin(), plan.args.end(), "--damage-calculated") == plan.args.end());
+            CHECK(!restored.state()["settings"].has("damageCalculated"));
             const auto verify = [&](const char *flag, const char *value) {
                 auto it = std::find(plan.args.begin(), plan.args.end(), flag);
                 CHECK(it != plan.args.end() && it + 1 != plan.args.end() && *(it + 1) == value);
@@ -2732,6 +2770,8 @@ int main(int argc, char **argv) {
             CHECK(!Launcher::wiki_current(file, "mh4u")); // not there yet
             holds("{\"schema\":" + std::to_string(mhf::mh4u::wiki::kSchemaVersion) + ",\"game\":\"mh4u\"}");
             CHECK(Launcher::wiki_current(file, "mh4u") && !Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mhf1"));
+            holds("{\"schema\":11,\"game\":\"mhfu\"}");
+            CHECK(!Launcher::wiki_current(file, "mhfu")); // key-quest data requires a fresh extraction
             holds("{\"schema\":" + std::to_string(mhf::mhfu::wiki::kSchemaVersion) + ",\"game\":\"mhfu\"}");
             CHECK(Launcher::wiki_current(file, "mhfu") && !Launcher::wiki_current(file, "mh4u"));
             holds("{\"game\":\"mh4u\",\"schema\":1}");

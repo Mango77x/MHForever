@@ -15,7 +15,7 @@
 namespace mhf::mhp3::wiki {
 
 // Bumped whenever the file's layout changes: the launcher extracts again when the file it has is older.
-inline constexpr int kSchemaVersion = 2; // 2: the monsters' icons
+inline constexpr int kSchemaVersion = 4; // 2: the monsters' icons; 3: their weaknesses; 4: the key quests
 
 struct Layout {
     // Executable tables (guest addresses).

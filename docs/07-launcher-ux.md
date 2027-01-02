@@ -66,7 +66,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   pseudonym, identity seed, settings, library, stats. Adding a copy reads PARAM.SFO (`platforms/psp/tools/param_sfo`)
   and compares the game's program with `games/*/regions/*/region.toml` (catalog generated at configure time; identification
   data only; *Checking a copy*, below). Launching runs `mhfu(.exe)` next to the launcher with the settings as flags (`--scale`, `--fullscreen`,
-  `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--fps-counter`, `--true-weapon-values`, `--fast-supply-box`, `--fast-transitions`, `--quest-return`, `--key-quests`, `--loadouts`, `--weapon-tree`, `--weapon-tree-all`, `--hall-chat`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records that copy's play time and
+  `--texture-filter`, `--smaa`, `--pack-mipmaps`, `--anisotropy`, `--projected-shadows`, `--no-whole-map-shadows`, `--shadow-quality`, `--shadow-darkness`, `--widescreen`, `--fps`, `--fps-counter`, `--true-weapon-values`, `--fast-supply-box`, `--fast-transitions`, `--hide-helmet`, `--quest-return`, `--send-all-to-box`, `--key-quests`, `--loadouts`, `--weapon-tree`, `--weapon-tree-all`, `--hall-chat`, `--smithy-browse`, `--smithy-layout`, `--horn-songs`, `--music-volume`, `--sfx-volume`, `--name`, `--language`), logs to `game.log`, and records that copy's play time and
   sessions. The game also needs the prepared executable: the installer produces it (below); developer builds can instead use
   `../exe/<DISC_ID>_EBOOT.BIN` (or one next to the ISO), checked against `dev_executable` in region.toml.
 - **Friend code**: the first 80 bits of SHA-256 of the player's Nostr public key, which is derived from a random identity
@@ -168,7 +168,7 @@ WebKitGTK on Linux/Deck) through the header-only `webview` library (MIT). Qt was
   the game writes the choice to the controls file and the launcher keeps it. The Enhancements section also holds **Skip intro**
   (`skipIntro`, `--skip-intro`, off by default: the boot goes from the memory stick check straight to the title screen,
   without the violence notice, the logos and the opening movie; issue #106), **Show true weapon
-  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Return from Quest** (`questReturn`, `--quest-return`, off by default), **Key quest labels** (`keyQuests`, `--key-quests`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their screen, drawn with the game's windows), **Weapon tree** (`weaponTree`: 0 off, the default, 1 the weapons the hunter has discovered, `--weapon-tree`, 2 all of them, `--weapon-tree-all`; Create Weapon opens a class tree, Improve Weapon opens the equipment box before showing the selected weapon's tree), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
+  values** (`trueWeaponValues`, `--true-weapon-values`), **Fast transitions** (`fastTransitions`, `--fast-transitions`, off by default), **Hide helmet** (`hideHelmet`, `--hide-helmet`, off by default), **Send all to Box** (`sendAllToBox`, `--send-all-to-box`, off by default), **Return from Quest** (`questReturn`, `--quest-return`, off by default), **Key quest labels** (`keyQuests`, `--key-quests`, off by default), **Item and equipment sets** (`loadouts`, `--loadouts`, off by default; SELECT in an item box's menu opens their screen, drawn with the game's windows), **Weapon tree** (`weaponTree`: 0 off, the default, 1 the weapons the hunter has discovered, `--weapon-tree`, 2 all of them, `--weapon-tree-all`; Create Weapon opens a class tree, Improve Weapon opens the equipment box before showing the selected weapon's tree), **Hall chat** (`hallChat`, `--hall-chat`, off by default; `08-multiplayer.md` §4.4b), **Fast supply box** (`fastSupplyBox`, `--fast-supply-box`,
   off by default: the supply box takes the next button 2 frames after a take-out instead of 30), **Browse
   with panels open** (`smithyBrowse`, `--smithy-browse`, off by default: the smithy's lists scroll with the materials
   or Info panel open), and under it, once that is on, **Smithy: improved layout** (`smithyLayout`, `--smithy-layout`,
@@ -340,6 +340,11 @@ FUComplete), Portable 3rd and Portable 3rd HD Ver. Each translation remembers it
 **Damage numbers** reveals the other controls. The launcher reads changes on return from the game. It sends
 the saved preferences on the next launch, including the style and sliders when the master switch is off.
 
+**Damage numbers** works in solo and online quests. Each game uses its usual measurements for monsters
+it controls. When another player's game controls a monster, your game may skip its usual damage update.
+The display then uses the local hit calculation automatically where available. This prediction can differ
+from the HP loss that the other game accepts. Older `damageCalculated` settings have no effect.
+
 | Setting | Default | Game argument |
 | --- | --- | --- |
 | Damage numbers | Off | `--damage-numbers` |
@@ -348,7 +353,6 @@ the saved preferences on the next launch, including the style and sliders when t
 | Number size | 100% | `--damage-size` (30–300 in steps of 5) |
 | Duration | 900 ms | `--damage-duration` (400–2000 in steps of 100) |
 | Spread | 80% | `--damage-spread` (0–200 in steps of 10) |
-| Use the game's damage calculation, Freedom Unite only | Off | `--damage-calculated` |
 
 ## 4. Bundled toolchain (only for model B; not needed with model A)
 
@@ -406,6 +410,10 @@ the saved preferences on the next launch, including the style and sliders when t
     (`action_state.*` in `games/mhfu/host`, `games/mhp3/host`, `games/mhdos/host`, `games/mh4u` and `games/mh3u_wiiu`; `games/shared/hunter_state.*`
     for Freedom and Freedom 2), and `core/host/action_player.*` does the rest for every console. What comes out is always the pad's buttons, pressed like a player would, so the
     game's rules decide what happens; nothing in the game is changed.
+  - Whatever the game's module does not know to be the hunter walking or hunting is a menu. A few screens set none of the
+    game's menu flags and are told apart one by one: a quest's results in all four PSP games, its boxes in Freedom, Freedom 2 and Freedom
+    Unite (`hunter_state.cpp`; `action_state.cpp` for Portable 3rd), and Freedom Unite's meal menu, which
+    "Felyne meal in the hall" opens. The Start menu is a menu too, though the hunter can walk with the stick while it is open.
   - They sit on top of the Buttons tab. An input bound to an action that exists at that moment does that and nothing else
     until it is let go; every other input keeps its simple meaning, so with no binding nothing changes. The page shows the
     simple ones dashed.

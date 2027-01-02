@@ -117,7 +117,7 @@ void on_overlay_prepare(Runtime &rt, Context &ctx) {
     const auto overlay_id = static_cast<std::int32_t>(rt.memory().load32(image + 4));
     const bool ok = rt.activate_overlay(overlay_id, &ctx);
 #if defined(MHF_HAS_FRONTEND)
-    if (g_damage.enabled) g_damage.overlay_changed(rt);
+    g_damage.overlay_changed(rt);
 #endif
     if (g_log_overlays || !ok) {
         std::fprintf(stderr, "[mhp3] overlay %d %s at %08X\n", overlay_id, ok ? "activated" : "UNKNOWN", image);
@@ -470,6 +470,7 @@ int main(int argc, char **argv) {
         else if (a == "--window") window = true;
 #if defined(MHF_HAS_FRONTEND)
         else if (a == "--damage-numbers") g_damage.enabled = true;
+        else if (a == "--damage-calculated") continue; // older launchers, now automatic
         else if (a == "--damage-only-mine") g_damage.tuning.only_mine = 1;
         else if (a == "--damage-style" && i + 1 < argc) g_damage.tuning.style = std::clamp(std::stoi(argv[++i]), 0, 1);
         else if (a == "--damage-size" && i + 1 < argc) g_damage.tuning.size = std::clamp(std::stoi(argv[++i]), 30, 300);

@@ -872,8 +872,8 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
   ].filter(Boolean).join(' · ');
   // The enhancements: what changes how the game is played, in one section with a part for each moment. A game gets the
   // section with its first one.
-  const hunting = [s.sharpnessGauge, s.holdToGather, ...(damage ? [s.damageNumbers] : []), ...(enhanced ? [s.gatheringAssistance, s.hornSongs] : [])];
-  const village = enhanced ? [s.loadouts, s.questReturn, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallFelyneMeal] : shared ? [s.hallChat] : [];
+  const hunting = [s.sharpnessGauge, s.holdToGather, ...(damage ? [s.damageNumbers] : []), ...(enhanced ? [s.gatheringAssistance, s.hornSongs, s.hideHelmet] : [])];
+  const village = enhanced ? [s.loadouts, s.questReturn, s.sendAllToBox, s.keyQuests, s.hallChat, s.hallChangeEquipment, s.hallSmithy, s.hallFelyneMeal] : shared ? [s.hallChat] : [];
   const smithy = enhanced ? [!!s.weaponTree, s.smithyBrowse, s.trueWeaponValues] : [];
   const start = [s.skipIntro, s.fastTransitions, s.fastSupplyBox];
   const huntingSummary = count(...hunting), villageSummary = count(...village), startSummary = count(...start);
@@ -1060,7 +1060,7 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
         {shared && <Subsection id="game.hunting" title="Hunting" summary={huntingSummary}>
           {damage && <>
             <div className="srow">
-              <div className="slabel"><b>Damage numbers</b><span>Show HP lost per hit during quests.</span></div>
+              <div className="slabel"><b>Damage numbers</b><span>Show damage per hit in solo and online quests.</span></div>
               <Toggle on={s.damageNumbers ?? false} onToggle={() => onChange({ damageNumbers: !s.damageNumbers })} label="Damage numbers" />
             </div>
             {s.damageNumbers && <>
@@ -1081,10 +1081,6 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
               <NumericSlider id="damage-size" label="Number size" help="Scale both styles." min={30} max={300} step={5} value={s.damageSize ?? 100} onCommit={(v) => onChange({ damageSize: v })} />
               <NumericSlider id="damage-duration" label="Duration" help="How long each hit stays visible." unit=" ms" min={400} max={2000} step={100} value={s.damageDuration ?? 900} onCommit={(v) => onChange({ damageDuration: v })} />
               <NumericSlider id="damage-spread" label="Spread" help="Separate nearby hits. At 0 they can overlap." min={0} max={200} step={10} value={s.damageSpread ?? 80} onCommit={(v) => onChange({ damageSpread: v })} />
-              {game?.id === 'mhfu' && <div className="srow">
-                <div className="slabel"><b>Use the game's damage calculation</b><span>Show what the game works out for each hit. Online, also on monsters that another player's game runs.</span></div>
-                <Toggle on={s.damageCalculated ?? false} onToggle={() => onChange({ damageCalculated: !s.damageCalculated })} label="Use the game's damage calculation" />
-              </div>}
             </>}
           </>}
           {enhanced && <div className="srow">
@@ -1099,6 +1095,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             <div className="slabel"><b>Sharpness gauge</b><span>Shows how much of the sharpness colour is left, on the blade, in steps of 5%.</span></div>
             <Toggle on={s.sharpnessGauge ?? false} onToggle={() => onChange({ sharpnessGauge: !(s.sharpnessGauge ?? false) })} label="Sharpness gauge" />
           </div>
+          {enhanced && <div className="srow">
+            <div className="slabel"><b>Hide helmet</b><span>Shows your hunter's face and hair instead of the helmet. It stays equipped, with its defense and skills. Other players still see it.</span></div>
+            <Toggle on={s.hideHelmet ?? false} onToggle={() => onChange({ hideHelmet: !(s.hideHelmet ?? false) })} label="Hide helmet" />
+          </div>}
           {enhanced && <div className="srow">
             <div className="slabel"><b>Show hunting horn songs</b><span>Displays the hunting horn's songs, the song being played and active effects during quests.</span></div>
             <Toggle on={s.hornSongs ?? false} onToggle={() => onChange({ hornSongs: !(s.hornSongs ?? false) })} label="Show hunting horn songs" />
@@ -1125,6 +1125,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
             <Toggle on={s.questReturn ?? false} onToggle={() => onChange({ questReturn: !(s.questReturn ?? false) })} label="Return from Quest" />
           </div>}
           {enhanced && <div className="srow">
+            <div className="slabel"><b>Send all to Box</b><span>SELECT on the quest rewards and Pokke Farm results screens sends everything to the Item Box. What it has no room for stays on the screen.</span></div>
+            <Toggle on={s.sendAllToBox ?? false} onToggle={() => onChange({ sendAllToBox: !(s.sendAllToBox ?? false) })} label="Send all to Box" />
+          </div>}
+          {enhanced && <div className="srow">
             <div className="slabel"><b>Key quest labels</b><span>The quest counters mark the key quests on their cards, in the game's language.</span></div>
             <Toggle on={s.keyQuests ?? false} onToggle={() => onChange({ keyQuests: !(s.keyQuests ?? false) })} label="Key quest labels" />
           </div>}
@@ -1135,6 +1139,10 @@ export function GameSettingsPage({ state, onChange, onChangeCopy, onRemoveCopy, 
           {enhanced && <div className="srow">
             <div className="slabel"><b>Change equipment in the hall</b><span>The Gathering Hall's Small Item Box offers Change Equipment, and the other hunters see the change. Everyone in the hall needs it.</span></div>
             <Toggle on={s.hallChangeEquipment ?? false} onToggle={() => onChange({ hallChangeEquipment: !(s.hallChangeEquipment ?? false) })} label="Change equipment in the hall" />
+          </div>}
+          {enhanced && <div className="srow">
+            <div className="slabel"><b>Smithy in the hall</b><span>The Felyne sitting in the middle of the Gathering Hall, waiting for its master, is a blacksmith too: talk to it to create and improve weapons and armor, or attach decorations, as in the village. The other hunters see the change when they have this or Change equipment in the hall.</span></div>
+            <Toggle on={s.hallSmithy ?? false} onToggle={() => onChange({ hallSmithy: !(s.hallSmithy ?? false) })} label="Smithy in the hall" />
           </div>}
           {enhanced && <div className="srow">
             <div className="slabel"><b>Felyne meal in the hall</b><span>Seated at a Gathering Hall table, Triangle orders a meal from your Felyne Kitchen.</span></div>

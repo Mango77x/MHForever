@@ -585,6 +585,8 @@ Json settings_for(const Json &data, const std::string &disc_id) {
     if (own.is_object()) {
         for (const auto &[k, v] : own.as_object()) s[k] = v;
     }
+    // Older copies stored this switch. Leave their files intact, but the game now decides per monster.
+    s.object().erase("damageCalculated");
     return s;
 }
 
@@ -631,17 +633,19 @@ Json default_settings() {
     s["widescreen"] = false; // the 3D fills a window wider than the PSP's screen (the in-game menu changes it too)
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
     s["fastTransitions"] = false; // the black and loading screens outside quests run without waiting
+    s["hideHelmet"] = false; // Freedom Unite: the hunter is shown without the helmet they wear
+    s["sendAllToBox"] = false; // Freedom Unite: SELECT on the results screen sends everything to the Item Box
     s["questReturn"] = false; // "Return from Quest" in the Start menu once a solo quest is done
     s["keyQuests"] = false; // a label on the key quests at the quest counters
     s["hallChat"] = false; // the players of an online hall write to each other (T key)
     s["loadouts"] = false; // item sets and equipment set pages from an item box's menu (SELECT)
     s["weaponTree"] = 0; // the smithy's weapon tree: 0 off, 1 the weapons the hunter has discovered, 2 every weapon
     s["fastSupplyBox"] = false; // the supply box takes the next button soon after a take-out
+    s["hallSmithy"] = false; // the hall's Felyne opens the smithy
     s["hallFelyneMeal"] = false; // Triangle at a hall table orders a Felyne Kitchen meal
     s["hallChangeEquipment"] = false; // the hall's Small Item Box offers Change Equipment
     s["damageNumbers"] = false; // opt in per supported copy
     s["damageOnlyMine"] = false;
-    s["damageCalculated"] = false; // Freedom Unite only
     s["damageStyle"] = 1; // Classic (1) is first in the menu. Modern keeps its saved value (0).
     s["damageSize"] = 100;
     s["damageDuration"] = 900;
@@ -2581,9 +2585,9 @@ void Launcher::import_game_controls() {
             } else if (name == "horn-songs" || name == "hud-size" || name.starts_with("option.")) {
                 // What the game's in-game menu changes while playing: switches ("true", "false") and percentages, under
                 // the launcher's own names. Only these settings; apply_settings checks each value.
-                static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageCalculated", "damageStyle",
+                static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
                                                                     "damageSize", "damageDuration", "damageSpread",
-                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
+                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "sendAllToBox", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
@@ -2979,7 +2983,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "sendAllToBox", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallSmithy", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -2990,7 +2994,6 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
     if (const auto *game = entry_for(disc_id); game && has_damage_numbers(*game)) {
         for (const char *key : {"damageNumbers", "damageOnlyMine"})
             if (partial[key].is_bool()) s[key] = partial[key];
-        if (std::string_view(game->game) == "mhfu" && partial["damageCalculated"].is_bool()) s["damageCalculated"] = partial["damageCalculated"];
         const auto slider = [&](const char *key, double step, double lo, double hi) {
             if (partial[key].is_number())
                 s[key] = std::clamp(std::round(partial[key].as_number() / step) * step, lo, hi);
@@ -3815,8 +3818,8 @@ bool Launcher::set_executable(const fs::path &path) {
 
 // The games whose programs extract a wiki (and say so when their release is not mapped: exit code 3).
 int Launcher::wiki_schema(const std::string &game_id) {
-    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 10}, {"mhf2", 1}, {"mhf1", 2}, {"mhdos", 2},
-                                                                       {"mh4u", 1}, {"mh3u", 2}, {"mhp3", 2}};
+    static constexpr std::pair<std::string_view, int> kWikiSchemas[] = {{"mhfu", 12}, {"mhf2", 3}, {"mhf1", 4}, {"mhdos", 3},
+                                                                       {"mh4u", 2}, {"mh3u", 4}, {"mhp3", 4}};
     for (const auto &[game, schema] : kWikiSchemas) {
         if (game == game_id) return schema;
     }
@@ -4222,7 +4225,6 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         // Portable 3rd shares each program across languages. Preferences remain per copy.
         if (s["damageNumbers"].as_bool()) plan.args.push_back("--damage-numbers");
         if (s["damageOnlyMine"].as_bool()) plan.args.push_back("--damage-only-mine");
-        if (std::string_view(entry->game) == "mhfu" && s["damageCalculated"].as_bool()) plan.args.push_back("--damage-calculated");
         for (const auto &[key, flag] : {std::pair{"damageStyle", "--damage-style"},
                                         std::pair{"damageSize", "--damage-size"},
                                         std::pair{"damageDuration", "--damage-duration"},
@@ -4278,6 +4280,8 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back("--true-weapon-values");
     }
     if (s["fastTransitions"].as_bool()) plan.args.push_back("--fast-transitions");
+    if (s["hideHelmet"].as_bool() && std::string_view(entry->game) == "mhfu") plan.args.push_back("--hide-helmet");
+    if (s["sendAllToBox"].as_bool() && std::string_view(entry->game) == "mhfu") plan.args.push_back("--send-all-to-box");
     if (s["questReturn"].as_bool()) plan.args.push_back("--quest-return");
     if (s["keyQuests"].as_bool()) plan.args.push_back("--key-quests");
     if (s["hallChat"].as_bool()) plan.args.push_back("--hall-chat");
@@ -4286,6 +4290,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     if (s["fpsCounter"].as_bool()) plan.args.push_back("--fps-counter");
     if (s["fastSupplyBox"].as_bool()) plan.args.push_back("--fast-supply-box");
     if (s["hallChangeEquipment"].as_bool()) plan.args.push_back("--hall-change-equipment");
+    if (s["hallSmithy"].as_bool()) plan.args.push_back("--hall-smithy");
     if (s["hallFelyneMeal"].as_bool()) plan.args.push_back("--hall-felyne-meal");
     if (s["sharpnessGauge"].as_bool()) plan.args.push_back("--sharpness-gauge");
     if (s["smithyBrowse"].as_bool()) {
