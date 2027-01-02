@@ -80,6 +80,13 @@ int main() {
             put(names, 24, 5);
             return archive("GUI\\font\\Monster_eng", kTypeText, names);
         }
+        if (path == "/arc/enemy/em001.arc") {
+            Bytes status(0xA0 + 0x10 + 0x20 + 0x10 + 80);
+            put(status, 0xB0, 1); // the second table has an entry
+            const Bytes part{90, 80, 70, 40, 0, 0, 10, 0, 100, 100};
+            std::copy(part.begin(), part.end(), status.begin() + 0xE0);
+            return archive("enemy\\em001\\em_status00", kTypeEnemyStatus, status);
+        }
         return Bytes{};
     };
     auto run = [&] {
@@ -100,6 +107,7 @@ int main() {
     MHF_CHECK(out.find(R"("carve":[[[123,100]],null,null])") != std::string::npos);
     MHF_CHECK(out.find(R"("capture":true,"lists":[[[234,100,3]],null,null])") != std::string::npos);
     MHF_CHECK(out.find(R"("items":[123])") != std::string::npos);
+    MHF_CHECK(out.find(R"("weakness":["fire"])") != std::string::npos);
     code[0x200] = 101;
     try {
         run();

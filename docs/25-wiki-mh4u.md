@@ -266,7 +266,7 @@ ones, which only the other ranks have. A few lists are named by no point.
 ### Not found, or left out
 
 - The Everwood (map 13): its files (`_A` to `_H`, `_X`) are chosen by a number of the expedition (`0x6B5214`), not by rank.
-- A monster's hitzones and other `em_data.arc` values: not looked at.
+- `em_data.arc`: only the parts' damage in the usual state is read (docs/17-wiki.md, "Monster weaknesses").
 - `0x01003ED4`, items that fall from some parts: partly filler. `0x00FC8F38`, lists by monster and rank: purpose unknown.
 - Carving points beyond bodies and tails (lists from 644).
 - Forms that share a name (Rajang 45 and 112, for one): the game's text does not tell them apart.

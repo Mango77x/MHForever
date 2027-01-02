@@ -149,6 +149,9 @@ struct Game {
         names(at.class_names, 11, {"Great Sword"});
         names(at.element_names, 8, {"Fire", "Water", "Thunder", "Dragon", "Ice", "Poison"});
         names(at.monster_names, 4, {"", "Rathian", "Fatalis", "Kelbi"});
+        // Monster 1's parts, weak to ice; the others have none.
+        field.word(at.monster_parts + 4, 0x8FB000), field.word(0x8FB000, 0x8FB010);
+        field.bytes(0x8FB010, {100, 90, 80, 70, 0, 15, 40, 20, 35, 100});
         names(at.map_names, 13, {});
         menu.word(at.map_names + 4 * 6, menu.add("Jungle"));
         names(at.blade_names, 486, {"", "Blade", "Blade+"});
@@ -266,7 +269,7 @@ int main() {
     Game game;
     const auto json = game.run();
     const auto has = [&](const char *text) { return json.find(text) != std::string::npos; };
-    MHF_CHECK(json.starts_with(R"({"schema":2,"game":"mhdos","disc":"SLPM-66280-EN","languages":["en"],"items":[)"));
+    MHF_CHECK(json.starts_with(R"({"schema":3,"game":"mhdos","disc":"SLPM-66280-EN","languages":["en"],"items":[)"));
 
     // Items: the marks and carriage returns go, 255 is no limit, "Dummy" is no item; an icon in its colour.
     MHF_CHECK(has(R"({"id":2,"name":{"en":"Potion"},"description":{"en":"Heals you.\nWell"},"rarity":2,"maxCarry":10,"type":1,"icon":0,"iconColor":1,"buy":66,"sell":7,"iconSprite":1})"));
@@ -297,7 +300,7 @@ int main() {
 
     // Drops: a lone stone is nothing.
     MHF_CHECK(has(R"("dropColumns":["low","high","training"],"monsterDrops":[{"monster":1,"carve":[[[2,60],[3,40]],[[2,60],[3,40]],null],"tail":[null,[[2,60],[3,40]],null],"rewards":[{"capture":true,"lists":[[[2,100,2]],null,null]}]},{"monster":2,"rewards":[{"part":1,"lists":[[[2,100,2]],[[2,100,2]],null]}]}])"));
-    MHF_CHECK(json.ends_with(R"("monsters":[{"id":1,"name":{"en":"Rathian"},"icon":11},{"id":2,"name":{"en":"Fatalis"}},{"id":3,"name":{"en":"Kelbi"}}]})"));
+    MHF_CHECK(json.ends_with(R"("monsters":[{"id":1,"name":{"en":"Rathian"},"icon":11,"weakness":["ice"]},{"id":2,"name":{"en":"Fatalis"}},{"id":3,"name":{"en":"Kelbi"}}]})"));
 
     // Without a PNG encoder there are no icons; the Japanese copy is known by its letters.
     {
@@ -307,7 +310,7 @@ int main() {
         auto in = other.input();
         in.encode_png = nullptr;
         const auto text = extract(in).json;
-        MHF_CHECK(text.starts_with(R"({"schema":2,"game":"mhdos","disc":"SLPM-66280","languages":["ja"],"items":[{"id":1,"name":{"ja":"あ"},)"));
+        MHF_CHECK(text.starts_with(R"({"schema":3,"game":"mhdos","disc":"SLPM-66280","languages":["ja"],"items":[{"id":1,"name":{"ja":"あ"},)"));
         MHF_CHECK(text.find("Icons") == std::string::npos && text.find("iconSprite") == std::string::npos);
     }
 

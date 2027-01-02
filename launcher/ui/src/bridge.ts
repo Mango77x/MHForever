@@ -356,6 +356,7 @@ export type WikiText = Record<string, string>;
 export type WikiElement = { type: string; value: number; name: WikiText; awaken?: boolean }; // awaken: only with that skill
 export type WikiMaterial = { item: number; quantity: number };
 export type WikiSkillPoints = { tree: number; points: number };
+export type Element = 'fire' | 'water' | 'thunder' | 'ice' | 'dragon';
 export interface WikiData {
   schema: number;
   game: string;
@@ -424,10 +425,11 @@ export interface WikiData {
   questRewards?: { id: number; column?: number; lists: { additional: boolean; repel?: boolean; subquest?: boolean; condition?: 'part' | 'damage' | string; items: number[][] }[] }[];
   // Gathering in quests: per map and rank, what its gathering points can give.
   gathering?: { map: number; mapName?: WikiText; rank: 'low' | 'high' | 'g' | 'arena' | string; items: number[] }[];
-  // A monster's class and the game's notes on it (the gallery's), when it has some.
+  // A monster's class and the game's notes on it (the gallery's), when it has some. weakness: the element that does it the most
+  // damage, or the two that do about the same; left out when it has none to speak of.
   // The monster icons (`size`-pixel cells, `columns` a row, 8 rows without a `count`; `unknown` is the question mark) and each monster's cell.
   monsterIcons?: { size: number; columns: number; count?: number; unknown?: number; sheet: string };
-  monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number }[];
+  monsters?: { id: number; name: WikiText; kind?: WikiText; notes?: WikiText[]; icon?: number; weakness?: Element[] }[];
   // A quest's text per language: its name, goal, failure conditions, description, main monsters (two lines) and client.
   // group: where it is taken, in a game whose quest numbers do not tell (wikiGames.ts).
   quests?: {

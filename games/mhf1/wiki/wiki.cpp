@@ -2,6 +2,7 @@
 
 #include "../../mh4u/wiki/json.hpp"
 #include "../../mhfu/wiki/wiki_extract.hpp"
+#include "../../shared/monster_weakness.hpp"
 #include "data_bin.hpp"
 #include "iso9660.hpp"
 
@@ -86,6 +87,7 @@ public:
         }
         lobby_ = in.file(layout.lobby.file);
         quest_ = in.file(layout.quest.file);
+        game_ = in.file(layout.game.file);
         if (in.encode_png) icons_ = decode_icons(in.file(layout.icons));
     }
 
@@ -115,7 +117,7 @@ private:
     Json j_;
     std::string summary_;
     std::vector<std::vector<std::vector<std::string>>> text_; // per language
-    std::vector<std::uint8_t> lobby_, quest_;
+    std::vector<std::uint8_t> lobby_, quest_, game_;
     IconImage icons_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::vector<Material>>> create_; // (kind, id)
 
@@ -563,6 +565,17 @@ private:
         return true;
     }
 
+    // A monster without parts of its own has no pointer, or one outside the overlay.
+    void weakness(std::uint32_t monster) {
+        const auto &o = at_.game;
+        const auto inside = [&](std::uint32_t a) { return a >= o.address && a - o.address < game_.size(); };
+        const auto states = le32(overlay(game_, o, at_.monster_parts + 400 * monster, 4), 0);
+        if (!inside(states)) return;
+        const auto parts = le32(overlay(game_, o, states, 4), 0);
+        constexpr std::uint32_t kParts = 7, kPartSize = 8;
+        if (inside(parts)) games::write_weakness(j_, overlay(game_, o, parts, kParts * kPartSize), {.size = kPartSize, .first = 1, .ice = false});
+    }
+
     void monsters() {
         const bool icons = monster_icons();
         std::map<std::uint32_t, std::uint32_t> notes; // monster -> note
@@ -579,6 +592,7 @@ private:
             name("name", kMisc, kMonsterNames + i);
             for (const auto &[monster, cell] : kMonsterIcons)
                 if (icons && monster == i) j_.value("icon", cell);
+            weakness(i);
             if (const auto it = notes.find(i); it != notes.end()) {
                 j_.begin_array("notes");
                 name({}, kNoteTexts, it->second);

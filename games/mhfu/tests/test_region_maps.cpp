@@ -68,7 +68,7 @@ void check_release(const std::string &disc_id, const std::vector<std::string> &o
     }
     MHF_CHECK(texts > 0);
     for (const char *name : {"mh_wiki_items", "mh_wiki_blade_weapons", "mh_wiki_armor", "mh_wiki_skill_activations",
-                             "mh_wiki_lobby_overlay_file", "mh_wiki_farm_overlay_file", "mh_wiki_drop_rows",
+                             "mh_wiki_lobby_overlay_file", "mh_wiki_farm_overlay_file", "mh_wiki_game_overlay_file", "mh_wiki_monster_parts", "mh_wiki_drop_rows",
                              "mh_wiki_carve_lists", "mh_wiki_quest_files_first", "mh_wiki_quest_data_first",
                              "mh_wiki_quest_key", "mh_wiki_item_icon_file"}) {
         MHF_CHECK(entries.contains(name));

@@ -15,7 +15,7 @@
 namespace mhf::mhf1::wiki {
 
 // Bumped whenever the file's layout changes: the launcher extracts again when the file it has is older.
-inline constexpr int kSchemaVersion = 2; // 2: the monsters' icons
+inline constexpr int kSchemaVersion = 3; // 2: the monsters' icons; 3: their weaknesses
 
 struct Layout {
     // Executable tables (guest addresses).
@@ -45,7 +45,10 @@ struct Layout {
     struct Overlay {
         std::uint32_t file = 0, address = 0;
     };
-    Overlay lobby, quest; // lobby_task.ovl, game_sub.ovl
+    Overlay lobby, quest, game; // lobby_task.ovl, game_sub.ovl, game_task.ovl
+    // In game: 400 bytes per monster id, which start with a u32 pointer to u32 pointers, one per state of the monster (the
+    // first is its usual one), each to 8 bytes per part: u8, then games/shared/monster_weakness.hpp's row, without ice.
+    std::uint32_t monster_parts = 0;
     // In lobby: u32[5] pointers to u32 item ids up to a 0xFFFF, and one such list.
     std::uint32_t shop_store = 0, shop_store_87 = 0, shop_books = 0, shop_peddler = 0;
     // In quest. The carves: u32[6], per quest column a table of u32 pointers per monster, each to 12-byte records; the

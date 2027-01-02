@@ -1181,6 +1181,9 @@ int extract_wiki(const std::filesystem::path &iso_path, const std::string &exe_p
         layout.lobby_overlay = wiki::Layout::Overlay{*region::mh_wiki_lobby_overlay_file, *region::mh_wiki_lobby_overlay_address};
     if (region::mh_wiki_farm_overlay_file && region::mh_wiki_farm_overlay_address)
         layout.farm_overlay = wiki::Layout::Overlay{*region::mh_wiki_farm_overlay_file, *region::mh_wiki_farm_overlay_address};
+    if (region::mh_wiki_game_overlay_file && region::mh_wiki_game_overlay_address)
+        layout.game_overlay = wiki::Layout::Overlay{*region::mh_wiki_game_overlay_file, *region::mh_wiki_game_overlay_address};
+    layout.monster_parts = region::mh_wiki_monster_parts;
     // Each shop's stages: the village store and the Pokke Points shop have 8, the guild store 9, Granny's 5 stocks.
     for (const auto &[id, lists, count] : {std::tuple{"village", region::mh_wiki_shop_village, 8u},
                                            {"guild", region::mh_wiki_shop_guild, 9u},
