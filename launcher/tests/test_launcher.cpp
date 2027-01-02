@@ -2089,6 +2089,27 @@ int main(int argc, char **argv) {
                 CHECK((std::find(args.begin(), args.end(), flag) != args.end()) == on);
             }
         }
+        // HunterVerse (docs/34-hunterverse.md): a PSP game is given its address, and the certificate once one is kept.
+        {
+            Json online;
+            online["adhocServer"] = "hunterverse";
+            online["hunterverseHost"] = "10.1.2.3";
+            l.set_settings(online);
+            auto args = l.plan_launch("mhp3").args;
+            const auto value = [&args](const char *flag) {
+                const auto it = std::find(args.begin(), args.end(), flag);
+                return it != args.end() && it + 1 != args.end() ? *(it + 1) : std::string();
+            };
+            CHECK(value("--adhoc-server") == "hunterverse" && value("--hunterverse-host") == "10.1.2.3");
+            CHECK(std::find(args.begin(), args.end(), "--hunterverse-vpn") == args.end());
+            std::ofstream(base / "hunter.ovpn") << "client\nremote vpn.example 1194\n";
+            CHECK(l.set_hunterverse_certificate(base / "hunter.ovpn").empty());
+            args = l.plan_launch("mhp3").args;
+            CHECK(!value("--hunterverse-vpn").empty() && fs::path(value("--hunterverse-vpn")) == l.hunterverse_file());
+            CHECK(l.set_hunterverse_certificate({}).empty());
+            online["adhocServer"] = "";
+            l.set_settings(online);
+        }
         // Both programs accept the same damage settings. All four copies opt in separately.
         const auto first = l.plan_launch("mhp3");
         CHECK(first.error.empty());

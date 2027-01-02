@@ -252,13 +252,14 @@ public:
     // (fonts/<disc_id>) and passed to the game as --font. Empty `file` goes back to the default (Liberation Sans with the
     // HD text). An error message when the file is not a font (nothing changed), else empty.
     std::string set_text_font(const std::string &disc_id, const std::filesystem::path &file);
+    // HunterVerse (docs/34-hunterverse.md): keeps a copy of the player's VPN certificate file, which the PSP games run the
+    // VPN with; an empty path forgets it. An error message when the file cannot be used or kept, else empty.
+    std::string set_hunterverse_certificate(const std::filesystem::path &file);
+    // Where that copy is. Only this user can read it: the player's private key is in it.
+    [[nodiscard]] std::filesystem::path hunterverse_file() const { return data_dir_ / "hunterverse.ovpn"; }
     // Freedom DX reads its options and event quests from PSP/SAVEDATA/FDXDAT on the memory stick; the folder comes with
     // the player's Freedom DX download, not on the disc. Copies the chosen folder (FDXDAT itself, or a folder holding
     // it) into the copy's saves. An error message when there is none there, else empty.
-    // HunterVerse (docs/34-hunterverse.md): keeps a copy of the player's VPN certificate file, which the PSP games run the
-    // VPN with; an empty path forgets it. What is wrong with the file, or empty.
-    std::string set_hunterverse_certificate(const std::filesystem::path &file);
-    [[nodiscard]] std::filesystem::path hunterverse_file() const { return data_dir_ / "hunterverse.ovpn"; }
     std::string set_fdx_data(const std::string &disc_id, const std::filesystem::path &folder);
     // Whether the copy's saves hold Freedom DX's folder.
     [[nodiscard]] bool has_fdx_data(const std::string &disc_id) const;

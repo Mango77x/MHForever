@@ -4381,8 +4381,9 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
         plan.args.push_back(server);
         plan.args.push_back("--adhoc-mac");
         plan.args.push_back(mac);
-        // Also when another server is chosen: the game's menu can change to HunterVerse.
-        if (entry->platform == "psp") {
+        // HunterVerse's certificate and address (docs/34-hunterverse.md). Also when another server is chosen: the game's
+        // menu can change to HunterVerse.
+        if (std::string_view(entry->platform) == "psp") {
             if (!s["hunterverseCertificate"].as_string().empty() && fs::is_regular_file(hunterverse_file(), ec)) {
                 plan.args.push_back("--hunterverse-vpn");
                 plan.args.push_back(platform::to_utf8(hunterverse_file()));
@@ -4413,8 +4414,12 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     return plan;
 }
 
-// HunterVerse's certificate: a copy only this user can read, since the player's private key is in it.
+// HunterVerse's certificate: a copy only this user can read, since the player's private key is in it. The file is
+// checked first, so one that mhf-vpn would refuse is refused here, where the player chooses it.
 std::string Launcher::set_hunterverse_certificate(const fs::path &file) {
+    constexpr std::uintmax_t kLargest = 1024 * 1024; // such a file is a few kilobytes
+    constexpr const char *kNotOne = "This is not an OpenVPN certificate file. Choose the .ovpn file from HunterVerse's e-mail.";
+    constexpr const char *kNotCopied = "The certificate could not be copied.";
     std::error_code ec;
     Json &settings = data_["settings"];
     if (file.empty()) {
@@ -4423,23 +4428,31 @@ std::string Launcher::set_hunterverse_certificate(const fs::path &file) {
         save();
         return {};
     }
-    if (fs::file_size(file, ec) > 1024 * 1024 || ec) return "This is not an OpenVPN certificate file. Choose the .ovpn file from HunterVerse's e-mail.";
+    if (fs::file_size(file, ec) > kLargest || ec) return kNotOne;
     std::ifstream in(file, std::ios::binary);
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    if (!in.is_open() || in.bad()) return "The certificate file could not be read.";
     if (const vpn::Profile profile = vpn::read_profile(text); !profile.error.empty()) return profile.error;
+    // Written next to the copy and moved over it, so a failure leaves the certificate in use as it was.
     const fs::path part = fs::path(hunterverse_file()) += ".part";
     fs::remove(part, ec);
+    bool written = false;
     {
         std::ofstream out(part, std::ios::binary);
         out.close(); // empty until only this user can read it
         fs::permissions(part, fs::perms::owner_read | fs::perms::owner_write, ec);
-        out.open(part, std::ios::binary);
-        out << text;
-        out.close();
-        if (!out) return "The certificate could not be copied.";
+        if (!ec) {
+            out.open(part, std::ios::binary);
+            out << text;
+            out.close();
+            written = !out.fail();
+        }
     }
-    fs::rename(part, hunterverse_file(), ec);
-    if (ec) return "The certificate could not be copied.";
+    if (written) fs::rename(part, hunterverse_file(), ec);
+    if (!written || ec) {
+        fs::remove(part, ec);
+        return kNotCopied;
+    }
     settings["hunterverseCertificate"] = platform::to_utf8(file.filename());
     save();
     return {};

@@ -1,5 +1,6 @@
 // Settings → Online: which PSP ad hoc server the game plays through. Offline, one of the community servers in
-// servers.ts, or any other one typed in. Each choice shows how long it takes to connect to that server from here.
+// servers.ts, HunterVerse (a VPN, with its own setup), or any other one typed in. Each choice shows how long it takes to
+// connect to that server from here.
 
 import { useEffect, useRef, useState } from 'react';
 import { api, type Settings, type State } from './bridge';
@@ -24,7 +25,9 @@ function Choice({ on, title, detail, result, onPick }: { on: boolean; title: str
   );
 }
 
-// What HunterVerse needs: the certificate file it mails each player, and its server's address on the VPN.
+// What HunterVerse needs: the certificate file it mails each player, and its server's address on the VPN
+// (docs/34-hunterverse.md). `linux`: the game runs the VPN itself there, so the launcher keeps the certificate; elsewhere
+// the player connects the VPN before playing.
 function HunterVerseSetup({ settings, linux, onChange, onState }: { settings: Settings; linux: boolean; onChange: (change: Partial<Settings>) => void; onState: (state: State) => void }) {
   const [host, setHost] = useState(settings.hunterverseHost ?? '');
   const [error, setError] = useState('');
@@ -49,7 +52,7 @@ function HunterVerseSetup({ settings, linux, onChange, onState }: { settings: Se
         <span className="muted">On this system, connect with the OpenVPN app and your HunterVerse certificate before you play.</span>
       </>}
       <b>2. The server's address</b>
-      <span className="muted">Type !ip in HunterVerse's Discord and enter the address for Monster Hunter Freedom Unite.</span>
+      <span className="muted">Type !ip in HunterVerse's Discord and enter the address it gives for the game you play.</span>
       <input id="hunterverse-host" className="text-input" value={host} placeholder="10.x.x.x" aria-label="HunterVerse server address" aria-invalid={!valid}
         spellCheck={false} maxLength={253} onChange={(e) => setHost(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}

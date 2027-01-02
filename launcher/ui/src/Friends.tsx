@@ -9,7 +9,6 @@ import { FriendsNetwork, formatFriendCode, friendCode, friendCodeOf, offlineAfte
 import { serverName } from './servers';
 import { CloseIcon, CopyIcon, FriendsIcon } from './icons';
 
-
 // The player's own place: the server and the private room ('' for the public halls).
 type Place = { server: string; room: string };
 
