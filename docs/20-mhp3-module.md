@@ -165,6 +165,9 @@ intro, in the in-game menu. The addresses are in the region maps, the HD Ver.'s 
   carried. The game keeps a structure per spot, a carcass being one too, and points the player at the one a press chooses
   (`mh_player_gather_spot`). While Circle stays held, the game gets a new press each time the action ends, if that spot has
   uses left and is still in reach by the game's own test. Checked in quests with plants, mining, bugs and a carcass.
+- **Give any item** (`--give-any-item`, `games/shared/give_any_item.hpp`): hunters give each other items in the same steps
+  as in Freedom Unite (`06-mhfu-module.md` §9), with the same limit to rarity 3 in the giver's menu and in the receiver's
+  game. Both need the option.
 - **Sharpness gauge** (`--sharpness-gauge`): the bar comes from the weapon's record, which the game's own function finds
   (`mh_weapon_record`), called at `mh_pad_updated`. The blade is a white sprite as in Freedom Unite, at (66,22)-(117,32),
   drawn before the clock; the handle covers what is left of x 77 (`sharpness_blade.hpp`).

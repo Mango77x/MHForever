@@ -60,6 +60,8 @@ monster's overlay decoded as code); `MHF_MHF2_UNOPTIMIZED` lists the files compi
   and so does the analog stick (2026-12-30): the aim's height is at +0x65D in the Player, and the scope's byte, not 0 while
   aiming, at +0x560. A bow has no scope: it aims while it is drawn and R is held. The records of a gunner's weapons are 24
   bytes long.
+- Give any item (`--give-any-item`, `games/shared/give_any_item.hpp`): the same two comparisons as in Freedom Unite
+  (`06-mhfu-module.md` §9), at each release's own addresses.
 - Skip intro, Fast transitions, Hold to gather and the Sharpness gauge (since 2026-12-25; `--skip-intro`,
   `--fast-transitions`, `--hold-to-gather`, `--sharpness-gauge`) and the Fast supply box (since 2026-12-26,
   `--fast-supply-box`; the cooldown is at +0x55A in the Player): Freedom Unite's own code, in `games/shared`, with this

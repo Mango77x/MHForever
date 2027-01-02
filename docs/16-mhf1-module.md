@@ -127,6 +127,8 @@ except Skip intro, in the in-game menu. The code is in `games/shared`, with Free
 - **Hold to gather**: the item pouch is in the Player, and the hunter's state is elsewhere in it. The farm has its own lists
   (`kFreedomFarm`): its kinds of spot are numbered two lower, and some open in another way (`FarmList::Open`).
 - **Sharpness gauge**: seven weapon classes and six colours, without purple.
+- **Give any item** (`--give-any-item`, `games/shared/give_any_item.hpp`): the same two comparisons as in Freedom Unite
+  (`06-mhfu-module.md` §9), at each release's own addresses.
 - **Fast supply box**: the cooldown is at +0x53E in the Player. Four items in 1.1 s, where one took a second.
 
 The European release was played with them, the farm and quests included. The other editions have the addresses found by
