@@ -50,7 +50,6 @@ inline bool is_monster(const Memory &m, std::uint32_t target) {
 struct Resolution {
     Grade grade{};
     Owner owner{Owner::unknown};
-    int counted{}; // what the matched contacts take off the HP, whether or not they explain all of the loss
     bool visible(bool only_mine) const { return !only_mine || owner == Owner::mine; }
 };
 
@@ -121,11 +120,14 @@ class Pending {
     }
 public:
     void clear() { live_ = {}; }
+    void discard(std::uint32_t target, Clock now) {
+        if (auto *b = find(target, now)) *b = {};
+    }
     void read(const Memory &m, const psp::Context &c, Clock now, std::uint32_t local = 0) {
         if (!hit_return || c.gpr[31] != hit_return) return;
         const auto strike = Strike::read(m, c, local);
         if (!strike) {
-            if (auto *b = find(c.gpr[19], now)) *b = {};
+            discard(c.gpr[19], now);
             return;
         }
         const auto &[target, part, total, hp, accumulated, mult, g, source] = *strike;
@@ -177,7 +179,7 @@ public:
         const bool delta = t2 <= 0 && hp - next == expected;
         const bool amount = (scaled || raw || delta) &&
                             hp - std::max(0, next) == loss && counted == loss;
-        return !b.suspect && b.hp == hp && amount ? Resolution{b.common, b.owner, counted} : Resolution{{}, Owner::unknown, counted};
+        return !b.suspect && b.hp == hp && amount ? Resolution{b.common, b.owner} : Resolution{};
     }
 };
 } // namespace mhf::mhfu::damage
