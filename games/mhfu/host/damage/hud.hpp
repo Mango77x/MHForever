@@ -34,10 +34,12 @@ public:
     }
 
     void clear() {
+        call_.hide();
         poison_.clear();
         Numbers::clear();
     }
     void adjust(int Tuning::*member, int value) {
+        call_.hide();
         poison_.clear();
         Numbers::adjust(member, value);
     }
@@ -55,12 +57,13 @@ public:
 
     // Before and after the game works out the damage of a hit in game_sub.ovl.
     void online_open(psp::Runtime &rt, psp::Context &c) {
-        if (enabled && calculated && visible(rt)) call_.open(rt.memory(), c);
+        if (enabled && visible(rt)) call_.open(rt.memory(), c);
         else call_.clear();
     }
     void online_take(psp::Runtime &rt, psp::Context &c) {
         const auto &m = rt.memory();
-        show(m, call_.take(m, c, filtered_hunter(m)), call_.point(c), rt.now_us());
+        const auto strike = call_.take(m, c, filtered_hunter(m));
+        show(m, strike, call_.point(c), rt.now_us());
     }
 
     void contact(psp::Runtime &rt, const psp::Context &ctx) {
@@ -69,7 +72,7 @@ public:
         // while its corresponding overlay occupies the caller's address.
         const auto *sub = rt.active_overlay_at(hit_return - 8u);
         if (sub && sub->name && std::string_view(sub->name) == "mhfu_ovl_game_sub")
-            computed(rt.memory(), ctx, rt.now_us(), call_.point(ctx));
+            computed(rt.memory(), ctx, rt.now_us());
     }
 
     void set_hints(std::string text, std::vector<Sprite> sprites) {
@@ -88,13 +91,7 @@ public:
         frontend.set_game_hint(hint_, std::move(sprites));
     }
 
-    auto options() {
-        auto rows = psp::damage_display::options_for(*this);
-        rows.push_back({"damageCalculated", "Use the game's damage calculation",
-            "Show what the game works out for each hit. Online, also on monsters that another player's game runs.",
-            false, calculated ? 1 : 0, 0, 1, 1, "damageNumbers", [this](int v) { calculate(v != 0); }});
-        return rows;
-    }
+    auto options() { return psp::damage_display::options_for(*this); }
 };
 
 // The PSP runtime takes plain function pointers. Bind the host's HUD once

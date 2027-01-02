@@ -176,6 +176,25 @@ The same six controls as Freedom Unite are saved per copy (see [launcher setting
 The Japanese and English copies use one program per edition. ULJM05800 runs with 32 MiB and NPJB40001 with
 64 MiB. Each uses its own addresses. Only the rendering and menu settings are shared with Freedom Unite.
 
+### Online hunts
+
+**Damage numbers** selects the source automatically for each monster. Solo and on monsters controlled by
+this client, the display uses measured damage. When another client runs a monster and the game skips the
+normal damage update, the display can use the game's calculated hunter hit instead. Ownership can change
+during a hunt and the player who posted the quest need not control the monster. **Only my damage** filters
+this screen using the local player's quest slot, including slots 1 through 3.
+
+The original game computes a scaled value when it records a hunter hit, even on a machine that skips the
+later part counter write. The observations check that the same remote player still owns the monster
+when the game takes the early return in that collision. They leave the game's registers, memory,
+control flow and network messages alone. The number is a
+local prediction, capped at the last known HP. A special damage bonus or a hit the owner never accepts can
+make it differ from the actual loss. Only hunter attacks use this collision path.
+
+Guests can also see the poison amount the game computes for a remote monster.
+The guest's poison clock can start late. A tick is a prediction and does not confirm the owner's HP loss.
+Both screens hide poison with **Only my damage** because the status does not identify an individual hunter.
+
 ### Observations
 
 Regenerate each program with the normal command in section 4, adding `--region NPJB40001` for the HD Ver.
@@ -183,6 +202,13 @@ The preparation step verifies the original call and part counter in `game_task`,
 `game_sub`, its stack frame, the calculation operands and the parent that supplies the collision point. If any
 check fails it warns and builds without the observations. The temporary map includes the sibling program so
 the recompiler still emits optional symbols for features such as the HD camera.
+
+For the additional online observations, preparation looks for a unique owner test, a call using the same
+scaling helper as the part counter, and the check that skips the write. Look for
+`Verified online damage observations for <region>.` An unexpected layout or unreachable online observation
+disables the additional path independently. A separate check follows the poison interval branch to the
+amount store, immediately before the age advances. Look for `Verified poison observation for <region>.`
+If that check fails the hunter observations remain usable. Regenerate both programs before using these changes.
 
 - The two read-only task observations prefer the HP decrease, then the increase in the struck part's counter
   when HP has yet to change. Both are capped at remaining HP. A standalone notification can show an
@@ -198,9 +224,12 @@ the recompiler still emits optional symbols for features such as the HD camera.
   example, a spin finisher can carry 67.5 instead of 90 regardless of the preceding spin hits.
   This is an inference for observed moves. Other negative criticals may go unmarked.
   Bow and unusual ammunition paths have no dedicated classification.
-- Poison uses the change in HP across a poison counter boundary, subtracting damage already observed directly.
-  The counter alone cannot create a number. The purple number pulses and follows the target. Coincident
-  unobserved damage can still affect a tick. The status does not identify the hunter who applied it.
+- On the monster owner, poison uses the change in HP across a poison counter boundary, subtracting damage
+  already observed directly. Coincident unobserved damage can still affect this measurement.
+  A guest with a verified poison observation reads the game's stored amount and checks the monster,
+  owner, active status, interval, age and profile. A repeated final store while awaiting synchronization
+  produces no extra number. The guest ignores synchronized HP changes for that monster. The purple number
+  pulses and follows the target in either case.
 
 ### Checking a change
 
@@ -208,6 +237,15 @@ With tests enabled, run `ctest --test-dir <build> -R '^mhp3_' --output-on-failur
 exercise both region maps, memory bounds, contact placement, grading, filtering, settings and poison using
 synthetic data. The launcher tests cover all four disc IDs. A successful synthetic test cannot establish
 that an edition's original quest code matches the expected operations.
+
+Online, take turns attacking a small monster and a large monster. Toggle **Only my damage** on one
+screen. Check for missing or duplicate numbers and any change to the other screen. Repeat with the
+other player entering the area first. With `MHF_P3_COUNTS=1`, `online_layout` and `poison_layout` indicate
+which observations were mapped. `scaled` counts hunter results sampled for monsters run by other players.
+`remote` counts verified early returns, `remote_mine` the
+local hunter's share and `remote_hidden` those excluded by the filter. For poison, compare
+`poison_measured` and `poison_predicted` before filtering with `poison_hidden` and `poison_painted`.
+The last counts labels projected at least once. Keep the target visible in both windows for this comparison.
 
 For each program, verify the preparation message, start with the display off, enable it in a quest, change
 styles and check both settings of the filter with a companion. Compare melee and bowgun placement. After
