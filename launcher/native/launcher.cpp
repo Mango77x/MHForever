@@ -633,6 +633,7 @@ Json default_settings() {
     s["trueWeaponValues"] = false; // menus show attack and element without the game's display multipliers
     s["fastTransitions"] = false; // the black and loading screens outside quests run without waiting
     s["hideHelmet"] = false; // Freedom Unite: the hunter is shown without the helmet they wear
+    s["sendAllToBox"] = false; // Freedom Unite: SELECT on the results screen sends everything to the Item Box
     s["questReturn"] = false; // "Return from Quest" in the Start menu once a solo quest is done
     s["keyQuests"] = false; // a label on the key quests at the quest counters
     s["hallChat"] = false; // the players of an online hall write to each other (T key)
@@ -2582,7 +2583,7 @@ void Launcher::import_game_controls() {
                 // the launcher's own names. Only these settings; apply_settings checks each value.
                 static constexpr std::string_view kGameOptions[] = {"damageNumbers", "damageOnlyMine", "damageStyle",
                                                                     "damageSize", "damageDuration", "damageSpread",
-                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
+                                                                    "gatheringAssistance", "holdToGather", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "sendAllToBox", "keyQuests", "loadouts", "weaponTree", "hallChat", "sharpnessGauge", "analogCamera", "pspControls", "scale", "fps",
                                                                     "analogCameraTurnSpeed", "analogCameraTiltSpeed", "analogAimSpeed",
                                                                     "mouseCamera", "mouseCameraSpeed", "textureFilter", "smaa", "fpsCounter", "packMipmaps", "anisotropy",
                                                                     "projectedShadows", "wholeMapShadows", "shadowQuality",
@@ -2978,7 +2979,7 @@ void Launcher::apply_settings(const std::string &disc_id, const Json &partial) {
         s["smoothTextures"] = smooth;
         s["textureFilter"] = smooth ? "linear" : "auto";
     }
-    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
+    for (const char *key : {"fullscreen", "smaa", "fpsCounter", "packMipmaps", "projectedShadows", "wholeMapShadows", "widescreen", "integerScale", "controlsHintSeen", "nativeFrameRate", "removeMh3uDefenseBonus", "trueWeaponValues", "fastSupplyBox", "fastTransitions", "hideHelmet", "questReturn", "sendAllToBox", "keyQuests", "loadouts", "hallChat", "hallChangeEquipment", "hallFelyneMeal", "sharpnessGauge", "smithyBrowse", "smithyLayout",
                             "analogCamera", "pspControls", "mouseCamera", "hornSongs", "gatheringAssistance", "holdToGather", "skipIntro", "fucDosAudio", "fucHornTweak", "fucLaoEarlyKill", "fucFullChest",
                             "fucDrinkBuff", "fdxHoldToGather", "fdxTrueRaw", "fdxLaoEarlyKill", "fdxSnsDebuff", "fdxFileReplacer",
                             "fdxFelyneSkills", "fdxDrinkBuff", "fdxInstantSupply", "fdxOfflineTreasure"}) {
@@ -4275,6 +4276,7 @@ Launcher::LaunchPlan Launcher::plan_launch(const std::string &game_id) {
     }
     if (s["fastTransitions"].as_bool()) plan.args.push_back("--fast-transitions");
     if (s["hideHelmet"].as_bool() && std::string_view(entry->game) == "mhfu") plan.args.push_back("--hide-helmet");
+    if (s["sendAllToBox"].as_bool() && std::string_view(entry->game) == "mhfu") plan.args.push_back("--send-all-to-box");
     if (s["questReturn"].as_bool()) plan.args.push_back("--quest-return");
     if (s["keyQuests"].as_bool()) plan.args.push_back("--key-quests");
     if (s["hallChat"].as_bool()) plan.args.push_back("--hall-chat");

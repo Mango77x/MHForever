@@ -3,7 +3,7 @@
 // usage: mhfu --iso <image.iso> --exe <decrypted executable> [--trace] [--memstick <dir>]
 //             [--window] [--auto-dialogs] [--dump-frames <dir> [--dump-every N] [--dump-from S]] [--seconds S] [--quiet-overlays]
 //             [--input "<seconds>:<button>,..."] [--name <text>] [--software] [--renderer gl|vulkan] [--scale N] [--fullscreen]
-//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--hide-helmet] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
+//             [--texture-filter auto|linear|nearest] [--smaa] [--texture-pack <folder> [--pack-mipmaps] [--anisotropy 1|2|4|8|16]] [--fps 30..180] [--fps-counter] [--hud-size 50-100] [--widescreen] [--true-weapon-values] [--fast-supply-box] [--fast-transitions] [--quest-return] [--key-quests] [--hide-helmet] [--send-all-to-box] [--loadouts] [--weapon-tree | --weapon-tree-all] [--hall-chat] [--hall-change-equipment] [--hall-felyne-meal]
 //             [--sharpness-gauge] [--extract-wiki <file>]
 //             [--damage-numbers] [--damage-only-mine] [--damage-style 0|1] [--damage-size N] [--damage-duration MS] [--damage-spread N]
 //             [--smithy-browse [--smithy-layout]]
@@ -30,6 +30,7 @@
 #include "key_quests.hpp"
 #include "hide_helmet.hpp"
 #include "quest_return.hpp"
+#include "send_all.hpp"
 #include "wiki_extract.hpp"
 #include "texture_images.hpp"
 #include "texture_pack.hpp"
@@ -1305,6 +1306,7 @@ int main(int argc, char **argv) {
     int shadow_quality = 0, shadow_darkness = 50;
     bool true_weapon_values = false; // --true-weapon-values: menus show attack and element without display multipliers
     bool hide_helmet = false; // --hide-helmet: the hunter is shown without the helmet they wear
+    bool send_all_to_box = false; // --send-all-to-box: SELECT on the results screen
     bool quest_return = false; // --quest-return: "Return from Quest" in the Start menu once a solo quest is done
     bool key_quests = false; // --key-quests: a label on the key quests at the quest counters
     bool fast_transitions = false; // --fast-transitions: no waiting between frames on the black and loading screens
@@ -1375,6 +1377,7 @@ int main(int argc, char **argv) {
         else if (a == "--shadow-darkness" && i + 1 < argc) shadow_darkness = std::clamp(std::stoi(argv[++i]), 0, 100);
         else if (a == "--true-weapon-values") true_weapon_values = true; // enhancement, off by default
         else if (a == "--hide-helmet") hide_helmet = true; // enhancement, off by default
+        else if (a == "--send-all-to-box") send_all_to_box = true; // enhancement, off by default
         else if (a == "--quest-return") quest_return = true; // enhancement, off by default
         else if (a == "--key-quests") key_quests = true; // enhancement, off by default
         else if (a == "--fast-transitions") fast_transitions = true; // enhancement, off by default
@@ -1467,6 +1470,7 @@ int main(int argc, char **argv) {
         mhf::mhfu::attach_key_quests(runtime);
         mhf::mhfu::set_key_quests(key_quests);
         mhf::mhfu::attach_hide_helmet(runtime, hide_helmet);
+        mhf::mhfu::attach_send_all(runtime, send_all_to_box);
         mhf::mhfu::attach_quest_return(runtime);
         mhf::mhfu::set_quest_return(quest_return);
         read_display_multipliers(runtime);
@@ -1772,6 +1776,12 @@ int main(int argc, char **argv) {
                                           "Once a solo quest is done, the Start menu's last entry goes to the rewards without the wait.",
                                           false, quest_return ? 1 : 0, 0, 1, 1, "",
                                           [](int v) { mhf::mhfu::set_quest_return(v != 0); }});
+            }
+            if (mhf::mhfu::kSendAllMapped) {
+                frontend.add_enhancement("Village and hall", {"sendAllToBox", "Send all to Box",
+                                          "SELECT on the rewards and farm results screens sends everything to the Item Box.",
+                                          false, send_all_to_box ? 1 : 0, 0, 1, 1, "",
+                                          [](int v) { mhf::mhfu::set_send_all(v != 0); }});
             }
             if (mhf::mhfu::kKeyQuestsMapped) {
                 frontend.add_enhancement("Village and hall", {"keyQuests", "Key quest labels",

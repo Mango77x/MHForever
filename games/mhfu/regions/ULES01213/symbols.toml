@@ -33,6 +33,9 @@ mh_smithy_panel_draw          = 0x09A83BD8 # (List*): the panel the list shows (
 mh_smithy_model_update        = 0x09AB70C8 # (Model*): the smithy's weapon model; the left stick turns it
 
 [data]
+# --send-all-to-box (found 2026-12-31 by disassembly). The results are 32 x {u16 item, s16 count} at GameSys + 0x390.
+mh_box_add           = 0x08853ABC # (GameSys*, u16 item, u16 count, 0xFFFF) into the Item Box -> how many did not fit
+mh_result_item_taken = 0x08858F1C # (GameSys*, u16 item) what the results screen calls once an item has left it
 mh_damage_monsters   = 0x09C12140 # live monster table (PSP)
 mh_damage_poison_reg = 0 # actor register, resolved from the local quest overlay during preparation
 # Quest camera and return site of the specific combat call in game_sub.ovl.
@@ -315,6 +318,9 @@ mh_head_flag_swap_b     = "lobby_task.ovl 0x09A7DB48 call"
 mh_head_flag_swap_c     = "lobby_task.ovl 0x09A7DCCC call"
 mh_head_flag_swap_d     = "lobby_task.ovl 0x09A7DE48 call"
 
+# --send-all-to-box: the results screen, a quest's as well as the village's (the farm, the Felynes).
+mh_result_buttons = "executable 0x08823E58 call" # s3 the buttons pressed, s4 the cockpit
+mh_result_drawn   = "executable 0x088250A8 call" # s1 the cockpit
 # Observe the flag check at entry (filter by the caller above) and HP immediately before the store.
 # Both call patches preserve the game instruction, even when the option is disabled.
 mh_damage_contact = "game_task.ovl 0x09B67628 call"

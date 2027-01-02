@@ -173,6 +173,8 @@ Done too: RetroAchievements in casual mode for Freedom Unite, Freedom and Portab
 RetroAchievements' own sets and the launcher's sign-in (`21-retroachievements.md`).
 Done too: "Return from Quest" in the Start menu, to the rewards without the wait once a solo quest is done
 (`--quest-return`, launcher setting; `06-mhfu-module.md` §9).
+Done too: everything on the results screen sent to the Item Box with one button in Freedom Unite (`--send-all-to-box`,
+launcher setting; `06-mhfu-module.md` §9).
 Done too: labels on the key quests at the quest counters (`--key-quests`, launcher setting; `06-mhfu-module.md` §9).
 Done too: the hunter shown without the helmet they wear in Freedom Unite (`--hide-helmet`, launcher setting;
 `06-mhfu-module.md` §9).
