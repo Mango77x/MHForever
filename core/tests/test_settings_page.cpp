@@ -43,7 +43,7 @@ std::vector<MenuItem> enhancements() {
     move.enabled = false;
     return {item(Kind::Heading, 1, "Hunting", 0, "2 of 6 on"),
             item(Kind::Toggle, 11, "Sharpness gauge", 1, "Shows how much of the sharpness colour is left, on the blade, in steps of 5%."),
-            item(Kind::Toggle, 12, "Damage numbers", 1, "Show HP lost per hit during quests."),
+            item(Kind::Toggle, 12, "Damage numbers", 1, "Show damage per hit in solo and online quests."),
             size,
             choice(15, "Hunting horn songs position", {"Next to the sheet", "Top middle", "Under the names", "Bottom left"}, 0, "Position of the song list."),
             move,

@@ -65,41 +65,32 @@ class Numbers : public Display {
 public:
     using LocalHunter = std::uint32_t (*)(const Memory &);
     LocalHunter local_hunter{};
-    // A number for each hit as the game worked it out, not for the HP lost. The only one there can be for a
-    // monster that another player's game runs.
-    bool calculated{};
-    void calculate(bool on) {
-        pending_.clear();
-        calculated = on;
-    }
     void clear() { pending_.clear(); Display::clear(); }
     void adjust(int Tuning::*member, int value) {
         pending_.clear();
         Display::adjust(member, value);
     }
-    void computed(const Memory &m, const psp::Context &ctx, Clock now, std::optional<Point> landed = {}) {
-        if (!enabled) return;
-        const auto player = filtered_hunter(m);
-        if (calculated && is_monster(m, ctx.gpr[19])) show(m, Strike::read(m, ctx, player), landed, now);
-        pending_.read(m, ctx, now, player);
+    // Normal contacts only provide attribution. Wait for the actual HP write,
+    // even if a mod let a hit through the game's remote-monster check.
+    void computed(const Memory &m, const psp::Context &ctx, Clock now) {
+        if (enabled) pending_.read(m, ctx, now, filtered_hunter(m));
     }
     // The hunter to tell apart from the others, only looked for with the filter on.
     std::uint32_t filtered_hunter(const Memory &m) const {
         return local_hunter && tuning.only_mine ? local_hunter(m) : 0u;
     }
+    // Only the remote exit reaches this path. A change of monster ownership
+    // must not leave an older contact ready to grade the next local HP loss.
     void show(const Memory &m, const std::optional<Strike> &strike, std::optional<Point> landed, Clock now) {
-        if (enabled && strike && Resolution{strike->grade, strike->owner}.visible(tuning.only_mine != 0))
+        if (!enabled || !strike) return;
+        pending_.discard(strike->target, now);
+        if (Resolution{strike->grade, strike->owner}.visible(tuning.only_mine != 0))
             submit(calculated_hit(m, *strike, landed, now));
     }
     void capture(const Memory &m, const psp::Context &ctx, Clock now) {
         if (!enabled) return;
         auto hit = observe(m, ctx, now);
-        auto result = pending_.consume(m, ctx, now, hit ? hit->amount : 0);
-        if (calculated && hit) {
-            // The hits have their numbers. What is left was lost to something else.
-            hit->amount -= result.counted;
-            result = {};
-        }
+        const auto result = pending_.consume(m, ctx, now, hit ? hit->amount : 0);
         if (hit && result.visible(tuning.only_mine != 0)) {
             hit->grade = result.grade;
             submit(*hit);

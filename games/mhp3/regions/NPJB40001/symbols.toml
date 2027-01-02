@@ -56,6 +56,8 @@ mh_damage_observe        = 0x0A07BA7C
 mh_damage_notify         = 0x0A09BD60
 mh_damage_parent_words   = 6530 # verified relative displacement of the impact caller
 mh_damage_ready          = 1 # disabled by prepare.py on an unrecognised layout
+mh_damage_online_return  = 0 # set only after verifying the hunter result and exit in both overlays
+mh_damage_poison_tick    = 0 # set only after verifying the native poison tick in game_task
 mh_camera_culling        = 0x1160 # in the camera: its four culling planes (games/shared/widescreen.hpp)
 
 # The game wiki (--extract-wiki, games/mhp3/wiki, docs/27-wiki-mhp3.md; found 2026-12-30 by the code that reads each one).
